@@ -60,3 +60,24 @@ for (const width of [390,1440]) test(`layout and print selection at ${width}px`,
   await page.evaluate(()=>dispatchEvent(new Event('afterprint')));
   expect(await page.evaluate(()=>document.body.classList.contains('print-one'))).toBe(false);
 });
+
+for (const width of [390,1440]) test(`illustrated steps remain readable and checkable at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  for (let session=1;session<=6;session++) {
+    await page.locator(`[data-page="session-${session}"]`).click();
+    const section=page.locator(`#session-${session}`);
+    const issues=await section.locator('.visual-task').evaluateAll(cards=>cards.flatMap(card=>{
+      const label=card.querySelector('label').getBoundingClientRect();
+      const figure=card.querySelector('figure').getBoundingClientRect();
+      const parent=card.getBoundingClientRect();
+      const overlaps=Math.min(label.right,figure.right)-Math.max(label.left,figure.left)>1 && Math.min(label.bottom,figure.bottom)-Math.max(label.top,figure.top)>1;
+      return overlaps || figure.bottom>parent.bottom+1 || figure.right>parent.right+1 ? ['Text/diagram overlap or clipping'] : [];
+    }));
+    expect(issues).toEqual([]);
+    const step=section.locator('.task-list input').first();
+    await step.check();
+    await page.reload();
+    await expect(step).toBeChecked();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  }
+});

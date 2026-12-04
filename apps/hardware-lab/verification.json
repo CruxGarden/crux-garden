@@ -8,7 +8,7 @@
   },
   "browserChecks": {
     "status": "passed",
-    "expected": 12,
+    "expected": 16,
     "unexpected": 0,
     "projects": [
       "chromium",
@@ -23,21 +23,21 @@
   "sourceFile": "source.json",
   "live": {
     "status": "passed",
-    "version": 2,
+    "version": 3,
     "exactHtml": true,
     "gardenIframeRendered": true,
-    "browserChecks": 12,
+    "browserChecks": 16,
     "projects": [
       "chromium",
       "webkit"
     ],
     "syntheticDataOnly": true,
     "gardenUrl": "https://crux.garden/willstepp/hardware-lab",
-    "gardenIframeVisualCheckVersion": 1,
+    "gardenIframeVisualCheckVersion": 3,
     "gardenHttpCheck": true
   },
   "printChecks": {
-    "status": "passed locally and on published version 2",
+    "status": "passed locally and on published version 3",
     "formats": [
       "Letter",
       "A4"
@@ -47,13 +47,27 @@
       "session-2"
     ],
     "pages": {
-      "Letter-complete": 35,
-      "Letter-session": 5,
-      "A4-complete": 34,
-      "A4-session": 5
+      "Letter-complete": 53,
+      "Letter-session": 8,
+      "A4-complete": 52,
+      "A4-session": 8
     },
     "allPageTextMarginsAtLeastPt": 30,
     "renderedPagesVisuallyReviewed": true,
-    "liveMinimumTextMarginPt": 35
+    "liveMinimumTextMarginPt": 34.2
+  },
+  "diagrams": {
+    "uniqueDrawings": 34,
+    "mainSessionSteps": 24,
+    "constructionSteps": 4,
+    "sharedProtocolSteps": 6,
+    "embeddedInstances": 64,
+    "review": "docs/projects/hardware-lab/diagram-review.md",
+    "generatorIdempotent": true,
+    "screenWidths": [
+      390,
+      1440
+    ],
+    "status": "content, consistency, visual and interaction checks passed"
   }
 }

@@ -5,6 +5,7 @@
   "originalBytes": 123998,
   "changes": [
     "Repointed two nonexistent repository reference paths to the maintained Home and Hardware Lab project documentation on codex/hardware-lab.",
-    "Added print-only page margins and content gutters, heading break rules and visible table overflow for Letter and A4 output."
+    "Added print-only page margins and content gutters, heading break rules and visible table overflow for Letter and A4 output.",
+    "Added original SVG references for all 24 session steps, four construction steps and six shared protocol steps; corrected older configuration labels and fixed block placement across comparison diagrams."
   ]
 }

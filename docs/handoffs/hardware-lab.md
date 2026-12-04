@@ -10,19 +10,19 @@ Authorization: Import the user-supplied static lab into the monorepo and publish
 
 ## State
 
-New project at `apps/hardware-lab`, with source provenance, local preview, browser tests and a separate publisher/deployment record. See [project documentation](../projects/hardware-lab/README.md). Original source styling/content/local notebook preserved except two nonexistent repository links redirected to maintained project documentation and print-only margin/page-break improvements. This first publication preserves the requested static page's browser-local saving. No account/Store synchronization was requested or added.
+Published version 3 at https://crux.garden/willstepp/hardware-lab. All 24 main session steps now have original embedded SVG references, with four construction diagrams and six shared protocol diagrams (34 unique / 64 placed instances). See the [accuracy audit](../projects/hardware-lab/diagram-review.md) for the requested step-by-step review, technical references and corrections. The generator is `apps/hardware-lab/build-visuals.cjs`; rerunning it is byte-stable.
 
-Work is isolated on its own worktree/branch. Original checkout's uncommitted Home docs/design files remain untouched. No main merge is requested.
+The supplied teaching content and browser-local notebooks remain. No cloud Store synchronization was added. Original checkout and main are untouched; work stays on `codex/hardware-lab`.
 
 ## Verification
 
-- Full monorepo `npm run verify` under Node 22.19.0: passed, including typecheck, boundaries, builds and 205 engine tests on macOS.
-- Focused lab suite: 12/12 checks passed across Chromium and WebKit; calculations, independent trial slots, invalid-trial rejection, refresh persistence, CSV, print selection, navigation and 390/1440px layout. Desktop/mobile screenshots inspected. The original test incorrectly used `check()` on a deliberately rejected checkbox; corrected to `click()` and reran. Firefox stalled at browser startup and was stopped; Firefox remains unverified.
-- Published version 2 under willstepp at https://crux.garden/willstepp/hardware-lab. Exact live HTML matched the source, and the Garden URL returned successfully; its iframe was visually verified in version 1. All 12 Chromium/WebKit checks also passed against the real published origin using isolated synthetic notebooks.
-- Print fix: explicit 12mm page margins plus 8mm content gutters. `node apps/hardware-lab/print-preview.cjs` rendered complete and Session 2 PDFs on Letter (35/5 pages) and A4 (34/5 pages). All local page contact sheets were inspected; published PDFs matched those page counts and all text remained at least 35pt from page edges. Live first-page rendering inspected. Full monorepo and 12 local plus 12 live browser checks rerun successfully for this change.
-- Deployment and verification records contain public identifiers/results only; no authentication code or real notebook data was retained.
-- No physical thermal, sensor, material, safety or Linux/native validation claimed.
+- `npm run verify` on macOS / Node 22.19.0 passed: typecheck, boundaries, builds and 205 engine tests.
+- `npm run test:hardware-lab -- --project=chromium --project=webkit`: 16/16 passed locally and on the published origin. Includes notebook math, trial isolation, CSV, navigation, print selection and checkboxes surviving refresh. New checks cover text/diagram overlap and clipping for all six sessions at 390px and 1440px.
+- All 34 diagram designs inspected and checked against the instructions and configuration labels. Corrected fixed block placement, Session 5 A/B naming, surface-probe contact, fan mounting opening, closed unused outlet and the guide path. No measured airflow or thermal ranking is invented.
+- `node apps/hardware-lab/print-preview.cjs`: complete Letter/A4 guides are 53/52 pages; Session 2 is 8 pages in each format. All complete-guide page sheets inspected, diagrams kept with captions, and all PDF page text remained at least 34.2pt from paper edges. Published PDFs reproduced page counts and passed margin checks.
+- Exact published HTML verified. Canonical Garden iframe opened and illustrated Session 5 rendered; live screenshot reviewed. Isolated synthetic notebooks only, no personal data or secrets retained.
+- Firefox launch previously stalled before page load and remains unverified. No physical thermal, sensor, material, safety or Linux/native qualification is claimed.
 
 ## Next steps
 
-Use the published lab or `npm run hardware-lab` locally. For updates, follow the project publishing notes and reuse the recorded Crux ID. Main remains unchanged; merge this task branch when desired. Firefox startup remains unqualified on this machine. The task branch contains all source and documentation; the original monorepo checkout remains on its existing branch.
+Use the published lab or `npm run hardware-lab` locally. For updates follow the project notes and reuse the recorded Crux ID. Main remains unchanged; merge the task branch when desired. The diagrams are schematic references, not dimensioned cutting templates or validated airflow simulations.

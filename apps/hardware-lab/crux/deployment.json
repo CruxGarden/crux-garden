@@ -7,13 +7,13 @@
   "gardenUrl": "https://crux.garden/willstepp/hardware-lab",
   "cruxId": "c256554c-6ab5-4742-9930-2f67ab6b68dd",
   "publishedUrl": "https://c256554c-6ab5-4742-9930-2f67ab6b68dd.publish.crux.garden/",
-  "lastPublishedVersion": 2,
-  "lastPublishedAt": "2026-12-04T17:36:23.099Z",
-  "publicationStorageId": "863744fb-e939-4bb2-91e2-b2e228c24ad6",
-  "htmlSha256": "db6e86933a7f4eef4360de46a29cc7667e4528c4365a4320582b34a6457306e8",
+  "lastPublishedVersion": 3,
+  "lastPublishedAt": "2026-12-04T17:56:03.433Z",
+  "publicationStorageId": "54655c21-9b35-4407-a247-14137da83ea6",
+  "htmlSha256": "31da45935681827c89adf6ebf80f718dbc8dfd2efb963955d6a93e56838d1599",
   "files": [
     "index.html"
   ],
   "deliveryStatus": "verified",
-  "lastVerifiedAt": "2026-12-04T17:36:24.362Z"
+  "lastVerifiedAt": "2026-12-04T17:56:06.792Z"
 }
