@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-04",
+  "platform": "macOS",
+  "node": "22.19.0",
+  "monorepoVerify": {
+    "status": "passed",
+    "engineTests": 205
+  },
+  "browserChecks": {
+    "status": "passed",
+    "expected": 12,
+    "unexpected": 0,
+    "projects": [
+      "chromium",
+      "webkit"
+    ],
+    "firefox": "Not verified: browser launch stalled before page load; stopped."
+  },
+  "visualWidths": [
+    390,
+    1440
+  ],
+  "sourceFile": "source.json",
+  "live": "pending publisher authentication"
+}

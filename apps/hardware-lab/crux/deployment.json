@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "apiBase": "https://api.crux.garden",
+  "publisherEmail": "willstepp@gmail.com",
+  "title": "Crux Garden Hardware Lab",
+  "slug": "hardware-lab",
+  "gardenUrl": "https://crux.garden/willstepp/hardware-lab"
+}

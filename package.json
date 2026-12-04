@@ -25,7 +25,10 @@
     "test:embedding": "tools/node_modules/.bin/playwright test --config tests/embedding/playwright.config.cjs",
     "check:package": "node scripts/check-packages.mjs",
     "gyro": "npm run dev --workspace @cruxgarden/gyro",
-    "build:gyro": "npm run build --workspace @cruxgarden/gyro"
+    "build:gyro": "npm run build --workspace @cruxgarden/gyro",
+    "hardware-lab": "node apps/hardware-lab/serve.cjs",
+    "test:hardware-lab": "tools/node_modules/.bin/playwright test --config apps/hardware-lab/playwright.config.cjs",
+    "publish:hardware-lab": "node apps/hardware-lab/publish.cjs"
   },
   "devDependencies": {
     "vite": "6.4.3",
