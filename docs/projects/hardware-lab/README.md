@@ -18,7 +18,7 @@ Notes, checklists and trials save in browser localStorage under `crux-hardware-l
 
 ## Publish and update
 
-The page is published under the existing `willstepp` account as a separate Crux, **Crux Garden Hardware Lab**, slug `hardware-lab`. The canonical link is https://crux.garden/willstepp/hardware-lab after publication.
+The page is published under the existing `willstepp` account as a separate Crux, **Crux Garden Hardware Lab**, slug `hardware-lab`. The canonical link is https://crux.garden/willstepp/hardware-lab (version 1, published and verified December 4, 2026).
 
 ```sh
 node apps/hardware-lab/publish.cjs --dry-run

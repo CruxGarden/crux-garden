@@ -4,7 +4,7 @@ These are the current projects in the shared monorepo. A project page describes 
 
 | Project | Responsibility | State |
 | --- | --- | --- |
-| [Hardware Lab](hardware-lab/README.md) | Static guided case-design experiments and browser-local trial notebook | Imported; publication verification in progress |
+| [Hardware Lab](hardware-lab/README.md) | Static guided case-design experiments and browser-local trial notebook | [Published](https://crux.garden/willstepp/hardware-lab); local/live notebook checks passed |
 | [Gyro](gyro/README.md) | Interactive 3D gyroscope AI persona study | Runnable WebGL 2 prototype; simulated state controls, visual verdict pending |
 | [Home](home/README.md) | Everyday libraries, applications and personal computing experience | Product/design plan; app implementation not started here |
 | [Migrate](migrate/README.md) | Acquire selected data, preserve originals and verify copies | Standalone implementation; comparison checkpoint included, final qualification pending |

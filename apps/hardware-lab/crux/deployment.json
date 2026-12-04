@@ -4,5 +4,16 @@
   "publisherEmail": "willstepp@gmail.com",
   "title": "Crux Garden Hardware Lab",
   "slug": "hardware-lab",
-  "gardenUrl": "https://crux.garden/willstepp/hardware-lab"
+  "gardenUrl": "https://crux.garden/willstepp/hardware-lab",
+  "cruxId": "c256554c-6ab5-4742-9930-2f67ab6b68dd",
+  "publishedUrl": "https://c256554c-6ab5-4742-9930-2f67ab6b68dd.publish.crux.garden/",
+  "lastPublishedVersion": 1,
+  "lastPublishedAt": "2026-12-04T17:24:10.326Z",
+  "publicationStorageId": "fb9fb6a8-5175-4b53-ae55-1d450faf063f",
+  "htmlSha256": "2ea191d648d9a80643ac117bbf259a7cc90ba2f179fcd403097e718fddf450b2",
+  "files": [
+    "index.html"
+  ],
+  "deliveryStatus": "verified",
+  "lastVerifiedAt": "2026-12-04T17:24:13.789Z"
 }

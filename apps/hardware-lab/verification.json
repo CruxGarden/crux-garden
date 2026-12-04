@@ -21,5 +21,17 @@
     1440
   ],
   "sourceFile": "source.json",
-  "live": "pending publisher authentication"
+  "live": {
+    "status": "passed",
+    "version": 1,
+    "exactHtml": true,
+    "gardenIframeRendered": true,
+    "browserChecks": 12,
+    "projects": [
+      "chromium",
+      "webkit"
+    ],
+    "syntheticDataOnly": true,
+    "gardenUrl": "https://crux.garden/willstepp/hardware-lab"
+  }
 }
