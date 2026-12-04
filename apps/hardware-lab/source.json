@@ -4,6 +4,7 @@
   "originalSha256": "1ccc31965ab471a4548ece6df3fc8f036baac1f57db14ac0ce01060b771a0ecd",
   "originalBytes": 123998,
   "changes": [
-    "Repointed two nonexistent repository reference paths to the maintained Home and Hardware Lab project documentation on codex/hardware-lab."
+    "Repointed two nonexistent repository reference paths to the maintained Home and Hardware Lab project documentation on codex/hardware-lab.",
+    "Added print-only page margins and content gutters, heading break rules and visible table overflow for Letter and A4 output."
   ]
 }

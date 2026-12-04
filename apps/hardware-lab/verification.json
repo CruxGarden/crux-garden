@@ -23,7 +23,7 @@
   "sourceFile": "source.json",
   "live": {
     "status": "passed",
-    "version": 1,
+    "version": 2,
     "exactHtml": true,
     "gardenIframeRendered": true,
     "browserChecks": 12,
@@ -32,6 +32,28 @@
       "webkit"
     ],
     "syntheticDataOnly": true,
-    "gardenUrl": "https://crux.garden/willstepp/hardware-lab"
+    "gardenUrl": "https://crux.garden/willstepp/hardware-lab",
+    "gardenIframeVisualCheckVersion": 1,
+    "gardenHttpCheck": true
+  },
+  "printChecks": {
+    "status": "passed locally and on published version 2",
+    "formats": [
+      "Letter",
+      "A4"
+    ],
+    "modes": [
+      "complete",
+      "session-2"
+    ],
+    "pages": {
+      "Letter-complete": 35,
+      "Letter-session": 5,
+      "A4-complete": 34,
+      "A4-session": 5
+    },
+    "allPageTextMarginsAtLeastPt": 30,
+    "renderedPagesVisuallyReviewed": true,
+    "liveMinimumTextMarginPt": 35
   }
 }

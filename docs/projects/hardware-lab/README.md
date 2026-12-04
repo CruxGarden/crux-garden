@@ -10,15 +10,18 @@ From the monorepo root, use Node from `.nvmrc` and install dependencies with `np
 npm run hardware-lab
 npm run test:hardware-lab -- --project=chromium --project=webkit
 npm run verify
+node apps/hardware-lab/print-preview.cjs
 ```
 
-Preview opens at `http://127.0.0.1:4191`. The page also opens directly from [index.html](../../../apps/hardware-lab/index.html). Its original CSS, embedded diagrams, teaching content and browser-local notebook are preserved. [Source provenance](../../../apps/hardware-lab/source.json) records the supplied file hash and the two repaired repository links.
+Preview opens at `http://127.0.0.1:4191`. The page also opens directly from [index.html](../../../apps/hardware-lab/index.html). Its original CSS, embedded diagrams, teaching content and browser-local notebook are preserved. [Source provenance](../../../apps/hardware-lab/source.json) records the supplied file hash, repaired repository links and print-only layout adjustments.
 
 Notes, checklists and trials save in browser localStorage under `crux-hardware-lab-v2`. They are specific to that browser and origin. CSV exports contain trial readings, not a full backup of completion/checklists/session notes. Clearing browser data loses local work. Opening the offline file, preview URL and published URL creates separate notebooks. No Crux account login or cloud Store synchronization is added in this first static publication.
 
+Print previews are written to ignored `test-results/hardware-print` as Letter and A4 PDFs, for the complete guide and Session 2. The print layout uses page margins plus inner gutters so embedded/browser printing also keeps content away from the paper edges. Set `HARDWARE_LAB_URL` to render the published page instead of the local file.
+
 ## Publish and update
 
-The page is published under the existing `willstepp` account as a separate Crux, **Crux Garden Hardware Lab**, slug `hardware-lab`. The canonical link is https://crux.garden/willstepp/hardware-lab (version 1, published and verified December 4, 2026).
+The page is published under the existing `willstepp` account as a separate Crux, **Crux Garden Hardware Lab**, slug `hardware-lab`. The canonical link is https://crux.garden/willstepp/hardware-lab (version 2, published and verified December 4, 2026).
 
 ```sh
 node apps/hardware-lab/publish.cjs --dry-run
