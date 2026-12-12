@@ -32,6 +32,8 @@ export const GARDEN_DARK = {
   // Optional 3D/optical appearance. Zero keeps ordinary surfaces unaffected.
   ...personaTokens(),
   personaRenderStyle: "glow",
+  personaPearlescence: "0.30",
+  personaPlasma: "0.08",
   personaRingInnerShade: "0.68",
   personaRingMiddleShade: "1",
   personaRingOuterShade: "1.24",

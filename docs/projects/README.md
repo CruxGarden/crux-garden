@@ -4,7 +4,7 @@ These are the current projects in the shared monorepo. A project page describes 
 
 | Project | Responsibility | State |
 | --- | --- | --- |
-| [Gyro](gyro/README.md) | Interactive 3D gyroscope AI persona study | Runnable WebGL 2 prototype; simulated state controls, visual verdict pending |
+| [Gyro](gyro/README.md) | Interactive 3D gyroscope AI persona study | Qt Quick display and avatar prototype plus WebGL 2 reference |
 | [Home](home/README.md) | Everyday libraries, applications and personal computing experience | Product/design plan; app implementation not started here |
 | [Migrate](migrate/README.md) | Acquire selected data, preserve originals and verify copies | Standalone implementation; comparison checkpoint included, final qualification pending |
 | [Lifecycle](lifecycle/README.md) | Console-style hardware sleep/wake via controller/remote, with supporting service coordination | Planning; Migrate has a narrower implemented background lifecycle |

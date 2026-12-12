@@ -1,8 +1,14 @@
 # Gyro
 
-**Gyro** is an interactive gyroscope AI persona proof of concept for Crux Garden, authorized November 28, 2026. The current direction is **three simple rings**, with recognizable states and selectable styles. The user explicitly removed the earlier complicated core, lattice, engravings and particles; do not restore those from stale notes. They liked the simple LED rings and requested state-specific color/motion/size/effects, other visual styles, sound and per-ring shade variation.
+## Native direction · December 11, 2026
 
-## Current study
+The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. Keep the inner pair counter-rotating about a fixed axis, with the outer ring inclined to keep the nucleus visible. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
+
+## November web reference
+
+**Gyro** is an interactive gyroscope AI persona proof of concept for Crux Garden, authorized November 28, 2026. The web prototype uses **three simple rings**, with recognizable states and selectable styles. The user explicitly removed the earlier complicated core, lattice, engravings and particles; do not restore those from stale notes. They liked the simple LED rings and requested state-specific color/motion/size/effects, other visual styles, sound and per-ring shade variation.
+
+### Web study
 
 Can a non-humanoid persona communicate its state clearly from a distance while feeling playful? The seven presets are blue Idle, green Listening, purple Thinking, gold Speaking, whole-ring color-cycling Delighted, amber Uncertain and red Error/danger. Each has independent editable color, overall speed, three per-ring speed multipliers, size, glow strength/spread, electrical flow, pulse, color cycling and RGB split. Three rings use deeper/base/lighter shades of the same state color. All states share one head-on concentric starting pose. State changes ease back to it before the animation starts from zero; rapid selections retarget the currently displayed pose. Per-state angles were reverted at the user’s request.
 
@@ -12,7 +18,7 @@ Optional local synthesized sound provides a separate ambient chord/timbre for ea
 
 [apps/gyro](../../../apps/gyro/README.md) runs via `npm run gyro`. Appearance uses shared Garden Mood tokens and visual settings can be exported/imported. State and audio otherwise live in memory. Three development presentation contexts let the same persona stand alone, accompany a conversation or sit beside work.
 
-## Next bounded review
+### Web review
 
 Review state legibility from a distance, the four visual styles and sound levels on actual speakers/headphones. Choose the motion/material direction before connecting real model events. Device/GPU performance, actual mobile browsers, production packaging and real Assistant/voice integration remain future scoped work.
 

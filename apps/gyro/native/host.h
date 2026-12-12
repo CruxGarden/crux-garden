@@ -1,0 +1,215 @@
+#pragma once
+#include <QAudioSink>
+#include <QColor>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSocketNotifier>
+#include <QTimer>
+#include <QUrl>
+#include <cmath>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
+
+// A small polyphonic pad. Retiring voices release while the next chord attacks.
+class Soundscape : public QObject {
+  Q_OBJECT
+  struct Voice {
+    double hz, volume, tone, phase = 0, amplitude = 0, wait = 0, decay = 0;
+  };
+  QList<Voice> voices;
+  QAudioSink *sink = nullptr;
+  QIODevice *out = nullptr;
+  QTimer timer;
+  static constexpr double rate = 48000;
+  const QVariantMap catalog;
+  void fill() {
+    if (!out)
+      return;
+    const int n = qMin<int>(2400, sink->bytesFree() / 2);
+    if (n <= 0)
+      return;
+    const auto samples = render(n);
+    out->write(reinterpret_cast<const char *>(samples.constData()), n * 2);
+  }
+
+public:
+  explicit Soundscape(const QVariantMap &data) : catalog(data) {
+    connect(&timer, &QTimer::timeout, this, &Soundscape::fill);
+  }
+  QVector<qint16> render(int count) {
+    QVector<qint16> samples(count);
+    for (auto &s : samples) {
+      double y = 0;
+      for (auto &v : voices) {
+        if (v.wait > 0) {
+          v.wait -= 1 / rate;
+          continue;
+        }
+        v.amplitude += (v.volume - v.amplitude) * (v.decay ? .003 : .00014);
+        y += v.amplitude * (sin(v.phase) + v.tone * sin(2 * v.phase));
+        v.phase += 6.283185307 * v.hz / rate;
+        v.volume *= 1 - v.decay / rate;
+      }
+      s = qint16(32000 * std::tanh(y));
+    }
+    voices.removeIf(
+        [](const Voice &v) { return v.amplitude + v.volume < .00001; });
+    return samples;
+  }
+  void chord(const QString &mode, const QString &style, bool pad, bool cue) {
+    for (auto &v : voices) {
+      v.volume = 0;
+      v.wait = 0;
+      v.decay = 0;
+    }
+    const auto profile = catalog["soundProfiles"].toMap()[mode].toMap();
+    const auto settings = catalog["padStyles"].toMap()[style].toMap();
+    const auto notes = profile["chord"].toList();
+    const auto reg = settings["register"].toDouble();
+    const double harmonic = style == "analog" ? .24
+                            : style == "airy" ? .025
+                                              : .09;
+    if (pad)
+      for (auto &note : notes) {
+        double hz = note.toDouble() * reg;
+        double amp = .019 * settings["level"].toDouble();
+        voices.append({hz, amp, harmonic});
+        voices.append(
+            {hz + .31 * settings["detune"].toDouble(), amp * .7, harmonic});
+      }
+    double delay = 0;
+    if (cue)
+      for (auto &i : profile["cue"].toList()) {
+        voices.append(
+            {notes.value(i.toInt()).toDouble() * profile["octave"].toDouble(),
+             .078, .19, 0, 0, delay, 3.3});
+        delay += .125;
+      }
+    while (voices.size() > 64)
+      voices.removeFirst();
+  }
+  Q_INVOKABLE void play(QString mode, QString style, bool pad, bool cue,
+                        bool click) {
+    if (!sink) {
+      QAudioFormat format;
+      format.setSampleRate(rate);
+      format.setChannelCount(1);
+      format.setSampleFormat(QAudioFormat::Int16);
+      sink = new QAudioSink(format, this);
+      sink->setBufferSize(5760);
+      out = sink->start();
+      if (!out) {
+        stop();
+        return;
+      }
+      timer.start(12);
+    }
+    chord(mode, style, pad, cue);
+    if (click)
+      voices.append({880, .045, .05, 0, 0, 0, 47});
+    fill();
+  }
+  Q_INVOKABLE void stop() {
+    timer.stop();
+    voices.clear();
+    if (sink) {
+      sink->stop();
+      delete sink;
+    }
+    sink = nullptr;
+    out = nullptr;
+  }
+};
+
+class Host : public QObject {
+  Q_OBJECT
+  const QVariantMap defaults;
+  QByteArray pending;
+  bool discard = false;
+
+public:
+  explicit Host(const QVariantMap &data) : defaults(data["mood"].toMap()) {}
+  Q_INVOKABLE bool save(const QUrl &url, const QVariantMap &mood) {
+    QSaveFile file(url.toLocalFile());
+    auto bytes = QJsonDocument(QJsonObject::fromVariantMap(mood)).toJson();
+    return file.open(QIODevice::WriteOnly) &&
+           file.write(bytes) == bytes.size() && file.commit();
+  }
+  Q_INVOKABLE QVariantMap load(const QUrl &url) {
+    QFile file(url.toLocalFile());
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
+      return {};
+    auto doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject())
+      return {};
+    auto mood = defaults;
+    const auto tokens = doc.object();
+    for (auto i = tokens.begin(); i != tokens.end(); ++i) {
+      auto k = i.key();
+      auto s = i.value().toString();
+      if (!defaults.contains(k) || !i.value().isString() || s.size() > 2000)
+        return {};
+      bool numeric = false;
+      defaults[k].toString().toDouble(&numeric);
+      if (numeric && (k.startsWith("persona") || k == "motionScale" ||
+                      k == "fontScale" || k == "filmGrain")) {
+        bool ok = false;
+        double x = s.toDouble(&ok);
+        if (!ok || !std::isfinite(x) || x < 0 || x > 10 ||
+            (k.endsWith("Size") && x < .1) ||
+            ((k == "personaPlasma" || k == "personaPearlescence") && x > 1))
+          return {};
+      }
+      if (k == "personaRenderStyle" &&
+          !QStringList{"glow", "metal", "flat", "cartoon"}.contains(s))
+        return {};
+      if ((k.startsWith("persona") && k.endsWith("Color")) ||
+          QStringList{"panel", "text", "bg", "surface", "border", "accent",
+                      "textMuted"}
+              .contains(k))
+        if (!QColor::fromString(s).isValid())
+          return {};
+      if (k == "motionDurationSlow" &&
+          !QRegularExpression("^[0-9]{1,5}ms$").match(s).hasMatch())
+        return {};
+      mood[k] = s;
+    }
+    return mood;
+  }
+  // Optional, local-only newline-delimited events. Never interpret commands,
+  // paths, or rich text from the producer.
+  void consume(const QByteArray &chunk) {
+    for (char ch : chunk) {
+      if (ch == '\n') {
+        const auto event = QJsonDocument::fromJson(pending);
+        if (!discard && event.isObject())
+          emit received(event.object().toVariantMap());
+        discard = false;
+        pending.clear();
+      } else if (pending.size() >= 8192)
+        discard = true;
+      else
+        pending += ch;
+    }
+  }
+  void listen() {
+#ifdef Q_OS_UNIX
+    auto reader =
+        new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, this);
+    connect(reader, &QSocketNotifier::activated, this, [this, reader] {
+      char buffer[4096];
+      const auto n = read(STDIN_FILENO, buffer, sizeof buffer);
+      if (n <= 0)
+        reader->setEnabled(false);
+      else
+        consume(QByteArray(buffer, n));
+    });
+#endif
+  }
+signals:
+  void received(QVariantMap event);
+};

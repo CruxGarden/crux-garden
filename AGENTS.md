@@ -10,7 +10,7 @@ Applies throughout this repository. This monorepo is the only repository shared 
 
 ## Project boundaries
 
-- **Gyro:** exploratory WebGL 2 gyroscope persona in `apps/gyro`; simulated states, shared Mood tokens, no model/microphone/native integration. See its project page and handoff.
+- **Gyro:** native Qt Quick persona in `apps/gyro/native` and WebGL 2 reference in `apps/gyro`. Both use shared Mood tokens. No microphone or model is connected. See its project page and handoff.
 - **Home:** planned everyday experience using the shared Garden UI, Mood and host-injected clients. Visual concepts are references, not implemented features.
 - **Migrate:** implemented standalone React/Tauri application; Electron is the comparison/test host. Internal `migration-*` names remain stable. Do not bundle Builder, Cruxes or personal data.
 - **Lifecycle:** console-style hardware sleep/wake with a controller or remote is the starting point; host/service coordination supports it. Existing Migrate tray/process behavior is evidence, not a general installed service manager.

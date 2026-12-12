@@ -1,0 +1,9 @@
+/build*/
+
+# Local iteration clips remain available to reviewers.
+/evidence/*.mp4
+/evidence/*.png
+!/evidence/orb.mp4
+!/evidence/orb.png
+!/evidence/conversation.mp4
+!/evidence/desktop.png

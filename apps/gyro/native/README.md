@@ -1,0 +1,50 @@
+# Gyro on Qt Quick
+
+[Idle loop](evidence/orb.mp4) · [Conversation with sound](evidence/conversation.mp4) · [Resting pose](evidence/orb.png) · [Controls and avatars](evidence/desktop.png)
+
+This standalone C++17 prototype uses Qt Quick's GPU backend (Metal on the tested Mac). The [web study](../README.md) still runs independently. Node and esbuild extract the existing state names, Mood defaults, chords and pad definitions at build time. There is no browser, account, network service, inference engine or microphone in the running program.
+
+## Run
+
+Use the repository's Node version and installed workspace dependencies. Add CMake, Ninja and Qt 6.7+ with Quick, Quick Controls, Shader Tools and Multimedia to the build environment. Set CMAKE_PREFIX_PATH to the Qt kit. From this directory run
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build -V
+./build/gyro
+```
+
+Play demo runs a synthetic exchange. Sound starts muted. Select Sound off to enable the chord pad and transition cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Use `./build/gyro --display` for the uncluttered portrait view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
+
+## Drive the avatar
+
+On macOS and other Unix hosts start with `--events` to consume one JSON object per line from standard input. Events can interrupt the demo. The host retains ownership of voice capture, transcription and inference.
+
+```sh
+{
+  echo '{"state":"listening","text":"What grows in morning light?"}'
+  sleep 3
+  echo '{"state":"thinking"}'
+  sleep 2
+  echo '{"state":"speaking","text":"Basil would thrive here.","level":0.8}'
+  sleep 0.2
+  echo '{"level":0.54}'
+  sleep 3
+  echo '{"state":"idle"}'
+} | ./build/gyro --events --display
+```
+
+States are idle, listening, thinking, speaking, delighted, uncertain and error. Optional level samples in [0, 1] drive a spring that releases after 105 ms without updates. A level sample preserves state and caption. Text is plain and limited to 180 UTF-16 code units. Lines over 8 KiB and invalid state names are ignored. EOF leaves the window open.
+
+## Rendering
+
+[Presence](Presence.qml) shares one time base and state across [Orb](Orb.qml) instances. Damped springs preserve velocity through retargeting. At default Idle settings the paired orbits make equal and opposite revolutions at a fixed inclination in 32 seconds. The outer hoop turns on a separate fixed oblique axis to avoid eclipsing the center at rest. The stylized tracks use a small depth separation to keep the matched projections legible. The shader traces the three tubes and shades their inlays, rails and moving reflections. Compact avatars use projected strokes with a smaller outer tilt to keep the center clear.
+
+Material exposes two shared Mood values. `personaPearlescence` controls the inlay, separate from each state's whole-ring cycling. `personaPlasma` blends a soft glowing orb at zero into a luminous, deforming surface at one in Glow and Metal. Mood JSON saves these controls alongside the state values. Neither a font archive nor a user profile is required.
+
+## Reproduce the evidence
+
+The native test uses a real Qt window and requires a working graphics session. It checks motion, the loop boundary, rendering across 28 combinations, both material controls, event parsing and release, Mood persistence and offline audio. Run the separate monorepo gate with `npm run verify` at the repository root.
+
+From this directory use `./build/gyro --stills`, `--desktop`, `--movie` or `--demo-movie` to replace the corresponding file in evidence. Both movie commands require ffmpeg with libx264, optionally selected via FFMPEG. Captures advance the native view in 1/60 second steps without recording the desktop. The conversation uses a scripted level envelope and synthesized accompaniment. The 60 fps encode does not measure live throughput. Other hardware, packaging, actual speakers, microphone and live AI integration remain unqualified.

@@ -1,4 +1,20 @@
-# Gyro — interactive persona study
+# Gyro — native persona and web reference
+
+Updated December 11, 2026 · MacBook / Codex · local branch `codex/gyro-native` from `0599c9c`. This handoff and the implementation travel in the same commit. No push, merge, production integration or new public deployment.
+
+## TL;DR
+
+[Native build and event format](../../apps/gyro/native/README.md) · [Ambient loop](../../apps/gyro/native/evidence/orb.mp4) · [Scripted conversation](../../apps/gyro/native/evidence/conversation.mp4) · [Controls](../../apps/gyro/native/evidence/desktop.png).
+
+The supplied atom reference replaces the old no-core and head-on rules. Daniel liked the smaller glowing center and revised fixed-axis motion. Keep the rings prominent, iridescence at 0.30, plasma at 0.08, Idle counter-rotation and a 32-second ambient loop. The first vertical outer axis repeatedly obscured the center. The current inclined axis keeps the silhouette open. The high-detail nucleus remains adjustable. Use the [project overview](../projects/gyro/README.md) for direction.
+
+## Verification and next review
+
+- Apple M3 Pro, macOS, Qt 6.9.3 Release, Node 22.19.0. Monorepo `npm run verify` passed with 205 tests and zero skips. Run CTest separately in the native build. Metal confirmed, 28 distinct state/style renders, equal opposite Idle phases over 1,920 steps, pause, reduced motion, host events, audio samples and Mood round-trip passed. The mean absolute channel difference between native frames at 0 and 32 seconds was below 0.001 on a 0–255 scale.
+- Both H.264 captures decoded at 960 × 1200, 60 fps. The 24-second conversation uses captions, simulated levels and synthesized sound. Capture timing does not measure real-time performance.
+- Next review is on a physical display and at small UI sizes. Other hardware, power, live AI, microphone, speaker listening and production packaging are unverified. Existing Home and planning edits remain outside this checkpoint.
+
+## November 28 web history
 
 Updated: November 28, 2026
 Status: ready-for-transfer (published prototype; production AI integration is not included)
@@ -7,11 +23,11 @@ Branch: `codex/gyro-poc`
 Base: `dcca939ec8023dc18b14f5fe56ef1d1999aacb54`
 Code availability: implementation `9b7da63` plus documentation is included on `codex/gyro-poc`; GitHub branch push authorized November 28. standalone static demo published publicly at https://crux-garden-gyro.thesantiagodog.chatgpt.site. No main merge or native release.
 
-## TL;DR
+## Web summary
 
 Public review: [Gyro](https://crux-garden-gyro.thesantiagodog.chatgpt.site). Local development: `npm run gyro`, open http://127.0.0.1:4190. Gyro is three simple rings with seven editable states, four visual styles, per-ring shading and optional UI/state audio with four ambient pad choices. All states use the same head-on concentric starting pose, with smooth arrival before their animation restarts. Per-state angles were reverted; no tilted resting pose remains. Full setup/controls: [app README](../../apps/gyro/README.md). Scope: [project](../projects/gyro/README.md).
 
-## Current user-approved direction
+## November web direction only
 
 - Keep only **three simple circular rings**. The user removed the earlier central core, cage/lattice, engravings, bearings, halo geometry and particle field. Do not restore those from earlier notes.
 - **Latest framing correction:** every state uses the same head-on concentric circles and centered orthographic camera. Per-state starting-angle controls/tokens were reverted at the user’s request; the proposed tilted resting pose was also rejected. State changes smoothly return to the common pose before rotation/effects restart from zero. Rapid changes retarget the currently displayed pose. Pause freezes the return; reduced motion/zero Motion scale use the static pose immediately. Return duration uses shared Slow motion duration and Motion scale tokens. Reset view restores camera/zoom and phase. Manual orbit can leave the default view.
