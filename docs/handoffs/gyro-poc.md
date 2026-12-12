@@ -1,10 +1,14 @@
 # Gyro — native persona and web reference
 
-Updated December 12, 2026 · local studio checkpoint · MacBook / Codex · receiver unassigned.
-
-The earlier square pass is on [`codex/gyro-native`](https://github.com/CruxGarden/crux-garden/tree/codex/gyro-native/apps/gyro/native) from `0599c9c`. GitHub returned the implementation commit `97dfc3f91d5a56fb2b39226c9c9bc4cbceebc495` with the native sources, three MP4s and two PNGs. This documentation checkpoint follows the implementation. No merge, release or public deployment.
+Updated December 12, 2026 · MacBook · native feature branch.
 
 ## TL;DR
+
+**GitHub checkpoint.** Verified with `git ls-remote` on macOS. [Gyro through the larger Glide wordmark](https://github.com/CruxGarden/crux-garden/commit/ee9f42a3b28f3316e79dd692c2e05f8302bbee33) is on `codex/gyro-native`. The [Pearl study and Plasma guidance](https://github.com/CruxGarden/plasma-ui/blob/cec8bd8bc5820b704f7c8a24a36ce9cd39a8c746/plasma-native/README.md#plasma-in-crux-garden) are on `codex/plasma-native` in Plasma UI. These branches contain the prototypes. There was no merge, release or public deployment.
+
+**Direction.** Plasma is the default Mood. See [MVP proposal and later authoring](../../ROADMAP.md#plasma-mood) and [visual and motion decisions](../projects/gyro/README.md#plasma-and-the-crux-garden-mark). Keep the existing circled plus in the app pending an icon decision. Logo timing and type size remain open.
+
+## Study history
 
 **Larger wordmark study · December 12.** The [horizontal](../../apps/gyro/native/evidence/Crux-Garden-Horizontal-Large-Type.mp4) and [square](../../apps/gyro/native/evidence/Crux-Garden-Square-Large-Type.mp4) Glide variants use `--large-wordmark --speed=1`. Cormorant Garamond grows about 10% while Gyro keeps its size. Both files decoded to 1,920 silent frames at 60 fps. Metal CTest and all 205 monorepo tests passed. The default logo is unchanged.
 

@@ -1,5 +1,14 @@
 # Gyro
 
+## Plasma and the Crux Garden mark
+
+**Plasma is the default Crux Garden Mood.** Gyro is the reference for how its light and motion should feel across the interface. See the [MVP proposal](../../../ROADMAP.md#plasma-mood) for customization scope.
+
+- **Silhouette.** Keep the circle from the existing circled plus. The crossing rings suggest the two strokes turning in depth around a small luminous pearl. The [static mark](../../../apps/gyro/native/evidence/Gyro-Icon.png) mirrors across both axes. Gyro remains a candidate for the app icon. The current icon stays in place pending a decision.
+- **Motion.** Give the rings continuous opposing turns with a constant inclination. Let them pass in front of and behind the pearl. Keep translucent sweeps subtle, the camera still and the scale steady through state changes. The logo briefly returns to the symmetrical mark twice per turn. Use the static mark for a still presentation.
+- **Material and setting.** Use a dark garden with just a suggestion of botanical detail. Keep leaves off the rings and omit clouds and light shafts. Let mint and violet glints follow the glass as it turns. Carry that restraint into the [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/cec8bd8bc5820b704f7c8a24a36ce9cd39a8c746/plasma-native/README.md#pearl-rim-study).
+- **Wordmark.** Pair the flatter Gyro mark with “Crux Garden” in Cormorant Garamond. The [horizontal and square studies](../../../apps/gyro/native/README.md#crux-garden-logo) compare 2× and Glide timing, with an additional 10% larger name at Glide. Final logo speed and type size remain open. Keep logo loops silent.
+
 ## Orbital crossings · December 12, 2026
 
 [Full-resolution silent loop](../../../apps/gyro/native/evidence/Gyro-Loop.mp4) · [Auto-repeat](../../../apps/gyro/native/evidence/Gyro-Loop.webp) · [Still](../../../apps/gyro/native/evidence/Gyro-Loop.png) · [Glide](../../../apps/gyro/native/evidence/Crossing-Glide.mp4) · [Comparison with Gimbal](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.mp4)
