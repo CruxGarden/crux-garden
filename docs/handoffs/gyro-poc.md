@@ -1,10 +1,16 @@
 # Gyro — native persona and web reference
 
-Updated December 11, 2026 · ready-for-transfer · MacBook / Codex · receiver unassigned.
+Updated December 11, 2026 · local studio checkpoint · MacBook / Codex · receiver unassigned.
 
-Daniel authorized the push of [`codex/gyro-native`](https://github.com/CruxGarden/crux-garden/tree/codex/gyro-native/apps/gyro/native) from `0599c9c`. GitHub returned the implementation commit `97dfc3f91d5a56fb2b39226c9c9bc4cbceebc495` with the native sources, three MP4s and two PNGs. This documentation checkpoint follows the implementation. No merge, release or public deployment.
+The earlier square pass is on [`codex/gyro-native`](https://github.com/CruxGarden/crux-garden/tree/codex/gyro-native/apps/gyro/native) from `0599c9c`. GitHub returned the implementation commit `97dfc3f91d5a56fb2b39226c9c9bc4cbceebc495` with the native sources, three MP4s and two PNGs. This documentation checkpoint follows the implementation. No merge, release or public deployment.
 
 ## TL;DR
+
+**Studio · December 11, local on `codex/gyro-native`.** [Film](../../apps/gyro/native/evidence/Gyro-mobile.mp4) · [Settings](../../apps/gyro/native/evidence/Settings-mobile.mp4) · [Understory](../../apps/gyro/native/evidence/listening/Understory.m4a) · [Commands](../../apps/gyro/native/README.md). The earlier GitHub verification only covers the previous work. No push or transfer of the studio pass yet.
+
+Keep translucent sweeps at 1.15 with a 3.6 second history, selectable environments and the clear and mirrored variants. Daniel rejected leaves attached to the hoops. The prior Canopy score lacked depth and rhythm for him. Verdant now uses Understory, a three-revolution rhythmic score. The film uses this one score throughout. The separate collection capture switches voice with the first five editions. Next review is on a phone and hardware speakers, especially the softer lower register and timing.
+
+macOS Apple silicon, Qt 6.9.3 Release, Metal confirmed. Native CTest passed with 28 state/style combinations, 14 distinct editions, seven new stereo voices, atmosphere and Mood checks. Mean Idle seam error was 0.000494 on a 0–255 channel scale. Monorepo `npm run verify` passed all 205 tests. Decoded phone film measured −20.9 LUFS with −6 dB true peak. The 96-second and 36-second masters are generated locally. Use distinct output names on case-insensitive volumes. The initial film export collided with an untracked earlier gyro.mp4 draft. Tracked previews are unchanged. No microphone, account, live model, cross-device transport, speaker or other GPU qualification.
 
 [Native build and event format](../../apps/gyro/native/README.md) · [Ambient loop](../../apps/gyro/native/evidence/orb.mp4) · [Scripted conversation](../../apps/gyro/native/evidence/conversation.mp4) · [Controls](../../apps/gyro/native/evidence/desktop.png).
 

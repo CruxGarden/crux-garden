@@ -43,13 +43,27 @@ int main(int argc, char **argv) {
   }
 
   const auto args = app.arguments();
+  if (args.contains("--sound-study"))
+    return studies(catalog, audio) ? 0 : 1;
+  const bool scenery = args.contains("--settings-movie");
+  const bool film = scenery || args.contains("--film");
+  const bool ambient = args.contains("--ambient-movie");
+  const bool collection = args.contains("--collection-movie");
+  const bool settings = args.contains("--settings-stills");
+  const bool plates = settings || args.contains("--collection-stills");
+  const bool studio = args.contains("--studio");
   const bool states = args.contains("--states-movie");
-  const bool demo = states || args.contains("--demo-movie");
+  const bool demo =
+      film || ambient || collection || states || args.contains("--demo-movie");
   const bool movie = demo || args.contains("--movie");
-  const bool desktop = args.contains("--desktop");
+  const bool desktop = studio || args.contains("--desktop");
   const bool test = args.contains("--test");
-  const bool capture =
-      movie || desktop || test || app.arguments().contains("--stills");
+  const bool capture = movie || plates || desktop || test ||
+                       app.arguments().contains("--stills");
+  engine.rootContext()->setContextProperty("settingsMovie", scenery);
+  engine.rootContext()->setContextProperty("filmMovie", film);
+  engine.rootContext()->setContextProperty("ambientMovie", ambient);
+  engine.rootContext()->setContextProperty("collectionMovie", collection);
   engine.rootContext()->setContextProperty("catalog", catalog);
   engine.rootContext()->setContextProperty("host", &host);
   engine.rootContext()->setContextProperty("audio", &audio);
@@ -64,6 +78,33 @@ int main(int argc, char **argv) {
   if (engine.rootObjects().isEmpty())
     return 2;
   auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  const auto editions = catalog["studio"].toMap()["editions"].toList();
+  auto apply = [window](int index) {
+    return QMetaObject::invokeMethod(
+        window, "applyEdition", Q_ARG(QVariant, index), Q_ARG(QVariant, false));
+  };
+  for (const auto &arg : args)
+    if (arg.startsWith("--edition=")) {
+      int i = 0;
+      while (i < editions.size() &&
+             editions[i].toMap()["personaEdition"].toString() != arg.mid(10))
+        ++i;
+      if (i == editions.size() || !apply(i))
+        return 1;
+    }
+  for (auto arg : args)
+    if (arg.startsWith("--trail=")) {
+      bool ok = false;
+      double n = arg.mid(8).toDouble(&ok);
+      if (!ok || !std::isfinite(n) || n < 0 || n > 2)
+        return 1;
+      QMetaObject::invokeMethod(window, "change",
+                                Q_ARG(QVariant, QString("personaTrail")),
+                                Q_ARG(QVariant, QString::number(n)));
+    }
+  if (scenery &&
+      !QMetaObject::invokeMethod(window, "study", Q_ARG(QVariant, 0)))
+    return 1;
   if (args.contains("--events"))
     host.listen();
   if (capture)
@@ -75,15 +116,35 @@ int main(int argc, char **argv) {
         app.exit(check(window, host, audio, catalog) ? 0 : 1);
         return;
       }
+      if (plates) {
+        const auto folder =
+            settings ? QString("build/settings") : QString("build/collection");
+        bool ok = QDir().mkpath(folder);
+        for (int i = 0; i < (settings ? 6 : editions.size()) && ok; i++)
+          ok = (settings ? QMetaObject::invokeMethod(window, "study",
+                                                     Q_ARG(QVariant, i))
+                         : apply(i)) &&
+               window->grabWindow().save(folder + QString("/%1.png").arg(i));
+        app.exit(ok ? 0 : 1);
+        return;
+      }
       if (desktop) {
-        app.exit(window->grabWindow().save("evidence/desktop.png") ? 0 : 1);
+        app.exit(window->grabWindow().save(studio ? "evidence/studio.png"
+                                                  : "evidence/desktop.png")
+                     ? 0
+                     : 1);
         return;
       }
       if (movie) {
-        const QString path = states ? "evidence/states.mp4"
-                             : demo ? "evidence/conversation.mp4"
-                                    : "evidence/orb.mp4";
-        app.exit(captureMovie(window, path, demo, states, audio) ? 0 : 1);
+        const QString path = scenery      ? "evidence/Settings-film.mp4"
+                             : film       ? "evidence/Gyro-film.mp4"
+                             : ambient    ? "evidence/ambient.mp4"
+                             : collection ? "evidence/collection.mp4"
+                             : states     ? "evidence/states.mp4"
+                             : demo       ? "evidence/conversation.mp4"
+                                          : "evidence/orb.mp4";
+        app.exit(captureMovie(window, path, demo, states, audio, ambient) ? 0
+                                                                          : 1);
         return;
       }
       app.exit(window->grabWindow().save("evidence/orb.png") ? 0 : 1);

@@ -1,5 +1,13 @@
 # Gyro
 
+## Native studio · December 11, 2026
+
+[Film](../../../apps/gyro/native/evidence/Gyro-mobile.mp4) · [Setting studies](../../../apps/gyro/native/evidence/Settings-mobile.mp4) · [Controls](../../../apps/gyro/native/evidence/studio.png) · [Understory](../../../apps/gyro/native/evidence/listening/Understory.m4a)
+
+Preserve the layered translucent sweeps, fixed framing, slow counter-rotation and small center. Daniel liked the sweeps and requested clear glass, reflections and independent background details. Keep foliage off the rings. The native [studio](../../../apps/gyro/native/README.md) combines 14 editions, 11 nuclei, nine settings, four optional moving layers, five temperaments and eight voices. The first electrical soundscape felt flat to Daniel. Understory adds movement in 6/8, a bass pickup, contrasting stereo distances and a break before the return. Review the new rhythm with Daniel before adopting a signature sound.
+
+The native experiment includes local image palette sampling, preset matching, shareable Mood JSON, plucked notes and host-supplied phase, light and atmosphere. Future exploration includes sustained personal evolution, opt-in live context, cross-device continuity, model-driven design and community sharing. No service, live capture or publication is part of the study.
+
 ## Native direction · December 11, 2026
 
 The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. Keep the inner pair counter-rotating about a fixed axis, with the outer ring inclined to keep the nucleus visible. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.

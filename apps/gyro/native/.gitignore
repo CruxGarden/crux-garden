@@ -8,3 +8,11 @@
 !/evidence/conversation.mp4
 !/evidence/desktop.png
 !/evidence/states.mp4
+
+# Keep compact review copies and the selected score in source control.
+!/evidence/Gyro-mobile.mp4
+!/evidence/Settings-mobile.mp4
+!/evidence/studio.png
+/evidence/Gyro-Studio-Phone.zip
+/evidence/listening/*.m4a
+!/evidence/listening/Understory.m4a

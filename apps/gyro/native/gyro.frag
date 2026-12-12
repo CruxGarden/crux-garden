@@ -6,7 +6,7 @@ layout(std140,binding=0) uniform buf {
     float qt_Opacity;
     vec4 viewport; // size, time, zoom
     vec4 pose;     // orbital phases and overall roll
-    vec4 gaze;     // camera, aperture, reserved
+    vec4 gaze;     // camera, aperture, plasma discharge
     vec4 ringGeometry; // concentric radii and tube half-width
     vec4 optics;   // glow, spread, current, cycling
     vec4 heart;    // pulse, speech, grain, chromatic dispersion
@@ -20,6 +20,11 @@ layout(std140,binding=0) uniform buf {
     vec4 highlight;
     vec4 glass; // Plasma rim, rim width, tint opacity, edge line
     vec4 ink;
+    vec4 design; // material, nucleus, environment, signature
+    vec4 form; // core scale, ring count, relief, daylight
+    vec4 trails;  // signed phase swept in each orbit and optical density
+    vec4 setting;
+    vec4 eventPhase; // alignment, transition, sleep, touch
     float nacre;
     float plasma;
 };
@@ -87,9 +92,201 @@ vec3 colorAt(int id,float t){
 float gleam(vec3 r,vec3 light,float power){
     return pow(max(dot(r,normalize(light)),0.),power);
 }
+// Isolated motes, lit by the same field as the rings.
+float dust(vec2 p,float time,float density,float size){
+    vec2 cell=floor(p);
+    float a=hash(cell+design.w);
+    vec2 v=fract(p)-.5-.35*sin(57.*a+vec2(1.6,3.2)+vec2(.45,.7)*sin(time+16.*a));
+    return step(1.-density,a)*(.55+.44*sin(time+73.*a))*exp(-dot(v,v)/(size*size));
+}
+// Optional layers move independently of the setting and participate in
+// reflections. Wrap the cells in the direction of travel every 32 s.
+vec3 atmosphere(vec2 p,float cycle){
+    int layer=int(setting.y);
+    if(layer==0)return vec3(0.);
+    float scale=setting.z;
+    float gate=.48+.52*smoothstep(.53,1.52,length(p));
+    if(layer==1){
+        float glow=0.;
+        for(int i=1;i<=3;i++){
+            float k=float(i);
+            vec2 coord=rot(.17*k)*p*(2.+k);
+            coord+=vec2(.22*sin(cycle+k),-cycle*2.546479);
+            vec2 id=mod(floor(coord),16.);
+            float a=hash(id+k+design.w);
+            vec2 q=fract(coord)-.5-.26*cos(vec2(2.4,1.)*a*66.+sin(cycle+a*7.));
+            float r=length(q)*k*12.;
+            glow+=(.59+.4*sin(cycle*2.+a*77.))*step(.76,a)*(.6*exp(-r*r*7.)+.21*exp(-r*r));
+        }
+        return glow*sprout.rgb*gate*scale;
+    }
+    if(layer==2){
+        vec2 coord=rot(-.21)*p*vec2(14.,3.);
+        coord.y+=cycle*7.639437;
+        float a=hash(mod(floor(coord),16.)+design.w);
+        vec2 q=fract(coord)-.5-.29*sin(vec2(37.,96.)*a);
+        float d=exp(-sq(q.x*33.)-sq(q.y*11.));
+        return highlight.rgb*(d*.27*a*gate*scale);
+    }
+    if(layer==3){
+        vec2 q=p+.1*vec2(sin(cycle),cos(cycle));
+        for(int j=0;j<4;j++)
+            q+=.13*sin(q.yx*3.4+vec2(float(j),cycle));
+        float band=length(q)+.17*sin(q.y*2.-cycle);
+        return sprout.rgb*(.028+.094*pow(.5+.5*cos(23.*band),21.))*gate*scale;
+    }
+    float glow=0.;
+    for(int i=0;i<4;i++){
+        float k=float(i);
+        vec2 q=p+vec2(.41*k-1.3,.81+.23*k);
+        float distance=length(q)-.58-.06*sin(2.*cycle+k);
+        glow+=exp(-sq(distance*16.))+.38*exp(-sq(distance*5.));
+    }
+    return accent.rgb*(.075*glow*scale*gate);
+}
+vec3 environment(vec2 p,float cycle){
+    int place=int(design.z);
+    float q=length(p);
+    vec3 base=ground.rgb;
+    if(place==0||place==4){
+        base=garden(p,cycle);
+        if(place==4){
+            float leafage=leaf(rot(2.5+.03*sin(cycle))*(p+vec2(1.65,-1.72))*.64,-.53)
+                +leaf(rot(-.51)*(p-vec2(1.46,-1.73))*.56,.26);
+            base+=canopy.rgb*(.29*leafage+.18*exp(-sq(q-1.49)*3.));
+            base+=sprout.rgb*(.49*dust(5.*p,cycle,.31,.029)+.12*dust(2.9*p,cycle,.36,.089));
+        }
+    }else if(place==1){
+        base+=canopy.rgb*(.34*exp(-sq(p.y-1.58))+.16*exp(-sq(q-.6)*3.));
+        base+=sprout.rgb*(.6*dust(8.*p,cycle,.32,.029)+.13*dust(3.*p,cycle,.39,.044));
+    }else if(place==2){
+        base+=canopy.rgb*.24*exp(-sq(p.y+.28*p.x)*3.);
+        base+=highlight.rgb*(.69*dust(p*14.,cycle,.15,.032)+.34*dust(p*32.,cycle,.13,.054));
+    }else if(place==3){
+        base+=canopy.rgb*(.43*exp(-dot(p-vec2(-1.,1.3),p-vec2(-1.,1.3))*.82)+.21*exp(-sq(q-1.14)*3.));
+        base+=sprout.rgb*.3*dust(6.*p,cycle,.18,.022);
+    }else if(place==7){
+        float a=atan(p.x,p.y+2.7);
+        float panes=pow(.5+.5*cos(40.*a),7.);
+        float arc=length(vec2(p.x*.93,p.y+.84));
+        float rib=exp(-sq((arc-2.04)*69.))+.42*exp(-sq((arc-2.08)*116.));
+        float pool=exp(-sq(p.x+.91)-sq(p.y-1.47)*.81);
+        base+=canopy.rgb*(.17+.42*panes*pool+.29*pool+.32*exp(-sq(q-1.51)*4.));
+        base+=sprout.rgb*(.054*rib+.38*dust(p*7.,cycle,.16,.021));
+        base+=highlight.rgb*(.09*pool+.047*exp(-sq(p.y+1.4)*4.));
+    }else if(place==8){
+        float pool=exp(-sq(p.y-.36)*1.2);
+        float h=p.y+.27+.045*sin(3.*p.x+cycle);
+        base+=canopy.rgb*(.71*pool+.21*exp(-sq(q-1.6)));
+        base+=sprout.rgb*(.18*exp(-sq(h*3.))+.19*exp(-sq(p.x+.82)-sq(p.y-.32)*1.8));
+        base+=highlight.rgb*(.036*exp(-abs(h)*21.)+.48*dust(8.*p,cycle,.17,.019));
+    }else if(place==6){
+        base+=vec3(.043*(hash(floor(p*431.))-.5)-.048*q*q);
+    }
+    return base+atmosphere(p,cycle)+sprout.rgb*(form.w*.12*exp(-.63*sq(p.y-1.4)));
+}
+// Project a thin glowing equatorial sheet and its bent, secondary image.
+vec3 horizon(vec2 uv, float cycle){
+    vec2 q=rot(-.29)*uv;
+    float r=length(q);
+    float bend=sqrt(max(0.,1.-sq(q.x/1.46)));
+    float dist=abs(q.y+.07*q.x);
+    float back=abs(q.y-bend*(q.y>0.?1.04:.86));
+    float disk=min(dist,back+.055*abs(q.x));
+    float a=atan(q.y,q.x);
+    float filament=.75+.21*sin(49.*disk+3.*a-cycle*5.+.8*sin(14.*a+cycle*2.));
+    float brightness=.78-.26*q.x;
+    float level=(1.43*exp(-disk*21.)+.27*exp(-disk*4.))*filament*exp(-sq(q.x*.45));
+    level+=exp(-abs(r-.91)*47.)+.28*exp(-abs(r-.93)*6.);
+    return mix(sprout.rgb,highlight.rgb,.57*exp(-disk*8.))*level*brightness*smoothstep(.76,.94,r);
+}
+// A procedural environment shared by the visible field, refracted rays
+// and the polished finish. The high windows double as large area lights.
+vec3 room(vec3 p,vec3 dir,float cycle){
+    float h=dot(p,dir);
+    vec3 v=normalize(p+dir*(sqrt(max(.001,h*h+16.-dot(p,p)))-h));
+    vec3 env=environment(1.53*v.xy,cycle);
+    vec3 sky=mix(canopy.rgb,highlight.rgb,.46);
+    float windows=pow(max(0.,cos(atan(v.x,v.z)*9.)),8.);
+    float gap=smoothstep(.22,.26,v.y)*(1.-smoothstep(.77,.85,v.y));
+    float overhead=exp(-sq((v.y-.91)*28.));
+    float floorlight=exp(-sq((v.y+.28)*22.));
+    float sun=gleam(v,vec3(-.57,.56,.79),27.);
+    float bank=gleam(v,vec3(.87,.23,-.37),16.);
+    float haze=.5+.5*cos(v.y*8.+.4*sin(v.x*6.+cycle));
+    vec3 reflection=sky*(.43*haze+.52*windows*gap+.18*overhead);
+    reflection+=highlight.rgb*(.69*overhead+1.45*windows*gap+1.94*sun+.97*bank);
+    reflection+=sprout.rgb*(.23+.81*floorlight)*(.6+.4*v.x);
+    return mix(ground.rgb,env*1.5+reflection,setting.x);
+}
+vec3 throughGlass(vec3 p,vec3 dir,int id,float cycle,float radius){
+    vec3 result=room(p,dir,cycle)*.40;
+    // Trace the other two rings behind the transparent tube. The exit
+    // ray follows the local circular cross-section of this torus.
+    for(int i=0;i<23;i++){
+        vec3 d=field(p);
+        d[id]=4.;
+        float m=nearest(d);
+        if(m<.0015){
+            int other=d.x<d.y?(d.x<d.z?0:2):(d.y<d.z?1:2);
+            vec3 n=planes[other];
+            vec3 nr=normalize(p-radii[other]*normalize(p-n*dot(n,p)));
+            return result*.47+room(p,reflect(dir,nr),cycle)*.54;
+        }
+        if(dot(p,p)>1.44)break;
+        p+=dir*m;
+    }
+    float l=length(p-dir*dot(p,dir));
+    if(dot(p,dir)>0. && l<radius)result+=tint.rgb*(1.-smoothstep(.4,1.,l/radius));
+    return result;
+}
+// Each orbit sweeps a ruled surface on a sphere. Intersect the viewing ray
+// with both hemispheres, then solve A cos(t)+B sin(t)+C=0 for the age of
+// the trail at that point. No frame buffer feedback or stacked ghost rings.
+vec3 wake(vec2 uv,float front,float cycle,vec3 inner,vec3 outer) {
+    vec3 light=vec3(0.);
+    float l2=dot(uv,uv);
+    for(int i=0;i<3;i++){
+        float sweep=abs(trails[i]);
+        float r=radii[i];
+        if(sweep<.001 || r>2. || l2>=r*r)continue;
+        float height=sqrt(r*r-l2);
+        vec3 axis=orbit(i==2?outer:inner,inner,0.);
+        vec3 n=planes[i];
+        vec3 axial=axis*dot(n,axis);
+        vec3 radial=n-axial;
+        vec3 turn=cross(axis,n)*(-sign(trails[i]));
+        for(int side=-1;side<=1;side+=2){
+            vec3 hit=vec3(uv,height*float(side))/r;
+            if(hit.z*r<front)continue;
+            float a=dot(hit,radial), b=dot(hit,turn), c=dot(hit,axial);
+            float span=length(vec2(a,b));
+            if(span<=abs(c))continue;
+            float root=acos(clamp(-c/span,-1.,1.));
+            float peak=atan(b,a);
+            float rate=sqrt(max(0.,span*span-c*c));
+            for(int k=-1;k<=1;k+=2){
+                float dt=mod(peak+float(k)*root+6.2831853,6.2831853);
+                float age=dt/sweep;
+                if(age>=1.)continue;
+                float grazing=pow(1.-abs(hit.z),2.);
+                float fade=pow(1.-age,1.28)*smoothstep(.0,.23,rate*sweep);
+                float gleam=exp(-sq((age-.28)*69.))+.68*exp(-sq((age-.55)*76.))+.46*exp(-sq((age-.79)*83.));
+                float fold=.5+.5*cos(12.56637*age+.78*sin(3.*hit.y+cycle));
+                vec3 prism=spectrum(.28+.24*hit.y+.091*age+.05*float(i)+.04*sin(cycle));
+                vec3 color=mix(tint.rgb,prism,min(.81,nacre*1.98));
+                float density=(.19+.091*fold+.38*grazing+.27*gleam)*fade;
+                light+=color*density*(side>0?1.:.56)*smoothstep(.0,.08,height);
+            }
+        }
+    }
+    return light*trails.w;
+}
 void main(){
+    int material=int(design.x);
+    int core=int(design.y);
     float t=viewport.z;
-    float cycle=t*0.19634954085;
+    float cycle=t*0.19634954085+mod(design.w*.713,6.283185);
     float unit=min(abs(viewport.x),viewport.y)*viewport.w;
     vec2 uv=(qt_TexCoord0-.5)*abs(viewport.xy)/unit;
     uv.y=-uv.y;
@@ -101,7 +298,7 @@ void main(){
     float bloom=(glow?.56:(style<1.5?.32:0.))*optics.x;
     vec3 c=tint.rgb;
     float pulse=heart.x, voice=heart.y;
-    float radius=.210*(1.+pulse+.27*voice);
+    float radius=.210*form.x*(1.+pulse+.27*voice);
     float energy=flatLook||toon||compact?0.:plasma;
     if(energy>0.&&l<.61){
         float az=atan(uv.y,uv.x);
@@ -112,10 +309,12 @@ void main(){
     vec3 bg=ground.rgb;
     if(!flatLook&&!toon&&!compact){
         vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
-        bg=garden(frame,cycle);
+        bg=mix(ground.rgb,environment(frame,cycle),setting.x);
         bg+=c*.028*exp(-1.8*l*l);
     }
     vec3 rgb=bg;
+    if(!compact&&glow&&core==2)rgb+=horizon(uv/radius,cycle);
+    float front=-4.;
     // Both axes point partly toward the viewer, so the outer hoop stays
     // open and the counter-rotating pair passes without a full eclipse.
     vec3 inner=spindle(.12326,2.25712);
@@ -124,9 +323,14 @@ void main(){
     planes=mat3(orbit(spindle(tilt,2.50579633),inner,pose.x),
                 orbit(spindle(tilt,-2.50579633),inner,pose.y),
                 orbit(vec3(0,0,1),outer,pose.z));
+    float align=max(eventPhase.x,eventPhase.z);
+    for(int i=0;i<3;i++) planes[i]=normalize(mix(planes[i],vec3(0.,0.,1.),align*.96));
     radii=ringGeometry.xyz;
+    if(form.y<2.5)radii.x=4.;
+    if(form.y<1.5)radii.y=4.;
     wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
-    float strength=bloom*(1.+.32*voice);
+    float strength=bloom*(1.+.32*voice+eventPhase.w*.52);
+    if(glow&&(core==2||core>=9))strength*=.22;
     rgb+=c*strength*(.105+voice*.08)*exp(-4.*abs(l-radius));
 
     // Trace the three circular tubes together. Keep the closest approach
@@ -142,6 +346,7 @@ void main(){
         float alpha=0.;
         rgb=vec3(0.);
         for(int i=0;i<3;i++){
+            if(radii[i]>2.)continue;
             vec3 n=planes[i];
             float k=max(.001,length(n.xy));
             vec2 ax=k>.001?n.xy/k:vec2(0.,1.);
@@ -232,6 +437,102 @@ void main(){
         }
         if(flatLook) mat=dye*finish[id];
         if(toon) mat=rim>.45?ink.rgb:dye*(light>.6?1.2:(light>0.?.89:.55));
+        if(glow && material>0 && material<12){
+            float groove=atan(face,dot(normal,outwards));
+            float seed=design.w*.217;
+            float s=phase+seed;
+            float curl=groove+3.*sin(s*2.+cycle)*.28;
+            float detail=form.z;
+            float shine=.76*edge+.28*strip+.29*rim*rim;
+            float bright=clamp(.58+.42*light,0.,1.);
+            float border=exp(-sq((incidence-.83)*14.));
+            vec3 gold=mix(sprout.rgb,accent.rgb,.42);
+            float lip=exp(-sq((abs(face)-.69)*21.));
+            float pulseLine=pow(max(0.,.5+.5*cos(phase*2.-4.*cycle)),17.);
+            if(material==1 || material==9){
+                // Luminous cilia beneath a translucent sheath. Moving
+                // wavefronts run along its surface, fixed to each orbit.
+                float swirl=3.*curl+2.*sin(6.*s+cycle*2.)+s*8.;
+                float braid=pow(.5+.5*cos(swirl),12.);
+                float pores=pow(.5+.5*cos(58.*s+2.*sin(curl)),7.)*exp(-sq((face-.28)*4.));
+                vec3 caustic=mix(sprout.rgb,dye,.46+.43*sin(curl+s+cycle));
+                if(material==9)caustic=mix(caustic,spectrum(.73+.17*sin(s*3.-cycle)+.08*u),.5);
+                float pulses=.22+current*.5+.5*pulseLine;
+                mat=glassTint.rgb*(.4+.66*bright)+caustic*(.09+.23*bright+detail*(braid*.41+pores*.83)*pulses);
+                mat+=dye*(.29*border+.36*pow(incidence,4.)+.12*pulses);
+                mat+=highlight.rgb*(shine*.68+detail*pores*braid*.53+.18*border);
+            }else if(material==2){
+                vec3 lacquer=glassTint.rgb*(.46+.7*bright)+canopy.rgb*(.31*sheen+.63*rim);
+                float edgeBand=exp(-sq((incidence-.89)*18.));
+                mat=lacquer+gold*(.87*edgeBand+.61*detail*lip+.16*current+.38*pow(incidence,5.));
+                mat+=highlight.rgb*(shine+.11*exp(-sq((refl.y+.27)*32.)));
+                mat+=dye*(.05+.14*current)*pow(.5+.5*dot(normal,-outwards),3.);
+            }else if(material==3 || material==7){
+                float line=sin(groove*2.+s*7.+.49*sin(s*19.+cycle)+.3*cos(3.*groove));
+                float seam=material==7?exp(-sq(line*11.)):exp(-sq((abs(face)-.52+.05*line)*14.));
+                vec3 china=highlight.rgb*(.36+.56*bright)+glassTint.rgb*(.32-.3*bright);
+                china+=nacre*(spectrum(.25*curl+.35*sin(s*4.+cycle)+.57)-.5)*.53;
+                vec3 foil=gold*gold*(.35+.45*bright)+highlight.rgb*(.2*sheen+2.3*shine);
+                mat=mix(china,foil,clamp(detail*seam,0.,1.))+.27*shine*highlight.rgb+.11*current*dye;
+            }else if(material==4){
+                float strand=.5+.5*cos(groove*4.+s*18.+.65*sin(s*8.));
+                float sap=pow(strand,11.);
+                mat=mix(glassTint.rgb,canopy.rgb,bright)*(.37+.95*strand);
+                mat+=accent.rgb*(.27*bright+.23*shine+.09*rim);
+                mat+=mix(dye,highlight.rgb,.39)*(.18*border+detail*sap*(.21+.58*pulseLine+.26*current));
+                mat+=highlight.rgb*shine*.53;
+            }else if(material==5){
+                float env=.5+.47*sin(refl.y*4.+.7*sin(refl.x*4.+cycle));
+                mat=mix(ground.rgb,highlight.rgb,env*env)+dye*(.25*rim+.13*current)+highlight.rgb*shine;
+            }else if(material==6){
+                float mist=.5+.5*sin(2.*curl+s*9.+2.*sin(s*4.+cycle));
+                mat=glassTint.rgb+dye*(.10+.36*mist*mist+.36*border)+highlight.rgb*(.49*shine+detail*dust(vec2(s*15.,groove*2.),cycle,.47,.097));
+            }else if(material==8){
+                float flares=pow(.5+.5*cos(3.*curl+9.*s+sin(s*29.+cycle*3.)),4.);
+                mat=sprout.rgb*(.47+.24*bright)+highlight.rgb*(.27*detail*flares+.48*shine+.31*pulseLine)+dye*.21;
+            }else if(material==10){
+                mat=mix(dye,spectrum(.32*curl+.15*s+.1*sin(cycle)),.68)*(.32+.64*incidence)+highlight.rgb*(.58*shine+.38*border);
+            }else{
+                float inkLine=hash(floor(vec2(phase*9.,face*60.)));
+                mat=highlight.rgb*(.58+.59*bright)+ground.rgb*detail*(.28*pow(inkLine,6.)+.52*pow(rim,3.));
+            }
+            mat+=glass.w*highlight.rgb*(.61*gleam(refl,vec3(-.26,.94,.65),32.)+.53*gleam(refl,vec3(.84,-.45,.68),44.));
+            mat+=glass.x*nacre*.64*spectrum(.28+.25*outwards.y+.04*u+.025*sin(cycle))*border;
+            mat*=shade;
+        }
+        if(glow && material>=12){
+            vec3 env=room(p,refl,cycle);
+            float facing=clamp(normal.z,0.,1.);
+            float fresnel=.047+.953*pow(1.-facing,4.);
+            float rimLine=exp(-sq((incidence-.85)*17.));
+            if(material==12){
+                vec3 entering=refract(vec3(0.,0.,-1.),normal,1./1.48);
+                vec3 along=normalize(cross(n,outwards));
+                vec3 local=entering-along*dot(entering,along);
+                float lengthInGlass=-2.*wire*dot(normal,local)/max(.001,dot(local,local));
+                vec3 exitNormal=normalize(normal*wire+local*lengthInGlass);
+                vec3 exitDir=refract(entering,-exitNormal,1.48);
+                if(dot(exitDir,exitDir)<.01) exitDir=refl;
+                vec3 transmitted=throughGlass(p+lengthInGlass*entering,exitDir,id,cycle,radius);
+                mat=mix(transmitted,env,clamp(fresnel+.15+.36*rimLine,0.,1.));
+                mat+=highlight.rgb*(.29*strip+.28*edge+.45*rimLine+.14*pow(incidence,3.));
+            }else{
+                mat=env*(.68+.33*fresnel)+highlight.rgb*(.16*strip+.31*edge);
+            }
+            mat+=nacre*spectrum(.26+.33*refl.y+.055*sin(cycle))*pow(incidence,3.);
+            mat+=dye*(.055+.12*current);
+            mat*=.66*shade+.32;
+        }
+        if(glow && gaze.w>.00001){
+            float travel=-log(gaze.w)*.54;
+            float crest=pow(.5+.5*cos(phase-travel+float(id)*2.094),24.);
+            mat+=mix(dye,highlight.rgb,.53)*crest*.7*exp(-travel*.71)*smoothstep(0.,.3,travel);
+        }
+        if(glow){
+            mat+=highlight.rgb*(.17*eventPhase.w+.16*voice)*pow(spot,5.);
+            mat=mix(mat,accent.rgb,eventPhase.y*.46);
+        }
+        front=p.z;
         // At a grazing hit infer edge coverage from the local curvature.
         float penetration=wire*(1.-sqrt(max(0.,1.-normal.z*normal.z)));
         rgb=mix(rgb,mat,smoothstep(-aa,aa,penetration-approach));
@@ -280,16 +581,64 @@ void main(){
             fire+=nacre*vec3(.35,.14,.48)*cos(v.y*1.4);
             body=mix(body,fire,energy);
         }
+        if(glow && core>0){
+            float edge=exp(-sq((r-.927)*18.));
+            float spec=gleam(refl,vec3(-.62,.73,.24),14.);
+            float angle=atan(xy.y,xy.x);
+            vec3 shell=highlight.rgb*(.17*edge+.8*spec)+c*(.64*f+.18*diffuse);
+            vec3 turn=normal;
+            turn.xz=rot(cycle)*turn.xz;
+            float flow=sin(6.*turn.x+sin(7.*turn.z))+cos(7.*turn.y+sin(turn.x*9.));
+            flow+=.21*sin(17.*turn.z+2.*sin(22.*turn.x))+.08*sin(51.*turn.y);
+            if(core==9){
+                vec3 dir=refract(vec3(0.,0.,-1.),normal,.677);
+                vec3 exitPoint=normal-2.*dir*dot(dir,normal);
+                vec3 transmit=refract(dir,-exitPoint,1.477);
+                body=mix(room(exitPoint*radius,transmit,cycle)*.38,room(normal*radius,refl,cycle),.08+.74*pow(f,2.));
+                body+=highlight.rgb*(.88*spec+.29*edge)+c*(.07*diffuse+.27*pow(f,3.));
+            }else if(core==10){
+                body=room(normal*radius,refl,cycle)*.91+.13*shell;
+            }else if(core==1){
+                float caustic=exp(-sq((r-.69+.19*xy.y+.03*flow)*11.));
+                body=glassTint.rgb*.72+shell+c*(.47*caustic+.35*max(0.,-xy.y)+.12*nz)+sprout.rgb*.045*flow*flow;
+            }else if(core==2){
+                body=ground.rgb*.41+horizon(xy,cycle);
+            }else if(core==3){
+                vec3 opal=mix(c,spectrum(.61+.15*flow+.23*turn.y),.35);
+                body=opal*(.6+.47*nz)+shell*.76+highlight.rgb*(.28*diffuse+.15*exp(-sq(flow*3.)));
+            }else if(core==4 || core==8){
+                vec2 v=rot(.21*sin(cycle))*xy;
+                float stem=exp(-sq((v.x+.087*sin(v.y*5.))*37.))*smoothstep(-.92,-.52,v.y)*(1.-smoothstep(-.04,.04,v.y));
+                float sprig=leaf(rot(.81)*(v+vec2(.02,.056))*1.42,.13)+leaf(rot(-.84)*(v+vec2(.025,.16))*1.26,-.12);
+                body=glassTint.rgb+.78*shell+accent.rgb*(.18*nz+.24*exp(-3.*r*r));
+                body+=highlight.rgb*(.73*stem+1.36*sprig+.37*exp(-14.*sq(r-.71))*max(0.,-v.y));
+                if(core==8)body=mix(ground.rgb,highlight.rgb,clamp(stem+1.58*sprig+.71*f,0.,1.));
+            }else if(core==5){
+                body=mix(canopy.rgb,sprout.rgb,smoothstep(.67,.74,flow))*(.22+.8*diffuse)+.76*shell;
+            }else if(core==6){
+                body=glassTint.rgb+shell*.64+sprout.rgb*(.46*exp(-sq(flow*1.4)))+highlight.rgb*dust(turn.xy*9.,cycle,.46,.072);
+            }else{
+                body=highlight.rgb*.74+sprout.rgb*(.39+.3*flow+.24*sin(13.*angle+cycle)*f);
+            }
+            body+=c*.15*voice;
+        }
+        front=nz*radius;
         if(toon) body=r>.86?ink.rgb:c*(normal.y>.42?1.3:.86);
         if(flatLook) body=c;
         rgb=mix(rgb,body,smoothstep(0.,aa+.016*energy,radius-l));
     }
+    if(trails.w>0. && l<1.05 && glow)
+        rgb+=wake(uv,front,cycle,inner,outer);
     float width=.034+.12*optics.y;
     float haze=.054*exp(-approach/width)+.052*exp(-approach/.014);
     rgb+=dye*strength*haze;
     rgb+=strength*c*(.27+.1*energy)*exp(-abs(l-radius)/.049);
     rgb+=strength*c*.18*exp(-4.8*l);
     rgb+=heart.w*vec3(1.,0.,-1.)*sin(uv.x*22.)*haze;
+    rgb+=accent.rgb*.15*gaze.w*exp(-sq(l*2.5));
+    rgb+=accent.rgb*.16*eventPhase.w*exp(-sq((l-(1.-eventPhase.w)*1.29)*6.));
+    rgb=mix(rgb,ground.rgb,.76*eventPhase.z);
+    rgb=mix(rgb,ground.rgb,smoothstep(.14,.99,eventPhase.y)*(.92+.08*cos(l*7.)));
     rgb=max(vec3(0.),rgb);
     rgb=rgb-min(vec3(.68),max(vec3(0.),rgb-.76))*.48;
     rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*(.006+heart.z*.16);

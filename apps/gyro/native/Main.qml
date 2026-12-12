@@ -12,7 +12,7 @@ ApplicationWindow {
     title: "Gyro"
     property var mood: catalog.mood
     property bool panel: !displayOnly
-    property bool preview: demoMovie
+    property bool preview: demoMovie && !ambientMovie
     property bool muted: true
     property bool pads: true
     property bool cues: true
@@ -21,11 +21,52 @@ ApplicationWindow {
     readonly property real level: soul.motion.level
     property string caption: ""
     property string message: ""
+    property string matchMessage: ""
+    property string artMessage: ""
+    function describe(text) {
+        const query = text.toLowerCase();
+        let count = 0;
+        const presets = catalog.studio.editions;
+        const edition = presets.findIndex(x => query.includes(x.personaEdition.toLowerCase()));
+        if (edition >= 0) {
+            applyEdition(edition, false);
+            count++;
+        }
+        const sets = {
+            personaMaterial: "materials",
+            personaNucleus: "nuclei",
+            personaEnvironment: "places",
+            personaAtmosphere: "layers",
+            personaVoice: "voices",
+            personaTemperament: "personalities"
+        };
+        for (let key in sets) {
+            for (let value of catalog.studio[sets[key]]) {
+                if (query.includes(value.toLowerCase()) || (value === "Clear glass" && query.includes("glass"))) {
+                    change(key, value);
+                    count++;
+                    break;
+                }
+            }
+        }
+        matchMessage = count ? "Matched " + count + " settings" : "Use an edition, setting, material or voice name";
+    }
     property real position: 0
     readonly property bool narrow: width < 740
     readonly property int rounding: 16 * parseFloat(mood.radiusSm)
-    readonly property int storyDuration: statesMovie ? 32 : 24
-    readonly property var story: statesMovie ? [[0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"], [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
+    readonly property int timbre: filmMovie ? catalog.studio.voices.indexOf("Understory") : catalog.studio.voices.indexOf(mood.personaVoice)
+    property int editionIndex: 0
+    property int settingIndex: 0
+    property var previousTheme: mood
+    property real dissolve: 0
+    property real titleStrength: 1
+    readonly property var filmCuts: [[0, 0], [8, 1], [16, 9], [22, 6], [28, 2], [36, 5], [42, 8], [48, 7], [54, 11], [60, 3], [66, 10], [72, 4], [80, 13], [88, 12]]
+    function smooth(t) {
+        const v = Math.max(0, Math.min(1, t));
+        return v * v * (3 - 2 * v);
+    }
+    readonly property int storyDuration: settingsMovie ? 36 : filmMovie ? 96 : collectionMovie ? 80 : statesMovie ? 32 : 24
+    readonly property var story: collectionMovie ? [[0, "idle"], [4, "listening"], [7, "thinking"], [10, "speaking"], [13, "idle"]] : statesMovie ? [[0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"], [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
     // Qt may report the variable font family with its default weight suffix.
     function family(stack) {
         const name = stack.split(",")[0].replace(/'/g, "").trim();
@@ -39,10 +80,31 @@ ApplicationWindow {
         const next = Object.assign({}, mood);
         next[k] = String(v);
         mood = next;
+        if (["personaVoice", "personaSignature", "personaResonance"].includes(k))
+            sound(false);
+    }
+    function applyEdition(i, transition) {
+        if (i < 0 || i >= catalog.studio.editions.length)
+            return;
+        previousTheme = mood;
+        dissolve = transition && !soul.still && !soul.paused ? 1 : 0;
+        editionIndex = i;
+        mood = Object.assign({}, mood, catalog.studio.editions[i]);
+        if (controlled && !collectionMovie && !filmMovie)
+            soul.reset();
+        sound(false);
+    }
+    function pluck(i) {
+        if (!soul.still && !soul.paused)
+            soul.touch = 1;
+        if (!controlled && !muted && !soul.paused)
+            audio.pluck(i);
     }
     function sound(cue) {
-        if (!controlled && !muted)
-            audio.play(soul.mode, pad, pads, cues && cue, false);
+        if (controlled)
+            return;
+        if (!muted && !soul.paused && !soul.asleep)
+            audio.play(soul.mode, pad, pads, cues && cue, timbre, Number(mood.personaSignature), Number(mood.personaResonance));
         else
             audio.stop();
     }
@@ -54,10 +116,26 @@ ApplicationWindow {
             sound(true);
     }
     function receive(e) {
-        if (e.state === undefined && typeof e.level !== "number" && typeof e.text !== "string")
-            return;
         if (e.state !== undefined && (typeof e.state !== "string" || catalog.stateKeys.indexOf(e.state) < 0))
             return;
+        if (catalog.studio.layers.includes(e.atmosphere))
+            change("personaAtmosphere", e.atmosphere);
+        if (typeof e.sleep === "boolean")
+            soul.asleep = e.sleep;
+        if (e.light === null)
+            soul.lightInput = -1;
+        if (typeof e.light === "number")
+            soul.lightInput = Math.min(1, Math.max(0, e.light));
+
+        if (Number.isInteger(e.ring) && e.ring >= 0 && e.ring < 3)
+            pluck(e.ring);
+        if (typeof e.edition === "string")
+            applyEdition(catalog.studio.editions.findIndex(item => item.personaEdition === e.edition), true);
+        if (typeof e.phase === "number")
+            soul.sync(e.phase);
+        if (e.state === undefined && typeof e.level !== "number" && typeof e.text !== "string")
+            return;
+
         preview = false;
         if (e.state !== undefined && e.state !== soul.mode)
             selectMode(e.state, "");
@@ -66,23 +144,65 @@ ApplicationWindow {
         if (typeof e.level === "number" && isFinite(e.level))
             soul.level(e.level);
     }
+    function discharge() {
+        if (!soul.still)
+            soul.charge = audio.discharge();
+    }
     function tick(dt) {
         if (soul.paused)
             return;
-        if (preview) {
+        dissolve = soul.still ? 0 : Math.max(0, dissolve - dt / (filmMovie ? 1.42 : .89));
+        if (settingsMovie) {
+            position += dt;
+            const scene = Math.floor((position + 1e-7) / 6);
+            if (scene !== settingIndex)
+                study(scene);
+            const local = position - 6 * scene;
+            titleStrength = smooth((local - .75) / .84) * smooth((6 - local) / .75);
+        } else if (filmMovie) {
+            position += dt;
+            let i = 0;
+            while (i + 1 < filmCuts.length && position + 1e-7 >= filmCuts[i + 1][0])
+                ++i;
+            if (editionIndex !== filmCuts[i][1])
+                applyEdition(filmCuts[i][1], true);
+            const start = filmCuts[i][0], end = i + 1 < filmCuts.length ? filmCuts[i + 1][0] : storyDuration;
+            titleStrength = smooth((position - start - .78) / .86) * smooth((end - position) / .75);
+        } else if (preview) {
             position = (position + dt) % storyDuration;
+            const local = collectionMovie ? position % 16 : position;
+            if (collectionMovie) {
+                const i = Math.floor(position / 16);
+                if (i !== editionIndex)
+                    applyEdition(i, true);
+            }
             let scene = story[0];
             for (const item of story)
-                if (item[0] <= position + 1e-8)
+                if (item[0] <= local + 1e-8)
                     scene = item;
             if (scene[1] !== soul.mode)
                 selectMode(scene[1], scene[2]);
             if (["speaking", "listening", "delighted"].includes(soul.mode)) {
-                const x = position - scene[0];
+                const x = local - scene[0];
                 soul.level((.38 + .27 * Math.sin(12 * x) + .18 * Math.sin(23 * x)) * Math.min(1, x * 3) * (.57 + .43 * Math.sin(4 * x)));
             }
         }
+        soul.melt = .49 * Math.sin(Math.PI * dissolve);
         soul.advance(dt);
+        if (!controlled)
+            discharge();
+        if (demoMovie || !muted)
+            audio.orbit(soul.phases.x, soul.phases.y, soul.phases.z);
+    }
+    function study(i) {
+        applyEdition(12, settingsMovie && i > 0);
+        settingIndex = i;
+        if (settingsMovie && !i)
+            soul.reset();
+        const places = ["Atrium", "Grove", "Deep water", "Night sky", "Lagoon", "Garden"];
+        const layers = ["Still", "Pollen", "Rain", "Still", "Ripples", "Contours"];
+        change("personaEnvironment", places[i]);
+        change("personaAtmosphere", layers[i]);
     }
     function checkClearance() {
         const rings = large.ringGeometry;
@@ -150,6 +270,10 @@ ApplicationWindow {
         mood: win.mood
         manual: true
         reduced: systemStill
+        onStillChanged: if (still)
+            win.dissolve = 0
+        onPausedChanged: win.sound(false)
+        onAsleepChanged: win.sound(false)
     }
     FrameAnimation {
         running: !controlled && !soul.paused && win.visible && win.visibility !== Window.Minimized && (!soul.still || win.preview)
@@ -240,10 +364,67 @@ ApplicationWindow {
             visible: section.expanded
         }
     }
+    component Pick: Row {
+        id: pick
+        required property string label
+        required property string token
+        required property var options
+        width: parent.width
+        height: 36
+        Copy {
+            width: parent.width * .37
+            text: pick.label
+            anchors.verticalCenter: parent.verticalCenter
+            color: win.mood.textMuted
+        }
+        ComboBox {
+            id: optionsBox
+            width: parent.width * .63
+            height: parent.height
+            Accessible.name: pick.label
+            font.family: win.family(win.mood.fontBody)
+            font.pixelSize: 15 * Number(win.mood.fontScale)
+            model: pick.options
+            currentIndex: pick.options.indexOf(pick.token === "personaState" ? win.mode : win.mood[pick.token])
+            onActivated: i => {
+                if (pick.token === "personaEdition")
+                    win.applyEdition(i, true);
+                else if (pick.token === "personaState")
+                    win.choose(pick.options[i]);
+                else
+                    win.change(pick.token, pick.options[i]);
+            }
+            palette.window: win.mood.panel
+            palette.base: win.mood.panel
+            palette.text: win.mood.text
+            palette.buttonText: win.mood.text
+            palette.windowText: win.mood.text
+            palette.highlightedText: win.mood.accent
+            palette.highlight: win.mood.accentMuted
+            background: Rectangle {
+                color: win.mood.surface
+                radius: win.rounding
+                border.color: optionsBox.visualFocus ? win.mood.accent : win.mood.border
+            }
+            indicator: Copy {
+                x: optionsBox.width - width - 13
+                y: (optionsBox.height - height) / 2 - 2
+                text: "⌄"
+                color: win.mood.accent
+            }
+            contentItem: Copy {
+                text: optionsBox.displayText
+                leftPadding: 6
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
+    }
     component Dial: Column {
         id: dial
         required property string label
         required property string token
+        property real minimum: token.endsWith("Size") ? .1 : 0
         property real limit: 2
         width: parent.width
         Copy {
@@ -257,7 +438,7 @@ ApplicationWindow {
         }
         Slider {
             width: parent.width
-            from: dial.token.endsWith("Size") ? .1 : 0
+            from: dial.minimum
             to: dial.limit
             stepSize: .01
             value: Number(win.mood[dial.token])
@@ -282,9 +463,22 @@ ApplicationWindow {
             driver: soul
             compact: false
         }
+        Orb {
+            anchors.fill: parent
+            driver: soul
+            compact: false
+            theme: win.previousTheme
+            opacity: win.smooth(win.dissolve)
+            visible: win.dissolve > 0
+        }
         MouseArea {
             anchors.fill: parent
             property point origin
+            onClicked: mouse => {
+                const r = Math.hypot(mouse.x - width / 2, mouse.y - height / 2) / (Math.min(width, height) * large.viewport.w);
+                if (r <= 1.1)
+                    win.pluck(r < .50 ? 0 : r < .85 ? 1 : 2);
+            }
             onPressed: mouse => origin = Qt.point(mouse.x, mouse.y)
             onPositionChanged: mouse => {
                 if (win.mood.personaRenderStyle !== "flat" && !soul.still) {
@@ -298,6 +492,7 @@ ApplicationWindow {
         }
         Copy {
             visible: win.panel && !win.narrow
+            color: win.mood.text
             text: "Gyro"
             anchors {
                 left: parent.left
@@ -309,7 +504,7 @@ ApplicationWindow {
             font.pixelSize: 38 * Number(win.mood.fontScale)
         }
         Copy {
-            visible: win.panel || win.preview || win.caption.length > 0
+            visible: !filmMovie && (win.panel || win.preview || win.caption.length > 0)
             anchors {
                 top: parent.top
                 horizontalCenter: parent.horizontalCenter
@@ -328,11 +523,13 @@ ApplicationWindow {
                 bottomMargin: parent.height * .042
             }
             width: parent.width * .88
-            text: win.caption
+            opacity: win.titleStrength
+            text: settingsMovie ? win.mood.personaEnvironment + (win.mood.personaAtmosphere === "Still" ? "" : "   ·   " + win.mood.personaAtmosphere) : filmMovie ? win.mood.personaEdition : collectionMovie ? win.mood.personaEdition + "   ·   " + win.mood.personaVoice : win.caption
+            font.family: win.family(filmMovie || collectionMovie ? win.mood.fontDisplay : win.mood.fontBody)
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight
-            font.pixelSize: 17 * Number(win.mood.fontScale)
+            font.pixelSize: (filmMovie ? 27 : collectionMovie ? 24 : 17) * Number(win.mood.fontScale)
             horizontalAlignment: Text.AlignHCenter
         }
     }
@@ -343,7 +540,7 @@ ApplicationWindow {
             top: parent.top
             bottom: parent.bottom
         }
-        width: Math.min(328, win.width)
+        width: Math.min(362, win.width)
         visible: win.panel
         color: win.mood.panel
         ScrollView {
@@ -376,28 +573,64 @@ ApplicationWindow {
                         ToolTip.text: "Double-click or press P to return"
                     }
                 }
-                Section {
-                    title: "State"
-                    expanded: true
-                    Grid {
-                        columns: 2
-                        spacing: 6
-                        width: parent.width
-                        Repeater {
-                            model: catalog.stateKeys
-                            Action {
-                                required property string modelData
-                                width: (parent.width - 6) / 2
-                                text: catalog.states[modelData].label
-                                chosen: soul.mode === modelData
-                                onClicked: win.choose(modelData)
+                Pick {
+                    label: "Edition"
+                    token: "personaEdition"
+                    options: catalog.studio.editions.map(x => x.personaEdition)
+                }
+                Row {
+                    width: parent.width
+                    spacing: 4
+                    Repeater {
+                        model: catalog.studio.editions
+                        Button {
+                            id: option
+                            required property int index
+                            required property var modelData
+                            width: (parent.width - 4 * (catalog.studio.editions.length - 1)) / catalog.studio.editions.length
+                            height: 26
+                            Accessible.name: modelData.personaEdition
+                            ToolTip.visible: hovered
+                            ToolTip.text: modelData.personaEdition
+                            onClicked: win.applyEdition(index, true)
+                            background: Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.min(option.width, 21)
+                                height: width
+                                radius: width / 2
+                                border.color: option.visualFocus || option.hovered || win.mood.personaEdition === option.modelData.personaEdition ? win.mood.text : option.modelData.accent
+                                border.width: win.mood.personaEdition === option.modelData.personaEdition ? 2 : 1
+                                gradient: Gradient {
+                                    GradientStop {
+                                        position: 0
+                                        color: option.modelData.accent
+                                    }
+                                    GradientStop {
+                                        position: .58
+                                        color: option.modelData.plasmaTint
+                                    }
+                                    GradientStop {
+                                        position: 1
+                                        color: option.modelData.plasmaField.split(" ")[1]
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                Pick {
+                    label: "State"
+                    token: "personaState"
+                    options: catalog.stateKeys
+                }
                 Section {
                     title: "Soundscape"
                     expanded: true
+                    Pick {
+                        label: "Voice"
+                        token: "personaVoice"
+                        options: catalog.studio.voices
+                    }
                     Row {
                         spacing: 6
                         Action {
@@ -409,7 +642,7 @@ ApplicationWindow {
                             }
                         }
                         Action {
-                            text: "Pad"
+                            text: "Ambience"
                             chosen: win.pads
                             onClicked: {
                                 win.pads = !win.pads;
@@ -442,6 +675,12 @@ ApplicationWindow {
                             }
                         }
                     }
+                    Dial {
+                        label: "Room resonance"
+                        token: "personaResonance"
+                        limit: 1
+                        visible: win.timbre > 0
+                    }
                 }
                 Section {
                     title: "Avatars"
@@ -463,8 +702,154 @@ ApplicationWindow {
                     }
                 }
                 Section {
+                    title: "Setting"
+                    expanded: true
+                    Pick {
+                        label: "Backdrop"
+                        token: "personaEnvironment"
+                        options: catalog.studio.places
+                    }
+                    Pick {
+                        label: "Atmosphere"
+                        token: "personaAtmosphere"
+                        options: catalog.studio.layers
+                    }
+                    Dial {
+                        label: "Layer intensity"
+                        token: "personaDensity"
+                        visible: win.mood.personaAtmosphere !== "Still"
+                    }
+                    Dial {
+                        label: "Background detail"
+                        token: "personaDetail"
+                        limit: 1.5
+                    }
+                    Row {
+                        spacing: 6
+                        Action {
+                            text: "Daylight"
+                            chosen: win.mood.personaDaylight === "on"
+                            onClicked: win.change("personaDaylight", chosen ? "off" : "on")
+                        }
+                        Action {
+                            text: "Palette from image"
+                            onClicked: artwork.open()
+                        }
+                    }
+                    Copy {
+                        text: win.artMessage
+                        visible: text.length > 0
+                        color: win.mood.textMuted
+                    }
+                }
+                Section {
+                    title: "Orbits"
+                    expanded: true
+                    Dial {
+                        label: "Translucent sweep"
+                        token: "personaTrail"
+                    }
+                    Dial {
+                        label: "Trail length in seconds"
+                        token: "personaTrailLength"
+                        minimum: .5
+                        limit: 7
+                    }
+                    Pick {
+                        label: "Rings"
+                        token: "personaOrbitCount"
+                        options: ["1", "2", "3"]
+                    }
+                    Dial {
+                        label: "Thickness"
+                        token: "personaThickness"
+                        minimum: .5
+                        limit: 1.2
+                    }
+                    Dial {
+                        label: "Spacing"
+                        token: "personaSpacing"
+                        minimum: .8
+                        limit: 1.65
+                    }
+                    Dial {
+                        label: "Nucleus size"
+                        token: "personaCoreScale"
+                        minimum: .45
+                        limit: 1.55
+                    }
+                }
+                Section {
+                    title: "Character"
+                    Pick {
+                        label: "Temperament"
+                        token: "personaTemperament"
+                        options: catalog.studio.personalities
+                    }
+                    Row {
+                        spacing: 6
+                        Action {
+                            text: soul.asleep ? "Wake" : "Sleep"
+                            chosen: soul.asleep
+                            onClicked: soul.asleep = !soul.asleep
+                        }
+                        Action {
+                            text: "Alignments"
+                            chosen: win.mood.personaRituals === "on"
+                            onClicked: win.change("personaRituals", chosen ? "off" : "on")
+                        }
+                        Action {
+                            text: "Vary"
+                            onClicked: win.change("personaSignature", Math.floor(Math.random() * 10000))
+                        }
+                    }
+                    Copy {
+                        text: "Signature   " + win.mood.personaSignature
+                        color: win.mood.textMuted
+                    }
+                    TextField {
+                        id: description
+                        width: parent.width
+                        maximumLength: 120
+                        placeholderText: "Try “curious glass in deep water”"
+                        placeholderTextColor: win.mood.textMuted
+                        color: win.mood.text
+                        Accessible.name: "Match a description to preset names"
+                        font.family: win.family(win.mood.fontBody)
+                        background: Rectangle {
+                            color: win.mood.surface
+                            radius: win.rounding
+                            border.color: description.activeFocus ? win.mood.accent : win.mood.border
+                        }
+                        onAccepted: win.describe(text)
+                    }
+                    Action {
+                        text: "Match preset names"
+                        onClicked: win.describe(description.text)
+                    }
+                    Copy {
+                        text: win.matchMessage
+                        visible: text.length > 0
+                        color: win.mood.textMuted
+                    }
+                }
+                Section {
                     title: "Material"
                     expanded: true
+                    Pick {
+                        label: "Surface"
+                        token: "personaMaterial"
+                        options: catalog.studio.materials
+                    }
+                    Pick {
+                        label: "Nucleus"
+                        token: "personaNucleus"
+                        options: catalog.studio.nuclei
+                    }
+                    Dial {
+                        label: "Relief"
+                        token: "personaRelief"
+                    }
                     Dial {
                         label: "Plasma nucleus"
                         token: "personaPlasma"
@@ -606,6 +991,7 @@ ApplicationWindow {
                             text: "Restore"
                             onClicked: {
                                 win.mood = catalog.mood;
+                                win.sound(false);
                                 soul.reset();
                                 win.message = "";
                             }
@@ -637,12 +1023,23 @@ ApplicationWindow {
         }
     }
     FileDialog {
+        id: artwork
+        nameFilters: ["Image (*.png *.jpg *.jpeg *.webp)"]
+        onAccepted: {
+            const palette = host.sample(selectedFile);
+            if (palette.plasmaField)
+                win.mood = Object.assign({}, win.mood, palette);
+            win.artMessage = palette.plasmaField ? "Palette sampled locally" : "Could not read this image";
+        }
+    }
+    FileDialog {
         id: reader
         nameFilters: ["Mood (*.json)"]
         onAccepted: {
             const data = host.load(selectedFile);
             if (data.bg) {
                 win.mood = data;
+                win.sound(false);
                 win.message = "Mood loaded";
             } else
                 win.message = "Invalid Mood";

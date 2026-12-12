@@ -32,4 +32,50 @@ for (const [key, value] of Object.entries(profile)) {
   }
   data.mood[key] = value;
 }
+const studio = JSON.parse(readFileSync("studio.json", "utf8"));
+data.studio = studio;
+studio.editions = studio.editions.map(
+  ([
+    name,
+    material,
+    nucleus,
+    place,
+    voice,
+    accent,
+    highlight,
+    field,
+    tint,
+    sheen,
+    plasma,
+  ]) => ({
+    personaEdition: name,
+    personaMaterial: studio.materials[material],
+    personaNucleus: studio.nuclei[nucleus],
+    personaEnvironment: studio.places[place],
+    personaVoice: studio.voices[voice],
+    personaRenderStyle: "glow",
+    personaIdleColor: accent,
+    accent,
+    text: highlight,
+    ...(name === "Sumi"
+      ? {
+          panel: "#e4e0d5",
+          surface: "#f6f2e6",
+          border: "#b4ad9e",
+          textMuted: "#514e45",
+          accentMuted: "#ced6ca",
+        }
+      : {
+          panel: data.mood.panel,
+          surface: data.mood.surface,
+          border: data.mood.border,
+          textMuted: data.mood.textMuted,
+          accentMuted: data.mood.accentMuted,
+        }),
+    plasmaField: field,
+    plasmaTint: tint,
+    personaPearlescence: String(sheen),
+    personaPlasma: String(plasma),
+  }),
+);
 writeFileSync(process.argv[2], JSON.stringify(data));

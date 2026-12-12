@@ -6,7 +6,7 @@
 
 // Capture only the native view. A fixed clock makes every run reproducible.
 inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
-                         bool states, Soundscape &audio) {
+                         bool states, Soundscape &audio, bool ambient) {
   constexpr int fps = 60;
   const auto size = window->grabWindow().size();
   QTemporaryDir temp;
@@ -15,6 +15,7 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
   if (demo && (!temp.isValid() || !pcm.open(QIODevice::WriteOnly)))
     return false;
   QString previous;
+  int lastVoice = -1;
   QProcess ffmpeg;
   ffmpeg.setProcessChannelMode(QProcess::ForwardedErrorChannel);
   ffmpeg.start(
@@ -34,19 +35,23 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
        "+faststart",   clip});
   if (!ffmpeg.waitForStarted())
     return false;
-  const int duration = demo ? window->property("storyDuration").toInt() : 32;
+  const int duration =
+      demo && !ambient ? window->property("storyDuration").toInt() : 32;
   for (int i = 0; i < fps * duration; ++i) {
     if (i &&
         !QMetaObject::invokeMethod(window, "tick", Q_ARG(QVariant, 1.0 / fps)))
       return false;
     if (demo) {
       auto state = window->property("mode").toString();
-      if (state != previous) {
+      int voice = window->property("timbre").toInt();
+      if (state != previous || voice != lastVoice) {
         qInfo() << "Cue frame" << i << state;
-        audio.chord(state, "warm", true, true, states);
+        audio.score(voice, state, "warm", true, state != "idle", 0, .5);
+        lastVoice = voice;
       }
       previous = state;
-      auto samples = audio.render(48000 / fps);
+      auto samples = audio.stereo(48000 / fps);
+      QMetaObject::invokeMethod(window, "discharge");
       if (pcm.write(reinterpret_cast<const char *>(samples.constData()),
                     samples.size() * 2) != samples.size() * 2)
         return false;
@@ -69,15 +74,78 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
   pcm.close();
   // Small early reflections give the glass notes a tail on phone speakers.
   QString mix = QString("afade=t=out:st=%1:d=2").arg(duration - 2);
-  if (states)
+  if (states && lastVoice == 0)
     mix = "aecho=0.85:0.9:83|149|241:0.18|0.11|0.06,volume=2.5,"
           "atrim=duration=" +
           QString::number(duration) + "," + mix;
+  if (lastVoice)
+    mix = "afade=t=in:d=0.35," + mix +
+          ",loudnorm=I=-21:LRA=10:TP=-2,aresample=48000";
   return QProcess::execute(
              qEnvironmentVariable("FFMPEG", "ffmpeg"),
              {"-loglevel", "error",     "-y",           "-i",    clip,
               "-f",        "s16le",     "-ar",          "48000", "-ac",
-              "1",         "-i",        pcm.fileName(), "-c:v",  "copy",
+              "2",         "-i",        pcm.fileName(), "-c:v",  "copy",
               "-af",       mix,         "-c:a",         "aac",   "-b:a",
-              "160k",      "-movflags", "+faststart",   path}) == 0;
+              "192k",      "-movflags", "+faststart",   path}) == 0;
+}
+
+// Uninterrupted listening studies, with no synthetic conversation or device
+// I/O.
+inline bool studies(const QVariantMap &catalog, Soundscape &audio) {
+  if (!QDir().mkpath("evidence/listening"))
+    return false;
+  const auto names = catalog["studio"].toMap()["voices"].toStringList();
+  for (int i = 0; i < names.size(); ++i) {
+    audio.stop();
+    audio.score(i, "idle", "warm", true, false, 0, .5);
+    const int duration = names[i] == "Understory" ? 96
+                         : names[i] == "Canopy"   ? 120
+                                                  : 75;
+    QProcess encoder;
+    encoder.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    encoder.start(qEnvironmentVariable("FFMPEG", "ffmpeg"),
+                  {"-v",
+                   "error",
+                   "-y",
+                   "-f",
+                   "s16le",
+                   "-ar",
+                   "48000",
+                   "-ac",
+                   "2",
+                   "-i",
+                   "pipe:0",
+                   "-af",
+                   QString("afade=t=in:d=0.45,afade=t=out:st=%1:d=5,loudnorm=I="
+                           "-21:LRA=10:TP=-2,aresample=48000")
+                       .arg(duration - 5),
+                   "-c:a",
+                   "aac",
+                   "-b:a",
+                   "192k",
+                   "-metadata",
+                   "title=Gyro · " + names[i],
+                   "-movflags",
+                   "+faststart",
+                   "evidence/listening/" + names[i] + ".m4a"});
+    if (!encoder.waitForStarted())
+      return false;
+    for (int frame = 0; frame < duration * 60; frame++) {
+      double a = frame * (6.28318530718 / 1920.);
+      audio.orbit(a, -a, a);
+      const auto samples = audio.stereo(800);
+      if (encoder.write(reinterpret_cast<const char *>(samples.constData()),
+                        3200) != 3200)
+        return false;
+      if (encoder.bytesToWrite() > 384000 && !encoder.waitForBytesWritten())
+        return false;
+    }
+    encoder.closeWriteChannel();
+    if (!encoder.waitForFinished() ||
+        encoder.exitStatus() != QProcess::NormalExit || encoder.exitCode())
+      return false;
+    qInfo() << "Rendered" << names[i];
+  }
+  return names.size() == 8;
 }

@@ -31,7 +31,7 @@ file(GLOB MOODS CONFIGURE_DEPENDS ../../../packages/garden-ui/src/lib/moods/*.ts
 set(CATALOG "${CMAKE_CURRENT_BINARY_DIR}/persona.json")
 add_custom_command(OUTPUT "${CATALOG}"
   COMMAND "${NODE}" generate.mjs "${CATALOG}"
-  DEPENDS generate.mjs CruxGarden.json ../src/mood.ts ../src/states.ts ../src/sound.ts ${MOODS}
+  DEPENDS generate.mjs studio.json CruxGarden.json ../src/mood.ts ../src/states.ts ../src/sound.ts ${MOODS}
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 set_source_files_properties("${CATALOG}" PROPERTIES QT_RESOURCE_ALIAS persona.json)
 qt_add_resources(gyro scene PREFIX "/" FILES Main.qml Orb.qml Presence.qml "${CATALOG}")

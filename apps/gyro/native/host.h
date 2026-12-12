@@ -1,7 +1,9 @@
 #pragma once
+#include "instrument.h"
 #include <QAudioSink>
 #include <QColor>
 #include <QFile>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -17,6 +19,8 @@
 // A small polyphonic pad. Retiring voices release while the next chord attacks.
 class Soundscape : public QObject {
   Q_OBJECT
+  Instrument instrument;
+  int selection = 0;
   struct Voice {
     double hz, volume, tone, phase = 0, amplitude = 0, wait = 0, decay = 0;
   };
@@ -29,11 +33,11 @@ class Soundscape : public QObject {
   void fill() {
     if (!out)
       return;
-    const int n = qMin<int>(2400, sink->bytesFree() / 2);
+    const int n = qMin<int>(2400, sink->bytesFree() / 4);
     if (n <= 0)
       return;
-    const auto samples = render(n);
-    out->write(reinterpret_cast<const char *>(samples.constData()), n * 2);
+    const auto samples = stereo(n);
+    out->write(reinterpret_cast<const char *>(samples.constData()), n * 4);
   }
 
 public:
@@ -98,15 +102,51 @@ public:
     while (voices.size() > 64)
       voices.removeFirst();
   }
+  QVector<qint16> stereo(int n) {
+    if (selection)
+      return instrument.render(n);
+    QVector<qint16> out;
+    out.reserve(n * 2);
+    for (auto value : render(n))
+      out << value << value;
+    return out;
+  }
+  void score(int timbre, const QString &mode, const QString &style, bool pad,
+             bool cue, int seed, double resonance) {
+    if (!timbre)
+      chord(mode, style, pad, cue, true);
+    else {
+      if (!selection)
+        instrument.silence();
+      instrument.configure(timbre, pad, seed, resonance, style);
+      if (cue)
+        instrument.cue(mode);
+    }
+    selection = timbre;
+  }
+  Q_INVOKABLE void pluck(int ring) {
+    if (!sink || ring < 0 || ring > 2)
+      return;
+    if (selection)
+      instrument.pluck(ring);
+    else if (voices.size() < 64)
+      voices.append({440. * std::exp2(ring * 4. / 12.), .08, .14, 0, 0, 0, 3});
+  }
+  Q_INVOKABLE double discharge() const {
+    return selection >= 6 ? instrument.discharge() : 0.;
+  }
+  Q_INVOKABLE void orbit(double x, double y, double z) {
+    instrument.orbit(x, y, z);
+  }
   Q_INVOKABLE void play(QString mode, QString style, bool pad, bool cue,
-                        bool click) {
+                        int timbre, int seed, double resonance) {
     if (!sink) {
       QAudioFormat format;
       format.setSampleRate(rate);
-      format.setChannelCount(1);
+      format.setChannelCount(2);
       format.setSampleFormat(QAudioFormat::Int16);
       sink = new QAudioSink(format, this);
-      sink->setBufferSize(5760);
+      sink->setBufferSize(11520);
       out = sink->start();
       if (!out) {
         stop();
@@ -114,13 +154,12 @@ public:
       }
       timer.start(12);
     }
-    chord(mode, style, pad, cue);
-    if (click)
-      voices.append({880, .045, .05, 0, 0, 0, 47});
+    score(timbre, mode, style, pad, cue, seed, resonance);
     fill();
   }
   Q_INVOKABLE void stop() {
     timer.stop();
+    instrument.silence();
     voices.clear();
     if (sink) {
       sink->stop();
@@ -134,11 +173,71 @@ public:
 class Host : public QObject {
   Q_OBJECT
   const QVariantMap defaults;
+  const QVariantMap studio;
   QByteArray pending;
   bool discard = false;
 
 public:
-  explicit Host(const QVariantMap &data) : defaults(data["mood"].toMap()) {}
+  explicit Host(const QVariantMap &data)
+      : defaults(data["mood"].toMap()), studio(data["studio"].toMap()) {}
+  // Decode only an explicitly chosen local image. Keep colors, never a path.
+  Q_INVOKABLE QVariantMap sample(const QUrl &url) const {
+    if (!url.isLocalFile())
+      return {};
+    QImageReader image(url.toLocalFile());
+    auto size = image.size();
+    if (!size.isValid() || size.isEmpty() || size.width() > 16384 ||
+        size.height() > 16384)
+      return {};
+    image.setScaledSize(
+        size.scaled(72, 72, Qt::KeepAspectRatio).expandedTo({1, 1}));
+    const auto pixels = image.read();
+    if (pixels.isNull())
+      return {};
+    struct Bin {
+      double r = 0, g = 0, b = 0, count = 0;
+    };
+    std::array<Bin, 24> bins{};
+    double peak = 0;
+    Bin selected;
+    for (int y = 0; y < pixels.height(); ++y)
+      for (int x = 0; x < pixels.width(); ++x) {
+        auto color = pixels.pixelColor(x, y);
+        if (color.alpha() < 100)
+          continue;
+        auto &bin = bins[std::max(0, color.hue()) / 15];
+        bin.r += color.redF();
+        bin.g += color.greenF();
+        bin.b += color.blueF();
+        bin.count += 1;
+      }
+    for (auto bin : bins)
+      if (bin.count > 0) {
+        const auto mean = QColor::fromRgbF(bin.r / bin.count, bin.g / bin.count,
+                                           bin.b / bin.count);
+        double score = std::sqrt(bin.count) * (.12 + mean.saturationF()) *
+                       (.24 + mean.valueF());
+        if (score > peak) {
+          selected = bin;
+          peak = score;
+        }
+      }
+    if (peak == 0)
+      return {};
+    auto pigment = QColor::fromRgbF(selected.r / selected.count,
+                                    selected.g / selected.count,
+                                    selected.b / selected.count);
+    auto tone = [&](double sat, double light) {
+      return QColor::fromHsvF(std::max(0.f, pigment.hueF()),
+                              pigment.saturationF() * sat, light)
+          .name();
+    };
+    return {{"plasmaField",
+             tone(.73, .068) + " " + tone(.95, .39) + " " + tone(.76, .83)},
+            {"personaIdleColor", tone(.53, 1.)},
+            {"accent", tone(.53, 1.)},
+            {"plasmaTint", tone(.86, .16)}};
+  }
   Q_INVOKABLE bool save(const QUrl &url, const QVariantMap &mood) {
     QSaveFile file(url.toLocalFile());
     auto bytes = QJsonDocument(QJsonObject::fromVariantMap(mood)).toJson();
@@ -153,6 +252,13 @@ public:
     if (!doc.isObject())
       return {};
     auto mood = defaults;
+    static const QMap<QString, QString> options = {
+        {"personaMaterial", "materials"},
+        {"personaEnvironment", "places"},
+        {"personaAtmosphere", "layers"},
+        {"personaNucleus", "nuclei"},
+        {"personaVoice", "voices"},
+        {"personaTemperament", "personalities"}};
     const auto tokens = doc.object();
     for (auto i = tokens.begin(); i != tokens.end(); ++i) {
       auto k = i.key();
@@ -167,6 +273,11 @@ public:
       if (k == "plasmaTint" && s.startsWith("#") &&
           !QColor::fromString(s).isValid())
         return {};
+      if (options.contains(k) && !studio[options[k]].toStringList().contains(s))
+        return {};
+      if ((k == "personaDaylight" || k == "personaRituals") && s != "on" &&
+          s != "off")
+        return {};
       bool numeric = false;
       defaults[k].toString().toDouble(&numeric);
       if (numeric &&
@@ -177,7 +288,20 @@ public:
            k == "motionScale" || k == "fontScale" || k == "filmGrain")) {
         bool ok = false;
         double x = s.toDouble(&ok);
-        if (!ok || !std::isfinite(x) || x < 0 || x > 10 ||
+        if (!ok || !std::isfinite(x) || x < 0 ||
+            x > (k == "personaSignature" ? 9999 : 10) ||
+            (k == "personaSignature" && std::floor(x) != x) ||
+            (k == "personaOrbitCount" &&
+             (x < 1 || x > 3 || std::floor(x) != x)) ||
+            (k == "personaSpacing" && (x < .8 || x > 1.65)) ||
+            (k == "personaThickness" && (x < .5 || x > 1.2)) ||
+            (k == "personaCoreScale" && (x < .45 || x > 1.55)) ||
+            (k == "personaTrail" && x > 2) ||
+            (k == "personaTrailLength" && (x < .5 || x > 7)) ||
+            (k == "personaDensity" && x > 2) ||
+            (k == "personaDetail" && x > 1.5) ||
+            (k == "personaRelief" && x > 2) ||
+            (k == "personaResonance" && x > 1) ||
             (k.endsWith("Size") && x < .1) ||
             ((k == "personaPlasma" || k == "personaPearlescence" ||
               k == "plasmaOpacity") &&
