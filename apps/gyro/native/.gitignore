@@ -1,0 +1,29 @@
+/build*/
+
+# Keep generated movies and animated previews local.
+*.mp4
+*.mov
+*.m4v
+*.webm
+/evidence/**/*.webp
+/evidence/**/*.gif
+
+# Retain selected stills and the sound study.
+/evidence/*.png
+!/evidence/orb.png
+!/evidence/desktop.png
+!/evidence/studio.png
+/evidence/Gyro-Studio-Phone.zip
+/evidence/listening/*.m4a
+!/evidence/listening/Understory.m4a
+!/evidence/rotation.png
+!/evidence/personality.png
+!/evidence/progress.png
+!/evidence/gimbal.png
+!/evidence/Gimbal-axes.png
+!/evidence/Orbit-and-Gimbal.png
+!/evidence/Gyro-Loop.png
+!/evidence/Gyro-Icon.png
+!/evidence/Crux-Garden-Square.png
+!/evidence/Crux-Garden-Horizontal.png
+!/evidence/Crux-Garden-*-Large-Type.png

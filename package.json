@@ -1,0 +1,37 @@
+{
+  "name": "crux-garden-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "packages/garden-ui",
+    "apps/gyro"
+  ],
+  "engines": {
+    "node": ">=22.19.0 <23"
+  },
+  "scripts": {
+    "setup": "npm ci",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run build:gyro",
+    "gyro": "npm run dev --workspace @cruxgarden/gyro",
+    "build:gyro": "npm run build --workspace @cruxgarden/gyro"
+  },
+  "devDependencies": {
+    "vite": "6.4.3",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3",
+    "@vitejs/plugin-react": "4.7.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@types/node": "25.3.5"
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "overrides": {
+    "react": "$react",
+    "react-dom": "$react-dom"
+  }
+}

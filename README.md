@@ -1,5 +1,13 @@
 # Crux Garden
 
+## Gyro and Plasma
+
+[Gyro](docs/projects/gyro/README.md) is the Crux Garden persona prototype. [Plasma](ROADMAP.md#plasma-mood) is the default Mood. See the [native build instructions](apps/gyro/native/README.md#run), [logo studies](apps/gyro/native/README.md#crux-garden-logo) and [current handoff](NEXT-AGENT-HANDOFF.md).
+
+Use the Node version in `.nvmrc` and run `npm ci` at the repository root. Run `npm run gyro` for the WebGL reference and `npm run verify` for its typecheck and build. The Qt Quick version has its own build and CTest suite.
+
+## Crux Garden Home
+
 Project documentation and discovery work for Crux Garden Home.
 
 - [Omarchy remote access and development guide](docs/omarchy-remote-access-guide.md) — SSH, Moonlight/Sunshine, headless operation and working from a Mac.
