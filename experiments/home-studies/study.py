@@ -22,8 +22,8 @@ def sources(name):
         yield path
 
 
-def prepare(name):
-    work = HERE / ".work" / name
+def prepare(name, *, output=None):
+    work = HERE / ".work" / (output or name)
     (work / "evidence").mkdir(parents=True, exist_ok=True)
     for src in sources(name):
         shutil.copyfile(src, work / src.name)

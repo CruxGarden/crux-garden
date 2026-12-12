@@ -4,7 +4,8 @@ These are runnable studies and measurements for [Home](../../docs/projects/home/
 
 | Start with | What to look for |
 | --- | --- |
-| [finalgyro](native/finalgyro) | Botanical Plasma, three fixed axes, symmetric logo poses, pearl counter-rotation and glass sweeps |
+| [Motion proofs](motion/README.md) | Current mark, Orbital and Gimbal, plus Precession and Resonance concepts |
+| [finalgyro](native/finalgyro) | Earlier balanced Botanical logo with optically equalized spans |
 | [joy](native/joy) | Delighted briefly intensifies the Idle finish |
 | [encounter](native/encounter) | Reversible conversation entry in Deep Space, panel choreography and input handling |
 | [chrome-study](native/chrome-study), [silver-home](native/silver-home), [sky-home](native/sky-home) | Reflections and refraction, glass panels and alternate environments |

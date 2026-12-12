@@ -195,7 +195,7 @@ int main(int argc, char **argv) {
   if (scenery &&
       !QMetaObject::invokeMethod(window, "study", Q_ARG(QVariant, 0)))
     return 1;
-  if ((gimbal || args.contains("--orbit")) &&
+  if ((gimbal || args.contains("--orbit") || args.contains("--orbital")) &&
       !QMetaObject::invokeMethod(
           window, "change", Q_ARG(QVariant, QString("personaMechanism")),
           Q_ARG(QVariant, QString(gimbal ? "Gimbal" : "Orbit"))))

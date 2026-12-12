@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**Gyro · December 12, 2026.** The [canonical static mark](docs/projects/home/design/gyro-mark.png) is a true frame of Orbital. Keep unequal ring radii and natural asymmetry. The two [motion choices](docs/projects/home/design/motion.md#motion-choices) are Orbital and Gimbal. [Precession and Resonance](experiments/home-studies/motion/README.md) are experiments only.
+
 **Start here · December 12, 2026.** A checkout of `main` now includes the [Home studies](experiments/home-studies/README.md), [40 selected mockups](docs/projects/home/design/screens.md), [Qt distribution review](ROADMAP.md#qt-distribution-review) and [media ownership proposal](ROADMAP.md#media-ownership). Follow the [clean checkout instructions](#continue-from-a-clean-checkout). The Home scenes use a separate build of Plasma Native.
 
 **December 12, 2026 · Recovered experiments.** [Home studies](experiments/home-studies/README.md) contains 23 native snapshots, including the later Botanical renderer, Delighted, reflection and conversation experiments, the Home mockup generator and benchmark records. Run the checks in the archive guide. Use the tracked versions for future changes. The production Home runtime and device qualification remain open.
@@ -10,7 +12,11 @@
 
 **Media ownership · December 12, 2026.** [MVP proposal](ROADMAP.md#media-ownership) — Aim for one verified way to buy and keep a local copy in each supported media category. Use existing sellers. Where no suitable source exists, keep local import available and defer purchasing.
 
-**Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](ROADMAP.md#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
+**Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](ROADMAP.md#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is the brand reference. Installing it as the app icon is a separate step. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
+
+## Gyro motion checkpoint
+
+December 12 · The native studio labels its two existing mechanisms Orbital and Gimbal. The separate motion host renders the current mark and four silent comparisons. The installed icon and historical presets stay unchanged. Native CTest covered both mechanism names and the retained Orbit token. On Qt 6.9.3 with Metal, all five local MP4s decoded at 60 fps for 24 seconds. Compare the two experiments before assigning them to states. No movies belong in Git.
 
 ## Gyro on main
 
@@ -23,7 +29,7 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ### Continue from a clean checkout
 
 1. Read [AGENTS.md](AGENTS.md). With Python 3 and zsh, run `python3 experiments/home-studies/verify.py` from the root. Expect 23 studies and two matching measurement summaries. On a machine with work in progress, use a separate worktree and leave existing files intact.
-2. For visual work, follow the [build instructions](experiments/home-studies/README.md). Start with `finalgyro` for the independent axes and pearl, `joy` for Delighted and `encounter` for the reversible camera and panels. Use the [Botanical Plasma visuals](docs/projects/home/design/README.md) for Home. Deep Space demonstrates motion. The original Gyro defaults predate these choices.
+2. For visual work, follow the [build instructions](experiments/home-studies/README.md). Start with the [motion proof](experiments/home-studies/motion/README.md) for the mark and axes, `joy` for Delighted and `encounter` for the reversible camera and panels. Use the [Botanical Plasma visuals](docs/projects/home/design/README.md) for Home. Deep Space demonstrates motion. The original Gyro defaults predate these choices.
 3. The Home scenes need [Plasma Native at 09ecfb7](https://github.com/CruxGarden/plasma-ui/tree/09ecfb73c589634b108802287496139591a5b886/plasma-native) built for the same Qt kit. The mockup renderer substitutes artwork when local files are missing. Movies and source photos stay local. See the [tested scope](docs/handoffs/home-plasma.md) before interpreting benchmarks.
 4. For the next implementation task, follow the [first UI steps](docs/projects/home/README.md#first-implementation) or the [OS-13 proof](docs/projects/os/README.md#development-image), according to the assignment. Linux performance, real household services and release compliance remain unverified. Leave merges to Daniel unless explicitly delegated.
 

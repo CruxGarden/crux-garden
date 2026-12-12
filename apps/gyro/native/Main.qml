@@ -144,8 +144,9 @@ ApplicationWindow {
             change("personaAtmosphere", e.atmosphere);
         if (catalog.studio.personalities.includes(e.temperament))
             change("personaTemperament", e.temperament);
-        if (catalog.studio.mechanisms.includes(e.mechanism))
-            change("personaMechanism", e.mechanism);
+        const mechanism = e.mechanism === "Orbital" ? "Orbit" : e.mechanism;
+        if (catalog.studio.mechanisms.includes(mechanism))
+            change("personaMechanism", mechanism);
         if (catalog.studio.axes.includes(e.axis))
             change("personaAxis", e.axis);
         if (typeof e.speed === "number" && host.validRotationRate(e.speed))
@@ -463,6 +464,7 @@ ApplicationWindow {
         required property string label
         required property string token
         required property var options
+        property var labels: options
         width: parent.width
         height: 36
         Copy {
@@ -478,7 +480,7 @@ ApplicationWindow {
             Accessible.name: pick.label
             font.family: win.family(win.mood.fontBody)
             font.pixelSize: 15 * Number(win.mood.fontScale)
-            model: pick.options
+            model: pick.labels
             currentIndex: pick.options.indexOf(pick.token === "personaState" ? win.mode : win.mood[pick.token])
             onActivated: i => {
                 if (pick.token === "personaEdition")
@@ -844,9 +846,11 @@ ApplicationWindow {
                     options: catalog.stateKeys
                 }
                 Pick {
-                    label: "Mechanism"
+                    label: "Motion"
                     token: "personaMechanism"
                     options: catalog.studio.mechanisms
+                    // Keep the stored Mood identifier shared with the archived studies.
+                    labels: options.map(name => name === "Orbit" ? "Orbital" : name)
                 }
                 Pick {
                     label: "Axis"

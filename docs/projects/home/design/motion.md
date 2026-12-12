@@ -6,13 +6,19 @@
 
 ![Idle beside Delighted, with the same white pearl and a more colorful glass edge](screens/joy.jpg)
 
-- Keep the small luminous pearl centered. The rings carry the silhouette. The static mark has equal projected inner spans and a circular outer rim. Use the [Botanical mark](gyro-mark.png) for comparison.
-- Give each ring one fixed axis through the center. The outer axis is vertical. The two inner axes are mirrored at ±45° to vertical. The inner rings turn in opposite directions, independently of the outer ring. The pearl’s surface turns opposite the outer ring about the same vertical axis.
+- The [canonical mark](gyro-mark.png) freezes the opening Orbital pose. Keep the pearl centered and the outer rim circular at rest. The inner rings have different radii for clearance. That slight asymmetry gives Gyro character and makes sense as soon as it turns.
+- **Orbital** is the default. Give each ring one fixed diameter through the center. The outer axis is vertical. The inner axes are mirrored at ±45° to vertical. The inner rings turn in opposite directions. The pearl turns about the vertical axis opposite the outer ring.
 - Use slow continuous full rotations. All three rings pass in front of and behind the pearl. Check depth order at crossings, including edge-on poses. Keep translucent sweeps faint. Avoid oscillation, unexpected pauses and phase resets.
-- Let the projected mark return to symmetry periodically. The logo study blends the inner radii toward a common span near alignment and softens the trails. This is an optical treatment. It changes projected geometry while the bearings keep turning. Treat this as stylized orbital motion.
+- Keep each ring circular and its radius constant through the logo cycle. Never mirror the output, stretch the inner ring, compress depth or retime the bearings to force matching spans. For a still or reduced motion, use the actual resting geometry. Review at favicon and avatar sizes.
 - Keep the camera still during listening, thinking and speaking. A deliberate change between Home and conversation is the reason to move it. Audio level may affect a subtle light response, never the camera or apparent size. Keep the baseline silent. Sound effects are optional and no backing track is required.
 
-The fixed axes and three crossings describe the later Home study. The earlier [native Orbit and logo presets](../../gyro/README.md) have different defaults. Their names and controls describe that prototype.
+## Motion choices
+
+**Gimbal** is the second choice. The outer frame carries a hinge, which carries the spinning wheel. Each joint continues through a full turn in its own frame. A moving inlay makes the rotor spin legible. This is driven motion. It does not model forces.
+
+Use **Motion** for Orbital and Gimbal. Set speed independently. Preserve the existing progress indicator with its full-size rim when either motion enters a task.
+
+[Four motion proofs](../../../../experiments/home-studies/motion/README.md) compare the choices with two candidates. **Precession** carries the whole assembly around a leaning axis, worth exploring for quiet idle. **Resonance** uses a 3∶2∶1 rhythm, worth exploring for thinking. Neither state mapping is selected. The [earlier native prototype](../../../../apps/gyro/native/README.md#mechanism) still uses its original open-rim avatar and previous logo renderer.
 
 ## Expression
 

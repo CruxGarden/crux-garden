@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**Gyro · December 12, 2026.** The [canonical static mark](docs/projects/home/design/gyro-mark.png) is a true frame of Orbital. Keep unequal ring radii and natural asymmetry. The two [motion choices](docs/projects/home/design/motion.md#motion-choices) are Orbital and Gimbal. [Precession and Resonance](experiments/home-studies/motion/README.md) are experiments only.
+
 **Distribution · December 12, 2026.** [Qt review and release checks](#qt-distribution-review) cover commercial hardware and MIT source publication.
 
 **December 12, 2026 · Experiment preservation.** [Home studies](experiments/home-studies/README.md) retains the source and measurements behind the Home designs. Compare the archived studies before porting the chosen behavior into the device UI. The integration and Linux hardware tests remain open.
@@ -12,7 +14,7 @@
 
 **Media ownership · December 12, 2026.** [MVP proposal](#media-ownership) — Aim for one verified way to buy and keep a local copy in each supported media category. Use existing sellers. Where no suitable source exists, keep local import available and defer purchasing.
 
-**Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
+**Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is the brand reference. Installing it as the app icon is a separate step. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
 
 ## Plasma Mood
 

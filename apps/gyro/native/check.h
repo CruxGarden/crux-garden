@@ -279,6 +279,13 @@ inline bool checkGimbal(QQuickWindow *w, Host &host) {
   const auto record = [&](double residual) {
     error = std::max(error, std::abs(residual));
   };
+  host.consume("{\"mechanism\":\"Gimbal\"}\n");
+  if (!driver->property("linked").toBool())
+    return false;
+  host.consume("{\"mechanism\":\"Orbital\"}\n");
+  if (driver->property("linked").toBool() ||
+      w->property("mood").toMap()["personaMechanism"] != "Orbit")
+    return false;
   QImage orbit;
   for (const QString &mount : QStringList{"Orbit", "Horizontal pivot",
                                           "Vertical pivot", "Vertical rotor"}) {

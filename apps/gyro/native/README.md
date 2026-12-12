@@ -18,7 +18,7 @@ For the larger Glide variant, use `--large-wordmark` with either layout and set 
 
 The Glide previews use `--speed=1` for one full turn in 32 seconds. The rings align every 16 seconds while the light and pearl retain their original pace. Render into a separate working directory with an `evidence/` folder to keep both speeds.
 
-The selected logo pairs Gyro with Cormorant Garamond. The inner ellipses sit about 46.6° above horizontal at alignment. Twice per turn, the logo eases the visible hoops into equal spans, brings the outer rim face-on and softens the trails. Both bearings keep turning. This optical treatment applies only to logo views. The avatar, Gimbal and task displays retain their own geometry.
+For the current mark, use the [Orbital proof](../../../experiments/home-studies/motion/README.md). The earlier studies here pair Gyro with Cormorant Garamond. The inner ellipses sit about 46.6° above horizontal at alignment. Twice per turn, the logo eases the visible hoops into equal spans, brings the outer rim face-on and softens the trails. Both bearings keep turning. This optical treatment applies only to logo views. The avatar, Gimbal and task displays retain their own geometry.
 
 Run from this directory with the native build and ffmpeg available. The icon export mirrors the silhouette on both axes with a mint-to-violet gradient. The movies show 32 seconds of motion at 60 fps, reaching the mark every eight seconds at 2×.
 
@@ -32,13 +32,13 @@ done
 
 ## Mechanism
 
-Gyro opens in **Orbit**. The inner hoops make continuous turns in opposite directions around two fixed, inclined axes. Their near arcs cross the pearl in alternation. The far arcs disappear behind it. The outer hoop maintains an open silhouette. In Serene Idle at Glide, the first pass arrives four seconds in, then another every eight seconds. **Orbit depth** (`personaOrbitDepth`, 0–1) controls the tilt of the axes. At 1 each hoop passes over the center twice a turn. At 0 the pearl stays clear. Small icons use the open view for readability.
+The studio offers **Motion → Orbital** (default) and **Gimbal**. Speed is independent. In this earlier Orbital implementation, the rim stays open. The inner hoops make continuous turns in opposite directions around two fixed, inclined axes. Their near arcs cross the pearl in alternation. The far arcs disappear behind it. In Serene Idle at Glide, the first pass arrives four seconds in, then another every eight seconds. **Orbit depth** (`personaOrbitDepth`, 0–1) controls the tilt of the axes. At 1 each hoop passes over the center twice a turn. At 0 the pearl stays clear. Small icons use the open view for readability.
 
 [Orbit and vertical Gimbal](evidence/Orbit-and-Gimbal.png)
 
 Choose **Gimbal** for a driven mechanism. [Gimbal.js](Gimbal.js) builds the outer support, perpendicular hinge and wheel axle from three independent angles. Each angle advances in one direction through a full turn. Inlays show the wheel spinning relative to its cage. Movement exposes rotor, hinge and outer speeds. This is prescribed motion with implied bearings. It does not simulate torque or inertia.
 
-Select the mechanism with `--orbit` or `--gimbal`, set the Mood token `personaMechanism`, or send `{"mechanism":"Orbit"}` or `{"mechanism":"Gimbal"}` over the event stream.
+Select `--orbital` or `--gimbal`, or send `{"mechanism":"Orbital"}` or `{"mechanism":"Gimbal"}`. The stored `personaMechanism` values remain `Orbit` and `Gimbal`. The `--orbit` flag and `Orbit` event spelling remain available.
 
 ## Axis
 

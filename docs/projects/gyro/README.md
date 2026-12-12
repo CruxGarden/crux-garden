@@ -6,8 +6,8 @@
 
 **Plasma is the default Crux Garden Mood.** Gyro is the reference for how its light and motion should feel across the interface. See the [MVP proposal](../../../ROADMAP.md#plasma-mood) for customization scope.
 
-- **Silhouette.** Keep the circle from the existing circled plus. The crossing rings suggest the two strokes turning in depth around a small luminous pearl. The [static mark](../../../apps/gyro/native/evidence/Gyro-Icon.png) mirrors across both axes. Gyro remains a candidate for the app icon. The current icon stays in place pending a decision.
-- **Motion.** Give the rings continuous opposing turns with a constant inclination. Let them pass in front of and behind the pearl. Keep translucent sweeps subtle, the camera still and the scale steady through state changes. The logo briefly returns to the symmetrical mark twice per turn. Use the static mark for a still presentation.
+- **Silhouette.** The [canonical Gyro mark](../home/design/gyro-mark.png) is a frame of the Orbital animation. The ring diameters differ to give the tubes clearance. Keep this subtle asymmetry, the centered pearl and the circular rim. The older mirrored studies are historical. Replacing the installed application icon remains a separate rollout decision.
+- **Motion.** Offer Orbital by default and Gimbal as the linked alternative, with speed set independently. The [motion guide](../home/design/motion.md#motion-choices) distinguishes these choices from the Precession and Resonance proofs. Keep the camera steady through state changes and the sweeps translucent.
 - **Material and setting.** Use a dark garden with just a suggestion of botanical detail. Keep leaves off the rings and omit clouds and light shafts. Let mint and violet glints follow the glass as it turns. Carry that restraint into the [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/README.md#pearl-rim-study).
 - **Wordmark.** Pair the flatter Gyro mark with “Crux Garden” in Cormorant Garamond. The [horizontal and square studies](../../../apps/gyro/native/README.md#crux-garden-logo) compare 2× and Glide timing, with an additional 10% larger name at Glide. Final logo speed and type size remain open. Keep logo loops silent.
 
@@ -15,7 +15,7 @@
 
 [Crossing still](../../../apps/gyro/native/evidence/Gyro-Loop.png) · [Comparison with Gimbal](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.png) · [Render locally](../../../apps/gyro/native/README.md#reproduce-the-evidence)
 
-Daniel liked the moment the near arc passes across the pearl while the far arc disappears behind it. Keep that depth cue and continuous opposing full turns. The native default is Orbit at Glide, with an open outer frame. The selected loop uses 2× speed. Set [Orbit depth](../../../apps/gyro/native/README.md#mechanism) to zero for the clear-center study.
+The earlier native prototype opens in Orbital at Glide with an open outer frame. The later [canonical motion study](../../../experiments/home-studies/motion/README.md) turns all three rings across the pearl. Near arcs pass in front and far arcs disappear behind it. Use the later study for the brand.
 
 Gimbal is a separate driven mechanism with [three mount choices](../../../apps/gyro/native/README.md#axis). The rotor, hinge and outer support now complete full turns. Backing music is retired. Transition, tap and completion effects are opt-in.
 
