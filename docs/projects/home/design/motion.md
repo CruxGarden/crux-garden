@@ -1,0 +1,58 @@
+# Gyro · motion for Home
+
+[Visual guide](README.md) · [Screen inventory](screens.md) · [Native Gyro prototype](../../../../apps/gyro/native/README.md)
+
+## Recognition and depth
+
+![Idle beside Delighted, with the same white pearl and a more colorful glass edge](screens/joy.jpg)
+
+- Keep the small luminous pearl centered. The rings carry the silhouette. The static mark has equal projected inner spans and a circular outer rim. Use the [Botanical mark](gyro-mark.png) for comparison.
+- Give each ring one fixed axis through the center. The outer axis is vertical. The two inner axes are mirrored at ±45° to vertical. The inner rings turn in opposite directions, independently of the outer ring. The pearl’s surface turns opposite the outer ring about the same vertical axis.
+- Use slow continuous full rotations. All three rings pass in front of and behind the pearl. Check depth order at crossings, including edge-on poses. Keep translucent sweeps faint. Avoid oscillation, unexpected pauses and phase resets.
+- Let the projected mark return to symmetry periodically. The logo study blends the inner radii toward a common span near alignment and softens the trails. This is an optical treatment. It changes projected geometry while the bearings keep turning. Treat this as stylized orbital motion.
+- Keep the camera still during listening, thinking and speaking. A deliberate change between Home and conversation is the reason to move it. Audio level may affect a subtle light response, never the camera or apparent size. Keep the baseline silent. Sound effects are optional and no backing track is required.
+
+The fixed axes and three crossings describe the later Home study. The earlier [native Orbit and logo presets](../../gyro/README.md) have different defaults. Their names and controls describe that prototype.
+
+## Expression
+
+| State | Visual cue and behavior |
+| --- | --- |
+| [Idle](screens/home.jpg) | Pearl `#9FE8D0`, highlight `#EFF4EC`, dark glass `#102321`. Grade reflections from lilac `#B995CD` through jade `#48C69B` to straw `#E9D6A0`. |
+| [Listening](screens/listen.jpg) | Mint response, clear capture indicator, destination and stop control. Keep text entry available. |
+| [Thinking](screens/think.jpg) | Cooler violet reflection, visible status and cancellation. Keep the rotation continuous. |
+| [Speaking](screens/speak.jpg) | Warm reflected light, legible response and a way to interrupt. [Review consequential actions](screens/allow.jpg) separately. |
+| [Delighted](screens/joy.jpg) | Intensify Idle’s rim colors, hold briefly, then settle back. Keep the pearl, silhouette and angular motion. Retire the earlier whole-ring rainbow cycle for this direction. |
+| [Muted](screens/mute.jpg) or unavailable | Suppress capture when physically muted. Explain the state in words and offer text or ordinary search where available. |
+
+The local eight-second Metal Delighted study used a smooth 1.32 s rise beginning at 1.15 s, then a 1.75 s return beginning at 5.25 s. At peak it increased the bevel’s iridescent mix input from 0.21 to 0.53, scaled the ring color’s distance from luminance by 1.92 and its brightness by 1.08. Those values describe one shader and a comparison clip. Normalize for the chosen renderer and use the still to judge restraint.
+
+## Reversible conversation transition
+
+A tap on Gyro or the microphone, or Space in the Qt study, starts entry. Move toward a close view along a shallow arc with a fixed lens. Let the world stay continuous. Keep one progress value from 0 to 1 and advance or reverse it from its current value. The local Deep Space prototype used 2.32 s for full travel and quintic easing `6t⁵ − 15t⁴ + 10t³` on each clamped interval. Use these as starting measurements.
+
+| Progress during entry | Movement |
+| --- | --- |
+| 0–100% | Move the projected center from (73.6%, 41.3%) to (50%, 37.5%). The native study interpolated inverse camera distance from 1/6.60 to 1/3.54. |
+| 1–42% | Clock, mark and top controls lift above the frame. |
+| 1–52% | Mood, navigation and player descend in staggered order. Glass, artwork and controls move together. |
+| 4–59% | Date, greeting and search travel left in sequence. |
+| 59–65% | Retire the Home glass layer once its visible contents clear the frame. |
+| 55–96% | Bring in Back and the listening cue. Reveal the conversation overlay from 61–90%. |
+
+On Home or Escape, reverse the same path. Return focus to the initiating control. Disable hidden controls during travel. Test reversal near both ends and midway. Reduced motion uses a short dissolve with no camera travel or displaced panels. A capture indicator must remain visible whenever input is live, even during transitions. The demo conversation was scripted.
+
+For compact progress feedback, keep the outer progress ring at the normal footprint and shrink only the inner assembly. Preserve a clear gap. Treat this as a component experiment.
+
+## Performance reference
+
+The local Qt 6.9.3 OpenGL Deep Space study on a 12-core CPU / 18-core GPU M3 Pro measured these mean GPU times per new scene frame. The scenes included Home, camera travel and a scripted conversation.
+
+| Render size | Home | Travel | Close-up | 95th percentile update gap |
+| --- | ---: | ---: | ---: | ---: |
+| 1920 × 1200 | 5.88 ms | 5.63 ms | 6.65 ms | 23.8 ms |
+| 2880 × 1800 | 6.11 ms | 6.34 ms | 7.59 ms | 23.5 ms |
+
+During seconds 1–24 the app averaged 62.5 distinct updates/s with roughly 38–39% of one CPU core. Device-wide GPU activity was about 63% and 73% respectively. Duplicate Qt callbacks measured zero GPU draw time. The Mac was locked, longer runs slowed after about 30 s, and actual display presentation was unverified. No live inference ran. These results apply only to that scene and machine.
+
+Aim for evenly spaced 60 fps during interaction. Evaluate a 30 fps idle option and adaptive sampling on modest hardware. Before setting requirements, measure foreground display intervals, GPU time, CPU load, power and sustained behavior on real targets with inference and playback running. Validate the complete renderer separately from the Metal expression study.

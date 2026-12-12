@@ -2,6 +2,8 @@
 
 ## Plasma and the Crux Garden mark
 
+**Home styling · December 12, 2026.** Follow [the Home motion guide](../home/design/motion.md) for the three independent axes, counter-rotating pearl, conversation travel and richer Idle treatment for Delighted. Use the [Botanical mark](../home/design/gyro-mark.png) alone in the Home header. The native preset descriptions below document earlier runnable studies.
+
 **Plasma is the default Crux Garden Mood.** Gyro is the reference for how its light and motion should feel across the interface. See the [MVP proposal](../../../ROADMAP.md#plasma-mood) for customization scope.
 
 - **Silhouette.** Keep the circle from the existing circled plus. The crossing rings suggest the two strokes turning in depth around a small luminous pearl. The [static mark](../../../apps/gyro/native/evidence/Gyro-Icon.png) mirrors across both axes. Gyro remains a candidate for the app icon. The current icon stays in place pending a decision.

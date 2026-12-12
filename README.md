@@ -8,6 +8,8 @@ Use the Node version in `.nvmrc` and run `npm ci` at the repository root. Run `n
 
 ## Crux Garden Home
 
+Start with the [Botanical Plasma design guide](docs/projects/home/design/README.md), [MVP screen inventory](docs/projects/home/design/screens.md) and [Gyro conversation choreography](docs/projects/home/design/motion.md). These are visual references for building Home.
+
 Project documentation and discovery work for Crux Garden Home.
 
 - [Omarchy remote access and development guide](docs/omarchy-remote-access-guide.md) — SSH, Moonlight/Sunshine, headless operation and working from a Mac.
