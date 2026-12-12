@@ -2,7 +2,7 @@
 
 [Installation and controls](INSTALL.md) · [OS plan](../../docs/projects/os/README.md) · [Home](../../docs/projects/home/README.md)
 
-A private Fedora 44 bootc experiment for OS-13. See [ARM64 and Try Crux Garden](#arm64-and-try-crux-garden) for the second installer and previews. Anaconda installs an embedded OCI directory offline. On startup greetd opens a single Cage Wayland session on VT1 as an unprivileged user. The owner uses a separate console on VT2. SSH and automatic image updates are masked. This POC trusts the installation medium. Check the ISO digest before use. The installed image references a path on that medium and has no long-term update source.
+A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS releases](../release/README.md). See [ARM64 and Try Crux Garden](#arm64-and-try-crux-garden) for the second installer and previews. Anaconda installs an embedded OCI directory offline. On startup greetd opens a single Cage Wayland session on VT1 as an unprivileged user. The owner uses a separate console on VT2. SSH and automatic image updates are masked. This POC trusts the installation medium. Check the ISO digest before use. The installed image references a path on that medium and has no long-term update source.
 
 The renderer uses the encounter study, Opal ring shader, final Orb component, native Plasma module and the same TV adjustments for 8-bit RGB, dithering and anti-aliasing. The console selects the active display, scales the 960 × 540 layout and preserves its aspect ratio. Use one connected display at boot. The greeting and conversation use fixed samples. This build has no real voice processing or household services.
 
