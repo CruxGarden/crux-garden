@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**Platform · December 12, 2026.** [Home architecture and MVP](docs/projects/home/README.md) · [0101 · Platform decision](docs/adr/0101-home-platform.md) · [OS sequence](docs/projects/os/README.md). Build the device console in Qt Quick. Prove Fedora bootc in a VM before choosing the base. The proposed standard image includes Home and an owner CLI.
+
 **Home · December 12, 2026.** [Botanical Plasma](#home-visual-direction) defines the shell, Gyro conversation and visual review criteria for Home. Design reference complete. Implementation remains open.
 
 **Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
@@ -18,9 +20,11 @@ Use the [Botanical treatment](docs/projects/home/design/README.md) for the first
 
 ## Home visual direction
 
+Use [the platform decision](docs/adr/0101-home-platform.md) for the device host and the [Home stories](docs/projects/home/README.md#mvp-stories-to-prove) for functional scope.
+
 Use [Home in Botanical Plasma](docs/projects/home/design/README.md) as the visual acceptance reference. Preserve the quiet botanical field, pearl glass, icon-only header and reversible transition to a centered Gyro. The [screen inventory](docs/projects/home/design/screens.md) groups the proposed surfaces and alternate states. [Motion and performance notes](docs/projects/home/design/motion.md) distinguish measured results from targets.
 
-Start with the same Home layout with AI available and off. Check activation, interruption and return with reduced motion as well as full motion. Then verify dense content, TV focus, touch layouts and recovery states. Product scope, engine selection, supported integrations and minimum hardware remain separate decisions.
+Start with the same Home layout with AI available and off. Check activation, interruption and return with reduced motion as well as full motion. Then verify dense content, TV focus, touch layouts and recovery states. Specific integrations, graphics backend and minimum hardware remain open.
 
 ## Gyro — interactive persona study
 
