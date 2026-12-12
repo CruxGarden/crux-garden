@@ -8,6 +8,10 @@ Updated December 11, 2026 · MacBook / Codex · local branch `codex/gyro-native`
 
 The supplied atom reference replaces the old no-core and head-on rules. Daniel liked the smaller glowing center and revised fixed-axis motion. Keep the rings prominent, iridescence at 0.30, plasma at 0.08, Idle counter-rotation and a 32-second ambient loop. The first vertical outer axis repeatedly obscured the center. The current inclined axis keeps the silhouette open. The high-detail nucleus remains adjustable. Use the [project overview](../projects/gyro/README.md) for direction.
 
+## Fixed framing · December 11
+
+Daniel asked to remove automatic zoom. Native Gyro keeps the same resting scale and fixed ring radii across transitions. The editable Overall size uses the shared Idle size for all native modes. Breathing and voice still affect the nucleus. The native regression test exercises seven state changes, input peaks and manual zoom.
+
 ## State reel · December 11
 
 Use `--states-movie` for the [32-second portrait sequence](../../apps/gyro/native/evidence/states.mp4). The reel adds glass overtones and short reflections to the native cues. Existing live sound defaults are unchanged. Idle, Listening, Thinking, Uncertain, Error, Speaking, Delighted and Idle trigger at 0, 3, 7, 11, 15, 19, 24 and 28 seconds. Metal CTest and all 205 monorepo tests passed. Decoded audio peaks at −6.6 dBFS. All eight onsets measured at least 5 dB above the following pad. No live speech or physical speaker qualification.

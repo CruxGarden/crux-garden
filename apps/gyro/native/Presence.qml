@@ -29,7 +29,8 @@ Item {
             r: hue.r,
             g: hue.g,
             b: hue.b,
-            size: Math.pow(value("Size"), .68),
+            // Use one user-selected size for every state.
+            size: Math.pow(Number(mood.personaIdleSize), .68),
             pulse: value("Pulse"),
             speed: value("Speed"),
             inner: value("InnerSpeed"),
@@ -58,7 +59,6 @@ Item {
                     uncertain: -.32,
                     error: .05
                 })[mode],
-            turn: mode === "thinking" ? 1 : 0,
             trouble: mode === "error" ? 1 : 0,
             talk: mode === "speaking" ? 1 : 0,
             level: input,

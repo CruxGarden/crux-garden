@@ -94,6 +94,27 @@ ApplicationWindow {
             return false;
         return true;
     }
+    function checkFraming() {
+        const scale = large.viewport.w;
+        const radii = large.ringGeometry;
+        for (const key of catalog.stateKeys) {
+            choose(key);
+            for (let i = 0; i < 120; i++) {
+                if (i === 30)
+                    soul.level(1);
+                tick(1 / 60);
+                const current = large.ringGeometry;
+                if (large.viewport.w !== scale || current.x !== radii.x || current.y !== radii.y || current.z !== radii.z)
+                    return false;
+            }
+        }
+        soul.zoom = 1.2;
+        tick(.05);
+        const zoomed = large.viewport.w > scale;
+        choose("idle");
+        soul.reset();
+        return zoomed && large.viewport.w === scale;
+    }
     function checkPause() {
         const x = soul.phases.x;
         soul.paused = true;
@@ -475,8 +496,12 @@ ApplicationWindow {
                         label: "Motion scale"
                         token: "motionScale"
                     }
+                    Dial {
+                        label: "Overall size"
+                        token: "personaIdleSize"
+                    }
                     Repeater {
-                        model: ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Size", "Pulse"]
+                        model: ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Pulse"]
                         Dial {
                             required property string modelData
                             label: modelData === "Speed" ? modelData : modelData.replace("Speed", " speed")

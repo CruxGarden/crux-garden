@@ -32,6 +32,12 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
                                  Q_RETURN_ARG(QVariant, result)) ||
       !result.toBool())
     return false;
+  if (!QMetaObject::invokeMethod(w, "checkFraming",
+                                 Q_RETURN_ARG(QVariant, result)) ||
+      !result.toBool()) {
+    qWarning() << "Automatic framing changed or manual zoom failed";
+    return false;
+  }
   auto defaults = catalog["mood"].toMap();
   for (auto key : {"personaPearlescence", "personaPlasma"}) {
     auto adjusted = defaults;

@@ -15,7 +15,7 @@ ctest --test-dir build -V
 ./build/gyro
 ```
 
-Play demo runs a synthetic exchange. Sound starts muted. Select Sound off to enable the chord pad and transition cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Use `./build/gyro --display` for the uncluttered portrait view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
+Play demo runs a synthetic exchange. Sound starts muted. Select Sound off to enable the chord pad and transition cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Movement → Overall size controls framing across all native states using the Mood’s `personaIdleSize`. Other state size values are preserved for the web study. Breathing and speech animate the nucleus while the camera scale and ring radii remain fixed. Use `./build/gyro --display` for the uncluttered portrait view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
 
 ## Drive the avatar
 
