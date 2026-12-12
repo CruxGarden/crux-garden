@@ -24,6 +24,15 @@ layout(std140,binding=0) uniform buf {
     vec4 form; // core scale, ring count, relief, daylight
     vec4 trails;  // signed phase swept in each orbit and optical density
     vec4 setting;
+    vec4 expression; // traveling light per hoop, convergence in the local frame
+    vec4 activity; // gathered, measured, fraction complete, still
+    vec4 axle; // rotor normal, linked mechanism enabled
+    vec3 cage;
+    vec3 carrier;
+    vec3 marker; // material direction in the plane of the rotor
+    vec3 oldAxle;
+    vec3 oldCage;
+    vec3 oldCarrier;
     vec4 eventPhase; // alignment, transition, sleep, touch
     float nacre;
     float plasma;
@@ -66,12 +75,14 @@ vec3 garden(vec2 p,float cycle){
 float sq(float x){return x*x;}
 // Rodrigues rotation around fixed, slightly inclined axes. Applying the
 // same rotation to both normal and tangent keeps reflections in the ring frame.
-vec3 orbit(vec3 p,vec3 a,float angle){
-    vec3 n=p*cos(angle)+cross(a,p)*sin(angle)+a*dot(a,p)*(1.-cos(angle));
+vec3 viewFrame(vec3 n){
     n.xy=rot(pose.w)*n.xy;
     n.xz=rot(gaze.x)*n.xz;
     n.yz=rot(gaze.y)*n.yz;
     return n;
+}
+vec3 orbit(vec3 p,vec3 a,float angle){
+    return viewFrame(p*cos(angle)+cross(a,p)*sin(angle)+a*dot(a,p)*(1.-cos(angle)));
 }
 vec3 spindle(float tilt,float az){
     return vec3(sin(tilt)*cos(az),sin(tilt)*sin(az),cos(tilt));
@@ -249,13 +260,25 @@ vec3 wake(vec2 uv,float front,float cycle,vec3 inner,vec3 outer) {
     for(int i=0;i<3;i++){
         float sweep=abs(trails[i]);
         float r=radii[i];
-        if(sweep<.001 || r>2. || l2>=r*r)continue;
+        if((axle.w<.5 && sweep<.001) || r>2. || l2>=r*r)continue;
         float height=sqrt(r*r-l2);
         vec3 axis=orbit(i==2?outer:inner,inner,0.);
         vec3 n=planes[i];
+        float direction=sign(trails[i]);
+        if(axle.w>.5){
+            // Approximate the path between the actual past and present
+            // planes by the short arc. In-plane spin sweeps no surface.
+            vec3 before=viewFrame(i==0?oldAxle:(i==1?oldCage:oldCarrier));
+            vec3 a=cross(before,n);
+            float len=length(a);
+            if(len<.001)continue;
+            axis=a/len;
+            sweep=atan(len,dot(before,n));
+            direction=1.;
+        }
         vec3 axial=axis*dot(n,axis);
         vec3 radial=n-axial;
-        vec3 turn=cross(axis,n)*(-sign(trails[i]));
+        vec3 turn=cross(axis,n)*(-direction);
         for(int side=-1;side<=1;side+=2){
             vec3 hit=vec3(uv,height*float(side))/r;
             if(hit.z*r<front)continue;
@@ -281,6 +304,23 @@ vec3 wake(vec2 uv,float front,float cycle,vec3 inner,vec3 outer) {
         }
     }
     return light*trails.w;
+}
+// The outer hoop itself carries the indication. The tail is periodic so
+// passing twelve o'clock leaves no seam. A measured arc starts there.
+vec3 progressLight(vec3 surface, vec2 uv, float pixel) {
+    float turns=fract(atan(uv.x,uv.y)/6.2831853+1.);
+    float head=activity.w>.5?.25:fract(pose.z/6.2831853);
+    float age=fract(head-turns);
+    float tail=exp(-5.6*age)+exp(-sq((1.-age)/.014));
+    float edge=max(.001,pixel*.19);
+    float fill=1.-smoothstep(activity.z-edge,activity.z+edge,turns);
+    if(activity.z>=.998)fill=1.;
+    if(activity.z<=.001)fill=0.;
+    float beam=mix(tail,fill,activity.y);
+    float end=abs(fract(turns-activity.z+.5)-.5);
+    float glint=mix(pow(tail,5.),exp(-sq(end/max(.009,edge))),activity.y);
+    vec3 lit=surface*(.26+.69*beam)+accent.rgb*(.28*beam)+highlight.rgb*(.52*glint);
+    return mix(surface,lit,activity.x);
 }
 void main(){
     int material=int(design.x);
@@ -317,18 +357,30 @@ void main(){
     float front=-4.;
     // Both axes point partly toward the viewer, so the outer hoop stays
     // open and the counter-rotating pair passes without a full eclipse.
-    vec3 inner=spindle(.12326,2.25712);
-    vec3 outer=spindle(compact?.28:.4544,1.09552);
-    float tilt=1.104+gaze.z;
-    planes=mat3(orbit(spindle(tilt,2.50579633),inner,pose.x),
-                orbit(spindle(tilt,-2.50579633),inner,pose.y),
-                orbit(vec3(0,0,1),outer,pose.z));
-    float align=max(eventPhase.x,eventPhase.z);
-    for(int i=0;i<3;i++) planes[i]=normalize(mix(planes[i],vec3(0.,0.,1.),align*.96));
+    vec3 inner=spindle(.12326*(1.-activity.x),2.25712);
+    vec3 outer=spindle((compact?.28:.4544)*(1.-activity.x),1.09552);
+    float tilt=mix(1.104+gaze.z,compact?.53:.69,activity.x);
+    if(axle.w>.5){
+        planes=mat3(viewFrame(axle.xyz),viewFrame(cage),viewFrame(carrier));
+    }else{
+        planes=mat3(orbit(spindle(tilt,2.50579633),inner,pose.x),
+                    orbit(spindle(tilt,-2.50579633),inner,pose.y),
+                    orbit(vec3(0,0,1),outer,pose.z));
+        // Steer the actual ring planes around their common center. Independent
+        // radii and the underlying phase are preserved even during a deep bow.
+        if(expression.w>0.){
+            vec3 aim=orbit(vec3(0.,0.,1.),inner,0.);
+            for(int i=0;i<3;i++)
+                planes[i]=normalize(mix(planes[i],aim,expression.w));
+        }
+        float align=max(eventPhase.x,eventPhase.z);
+        for(int i=0;i<3;i++) planes[i]=normalize(mix(planes[i],vec3(0.,0.,1.),align*.96));
+    }
     radii=ringGeometry.xyz;
     if(form.y<2.5)radii.x=4.;
     if(form.y<1.5)radii.y=4.;
     wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
+    if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
     float strength=bloom*(1.+.32*voice+eventPhase.w*.52);
     if(glow&&(core==2||core>=9))strength*=.22;
     rgb+=c*strength*(.105+voice*.08)*exp(-4.*abs(l-radius));
@@ -358,7 +410,8 @@ void main(){
             if(mask>alpha){
                 vec3 tone=colorAt(i,t);
                 if(glow)tone=mix(tone,spectrum(.13+.16*uv.y+.05*uv.x),nacre*.95);
-                rgb=tone*mix(.75,1.1,finish[i]*.74)*(.99-.16*v.y);
+                rgb=tone*mix(.75,1.1,finish[i]*.74)*(.99-.16*v.y)+highlight.rgb*.22*expression[i];
+                if(i==2 && activity.x>.0001)rgb=progressLight(rgb,uv,1./unit);
             }
             alpha=max(alpha,mask);
         }
@@ -390,9 +443,11 @@ void main(){
         float depth=clamp(.56+.42*p.z,.15,1.);
         float basis=id==2?1.57079633:(id==0?.935:-.935);
         vec3 tangent=orbit(vec3(rot(basis)*vec2(1,0),0.),id==2?outer:inner,pose[id]);
+        if(axle.w>.5)
+            tangent=id==0?viewFrame(marker):cross(planes[0],planes[1]);
         vec3 side=normalize(cross(n,tangent));
         float phase=atan(dot(outwards,cross(n,side)),dot(outwards,side));
-        float spot=.5+.5*cos(phase-pose[id]+2.1*float(id));
+        float spot=.5+.5*cos(phase-(axle.w>.5?0.:pose[id])+2.1*float(id));
         float current=optics.z*pow(spot,12.);
         // The darker shoulder and the bright inlay follow the cross section.
         float face=dot(normal,n);
@@ -532,6 +587,20 @@ void main(){
             mat+=highlight.rgb*(.17*eventPhase.w+.16*voice)*pow(spot,5.);
             mat=mix(mat,accent.rgb,eventPhase.y*.46);
         }
+        if(expression[id]>0.){
+            float path=phase-2.*cycle-pose[id]+float(id)*2.094;
+            float bead=pow(.5+.5*cos(path*2.),9.);
+            mat+=mix(dye,highlight.rgb,.56)*expression[id]*(.078+.47*bead+.074*rim);
+            strength+=expression[id]*(.39+.69*bead);
+        }
+        if(axle.w>.5 && !toon && !flatLook){
+            // Matched pairs of inlays at both ends of the shared hinge.
+            // The wheel's pair turns with the metal, independent of the cage.
+            float d=abs(dot(outwards,tangent));
+            float inlay=pow(min(d,1.),id==0?78.:510.);
+            mat+=mix(accent.rgb,highlight.rgb,.72)*inlay*(.23+.32*fiber+.19*rim)*form.z;
+        }
+        if(id==2 && activity.x>.0001)mat=progressLight(mat,uv,1./unit);
         front=p.z;
         // At a grazing hit infer edge coverage from the local curvature.
         float penetration=wire*(1.-sqrt(max(0.,1.-normal.z*normal.z)));

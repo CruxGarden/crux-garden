@@ -45,11 +45,19 @@ int main(int argc, char **argv) {
   const auto args = app.arguments();
   if (args.contains("--sound-study"))
     return studies(catalog, audio) ? 0 : 1;
+  const bool personalities = args.contains("--personality-movie");
+  const bool gimbalMovie = args.contains("--gimbal-movie");
+  const bool gimbal = gimbalMovie || args.contains("--gimbal");
+  const bool progress = args.contains("--progress-movie");
+  const bool compactProgress = args.contains("--compact-progress");
+  const bool avatars = args.contains("--avatars");
+  const bool living = args.contains("--living-movie");
   const bool scenery = args.contains("--settings-movie");
   const bool fast = args.contains("--fast-movie");
   const bool grid = args.contains("--speed-grid");
   const bool speeds = fast || grid || args.contains("--speed-movie");
-  const bool film = speeds || scenery || args.contains("--film");
+  const bool film = gimbalMovie || progress || personalities || living ||
+                    speeds || scenery || args.contains("--film");
   const bool ambient = args.contains("--ambient-movie");
   const bool collection = args.contains("--collection-movie");
   const bool settings = args.contains("--settings-stills");
@@ -63,7 +71,14 @@ int main(int argc, char **argv) {
   const bool test = args.contains("--test");
   const bool capture = movie || plates || desktop || test ||
                        app.arguments().contains("--stills");
+  engine.rootContext()->setContextProperty(
+      "performanceMode", QString(gimbalMovie     ? "gimbal"
+                                 : progress      ? "progress"
+                                 : personalities ? "personalities"
+                                 : living        ? "living"
+                                                 : ""));
   engine.rootContext()->setContextProperty("fastMovie", fast);
+  engine.rootContext()->setContextProperty("avatarStudy", avatars);
   engine.rootContext()->setContextProperty("speedMovie", speeds);
   engine.rootContext()->setContextProperty("speedGrid", grid);
   engine.rootContext()->setContextProperty("settingsMovie", scenery);
@@ -108,6 +123,17 @@ int main(int argc, char **argv) {
                                 Q_ARG(QVariant, QString("personaTrail")),
                                 Q_ARG(QVariant, QString::number(n)));
     }
+  QString character;
+  for (const auto &arg : args)
+    if (arg.startsWith("--temperament=")) {
+      character = arg.mid(14);
+      if (!catalog["studio"].toMap()["personalities"].toStringList().contains(
+              character) ||
+          !QMetaObject::invokeMethod(
+              window, "change", Q_ARG(QVariant, QString("personaTemperament")),
+              Q_ARG(QVariant, character)))
+        return 1;
+    }
   double rate = 1;
   bool customSpeed = false;
   for (const auto &arg : args) {
@@ -126,6 +152,24 @@ int main(int argc, char **argv) {
     return 1;
   if (scenery &&
       !QMetaObject::invokeMethod(window, "study", Q_ARG(QVariant, 0)))
+    return 1;
+  // Keep earlier film studies reproducible. Live windows use the native
+  // preset unless the caller explicitly selects the ornamental orbits.
+  const bool orbit = !gimbal && (args.contains("--orbit") || film);
+  if (orbit &&
+      !QMetaObject::invokeMethod(window, "change",
+                                 Q_ARG(QVariant, QString("personaMechanism")),
+                                 Q_ARG(QVariant, QString("Orbit"))))
+    return 1;
+  if (compactProgress &&
+      !QMetaObject::invokeMethod(
+          window, "change",
+          Q_ARG(QVariant, QString("personaProgressSeparation")),
+          Q_ARG(QVariant, QString("0"))))
+    return 1;
+  // Prime the opening pose before the first captured frame.
+  if ((progress || personalities || living) &&
+      !QMetaObject::invokeMethod(window, "tick", Q_ARG(QVariant, 0.0)))
     return 1;
   if (args.contains("--events"))
     host.listen();
@@ -151,24 +195,34 @@ int main(int argc, char **argv) {
         return;
       }
       if (desktop) {
-        app.exit(window->grabWindow().save(studio && customSpeed
-                                               ? "evidence/rotation.png"
-                                           : studio ? "evidence/studio.png"
+        app.exit(window->grabWindow().save(
+                     studio && !character.isEmpty() ? "evidence/personality.png"
+                     : studio && customSpeed        ? "evidence/rotation.png"
+                     : studio                       ? "evidence/studio.png"
                                                     : "evidence/desktop.png")
                      ? 0
                      : 1);
         return;
       }
       if (movie) {
-        const QString path = fast         ? "evidence/Rotation-fast.mp4"
-                             : grid       ? "evidence/Rotation-grid.mp4"
-                             : speeds     ? "evidence/Rotation-film.mp4"
-                             : scenery    ? "evidence/Settings-film.mp4"
-                             : film       ? "evidence/Gyro-film.mp4"
-                             : ambient    ? "evidence/ambient.mp4"
-                             : collection ? "evidence/collection.mp4"
-                             : states     ? "evidence/states.mp4"
-                             : demo       ? "evidence/conversation.mp4"
+        const QString path =
+            gimbalMovie                   ? "evidence/Gimbal.mp4"
+            : gimbal && living            ? "evidence/Gimbal-living.mp4"
+            : gimbal && progress          ? "evidence/Gimbal-progress.mp4"
+            : progress && compactProgress ? "evidence/Progress.mp4"
+            : progress && avatars         ? "evidence/Progress-avatars.mp4"
+            : progress                    ? "evidence/Progress-open.mp4"
+            : personalities               ? "evidence/Personalities.mp4"
+            : living                      ? "evidence/Living.mp4"
+            : fast                        ? "evidence/Rotation-fast.mp4"
+            : grid                        ? "evidence/Rotation-grid.mp4"
+            : speeds                      ? "evidence/Rotation-film.mp4"
+            : scenery                     ? "evidence/Settings-film.mp4"
+            : film                        ? "evidence/Gyro-film.mp4"
+            : ambient                     ? "evidence/ambient.mp4"
+            : collection                  ? "evidence/collection.mp4"
+            : states                      ? "evidence/states.mp4"
+            : demo                        ? "evidence/conversation.mp4"
                                           : "evidence/orb.mp4";
         app.exit(captureMovie(window, path, demo, states, audio, ambient, fast)
                      ? 0

@@ -1,4 +1,5 @@
 {
+  "mechanisms": ["Orbit", "Gimbal"],
   "rotation": {
     "minimum": 0.25,
     "maximum": 2.5,
@@ -60,6 +61,7 @@
     "Canopy",
     "Understory"
   ],
+  "gestures": ["greet", "nod", "ponder", "recall", "discover", "settle"],
   "personalities": ["Serene", "Curious", "Dignified", "Playful", "Mysterious"],
   "editions": [
     [

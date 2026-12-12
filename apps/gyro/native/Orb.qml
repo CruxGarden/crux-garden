@@ -9,21 +9,42 @@ ShaderEffect {
     readonly property real t: driver.elapsed
     readonly property real breathing: Math.sin(t * Math.PI / 4) + .26 * Math.sin(t * Math.PI / 8)
     readonly property real pulse: m.pulse * (.59 * breathing + .35 * m.talk * Math.sin(t * 4.7) + .47 * m.trouble * Math.pow(Math.max(0, Math.sin(t * 3.9)), 4))
-    readonly property real turn: m.roll
+    readonly property var gesture: driver.gesture
+    readonly property real free: 1 - m.gather
+    readonly property real turn: (m.roll + gesture.pose.z) * free + (driver.linked ? Math.PI / 2 : 0)
+    readonly property var rig: driver.rig
+    readonly property var prior: driver.previousRig
+    property vector4d axle: rig ? Qt.vector4d(rig.axle.x, rig.axle.y, rig.axle.z, 1) : Qt.vector4d(0, 0, 0, 0)
+    property vector3d cage: rig ? rig.cage : Qt.vector3d(0, 0, 0)
+    property vector3d carrier: rig ? rig.outer : Qt.vector3d(0, 0, 0)
+    property vector3d marker: rig ? rig.mark : Qt.vector3d(0, 0, 0)
+    property vector3d oldAxle: prior ? prior.axle : Qt.vector3d(0, 0, 0)
+    property vector3d oldCage: prior ? prior.cage : Qt.vector3d(0, 0, 0)
+    property vector3d oldCarrier: prior ? prior.outer : Qt.vector3d(0, 0, 0)
+    property vector4d expression: Qt.vector4d(gesture.light.x, gesture.light.y, gesture.light.z, gesture.pose.w * free)
+    property vector4d activity: driver.activityVector
     property vector4d viewport: Qt.vector4d((compact ? -1 : 1) * width, height, t, (compact ? .394 : .351) * m.zoom * m.size)
     property vector4d pose: Qt.vector4d(driver.phases.x, driver.phases.y, driver.phases.z, turn)
-    property vector4d gaze: Qt.vector4d(m.yaw, m.pitch, m.incline, driver.charge)
+    property vector4d gaze: Qt.vector4d((m.yaw + gesture.pose.x) * free, (m.pitch + gesture.pose.y) * free, m.incline, driver.charge)
     // Speech and breathing animate the nucleus without rescaling the rings.
     readonly property real band: Math.min(.048, (finish.w === 3 ? .048 : (finish.w === 2 ? .023 : .040)) * Number(theme.personaThickness))
     readonly property real gap: Math.max(2 * band + .007, .103 * Number(theme.personaSpacing))
-    property vector4d ringGeometry: Qt.vector4d(1.042 - 2 * gap, 1.042 - gap, 1.042, band)
+    // Contract the tubes around the pearl, never the camera. At icon scale
+    // give the three strokes more space to remain distinct at 32 px.
+    readonly property real contraction: driver.linked ? 0 : (compact ? .15 : .354) * m.compression
+    readonly property real envelope: 1.042 - contraction
+    // Keep a stationary rim for progress, with an optional tighter fit.
+    readonly property real outerRadius: 1.042 - contraction * (1 - m.separation)
+    readonly property real workGap: compact ? .185 : Math.max(.123, 2 * band + .007)
+    readonly property real spacing: driver.linked ? gap : gap + (workGap - gap) * m.gather
+    property vector4d ringGeometry: Qt.vector4d(envelope - 2 * spacing, envelope - spacing, outerRadius, band)
     property vector4d design: Qt.vector4d(catalog.studio.materials.indexOf(theme.personaMaterial), catalog.studio.nuclei.indexOf(theme.personaNucleus), catalog.studio.places.indexOf(theme.personaEnvironment), Number(theme.personaSignature))
     property vector4d form: Qt.vector4d(Number(theme.personaCoreScale), Number(theme.personaOrbitCount), Number(theme.personaRelief), driver.daylight)
     property vector4d trails: Qt.vector4d(driver.sweep.x, driver.sweep.y, driver.sweep.z, compact || driver.still ? 0 : Number(theme.personaTrail))
     property vector4d setting: Qt.vector4d(Number(theme.personaDetail), catalog.studio.layers.indexOf(theme.personaAtmosphere), Number(theme.personaDensity), 0)
     property vector4d eventPhase: Qt.vector4d(driver.eclipse, driver.melt, driver.sleeping, driver.touch)
     property vector4d optics: Qt.vector4d(m.glow, m.spread, m.flow, m.cycle)
-    property vector4d heart: Qt.vector4d(pulse, m.level, Number(theme.filmGrain), m.split)
+    property vector4d heart: Qt.vector4d(pulse + gesture.breath, m.level, Number(theme.filmGrain), m.split)
     property vector4d finish: Qt.vector4d(Number(theme.personaRingInnerShade), Number(theme.personaRingMiddleShade), Number(theme.personaRingOuterShade), ["glow", "metal", "flat", "cartoon"].indexOf(theme.personaRenderStyle))
     property color tint: Qt.rgba(m.r, m.g, m.b, 1)
     readonly property var field: theme.plasmaField.trim().split(/\s+/)

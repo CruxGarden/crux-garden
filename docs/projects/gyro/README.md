@@ -1,5 +1,19 @@
 # Gyro
 
+## Gimbal motion · December 11, 2026
+
+[One cycle](../../../apps/gyro/native/evidence/Gimbal-mobile.mp4) · [Conversation](../../../apps/gyro/native/evidence/Gimbal-living-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Gimbal-progress-mobile.mp4)
+
+Daniel asked that the rings stand up to scrutiny as a gyroscope while keeping a graceful silhouette. The [native preset](../../../apps/gyro/native/README.md#mechanism) now defaults to Gimbal. Two nested pivots carry a spinning wheel. The bearing angles follow a prescribed precession path. Radii and joint relationships stay fixed. Orbit remains selectable for the original opposing sweeps and the compact task graphic. The native studio is a motion study. Torque simulation and physical construction are outside this implementation.
+
+## Personality and task progress · December 11, 2026
+
+[Living machine](../../../apps/gyro/native/evidence/Living-mobile.mp4) · [Five temperaments](../../../apps/gyro/native/evidence/Personalities-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Progress-open-mobile.mp4) · [Compare rim spacing](../../../apps/gyro/native/evidence/Progress-compare.mp4)
+
+Each temperament has its own greeting and listening posture. Gyro turns toward a tap, acknowledges pauses and can interrupt a gesture without restarting the orbit. The host can cue a deliberate response or supply levels. The demonstrations use scripted inputs. Learned personal history, live inference and microphone input remain open.
+
+Daniel preferred the quieter, full-diameter progress ring. For the standalone indicator, keep the outer rim separate while the inner hoops gather and accelerate. A passing highlight indicates work of unknown duration. A clockwise arc shows measured progress. [GyroIndicator](../../../apps/gyro/native/GyroIndicator.qml) exposes this behavior to independent Qt Quick tasks without persona audio. The [studio](../../../apps/gyro/native/README.md#progress) previews both modes. Actual product jobs and target hardware remain future integration work.
+
 ## Rotation · December 11, 2026
 
 The [native Rotation controls](../../../apps/gyro/native/README.md#rotation) adjust all orbits together. Keep Glide at 1× as the default. [Compare the four presets](../../../apps/gyro/native/evidence/Rotation-grid-mobile.mp4) or [watch the 32× experiment](../../../apps/gyro/native/evidence/Rotation-fast-mobile.mp4). The faster rates are a film study. Daniel has not selected a faster default or a new state mapping.
@@ -14,7 +28,7 @@ The native experiment includes local image palette sampling, preset matching, sh
 
 ## Native direction · December 11, 2026
 
-The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. Keep the inner pair counter-rotating about a fixed axis, with the outer ring inclined to keep the nucleus visible. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
+The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. In Orbit, keep the inner pair counter-rotating about a fixed axis, with the outer ring inclined to keep the nucleus visible. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
 
 The [Crux Garden palette](../../../apps/gyro/native/CruxGarden.json) brings the site’s dark glass, iridescent edges, mint accent and typography into the square display. Keep the background deep and quiet with just a suggestion of leaves at the edges.
 

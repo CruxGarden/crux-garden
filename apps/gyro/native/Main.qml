@@ -20,6 +20,7 @@ ApplicationWindow {
     readonly property string mode: soul.mode
     readonly property real level: soul.motion.level
     property string caption: ""
+    readonly property string workLabel: soul.progress < 0 ? "Working" : soul.progress === 1 ? "100%" : Math.min(99, Math.round(soul.progress * 100)) + "%"
     property string message: ""
     property string matchMessage: ""
     property string artMessage: ""
@@ -71,7 +72,12 @@ ApplicationWindow {
     // Rates beyond the studio range are confined to the high-speed film.
     readonly property var speedCuts: fastMovie ? [[0, 1], [2, 4], [6, 8], [10, 16], [14, 32], [20, 1]] : rotation.presets.map((p, i) => [i * 8, p.rate])
     readonly property real filmRate: speedCuts[speedIndex][1]
-    readonly property int storyDuration: fastMovie ? 24 : speedGrid ? 16 : speedMovie ? 8 * rotation.presets.length : settingsMovie ? 36 : filmMovie ? 96 : collectionMovie ? 80 : statesMovie ? 32 : 24
+    Performance {
+        id: show
+        stage: win
+        driver: soul
+    }
+    readonly property int storyDuration: show.active ? show.duration : fastMovie ? 24 : speedGrid ? 16 : speedMovie ? 8 * rotation.presets.length : settingsMovie ? 36 : filmMovie ? 96 : collectionMovie ? 80 : statesMovie ? 32 : 24
     readonly property var story: collectionMovie ? [[0, "idle"], [4, "listening"], [7, "thinking"], [10, "speaking"], [13, "idle"]] : statesMovie ? [[0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"], [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
     // Qt may report the variable font family with its default weight suffix.
     function family(stack) {
@@ -88,6 +94,11 @@ ApplicationWindow {
         mood = next;
         if (["personaVoice", "personaSignature", "personaResonance"].includes(k))
             sound(false);
+    }
+    function perform(key) {
+        if (!catalog.studio.gestures.includes(key))
+            return;
+        soul.gesture.play(key);
     }
     function startRotation(rate) {
         change("personaRotationRate", speedMovie ? filmRate : rate);
@@ -107,9 +118,9 @@ ApplicationWindow {
         sound(false);
     }
     function pluck(i) {
-        if (!soul.still && !soul.paused)
+        if (!soul.still && !soul.paused && !soul.asleep)
             soul.touch = 1;
-        if (!controlled && !muted && !soul.paused)
+        if (!controlled && !muted && !soul.paused && !soul.asleep)
             audio.pluck(i);
     }
     function sound(cue) {
@@ -132,6 +143,10 @@ ApplicationWindow {
             return;
         if (catalog.studio.layers.includes(e.atmosphere))
             change("personaAtmosphere", e.atmosphere);
+        if (catalog.studio.personalities.includes(e.temperament))
+            change("personaTemperament", e.temperament);
+        if (catalog.studio.mechanisms.includes(e.mechanism))
+            change("personaMechanism", e.mechanism);
         if (typeof e.speed === "number" && host.validRotationRate(e.speed))
             change("personaRotationRate", e.speed);
         if (typeof e.sleep === "boolean")
@@ -147,14 +162,16 @@ ApplicationWindow {
             applyEdition(catalog.studio.editions.findIndex(item => item.personaEdition === e.edition), true);
         if (typeof e.phase === "number")
             soul.sync(e.phase);
-        if (e.state === undefined && typeof e.level !== "number" && typeof e.text !== "string")
-            return;
-
-        preview = false;
         if (e.state !== undefined && e.state !== soul.mode)
             selectMode(e.state, "");
+        const task = e.progress !== undefined && soul.work(e.progress);
+        if (!task && e.state === undefined && typeof e.level !== "number" && typeof e.text !== "string" && !catalog.studio.gestures.includes(e.gesture))
+            return;
+        preview = false;
         if (typeof e.text === "string")
             caption = e.text.slice(0, 180);
+        if (e.gesture !== undefined)
+            perform(e.gesture);
         if (typeof e.level === "number" && isFinite(e.level))
             soul.level(e.level);
     }
@@ -170,7 +187,9 @@ ApplicationWindow {
         if (soul.paused)
             return;
         dissolve = soul.still ? 0 : Math.max(0, dissolve - dt / (filmMovie ? 1.42 : .89));
-        if (speedGrid) {
+        if (show.active) {
+            show.advance(dt);
+        } else if (speedGrid) {
             for (let i = 0; i < comparisons.count; i++)
                 comparisons.itemAt(i).driver.advance(dt);
         } else if (speedMovie) {
@@ -335,6 +354,7 @@ ApplicationWindow {
     }
     Presence {
         id: soul
+        objectName: "presence"
         mood: win.mood
         rotationRate: fastMovie ? win.filmRate : win.rotationRate
         manual: true
@@ -343,6 +363,10 @@ ApplicationWindow {
             win.dissolve = 0
         onPausedChanged: win.sound(false)
         onAsleepChanged: win.sound(false)
+        onTaskFinished: {
+            if (win.cues && (demoMovie || (!win.muted && !paused && !asleep)))
+                audio.pluck(2);
+        }
     }
     FrameAnimation {
         running: !controlled && !soul.paused && win.visible && win.visibility !== Window.Minimized && (!soul.still || win.preview)
@@ -460,8 +484,11 @@ ApplicationWindow {
                     win.applyEdition(i, true);
                 else if (pick.token === "personaState")
                     win.choose(pick.options[i]);
-                else
+                else {
                     win.change(pick.token, pick.options[i]);
+                    if (pick.token === "personaTemperament")
+                        win.perform("greet");
+                }
             }
             palette.window: win.mood.panel
             palette.base: win.mood.panel
@@ -529,6 +556,7 @@ ApplicationWindow {
         width: win.width - (win.panel && !win.narrow ? sidebar.width : 0)
         Orb {
             id: large
+            objectName: "hero"
             visible: !speedGrid
             anchors.fill: parent
             driver: soul
@@ -576,12 +604,19 @@ ApplicationWindow {
         MouseArea {
             anchors.fill: parent
             property point origin
+            property point press
             onClicked: mouse => {
-                const r = Math.hypot(mouse.x - width / 2, mouse.y - height / 2) / (Math.min(width, height) * large.viewport.w);
-                if (r <= 1.1)
+                if (Math.hypot(mouse.x - press.x, mouse.y - press.y) > Qt.styleHints.startDragDistance)
+                    return;
+                const unit = Math.min(width, height) * large.viewport.w;
+                const x = (mouse.x - width / 2) / unit, y = (mouse.y - height / 2) / unit;
+                const r = Math.hypot(x, y);
+                if (r <= 1.1) {
                     win.pluck(r < .50 ? 0 : r < .85 ? 1 : 2);
+                    soul.gesture.orient(x, y);
+                }
             }
-            onPressed: mouse => origin = Qt.point(mouse.x, mouse.y)
+            onPressed: mouse => press = origin = Qt.point(mouse.x, mouse.y)
             onPositionChanged: mouse => {
                 if (win.mood.personaRenderStyle !== "flat" && !soul.still) {
                     soul.yaw += (mouse.x - origin.x) * .006;
@@ -605,15 +640,32 @@ ApplicationWindow {
             font.weight: parseInt(win.mood.fontWeightDisplay) || Font.Medium
             font.pixelSize: 38 * Number(win.mood.fontScale)
         }
+        Row {
+            visible: show.activity && avatarStudy
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height * .925 - height / 2
+            spacing: 20
+            opacity: show.activity ? win.smooth((show.elapsed - 2) / .67) * win.smooth((13.8 - show.elapsed) / .6) : 0
+            Repeater {
+                model: show.activity && avatarStudy ? [32, 48, 64] : []
+                Orb {
+                    required property int modelData
+                    driver: soul
+                    width: modelData
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
         Copy {
-            visible: speedMovie ? !speedGrid : !filmMovie && (win.panel || win.preview || win.caption.length > 0)
+            visible: show.active ? show.comparison || (show.activity && avatarStudy) : speedMovie ? !speedGrid : !filmMovie && (win.panel || win.preview || win.caption.length > 0)
             opacity: speedMovie ? win.titleStrength : 1
             anchors {
                 top: parent.top
                 horizontalCenter: parent.horizontalCenter
                 topMargin: parent.height * .054
             }
-            text: speedMovie ? Number((32 / win.filmRate).toFixed(1)) + " s per turn" : catalog.states[soul.mode].label
+            text: show.active ? show.label : speedMovie ? Number((32 / win.filmRate).toFixed(1)) + " s per turn" : soul.working ? win.workLabel : catalog.states[soul.mode].label
             font.letterSpacing: speedMovie ? 1.8 : statesMovie ? 5 : 3
             font.pixelSize: (statesMovie ? 19 : 16) * Number(win.mood.fontScale)
             font.capitalization: Font.AllLowercase
@@ -627,8 +679,10 @@ ApplicationWindow {
             }
             width: parent.width * .88
             opacity: win.titleStrength
-            visible: !speedGrid
+            visible: !speedGrid && (!show.active || show.comparison)
             text: {
+                if (show.active)
+                    return win.mood.personaTemperament;
                 if (speedMovie)
                     return (fastMovie ? "" : win.rotation.presets[win.speedIndex].name + "   ·   ") + win.filmRate + "×";
                 if (settingsMovie)
@@ -645,6 +699,12 @@ ApplicationWindow {
             elide: Text.ElideRight
             font.pixelSize: (filmMovie ? 27 : collectionMovie ? 24 : 17) * Number(win.mood.fontScale)
             horizontalAlignment: Text.AlignHCenter
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: show.comparison && show.fade < 1
+            color: win.mood.bg
+            opacity: 1 - show.fade
         }
     }
     Rectangle {
@@ -672,6 +732,7 @@ ApplicationWindow {
                         onClicked: {
                             win.preview = !win.preview;
                             win.position = 0;
+                            soul.work(null);
                             win.selectMode("idle", "");
                             soul.paused = false;
                         }
@@ -736,6 +797,139 @@ ApplicationWindow {
                     label: "State"
                     token: "personaState"
                     options: catalog.stateKeys
+                }
+                Pick {
+                    label: "Mechanism"
+                    token: "personaMechanism"
+                    options: catalog.studio.mechanisms
+                }
+                Section {
+                    title: "Personality"
+                    expanded: true
+                    Pick {
+                        label: "Temperament"
+                        token: "personaTemperament"
+                        options: catalog.studio.personalities
+                    }
+                    Dial {
+                        label: "Expressiveness"
+                        token: "personaExpression"
+                        limit: 1.25
+                    }
+                    Grid {
+                        width: parent.width
+                        columns: 3
+                        spacing: 5
+                        Repeater {
+                            model: catalog.studio.gestures
+                            Action {
+                                required property string modelData
+                                width: (parent.width - 10) / 3
+                                text: modelData[0].toUpperCase() + modelData.slice(1)
+                                chosen: soul.gesture.action === modelData
+                                enabled: soul.gesture.enabled && !soul.asleep && !soul.paused
+                                onClicked: {
+                                    win.preview = false;
+                                    win.perform(modelData);
+                                }
+                            }
+                        }
+                    }
+                    Row {
+                        spacing: 6
+                        Action {
+                            text: "Spontaneous gestures"
+                            chosen: win.mood.personaAutonomy === "on"
+                            onClicked: win.change("personaAutonomy", chosen ? "off" : "on")
+                        }
+                        Action {
+                            text: soul.asleep ? "Wake" : "Sleep"
+                            chosen: soul.asleep
+                            onClicked: soul.asleep = !soul.asleep
+                        }
+                    }
+                }
+                Section {
+                    title: "Progress"
+                    expanded: true
+                    Row {
+                        width: parent.width
+                        spacing: 6
+                        Action {
+                            text: "Busy"
+                            chosen: soul.working && soul.progress < 0
+                            enabled: !soul.asleep && soul.mode !== "error"
+                            onClicked: win.receive({
+                                progress: "busy"
+                            })
+                        }
+                        Action {
+                            text: "Finish"
+                            enabled: soul.working
+                            onClicked: win.receive({
+                                progress: 1
+                            })
+                        }
+                        Action {
+                            text: "Cancel"
+                            enabled: soul.working
+                            onClicked: win.receive({
+                                progress: null
+                            })
+                        }
+                    }
+                    Row {
+                        width: parent.width
+                        Slider {
+                            width: parent.width * .65
+                            from: 0
+                            to: 1
+                            stepSize: .01
+                            enabled: !soul.asleep && soul.mode !== "error"
+                            value: soul.working ? Math.max(0, soul.progress) : 0
+                            Accessible.name: "Task progress"
+                            onMoved: win.receive({
+                                progress: value
+                            })
+                            palette.highlight: win.mood.accent
+                            palette.window: win.mood.surface
+                            palette.button: win.mood.text
+                        }
+                        Copy {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width * .21
+                            text: soul.working ? win.workLabel : "Idle"
+                        }
+                        GyroIndicator {
+                            objectName: "taskIcon"
+                            label: "Task preview"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 36
+                            height: width
+                            mood: win.mood
+                            reducedMotion: soul.still
+                            paused: soul.paused
+                            progress: !soul.working ? null : soul.progress < 0 ? "busy" : soul.progress
+                        }
+                    }
+                    Dial {
+                        label: "Inner compactness"
+                        visible: !soul.linked
+                        token: "personaCompactness"
+                        limit: 1
+                    }
+                    Dial {
+                        label: "Outer ring separation"
+                        visible: !soul.linked
+                        token: "personaProgressSeparation"
+                        limit: 1
+                    }
+                    Dial {
+                        label: "Seconds per turn"
+                        token: "personaWorkPeriod"
+                        minimum: 1
+                        limit: 8
+                    }
                 }
                 Section {
                     title: "Rotation"
@@ -922,19 +1116,9 @@ ApplicationWindow {
                     }
                 }
                 Section {
-                    title: "Character"
-                    Pick {
-                        label: "Temperament"
-                        token: "personaTemperament"
-                        options: catalog.studio.personalities
-                    }
+                    title: "Signature"
                     Row {
                         spacing: 6
-                        Action {
-                            text: soul.asleep ? "Wake" : "Sleep"
-                            chosen: soul.asleep
-                            onClicked: soul.asleep = !soul.asleep
-                        }
                         Action {
                             text: "Alignments"
                             chosen: win.mood.personaRituals === "on"
@@ -1037,10 +1221,10 @@ ApplicationWindow {
                         token: "personaIdleSize"
                     }
                     Repeater {
-                        model: ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Pulse"]
+                        model: soul.linked ? ["Speed", "InnerSpeed", "MiddleSpeed", "Pulse"] : ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Pulse"]
                         Dial {
                             required property string modelData
-                            label: modelData === "Speed" ? catalog.states[soul.mode].label + " speed" : modelData.replace("Speed", " speed")
+                            label: modelData === "Speed" ? catalog.states[soul.mode].label + " speed" : soul.linked && modelData === "InnerSpeed" ? "Rotor speed" : soul.linked && modelData === "MiddleSpeed" ? "Precession speed" : modelData.replace("Speed", " speed")
                             token: soul.prefix + modelData
                         }
                     }

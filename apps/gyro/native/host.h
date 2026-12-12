@@ -125,7 +125,8 @@ public:
     selection = timbre;
   }
   Q_INVOKABLE void pluck(int ring) {
-    if (!sink || ring < 0 || ring > 2)
+    // Offline films send notes to the same mixer without a playback device.
+    if (ring < 0 || ring > 2)
       return;
     if (selection)
       instrument.pluck(ring);
@@ -259,6 +260,7 @@ public:
     auto mood = defaults;
     static const QMap<QString, QString> options = {
         {"personaMaterial", "materials"},
+        {"personaMechanism", "mechanisms"},
         {"personaEnvironment", "places"},
         {"personaAtmosphere", "layers"},
         {"personaNucleus", "nuclei"},
@@ -280,8 +282,9 @@ public:
         return {};
       if (options.contains(k) && !studio[options[k]].toStringList().contains(s))
         return {};
-      if ((k == "personaDaylight" || k == "personaRituals") && s != "on" &&
-          s != "off")
+      if ((k == "personaDaylight" || k == "personaRituals" ||
+           k == "personaAutonomy") &&
+          s != "on" && s != "off")
         return {};
       bool numeric = false;
       defaults[k].toString().toDouble(&numeric);
@@ -302,8 +305,12 @@ public:
             (k == "personaThickness" && (x < .5 || x > 1.2)) ||
             (k == "personaCoreScale" && (x < .45 || x > 1.55)) ||
             (k == "personaRotationRate" && !validRotationRate(x)) ||
+            ((k == "personaCompactness" || k == "personaProgressSeparation") &&
+             x > 1) ||
+            (k == "personaWorkPeriod" && (x < 1 || x > 8)) ||
             (k == "personaTrail" && x > 2) ||
             (k == "personaTrailLength" && (x < .5 || x > 7)) ||
+            (k == "personaExpression" && x > 1.25) ||
             (k == "personaDensity" && x > 2) ||
             (k == "personaDetail" && x > 1.5) ||
             (k == "personaRelief" && x > 2) ||

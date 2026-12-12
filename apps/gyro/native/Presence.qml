@@ -1,4 +1,5 @@
 import QtQuick
+import "Gimbal.js" as Gimbal
 
 // Drive one or several views of the same persona. Keep phase and velocity
 // through interruptions, including transitions back to resting.
@@ -7,6 +8,13 @@ Item {
     required property var mood
     property string mode: "idle"
     property real rotationRate: Number(mood.personaRotationRate)
+    property bool linked: mood.personaMechanism === "Gimbal"
+    // Gesture, sleep and work adjust the cone, never the joint constraints.
+    readonly property real cone: .18 * (1 - .78 * response.pose.w) * (1 - .9 * Math.max(eclipse, sleeping, motion.gather || 0))
+    // Present a clearer rim for status by turning the support as a unit.
+    readonly property real mount: .61 - .345 * (motion.gather || 0)
+    readonly property var rig: linked ? Gimbal.frame(Math.PI + 2 * phases.y, 8 * phases.x, cone, mount) : null
+    readonly property var previousRig: linked && !still && Number(mood.personaTrail) > 0 ? Gimbal.frame(Math.PI + 2 * (phases.y - sweep.y), 0, cone, mount) : rig
     property bool paused: false
     property bool manual: false
     property bool reduced: false
@@ -19,6 +27,45 @@ Item {
     property real pitch: 0
     property real zoom: 1
     property bool asleep: false
+    property alias gesture: response
+    Gestures {
+        id: response
+        driver: root
+    }
+    onModeChanged: {
+        if (mode === "error")
+            work(null);
+        response.react(mode);
+    }
+    onAsleepChanged: {
+        if (asleep)
+            work(null);
+        response.rest(asleep);
+    }
+    // Work is independent of the conversation. A job can outlast a phrase.
+    // Keep the last reading through the release so the arc fades in place.
+    property bool working: false
+    property real progress: -1
+    property real finishHold: 0
+    signal taskFinished
+    function work(value) {
+        if (value === null) {
+            working = false;
+            finishHold = 0;
+            return true;
+        }
+        if (asleep || mode === "error" || (value !== "busy" && !(typeof value === "number" && value >= 0 && value <= 1)))
+            return false;
+        if (!working && progress === 1 && value === 1)
+            return true;
+        if (!working || progress !== value)
+            finishHold = 0;
+        progress = value === "busy" ? -1 : value;
+        working = !(still && value === 1);
+        if (!working)
+            taskFinished();
+        return true;
+    }
     property real lightInput: -1
     property real daylight: 0
     property real ritualTime: 0
@@ -79,6 +126,8 @@ Item {
             z: 0
         })
     property var motion: ({})
+    property vector4d activityVector
+    onMotionChanged: activityVector = Qt.vector4d(motion.gather, motion.measured, motion.fraction, still ? 1 : 0)
     property var velocity: ({})
     readonly property color hue: mood[prefix + "Color"]
     readonly property var target: ({
@@ -90,6 +139,12 @@ Item {
             pulse: value("Pulse"),
             speed: value("Speed"),
             rotationRate: root.rotationRate,
+            gather: working ? 1 : 0,
+            compression: working ? Number(mood.personaCompactness) : 0,
+            separation: Number(mood.personaProgressSeparation),
+            measured: progress >= 0 ? 1 : 0,
+            fraction: Math.max(0, progress),
+            workRate: 32 / Number(mood.personaWorkPeriod),
             inner: value("InnerSpeed"),
             middle: value("MiddleSpeed"),
             outer: value("OuterSpeed"),
@@ -127,7 +182,7 @@ Item {
         return Number(mood[prefix + suffix]);
     }
     function level(x) {
-        if (!paused && !still) {
+        if (!paused && !still && !asleep) {
             input = Math.max(0, Math.min(1, x));
             hold = .105;
         }
@@ -140,6 +195,7 @@ Item {
         hold = 0;
         clearHistory();
         elapsed = 0;
+        response.reset();
         charge = eclipse = sleeping = touch = melt = ritualTime = 0;
         phases = {
             x: 0,
@@ -149,8 +205,11 @@ Item {
         velocity = {};
         motion = Object.assign({}, target);
     }
-    onStillChanged: if (still)
-        reset()
+    onStillChanged: if (still) {
+        if (progress === 1)
+            work(null);
+        reset();
+    }
     onTargetChanged: if (still)
         motion = Object.assign({}, target)
     Component.onCompleted: reset()
@@ -172,9 +231,10 @@ Item {
         } else
             daylight = 0;
         const ritual = (ritualTime + Number(mood.personaSignature)) % 97;
-        const align = mood.personaRituals === "on" && mode === "idle" ? Math.exp(-Math.pow((ritual - 48) / 2.6, 2)) : 0;
+        const align = !working && mood.personaRituals === "on" && mode === "idle" ? Math.exp(-Math.pow((ritual - 48) / 2.6, 2)) : 0;
         eclipse += (align - eclipse) * (1 - Math.exp(-dt * 2.5));
-        const tempo = Math.max(.12, Math.min(3, Number(mood.motionScale))) * [1, 1.08, .76, 1.27, .69][temperament];
+        const motionScale = Math.max(.12, Math.min(3, Number(mood.motionScale)));
+        const tempo = motionScale * [1, 1.08, .76, 1.27, .69][temperament];
         const rate = 400 / Math.max(180, parseFloat(mood.motionDurationSlow));
         const next = {};
         // Plasma's damped spring, with longer settling for the outer silhouette.
@@ -187,10 +247,10 @@ Item {
                 dest += .13 * Math.sin(elapsed * Math.PI / 4);
             if (key === "roll" && temperament === 4)
                 dest -= .09 * Math.sin(elapsed * Math.PI / 16);
-            const w = (key === "level" ? 24 : (key === "roll" || key === "incline" ? 4.1 : 6.4)) * rate * tempo;
+            const w = (key === "level" ? 24 : key === "fraction" ? 20 : (key === "roll" || key === "incline" ? 4.1 : 6.4)) * rate * tempo;
             // Critically damp speed changes so a fast-to-slow change lands
             // on the chosen rate without dipping below it.
-            const damping = key === "rotationRate" ? 2 : 1.78;
+            const damping = key === "rotationRate" || key === "workRate" || key === "gather" || key === "compression" || key === "separation" || key === "measured" || key === "fraction" ? 2 : 1.78;
             for (let i = 0; i < n; i++) {
                 v += (w * w * (dest - x) - damping * w * v) * h;
                 x += v * h;
@@ -202,19 +262,36 @@ Item {
         elapsed += dt * tempo;
         // Use the same clock for rotation and trail history. The swept arc
         // keeps its width while breathing, light and gestures run in real time.
-        const orbitDt = dt * next.rotationRate;
-        const delta = (1 - .94 * sleeping) * orbitDt * tempo * (Math.PI / 16) * (next.speed / Number(catalog.mood.personaIdleSpeed)) / (1 + 1.94 * Math.max(0, next.speed - .18));
-        // Normalize against Idle, so each default revolution takes 32 seconds.
+        response.advance(dt * motionScale, next.level);
+        // Gather before accelerating, then coast back into the uninterrupted
+        // orbit. Work has a single period across states and temperaments.
+        const blend = next.gather * next.gather;
+        const freeDt = dt * next.rotationRate * response.drive * (1 - blend);
+        const workDt = dt * next.workRate * blend * motionScale;
+        const step = (1 - .94 * sleeping) * (Math.PI / 16);
         const base = catalog.mood;
+        const delta = step * freeDt * tempo * (next.speed / Number(base.personaIdleSpeed)) / (1 + 1.94 * Math.max(0, next.speed - .18));
+        // In the linked rig one work turn means one wheel turn.
+        // The material on the wheel normally makes eight turns per phase.
+        const spin = step * workDt;
+        const mechanicalSpin = linked ? spin / 8 : spin;
         phases = {
-            x: phases.x + delta * next.inner / Number(base.personaIdleInnerSpeed),
-            y: phases.y - delta * next.middle / Number(base.personaIdleMiddleSpeed),
-            z: phases.z + delta * next.outer / Number(base.personaIdleOuterSpeed)
+            x: phases.x + delta * next.inner / Number(base.personaIdleInnerSpeed) + mechanicalSpin,
+            y: phases.y - delta * next.middle / Number(base.personaIdleMiddleSpeed) - mechanicalSpin,
+            z: phases.z + delta * next.outer / Number(base.personaIdleOuterSpeed) + spin
         };
         if (Number(mood.personaTrail) > 0)
-            trace(orbitDt);
+            trace(freeDt + workDt);
         else if (history.length)
             clearHistory();
+        if (working && progress === 1 && next.fraction >= .998) {
+            finishHold += dt;
+            if (finishHold >= .38) {
+                work(null);
+                response.play("discover", .65);
+                taskFinished();
+            }
+        }
     }
     FrameAnimation {
         running: !root.manual && !root.paused && !root.still && root.visible
