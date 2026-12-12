@@ -11,7 +11,10 @@ ShaderEffect {
     readonly property real pulse: m.pulse * (.59 * breathing + .35 * m.talk * Math.sin(t * 4.7) + .47 * m.trouble * Math.pow(Math.max(0, Math.sin(t * 3.9)), 4))
     readonly property var gesture: driver.gesture
     readonly property real free: 1 - m.gather
-    readonly property real turn: (m.roll + gesture.pose.z) * free + (driver.linked ? Math.PI / 2 : 0)
+    // A vertical mount holds its line through gestures. The assembly
+    // keeps its two hinge angles and wheel phase in either orientation.
+    readonly property bool upright: driver.linked && theme.personaAxis !== "Horizontal pivot"
+    readonly property real turn: upright ? 0 : (m.roll + gesture.pose.z) * free + (driver.linked ? Math.PI / 2 : 0)
     readonly property var rig: driver.rig
     readonly property var prior: driver.previousRig
     property vector4d axle: rig ? Qt.vector4d(rig.axle.x, rig.axle.y, rig.axle.z, 1) : Qt.vector4d(0, 0, 0, 0)
@@ -25,7 +28,8 @@ ShaderEffect {
     property vector4d activity: driver.activityVector
     property vector4d viewport: Qt.vector4d((compact ? -1 : 1) * width, height, t, (compact ? .394 : .351) * m.zoom * m.size)
     property vector4d pose: Qt.vector4d(driver.phases.x, driver.phases.y, driver.phases.z, turn)
-    property vector4d gaze: Qt.vector4d((m.yaw + gesture.pose.x) * free, (m.pitch + gesture.pose.y) * free, m.incline, driver.charge)
+    readonly property real headMotion: driver.rotorUp ? 0 : free
+    property vector4d gaze: Qt.vector4d(m.yaw * free + gesture.pose.x * headMotion, m.pitch * free + gesture.pose.y * headMotion, m.incline, driver.charge)
     // Speech and breathing animate the nucleus without rescaling the rings.
     readonly property real band: Math.min(.048, (finish.w === 3 ? .048 : (finish.w === 2 ? .023 : .040)) * Number(theme.personaThickness))
     readonly property real gap: Math.max(2 * band + .007, .103 * Number(theme.personaSpacing))

@@ -47,6 +47,7 @@ export const GARDEN_DARK = {
   personaOrbitCount: "3",
   personaRotationRate: "1",
   personaMechanism: "Orbit",
+  personaAxis: "Horizontal pivot",
   personaCompactness: "0.92",
   personaProgressSeparation: "1",
   personaWorkPeriod: "2",

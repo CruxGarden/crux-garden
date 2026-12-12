@@ -13,8 +13,9 @@ Item {
     readonly property real cone: .18 * (1 - .78 * response.pose.w) * (1 - .9 * Math.max(eclipse, sleeping, motion.gather || 0))
     // Present a clearer rim for status by turning the support as a unit.
     readonly property real mount: .61 - .345 * (motion.gather || 0)
-    readonly property var rig: linked ? Gimbal.frame(Math.PI + 2 * phases.y, 8 * phases.x, cone, mount) : null
-    readonly property var previousRig: linked && !still && Number(mood.personaTrail) > 0 ? Gimbal.frame(Math.PI + 2 * (phases.y - sweep.y), 0, cone, mount) : rig
+    readonly property bool rotorUp: linked && mood.personaAxis === "Vertical rotor"
+    readonly property var rig: linked ? Gimbal.frame(Math.PI + 2 * phases.y, 8 * phases.x, cone, mount, rotorUp) : null
+    readonly property var previousRig: linked && !still && Number(mood.personaTrail) > 0 ? Gimbal.frame(Math.PI + 2 * (phases.y - sweep.y), 0, cone, mount, rotorUp) : rig
     property bool paused: false
     property bool manual: false
     property bool reduced: false

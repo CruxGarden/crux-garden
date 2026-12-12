@@ -47,7 +47,12 @@ int main(int argc, char **argv) {
     return studies(catalog, audio) ? 0 : 1;
   const bool personalities = args.contains("--personality-movie");
   const bool gimbalMovie = args.contains("--gimbal-movie");
-  const bool gimbal = gimbalMovie || args.contains("--gimbal");
+  const bool upright = args.contains("--vertical");
+  const bool rotorUp = args.contains("--vertical-rotor");
+  if (upright && rotorUp)
+    return 1;
+  const bool gimbal =
+      gimbalMovie || args.contains("--gimbal") || upright || rotorUp;
   const bool progress = args.contains("--progress-movie");
   const bool compactProgress = args.contains("--compact-progress");
   const bool avatars = args.contains("--avatars");
@@ -99,6 +104,14 @@ int main(int argc, char **argv) {
   if (engine.rootObjects().isEmpty())
     return 2;
   auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  if (movie && args.contains("--effects"))
+    window->setProperty("muted", false);
+  if ((upright || rotorUp) &&
+      !QMetaObject::invokeMethod(
+          window, "change", Q_ARG(QVariant, QString("personaAxis")),
+          Q_ARG(QVariant,
+                QString(rotorUp ? "Vertical rotor" : "Vertical pivot"))))
+    return 1;
   const auto editions = catalog["studio"].toMap()["editions"].toList();
   auto apply = [window](int index) {
     return QMetaObject::invokeMethod(
@@ -205,25 +218,28 @@ int main(int argc, char **argv) {
         return;
       }
       if (movie) {
-        const QString path =
-            gimbalMovie                   ? "evidence/Gimbal.mp4"
-            : gimbal && living            ? "evidence/Gimbal-living.mp4"
-            : gimbal && progress          ? "evidence/Gimbal-progress.mp4"
-            : progress && compactProgress ? "evidence/Progress.mp4"
-            : progress && avatars         ? "evidence/Progress-avatars.mp4"
-            : progress                    ? "evidence/Progress-open.mp4"
-            : personalities               ? "evidence/Personalities.mp4"
-            : living                      ? "evidence/Living.mp4"
-            : fast                        ? "evidence/Rotation-fast.mp4"
-            : grid                        ? "evidence/Rotation-grid.mp4"
-            : speeds                      ? "evidence/Rotation-film.mp4"
-            : scenery                     ? "evidence/Settings-film.mp4"
-            : film                        ? "evidence/Gyro-film.mp4"
-            : ambient                     ? "evidence/ambient.mp4"
-            : collection                  ? "evidence/collection.mp4"
-            : states                      ? "evidence/states.mp4"
-            : demo                        ? "evidence/conversation.mp4"
-                                          : "evidence/orb.mp4";
+        QString path = gimbalMovie          ? "evidence/Gimbal.mp4"
+                       : gimbal && living   ? "evidence/Gimbal-living.mp4"
+                       : gimbal && progress ? "evidence/Gimbal-progress.mp4"
+                       : progress && compactProgress ? "evidence/Progress.mp4"
+                       : progress && avatars ? "evidence/Progress-avatars.mp4"
+                       : progress            ? "evidence/Progress-open.mp4"
+                       : personalities       ? "evidence/Personalities.mp4"
+                       : living              ? "evidence/Living.mp4"
+                       : fast                ? "evidence/Rotation-fast.mp4"
+                       : grid                ? "evidence/Rotation-grid.mp4"
+                       : speeds              ? "evidence/Rotation-film.mp4"
+                       : scenery             ? "evidence/Settings-film.mp4"
+                       : film                ? "evidence/Gyro-film.mp4"
+                       : ambient             ? "evidence/ambient.mp4"
+                       : collection          ? "evidence/collection.mp4"
+                       : states              ? "evidence/states.mp4"
+                       : demo                ? "evidence/conversation.mp4"
+                                             : "evidence/orb.mp4";
+        if (upright || rotorUp)
+          path.insert(path.size() - 4, rotorUp ? "-rotor-up" : "-vertical");
+        if (demo && args.contains("--effects"))
+          path.insert(path.size() - 4, "-effects");
         app.exit(captureMovie(window, path, demo, states, audio, ambient, fast)
                      ? 0
                      : 1);

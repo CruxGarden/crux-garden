@@ -15,9 +15,10 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
       fast ? "tmix=frames=3:weights='1 2 1',framestep=4" : "null";
   const auto size = window->grabWindow().size();
   QTemporaryDir temp;
-  const auto clip = demo ? temp.filePath("scene.mp4") : path;
+  const bool effects = demo && !window->property("muted").toBool();
+  const auto clip = effects ? temp.filePath("scene.mp4") : path;
   QFile pcm(temp.filePath("pad.pcm"));
-  if (demo && (!temp.isValid() || !pcm.open(QIODevice::WriteOnly)))
+  if (effects && (!temp.isValid() || !pcm.open(QIODevice::WriteOnly)))
     return false;
   QString previous;
   int lastVoice = -1;
@@ -47,12 +48,12 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
     if (i &&
         !QMetaObject::invokeMethod(window, "tick", Q_ARG(QVariant, 1.0 / fps)))
       return false;
-    if (demo) {
+    if (effects) {
       auto state = window->property("mode").toString();
       int voice = window->property("timbre").toInt();
       if (state != previous || voice != lastVoice) {
         qInfo() << "Cue frame" << i << state;
-        audio.score(voice, state, "warm", true, state != "idle", 0, .5);
+        audio.score(voice, state, "warm", false, state != "idle", 0, .5);
         lastVoice = voice;
       }
       previous = state;
@@ -75,7 +76,7 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
   if (!ffmpeg.waitForFinished() ||
       ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0)
     return false;
-  if (!demo)
+  if (!effects)
     return true;
   pcm.close();
   // Small early reflections give the glass notes a tail on phone speakers.

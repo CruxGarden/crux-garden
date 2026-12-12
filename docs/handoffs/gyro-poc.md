@@ -1,10 +1,16 @@
 # Gyro — native persona and web reference
 
-Updated December 11, 2026 · local studio checkpoint · MacBook / Codex · receiver unassigned.
+Updated December 12, 2026 · local studio checkpoint · MacBook / Codex · receiver unassigned.
 
 The earlier square pass is on [`codex/gyro-native`](https://github.com/CruxGarden/crux-garden/tree/codex/gyro-native/apps/gyro/native) from `0599c9c`. GitHub returned the implementation commit `97dfc3f91d5a56fb2b39226c9c9bc4cbceebc495` with the native sources, three MP4s and two PNGs. This documentation checkpoint follows the implementation. No merge, release or public deployment.
 
 ## TL;DR
+
+**Axis and silent previews · December 12, complete locally on `codex/gyro-native` after `7614c87`.** [Matched comparison](../../apps/gyro/native/evidence/Orbit-and-Gimbal.mp4) · [Mounts](../../apps/gyro/native/evidence/Gimbal-axes.mp4) · [64-second Orbit](../../apps/gyro/native/evidence/Orbit-2x.mp4) · [64-second upright Gimbal](../../apps/gyro/native/evidence/Gimbal-vertical-2x.mp4) · [Controls and reproduction](../../apps/gyro/native/README.md#axis). Daniel leans toward the independent orbits. No default change has been selected. The new `personaAxis` Mood token chooses a horizontal pivot, a vertical pivot or a stabilized vertical rotor. The renderer uses a rigid rotation to hold the rotor axle upright from a 30° viewing elevation. The two long vertical-pivot clips use the native 1× and 2× clocks, each shown for two passes of 32 seconds.
+
+Daniel asked to remove the music. Studio effects are off until enabled. Default captures contain video only. The Gimbal review clips are silent. Older studies may contain audio. Keep music out of new reviews. New native scenes support an explicit `--effects` suffix for separate effects-only exports. In the progress test the first sound was the completion cue at 14 seconds.
+
+Qt 6.9.3 Release on Apple silicon macOS with Metal passed `cmake --build build`, `ctest --test-dir build -V` and monorepo `npm run verify` (205 tests). The native checks sampled 3,840 frames across the three mounts, saved and loaded the axis, rejected invalid values and verified silence plus cues for all eight voices. ffmpeg decoded the silent previews, including 3,840 frames per long study. No push or target hardware qualification.
 
 **Gimbal · December 11, local with the personality and progress checkpoint.** Daniel requested a credible mechanism and a pleasing silhouette. Native Crux Garden now opens in Gimbal. [The motion model](../../apps/gyro/native/README.md#mechanism) drives the nested pivots from a prescribed precessing axle and spins an annular wheel around it. The pivots are implied. There is no torque simulation. Watch [one cycle](../../apps/gyro/native/evidence/Gimbal-mobile.mp4), [the interaction](../../apps/gyro/native/evidence/Gimbal-living-mobile.mp4) or [the work sequence](../../apps/gyro/native/evidence/Gimbal-progress-mobile.mp4). The reusable indicator continues to use the Orbit layout for a more legible task arc. Both mechanisms are selectable in the studio. Check the gesture timing on actual target hardware before using this as a hardware baseline.
 

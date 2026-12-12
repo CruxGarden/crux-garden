@@ -1,5 +1,6 @@
 {
   "mechanisms": ["Orbit", "Gimbal"],
+  "axes": ["Horizontal pivot", "Vertical pivot", "Vertical rotor"],
   "rotation": {
     "minimum": 0.25,
     "maximum": 2.5,

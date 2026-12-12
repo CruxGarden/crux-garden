@@ -1,5 +1,13 @@
 # Gyro
 
+## Viewer comparison · December 12, 2026
+
+[Orbit left, vertical Gimbal right](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.mp4) · [Orbit at 2×](../../../apps/gyro/native/evidence/Orbit-2x.mp4) · [Vertical pivot at 2×](../../../apps/gyro/native/evidence/Gimbal-vertical-2x.mp4) · [Compare mounts](../../../apps/gyro/native/evidence/Gimbal-axes.mp4)
+
+Daniel is weighing the expressive counter-rotation against the linked mechanism. He leans toward the earlier Orbit. Keep both available pending the choice. Horizontal pivot remains the default. The [Axis control](../../../apps/gyro/native/README.md#axis) adds vertical pivot and stabilized vertical rotor views. The longer previews repeat a native 32-second render for 64 seconds at 60 fps.
+
+Daniel rejected the backing music. Studio playback and new captures now omit it. Transition, tap and completion effects are opt-in. The separate historical sound studies remain available.
+
 ## Gimbal motion · December 11, 2026
 
 [One cycle](../../../apps/gyro/native/evidence/Gimbal-mobile.mp4) · [Conversation](../../../apps/gyro/native/evidence/Gimbal-living-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Gimbal-progress-mobile.mp4)
@@ -22,7 +30,7 @@ The [native Rotation controls](../../../apps/gyro/native/README.md#rotation) adj
 
 [Film](../../../apps/gyro/native/evidence/Gyro-mobile.mp4) · [Setting studies](../../../apps/gyro/native/evidence/Settings-mobile.mp4) · [Controls](../../../apps/gyro/native/evidence/studio.png) · [Understory](../../../apps/gyro/native/evidence/listening/Understory.m4a)
 
-Preserve the layered translucent sweeps, fixed framing, slow counter-rotation and small center. Daniel liked the sweeps and requested clear glass, reflections and independent background details. Keep foliage off the rings. The native [studio](../../../apps/gyro/native/README.md) combines 14 editions, 11 nuclei, nine settings, four optional moving layers, five temperaments and eight voices. The first electrical soundscape felt flat to Daniel. Understory adds movement in 6/8, a bass pickup, contrasting stereo distances and a break before the return. Review the new rhythm with Daniel before adopting a signature sound.
+Preserve the layered translucent sweeps, fixed framing, slow counter-rotation and small center. Daniel liked the sweeps and requested clear glass, reflections and independent background details. Keep foliage off the rings. The native [studio](../../../apps/gyro/native/README.md) combines 14 editions, 11 nuclei, nine settings, four optional moving layers, five temperaments and eight voices. The first electrical soundscape felt flat to Daniel. Understory adds movement in 6/8, a bass pickup, contrasting stereo distances and a break before the return. The December 12 decision retires that backing music from playback.
 
 The native experiment includes local image palette sampling, preset matching, shareable Mood JSON, plucked notes and host-supplied phase, light and atmosphere. Future exploration includes sustained personal evolution, opt-in live context, cross-device continuity, model-driven design and community sharing. No service, live capture or publication is part of the study.
 

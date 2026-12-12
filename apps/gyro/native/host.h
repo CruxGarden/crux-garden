@@ -139,8 +139,8 @@ public:
   Q_INVOKABLE void orbit(double x, double y, double z) {
     instrument.orbit(x, y, z);
   }
-  Q_INVOKABLE void play(QString mode, QString style, bool pad, bool cue,
-                        int timbre, int seed, double resonance) {
+  Q_INVOKABLE void play(QString mode, QString style, bool cue, int timbre,
+                        int seed, double resonance) {
     if (!sink) {
       QAudioFormat format;
       format.setSampleRate(rate);
@@ -155,7 +155,7 @@ public:
       }
       timer.start(12);
     }
-    score(timbre, mode, style, pad, cue, seed, resonance);
+    score(timbre, mode, style, false, cue, seed, resonance);
     fill();
   }
   Q_INVOKABLE void stop() {
@@ -261,6 +261,7 @@ public:
     static const QMap<QString, QString> options = {
         {"personaMaterial", "materials"},
         {"personaMechanism", "mechanisms"},
+        {"personaAxis", "axes"},
         {"personaEnvironment", "places"},
         {"personaAtmosphere", "layers"},
         {"personaNucleus", "nuclei"},

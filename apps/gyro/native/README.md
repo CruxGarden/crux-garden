@@ -1,6 +1,26 @@
 # Gyro on Qt Quick
 
-[Film · 96 seconds](evidence/Gyro-mobile.mp4) · [Prism settings · 36 seconds](evidence/Settings-mobile.mp4) · [Understory · audio](evidence/listening/Understory.m4a) · [Studio controls](evidence/studio.png)
+[Orbit and Gimbal · 32 seconds](evidence/Orbit-and-Gimbal.mp4) · [Comparison still](evidence/Orbit-and-Gimbal.png) · [Orbit at 2× · 64 seconds](evidence/Orbit-2x.mp4)
+
+The matched comparison shows Orbit on the left and Gimbal with a vertical pivot on the right. Both use Genesis at the same 2× speed setting. The lighting, camera and ambient clock match. Orbit makes a full revolution in 16 seconds at this setting. The linked frame completes a precession cycle in eight. The 64-second clips repeat a 32-second native sequence twice.
+
+[Vertical pivot at 2×](evidence/Gimbal-vertical-2x.mp4) · [Vertical pivot at 1×](evidence/Gimbal-vertical-1x.mp4) · [Vertical rotor at 2×](evidence/Gimbal-rotor-up-2x.mp4) · [Compare axes](evidence/Gimbal-axes.mp4)
+
+## Axis
+
+The three long axis studies are silent, 64 seconds each. At 2× the mechanism passes through eight cycles, at 1× it completes four. Only the mechanism speeds up. The pearl, field and lighting retain their original pace. [Compare a single frame](evidence/Gimbal-axes.png) or [see the vertical pivot respond to a scripted exchange](evidence/Gimbal-living-vertical-mobile.mp4).
+
+Choose **Axis** in Gimbal mode. From left to right in the comparison, the Mood token `personaAxis` accepts the following values.
+
+| Axis                                                  | What stays upright                                                  | Launch option      |
+| ----------------------------------------------------- | ------------------------------------------------------------------- | ------------------ |
+| Horizontal pivot                                      | The original orientation with a horizontal support                  | Default            |
+| [Vertical pivot](evidence/Gimbal-vertical-mobile.mp4) | The outer bearing axis. The wheel is free to tilt.                  | `--vertical`       |
+| [Vertical rotor](evidence/Gimbal-rotor-up-mobile.mp4) | The wheel axle. The two frames move around it, seen from 30° above. | `--vertical-rotor` |
+
+Send `{"axis":"Vertical pivot"}` or `{"axis":"Vertical rotor"}` to change the mount. The upright options preserve the existing rotor phase. Manual camera controls remain available. The fixed-axle view applies a rigid change of frame, preserving the internal bearing angles. The receding and approaching edges of the rotor remain visible.
+
+Studio playback and new film captures omit background music. Effects start off. Use the studio’s **Effects** button or append `--effects` to a scene capture for state and completion sounds. The latter writes a separate file with an `-effects` suffix. Historical studies outside the Gimbal series may still have audio.
 
 ## Mechanism
 
@@ -12,7 +32,7 @@ The native Crux Garden preset starts in **Gimbal**. Select **Orbit** for the ear
 
 The motion is prescribed. At Serene Idle the axle traces a cone of about 10° half-angle every 16 seconds. The rotor makes a turn relative to its cage every four seconds. The deliberately slow spin makes the wheel’s highlights visible. The studio speed multiplier scales both periods. Movement allows independent adjustments to rotor speed and precession. The light sweep approximates a short arc between the current and earlier ring normals. Spinning in place produces no sweep.
 
-This is a stylized driven gimbal. The pivots, spokes and support are implied. The code solves bearing orientations from a chosen axle direction. It does not integrate inertia, motor torque, friction or gravity. See the [University of Toronto gyroscope lab](https://faraday.physics.utoronto.ca/IYearLab/gyroscope.pdf) for the physical arrangement and torque discussion. The native tests inspect the frames fed to the shader over 1,920 samples, including an idle cycle, state changes, work and release. A separate quarter-turn test holds both bearings still and checks that only the wheel marking turns.
+This is a stylized driven gimbal. The pivots, spokes and support are implied. The code solves bearing orientations from a chosen axle direction. It does not integrate inertia, motor torque, friction or gravity. See the [University of Toronto gyroscope lab](https://faraday.physics.utoronto.ca/IYearLab/gyroscope.pdf) for the physical arrangement and torque discussion. The native tests inspect the frames fed to the shader over 3,840 samples, including the original idle cycle, state changes, work, release and two upright cycles. A separate quarter-turn test holds both bearings still and checks that only the wheel marking turns.
 
 ## Progress
 
@@ -66,7 +86,7 @@ Choose a preset or drag **Rotation → Ring speed** between 0.25× and 2.5×. Th
 | Flow   |  1.5× |                     21.3 |
 | Surge  |    2× |                       16 |
 
-A critically damped spring changes angular velocity without resetting the pose. The multiplier applies after state and temperament adjustments. Per-state ring ratios stay editable under Movement. Trail history uses seconds at 1×, so the sweep retains its angular width as the speed changes. Pulse, background animation and music keep their own clocks. Pausing or enabling reduced motion still takes precedence.
+A critically damped spring changes angular velocity without resetting the pose. The multiplier applies after state and temperament adjustments. Per-state ring ratios stay editable under Movement. Trail history uses seconds at 1×, so the sweep retains its angular width as the speed changes. Pulse and background animation keep their own clocks. Pausing or enabling reduced motion still takes precedence.
 
 Start with `./build/gyro --speed=0.75` or send `{"speed":1.5}` over the local event stream to change speed during an interaction. Values outside the slider range are rejected at launch and on Mood import. Invalid speed events leave the current rate alone. The phase input still addresses the standard 32-second dial. For example, phase 8 seeks to a quarter turn at any speed.
 
@@ -78,7 +98,7 @@ Choose an edition with the menu or swatches. Genesis opens on the original Crux 
 - **Orbits** adjusts the [translucent sweep](evidence/trails.jpg) from zero to two, with 1.15 as the default. Its 0.5–7 second history records the signed motion of each ring. A ray intersects both sides of each swept sphere and solves for the age of the crossing. The trail follows the current viewing angle and inclination. Compact icons and reduced motion skip the effect. One to three hoops, spacing, thickness and nucleus size remain editable.
 - **Signature** controls occasional alignment and a numeric signature. Vary selects a signature that changes visual phase and some musical patterns. Match preset names uses a local keyword lookup. Try “curious glass in deep water”. This is a deterministic preset editor. Save and reopen a Mood to keep a combination.
 - **Material** selects the surface and nucleus independently. Use Glow for these finishes. Other rendering styles retain their simpler shading.
-- **Soundscape** starts muted. The sound toggle, ambience and cues are independent. Tap closer to or farther from the center for three pitches. Original keeps the earlier chord instrument. Crystal, Tide, Bronze, Felt, Wood, Canopy and Understory use the same native 48 kHz stereo synthesizer in playback and capture. Understory uses a 48-bar arrangement in 6/8 with interlocking pitched percussion, bass pickups, suspended chords and a quieter middle section. Its electrical accents drive highlights on the orbits. Sixteen bars match a default 32-second Idle revolution. Sound is free-running during live interaction.
+- **Sound effects** controls optional transition, tap and completion cues. Tap closer to or farther from the center for three pitches. Changing the voice selects the cue instrument. The earlier compositions remain available only as separate sound studies.
 
 This standalone C++17 prototype uses Qt Quick's GPU backend (Metal on the tested Mac). The [web study](../README.md) still runs independently. Node and esbuild extract the existing state names, Mood defaults, chords and pad definitions at build time. There is no browser, account, network service, inference engine or microphone in the running program.
 
@@ -93,7 +113,7 @@ ctest --test-dir build -V
 ./build/gyro
 ```
 
-Play demo runs a synthetic exchange. Sound starts muted. Select Sound off to enable the score and transition cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Movement → Overall size controls framing across all native states using the Mood’s `personaIdleSize`. Other state size values are preserved for the web study. Breathing and speech animate the nucleus while camera scale and ring radii stay fixed. In Orbit, explicit progress events can draw the inner pair inward. Use `./build/gyro --display` for the uncluttered square view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
+Play demo runs a synthetic exchange. Sound starts muted. Select Effects off to enable cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Movement → Overall size controls framing across all native states using the Mood’s `personaIdleSize`. Other state size values are preserved for the web study. Breathing and speech animate the nucleus while camera scale and ring radii stay fixed. In Orbit, explicit progress events can draw the inner pair inward. Use `./build/gyro --display` for the uncluttered square view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
 
 ## Drive the avatar
 
@@ -140,9 +160,29 @@ Material exposes two shared Mood values. `personaPearlescence` controls the inla
 
 ## Reproduce the evidence
 
-The native test uses a real Qt window and requires a working graphics session. It checks clearance, fixed framing, loop continuity, the 28 state/style combinations, 14 editions, atmosphere controls, Mood and palette handling, gestures, taps, work speed and clearance, task interruptions, static progress, input, silent output and distinct stereo scores. Run the separate monorepo gate with `npm run verify` at the repository root.
+The native test checks all three mount choices and confirms silence at rest and opt-in effects for all eight voices. It uses a real Qt window and requires a working graphics session. It checks clearance, fixed framing, loop continuity, the 28 state/style combinations, 14 editions, atmosphere controls, Mood and palette handling, gestures, taps, work speed and clearance, task interruptions, static progress, input, silent output and distinct stereo scores. Run the separate monorepo gate with `npm run verify` at the repository root.
 
-Capture from the native directory using ffmpeg with libx264 and AAC on PATH or set FFMPEG. The original film and settings phone previews use 720×720 at 30 fps. Their masters use 60 fixed clock steps per second. This is offline capture, not a live performance benchmark.
+Capture from the native directory using ffmpeg with libx264 on PATH or set FFMPEG. Optional sound effects need AAC. The extended studies encode two passes through a 32-second native render. The comparison uses the same render from each mechanism at 2×. Capture Orbit from a scratch directory to preserve the earlier orb.mp4. The support and rotor repeat sooner than the ambient lighting.
+
+```sh
+mkdir -p build/orbit-preview/evidence
+(cd build/orbit-preview && ../gyro --movie --orbit --speed=2)
+"${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i build/orbit-preview/evidence/orb.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -movflags +faststart -y evidence/Orbit-2x.mp4
+./build/gyro --gimbal-movie --vertical
+./build/gyro --gimbal-movie --vertical-rotor
+./build/gyro --living-movie --vertical
+for rate in 2 1; do
+  ./build/gyro --movie --vertical --speed="$rate"
+  if [ "$rate" = 2 ]; then
+    "${FFMPEG:-ffmpeg}" -v error -i build/orbit-preview/evidence/orb.mp4 -i evidence/orb-vertical.mp4 -filter_complex '[0:v]scale=600:600:flags=lanczos[l];[1:v]scale=600:600:flags=lanczos[r];[l][r]hstack[comparison]' -map '[comparison]' -an -c:v libx264 -crf 17 -movflags +faststart -y evidence/Orbit-and-Gimbal.mp4
+  fi
+  "${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i evidence/orb-vertical.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -movflags +faststart -y "evidence/Gimbal-vertical-${rate}x.mp4"
+done
+./build/gyro --movie --vertical-rotor --speed=2
+"${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i evidence/orb-rotor-up.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -movflags +faststart -y evidence/Gimbal-rotor-up-2x.mp4
+```
+
+The original film and settings phone previews use 720×720 at 30 fps. Their masters use 60 fixed clock steps per second. This is offline capture, not a live performance benchmark.
 
 ```sh
 ./build/gyro --film
@@ -175,11 +215,11 @@ for name in Living Personalities Progress-open Gimbal Gimbal-living Gimbal-progr
   case "$name" in Progress-open|Gimbal|Gimbal-progress) crf=18 ;; esac
   "${FFMPEG:-ffmpeg}" -i "evidence/$name.mp4" -vf scale=720:720:flags=lanczos -c:v libx264 -crf "$crf" -preset medium -movflags +faststart -c:a copy -y "evidence/$name-mobile.mp4"
 done
-"${FFMPEG:-ffmpeg}" -i evidence/Progress.mp4 -i evidence/Progress-open.mp4 -filter_complex '[0:v]scale=540:540:flags=lanczos[left];[1:v]scale=540:540:flags=lanczos[right];[left][right]hstack[out]' -map '[out]' -map 1:a -c:v libx264 -crf 18 -movflags +faststart -c:a copy -y evidence/Progress-compare.mp4
+"${FFMPEG:-ffmpeg}" -i evidence/Progress.mp4 -i evidence/Progress-open.mp4 -filter_complex '[0:v]scale=540:540:flags=lanczos[left];[1:v]scale=540:540:flags=lanczos[right];[left][right]hstack[out]' -map '[out]' -an -c:v libx264 -crf 18 -movflags +faststart -y evidence/Progress-compare.mp4
 "${FFMPEG:-ffmpeg}" -ss 10.25 -i evidence/Progress-open.mp4 -frames:v 1 -y evidence/progress.png
 ```
 
-The speed studies use a square 60 fps output. The high-speed film exceeds the ambient Rotation range. It moves through 1×, 4×, 8×, 16× and 32× before returning to 1×. The renderer evaluates 240 native time steps per second and combines three adjacent samples per output frame for motion blur. The score runs at normal speed.
+The speed studies use a square 60 fps output. The high-speed film exceeds the ambient Rotation range. It moves through 1×, 4×, 8×, 16× and 32× before returning to 1×. The renderer evaluates 240 native time steps per second and combines three adjacent samples per output frame for motion blur.
 
 ```sh
 ./build/gyro --studio --speed=1
@@ -193,7 +233,7 @@ for name in grid film fast; do
 done
 ```
 
-The film and settings study share Understory. The 80-second collection movie compares the first five editions and their individual scores through a scripted state sequence. The ambient movie writes evidence/ambient.mp4. The still sets go to build/collection and build/settings. Pass `--trail=0` or `--trail=2` for the outer examples in the comparison. The sound study writes eight level-matched M4As in evidence/listening. All captures replace their named outputs.
+The 80-second collection movie compares the first five editions through a scripted state sequence. The ambient movie writes evidence/ambient.mp4. The still sets go to build/collection and build/settings. Pass `--trail=0` or `--trail=2` for the outer examples in the comparison. The sound study writes eight level-matched M4As in evidence/listening. All captures replace their named outputs.
 
 [Previous idle loop](evidence/orb.mp4) · [Seven states](evidence/states.mp4) · [Conversation](evidence/conversation.mp4) · [Resting pose](evidence/orb.png) · [Earlier controls](evidence/desktop.png)
 

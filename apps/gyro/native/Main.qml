@@ -14,8 +14,6 @@ ApplicationWindow {
     property bool panel: !displayOnly
     property bool preview: demoMovie && !ambientMovie
     property bool muted: true
-    property bool pads: true
-    property bool cues: true
     property string pad: "warm"
     readonly property string mode: soul.mode
     readonly property real level: soul.motion.level
@@ -55,7 +53,7 @@ ApplicationWindow {
     property real position: 0
     readonly property bool narrow: width < 740
     readonly property int rounding: 16 * parseFloat(mood.radiusSm)
-    readonly property int timbre: filmMovie ? catalog.studio.voices.indexOf("Understory") : catalog.studio.voices.indexOf(mood.personaVoice)
+    readonly property int timbre: catalog.studio.voices.indexOf(mood.personaVoice)
     readonly property var rotation: catalog.studio.rotation
     readonly property real rotationRate: Number(mood.personaRotationRate)
     property int editionIndex: 0
@@ -127,7 +125,7 @@ ApplicationWindow {
         if (controlled)
             return;
         if (!muted && !soul.paused && !soul.asleep)
-            audio.play(soul.mode, pad, pads, cues && cue, timbre, Number(mood.personaSignature), Number(mood.personaResonance));
+            audio.play(soul.mode, pad, cue, timbre, Number(mood.personaSignature), Number(mood.personaResonance));
         else
             audio.stop();
     }
@@ -147,6 +145,8 @@ ApplicationWindow {
             change("personaTemperament", e.temperament);
         if (catalog.studio.mechanisms.includes(e.mechanism))
             change("personaMechanism", e.mechanism);
+        if (catalog.studio.axes.includes(e.axis))
+            change("personaAxis", e.axis);
         if (typeof e.speed === "number" && host.validRotationRate(e.speed))
             change("personaRotationRate", e.speed);
         if (typeof e.sleep === "boolean")
@@ -364,7 +364,7 @@ ApplicationWindow {
         onPausedChanged: win.sound(false)
         onAsleepChanged: win.sound(false)
         onTaskFinished: {
-            if (win.cues && (demoMovie || (!win.muted && !paused && !asleep)))
+            if (!win.muted && !paused && !asleep)
                 audio.pluck(2);
         }
     }
@@ -803,6 +803,12 @@ ApplicationWindow {
                     token: "personaMechanism"
                     options: catalog.studio.mechanisms
                 }
+                Pick {
+                    label: "Axis"
+                    token: "personaAxis"
+                    options: catalog.studio.axes
+                    visible: soul.linked
+                }
                 Section {
                     title: "Personality"
                     expanded: true
@@ -960,38 +966,19 @@ ApplicationWindow {
                     }
                 }
                 Section {
-                    title: "Soundscape"
+                    title: "Sound effects"
                     expanded: true
                     Pick {
                         label: "Voice"
                         token: "personaVoice"
                         options: catalog.studio.voices
                     }
-                    Row {
-                        spacing: 6
-                        Action {
-                            text: win.muted ? "Sound off" : "Sound on"
-                            chosen: !win.muted
-                            onClicked: {
-                                win.muted = !win.muted;
-                                win.sound(true);
-                            }
-                        }
-                        Action {
-                            text: "Ambience"
-                            chosen: win.pads
-                            onClicked: {
-                                win.pads = !win.pads;
-                                win.sound(false);
-                            }
-                        }
-                        Action {
-                            text: "Cues"
-                            chosen: win.cues
-                            onClicked: {
-                                win.cues = !win.cues;
-                                win.sound(true);
-                            }
+                    Action {
+                        text: win.muted ? "Effects off" : "Effects on"
+                        chosen: !win.muted
+                        onClicked: {
+                            win.muted = !win.muted;
+                            win.sound(true);
                         }
                     }
                     Row {

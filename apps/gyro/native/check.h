@@ -328,9 +328,40 @@ inline bool checkGimbal(QQuickWindow *w, Host &host) {
     tick();
   record((start - axle()).length());
   record(dot(mark, get("marker")));
+  // Check both upright mounts over a full precession cycle. A stabilized
+  // wheel must keep its axle while the two supporting rings still move.
+  w->setProperty("mood", original);
+  host.consume("{\"mechanism\":\"Gimbal\",\"axis\":\"Vertical pivot\"}\n"
+               "{\"axis\":\"unknown\"}\n");
+  QMetaObject::invokeMethod(driver, "reset");
+  if (w->property("mood").toMap()["personaAxis"] != "Vertical pivot")
+    return false;
+  for (int i = 0; i < 960; ++i) {
+    record(hero->property("pose").value<QVector4D>().w());
+    record(dot(get("carrier"), support));
+    tick();
+  }
+  host.consume("{\"axis\":\"Vertical rotor\"}\n");
+  const auto uprightStart = get("carrier");
+  const QVector3D vertical(0, std::sqrt(.75), .5);
+  float travel = 0;
+  for (int i = 0; i < 960; ++i) {
+    const auto cage = get("cage"), outer = get("carrier");
+    record((axle() - vertical).length());
+    record(hero->property("pose").value<QVector4D>().w());
+    record(dot(cage, vertical));
+    record(dot(get("marker"), vertical));
+    record(dot(QVector3D::crossProduct(vertical, cage), outer));
+    record(cage.length() - 1.);
+    record(outer.length() - 1.);
+    travel = std::max(travel, (outer - uprightStart).length());
+    tick();
+  }
+  if (travel < .1)
+    return false;
   w->setProperty("mood", original);
   QMetaObject::invokeMethod(driver, "reset");
-  qInfo() << "Gimbal maximum residual over 1920 frames and isolated rotor"
+  qInfo() << "Gimbal maximum residual over 3840 frames and isolated rotor"
           << error;
   return error < .00001;
 }
@@ -417,6 +448,7 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
   mood["personaProgressSeparation"] = "0.44";
   mood["personaWorkPeriod"] = "3.5";
   mood["personaMechanism"] = "Gimbal";
+  mood["personaAxis"] = "Vertical rotor";
   mood["plasmaField"] = "#07121e #10624c #35a885";
   mood["plasmaRim"] = "1.12";
   if (!host.save(path, mood) || host.load(path) != mood ||
@@ -435,6 +467,7 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
                                          {"personaProgressSeparation", "1.1"},
                                          {"personaWorkPeriod", "0.9"},
                                          {"personaMechanism", "unknown"},
+                                         {"personaAxis", "unknown"},
                                          {"personaAutonomy", "sometimes"},
                                          {"personaTemperament", "unknown"}}
                                  .asKeyValueRange()) {
@@ -605,11 +638,20 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
       return false;
     scores.insert(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256));
   }
-  audio.stop();
-  audio.score(count - 1, "idle", "warm", false, false, 0, .5);
-  const auto silent = audio.stereo(4096);
-  if (std::any_of(silent.begin(), silent.end(), [](auto v) { return v != 0; }))
+  if (!w->property("muted").toBool())
     return false;
+  for (int i = 0; i < count; ++i) {
+    audio.stop();
+    audio.score(i, "idle", "warm", false, false, 0, .5);
+    const auto quiet = audio.stereo(48000);
+    if (std::any_of(quiet.begin(), quiet.end(), [](auto v) { return v != 0; }))
+      return false;
+    audio.score(i, "listening", "warm", false, true, 0, .5);
+    const auto cue = audio.stereo(12000);
+    if (std::none_of(cue.begin(), cue.end(), [](auto v) { return v != 0; }))
+      return false;
+  }
+  qInfo() << "Silent idle and opt-in effects checked for" << count << "voices";
   qInfo() << "Distinct new stereo scores" << scores.size();
   return scores.size() == count - 1;
 }
