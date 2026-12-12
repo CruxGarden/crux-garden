@@ -8,6 +8,10 @@ Updated December 11, 2026 · MacBook / Codex · local branch `codex/gyro-native`
 
 The supplied atom reference replaces the old no-core and head-on rules. Daniel liked the smaller glowing center and revised fixed-axis motion. Keep the rings prominent, iridescence at 0.30, plasma at 0.08, Idle counter-rotation and a 32-second ambient loop. The first vertical outer axis repeatedly obscured the center. The current inclined axis keeps the silhouette open. The high-detail nucleus remains adjustable. Use the [project overview](../projects/gyro/README.md) for direction.
 
+## Ring clearance · December 11
+
+The equal-radius tracks offset along the camera axis in `3208fc8` intersected during rotation. The corrected shader shares a center and uses nested radii with at least 0.103 between neighboring centerlines. The widest 3D tube is 0.096 across. The test checks clearance for every Idle frame and every style/state pair. Rings still occlude each other in projection. Compact avatars draw simplified strokes. The small orb stays centered, with a faint rotating plasma texture and separate drifting light. Refreshed all four captures and reran Metal CTest and monorepo verification.
+
 ## Verification and next review
 
 - Apple M3 Pro, macOS, Qt 6.9.3 Release, Node 22.19.0. Monorepo `npm run verify` passed with 205 tests and zero skips. Run CTest separately in the native build. Metal confirmed, 28 distinct state/style renders, equal opposite Idle phases over 1,920 steps, pause, reduced motion, host events, audio samples and Mood round-trip passed. The mean absolute channel difference between native frames at 0 and 32 seconds was below 0.001 on a 0–255 scale.

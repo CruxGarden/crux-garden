@@ -6,7 +6,8 @@ layout(std140,binding=0) uniform buf {
     float qt_Opacity;
     vec4 viewport; // size, time, zoom
     vec4 pose;     // orbital phases and overall roll
-    vec4 gaze;     // camera, aperture, separation
+    vec4 gaze;     // camera, aperture, reserved
+    vec4 ringGeometry; // concentric radii and tube half-width
     vec4 optics;   // glow, spread, current, cycling
     vec4 heart;    // pulse, speech, grain, chromatic dispersion
     vec4 finish;   // ring values and material
@@ -55,12 +56,10 @@ vec3 spindle(float tilt,float az){
 }
 mat3 planes;
 vec3 radii;
-// The matching tracks start mirrored and use a small depth offset.
-const vec3 tracks=vec3(.069,-.069,0.);
 float wire;
 vec3 field(vec3 p){
-    vec3 h=p*planes-tracks*vec3(planes[0].z,planes[1].z,planes[2].z);
-    vec3 r=sqrt(max(vec3(0.),vec3(dot(p,p))+tracks*(tracks-2.*p.z)-h*h))-radii;
+    vec3 h=p*planes;
+    vec3 r=sqrt(max(vec3(0.),vec3(dot(p,p))-h*h))-radii;
     return sqrt(h*h+r*r)-wire;
 }
 float nearest(vec3 d){return min(d.x,min(d.y,d.z));}
@@ -123,8 +122,8 @@ void main(){
     planes=mat3(orbit(spindle(tilt,2.50579633),inner,pose.x),
                 orbit(spindle(tilt,-2.50579633),inner,pose.y),
                 orbit(vec3(0,0,1),outer,pose.z));
-    radii=vec3(.925,.925,1.042)+vec3(-gaze.w,-gaze.w,gaze.w);
-    wire=compact?clamp(1.05/unit,.042,.092):toon?.048:(flatLook?.023:.040);
+    radii=ringGeometry.xyz;
+    wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
     float strength=bloom*(1.+.32*voice);
     rgb+=c*strength*(.17+voice*.1)*exp(-3.1*abs(l-radius));
 
@@ -173,9 +172,8 @@ void main(){
     vec3 dye=colorAt(id,t);
     if(approach<aa&&p.z>=limit){
         vec3 n=planes[id];
-        vec3 local=p-vec3(0,0,tracks[id]);
-        vec3 outwards=normalize(local-n*dot(local,n));
-        vec3 normal=normalize(local-radii[id]*outwards);
+        vec3 outwards=normalize(p-n*dot(p,n));
+        vec3 normal=normalize(p-radii[id]*outwards);
         vec3 refl=reflect(vec3(0,0,-1),normal);
         float rim=1.-max(0.,normal.z);
         float depth=clamp(.56+.42*p.z,.15,1.);

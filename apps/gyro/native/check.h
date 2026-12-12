@@ -76,7 +76,10 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
                        .toJson(QJsonDocument::Compact) +
                    "\n");
       advance(40);
-      if (w->property("mode").toString() != state)
+      if (w->property("mode").toString() != state ||
+          !QMetaObject::invokeMethod(w, "checkClearance",
+                                     Q_RETURN_ARG(QVariant, result)) ||
+          !result.toBool())
         return false;
       auto image = w->grabWindow();
       auto data =

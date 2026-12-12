@@ -74,12 +74,16 @@ ApplicationWindow {
         }
         soul.advance(dt);
     }
+    function checkClearance() {
+        const rings = large.ringGeometry;
+        return rings.w > 0 && Math.min(rings.y - rings.x, rings.z - rings.y) > 2 * rings.w;
+    }
     function checkMotion() {
         soul.reset();
         for (let i = 0; i < 1920; i++) {
             tick(1 / 60);
             const phase = soul.phases;
-            if (Math.abs(phase.x + phase.y) > 1e-6 || Math.abs(phase.x - phase.z) > 1e-6)
+            if (!checkClearance() || Math.abs(phase.x + phase.y) > 1e-6 || Math.abs(phase.x - phase.z) > 1e-6)
                 return false;
         }
         if (Math.abs(soul.phases.x - 2 * Math.PI) > 1e-6)
