@@ -1,26 +1,20 @@
 # Gyro
 
-## Viewer comparison · December 12, 2026
+## Orbital crossings · December 12, 2026
 
-[Orbit left, vertical Gimbal right](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.mp4) · [Orbit at 2×](../../../apps/gyro/native/evidence/Orbit-2x.mp4) · [Vertical pivot at 2×](../../../apps/gyro/native/evidence/Gimbal-vertical-2x.mp4) · [Compare mounts](../../../apps/gyro/native/evidence/Gimbal-axes.mp4)
+[Full-resolution silent loop](../../../apps/gyro/native/evidence/Gyro-Loop.mp4) · [Auto-repeat](../../../apps/gyro/native/evidence/Gyro-Loop.webp) · [Still](../../../apps/gyro/native/evidence/Gyro-Loop.png) · [Glide](../../../apps/gyro/native/evidence/Crossing-Glide.mp4) · [Comparison with Gimbal](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.mp4)
 
-Daniel is weighing the expressive counter-rotation against the linked mechanism. He leans toward the earlier Orbit. Keep both available pending the choice. Horizontal pivot remains the default. The [Axis control](../../../apps/gyro/native/README.md#axis) adds vertical pivot and stabilized vertical rotor views. The longer previews repeat a native 32-second render for 64 seconds at 60 fps.
+Daniel liked the moment the near arc passes across the pearl while the far arc disappears behind it. Keep that depth cue and continuous opposing full turns. The native default is Orbit at Glide, with an open outer frame. The selected loop uses 2× speed. Set [Orbit depth](../../../apps/gyro/native/README.md#mechanism) to zero for the clear-center study.
 
-Daniel rejected the backing music. Studio playback and new captures now omit it. Transition, tap and completion effects are opt-in. The separate historical sound studies remain available.
-
-## Gimbal motion · December 11, 2026
-
-[One cycle](../../../apps/gyro/native/evidence/Gimbal-mobile.mp4) · [Conversation](../../../apps/gyro/native/evidence/Gimbal-living-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Gimbal-progress-mobile.mp4)
-
-Daniel asked that the rings stand up to scrutiny as a gyroscope while keeping a graceful silhouette. The [native preset](../../../apps/gyro/native/README.md#mechanism) now defaults to Gimbal. Two nested pivots carry a spinning wheel. The bearing angles follow a prescribed precession path. Radii and joint relationships stay fixed. Orbit remains selectable for the original opposing sweeps and the compact task graphic. The native studio is a motion study. Torque simulation and physical construction are outside this implementation.
+Gimbal is a separate driven mechanism with [three mount choices](../../../apps/gyro/native/README.md#axis). The rotor, hinge and outer support now complete full turns. Backing music is retired. Transition, tap and completion effects are opt-in.
 
 ## Personality and task progress · December 11, 2026
 
-[Living machine](../../../apps/gyro/native/evidence/Living-mobile.mp4) · [Five temperaments](../../../apps/gyro/native/evidence/Personalities-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Progress-open-mobile.mp4) · [Compare rim spacing](../../../apps/gyro/native/evidence/Progress-compare.mp4)
+[Living machine](../../../apps/gyro/native/evidence/Living-mobile.mp4) · [Five temperaments](../../../apps/gyro/native/evidence/Personalities-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Progress-open-mobile.mp4) · [With icon sizes](../../../apps/gyro/native/evidence/Progress-mobile.mp4)
 
 Each temperament has its own greeting and listening posture. Gyro turns toward a tap, acknowledges pauses and can interrupt a gesture without restarting the orbit. The host can cue a deliberate response or supply levels. The demonstrations use scripted inputs. Learned personal history, live inference and microphone input remain open.
 
-Daniel preferred the quieter, full-diameter progress ring. For the standalone indicator, keep the outer rim separate while the inner hoops gather and accelerate. A passing highlight indicates work of unknown duration. A clockwise arc shows measured progress. [GyroIndicator](../../../apps/gyro/native/GyroIndicator.qml) exposes this behavior to independent Qt Quick tasks without persona audio. The [studio](../../../apps/gyro/native/README.md#progress) previews both modes. Actual product jobs and target hardware remain future integration work.
+Daniel preferred the quieter, full-diameter progress ring. The standalone indicator and both persona modes keep the outer rim at its original diameter while only the inner hoops gather and accelerate. A passing highlight indicates work of unknown duration. A clockwise arc shows measured progress. [GyroIndicator](../../../apps/gyro/native/GyroIndicator.qml) exposes this behavior to independent Qt Quick tasks without persona audio. The [studio](../../../apps/gyro/native/README.md#progress) previews both modes. Actual product jobs and target hardware remain future integration work.
 
 ## Rotation · December 11, 2026
 
@@ -36,7 +30,7 @@ The native experiment includes local image palette sampling, preset matching, sh
 
 ## Native direction · December 11, 2026
 
-The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. In Orbit, keep the inner pair counter-rotating about a fixed axis, with the outer ring inclined to keep the nucleus visible. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
+The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. In Orbit, keep the inner pair counter-rotating about two fixed, inclined axes, with the outer hoop framing their crossings. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
 
 The [Crux Garden palette](../../../apps/gyro/native/CruxGarden.json) brings the site’s dark glass, iridescent edges, mint accent and typography into the square display. Keep the background deep and quiet with just a suggestion of leaves at the edges.
 

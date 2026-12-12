@@ -306,8 +306,8 @@ public:
             (k == "personaThickness" && (x < .5 || x > 1.2)) ||
             (k == "personaCoreScale" && (x < .45 || x > 1.55)) ||
             (k == "personaRotationRate" && !validRotationRate(x)) ||
-            ((k == "personaCompactness" || k == "personaProgressSeparation") &&
-             x > 1) ||
+            (k == "personaOrbitDepth" && x > 1) ||
+            (k == "personaCompactness" && (x < .4 || x > 1)) ||
             (k == "personaWorkPeriod" && (x < 1 || x > 8)) ||
             (k == "personaTrail" && x > 2) ||
             (k == "personaTrailLength" && (x < .5 || x > 7)) ||

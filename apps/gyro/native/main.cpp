@@ -54,7 +54,6 @@ int main(int argc, char **argv) {
   const bool gimbal =
       gimbalMovie || args.contains("--gimbal") || upright || rotorUp;
   const bool progress = args.contains("--progress-movie");
-  const bool compactProgress = args.contains("--compact-progress");
   const bool avatars = args.contains("--avatars");
   const bool living = args.contains("--living-movie");
   const bool scenery = args.contains("--settings-movie");
@@ -166,19 +165,10 @@ int main(int argc, char **argv) {
   if (scenery &&
       !QMetaObject::invokeMethod(window, "study", Q_ARG(QVariant, 0)))
     return 1;
-  // Keep earlier film studies reproducible. Live windows use the native
-  // preset unless the caller explicitly selects the ornamental orbits.
-  const bool orbit = !gimbal && (args.contains("--orbit") || film);
-  if (orbit &&
-      !QMetaObject::invokeMethod(window, "change",
-                                 Q_ARG(QVariant, QString("personaMechanism")),
-                                 Q_ARG(QVariant, QString("Orbit"))))
-    return 1;
-  if (compactProgress &&
+  if ((gimbal || args.contains("--orbit")) &&
       !QMetaObject::invokeMethod(
-          window, "change",
-          Q_ARG(QVariant, QString("personaProgressSeparation")),
-          Q_ARG(QVariant, QString("0"))))
+          window, "change", Q_ARG(QVariant, QString("personaMechanism")),
+          Q_ARG(QVariant, QString(gimbal ? "Gimbal" : "Orbit"))))
     return 1;
   // Prime the opening pose before the first captured frame.
   if ((progress || personalities || living) &&
@@ -218,10 +208,9 @@ int main(int argc, char **argv) {
         return;
       }
       if (movie) {
-        QString path = gimbalMovie          ? "evidence/Gimbal.mp4"
-                       : gimbal && living   ? "evidence/Gimbal-living.mp4"
-                       : gimbal && progress ? "evidence/Gimbal-progress.mp4"
-                       : progress && compactProgress ? "evidence/Progress.mp4"
+        QString path = gimbalMovie           ? "evidence/Gimbal.mp4"
+                       : gimbal && living    ? "evidence/Gimbal-living.mp4"
+                       : gimbal && progress  ? "evidence/Gimbal-progress.mp4"
                        : progress && avatars ? "evidence/Progress-avatars.mp4"
                        : progress            ? "evidence/Progress-open.mp4"
                        : personalities       ? "evidence/Personalities.mp4"

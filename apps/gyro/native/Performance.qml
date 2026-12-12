@@ -9,7 +9,7 @@ QtObject {
     readonly property bool activity: performanceMode === "progress"
     readonly property bool mechanism: performanceMode === "gimbal"
     readonly property bool active: performanceMode !== ""
-    readonly property int duration: mechanism ? 16 : activity ? 18 : comparison ? catalog.studio.personalities.length * 12 : 32
+    readonly property int duration: activity ? 18 : comparison ? catalog.studio.personalities.length * 12 : 32
     property real elapsed: 0
     property int take: -1
     property int cue: -1

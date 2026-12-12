@@ -9,13 +9,9 @@ Item {
     property string mode: "idle"
     property real rotationRate: Number(mood.personaRotationRate)
     property bool linked: mood.personaMechanism === "Gimbal"
-    // Gesture, sleep and work adjust the cone, never the joint constraints.
-    readonly property real cone: .18 * (1 - .78 * response.pose.w) * (1 - .9 * Math.max(eclipse, sleeping, motion.gather || 0))
-    // Present a clearer rim for status by turning the support as a unit.
-    readonly property real mount: .61 - .345 * (motion.gather || 0)
     readonly property bool rotorUp: linked && mood.personaAxis === "Vertical rotor"
-    readonly property var rig: linked ? Gimbal.frame(Math.PI + 2 * phases.y, 8 * phases.x, cone, mount, rotorUp) : null
-    readonly property var previousRig: linked && !still && Number(mood.personaTrail) > 0 ? Gimbal.frame(Math.PI + 2 * (phases.y - sweep.y), 0, cone, mount, rotorUp) : rig
+    readonly property var rig: linked ? Gimbal.frame(phases.z, phases.y, phases.x, rotorUp) : null
+    readonly property var previousRig: linked && !still && Number(mood.personaTrail) > 0 ? Gimbal.frame(phases.z - sweep.z, phases.y - sweep.y, 0, rotorUp) : rig
     property bool paused: false
     property bool manual: false
     property bool reduced: false
@@ -142,7 +138,6 @@ Item {
             rotationRate: root.rotationRate,
             gather: working ? 1 : 0,
             compression: working ? Number(mood.personaCompactness) : 0,
-            separation: Number(mood.personaProgressSeparation),
             measured: progress >= 0 ? 1 : 0,
             fraction: Math.max(0, progress),
             workRate: 32 / Number(mood.personaWorkPeriod),
@@ -251,7 +246,7 @@ Item {
             const w = (key === "level" ? 24 : key === "fraction" ? 20 : (key === "roll" || key === "incline" ? 4.1 : 6.4)) * rate * tempo;
             // Critically damp speed changes so a fast-to-slow change lands
             // on the chosen rate without dipping below it.
-            const damping = key === "rotationRate" || key === "workRate" || key === "gather" || key === "compression" || key === "separation" || key === "measured" || key === "fraction" ? 2 : 1.78;
+            const damping = key === "rotationRate" || key === "workRate" || key === "gather" || key === "compression" || key === "measured" || key === "fraction" ? 2 : 1.78;
             for (let i = 0; i < n; i++) {
                 v += (w * w * (dest - x) - damping * w * v) * h;
                 x += v * h;
@@ -271,15 +266,17 @@ Item {
         const workDt = dt * next.workRate * blend * motionScale;
         const step = (1 - .94 * sleeping) * (Math.PI / 16);
         const base = catalog.mood;
-        const delta = step * freeDt * tempo * (next.speed / Number(base.personaIdleSpeed)) / (1 + 1.94 * Math.max(0, next.speed - .18));
-        // In the linked rig one work turn means one wheel turn.
-        // The material on the wheel normally makes eight turns per phase.
+        const delta = step * freeDt * tempo * (Math.max(0, next.speed) / Number(base.personaIdleSpeed)) / (1 + 1.94 * Math.max(0, next.speed - .18));
+        // Only speed changes. Preserve the handedness of every bearing
+        // even when a spring settles onto an explicitly stopped ring.
         const spin = step * workDt;
-        const mechanicalSpin = linked ? spin / 8 : spin;
+        function increment(speed, reference) {
+            return Math.max(0, delta * speed / Number(reference)) + spin;
+        }
         phases = {
-            x: phases.x + delta * next.inner / Number(base.personaIdleInnerSpeed) + mechanicalSpin,
-            y: phases.y - delta * next.middle / Number(base.personaIdleMiddleSpeed) - mechanicalSpin,
-            z: phases.z + delta * next.outer / Number(base.personaIdleOuterSpeed) + spin
+            x: phases.x + increment(next.inner, base.personaIdleInnerSpeed),
+            y: phases.y - increment(next.middle, base.personaIdleMiddleSpeed),
+            z: phases.z + increment(next.outer, base.personaIdleOuterSpeed)
         };
         if (Number(mood.personaTrail) > 0)
             trace(freeDt + workDt);

@@ -151,8 +151,10 @@ inline bool checkIndicator(QQuickWindow *w) {
 }
 
 inline bool checkProgress(QQuickWindow *w, Host &host,
-                          const std::function<void(int)> &advance) {
-  host.consume("{\"mechanism\":\"Orbit\"}\n");
+                          const std::function<void(int)> &advance,
+                          bool linked) {
+  host.consume(linked ? "{\"mechanism\":\"Gimbal\"}\n"
+                      : "{\"mechanism\":\"Orbit\"}\n");
   auto *driver = w->findChild<QObject *>("presence");
   auto *hero = w->findChild<QObject *>("hero");
   auto *body = w->findChild<QObject *>("gestures");
@@ -162,6 +164,9 @@ inline bool checkProgress(QQuickWindow *w, Host &host,
   const auto view = [&](const char *key) {
     return hero->property(key).value<QVector4D>();
   };
+  QMetaObject::invokeMethod(driver, "reset");
+  if (hero->property("linked").toBool() != linked)
+    return false;
   const auto busy = [&] { return driver->property("working").toBool(); };
   const auto rings = view("ringGeometry");
   const float scale = view("viewport").w();
@@ -171,7 +176,11 @@ inline bool checkProgress(QQuickWindow *w, Host &host,
       view("pose") != original || view("ringGeometry") != rings)
     return false;
   for (int i = 0; i < 60; ++i) {
+    const auto before = view("pose");
     advance(1);
+    const auto step = view("pose") - before;
+    if (!(step.x() > 0 && step.y() < 0 && step.z() > 0))
+      return false;
     auto r = view("ringGeometry");
     if (std::min(r.y() - r.x(), r.z() - r.y()) <= 2 * r.w() ||
         view("viewport").w() != scale || r.z() != rings.z())
@@ -184,17 +193,13 @@ inline bool checkProgress(QQuickWindow *w, Host &host,
       std::abs(turn.y() + turn.x()) > .001 || view("ringGeometry").y() > .62 ||
       view("activity").y() > .001)
     return false;
-  // Change only the rim, without moving the center pair or the camera.
-  auto separated = view("ringGeometry");
-  auto mood = w->property("mood").toMap();
-  mood["personaProgressSeparation"] = "0";
-  w->setProperty("mood", mood);
-  advance(50);
-  if (view("ringGeometry").z() > .75 ||
-      std::abs(view("ringGeometry").y() - separated.y()) > .001)
+  // Both mounts hand off to the same task geometry, including a
+  // front-facing full-size rim and two smaller counter-rotating rings.
+  const auto work = view("ringGeometry");
+  if (work.x() >= rings.x() || work.y() >= rings.y() || work.z() != rings.z() ||
+      view("axle").w() != 0 || view("viewport").w() != scale ||
+      view("activity").x() < .999)
     return false;
-  mood["personaProgressSeparation"] = "1";
-  w->setProperty("mood", mood);
   host.consume("{\"progress\":0.64}\n{\"progress\":-1}\n"
                "{\"progress\":1.1}\n{\"progress\":\"slow\"}\n");
   advance(40);
@@ -216,8 +221,13 @@ inline bool checkProgress(QQuickWindow *w, Host &host,
   }
   if (busy() || body->property("action") != "discover")
     return false;
-  advance(80);
-  if ((view("ringGeometry") - rings).length() > .001)
+  for (int i = 0; i < 80; ++i) {
+    advance(1);
+    if (view("ringGeometry").z() != rings.z() || view("viewport").w() != scale)
+      return false;
+  }
+  if (hero->property("linked").toBool() != linked ||
+      (view("ringGeometry") - rings).length() > .001)
     return false;
   host.consume("{\"progress\":\"busy\"}\n{\"progress\":null}\n");
   if (busy() || body->property("action") == "discover")
@@ -249,121 +259,184 @@ inline bool checkProgress(QQuickWindow *w, Host &host,
 inline bool checkGimbal(QQuickWindow *w, Host &host) {
   auto *driver = w->findChild<QObject *>("presence");
   auto *hero = w->findChild<QObject *>("hero");
+  if (!driver || !hero)
+    return false;
   const auto get = [&](const char *k) {
     return hero->property(k).value<QVector3D>();
   };
-  const auto axle = [&] {
-    return hero->property("axle").value<QVector4D>().toVector3D();
+  const auto view = [&](const char *k) {
+    return hero->property(k).value<QVector4D>();
   };
-  const auto radii = [&] {
-    return hero->property("ringGeometry").value<QVector4D>();
-  };
+  const auto reset = [&] { QMetaObject::invokeMethod(driver, "reset"); };
+  constexpr int fps = 30, period = 32 * fps;
   const auto tick = [&] {
-    QMetaObject::invokeMethod(w, "tick", Q_ARG(QVariant, 1. / 60));
+    QMetaObject::invokeMethod(w, "tick", Q_ARG(QVariant, 1. / fps));
   };
   const auto original = w->property("mood").toMap();
-  QMetaObject::invokeMethod(driver, "reset");
-  auto orbit = w->grabWindow();
-  host.consume("{\"mechanism\":\"Gimbal\"}\n");
-  if (!driver->property("linked").toBool() || w->grabWindow() == orbit)
-    return false;
-  const auto initialRadii = radii();
-  const auto initialAxle = axle(), initialMark = get("marker");
-  const QVector3D support(0, 1, 0);
-  const auto pole =
-      (support + QVector3D(-std::sin(.61), 0, std::cos(.61))).normalized();
   const auto dot = QVector3D::dotProduct;
+  const double tau = 2 * std::acos(-1.);
   double error = 0;
   const auto record = [&](double residual) {
     error = std::max(error, std::abs(residual));
   };
-  // Check what is actually bound to the shader at 60 Hz. The common view
-  // rotation is rigid, so the same incidence relations hold after projection
-  // into camera space, before the final 2D projection.
-  for (int i = 0; i < 1920; ++i) {
-    if (i == 960)
-      host.consume("{\"state\":\"listening\"}\n");
-    if (i == 1180)
-      host.consume("{\"state\":\"thinking\",\"gesture\":\"recall\"}\n");
-    if (i == 1360)
-      host.consume("{\"progress\":\"busy\"}\n");
-    if (i == 1620)
-      host.consume("{\"progress\":1}\n");
-    const auto n = axle(), cage = get("cage"), outer = get("carrier"),
-               mark = get("marker");
-    const auto hinge = QVector3D::crossProduct(support, outer);
-    for (auto v : {n, cage, outer, mark, hinge}) {
-      if (!std::isfinite(v.length()))
-        return false;
-      record(v.length() - 1.);
-    }
-    record(dot(outer, support));
-    record(dot(hinge, cage));
-    record(dot(hinge, n));
-    record(dot(n, cage));
-    record(dot(n, mark));
-    record((QVector3D::crossProduct(n, cage) - hinge).length());
-    if (radii() != initialRadii)
+  QImage orbit;
+  for (const QString &mount : QStringList{"Orbit", "Horizontal pivot",
+                                          "Vertical pivot", "Vertical rotor"}) {
+    const bool linked = mount != "Orbit", rotorUp = mount == "Vertical rotor";
+    host.consume(
+        QJsonDocument(QJsonObject{{"state", "idle"},
+                                  {"mechanism", linked ? "Gimbal" : "Orbit"},
+                                  {"axis", mount}})
+            .toJson(QJsonDocument::Compact) +
+        "\n{\"axis\":\"unknown\"}\n");
+    reset();
+    if (driver->property("linked").toBool() != linked ||
+        (linked && w->property("mood").toMap()["personaAxis"] != mount))
       return false;
-    if (i < 960) {
-      record(dot(pole, n) - std::cos(.18));
-      if (std::min({n.z(), cage.z(), outer.z()}) < .30)
+    if (!linked)
+      orbit = w->grabWindow();
+    else if (w->grabWindow() == orbit)
+      return false;
+
+    const double elevation = rotorUp ? tau / 12 : .8;
+    const QVector3D up(0, std::cos(elevation), std::sin(elevation)), x(1, 0, 0);
+    const auto forward = QVector3D::crossProduct(x, up);
+    const auto radii = view("ringGeometry");
+    double last[3]{}, travel[3]{};
+    for (int i = 0; i <= period + 4 * fps; ++i) {
+      if (i == period)
+        host.consume("{\"state\":\"listening\"}\n");
+      if (i == period + fps)
+        host.consume("{\"state\":\"thinking\",\"gesture\":\"recall\"}\n");
+      if (i == period + 3 * fps)
+        host.consume("{\"state\":\"idle\"}\n");
+      const auto axle = view("axle");
+      if (view("ringGeometry") != radii || (axle.w() > .5) != linked)
         return false;
+      record(view("pose").w() - (mount == "Horizontal pivot" ? tau / 4 : 0));
+      // Read the shader inputs. Recover each signed bearing in its parent's
+      // frame so a rocking projection cannot pass a full-revolution test.
+      const auto bearings = view("bearings");
+      double angles[] = {bearings.x(), bearings.y(), bearings.z()};
+      if (linked) {
+        const auto n = axle.toVector3D(), cage = get("cage"),
+                   outer = get("carrier"), mark = get("marker");
+        const auto hinge = QVector3D::crossProduct(n, cage);
+        for (auto v : {n, cage, outer, mark, hinge}) {
+          if (!std::isfinite(v.length()))
+            return false;
+          record(v.length() - 1.);
+        }
+        record(dot(n, cage));
+        record(dot(n, mark));
+        record(dot(hinge, outer));
+        angles[0] = std::atan2(-dot(mark, cage), dot(mark, hinge));
+        if (rotorUp) {
+          record((n - up).length());
+          angles[1] = std::atan2(dot(outer, n), dot(outer, cage));
+          angles[2] = std::atan2(-dot(hinge, forward), dot(hinge, x));
+        } else {
+          record(dot(up, outer));
+          record((QVector3D::crossProduct(up, outer) - hinge).length());
+          angles[1] = std::atan2(dot(n, outer), dot(n, up));
+          angles[2] = std::atan2(dot(outer, x), dot(outer, forward));
+        }
+      }
+      for (int j = 0; j < 3; ++j) {
+        const double delta = std::remainder(angles[j] - last[j], tau);
+        last[j] = angles[j];
+        if (!i)
+          continue;
+        const double signedStep = j == 1 ? -delta : delta;
+        if (!(signedStep > 0 && signedStep < tau / 8)) {
+          qWarning() << mount << "bearing" << j << "frame" << i << delta;
+          return false;
+        }
+        travel[j] += signedStep;
+        if (i <= period)
+          record(travel[j] - tau * i / period);
+      }
+      tick();
     }
-    if (i == 960) {
-      record((initialAxle - n).length());
-      record((initialMark - mark).length());
-    }
-    tick();
   }
-  // Hold the bearings fixed, turn the wheel by a quarter turn, and check
-  // the material marker. A spinning wheel cannot change its own plane.
-  host.consume("{\"state\":\"idle\"}\n");
+  // Lock both supporting joints. In eight seconds the wheel must turn
+  // exactly a quarter circle while its axle and the support stay fixed.
+  host.consume("{\"axis\":\"Vertical pivot\"}\n");
   auto fixed = w->property("mood").toMap();
   fixed["personaIdleMiddleSpeed"] = "0";
+  fixed["personaIdleOuterSpeed"] = "0";
   w->setProperty("mood", fixed);
-  QMetaObject::invokeMethod(driver, "reset");
-  const auto start = axle(), mark = get("marker");
-  for (int i = 0; i < 60; ++i)
+  reset();
+  const auto axle = view("axle");
+  const auto mark = get("marker"), carrier = get("carrier");
+  for (int i = 0; i < period / 4; ++i)
     tick();
-  record((start - axle()).length());
+  record((axle - view("axle")).length());
+  record((carrier - get("carrier")).length());
   record(dot(mark, get("marker")));
-  // Check both upright mounts over a full precession cycle. A stabilized
-  // wheel must keep its axle while the two supporting rings still move.
   w->setProperty("mood", original);
-  host.consume("{\"mechanism\":\"Gimbal\",\"axis\":\"Vertical pivot\"}\n"
-               "{\"axis\":\"unknown\"}\n");
-  QMetaObject::invokeMethod(driver, "reset");
-  if (w->property("mood").toMap()["personaAxis"] != "Vertical pivot")
-    return false;
-  for (int i = 0; i < 960; ++i) {
-    record(hero->property("pose").value<QVector4D>().w());
-    record(dot(get("carrier"), support));
-    tick();
-  }
-  host.consume("{\"axis\":\"Vertical rotor\"}\n");
-  const auto uprightStart = get("carrier");
-  const QVector3D vertical(0, std::sqrt(.75), .5);
-  float travel = 0;
-  for (int i = 0; i < 960; ++i) {
-    const auto cage = get("cage"), outer = get("carrier");
-    record((axle() - vertical).length());
-    record(hero->property("pose").value<QVector4D>().w());
-    record(dot(cage, vertical));
-    record(dot(get("marker"), vertical));
-    record(dot(QVector3D::crossProduct(vertical, cage), outer));
-    record(cage.length() - 1.);
-    record(outer.length() - 1.);
-    travel = std::max(travel, (outer - uprightStart).length());
-    tick();
-  }
-  if (travel < .1)
-    return false;
-  w->setProperty("mood", original);
-  QMetaObject::invokeMethod(driver, "reset");
-  qInfo() << "Gimbal maximum residual over 3840 frames and isolated rotor"
+  reset();
+  qInfo() << "Orbit and three gimbal mounts, full turns, interruptions and "
+             "isolated rotor, maximum residual"
           << error;
   return error < .00001;
+}
+
+inline bool checkCrossings(QQuickWindow *w, Host &host) {
+  auto *driver = w->findChild<QObject *>("presence");
+  if (!driver)
+    return false;
+  const auto original = w->property("mood").toMap();
+  host.consume("{\"state\":\"idle\",\"mechanism\":\"Orbit\"}\n");
+  // Give each hoop a distinct flat shade so the actual center pixel tells
+  // us which surface is in front, independently of animated reflections.
+  auto mood = w->property("mood").toMap();
+  mood["personaRenderStyle"] = "flat";
+  mood["personaIdleColor"] = "#ffffff";
+  mood["personaIdleIridescence"] = "0";
+  mood["personaRingInnerShade"] = "0.05";
+  mood["personaRingMiddleShade"] = "0.4";
+  bool ok = true;
+  for (int depth : {0, 1}) {
+    mood["personaOrbitDepth"] = QString::number(depth);
+    w->setProperty("mood", mood);
+    QMetaObject::invokeMethod(driver, "reset");
+    for (int second = 0; second < 32; second += 4) {
+      host.consume("{\"phase\":" + QByteArray::number(second) + "}\n");
+      const auto frame = w->grabWindow();
+      const int green =
+          frame.isNull()
+              ? -1
+              : qGreen(frame.pixel(frame.width() / 2, frame.height() / 2));
+      const int visible = green < 0 ? -1 : green < 50 ? 1 : green < 180 ? 2 : 0;
+      const int expected = depth && second % 8 ? 1 + (second / 8) % 2 : 0;
+      if (visible != expected) {
+        qWarning() << "Orbit center at depth" << depth << "second" << second
+                   << "expected surface" << expected << "green" << green;
+        ok = false;
+      }
+    }
+  }
+  // A second either side of the first crossing, the two projected arcs
+  // lie on opposite sides of the pearl. Only the near arc can be visible.
+  for (int second : {3, 5}) {
+    host.consume("{\"phase\":" + QByteArray::number(second) + "}\n");
+    const auto frame = w->grabWindow();
+    if (frame.isNull()) {
+      ok = false;
+      break;
+    }
+    const int x = frame.width() / 2, y = frame.height() / 2;
+    const int offset = qRound(std::min(x, y) * .07) * (4 - second);
+    if (qGreen(frame.pixel(x + offset, y)) >= 50 ||
+        qGreen(frame.pixel(x - offset, y)) < 180) {
+      qWarning() << "Near and far arc depth at second" << second;
+      ok = false;
+    }
+  }
+  w->setProperty("mood", original);
+  QMetaObject::invokeMethod(driver, "reset");
+  return ok;
 }
 
 inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
@@ -441,11 +514,11 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
   mood["personaPearlescence"] = "0.79";
   mood["personaPlasma"] = "0.45";
   mood["personaRotationRate"] = "1.37";
+  mood["personaOrbitDepth"] = "0.72";
   mood["personaTemperament"] = "Curious";
   mood["personaAutonomy"] = "off";
   mood["personaExpression"] = "0.77";
   mood["personaCompactness"] = "0.63";
-  mood["personaProgressSeparation"] = "0.44";
   mood["personaWorkPeriod"] = "3.5";
   mood["personaMechanism"] = "Gimbal";
   mood["personaAxis"] = "Vertical rotor";
@@ -463,8 +536,9 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
       return false;
   }
   for (const auto &invalid : QVariantMap{{"personaExpression", "1.26"},
+                                         {"personaOrbitDepth", "1.1"},
                                          {"personaCompactness", "1.1"},
-                                         {"personaProgressSeparation", "1.1"},
+                                         {"personaCompactness", "0"},
                                          {"personaWorkPeriod", "0.9"},
                                          {"personaMechanism", "unknown"},
                                          {"personaAxis", "unknown"},
@@ -599,11 +673,13 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
   }
   qInfo() << "Five greetings, listening, interruption, motion controls and "
              "taps passed";
-  if (!checkProgress(w, host, advance)) {
+  if (!checkProgress(w, host, advance, false) ||
+      !checkProgress(w, host, advance, true)) {
     qWarning() << "Progress regression";
     return false;
   }
-  qInfo() << "Progress geometry, two-second turn, completion, cancellation and "
+  qInfo() << "Orbit and Gimbal progress geometry, two-second turn, completion, "
+             "cancellation and "
              "static arc passed";
   if (!checkIndicator(w)) {
     qWarning() << "Standalone indicator regression";
@@ -614,6 +690,10 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
     qWarning() << "Gimbal regression";
     return false;
   }
+  if (!checkCrossings(w, host))
+    return false;
+  qInfo() << "Orbit rendered four alternating crossings and a clear center at "
+             "zero depth";
   QSet<QByteArray> scores;
   const int count = studio["voices"].toStringList().size();
   for (int i = 1; i < count; ++i) {

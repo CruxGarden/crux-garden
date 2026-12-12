@@ -1,34 +1,29 @@
 .pragma library
 
-// In the support frame the vertical spindle is Y. Prescribe a small cone
-// around (Y + Z) / sqrt(2), as for steady, driven precession. Solve both
-// bearing angles from that one axle direction. The oblique mounting
-// angle lets the viewer see both bearings without a head-on rest.
-function frame(precession, spin, cone, mount, rotorUp) {
-    const radial = Math.sin(cone);
-    const x = radial * Math.cos(precession);
-    const y = (Math.cos(cone) - radial * Math.sin(precession)) * Math.SQRT1_2;
-    const z = (Math.cos(cone) + radial * Math.sin(precession)) * Math.SQRT1_2;
-    const yaw = Math.atan2(x, z) - mount;
-    const s = Math.hypot(x, z);
-    let outer = Qt.vector3d(Math.sin(yaw), 0, Math.cos(yaw));
-    let pivot = Qt.vector3d(outer.z, 0, -outer.x);
-    // The inner gimbal can only turn around the carried pivot. Its other
-    // diameter is the axle. The wheel spins within its own plane.
-    let axle = Qt.vector3d(outer.x * s, y, outer.z * s);
-    let cage = Qt.vector3d(outer.x * y, -s, outer.z * y);
+// Drive all three bearings directly. The outer frame carries the middle
+// hinge. The middle frame carries the axle, and the wheel spins around it.
+// Never recover a bearing angle from the apparent width of a projected hoop.
+function frame(turn, tilt, spin, rotorUp) {
+    const a = turn - .61;
+    const b = tilt + .61 + Math.PI / 4;
+    // Elevate the view so an edge-on outer ring cannot hide both inner rings.
+    const elevation = rotorUp ? Math.PI / 6 : .8;
+    const up = Qt.vector3d(0, Math.cos(elevation), Math.sin(elevation));
+    const forward = Qt.vector3d(0, -up.z, up.y);
+    const pivot = Qt.vector3d(Math.cos(a), 0, 0).minus(forward.times(Math.sin(a)));
+    const across = pivot.crossProduct(up);
+    const s = Math.sin(b), c = Math.cos(b);
+    let outer, cage, axle;
     if (rotorUp) {
-        // Look down 30 degrees onto a vertical rotor. Rotate the complete
-        // frame by the shortest rotation from its axle to camera-space up.
-        // For a tangent perpendicular to the axle this reduces to a single
-        // projection along the bisector. Rebuild both rings at the same
-        // bearing angle so the joints and the rotor phase remain intact.
-        const up = Qt.vector3d(0, Math.sqrt(.75), .5);
-        const bisector = axle.plus(up);
-        pivot = pivot.minus(bisector.times(pivot.dotProduct(up) / (1 + axle.dotProduct(up))));
+        // The support moves around the fixed axle in this view. Construct
+        // its basis directly so even a pole crossing needs no axis flip.
         axle = up;
-        cage = pivot.crossProduct(axle);
-        outer = axle.times(s).plus(cage.times(y));
+        cage = across;
+        outer = axle.times(s).plus(cage.times(c));
+    } else {
+        outer = across;
+        axle = up.times(c).plus(outer.times(s));
+        cage = outer.times(c).minus(up.times(s));
     }
     const mark = pivot.times(Math.cos(spin)).minus(cage.times(Math.sin(spin)));
     return { outer, pivot, axle, cage, mark };

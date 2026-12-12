@@ -5,7 +5,8 @@ layout(std140,binding=0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 viewport; // size, time, zoom
-    vec4 pose;     // orbital phases and overall roll
+    vec4 pose;     // joint phases and support orientation
+    vec4 bearings; // signed Orbit directions and gesture bank
     vec4 gaze;     // camera, aperture, plasma discharge
     vec4 ringGeometry; // concentric radii and tube half-width
     vec4 optics;   // glow, spread, current, cycling
@@ -73,21 +74,46 @@ vec3 garden(vec2 p,float cycle){
     return base+sprout.rgb*(.044*leaves*smoothstep(1.09,1.65,length(p)));
 }
 float sq(float x){return x*x;}
-// Rodrigues rotation around fixed, slightly inclined axes. Applying the
-// same rotation to both normal and tangent keeps reflections in the ring frame.
 vec3 viewFrame(vec3 n){
     n.xy=rot(pose.w)*n.xy;
     n.xz=rot(gaze.x)*n.xz;
     n.yz=rot(gaze.y)*n.yz;
     return n;
 }
-vec3 orbit(vec3 p,vec3 a,float angle){
-    return viewFrame(p*cos(angle)+cross(a,p)*sin(angle)+a*dot(a,p)*(1.-cos(angle)));
-}
 vec3 spindle(float tilt,float az){
     return vec3(sin(tilt)*cos(az),sin(tilt)*sin(az),cos(tilt));
 }
 mat3 planes;
+mat3 poles;
+mat3 marks;
+// The starting normals straddle the pearl. Tip their rotation axes out
+// of the screen so each ring carries its front arc across the pearl in
+// turn. At full depth the local phase starts at -135 degrees, giving
+// crossings at 1/8 and 5/8 of the positive turn, 3/8 and 7/8 in reverse.
+// Carry the inlay and the swept surface in that same frame.
+void orbitFrame(int i, float tilt, float depth) {
+    const float offset=2.35619449; // 3 pi / 4
+    float bearing=depth>0.?pose[i]-offset:bearings[i];
+    vec3 n=spindle(tilt,bearing);
+    vec3 tangent=vec3(-sin(bearing),cos(bearing),0.);
+    vec3 pole=vec3(0.,0.,1.);
+    if(depth>0.){
+        // Choose a mount that preserves the open silhouette at phase zero:
+        // sin(mount) / sqrt(2) = cos(1.104). Compensate the projected roll.
+        float mount=.68986783*depth;
+        mat2 pitch=rot(-mount);
+        mat2 yaw=rot(bearings[i]-pose[i]+offset-.12838494*depth);
+        n.xz=pitch*n.xz;
+        tangent.xz=pitch*tangent.xz;
+        pole.xz=pitch*pole.xz;
+        n.xy=yaw*n.xy;
+        tangent.xy=yaw*tangent.xy;
+        pole.xy=yaw*pole.xy;
+    }
+    planes[i]=viewFrame(n);
+    poles[i]=viewFrame(pole);
+    marks[i]=viewFrame(tangent);
+}
 vec3 radii;
 float wire;
 vec3 field(vec3 p){
@@ -254,7 +280,7 @@ vec3 throughGlass(vec3 p,vec3 dir,int id,float cycle,float radius){
 // Each orbit sweeps a ruled surface on a sphere. Intersect the viewing ray
 // with both hemispheres, then solve A cos(t)+B sin(t)+C=0 for the age of
 // the trail at that point. No frame buffer feedback or stacked ghost rings.
-vec3 wake(vec2 uv,float front,float cycle,vec3 inner,vec3 outer) {
+vec3 wake(vec2 uv,float front,float cycle) {
     vec3 light=vec3(0.);
     float l2=dot(uv,uv);
     for(int i=0;i<3;i++){
@@ -262,7 +288,7 @@ vec3 wake(vec2 uv,float front,float cycle,vec3 inner,vec3 outer) {
         float r=radii[i];
         if((axle.w<.5 && sweep<.001) || r>2. || l2>=r*r)continue;
         float height=sqrt(r*r-l2);
-        vec3 axis=orbit(i==2?outer:inner,inner,0.);
+        vec3 axis;
         vec3 n=planes[i];
         float direction=sign(trails[i]);
         if(axle.w>.5){
@@ -275,7 +301,7 @@ vec3 wake(vec2 uv,float front,float cycle,vec3 inner,vec3 outer) {
             axis=a/len;
             sweep=atan(len,dot(before,n));
             direction=1.;
-        }
+        }else axis=poles[i];
         vec3 axial=axis*dot(n,axis);
         vec3 radial=n-axial;
         vec3 turn=cross(axis,n)*(-direction);
@@ -355,26 +381,20 @@ void main(){
     vec3 rgb=bg;
     if(!compact&&glow&&core==2)rgb+=horizon(uv/radius,cycle);
     float front=-4.;
-    // Both axes point partly toward the viewer, so the outer hoop stays
-    // open and the counter-rotating pair passes without a full eclipse.
-    vec3 inner=spindle(.12326*(1.-activity.x),2.25712);
-    vec3 outer=spindle((compact?.28:.4544)*(1.-activity.x),1.09552);
-    float tilt=mix(1.104+gaze.z,compact?.53:.69,activity.x);
     if(axle.w>.5){
         planes=mat3(viewFrame(axle.xyz),viewFrame(cage),viewFrame(carrier));
     }else{
-        planes=mat3(orbit(spindle(tilt,2.50579633),inner,pose.x),
-                    orbit(spindle(tilt,-2.50579633),inner,pose.y),
-                    orbit(vec3(0,0,1),outer,pose.z));
-        // Steer the actual ring planes around their common center. Independent
-        // radii and the underlying phase are preserved even during a deep bow.
-        if(expression.w>0.){
-            vec3 aim=orbit(vec3(0.,0.,1.),inner,0.);
-            for(int i=0;i<3;i++)
-                planes[i]=normalize(mix(planes[i],aim,expression.w));
-        }
-        float align=max(eventPhase.x,eventPhase.z);
-        for(int i=0;i<3;i++) planes[i]=normalize(mix(planes[i],vec3(0.,0.,1.),align*.96));
+        // Carry each plane around the center by its own signed angle.
+        // Change the aperture independently so a nod cannot reverse a turn.
+        float close=max(eventPhase.x,eventPhase.z)*.96;
+        float opening=(1.-expression.w)*(1.-close);
+        float depth=setting.w*opening;
+        float tilt=mix(1.104+gaze.z,compact?.53:.69,activity.x)+(1.57079633-1.104)*depth;
+        float bank=.23*bearings.w;
+        float rimTilt=(compact?.32:.56)*(1.-activity.x);
+        orbitFrame(0,opening*(tilt+bank),depth);
+        orbitFrame(1,opening*(tilt-bank),depth);
+        orbitFrame(2,opening*rimTilt,0.);
     }
     radii=ringGeometry.xyz;
     if(form.y<2.5)radii.x=4.;
@@ -434,6 +454,8 @@ void main(){
     float approach=max(0.,nearest(best));
     int id=best.x<best.y?(best.x<best.z?0:2):(best.y<best.z?1:2);
     vec3 dye=colorAt(id,t);
+    vec3 ringColor=vec3(0.);
+    float coverage=0.;
     if(approach<aa&&p.z>=limit){
         vec3 n=planes[id];
         vec3 outwards=normalize(p-n*dot(p,n));
@@ -441,13 +463,13 @@ void main(){
         vec3 refl=reflect(vec3(0,0,-1),normal);
         float rim=1.-max(0.,normal.z);
         float depth=clamp(.56+.42*p.z,.15,1.);
-        float basis=id==2?1.57079633:(id==0?.935:-.935);
-        vec3 tangent=orbit(vec3(rot(basis)*vec2(1,0),0.),id==2?outer:inner,pose[id]);
+        vec3 tangent;
         if(axle.w>.5)
             tangent=id==0?viewFrame(marker):cross(planes[0],planes[1]);
+        else tangent=marks[id];
         vec3 side=normalize(cross(n,tangent));
         float phase=atan(dot(outwards,cross(n,side)),dot(outwards,side));
-        float spot=.5+.5*cos(phase-(axle.w>.5?0.:pose[id])+2.1*float(id));
+        float spot=.5+.5*cos(phase+2.1*float(id));
         float current=optics.z*pow(spot,12.);
         // The darker shoulder and the bright inlay follow the cross section.
         float face=dot(normal,n);
@@ -485,6 +507,14 @@ void main(){
             mat*=shade;
             float glint=exp(-sq((outwards.x+.13*sin(cycle))/.1))*smoothstep(.8,1.,outwards.y);
             mat+=highlight.rgb*glass.w*(.49*specular+.8*glint*bevel);
+            // The pearl is an area light behind the near arc. Its glow
+            // transmits through the glass and catches the curved shoulder.
+            if(core==0 && material==0 && p.z>0. && l<radius+.15){
+                float backlight=1.-smoothstep(radius-.045,radius+.10,l);
+                float reflected=length(cross(refl,p));
+                float catchLight=step(dot(refl,p),0.)*(1.-smoothstep(.72*radius,1.3*radius,reflected));
+                mat+=mix(c,highlight.rgb,.55)*backlight*((1.-glass.z)*.31*(1.-bevel)+glass.w*.38*catchLight);
+            }
         } else {
             float reflection=.16+.65*pow(.5+.5*light,3.)+.45*strip+edge;
             reflection+=.34*pow(rim,3.)+.22*pow(sheen,5.);
@@ -593,20 +623,27 @@ void main(){
             mat+=mix(dye,highlight.rgb,.56)*expression[id]*(.078+.47*bead+.074*rim);
             strength+=expression[id]*(.39+.69*bead);
         }
-        if(axle.w>.5 && !toon && !flatLook){
+        if(!toon && !flatLook){
             // Matched pairs of inlays at both ends of the shared hinge.
             // The wheel's pair turns with the metal, independent of the cage.
             float d=abs(dot(outwards,tangent));
             float inlay=pow(min(d,1.),id==0?78.:510.);
-            mat+=mix(accent.rgb,highlight.rgb,.72)*inlay*(.23+.32*fiber+.19*rim)*form.z;
+            // A brighter leading reflection makes a complete revolution
+            // readable even at the two identical silhouettes half a turn apart.
+            float gleamScale=dot(outwards,tangent)>0.?1.:.38;
+            mat+=mix(accent.rgb,highlight.rgb,.72)*inlay*(.23+.32*fiber+.19*rim)*form.z*gleamScale;
         }
         if(id==2 && activity.x>.0001)mat=progressLight(mat,uv,1./unit);
         front=p.z;
         // At a grazing hit infer edge coverage from the local curvature.
         float penetration=wire*(1.-sqrt(max(0.,1.-normal.z*normal.z)));
-        rgb=mix(rgb,mat,smoothstep(-aa,aa,penetration-approach));
+        coverage=smoothstep(-aa,aa,penetration-approach);
+        ringColor=mat;
         strength*=1.+current;
-    } else if(l<radius){
+    }
+    // Resolve partial tube coverage against the pearl underneath, so
+    // crossing the bright disc never introduces a dark background fringe.
+    if(l<radius && coverage<1.){
         vec2 xy=uv/radius;
         float r=length(xy);
         float nz=sqrt(max(0.,1.-r*r));
@@ -691,13 +728,14 @@ void main(){
             }
             body+=c*.15*voice;
         }
-        front=nz*radius;
+        front=max(front,nz*radius);
         if(toon) body=r>.86?ink.rgb:c*(normal.y>.42?1.3:.86);
         if(flatLook) body=c;
         rgb=mix(rgb,body,smoothstep(0.,aa+.016*energy,radius-l));
     }
+    rgb=mix(rgb,ringColor,coverage);
     if(trails.w>0. && l<1.05 && glow)
-        rgb+=wake(uv,front,cycle,inner,outer);
+        rgb+=wake(uv,front,cycle);
     float width=.034+.12*optics.y;
     float haze=.054*exp(-approach/width)+.052*exp(-approach/.014);
     rgb+=dye*strength*haze;

@@ -546,6 +546,24 @@ ApplicationWindow {
             palette.button: win.mood.text
         }
     }
+    // Both mounts use the same front-facing task display. A short dissolve
+    // avoids interpolating opposing 3D normals through a zero-length vector.
+    component Display: Orb {
+        id: display
+        readonly property real transition: driver.linked ? win.smooth((m.gather - .06) / .57) : 0
+        linked: driver.linked && transition < 1
+        Loader {
+            anchors.fill: parent
+            active: display.transition > 0 && display.transition < 1
+            opacity: display.transition
+            sourceComponent: Orb {
+                driver: display.driver
+                theme: display.theme
+                compact: display.compact
+                linked: false
+            }
+        }
+    }
     Item {
         id: stage
         anchors {
@@ -554,7 +572,7 @@ ApplicationWindow {
             bottom: parent.bottom
         }
         width: win.width - (win.panel && !win.narrow ? sidebar.width : 0)
-        Orb {
+        Display {
             id: large
             objectName: "hero"
             visible: !speedGrid
@@ -562,7 +580,7 @@ ApplicationWindow {
             driver: soul
             compact: false
         }
-        Orb {
+        Display {
             anchors.fill: parent
             driver: soul
             compact: false
@@ -579,7 +597,7 @@ ApplicationWindow {
             Repeater {
                 id: comparisons
                 model: speedGrid ? win.rotation.presets : []
-                Orb {
+                Display {
                     id: sample
                     required property var modelData
                     width: parent.width / 2
@@ -648,7 +666,7 @@ ApplicationWindow {
             opacity: show.activity ? win.smooth((show.elapsed - 2) / .67) * win.smooth((13.8 - show.elapsed) / .6) : 0
             Repeater {
                 model: show.activity && avatarStudy ? [32, 48, 64] : []
-                Orb {
+                Display {
                     required property int modelData
                     driver: soul
                     width: modelData
@@ -809,6 +827,12 @@ ApplicationWindow {
                     options: catalog.studio.axes
                     visible: soul.linked
                 }
+                Dial {
+                    label: "Orbit depth"
+                    token: "personaOrbitDepth"
+                    visible: !soul.linked
+                    limit: 1
+                }
                 Section {
                     title: "Personality"
                     expanded: true
@@ -920,14 +944,8 @@ ApplicationWindow {
                     }
                     Dial {
                         label: "Inner compactness"
-                        visible: !soul.linked
                         token: "personaCompactness"
-                        limit: 1
-                    }
-                    Dial {
-                        label: "Outer ring separation"
-                        visible: !soul.linked
-                        token: "personaProgressSeparation"
+                        minimum: .4
                         limit: 1
                     }
                     Dial {
@@ -1014,7 +1032,7 @@ ApplicationWindow {
                         spacing: 22
                         Repeater {
                             model: [32, 48, 80]
-                            Orb {
+                            Display {
                                 required property int modelData
                                 driver: soul
                                 width: modelData
@@ -1208,10 +1226,10 @@ ApplicationWindow {
                         token: "personaIdleSize"
                     }
                     Repeater {
-                        model: soul.linked ? ["Speed", "InnerSpeed", "MiddleSpeed", "Pulse"] : ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Pulse"]
+                        model: ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Pulse"]
                         Dial {
                             required property string modelData
-                            label: modelData === "Speed" ? catalog.states[soul.mode].label + " speed" : soul.linked && modelData === "InnerSpeed" ? "Rotor speed" : soul.linked && modelData === "MiddleSpeed" ? "Precession speed" : modelData.replace("Speed", " speed")
+                            label: modelData === "Speed" ? catalog.states[soul.mode].label + " speed" : soul.linked && modelData === "InnerSpeed" ? "Rotor speed" : soul.linked && modelData === "MiddleSpeed" ? "Hinge speed" : modelData.replace("Speed", " speed")
                             token: soul.prefix + modelData
                         }
                     }

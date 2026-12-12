@@ -1,44 +1,38 @@
 # Gyro on Qt Quick
 
-[Orbit and Gimbal · 32 seconds](evidence/Orbit-and-Gimbal.mp4) · [Comparison still](evidence/Orbit-and-Gimbal.png) · [Orbit at 2× · 64 seconds](evidence/Orbit-2x.mp4)
+[Download the 1080p square loop](evidence/Gyro-Loop.mp4) · [Automatic loop](evidence/Gyro-Loop.webp) · [Crossing still](evidence/Gyro-Loop.png) · [Resting pace](evidence/Crossing-Glide.mp4) · [In conversation](evidence/Crossing-Living.mp4)
 
-The matched comparison shows Orbit on the left and Gimbal with a vertical pivot on the right. Both use Genesis at the same 2× speed setting. The lighting, camera and ambient clock match. Orbit makes a full revolution in 16 seconds at this setting. The linked frame completes a precession cycle in eight. The 64-second clips repeat a 32-second native sequence twice.
-
-[Vertical pivot at 2×](evidence/Gimbal-vertical-2x.mp4) · [Vertical pivot at 1×](evidence/Gimbal-vertical-1x.mp4) · [Vertical rotor at 2×](evidence/Gimbal-rotor-up-2x.mp4) · [Compare axes](evidence/Gimbal-axes.mp4)
-
-## Axis
-
-The three long axis studies are silent, 64 seconds each. At 2× the mechanism passes through eight cycles, at 1× it completes four. Only the mechanism speeds up. The pearl, field and lighting retain their original pace. [Compare a single frame](evidence/Gimbal-axes.png) or [see the vertical pivot respond to a scripted exchange](evidence/Gimbal-living-vertical-mobile.mp4).
-
-Choose **Axis** in Gimbal mode. From left to right in the comparison, the Mood token `personaAxis` accepts the following values.
-
-| Axis                                                  | What stays upright                                                  | Launch option      |
-| ----------------------------------------------------- | ------------------------------------------------------------------- | ------------------ |
-| Horizontal pivot                                      | The original orientation with a horizontal support                  | Default            |
-| [Vertical pivot](evidence/Gimbal-vertical-mobile.mp4) | The outer bearing axis. The wheel is free to tilt.                  | `--vertical`       |
-| [Vertical rotor](evidence/Gimbal-rotor-up-mobile.mp4) | The wheel axle. The two frames move around it, seen from 30° above. | `--vertical-rotor` |
-
-Send `{"axis":"Vertical pivot"}` or `{"axis":"Vertical rotor"}` to change the mount. The upright options preserve the existing rotor phase. Manual camera controls remain available. The fixed-axle view applies a rigid change of frame, preserving the internal bearing angles. The receding and approaching edges of the rotor remain visible.
-
-Studio playback and new film captures omit background music. Effects start off. Use the studio’s **Effects** button or append `--effects` to a scene capture for state and completion sounds. The latter writes a separate file with an `-effects` suffix. Historical studies outside the Gimbal series may still have audio.
+The silent 2× loop is the first crossing take Daniel chose. It runs for 32 seconds, including two complete turns and eight alternating crossings of the pearl. The MP4 carries 1,920 frames at 60 fps. Enable repeat in a video player. The 540 × 540 WebP carries the same motion at 30 fps and requests infinite repeat. The current shader also softens the edge against the pearl and lets its glow catch the glass.
 
 ## Mechanism
 
-[One cycle · 16 seconds](evidence/Gimbal-mobile.mp4) · [In conversation](evidence/Gimbal-living-mobile.mp4) · [Working](evidence/Gimbal-progress-mobile.mp4) · [Still](evidence/gimbal.png) · [Studio](evidence/personality.png)
+Gyro opens in **Orbit**. The inner hoops make continuous turns in opposite directions around two fixed, inclined axes. Their near arcs cross the pearl in alternation. The far arcs disappear behind it. The outer hoop maintains an open silhouette. In Serene Idle at Glide, the first pass arrives four seconds in, then another every eight seconds. **Orbit depth** (`personaOrbitDepth`, 0–1) controls the tilt of the axes. At 1 each hoop passes over the center twice a turn. At 0 the pearl stays clear. Small icons use the open view for readability.
 
-The native Crux Garden preset starts in **Gimbal**. Select **Orbit** for the earlier counter-rotating study. The Mood stores `personaMechanism`. A host can send `{"mechanism":"Gimbal"}` or `{"mechanism":"Orbit"}`. Either can also be selected at launch with `--gimbal` or `--orbit`.
+[Orbit and vertical Gimbal at 2×](evidence/Orbit-and-Gimbal.mp4) · [Comparison still](evidence/Orbit-and-Gimbal.png) · [64 seconds of Orbit](evidence/Orbit-2x.mp4) · [64 seconds of Gimbal](evidence/Gimbal-vertical-2x.mp4)
 
-[Gimbal.js](Gimbal.js) models two nested bearings and an annular rotor. The outer frame turns about the support spindle and carries the middle frame’s perpendicular hinge. The wheel spins about the axle in that frame. The paired highlights mark the common bearing and the wheel’s spin. A rigid pose change turns the whole assembly. The radii stay fixed during gestures, work and sleep. During work the support turns to present the rim more clearly.
+Choose **Gimbal** for a driven mechanism. [Gimbal.js](Gimbal.js) builds the outer support, perpendicular hinge and wheel axle from three independent angles. Each angle advances in one direction through a full turn. Inlays show the wheel spinning relative to its cage. Movement exposes rotor, hinge and outer speeds. This is prescribed motion with implied bearings. It does not simulate torque or inertia.
 
-The motion is prescribed. At Serene Idle the axle traces a cone of about 10° half-angle every 16 seconds. The rotor makes a turn relative to its cage every four seconds. The deliberately slow spin makes the wheel’s highlights visible. The studio speed multiplier scales both periods. Movement allows independent adjustments to rotor speed and precession. The light sweep approximates a short arc between the current and earlier ring normals. Spinning in place produces no sweep.
+Select the mechanism with `--orbit` or `--gimbal`, set the Mood token `personaMechanism`, or send `{"mechanism":"Orbit"}` or `{"mechanism":"Gimbal"}` over the event stream.
 
-This is a stylized driven gimbal. The pivots, spokes and support are implied. The code solves bearing orientations from a chosen axle direction. It does not integrate inertia, motor torque, friction or gravity. See the [University of Toronto gyroscope lab](https://faraday.physics.utoronto.ca/IYearLab/gyroscope.pdf) for the physical arrangement and torque discussion. The native tests inspect the frames fed to the shader over 3,840 samples, including the original idle cycle, state changes, work, release and two upright cycles. A separate quarter-turn test holds both bearings still and checks that only the wheel marking turns.
+## Axis
+
+**Axis** in Gimbal mode stores the mount in `personaAxis`. Send `{"axis":"Vertical pivot"}` or `{"axis":"Vertical rotor"}` to change it without resetting the wheel phase.
+
+| Axis             | Orientation                              | Launch option      |
+| ---------------- | ---------------------------------------- | ------------------ |
+| Horizontal pivot | Horizontal support                       | `--gimbal`         |
+| Vertical pivot   | Upright support carrying a tilting wheel | `--vertical`       |
+| Vertical rotor   | Upright wheel axle seen from 30° above   | `--vertical-rotor` |
+
+Studio playback and new captures omit background music. Effects start off. Use the studio’s **Effects** button or append `--effects` to a scene capture for state and completion sounds. The latter writes a separate file with an `-effects` suffix. Historical studies may still have audio.
 
 ## Progress
 
-[Full-size rim · 18 seconds](evidence/Progress-open-mobile.mp4) · [Compact left, full-size right](evidence/Progress-compare.mp4) · [Still](evidence/progress.png) · [Earlier compact version with icon sizes](evidence/Progress-mobile.mp4)
+[Full-size rim · 18 seconds](evidence/Progress-open-mobile.mp4) · [With icon sizes](evidence/Progress-mobile.mp4) · [From Gimbal](evidence/Gimbal-progress-mobile.mp4) · [Still](evidence/progress.png)
 
-In **Orbit** and the reusable indicator, the outer hoop keeps its resting diameter while the inner pair draws inward and spins faster. In **Gimbal** only the angles and speeds change. The light on the rim carries the status. The camera and pearl stay in place. In **Progress**, use Busy, drag the percentage slider, then Finish or Cancel. The Mood stores inner compactness (`personaCompactness`, 0–1), outer ring separation (`personaProgressSeparation`, 0–1) and the work period (`personaWorkPeriod`, 1–8 seconds per turn at normal motion scale). Separation defaults to 1. Zero lets the rim contract with the other rings. The default work period is two seconds. The ordinary Rotation setting resumes after release.
+Both mechanisms and the standalone indicator use one task layout. The outside rim keeps its diameter and faces the viewer. Only the inner hoops draw inward and spin faster, keeping the center clear. The camera stays fixed. Gimbal dissolves briefly into the task display while its underlying angles continue to advance. The original mechanism resumes after release.
+
+In **Progress**, use Busy, drag the percentage slider, then Finish or Cancel. The Mood stores inner compactness (`personaCompactness`, 0.4–1) and the work period (`personaWorkPeriod`, 1–8 seconds per turn at normal motion scale). The default work period is two seconds.
 
 The host sends task updates independently of voice states via `--events`. The movie simulates a single job. The studio has no access to actual exports or transfers.
 
@@ -154,20 +148,22 @@ Open Mood to edit these six swatches, rim strength and width, glass opacity and 
 
 ## Rendering
 
-[Presence](Presence.qml) shares one time base and state across [Orb](Orb.qml) instances. Damped springs preserve velocity through retargeting. In Orbit at default Idle settings the paired orbits make equal and opposite revolutions at a fixed inclination in 32 seconds. The outer hoop turns on a separate fixed oblique axis to avoid eclipsing the center at rest. The rings share a center. The default gap between adjacent radii is 0.103 scene units. The editor clamps each gap to at least the tube diameter plus 0.007 units. That leaves at least 0.007 units of clearance at every orientation. The rings still pass in front of each other on screen. The shader traces the three tubes and shades their inlays, rails and moving reflections. Compact avatars use projected strokes with a smaller outer tilt to keep the center clear.
+[Presence](Presence.qml) shares one time base and state across [Orb](Orb.qml) instances. Damped springs preserve velocity through retargeting. In Orbit at default Idle settings the paired orbits make equal and opposite revolutions at a fixed inclination in 32 seconds. The outer hoop turns at a shallower inclination to frame the two alternating crossings. The rings share a center. The default gap between adjacent radii is 0.103 scene units. The editor clamps each gap to at least the tube diameter plus 0.007 units. That leaves at least 0.007 units of clearance at every orientation. The rings still pass in front of each other on screen. The shader traces the three tubes and shades their inlays, rails and moving reflections. Compact avatars use projected strokes with a smaller outer tilt to keep the center clear.
 
 Material exposes two shared Mood values. `personaPearlescence` controls the inlay, separate from each state's whole-ring cycling. `personaPlasma` blends a soft glowing orb at zero into a luminous, deforming surface at one in Glow and Metal. At default Idle the faint plasma pattern turns once about the vertical axis every 32 seconds. The center stays fixed while the key light and brightness vary separately. Mood JSON saves these controls alongside the state values. Neither a font archive nor a user profile is required.
 
 ## Reproduce the evidence
 
-The native test checks all three mount choices and confirms silence at rest and opt-in effects for all eight voices. It uses a real Qt window and requires a working graphics session. It checks clearance, fixed framing, loop continuity, the 28 state/style combinations, 14 editions, atmosphere controls, Mood and palette handling, gestures, taps, work speed and clearance, task interruptions, static progress, input, silent output and distinct stereo scores. Run the separate monorepo gate with `npm run verify` at the repository root.
+The native test unwraps the signed angles at the shader for Orbit and all three Gimbal mounts. Pixel tests distinguish both hoops from the pearl at each crossing and check the near and far arcs on either side of the first pass. It checks all three mount choices and confirms silence at rest and opt-in effects for all eight voices. It uses a real Qt window and requires a working graphics session. It checks clearance, fixed framing, loop continuity, the 28 state/style combinations, 14 editions, atmosphere controls, Mood and palette handling, gestures, taps, work speed and clearance, task interruptions, static progress, input, silent output and distinct stereo scores. Run the separate monorepo gate with `npm run verify` at the repository root.
 
-Capture from the native directory using ffmpeg with libx264 on PATH or set FFMPEG. Optional sound effects need AAC. The extended studies encode two passes through a 32-second native render. The comparison uses the same render from each mechanism at 2×. Capture Orbit from a scratch directory to preserve the earlier orb.mp4. The support and rotor repeat sooner than the ambient lighting.
+Capture from the native directory using ffmpeg with libx264 on PATH or set FFMPEG. Optional sound effects need AAC. The extended studies encode two passes through a 32-second native render. The comparison uses the same render from each mechanism at 2×. Capture Orbit from a scratch directory to preserve the earlier orb.mp4. The two turns at 2× share a single 32-second lighting cycle. The last frame is one time step before the first frame of the following cycle.
 
 ```sh
 mkdir -p build/orbit-preview/evidence
 (cd build/orbit-preview && ../gyro --movie --orbit --speed=2)
-"${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i build/orbit-preview/evidence/orb.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -movflags +faststart -y evidence/Orbit-2x.mp4
+"${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i build/orbit-preview/evidence/orb.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 17 -movflags +faststart -y evidence/Orbit-2x.mp4
+# Derive the repeating image from the selected take.
+"${FFMPEG:-ffmpeg}" -v error -i evidence/Gyro-Loop.mp4 -vf 'framestep=2,scale=540:540:flags=lanczos' -r 30 -an -c:v libwebp_anim -quality 79 -compression_level 4 -loop 0 -y evidence/Gyro-Loop.webp
 ./build/gyro --gimbal-movie --vertical
 ./build/gyro --gimbal-movie --vertical-rotor
 ./build/gyro --living-movie --vertical
@@ -176,7 +172,7 @@ for rate in 2 1; do
   if [ "$rate" = 2 ]; then
     "${FFMPEG:-ffmpeg}" -v error -i build/orbit-preview/evidence/orb.mp4 -i evidence/orb-vertical.mp4 -filter_complex '[0:v]scale=600:600:flags=lanczos[l];[1:v]scale=600:600:flags=lanczos[r];[l][r]hstack[comparison]' -map '[comparison]' -an -c:v libx264 -crf 17 -movflags +faststart -y evidence/Orbit-and-Gimbal.mp4
   fi
-  "${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i evidence/orb-vertical.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -movflags +faststart -y "evidence/Gimbal-vertical-${rate}x.mp4"
+  "${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i evidence/orb-vertical.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 17 -movflags +faststart -y "evidence/Gimbal-vertical-${rate}x.mp4"
 done
 ./build/gyro --movie --vertical-rotor --speed=2
 "${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i evidence/orb-rotor-up.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -movflags +faststart -y evidence/Gimbal-rotor-up-2x.mp4
@@ -198,7 +194,7 @@ done
 ./build/gyro --settings-stills
 ```
 
-Reproduce the new 60 fps previews with these commands. Earlier film presets select Orbit unless passed `--gimbal`. The comparison uses two synchronized native captures. Add `--avatars` for labels and 32, 48 and 64 pixel examples.
+Use these commands to capture 60 fps previews. Add `--avatars` for labels and 32, 48 and 64 pixel examples.
 
 ```sh
 ./build/gyro --studio --temperament=Curious
@@ -209,13 +205,13 @@ Reproduce the new 60 fps previews with these commands. Earlier film presets sele
 ./build/gyro --living-movie --edition=Prism --temperament=Curious
 ./build/gyro --personality-movie
 ./build/gyro --progress-movie
-./build/gyro --progress-movie --compact-progress
+./build/gyro --progress-movie --avatars
 for name in Living Personalities Progress-open Gimbal Gimbal-living Gimbal-progress; do
   crf=19
-  case "$name" in Progress-open|Gimbal|Gimbal-progress) crf=18 ;; esac
+  case "$name" in Progress-open|Gimbal-progress) crf=17 ;; esac
   "${FFMPEG:-ffmpeg}" -i "evidence/$name.mp4" -vf scale=720:720:flags=lanczos -c:v libx264 -crf "$crf" -preset medium -movflags +faststart -c:a copy -y "evidence/$name-mobile.mp4"
 done
-"${FFMPEG:-ffmpeg}" -i evidence/Progress.mp4 -i evidence/Progress-open.mp4 -filter_complex '[0:v]scale=540:540:flags=lanczos[left];[1:v]scale=540:540:flags=lanczos[right];[left][right]hstack[out]' -map '[out]' -an -c:v libx264 -crf 18 -movflags +faststart -y evidence/Progress-compare.mp4
+"${FFMPEG:-ffmpeg}" -i evidence/Progress-avatars.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 17 -movflags +faststart -y evidence/Progress-mobile.mp4
 "${FFMPEG:-ffmpeg}" -ss 10.25 -i evidence/Progress-open.mp4 -frames:v 1 -y evidence/progress.png
 ```
 
