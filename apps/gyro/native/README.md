@@ -1,16 +1,18 @@
 # Gyro on Qt Quick
 
-[Download the 1080p square loop](evidence/Gyro-Loop.mp4) · [Automatic loop](evidence/Gyro-Loop.webp) · [Crossing still](evidence/Gyro-Loop.png) · [Resting pace](evidence/Crossing-Glide.mp4) · [In conversation](evidence/Crossing-Living.mp4)
+[Crossing still](evidence/Gyro-Loop.png) · [Capture instructions](#reproduce-the-evidence)
+
+Keep movies and animated previews local. Commit selected stills and instructions for reproducing the motion.
 
 The silent 2× loop is the first crossing take Daniel chose. It runs for 32 seconds, including two complete turns and eight alternating crossings of the pearl. The MP4 carries 1,920 frames at 60 fps. Enable repeat in a video player. The 540 × 540 WebP carries the same motion at 30 fps and requests infinite repeat. The current shader also softens the edge against the pearl and lets its glow catch the glass.
 
 ## Crux Garden logo
 
-[Horizontal animation](evidence/Crux-Garden-Horizontal.mp4) · [Square animation](evidence/Crux-Garden-Square.mp4) · [Transparent icon](evidence/Gyro-Icon.png) · [Horizontal still](evidence/Crux-Garden-Horizontal.png) · [Square still](evidence/Crux-Garden-Square.png)
+[Transparent icon](evidence/Gyro-Icon.png) · [Horizontal still](evidence/Crux-Garden-Horizontal.png) · [Square still](evidence/Crux-Garden-Square.png)
 
-[Slower horizontal animation](evidence/Crux-Garden-Horizontal-Glide.mp4) · [Slower square animation](evidence/Crux-Garden-Square-Glide.mp4)
+[Larger name, horizontal](evidence/Crux-Garden-Horizontal-Large-Type.png) · [Larger name, square](evidence/Crux-Garden-Square-Large-Type.png)
 
-[Larger name, horizontal](evidence/Crux-Garden-Horizontal-Large-Type.mp4) · [Horizontal still](evidence/Crux-Garden-Horizontal-Large-Type.png) · [Larger name, square](evidence/Crux-Garden-Square-Large-Type.mp4) · [Square still](evidence/Crux-Garden-Square-Large-Type.png)
+To preview the slower animation, run `./build/gyro --logo --movie --speed=1` or substitute `--logo-stacked` for the square layout.
 
 For the larger Glide variant, use `--large-wordmark` with either layout and set the movie speed to `--speed=1`. The type grows by approximately 10% while the icon keeps its size. The horizontal pair stays centered with the same gap. Both layouts write separate `-Large-Type` files.
 
@@ -32,7 +34,7 @@ done
 
 Gyro opens in **Orbit**. The inner hoops make continuous turns in opposite directions around two fixed, inclined axes. Their near arcs cross the pearl in alternation. The far arcs disappear behind it. The outer hoop maintains an open silhouette. In Serene Idle at Glide, the first pass arrives four seconds in, then another every eight seconds. **Orbit depth** (`personaOrbitDepth`, 0–1) controls the tilt of the axes. At 1 each hoop passes over the center twice a turn. At 0 the pearl stays clear. Small icons use the open view for readability.
 
-[Orbit and vertical Gimbal at 2×](evidence/Orbit-and-Gimbal.mp4) · [Comparison still](evidence/Orbit-and-Gimbal.png) · [64 seconds of Orbit](evidence/Orbit-2x.mp4) · [64 seconds of Gimbal](evidence/Gimbal-vertical-2x.mp4)
+[Orbit and vertical Gimbal](evidence/Orbit-and-Gimbal.png)
 
 Choose **Gimbal** for a driven mechanism. [Gimbal.js](Gimbal.js) builds the outer support, perpendicular hinge and wheel axle from three independent angles. Each angle advances in one direction through a full turn. Inlays show the wheel spinning relative to its cage. Movement exposes rotor, hinge and outer speeds. This is prescribed motion with implied bearings. It does not simulate torque or inertia.
 
@@ -52,7 +54,7 @@ Studio playback and new captures omit background music. Effects start off. Use t
 
 ## Progress
 
-[Full-size rim · 18 seconds](evidence/Progress-open-mobile.mp4) · [With icon sizes](evidence/Progress-mobile.mp4) · [From Gimbal](evidence/Gimbal-progress-mobile.mp4) · [Still](evidence/progress.png)
+[Full-size progress rim](evidence/progress.png)
 
 Both mechanisms and the standalone indicator use one task layout. The outside rim keeps its diameter and faces the viewer. Only the inner hoops draw inward and spin faster, keeping the center clear. The camera stays fixed. Gimbal dissolves briefly into the task display while its underlying angles continue to advance. The original mechanism resumes after release.
 
@@ -85,7 +87,7 @@ GyroIndicator {
 
 ## Personality
 
-[Curious in Prism · 32 seconds](evidence/Living-mobile.mp4) · [Five temperaments · 60 seconds](evidence/Personalities-mobile.mp4) · [Studio controls](evidence/personality.png)
+[Studio controls](evidence/personality.png)
 
 The same greeting gets a slow opening from Serene, a double take from Curious, a bow from Dignified, two rebounds from Playful and a sidelong turn from Mysterious. Compare them in that order at 12-second intervals. The films use scripted events and synthetic levels. No speech is recorded.
 
@@ -93,7 +95,7 @@ Use **Personality** or start with `--temperament=Curious`. Tap to turn toward a 
 
 ## Rotation
 
-[Four speeds together](evidence/Rotation-grid-mobile.mp4) · [Ease through the presets](evidence/Rotation-film-mobile.mp4) · [High-speed study](evidence/Rotation-fast-mobile.mp4) · [Rotation controls](evidence/rotation.png)
+[Rotation controls](evidence/rotation.png)
 
 Choose a preset or drag **Rotation → Ring speed** between 0.25× and 2.5×. The Mood stores the multiplier in `personaRotationRate`. It follows you across editions and states. The following periods describe Serene Idle in Orbit mode. Gimbal uses the same multiplier with the periods above.
 
@@ -186,7 +188,8 @@ Capture from the native directory using ffmpeg with libx264 on PATH or set FFMPE
 mkdir -p build/orbit-preview/evidence
 (cd build/orbit-preview && ../gyro --movie --orbit --speed=2)
 "${FFMPEG:-ffmpeg}" -v error -stream_loop 1 -i build/orbit-preview/evidence/orb.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 17 -movflags +faststart -y evidence/Orbit-2x.mp4
-# Derive the repeating image from the selected take.
+# Make a local loop from the current renderer before deriving the repeating image.
+cp -n build/orbit-preview/evidence/orb.mp4 evidence/Gyro-Loop.mp4
 "${FFMPEG:-ffmpeg}" -v error -i evidence/Gyro-Loop.mp4 -vf 'framestep=2,scale=540:540:flags=lanczos' -r 30 -an -c:v libwebp_anim -quality 79 -compression_level 4 -loop 0 -y evidence/Gyro-Loop.webp
 ./build/gyro --gimbal-movie --vertical
 ./build/gyro --gimbal-movie --vertical-rotor
@@ -255,6 +258,6 @@ done
 
 The 80-second collection movie compares the first five editions through a scripted state sequence. The ambient movie writes evidence/ambient.mp4. The still sets go to build/collection and build/settings. Pass `--trail=0` or `--trail=2` for the outer examples in the comparison. The sound study writes eight level-matched M4As in evidence/listening. All captures replace their named outputs.
 
-[Previous idle loop](evidence/orb.mp4) · [Seven states](evidence/states.mp4) · [Conversation](evidence/conversation.mp4) · [Resting pose](evidence/orb.png) · [Earlier controls](evidence/desktop.png)
+[Resting pose](evidence/orb.png) · [Earlier controls](evidence/desktop.png)
 
 These previous captures predate the trails and stereo scores. The original switches `--stills`, `--desktop`, `--movie`, `--states-movie` and `--demo-movie` now render the current design into those paths. The conversation and state clips use synthetic levels without voice playback. Other hardware, physical speakers, packaging, microphone and live AI integration remain unqualified.

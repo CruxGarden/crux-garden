@@ -6,12 +6,12 @@
 
 - **Silhouette.** Keep the circle from the existing circled plus. The crossing rings suggest the two strokes turning in depth around a small luminous pearl. The [static mark](../../../apps/gyro/native/evidence/Gyro-Icon.png) mirrors across both axes. Gyro remains a candidate for the app icon. The current icon stays in place pending a decision.
 - **Motion.** Give the rings continuous opposing turns with a constant inclination. Let them pass in front of and behind the pearl. Keep translucent sweeps subtle, the camera still and the scale steady through state changes. The logo briefly returns to the symmetrical mark twice per turn. Use the static mark for a still presentation.
-- **Material and setting.** Use a dark garden with just a suggestion of botanical detail. Keep leaves off the rings and omit clouds and light shafts. Let mint and violet glints follow the glass as it turns. Carry that restraint into the [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/cec8bd8bc5820b704f7c8a24a36ce9cd39a8c746/plasma-native/README.md#pearl-rim-study).
+- **Material and setting.** Use a dark garden with just a suggestion of botanical detail. Keep leaves off the rings and omit clouds and light shafts. Let mint and violet glints follow the glass as it turns. Carry that restraint into the [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/5549c627dc574aa76fae80b734382b790b33f449/plasma-native/README.md#pearl-rim-study).
 - **Wordmark.** Pair the flatter Gyro mark with “Crux Garden” in Cormorant Garamond. The [horizontal and square studies](../../../apps/gyro/native/README.md#crux-garden-logo) compare 2× and Glide timing, with an additional 10% larger name at Glide. Final logo speed and type size remain open. Keep logo loops silent.
 
 ## Orbital crossings · December 12, 2026
 
-[Full-resolution silent loop](../../../apps/gyro/native/evidence/Gyro-Loop.mp4) · [Auto-repeat](../../../apps/gyro/native/evidence/Gyro-Loop.webp) · [Still](../../../apps/gyro/native/evidence/Gyro-Loop.png) · [Glide](../../../apps/gyro/native/evidence/Crossing-Glide.mp4) · [Comparison with Gimbal](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.mp4)
+[Crossing still](../../../apps/gyro/native/evidence/Gyro-Loop.png) · [Comparison with Gimbal](../../../apps/gyro/native/evidence/Orbit-and-Gimbal.png) · [Render locally](../../../apps/gyro/native/README.md#reproduce-the-evidence)
 
 Daniel liked the moment the near arc passes across the pearl while the far arc disappears behind it. Keep that depth cue and continuous opposing full turns. The native default is Orbit at Glide, with an open outer frame. The selected loop uses 2× speed. Set [Orbit depth](../../../apps/gyro/native/README.md#mechanism) to zero for the clear-center study.
 
@@ -19,7 +19,7 @@ Gimbal is a separate driven mechanism with [three mount choices](../../../apps/g
 
 ## Personality and task progress · December 11, 2026
 
-[Living machine](../../../apps/gyro/native/evidence/Living-mobile.mp4) · [Five temperaments](../../../apps/gyro/native/evidence/Personalities-mobile.mp4) · [Progress](../../../apps/gyro/native/evidence/Progress-open-mobile.mp4) · [With icon sizes](../../../apps/gyro/native/evidence/Progress-mobile.mp4)
+[Personality controls](../../../apps/gyro/native/evidence/personality.png) · [Progress](../../../apps/gyro/native/evidence/progress.png)
 
 Each temperament has its own greeting and listening posture. Gyro turns toward a tap, acknowledges pauses and can interrupt a gesture without restarting the orbit. The host can cue a deliberate response or supply levels. The demonstrations use scripted inputs. Learned personal history, live inference and microphone input remain open.
 
@@ -27,11 +27,11 @@ Daniel preferred the quieter, full-diameter progress ring. The standalone indica
 
 ## Rotation · December 11, 2026
 
-The [native Rotation controls](../../../apps/gyro/native/README.md#rotation) adjust all orbits together. Keep Glide at 1× as the default. [Compare the four presets](../../../apps/gyro/native/evidence/Rotation-grid-mobile.mp4) or [watch the 32× experiment](../../../apps/gyro/native/evidence/Rotation-fast-mobile.mp4). The faster rates are a film study. Daniel has not selected a faster default or a new state mapping.
+The [native Rotation controls](../../../apps/gyro/native/README.md#rotation) adjust all orbits together. Keep Glide at 1× as the default. The [four presets](../../../apps/gyro/native/evidence/rotation.png) and 32× film explore other speeds. Daniel has not selected a faster default or a new state mapping.
 
 ## Native studio · December 11, 2026
 
-[Film](../../../apps/gyro/native/evidence/Gyro-mobile.mp4) · [Setting studies](../../../apps/gyro/native/evidence/Settings-mobile.mp4) · [Controls](../../../apps/gyro/native/evidence/studio.png) · [Understory](../../../apps/gyro/native/evidence/listening/Understory.m4a)
+[Controls](../../../apps/gyro/native/evidence/studio.png) · [Understory](../../../apps/gyro/native/evidence/listening/Understory.m4a)
 
 Preserve the layered translucent sweeps, fixed framing, slow counter-rotation and small center. Daniel liked the sweeps and requested clear glass, reflections and independent background details. Keep foliage off the rings. The native [studio](../../../apps/gyro/native/README.md) combines 14 editions, 11 nuclei, nine settings, four optional moving layers, five temperaments and eight voices. The first electrical soundscape felt flat to Daniel. Understory adds movement in 6/8, a bass pickup, contrasting stereo distances and a break before the return. The December 12 decision retires that backing music from playback.
 
@@ -39,7 +39,7 @@ The native experiment includes local image palette sampling, preset matching, sh
 
 ## Native direction · December 11, 2026
 
-The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. In Orbit, keep the inner pair counter-rotating about two fixed, inclined axes, with the outer hoop framing their crossings. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
+The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. In Orbit, keep the inner pair counter-rotating about two fixed, inclined axes, with the outer hoop framing their crossings. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.png) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
 
 The [Crux Garden palette](../../../apps/gyro/native/CruxGarden.json) brings the site’s dark glass, iridescent edges, mint accent and typography into the square display. Keep the background deep and quiet with just a suggestion of leaves at the edges.
 

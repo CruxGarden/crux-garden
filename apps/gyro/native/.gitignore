@@ -1,57 +1,29 @@
 /build*/
 
-# Local iteration clips remain available to reviewers.
-/evidence/*.mp4
-/evidence/*.png
-!/evidence/orb.mp4
-!/evidence/orb.png
-!/evidence/conversation.mp4
-!/evidence/desktop.png
-!/evidence/states.mp4
+# Keep generated movies and animated previews local.
+*.mp4
+*.mov
+*.m4v
+*.webm
+/evidence/**/*.webp
+/evidence/**/*.gif
 
-# Keep compact review copies and the selected score in source control.
-!/evidence/Gyro-mobile.mp4
-!/evidence/Settings-mobile.mp4
+# Retain selected stills and the sound study.
+/evidence/*.png
+!/evidence/orb.png
+!/evidence/desktop.png
 !/evidence/studio.png
 /evidence/Gyro-Studio-Phone.zip
 /evidence/listening/*.m4a
 !/evidence/listening/Understory.m4a
-!/evidence/Rotation-film-mobile.mp4
-!/evidence/Rotation-grid-mobile.mp4
-!/evidence/Rotation-fast-mobile.mp4
 !/evidence/rotation.png
-!/evidence/Living-mobile.mp4
-!/evidence/Personalities-mobile.mp4
-!/evidence/Progress-mobile.mp4
-!/evidence/Progress-open-mobile.mp4
 !/evidence/personality.png
 !/evidence/progress.png
-!/evidence/Gimbal-mobile.mp4
-!/evidence/Gimbal-living-mobile.mp4
-!/evidence/Gimbal-progress-mobile.mp4
 !/evidence/gimbal.png
-!/evidence/Gimbal-vertical-mobile.mp4
-!/evidence/Gimbal-rotor-up-mobile.mp4
-!/evidence/Gimbal-axes.mp4
 !/evidence/Gimbal-axes.png
-!/evidence/Gimbal-living-vertical-mobile.mp4
-!/evidence/Gimbal-vertical-2x.mp4
-!/evidence/Gimbal-vertical-1x.mp4
-!/evidence/Gimbal-rotor-up-2x.mp4
-!/evidence/Orbit-and-Gimbal.mp4
 !/evidence/Orbit-and-Gimbal.png
-!/evidence/Orbit-2x.mp4
-!/evidence/Gyro-Loop.mp4
-!/evidence/Gyro-Loop-Mobile.mp4
 !/evidence/Gyro-Loop.png
-!/evidence/Crossing-Glide.mp4
-!/evidence/Crossing-Living.mp4
 !/evidence/Gyro-Icon.png
 !/evidence/Crux-Garden-Square.png
-!/evidence/Crux-Garden-Square.mp4
 !/evidence/Crux-Garden-Horizontal.png
-!/evidence/Crux-Garden-Horizontal.mp4
-!/evidence/Crux-Garden-Square-Glide.mp4
-!/evidence/Crux-Garden-Horizontal-Glide.mp4
-!/evidence/Crux-Garden-*-Large-Type.mp4
 !/evidence/Crux-Garden-*-Large-Type.png
