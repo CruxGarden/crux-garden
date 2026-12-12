@@ -1,0 +1,85 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -12,7 +12,7 @@
+ #include <QQuickWindow>
+ #include <QTimer>
+ #include <QScreen>
+-#include <QElapsedTimer>
++#include <cstdio>
+ #include <QSurfaceFormat>
+ #include <QtTest/QTest>
+ #include <QQuickItem>
+@@ -32,6 +32,11 @@
+   format.setProfile(QSurfaceFormat::CoreProfile);
+   QSurfaceFormat::setDefaultFormat(format);
+   QGuiApplication app(argc, argv);
++  if (app.arguments().contains("--screen-scale")) {
++    const auto size = app.primaryScreen()->size();
++    printf("%.8f\n", qMin(size.width()/960., size.height()/540.));
++    return 0;
++  }
+   QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+   QQuickStyle::setStyle("Basic");
+   QFile data(":/persona.json");
+@@ -169,7 +174,7 @@
+     return 2;
+   auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+   if (television) {
+-    QScreen *target=nullptr;
++    QScreen *target=output=="auto" ? app.primaryScreen() : nullptr;
+     for (auto screen : app.screens()) {
+       qInfo() << "Available output" << screen->name() << screen->geometry();
+       if (screen->name()==output) target=screen;
+@@ -181,12 +186,6 @@
+       qInfo() << "TV" << window->screen()->name() << window->size() << window->devicePixelRatio()
+               << "Plasma" << window->property("rendering") << window->property("issue");
+     });
+-    auto clock = new QElapsedTimer;
+-    clock->start();
+-    QObject::connect(window, &QQuickWindow::frameSwapped, window, [clock, count=0]() mutable {
+-      if (++count==300) {qInfo()<<"300 swaps, ms"<<clock->restart(); count=0;}
+-    },Qt::QueuedConnection);
+-    QObject::connect(window, &QObject::destroyed, [clock] { delete clock; });
+   }
+   if (movie && args.contains("--effects"))
+     window->setProperty("muted", false);
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -13,7 +13,7 @@
+ # Bundle the same licensed fonts as the landing page without installing
+ # anything into the user's font library.
+ find_program(WOFF2_DECOMPRESS woff2_decompress REQUIRED)
+-set(FONT_ROOT "$ENV{GYRO_SRC}/../../../packages/garden-ui/fonts")
++set(FONT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../fonts")
+ set(FONT_OUT "${CMAKE_CURRENT_BINARY_DIR}/fonts")
+ foreach(face IN ITEMS CormorantGaramond-Latin Outfit-Regular)
+   add_custom_command(OUTPUT "${FONT_OUT}/${face}.ttf"
+--- a/Home.qml
++++ b/Home.qml
+@@ -103,6 +103,11 @@
+     Shortcut { sequence: "Enter"; onActivated: win.engaged ? win.leave() : win.enter() }
+     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
+     Presence { id: soul; mood: win.tokens; manual: true }
++    // Preserve the TV composition on other aspect ratios.
++    Item {
++        width: 960; height: 540
++        anchors.centerIn: parent
++        clip: true
+     Orb {
+         id: vista
+         driver: soul
+@@ -161,7 +166,7 @@
+         required property point origin
+         property real gauge: 3.25
+         property vector4d region: Qt.vector4d(origin.x, origin.y, width, height)
+-        property vector4d camera: Qt.vector4d(win.width,win.height,vista.scene,win.elapsed)
++        property vector4d camera: Qt.vector4d(vista.width,vista.height,vista.scene,win.elapsed)
+         property variant panorama: vista.panorama
+         property color pearl: win.mint
+         property color dark: win.fieldTint
+@@ -379,4 +384,5 @@
+             }
+         }
+     }
++    }
+ }

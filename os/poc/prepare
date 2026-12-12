@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Assemble only tracked renderer inputs. Never copy a developer's home/profile.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=$(realpath -m "$1")
+plasma=$(realpath "$2")
+mkdir -p "$work"
+mkdir "$work/plasma-src" "$work/tv"
+tar xzf "$plasma" -C "$work/plasma-src"
+patch -d "$work/plasma-src" -p1 < "$here/button.patch"
+cd "$root"
+env -u PLASMA_QML python3 experiments/home-studies/study.py encounter --prepare-only
+base=experiments/home-studies
+cp "$base"/.work/encounter/{*.qml,*.js,*.h,main.cpp,*.frag,CMakeLists.txt,mark.png,persona.json} "$work/tv/"
+cp "$base"/native/opal/gyro.frag "$base"/native/finalgyro/Orb.qml "$work/tv/"
+cp -R packages/garden-ui/fonts "$work/fonts"
+cp LICENSE "$work/LICENSE"
+for f in tv color console; do patch -d "$work/tv" -p1 < "$here/$f.patch"; done

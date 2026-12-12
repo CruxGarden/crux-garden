@@ -1,0 +1,7 @@
+/out/
+*.iso
+*.qcow2
+*.img
+*.fd
+*.tar.gz
+*.oci/

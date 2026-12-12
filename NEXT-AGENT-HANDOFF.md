@@ -2,11 +2,13 @@
 
 ## TL;DR
 
+**December 12, 2026 · OS installer POC.** [Recipe and verification](os/poc/README.md) · [Install and controls](os/poc/INSTALL.md). An x86-64 UEFI VM installed from the embedded Fedora 44 OCI image offline and booted into the native Botanical Plasma Home demo twice. The owner console and Gyro interaction worked. OS-13 still needs updates, rollback and recovery evidence. Keep ISO files, keys, VM disks and recordings outside Git.
+
 **Start here · December 12, 2026.** A checkout of `main` now includes the [Home studies](experiments/home-studies/README.md), [40 selected mockups](docs/projects/home/design/screens.md), [Qt distribution review](ROADMAP.md#qt-distribution-review) and [media ownership proposal](ROADMAP.md#media-ownership). Follow the [clean checkout instructions](#continue-from-a-clean-checkout). The Home scenes use a separate build of Plasma Native.
 
 **December 12, 2026 · Recovered experiments.** [Home studies](experiments/home-studies/README.md) contains 23 native snapshots, including the later Botanical renderer, Delighted, reflection and conversation experiments, the Home mockup generator and benchmark records. Run the checks in the archive guide. Use the tracked versions for future changes. The production Home runtime and device qualification remain open.
 
-**Home platform · December 12, 2026.** Start with [agent guidance](AGENTS.md), [Home and its MVP](docs/projects/home/README.md) and [decision 0101](docs/adr/0101-home-platform.md). Next OS work is the [OS-13 VM proof](docs/projects/os/README.md#development-image). Next UI work is [Home and AI Off in Qt Quick](docs/projects/home/README.md#first-implementation). No OS image or Home application ships in this checkout.
+**Home platform · December 12, 2026.** Start with [agent guidance](AGENTS.md), [Home and its MVP](docs/projects/home/README.md) and [decision 0101](docs/adr/0101-home-platform.md). Continue the [OS-13 VM proof](docs/projects/os/README.md#development-image). Next UI work is [Home and AI Off in Qt Quick](docs/projects/home/README.md#first-implementation). The installer recipe stays in Git and the built media stays outside it.
 
 **Media ownership · December 12, 2026.** [MVP proposal](ROADMAP.md#media-ownership) — Aim for one verified way to buy and keep a local copy in each supported media category. Use existing sellers. Where no suitable source exists, keep local import available and defer purchasing.
 

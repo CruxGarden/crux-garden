@@ -1,0 +1,23 @@
+--- a/plasma-native/qml/PlasmaButton.qml
++++ b/plasma-native/qml/PlasmaButton.qml
+@@ -40,7 +40,19 @@
+         scale: surface.pulseScale
+     }
+     property point pressOrigin: Qt.point(width / 2, height / 2)
+-    onPressed: pressOrigin = visualFocus ? Qt.point(width / 2, height / 2) : Qt.point(pressX, pressY)
++    // Keep fractional logical coordinates for keyboard activation on Qt 6.12.
++    // A mouse-focused button can receive Space without having visualFocus.
++    property bool keyPressPending: false
++    Keys.onPressed: event => {
++        keyPressPending = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
++        event.accepted = false
++    }
++    Keys.onReleased: event => {
++        keyPressPending = false
++        event.accepted = false
++    }
++    onActiveFocusChanged: if (!activeFocus) keyPressPending = false
++    onPressed: pressOrigin = keyPressPending || visualFocus ? Qt.point(width / 2, height / 2) : Qt.point(pressX, pressY)
+     onCanceled: pressOrigin = Qt.point(width / 2, height / 2)
+     onClicked: {
+         if (!surface.provider)

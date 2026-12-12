@@ -12,7 +12,7 @@ Home is the interface people use on a household Garden. The first goal is a usef
 | [Botanical Plasma handoff](../../handoffs/home-plasma.md) | Concept images, visual decisions and review order. Sample data and controls illustrate intended behavior. |
 | [Discovery notes](../../crux-garden-home-discovery.md) and [reproducible lab](../../../experiments/home-lab/README.md) | Earlier experiments on Omarchy. The lab does not define the shipping OS, integrations or supported hardware. |
 
-The Home application, OS image, installer and qualified hardware list are future work.
+The [offline OS installer POC](../../../os/poc/README.md) boots a native Botanical Plasma Home scene with scripted Gyro interaction. Production Home, OS servicing and qualified hardware remain open.
 
 ## How the pieces fit
 
@@ -41,4 +41,4 @@ These stories guide scope. Confirm specific media formats, devices, models, prov
 1. Use synthetic data to build [Home](design/screens/home.jpg) and [AI Off](design/screens/off.jpg) in Qt Quick. Keep navigation and geometry stable. Confirm keyboard focus, remote selection, touch and readable labels.
 2. Animate into [Listening](design/screens/listen.jpg), interrupt it and return to the original selection. Follow [the choreography](design/motion.md) for panels, Gyro, reduced motion and [Delighted](design/screens/joy.jpg). Test mic mute and refusal of AI requests with AI Off.
 3. Measure visible frames on Wayland on an integrated GPU and NVIDIA hardware. Record resolution, refresh, driver, graphics backend, idle and active CPU/GPU load, memory, power, missed frames and median and p95 frame times. Repeat during playback and local inference. Separate measurements from targets.
-4. In parallel, start the [OS-13 VM proof](../os/README.md#development-image). Integrate the shell and supervised services at OS-2. Verify that a shell restart preserves service state.
+4. In parallel, continue the [OS-13 VM proof](../os/README.md#development-image). Integrate the shell and supervised services at OS-2. Verify that a shell restart preserves service state.
