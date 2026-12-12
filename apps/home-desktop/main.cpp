@@ -73,19 +73,33 @@ int main(int argc, char **argv) {
                 return;
             }
             if (app.arguments().contains("--screenshots")) frame.save("Home.png");
-            QMetaObject::invokeMethod(window, "enter");
-            QTimer::singleShot(3300, window, [&] {
-                if (app.arguments().contains("--screenshots")) window->grabWindow().save("Gyro.png");
-                if (!window->property("engaged").toBool() || window->property("shot").toDouble() < .99) {
-                    app.exit(4);
-                    return;
-                }
-                QMetaObject::invokeMethod(window, "leave");
-                QTimer::singleShot(3300, window, [&] {
-                    app.exit(window->property("homeLevel").toDouble() == 1 &&
-                             window->property("shot").toDouble() == 0 ? 0 : 5);
-                });
+            // Software rendering can take several refreshes per frame. Wait for
+            // the actual states, with a deadline for a stalled animation.
+            auto poll = new QTimer(window);
+            QTimer::singleShot(45000, window, [&] {
+                qCritical() << "Transition stalled" << window->property("shot")
+                            << window->property("homeLevel");
+                app.exit(4);
             });
+            if (!QMetaObject::invokeMethod(window, "enter")) {
+                app.exit(4);
+                return;
+            }
+            QObject::connect(poll, &QTimer::timeout, window, [&, returning = false]() mutable {
+                const double shot = window->property("shot").toDouble();
+                const bool engaged = window->property("engaged").toBool();
+                if (!returning && engaged && shot == 1 && window->property("homeLevel").toDouble() == 0) {
+                    if (app.arguments().contains("--screenshots"))
+                        window->grabWindow().save("Gyro.png");
+                    returning = true;
+                    if (!QMetaObject::invokeMethod(window, "leave")) app.exit(5);
+                } else if (returning && !engaged && shot == 0 &&
+                           window->property("homeLevel").toDouble() == 1) {
+                    qInfo() << "Home, Gyro and return verified";
+                    app.exit(0);
+                }
+            });
+            poll->start(100);
         });
     }
     return app.exec();
