@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · [Direct Home preview](apps/home-desktop/README.md).** Prefer a native install for demonstrating the TV scene. The [desktop builds](.github/workflows/home-desktop.yml) reuse the OS renderer. Local macOS arm64 and Fedora x86-64 installed builds passed Home → Gyro → Home. Test Windows separately. Keep the VM preview for OS evaluation.
+
 **December 12, 2026 · OS release candidates.** [GitHub Actions](.github/workflows/os-build.yml) builds the two full offline ISOs in disposable Fedora builders. Keep release hosting separate from Git and short-lived CI artifacts. Use a tagged GitHub prerelease linking full downloads on iso.crux.garden. See the [distribution stack](os/release/downloads.yml). Test each candidate before promotion.
 
 **December 12, 2026 · Try Crux Garden.** [Preview guide](os/poc/TRY.md) · [Build and test record](os/poc/README.md#arm64-and-try-crux-garden). Offline x86-64 and ARM64 installers, two read-only runners, an Apple Silicon app, a Windows x64 launcher and a private desktop browser VM demo are available as private proofs. Mac, Parallels with 3D off, x86 KVM and Chromium reached Home. Verify Windows WHPX, physical USB, NVIDIA support and clean shutdown before wider trials. OS-13 update and rollback remain open.

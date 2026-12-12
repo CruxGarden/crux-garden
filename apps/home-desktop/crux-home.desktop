@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Crux Garden Home
+Comment=Explore the Botanical Plasma Home preview
+Exec=crux-home
+Icon=crux-home
+Categories=Graphics;
+Terminal=false
