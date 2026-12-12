@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · Experiment preservation.** [Home studies](experiments/home-studies/README.md) retains the source and measurements behind the Home designs. Compare the archived studies before porting the chosen behavior into the device UI. The integration and Linux hardware tests remain open.
+
 **Platform · December 12, 2026.** [Home architecture and MVP](docs/projects/home/README.md) · [0101 · Platform decision](docs/adr/0101-home-platform.md) · [OS sequence](docs/projects/os/README.md). Build the device console in Qt Quick. Prove Fedora bootc in a VM before choosing the base. The proposed standard image includes Home and an owner CLI.
 
 **Home · December 12, 2026.** [Botanical Plasma](#home-visual-direction) defines the shell, Gyro conversation and visual review criteria for Home. Design reference complete. Implementation remains open.

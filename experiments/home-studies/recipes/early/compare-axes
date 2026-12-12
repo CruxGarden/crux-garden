@@ -1,0 +1,8 @@
+set -e
+build/ff -v error -i evidence/Gimbal.mp4 -i evidence/Gimbal-vertical.mp4 -i evidence/Gimbal-rotor-up.mp4 -filter_complex '[0:v]scale=480:480:flags=lanczos[a];[1:v]scale=480:480:flags=lanczos[b];[2:v]scale=480:480:flags=lanczos[c];[a][b][c]hstack=inputs=3[out]' -map '[out]' -an -c:v libx264 -crf 17 -preset medium -movflags +faststart -y evidence/Gimbal-axes.mp4
+build/ff -v error -ss 1 -i evidence/Gimbal-axes.mp4 -frames:v 1 -y evidence/Gimbal-axes.png
+for x in Gimbal-mobile Gimbal-vertical-mobile Gimbal-rotor-up-mobile Gimbal-axes; do
+  build/ff -nostats -hide_banner -xerror -i evidence/$x.mp4 -map 0 -f null - >build/$x-validation.log 2>&1
+  if grep -q 'Audio:' build/$x-validation.log; then exit 1; fi
+  echo "$x"; grep -E 'Video: h264|Duration:|frame=' build/$x-validation.log
+done

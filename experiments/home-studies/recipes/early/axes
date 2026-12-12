@@ -1,0 +1,14 @@
+set -e
+cmake --build build -j 6 >build/axis-build.log 2>&1 || { tail -20 build/axis-build.log; exit 1; }
+for option in "$@"; do
+case $option in
+ --vertical) name=Gimbal-vertical ;;
+ --vertical-rotor) name=Gimbal-rotor-up ;;
+ --horizontal) name=Gimbal; option="" ;;
+esac
+build/gyro --gimbal-movie $option >build/$name.log 2>&1 || { head -8 build/$name.log; exit 1; }
+head -8 build/$name.log
+build/ff -v error -i evidence/$name.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 17 -preset medium -movflags +faststart -y evidence/$name-mobile.mp4
+build/ff -v error -i evidence/$name-mobile.mp4 -vf 'fps=1/2,scale=240:240,tile=4x2' -frames:v 1 -q:v 1 -y build/$name.jpg
+build/ff -v error -ss 1 -i evidence/$name.mp4 -frames:v 1 -y evidence/$name.png
+done

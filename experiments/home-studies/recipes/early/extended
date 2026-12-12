@@ -1,0 +1,17 @@
+set -e
+run_axis() {
+  variant="$1"
+  mount="$2"
+  rate="$3"
+  out="$4"
+  build/gyro --movie "$mount" "--speed=$rate" >build/$variant.log 2>&1 || { head -5 build/$variant.log; exit 1; }
+  head -5 build/$variant.log
+  cp "evidence/$out.mp4" "build/$variant-master.mp4"
+  build/ff -v error -i "build/$variant-master.mp4" -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 17 -preset medium -movflags +faststart -y "build/$variant-loop.mp4"
+  build/ff -v error -stream_loop 1 -i "build/$variant-loop.mp4" -map 0:v -an -c:v copy -movflags +faststart -y "evidence/$variant.mp4"
+  build/ff -nostats -hide_banner -xerror -i "evidence/$variant.mp4" -map 0 -f null - >"build/$variant-check.log" 2>&1
+  if grep -q 'Audio:' "build/$variant-check.log"; then exit 1; fi
+  grep -E 'Duration:|frame=' "build/$variant-check.log"
+}
+run_axis Gimbal-vertical-2x --vertical 2 orb-vertical
+run_axis Gimbal-vertical-1x --vertical 1 orb-vertical

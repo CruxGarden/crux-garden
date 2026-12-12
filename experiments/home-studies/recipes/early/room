@@ -1,0 +1,40 @@
+// A procedural environment shared by the visible field, refracted rays
+// and the polished finish. The high windows double as large area lights.
+vec3 room(vec3 p,vec3 dir,float cycle){
+    float h=dot(p,dir);
+    vec3 v=normalize(p+dir*(sqrt(max(.001,h*h+16.-dot(p,p)))-h));
+    vec3 env=environment(1.53*v.xy,cycle);
+    vec3 sky=mix(canopy.rgb,highlight.rgb,.46);
+    float windows=pow(max(0.,cos(atan(v.x,v.z)*9.+cycle*.0)),8.);
+    float gap=smoothstep(.22,.26,v.y)*(1.-smoothstep(.77,.85,v.y));
+    float overhead=exp(-sq((v.y-.91)*28.));
+    float floorlight=exp(-sq((v.y+.28)*22.));
+    float sun=gleam(v,vec3(-.57,.56,.79),27.);
+    float bank=gleam(v,vec3(.87,.23,-.37),16.);
+    float haze=.5+.5*cos(v.y*8.+.4*sin(v.x*6.+cycle));
+    vec3 reflection=sky*(.43*haze+.52*windows*gap+.18*overhead);
+    reflection+=highlight.rgb*(.69*overhead+1.45*windows*gap+1.94*sun+.97*bank);
+    reflection+=sprout.rgb*(.23+.81*floorlight)*(.6+.4*v.x);
+    return mix(ground.rgb,env*1.5+reflection,trailsSettings.x);
+}
+vec3 throughGlass(vec3 p,vec3 dir,int id,float cycle,float radius){
+    vec3 result=room(p,dir,cycle)*.40;
+    // Trace the other two rings behind the transparent tube. The exit
+    // ray follows the local circular cross-section of this torus.
+    for(int i=0;i<23;i++){
+        vec3 d=field(p);
+        d[id]=4.;
+        float m=nearest(d);
+        if(m<.0015){
+            int other=d.x<d.y?(d.x<d.z?0:2):(d.y<d.z?1:2);
+            vec3 n=planes[other];
+            vec3 nr=normalize(p-radii[other]*normalize(p-n*dot(n,p)));
+            return result*.47+room(p,reflect(dir,nr),cycle)*.54;
+        }
+        if(dot(p,p)>1.44)break;
+        p+=dir*m;
+    }
+    float l=length(p-dir*dot(p,dir));
+    if(dot(p,dir)>0. && l<radius)result+=tint.rgb*(1.-smoothstep(.4,1.,l/radius));
+    return result;
+}

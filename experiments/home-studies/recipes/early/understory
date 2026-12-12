@@ -1,0 +1,116 @@
+  // Six eighths per bar. The low pulse is in two, the plucks sometimes
+  // answer in three, and the brushed air carries a late subdivision.
+  // Sixteen bars take one idle revolution. The arrangement spans three.
+  struct Rhythm {
+    double kick=0, drum=0, snap=0, snapL=0, snapR=0, sub=0;
+    std::array<float,36000> delay{};
+    int cursor=0;
+    double wash=0, mix=0;
+    void beat(double level){kick=level;}
+    void brush(double level, double pan){snap=level;snapL=.5-pan;snapR=.5+pan;}
+    void play(double noise,double t,double &left,double &right,bool active){
+      mix+=.00012*((active?1.:0.)-mix);
+      if(kick>.00001){
+        drum+=tau*(55.+88.*kick*kick*kick*kick)/sr;
+        sub+=tau*(110.+8.*kick)/sr;
+        const double hit=kick*(.094*sin(drum)+.034*sin(sub))*mix;
+        left+=hit;right+=hit;
+        kick*=.999855;
+      }
+      if(snap>.00001){
+        wash+=.34*(noise-wash);
+        double tick=snap*(noise-wash)*mix;
+        left+=tick*snapL;right+=tick*snapR;
+        snap*=.99931;
+      }
+      // Dotted answers cross the stereo image. Low-pass the repeat
+      // before feeding it back so that each reflection moves further away.
+      float a=delay[(cursor+12000)%36000],b=delay[(cursor+4000)%36000];
+      delay[cursor]=float((left+right)*.38*mix+.14*a+.15*b);
+      cursor=(cursor+1)%36000;
+      left+=mix*(.28*a-.055*b);
+      right+=mix*(.26*b-.04*a);
+    }
+  } rhythm;
+  void understory(){
+    const int bar=(step/12)%48, beat=step%12;
+    const int section=bar/8;
+    const double lift[]={.55,.78,1.,.42,.92,.67};
+    const double dynamic=lift[section];
+    // B minor ninth, G major ninth, D over F sharp, suspended A,
+    // E minor ninth, G with added sixth, B minor, A with added ninth.
+    static constexpr int changes[8][5]={
+      {0,7,14,15,22},{-4,3,10,12,19},{-5,3,7,14,19},{-2,5,10,14,17},
+      {5,12,19,20,27},{-4,3,5,12,19},{0,7,14,15,22},{-2,5,12,14,17}
+    };
+    constexpr int progression[3][8]={{0,1,2,3,4,5,6,7},{4,1,6,3,2,5,4,7},{0,2,5,4,6,1,3,7}};
+    const int id=progression[section/2][(bar/2)%8];
+    auto &chord=changes[id];
+    auto hzAt=[&](int semi){return reg*123.470825*std::exp2(semi/12.);};
+    const bool breakBar=bar==15 || bar==23 || bar==31 || bar==47;
+    const bool suspended=section==3 || (breakBar&&beat>5);
+    if(beat==0 && !(bar%2)){
+      for(int j=1;j<=4;++j){
+        double f=hzAt(chord[j]);
+        double level=(.022+.013*dynamic)/(1+.32*j);
+        for(int side:{-1,1}){
+          const double tune=side*(.083+f*.00069);
+          partial(f+tune,level,.48+.17*j,2.12+.12*j,side*.77,.074*j);
+          partial(f*2+tune*2,level*.29*brightness,1.04,.98,side*-.58,.04*j);
+          partial(f*3+tune*3,level*.108,1.21,.94,side*.84,.059*j);
+        }
+      }
+    }
+    if(beat==0 || (!suspended && (beat==7 || (beat==10 && bar%2)))){
+      // The pickup anticipates the next chord.
+      int root=chord[0];
+      if(beat==10)root=changes[progression[section/2][(bar/2+1)%8]][0];
+      double f=hzAt(root)*.5;
+      double strength=beat==0?.104:beat==7?.066:.054;
+      double duration=beat==0?.63:.28;
+      partial(f,strength,.032,duration,0,0);
+      partial(2*f,strength*.55,.036,duration*.84,-.04,.01);
+      partial(3*f,strength*.24,.024,duration*.59,.12,.014);
+    }
+    if (!suspended){
+      if(beat==0||beat==6|| (section>=1 && beat==9&&bar%2))
+        rhythm.beat((beat==0?.97:beat==6?.74:.49)*dynamic);
+      if(beat%2==0 || (section>0 && (beat==5||beat==11)))
+        rhythm.brush((beat==6?.041:beat%2?.012:.019)*dynamic,.34*sin(beat*4.+bar));
+      if(beat==6 || (beat==3 && (bar%4==2 || section==2))) {
+        double f=hzAt(chord[1]);
+        for(double ratio:{1.,1.52,2.77,4.09})
+          partial(f*ratio,.043*dynamic/ratio,.0019,.106/ratio,.36,.003);
+      }
+    }
+    // Interlocking, varied plucked ostinati. Leave breathing space in
+    // every second bar and a complete break before the last return.
+    constexpr int pattern[4][12]={
+      {1,-1,-1,3,-1,-1,-1,2,-1,-1,4,-1},
+      {-1,-1,2,-1,4,-1,3,-1,-1,1,-1,-1},
+      {1,-1,-1,2,-1,3,-1,4,-1,3,-1,2},
+      {2,-1,-1,-1,3,-1,-1,-1,1,-1,-1,-1}
+    };
+    const int degree=pattern[(bar+section)%4][beat];
+    if(degree>0 && !suspended){
+      const double f=hzAt(chord[degree])*(degree<3?2:1);
+      const double pan=.53*sin(.67*step+.39);
+      double amp=(.047+.029*dynamic)*(beat%3?.74:1.);
+      partial(f,amp,.006,.38,pan,.008);
+      partial(f*2.002,amp*.43*brightness,.003,.19,pan,.008);
+      partial(f*3.012,amp*.20,.003,.14,pan,.008);
+      partial(f*4.83,amp*.076,.0015,.061,pan,.008);
+      partial(f+.53,amp*.44,.017,.57,-pan,.026);
+      if(beat==3 || beat==7)canopy.drop(f*2,-pan);
+    }
+    // A longer voice floats above the rhythm and carries across the breaks.
+    if((bar%2 && beat==2) || (bar%4==0 && beat==8) || (suspended && beat==0)){
+      const double f=hzAt(chord[bar%3==0?4:3])*(section==2||section==4?2:1);
+      for(int side:{-1,1}){
+        partial(f+.39*side,.036,.24,.93,side*.57,.041);
+        partial(f*2+.92*side,.009,.32,.78,side*.67,.096);
+      }
+    }
+    until=8000+(beat%2?-740:740);
+    ++step;
+  }

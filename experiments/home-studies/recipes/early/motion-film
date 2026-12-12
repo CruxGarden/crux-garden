@@ -1,0 +1,7 @@
+set -e
+cmake --build build -j 6 >build/work-build.log 2>&1 || { tail -15 build/work-build.log; exit 1; }
+build/gyro --progress-movie >build/work.log 2>&1 || { head -8 build/work.log; exit 1; }
+head -8 build/work.log
+build/ff -v error -i evidence/Progress.mp4 -vf scale=720:720:flags=lanczos -c:v libx264 -crf 18 -preset medium -movflags +faststart -c:a copy -y evidence/Progress-mobile.mp4
+build/ff -v error -i evidence/Progress-mobile.mp4 -vf 'fps=1,scale=240:240,tile=6x3' -frames:v 1 -q:v 1 -y build/progress.jpg
+build/ff -v error -ss 10 -i evidence/Progress-mobile.mp4 -frames:v 1 -y build/progress.png

@@ -1,0 +1,11 @@
+import subprocess as sp,sys,statistics
+for name,period in zip(['Gimbal-vertical-2x','Gimbal-vertical-1x','Gimbal-rotor-up-2x'],(8,16,8)):
+ p='build/'+name+'-smooth.mp4'
+ frames=sp.check_output(['build/ff','-v','error','-xerror','-i',p,'-vf','scale=56:56,format=gray','-f','rawvideo','-'])
+ w=56*56
+ assert len(frames)==3840*w
+ def diff(a,b):
+  return sum(abs(i-j) for i,j in zip(frames[a*w:(a+1)*w],frames[b*w:(b+1)*w]))/w
+ changes = [diff(i,i+1) for i in range(3839)]
+ seam=changes[1919]
+ print(name, 'join',round(seam,4),'p95',round(statistics.quantiles(changes,n=100)[94],4),'max',round(max(changes),4), 'full cycle',round(diff(0,60*period),3), 'quarter cycle',round(diff(0,15*period),3), 'largest differences',sorted(range(len(changes)),key=lambda i:-changes[i])[:6])

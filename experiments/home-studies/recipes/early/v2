@@ -1,0 +1,208 @@
+#version 440
+layout(location=0) in vec2 qt_TexCoord0;
+layout(location=0) out vec4 fragColor;
+layout(std140,binding=0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    vec4 viewport; // size, time, zoom
+    vec4 pose;     // orbital phases and overall roll
+    vec4 gaze;     // camera, aperture, separation
+    vec4 optics;   // glow, spread, current, cycling
+    vec4 heart;    // pulse, speech, grain, chromatic dispersion
+    vec4 finish;   // ring values and material
+    vec4 tint;
+    vec4 ground;
+    vec4 ink;
+};
+
+mat2 rot(float a){
+    float c=cos(a),s=sin(a);
+    return mat2(c,s,-s,c);
+}
+float hash(vec2 p){
+    vec3 h=fract(p.xyx*vec3(.1031,.1030,.0973));
+    h+=dot(h,h.yzx+33.33);
+    return fract((h.x+h.y)*h.z);
+}
+float noise(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+}
+float cloud(vec2 p){
+    float v=0., w=.5;
+    for(int i=0;i<5;i++){
+        v+=w*noise(p);
+        p=mat2(1.6,1.2,-1.2,1.6)*p+5.21;
+        w*=.52;
+    }
+    return v;
+}
+float sq(float x){return x*x;}
+vec3 axis(float a,float tilt){
+    vec3 n=vec3(rot(a+pose.w)*vec2(0,sin(tilt)),cos(tilt));
+    n.xz=rot(gaze.x)*n.xz;
+    n.yz=rot(gaze.y)*n.yz;
+    return n;
+}
+mat3 planes;
+vec3 radii;
+float wire;
+vec3 field(vec3 p){
+    vec3 h=p*planes;
+    vec3 r=sqrt(max(vec3(0.),vec3(dot(p,p))-h*h))-radii;
+    return sqrt(h*h+r*r)-wire;
+}
+float nearest(vec3 d){return min(d.x,min(d.y,d.z));}
+vec3 colorAt(int id,float t){
+    vec3 phase=vec3(.0,.33,.67)+float(id)*.333+t*.085;
+    return mix(tint.rgb,.64+.35*cos(6.283*phase),optics.w);
+}
+float gleam(vec3 r,vec3 light,float power){
+    return pow(max(dot(r,normalize(light)),0.),power);
+}
+void main(){
+    float t=viewport.z;
+    float unit=min(abs(viewport.x),viewport.y)*viewport.w;
+    vec2 uv=(qt_TexCoord0-.5)*abs(viewport.xy)/unit;
+    uv.y=-uv.y;
+    float l=length(uv);
+    bool compact=viewport.x<0.;
+    float aa=min(.023,.42/unit);
+    float style=finish.w;
+    bool glow=style<.5, flatLook=style>1.5&&style<2.5, toon=style>2.5;
+    float bloom=(glow?.56:(style<1.5?.32:0.))*optics.x;
+    vec3 c=tint.rgb;
+    float pulse=heart.x, voice=heart.y;
+    float radius=.224*(1.+pulse+.27*voice);
+    float halo=exp(-2.7*l*l);
+    vec3 bg=ground.rgb;
+    if(!flatLook&&!toon&&!compact){
+        // Bounce light in a slowly shifting, low-contrast volume.
+        float fog=cloud(uv*1.48+vec2(.037*t,-.019*t));
+        bg+=c*(.016+.105*halo+.084*exp(-1.4*sq(l-.87)))*(.2+fog);
+        bg+=c*(.04+.052*fog)*max(0.,uv.y+.4)*exp(-.63*l*l);
+        vec2 sun=rot(-.52)*uv;
+        float beams=cloud(vec2(sun.x*2.+t*.047,sun.y*.32));
+        bg+=mix(c,vec3(1.,.82,.51),.44)*(.06+.32*beams*beams)*smoothstep(-1.1,1.6,sun.y);
+    }
+    vec3 rgb=bg;
+    planes=mat3(axis(.94+.10*sin(pose.x),1.088+gaze.z+.115*sin(1.3*pose.x)),
+                axis(-.92+.11*sin(pose.y),-1.06-gaze.z+.103*sin(1.1*pose.y)),
+                axis(.37+.57*sin(pose.z),.19+.135*sin(pose.z*1.48)-.6*gaze.z));
+    radii=vec3(.902,.948,1.038)+vec3(-gaze.w,0,gaze.w);
+    wire=compact?clamp(1.05/unit,.042,.092):toon?.048:(flatLook?.023:.040);
+    float strength=bloom*(1.+.32*voice);
+    rgb+=c*strength*(.17+voice*.1)*exp(-3.1*abs(l-radius));
+
+    // Trace the three circular tubes together. Keep the closest approach
+    // along the ray for the atmospheric glow even when the ray misses.
+    float z=sqrt(max(0.,sq(1.14)-l*l))+.06;
+    vec3 best=vec3(1.);
+    vec3 p=vec3(uv,z);
+    float limit=radius>l?sqrt(max(0.,radius*radius-l*l)):-z;
+    if(compact){
+        // At icon scale project the centerlines analytically. No sphere tracing
+        // or volumetric noise. Give each orbit a minimum stroke in screen units.
+        float alpha=0.;
+        rgb=vec3(0.);
+        for(int i=0;i<3;i++){
+            vec3 n=planes[i];
+            float k=max(.001,length(n.xy));
+            vec2 ax=k>.001?n.xy/k:vec2(0.,1.);
+            vec2 q=vec2(dot(uv,vec2(-ax.y,ax.x)),dot(uv,ax));
+            float b=max(abs(n.z),.065);
+            vec2 v=q/vec2(1.,b);
+            float d=abs(length(v)-radii[i])*max(.001,length(v))/max(.001,length(v/vec2(1.,b)));
+            float mask=smoothstep(-aa,aa,wire-d);
+            if(mask>alpha) rgb=colorAt(i,t)*mix(.62,1.05,finish[i]*.74)*(.95-.16*v.y);
+            alpha=max(alpha,mask);
+        }
+        float orb=smoothstep(-aa,aa,radius-l);
+        if(orb>alpha) rgb=c*(1.2-.36*l/radius);
+        fragColor=vec4(rgb,1.)*(qt_Opacity*max(orb,alpha));
+        return;
+    }
+    if(l<1.42){
+        for(int stepIndex=0;stepIndex<58;stepIndex++){
+            vec3 d=field(p);
+            best=min(best,d);
+            float m=nearest(d);
+            if(m<.00042||p.z<limit) break;
+            p.z-=m;
+        }
+    }
+    float approach=max(0.,nearest(best));
+    int id=best.x<best.y?(best.x<best.z?0:2):(best.y<best.z?1:2);
+    vec3 dye=colorAt(id,t);
+    if(approach<aa&&p.z>=limit){
+        vec3 n=planes[id];
+        vec3 outwards=normalize(p-n*dot(p,n));
+        vec3 normal=normalize(p-radii[id]*outwards);
+        vec3 refl=reflect(vec3(0,0,-1),normal);
+        float rim=1.-max(0.,normal.z);
+        float depth=clamp(.56+.46*p.z,.12,1.);
+        vec3 side=normalize(cross(n,abs(n.z)>.9999?vec3(1,0,0):vec3(0,0,1)));
+        float phase=atan(dot(outwards,cross(n,side)),dot(outwards,side));
+        float spot=.5+.5*cos(phase-2.7*pose[id]+2.1*float(id));
+        float current=optics.z*pow(spot,12.);
+        // The darker shoulder and the bright inlay follow the cross section.
+        float face=dot(normal,n);
+        float fiber=exp(-sq((face-.16)/.18));
+        float light=dot(normal,normalize(vec3(-.55,.82,.33)));
+        float edge=gleam(refl,vec3(-.64,.87,.4),14.)+.8*gleam(refl,vec3(1.,-.32,.1),24.);
+        float strip=exp(-sq((refl.y-.67)*12.))+.48*exp(-sq((refl.x-.72)*19.));
+        float shadow=clamp(nearest(field(p+normal*.031+normalize(vec3(-.4,.7,.5))*.058))/.06,.15,1.);
+        // Satin champagne rails either side of a translucent celadon inlay.
+        vec3 brass=mix(dye,vec3(1.,.73,.36),.78);
+        float u=dot(normal,normalize(cross(cross(n,outwards),vec3(0.,0.,1.))));
+        float rails=smoothstep(.51,.60,abs(u));
+        float lip=exp(-sq((abs(u)-.58)*39.));
+        float sheen=.5+.5*cos(phase*3.+1.1*float(id)+.38*sin(t*.68));
+        float reflection=.16+.65*pow(.5+.5*light,3.)+.45*strip+edge;
+        reflection+=.34*pow(rim,3.)+.22*pow(sheen,5.);
+        vec3 metal=brass*reflection+vec3(1.,.88,.66)*(.56*edge+.27*strip);
+        vec3 jade=dye*dye*(.26+.14*light+.22*sheen)+dye*(.1+.24*fiber+.19*strip);
+        jade+=dye*(.25*max(0.,-dot(normal,outwards))+.27*pow(rim,3.));
+        if(glow) jade+=dye*(.14+.12*sheen+.1*light+.22*edge);
+        vec3 mat=mix(jade,metal,rails)+lip*brass*.53;
+        mat+=dye*current*(.42+.34*strength);
+        mat*=mix(.48,1.07,depth)*mix(.64,1.09,finish[id]/1.35)*(.46+.54*shadow);
+        mat+=vec3(1.,.94,.8)*(.4*edge+.24*strip+.09*rim);
+        if(flatLook) mat=dye*finish[id];
+        if(toon) mat=rim>.45?ink.rgb:dye*(light>.6?1.2:(light>0.?.89:.55));
+        rgb=mix(rgb,mat,1.-smoothstep(.00042,aa,approach));
+        strength*=1.+current;
+    } else if(l<radius){
+        vec2 xy=uv/radius;
+        float r=length(xy);
+        float nz=sqrt(max(0.,1.-r*r));
+        vec3 normal=vec3(xy,nz);
+        vec3 refl=reflect(vec3(0,0,-1),normal);
+        float f=1.-nz;
+        // Refracted, domain-warped plasma suspended in a clear shell.
+        vec2 q=rot(.14*t+2.2*nz)*xy*(2.2+1.4*nz);
+        float a=cloud(q+vec2(t*.27,0.));
+        float b=cloud(q*1.73+vec2(a*3.5,t*.24));
+        float filament=exp(-sq((b-.52)*18.));
+        float fire=(.42+.93*b+.21*filament)*smoothstep(.18,.65,a);
+        float seed=exp(-5.2*r*r);
+        vec3 body=mix(c*c, vec3(1.,.68,.27),.24)*(.19+.8*fire)+c*(seed*.86+.22*fire+.43*voice);
+        body+=vec3(1.)*seed*(.18+.22*filament);
+        body*=1.-.58*smoothstep(.74,.94,r);
+        body+=c*(1.36*pow(f,2.)+.65*exp(-sq((r-.91)*42.)));
+        body+=vec3(1.)*(gleam(refl,vec3(-.62,.8,.13),54.)+gleam(refl,vec3(.42,-.7,-.68),19.)*.8);
+        if(toon) body=r>.86?ink.rgb:c*(normal.y>.42?1.3:.86);
+        if(flatLook) body=c;
+        rgb=mix(bg,body,smoothstep(0.,aa,radius-l));
+    }
+    float width=.034+.12*optics.y;
+    float haze=.065*exp(-approach/width)+.058*exp(-approach/.014);
+    rgb+=dye*strength*haze;
+    rgb+=strength*c*.12*exp(-abs(l-radius)/.049);
+    rgb+=heart.w*vec3(1.,0.,-1.)*sin(uv.x*22.)*haze;
+    rgb=max(vec3(0.),rgb);
+    rgb=rgb-min(vec3(.68),max(vec3(0.),rgb-.76))*.48;
+    rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*(.006+heart.z*.16);
+    fragColor=vec4(rgb,1.)*qt_Opacity;
+}

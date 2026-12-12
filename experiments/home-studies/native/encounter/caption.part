@@ -1,0 +1,71 @@
+    // One gesture enters from Home. The same path reverses at any point.
+    MouseArea {
+        enabled: !win.engaged
+        x: 608; y: 150; width: 198; height: 198
+        cursorShape: Qt.PointingHandCursor
+        onClicked: win.enter()
+        Accessible.role: Accessible.Button
+        Accessible.name: "Talk to Gyro"
+    }
+    MouseArea {
+        enabled: !win.engaged && win.homeLevel>.8
+        x: 41; y:310; width:326; height:54
+        cursorShape: Qt.PointingHandCursor
+        onClicked: win.enter()
+    }
+    Item {
+        anchors.fill: parent
+        visible: opacity>0
+        opacity: win.overlay
+        Item {
+            x: 34; y: 28; width: 92; height: 42
+            Icon { x: 4; y: 11; width: 19; pathData: "M15 5 L8 12 L15 19" }
+            Label { x: 30; y: 11; text: "Home"; font.pixelSize: 15 }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: win.leave()
+                Accessible.role: Accessible.Button
+                Accessible.name: "Return Home"
+            }
+        }
+        Row {
+            id: cue
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 426; spacing: 12
+            Row {
+                spacing: 3; height: 24
+                Repeater {
+                    model: 7
+                    Rectangle {
+                        required property int index
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2.3
+                        radius: width/2
+                        readonly property real env: Math.exp(-.12*(index-3)*(index-3))
+                        readonly property real phraseLevel: win.rhythm(win.localTime-.045*Math.abs(index-3))
+                        readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
+                        height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
+                        color: win.mint
+                    }
+                }
+            }
+            Label { text: win.stateText; font.pixelSize: 15; color: win.mint; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
+        }
+        Repeater {
+            model: [
+                [2.82,5.48,"Gyro, what do you see?"],
+                [7.25,9.41,"A thin line of blue."],
+                [9.82,13.70,"It’s still morning somewhere down there."]
+            ]
+            Label {
+                required property var modelData
+                anchors.horizontalCenter: parent.horizontalCenter
+                font.family: wordmarkFamily
+                font.pixelSize: 34
+                opacity: win.phrase(modelData[0],modelData[1])
+                text: modelData[2]
+                y: 463+(systemStill?0:5*(1-opacity))
+            }
+        }
+    }

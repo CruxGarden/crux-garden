@@ -1,0 +1,9 @@
+set -e
+build/ff -v error -i build/orbit-preview/evidence/orb.mp4 -i build/Gimbal-vertical-2x-master.mp4 -filter_complex '[0:v]scale=600:600:flags=lanczos[left];[1:v]scale=600:600:flags=lanczos[right];[left][right]hstack[out]' -map '[out]' -an -c:v libx264 -crf 17 -preset medium -movflags +faststart -y evidence/Orbit-and-Gimbal.mp4
+build/ff -v error -ss 3 -i evidence/Orbit-and-Gimbal.mp4 -frames:v 1 -y evidence/Orbit-and-Gimbal.png
+build/ff -v error -stream_loop 1 -i build/orbit-preview/evidence/orb.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -preset medium -movflags +faststart -y evidence/Orbit-2x.mp4
+for file in Orbit-2x Orbit-and-Gimbal Gimbal-living-vertical-mobile; do
+ build/ff -nostats -hide_banner -xerror -i "evidence/$file.mp4" -map 0 -f null - >"build/$file-confirm.log" 2>&1
+ if grep -q 'Audio:' "build/$file-confirm.log"; then exit 1; fi
+ grep -E 'Duration:|frame=' "build/$file-confirm.log"
+done

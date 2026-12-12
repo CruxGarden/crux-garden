@@ -1,0 +1,13 @@
+import subprocess as sp,sys
+from statistics import mean
+for name,period in zip(sys.argv[1:],(8,16,8)):
+ p='evidence/'+name+'.mp4'
+ frames=sp.check_output(['build/ff','-v','error','-xerror','-i',p,'-vf','scale=56:56,format=gray','-f','rawvideo','-'])
+ w=56*56
+ assert len(frames)==3840*w
+ def diff(a,b):
+  return sum(abs(i-j) for i,j in zip(frames[a*w:(a+1)*w],frames[b*w:(b+1)*w]))/w
+ baseline=mean(diff(idx,idx+1) for idx in range(1890,1949))
+ seam=diff(1919,1920)
+ print(name,'average change, loop seam, quarter period, full period',*[round(v,4) for v in [baseline,seam,diff(0,15*period),diff(0,60*period)]])
+ assert seam < baseline*2 and diff(0,60*period)<diff(0,15*period)*.6

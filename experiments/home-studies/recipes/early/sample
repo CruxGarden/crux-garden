@@ -1,0 +1,33 @@
+  // Decode only an explicitly chosen local image. Keep colors, never a path.
+  Q_INVOKABLE QVariantMap sample(const QUrl &url) const {
+    if (!url.isLocalFile()) return {};
+    QImageReader image(url.toLocalFile());
+    auto size=image.size();
+    if(!size.isValid()||size.isEmpty()||size.width()>16384||size.height()>16384)return {};
+    image.setScaledSize(size.scaled(72,72,Qt::KeepAspectRatio).expandedTo({1,1}));
+    const auto pixels=image.read();
+    if(pixels.isNull())return {};
+    struct Bin { double r=0,g=0,b=0,count=0; };
+    std::array<Bin,24> bins{};
+    double peak=0;
+    Bin selected;
+    for(int y=0;y<pixels.height();++y)for(int x=0;x<pixels.width();++x){
+      auto color=pixels.pixelColor(x,y);
+      if(color.alpha()<100)continue;
+      auto &bin=bins[std::max(0,color.hue())/15];
+      bin.r+=color.redF();bin.g+=color.greenF();bin.b+=color.blueF();
+      bin.count+=1;
+    }
+    for(auto bin:bins)if(bin.count>0){
+      const auto mean=QColor::fromRgbF(bin.r/bin.count,bin.g/bin.count,bin.b/bin.count);
+      double score=std::sqrt(bin.count)*(.12+mean.saturationF())*(.24+mean.valueF());
+      if(score>peak){selected=bin;peak=score;}
+    }
+    if(peak==0)return {};
+    auto pigment=QColor::fromRgbF(selected.r/selected.count,selected.g/selected.count,selected.b/selected.count);
+    auto tone=[&](double sat,double light){
+      return QColor::fromHsvF(std::max(0.f,pigment.hueF()),pigment.saturationF()*sat,light).name();
+    };
+    return {{"plasmaField",tone(.73,.068)+" "+tone(.95,.39)+" "+tone(.76,.83)},
+            {"personaIdleColor",tone(.53,1.)},{"accent",tone(.53,1.)},{"plasmaTint",tone(.86,.16)}};
+  }

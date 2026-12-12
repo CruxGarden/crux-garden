@@ -1,0 +1,65 @@
+#include <QScreen>
+#include <QElapsedTimer>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <mach/mach.h>
+#include <time.h>
+#include <atomic>
+#include <IOKit/IOKitLib.h>
+#include <CoreFoundation/CoreFoundation.h>
+
+inline void measure(QQuickWindow *w) {
+    static QElapsedTimer t;
+    static int phase=0;
+    static double elapsed=0, shot=0, tick=0;
+    static std::atomic<int> frames=0;
+    static const bool sync=qEnvironmentVariableIsSet("FINISH");
+    static const int loops=qMax(1,qEnvironmentVariableIntValue("LOOPS"));
+    static int stage=0;
+    static double start=0;
+    if(qEnvironmentVariableIsSet("WIDE"))w->resize(1440,900);
+    qInfo()<<"screen"<<w->screen()->refreshRate()<<w->size()<<w->devicePixelRatio()<<sync;
+    t.start();
+    printf("wall,cpu,taskgpu,phase,elapsed,shot,glwait\n");
+    QObject::connect(w,&QQuickWindow::beforeSynchronizing,w,[w]{
+        elapsed=w->property("elapsed").toDouble();
+        shot=w->property("shot").toDouble();
+        phase=shot==0?0:shot==1?2:w->property("engaged").toBool()?1:3;
+    },Qt::DirectConnection);
+    QObject::connect(w,&QQuickWindow::afterRendering,w,[]{
+        double now=t.nsecsElapsed()/1e9;
+        if(sync)QOpenGLContext::currentContext()->functions()->glFinish();
+        tick=t.nsecsElapsed()/1e9-now;
+    },Qt::DirectConnection);
+    QObject::connect(w,&QQuickWindow::frameSwapped,w,[]{
+        auto now=t.nsecsElapsed()/1e9;
+        task_power_info_v2_data_t info={};
+        mach_msg_type_number_t count=TASK_POWER_INFO_V2_COUNT;
+        task_info(mach_task_self(),TASK_POWER_INFO_V2,(task_info_t)&info,&count);
+        auto cpu=clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID);
+        printf("%.7f,%.7f,%llu,%d,%.6f,%.6f,%.7f\n",now,cpu/1e9,info.gpu_energy.task_gpu_utilisation,phase,elapsed,shot,tick);
+        ++frames;
+    },Qt::DirectConnection);
+    static auto acc=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("IOAccelerator"));
+    auto timer=new QTimer(w);
+    QObject::connect(timer,&QTimer::timeout,w,[w]{
+        double now=t.nsecsElapsed()/1e9;
+        auto stats=(CFDictionaryRef)IORegistryEntryCreateCFProperty(acc,CFSTR("PerformanceStatistics"),kCFAllocatorDefault,0);
+        if(stats){
+            int util=-1;
+            if(auto v=(CFNumberRef)CFDictionaryGetValue(stats,CFSTR("Device Utilization %")))CFNumberGetValue(v,kCFNumberIntType,&util);
+            fprintf(stderr,"gpu %.5f %d\n",now,util);
+            CFRelease(stats);
+        }
+        if(frames==0 && now>4){qWarning()<<"No swaps"<<w->isExposed();QCoreApplication::exit(4);return;}
+        if((stage==0 && now>=3) || (stage>0 && now-start>=((stage%2)?15.3:5.5))){
+           qInfo()<<"stage"<<stage<<frames<<w->isExposed()<<w->property("elapsed")<<w->property("shot")<<w->property("rendering")<<w->property("issue");
+           if(stage==2*loops){QCoreApplication::quit();return;}
+           QMetaObject::invokeMethod(w,(stage%2)?"leave":"enter");
+           start=now;
+           ++stage;
+        }
+        if (qEnvironmentVariableIsSet("PROBE") && now>7)QCoreApplication::quit();
+    });
+    timer->start(200);
+}

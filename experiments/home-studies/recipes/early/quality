@@ -1,0 +1,9 @@
+set -e
+for variant in Gimbal-vertical-2x Gimbal-vertical-1x Gimbal-rotor-up-2x; do
+ build/ff -v error -stream_loop 1 -i "build/$variant-master.mp4" -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 16 -preset medium -movflags +faststart -y "build/$variant-smooth.mp4"
+ build/ff -nostats -hide_banner -xerror -i "build/$variant-smooth.mp4" -map 0 -f null - >"build/$variant-smooth.log" 2>&1
+ if grep -q 'Audio:' "build/$variant-smooth.log"; then exit 1; fi
+ grep -E 'Duration:|frame=' "build/$variant-smooth.log"
+done
+sed "s@p='evidence/'+name+'.mp4'@p='build/'+name+'-smooth.mp4'@" build/validate-cycles >build/check-refined
+python3 build/check-refined Gimbal-vertical-2x Gimbal-vertical-1x Gimbal-rotor-up-2x

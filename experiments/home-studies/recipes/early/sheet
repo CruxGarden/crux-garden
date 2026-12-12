@@ -1,0 +1,4 @@
+set -e
+cmake --build build -j 6
+build/gyro --collection-stills
+build/ff -v error -framerate 1 -start_number 0 -i build/collection/%d.png -vf 'scale=320:320,tile=4x3' -frames:v 1 -q:v 1 -y build/sheet.jpg

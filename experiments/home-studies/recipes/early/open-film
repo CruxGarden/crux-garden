@@ -1,0 +1,9 @@
+set -e
+cmake --build build -j 6 >build/open-build.log 2>&1 || { tail -15 build/open-build.log; exit 1; }
+build/gyro --progress-movie >build/open.log 2>&1 || { head -8 build/open.log; exit 1; }
+head -8 build/open.log
+build/ff -v error -i evidence/Progress-open.mp4 -vf scale=720:720:flags=lanczos -c:v libx264 -crf 18 -preset medium -movflags +faststart -c:a copy -y evidence/Progress-open-mobile.mp4
+build/ff -v error -ss 10.25 -i evidence/Progress-open.mp4 -frames:v 1 -y evidence/progress.png
+build/ff -v error -i evidence/Progress-open-mobile.mp4 -vf 'fps=1,scale=215:215,tile=6x3' -frames:v 1 -q:v 1 -y build/open.jpg
+build/ff -v error -i evidence/Progress.mp4 -i evidence/Progress-open.mp4 -filter_complex '[0:v]crop=920:792:80:144,scale=540:464:flags=lanczos[left];[1:v]crop=920:792:80:144,scale=540:464:flags=lanczos[right];[left][right]hstack,setsar=1[out]' -map '[out]' -map 1:a -c:v libx264 -crf 18 -movflags +faststart -c:a copy -y evidence/Progress-compare.mp4
+build/ff -v error -ss 10.25 -i evidence/Progress-compare.mp4 -frames:v 1 -y build/twins.png

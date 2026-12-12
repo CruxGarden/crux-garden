@@ -1,0 +1,37 @@
+                Pick {
+                    label: "Edition"
+                    token: "personaEdition"
+                    options: catalog.studio.editions.map(x=>x.personaEdition)
+                }
+                Row {
+                    width:parent.width
+                    spacing:4
+                    Repeater {
+                        model:catalog.studio.editions
+                        Button {
+                            id: option
+                            required property int index
+                            required property var modelData
+                            width:(parent.width-4*(catalog.studio.editions.length-1))/catalog.studio.editions.length
+                            height:26
+                            Accessible.name:modelData.personaEdition
+                            ToolTip.visible:hovered
+                            ToolTip.text:modelData.personaEdition
+                            onClicked:win.applyEdition(index,true)
+                            background:Rectangle {
+                                anchors.centerIn: parent
+                                width:Math.min(option.width,21)
+                                height:width
+                                radius:width/2
+                                border.color:option.visualFocus || option.hovered || win.mood.personaEdition===option.modelData.personaEdition ? win.mood.text : option.modelData.accent
+                                border.width:win.mood.personaEdition===option.modelData.personaEdition ? 2 : 1
+                                gradient: Gradient {
+                                    GradientStop {position:0;color:option.modelData.accent}
+                                    GradientStop {position:.58;color:option.modelData.plasmaTint}
+                                    GradientStop {position:1;color:option.modelData.plasmaField.split(" ")[1]}
+                                }
+                            }
+                        }
+                    }
+                }
+                Pick {label:"State";token:"personaState";options:catalog.stateKeys}

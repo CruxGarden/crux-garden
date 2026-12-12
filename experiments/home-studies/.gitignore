@@ -1,0 +1,17 @@
+.work/
+mockups/assets/
+mockups/frames/
+mockups/base.html
+mockups/meta.json
+mockups/evidence/
+*.mp4
+*.mov
+*.webm
+*.gif
+*.webp
+*.pdf
+*.png
+*.jpg
+*.woff2
+*.log
+__pycache__/

@@ -1,0 +1,52 @@
+    component Pick: Row {
+        id: pick
+        required property string label
+        required property string token
+        required property var options
+        width: parent.width
+        height: 36
+        Copy {
+            width: parent.width*.37
+            text: pick.label
+            anchors.verticalCenter: parent.verticalCenter
+            color: win.mood.textMuted
+        }
+        ComboBox {
+            id: optionsBox
+            width: parent.width*.63
+            height: parent.height
+            Accessible.name: pick.label
+            font.family: win.family(win.mood.fontBody)
+            font.pixelSize: 15*Number(win.mood.fontScale)
+            model: pick.options
+            currentIndex: pick.options.indexOf(win.mood[pick.token])
+            onActivated: i => {
+                if (pick.token==="personaEdition") win.applyEdition(i,true);
+                else win.change(pick.token,pick.options[i]);
+            }
+            palette.window: win.mood.panel
+            palette.base: win.mood.panel
+            palette.text: win.mood.text
+            palette.buttonText: win.mood.text
+            palette.windowText: win.mood.text
+            palette.highlightedText: win.mood.accent
+            palette.highlight: win.mood.accentMuted
+            background: Rectangle {
+                color:win.mood.surface
+                radius:win.rounding
+                border.color:optionsBox.visualFocus ? win.mood.accent : win.mood.border
+            }
+            indicator: Copy {
+                x: optionsBox.width-width-13
+                y: (optionsBox.height-height)/2-2
+                text: "⌄"
+                color: win.mood.accent
+            }
+            contentItem: Copy {
+                text: optionsBox.displayText
+                leftPadding: 6
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
+    }

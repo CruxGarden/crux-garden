@@ -1,0 +1,32 @@
+        if(glow && core>0){
+            float edge=exp(-sq((r-.927)*18.));
+            float spec=gleam(refl,vec3(-.62,.73,.24),14.);
+            float angle=atan(xy.y,xy.x);
+            vec3 shell=highlight.rgb*(.17*edge+.8*spec)+c*(.64*f+.18*diffuse);
+            vec3 turn=normal;
+            turn.xz=rot(cycle)*turn.xz;
+            float flow=sin(6.*turn.x+sin(7.*turn.z))+cos(7.*turn.y+sin(turn.x*9.));
+            if(core==1){
+                float caustic=exp(-sq((r-.69+.19*xy.y+.03*flow)*11.));
+                body=glassTint.rgb*.72+shell+c*(.47*caustic+.35*max(0.,-xy.y)+.12*nz)+sprout.rgb*.16*flow*flow;
+            }else if(core==2){
+                body=ground.rgb*.41+horizon(xy,cycle);
+            }else if(core==3){
+                vec3 opal=mix(c,spectrum(.61+.15*flow+.23*turn.y),.35);
+                body=opal*(.6+.47*nz)+shell*.76+highlight.rgb*(.28*diffuse+.15*exp(-sq(flow*3.)));
+            }else if(core==4 || core==8){
+                vec2 v=rot(.21*sin(cycle))*xy;
+                float stem=exp(-sq((v.x+.087*sin(v.y*5.))*37.))*smoothstep(-.92,-.52,v.y)*(1.-smoothstep(-.04,.04,v.y));
+                float sprig=leaf(rot(.81)*(v+vec2(.02,.056))*1.42,.13)+leaf(rot(-.84)*(v+vec2(.025,.16))*1.26,-.12);
+                body=glassTint.rgb+.78*shell+accent.rgb*(.18*nz+.24*exp(-3.*r*r));
+                body+=highlight.rgb*(.73*stem+1.36*sprig+.37*exp(-14.*sq(r-.71))*max(0.,-v.y));
+                if(core==8)body=mix(ground.rgb,highlight.rgb,clamp(stem+1.58*sprig+.71*f,0.,1.));
+            }else if(core==5){
+                body=mix(canopy.rgb,sprout.rgb,smoothstep(.67,.74,flow))*(.22+.8*diffuse)+.76*shell;
+            }else if(core==6){
+                body=glassTint.rgb+shell*.64+sprout.rgb*(.46*exp(-sq(flow*1.4)))+highlight.rgb*dust(turn.xy*9.,cycle,.46,.072);
+            }else{
+                body=highlight.rgb*.74+sprout.rgb*(.39+.3*flow+.24*sin(13.*angle+cycle)*f);
+            }
+            body+=c*.15*voice;
+        }

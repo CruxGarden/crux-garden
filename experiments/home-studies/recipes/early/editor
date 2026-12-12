@@ -1,0 +1,55 @@
+                Section {
+                    title:"Setting"
+                    expanded:true
+                    Pick {label:"Backdrop";token:"personaEnvironment";options:catalog.studio.places}
+                    Dial {label:"Background detail";token:"personaDetail";limit:1.5}
+                    Row {
+                        spacing:6
+                        Action {
+                            text:"Daylight"
+                            chosen:win.mood.personaDaylight==="on"
+                            onClicked:win.change("personaDaylight",chosen?"off":"on")
+                        }
+                        Action {text:"Palette from image"; onClicked:artwork.open()}
+                    }
+                    Copy { text:win.artMessage;visible:text.length>0;color:win.mood.textMuted }
+                }
+                Section {
+                    title:"Orbits"
+                    expanded:true
+                    Dial {label:"Translucent sweep";token:"personaTrail"}
+                    Dial {label:"Trail length in seconds";token:"personaTrailLength";minimum:.5;limit:7}
+                    Pick {label:"Rings";token:"personaOrbitCount";options:["1","2","3"]}
+                    Dial {label:"Thickness";token:"personaThickness";minimum:.5;limit:1.2}
+                    Dial {label:"Spacing";token:"personaSpacing";minimum:.8;limit:1.65}
+                    Dial {label:"Nucleus size";token:"personaCoreScale";minimum:.45;limit:1.55}
+                }
+                Section {
+                    title:"Character"
+                    Pick {label:"Temperament";token:"personaTemperament";options:catalog.studio.personalities}
+                    Row {
+                        spacing:6
+                        Action { text:soul.asleep?"Wake":"Sleep";chosen:soul.asleep;onClicked:soul.asleep=!soul.asleep }
+                        Action {
+                            text:"Alignments"
+                            chosen:win.mood.personaRituals==="on"
+                            onClicked:win.change("personaRituals",chosen?"off":"on")
+                        }
+                        Action {text:"Vary";onClicked:win.change("personaSignature",Math.floor(Math.random()*10000))}
+                    }
+                    Copy {text:"Signature   "+win.mood.personaSignature;color:win.mood.textMuted}
+                    TextField {
+                        id:description
+                        width: parent.width
+                        maximumLength:120
+                        placeholderText:"Try “curious glass in deep water”"
+                        placeholderTextColor:win.mood.textMuted
+                        color:win.mood.text
+                        Accessible.name:"Match a description to preset names"
+                        font.family:win.family(win.mood.fontBody)
+                        background:Rectangle {color:win.mood.surface;radius:win.rounding;border.color:description.activeFocus?win.mood.accent:win.mood.border}
+                        onAccepted:win.describe(text)
+                    }
+                    Action {text:"Match preset names";onClicked:win.describe(description.text)}
+                    Copy {text:win.matchMessage;visible:text.length>0;color:win.mood.textMuted}
+                }

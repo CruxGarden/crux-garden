@@ -1,0 +1,8 @@
+cap-30.csv 233 {720.0} s 7.7 fps 30.0 cpu% 11.6 avgcpu 3.867 gpums 1.106 gpu95 1.200 gpu99 1.239 gpuDuty% 3.31 frame95 41.56 frame99 42.13 >18ms 232
+cap-60.csv 443 {720.0} s 7.4 fps 60.0 cpu% 20.7 avgcpu 3.456 gpums 1.124 gpu95 1.204 gpu99 1.245 gpuDuty% 6.74 frame95 24.15 frame99 24.88 >18ms 78
+idle-1080.csv 1019 {1080.0} s 8.5 fps 120.0 cpu% 21.7 avgcpu 1.806 gpums 1.424 gpu95 2.162 gpu99 2.211 gpuDuty% 17.09 frame95 9.01 frame99 9.37 >18ms 0
+idle-128.csv 1019 {128.0} s 8.5 fps 119.9 cpu% 35.1 avgcpu 2.924 gpums 0.061 gpu95 0.064 gpu99 0.067 gpuDuty% 0.73 frame95 9.36 frame99 9.52 >18ms 1
+idle-480.csv 1020 {480.0} s 8.5 fps 120.0 cpu% 37.0 avgcpu 3.080 gpums 0.631 gpu95 0.689 gpu99 0.733 gpuDuty% 7.57 frame95 9.25 frame99 9.56 >18ms 0
+idle-720.csv 1020 {720.0} s 8.5 fps 120.0 cpu% 34.1 avgcpu 2.842 gpums 1.116 gpu95 1.202 gpu99 1.253 gpuDuty% 13.39 frame95 8.94 frame99 9.44 >18ms 0
+probe.csv 75 {480.0} s 0.6 fps 120.0 cpu% 38.4 avgcpu 3.203 gpums 0.641 gpu95 0.697 gpu99 0.713 gpuDuty% 7.69 frame95 9.26 frame99 9.37 >18ms 0
+talk-720.csv 1020 {720.0} s 8.5 fps 120.0 cpu% 37.5 avgcpu 3.127 gpums 1.144 gpu95 1.243 gpu99 1.291 gpuDuty% 13.73 frame95 8.94 frame99 9.28 >18ms 0

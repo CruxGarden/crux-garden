@@ -1,0 +1,41 @@
+# Plasma performance on Apple M3 Pro
+
+**The Qt OpenGL port showed no clear speed advantage on this Mac.** With both engines rendering the same moving surfaces, Electron's WebGL2 path through ANGLE Metal finished the queued workloads sooner. Qt took 8–19% longer per frame across seven scenes. This result applies to the current rendering paths on the 18-GPU-core M3 Pro. A different Qt backend, driver or integrated GPU could change the ranking.
+
+## What matters for hardware support
+
+For the 16-surface scene with frost, tint and blur, moving from 1080p to 720p cut average time per frame by 59% in Qt and 58% in Electron. The same effects stayed enabled. Switching from Qt to Electron at 1080p saved about 8%. The resolution comparison uses proportionally scaled test layouts. It does not establish acceptable visual quality for a scaled production UI.
+
+Budget the field separately from text, input, media, preview content and window composition. At 60 Hz the entire app has 16.67 ms per frame. At 120 Hz it has 8.33 ms. Test the lowest supported integrated GPU and an ordinary laptop with the same captures, live controls and representative application content before choosing minimum hardware. Use the existing quality setting to vary the field resolution independently of text. Require measurements of displayed frames and interaction latency before choosing a host for speed.
+
+![Comparison of mean time per frame for four matched workloads](evidence/stress.png)
+
+## Equal-work stress tests, December 11, 2026
+
+Each pair is **Qt / Electron**. Times are milliseconds. The first column averages batches of 16 frames, each ending with a synchronous 1×1 pixel read. CPU is summed user plus system time in the host process tree per frame for those runs. The last columns use a separate experiment with one blocking read after every frame. That includes synchronization and readback costs. The p95 is the nearest-rank 95th percentile across both single-frame runs.
+
+| Effect resolution | Moving surfaces | Batched ms/frame | CPU ms/frame | Single mean | Single p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+TABLE
+
+The stress tests run without display pacing. Qt Quick renders the installed module's build-tree equivalent through QQuickRenderControl into an offscreen OpenGL target, including the final Qt composition. A hidden Electron window renders through the unmodified production React bundle. It reads the WebGL canvas before Chromium's window compositor. Host overhead, API differences, extra blits and readbacks all contribute. These figures measure the cost of producing frames in these harnesses. They do not isolate shader time or measure displayed FPS.
+
+The same synthetic clock advances by 16 ms per frame, with identical rounded positions, geometry, material, 16-slot budget and 2× device scale. Each run warms up for 48 frames. Ordinary scenes use 24 passes. The heavier ones use 50 with frost 0.65, tint opacity 0.23 and background blur 8. Both hosts check dimensions and pass counts. The runner compares nine RGBA probes at the end of each paired run. The separate 25-scene regression suite checks full frames. The reference has a hard 2.6-million-pixel limit. The largest matched buffer here is 2136 × 1212, just under the limit.
+
+## Matched submission rate
+
+PACED
+
+## Reproduce the stress tests
+
+Follow the [build instructions](README.md) for the Qt Release build, Electron bundle and Python environment. Run from plasma-native on a 2× display with reduced motion off. Other scale factors fail explicitly to prevent mixed pixel counts. Each command runs two trials in opposite host order. Output files contain measured batch times, device names, CPU estimates, GPU samples and pixel probes. The two throughput commands use 512 and 240 measured frames per run. The paced command submits 300 frames and waits for completion once every 60 frames.
+
+```sh
+python3 tools/stress.py --frames 512 --out build/batch.jsonl
+python3 tools/stress.py --frames 240 --batch 1 --out build/single.jsonl
+python3 tools/stress.py --rate 60 --frames 300 --batch 60 --scenes 1080p 1080p-16-frost 720p-16-frost --out build/paced.jsonl
+```
+
+Evidence for [queued work](evidence/batch.jsonl), [synchronous frames](evidence/single.jsonl) and [paced submissions](evidence/paced.jsonl) is recorded separately. CPU is sampled at host log markers and checked against elapsed time. It excludes WindowServer and unrelated apps. GPU load is sampled externally from the macOS IOAccelerator device counter roughly every 100 ms. The counter includes other applications, can lag transitions and cannot attribute work to one process. Background activity and thermals were uncontrolled. Only the runs after the initial high background load subsided are included.
+
+## Earlier windowed comparison

@@ -1,0 +1,8 @@
+set -e
+cmake --build build -j 6 >build/gestures-build.log 2>&1 || { tail -20 build/gestures-build.log; exit 1; }
+ctest --test-dir build -V >build/gestures-test.log 2>&1 || { tail -20 build/gestures-test.log; exit 1; }
+tail -16 build/gestures-test.log
+build/gyro --progress-movie --gimbal >build/gimbal-progress.log 2>&1
+head -6 build/gimbal-progress.log
+build/ff -v error -i evidence/Gimbal-progress.mp4 -vf scale=720:720:flags=lanczos -c:v libx264 -crf 18 -preset medium -movflags +faststart -c:a copy -y evidence/Gimbal-progress-mobile.mp4
+build/ff -v error -i evidence/Gimbal-progress-mobile.mp4 -vf 'fps=1/2,scale=220:220,tile=3x3' -frames:v 1 -q:v 1 -y build/gimbal-task2.jpg

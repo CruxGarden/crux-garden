@@ -1,0 +1,53 @@
+  // Canopy: a conducting stem, two cavities in a leaf, and stereo air.
+  // The pulse modulates both oscillator pitch and the resonances of the
+  // filtered air. Slow modulation uses incommensurate periods.
+  struct Canopy {
+    struct Leaf {
+      double band=0, low=0;
+      double filter(double n,double frequency,double damping){
+        const double f=tau*frequency/sr;
+        low+=f*band;
+        band+=f*(n-low-damping*band);
+        return band;
+      }
+    } leaves[4];
+    double phase=0, amount=0,charge=0,drift=0;
+    double envelope=0,carrier=0,modulator=0,pitch=0,pan=0;
+    uint32_t rng=8371;
+    double noise(){
+      rng ^= rng<<13; rng ^= rng>>17; rng ^= rng<<5;
+      return double(rng)/2147483648.-1.;
+    }
+    void drop(double frequency, double position){
+      pitch=frequency;
+      pan=position;
+      envelope=1;
+    }
+    void step(double t, double tonic, double energy, bool active, double &l,double &r){
+      amount+=.000025*((active?1.:0.)-amount);
+      const double slow=sin(t*.231+.46*sin(.41*t));
+      const double breath=.5+.5*sin(t*.79+.53*slow);
+      charge+=.00014*((.38+.26*slow+.21*breath+.12*energy)-charge);
+      drift+=.00017*(noise()-drift);
+      phase+=tau*tonic*.5/sr*(1.+.0016*slow+.029*drift);
+      // A softly saturated fundamental, with corona in the upper harmonics.
+      double stem=.028*(.42+charge)*tanh(1.34*sin(phase+.21*charge*sin(3*phase))+.47*sin(2*phase+.42*slow));
+      double vein=.009*charge*sin(phase*4+.41*sin(phase*6+slow));
+      l+=amount*(stem+vein);r+=amount*(stem+.007*charge*sin(phase*4-.4*slow));
+      for(int side=0;side<2;side++){
+        double n=noise();
+        double air=leaves[side].filter(n,tonic*(3.2+.9*slow+.54*side),.48);
+        double fizz=leaves[side+2].filter(n,tonic*(11+4*breath+2.7*side),.13);
+        double signal=(.013+.019*breath)*air+(.001+.005*charge*charge)*fizz;
+        (side?r:l)+=signal*amount;
+      }
+      // FM bubble with a rising tip, a bright transient and a rounded release.
+      if(envelope>.00001){
+        carrier+=tau*pitch*(1.-.24*envelope+.012*sin(t*19))/sr;
+        modulator+=tau*pitch*2.007/sr;
+        double droplet=.053*envelope*(1.-envelope)*sin(carrier+1.65*envelope*envelope*sin(modulator));
+        l+=droplet*(1.-pan); r+=droplet*(1.+pan);
+        envelope*=.999876;
+      }
+    }
+  } canopy;

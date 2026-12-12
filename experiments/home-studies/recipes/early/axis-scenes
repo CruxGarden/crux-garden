@@ -1,0 +1,15 @@
+set -e
+for take in Gimbal-living-vertical Gimbal-progress-effects; do
+case $take in
+  Gimbal-living-vertical) opts='--vertical --living-movie';;
+  Gimbal-progress-effects) opts='--progress-movie --gimbal --effects';;
+esac
+build/gyro $opts >build/$take.log 2>&1 || { head -7 build/$take.log; exit 1; }
+head -5 build/$take.log
+if test "$take" = Gimbal-living-vertical; then
+ build/ff -v error -i evidence/$take.mp4 -vf scale=720:720:flags=lanczos -an -c:v libx264 -crf 18 -preset medium -movflags +faststart -y evidence/$take-mobile.mp4
+ build/ff -v error -i evidence/$take-mobile.mp4 -vf 'fps=1/4,scale=220:220,tile=4x2' -frames:v 1 -q:v 1 -y build/new-scene.jpg
+else
+ build/ff -hide_banner -xerror -nostats -i evidence/$take.mp4 -af 'silencedetect=noise=-60dB:d=1,volumedetect' -f null - 2>&1 | grep -E 'silence|volume|Duration|Audio: aac'
+fi
+done

@@ -1,0 +1,23 @@
+        if(glow && material>=12){
+            vec3 env=room(p,refl,cycle);
+            float facing=clamp(normal.z,0.,1.);
+            float fresnel=.047+.953*pow(1.-facing,4.);
+            float rimLine=exp(-sq((incidence-.85)*17.));
+            if(material==12){
+                vec3 entering=refract(vec3(0.,0.,-1.),normal,1./1.48);
+                vec3 along=normalize(cross(n,outwards));
+                vec3 local=entering-along*dot(entering,along);
+                float lengthInGlass=-2.*wire*dot(normal,local)/max(.001,dot(local,local));
+                vec3 exitNormal=normalize(normal*wire+local*lengthInGlass);
+                vec3 exitDir=refract(entering,-exitNormal,1.48);
+                if(dot(exitDir,exitDir)<.01) exitDir=refl;
+                vec3 transmitted=throughGlass(p+lengthInGlass*entering,exitDir,id,cycle,radius);
+                mat=mix(transmitted,env,clamp(fresnel+.15+.36*rimLine,0.,1.));
+                mat+=highlight.rgb*(.29*strip+.28*edge+.45*rimLine+.14*pow(incidence,3.));
+            }else{
+                mat=env*(.68+.33*fresnel)+highlight.rgb*(.16*strip+.31*edge);
+            }
+            mat+=nacre*spectrum(.26+.33*refl.y+.055*sin(cycle))*pow(incidence,3.);
+            mat+=dye*(.055+.12*current);
+            mat*=.66*shade+.32;
+        }

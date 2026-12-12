@@ -1,0 +1,7 @@
+set -e
+cmake --build build -j 6 >build/gestures-build.log 2>&1
+build/gyro --living-movie --edition=Prism --temperament=Curious >build/wake.log 2>&1
+build/ff -v error -i evidence/Living.mp4 -vf scale=720:720:flags=lanczos -c:v libx264 -crf 19 -preset medium -movflags +faststart -c:a copy -y evidence/Living-mobile.mp4
+build/gyro --personality-movie >build/cast.log 2>&1
+build/ff -v error -i evidence/Personalities.mp4 -vf scale=720:720:flags=lanczos -c:v libx264 -crf 19 -preset medium -movflags +faststart -c:a copy -y evidence/Personalities-mobile.mp4
+sh build/compare
