@@ -1,0 +1,50 @@
+# Crux Garden OS
+
+**Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. Start with a disposable VM. This checkout contains the plan and design references. No OS image has been built or qualified here.
+
+## Foundation to evaluate
+
+Use Fedora Linux with `bootc` as the first candidate. Build the operating system from version-controlled inputs and distribute it as a versioned OCI image. An installer ISO gets the system onto a disk. Subsequent image deployments update the installed system. A QCOW2 disk lets testers run it in a VM.
+
+Compare the direct Fedora base with Universal Blue where useful. Record the source, version and digest, build process, required firmware, licensing and redistribution constraints, rebuild cost and ability to maintain the result independently. Factor the [Fedora release lifecycle](https://docs.fedoraproject.org/en-US/releases/lifecycle/) into staffing. Budget for regular security rebuilds and rehearsed major upgrades before upstream support ends. See the [platform decision](../../adr/0101-home-platform.md).
+
+## What an owner would see
+
+**MVP proposal.** Power on directly into the graphical Qt Quick Home session. Omit a general-purpose desktop from the standard image. Normal setup, updates, backup and recovery should be usable from Home without shell commands.
+
+Give the owner a documented way to connect a keyboard, switch to a local text console, authenticate with a Linux account and return to Home. Test this with the graphical shell healthy and after a crash. Keep guest access separate and require deliberate elevation for administrative actions. Document that operating system administrators can access data beyond household app permissions. Choose exact keys and account provisioning during the prototype.
+
+An owner who wants KDE or GNOME could build a derived image with desktop packages and a session launcher. With bootc, a [switch to a different image](https://bootc.dev/bootc/man/bootc-switch.8.html) changes the source of future updates. Test the new image in a VM, reboot into it and verify the route back to the official image. The custom image maintainer would need to keep it updated. This is a proposed customization path. A desktop installer and live session switching are outside the current MVP proposal.
+
+## Who owns what
+
+- **Operating System** delivers boot, the compositor, drivers, images, update and recovery mechanisms and persistent storage. Keep these independently maintainable by the owner.
+- **System Management** delivers the running services and graphical workflows for provisioning, health, updates, backup, recovery and power. Keep the existing [SYS-10 installation work](https://app.plane.so/cruxgarden/projects/83a65bb2-334e-4513-a44b-a39f5d0e9ca7/issues/800860da-cc05-4697-b105-4690e9d32066) connected to the OS deliverable.
+- **Home and local services** keep profiles, credentials, databases, household files and saves on writable storage independent of the OS deployment. Document schema compatibility before migration. A [bootc rollback](https://bootc.dev/bootc/bootc-upgrades.7.html) selects a previous deployment. Restoring data requires its own verified backup and restore procedure.
+
+## Development image
+
+Follow the step numbers. The issue IDs are stable references to the [OS backlog](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/). The checks below describe intended outcomes and can be read offline.
+
+| Step | Item | Evidence required to proceed |
+| --- | --- | --- |
+| 01 | [OS-13](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/e05b4f6c-cd1d-4fa5-bcf4-3a0f09b29f0e) | Build a minimal image from a pinned recipe. Boot and reboot a disposable VM, demonstrate owner access, try an update and rollback, and record the base comparison and adoption decision. |
+| 02 | [OS-6](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/53b8a9ec-b8f3-46fa-b30a-24bbcd2bdc26) | Put test profiles, secrets, databases, saves and files on persistent storage. Compare content and permissions after upgrades and rollback. Test schema compatibility and independent backup restoration. |
+| 03 | [OS-1](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/be172954-99bf-4a13-9c13-a40d737f2f81) | Automate OCI builds and installer ISO generation. Rebuild from recorded inputs, publish versioned manifests and checksums, and boot the generated ISO. |
+| 04 | [OS-3](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/6cc5de4f-9069-40eb-8068-f596b5965ae3) | Qualify the standard image on integrated graphics. Record kernel, firmware, drivers, display, audio, input and networking, plus the community support boundary. |
+| 05 | [OS-2](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/c0a11d4a-d9d9-4d65-a037-bd43abcc813e) | Boot through branding into Wayland and the real Qt Home console. Start supervised local services. Test owner console access, startup failure, shell restart and recovery while services remain available. |
+| 06 | [OS-4](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/8d440ffc-b3ae-4bfa-9b15-9a981ff446f1) | Validate a separate NVIDIA image including the RTX 5080. Check driver compatibility, display, playback and inference under load. |
+| 07 | [OS-5](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/2d3e6275-be2b-4e92-8412-ed7a4ab53bde) | Deploy an update, interrupt a download and roll back a completed deployment. Verify current Garden data and service compatibility on both versions. Rehearse a Fedora release upgrade. |
+| 08 | [OS-8](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/c696a18f-9e79-4aa4-b445-9df29a7658d0) | Simulate a broken deployment and an unbootable default. Recover to a known-good system without erasing the Garden. Record a recovery path independent of Home. |
+| 09 | [OS-9](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/77f30b6d-53b8-4afe-8a78-e9516cafcc34) | Distribute a clean QCOW2 image. Verify fresh boot, unique machine identity, storage, networking and updates on documented VM configurations. |
+| 10 | [OS-7](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/97909df9-0538-41fe-8482-0f8dff2b1682) | Have an independent tester verify checksums and install the released USB installer on dedicated test disks for standard and NVIDIA hardware. Publish the development downloads, manifests, checksums, supported hardware and known issues. |
+
+**First deliverable.** For OS-13, hand another developer the recipe, exact build and VM commands, host and guest versions, image digest, boot logs, checks before and after rollback and a written go or no-go decision. Use synthetic data. A successful VM boot alone cannot qualify physical hardware.
+
+## Production follow-up
+
+| Order | Item | Outcome |
+| --- | --- | --- |
+| A | [OS-10](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/d38399f0-c01d-439d-b940-3b8b6bd76822) | Sign releases and verify Secure Boot, key rotation and recovery. |
+| B | [OS-11](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/28cf8abb-9834-452c-bc7e-afb39623b2ad) | Establish upstream tracking, patch cadence, licensing, redistribution and end-of-support policy. |
+| C | [OS-12](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/943fe8eb-0d4e-4c11-924a-fb6fbfda709a) | After A and B, validate repeatable factory provisioning with unique device identity and a clean first boot. |

@@ -1,0 +1,56 @@
+# Home · Botanical Plasma
+
+[124-view inventory](screens.md) · [Gyro motion and transitions](motion.md) · [Transparent mark](gyro-mark.png) · [Build handoff](../../../handoffs/home-plasma.md)
+
+![Home with a greeting and search on the left, Gyro on the right, and playback, navigation and Mood controls along the bottom](screens/home.jpg)
+
+**Use this composition as the visual target for Home.** The December 12, 2026 study brings the conversation choreography from Deep Space into the default Plasma Mood. Botanical describes this treatment of Plasma. It does not add a second launch Mood.
+
+The 40 selected images are HTML/CSS design mockups using native Gyro artwork and illustrative content. They show the intended visual hierarchy. The [existing Qt prototype](../../../../apps/gyro/native/README.md) demonstrates the persona. Home and the pictured integrations still need implementation.
+
+## Decisions to carry forward
+
+- **A quiet place.** Use a near-black green field, soft light at opposite edges and barely visible, out-of-focus botanical silhouettes. Leave the middle clear. Keep leaves off the rings. Omit clouds, rays, stars and obvious wallpaper patterns. Chrome, landscapes and orbital space are alternate studies.
+- **One mark.** The upper right has the clock, settings and a small Gyro in the current Mood. No “Crux Garden” text in the shell header. Use the [symmetric still](gyro-mark.png) at rest in small slots. Reserve the Cormorant Garamond wordmark for brand lockups. Replacing the installed app icon is a separate decision.
+- **One focal point.** At Home, give the greeting and search the left side and the living Gyro the right. Keep an active player low left, a compact navigation strip low center and the current Mood low right. Preserve breathing room when a control is absent. Avoid filling it with status widgets.
+- **Subtle glass.** Dark translucent surfaces pick up the environment. Use a narrow pearl edge, a few moving highlights and restrained iridescence on selected, focused or prominent surfaces. Keep ordinary lists quiet. Anchor labels and controls to the glass as it moves. Maintain readable contrast over bright artwork.
+- **Content leads.** Let art take over for viewing and playback. Give reading and editing generous measures and steady surfaces. Keep remote focus distinct from the persistent selection, and pair state color with a label or icon.
+- **Gyro is optional.** With AI off, preserve navigation, typed search, media, device control and events. Remove capture affordances and keep model work off. A hardware mute still allows text when AI is on. Make local and cloud destinations visible and review the scope of actions before executing them.
+
+## Compare the key states
+
+| Home with AI off | Listening |
+| --- | --- |
+| [![Search and an upcoming event without microphone controls](screens/off.jpg)](screens/off.jpg) | [![Gyro centered above the live cue and transcript](screens/listen.jpg)](screens/listen.jpg) |
+| **Files** | **Media** |
+| [![Folder navigation and quiet file rows](screens/files.jpg)](screens/files.jpg) | [![Featured artwork and playback options](screens/media.jpg)](screens/media.jpg) |
+| **TV focus** | **Built-in screen** |
+| [![Large featured title with a separate focus outline](screens/tv.jpg)](screens/tv.jpg) | [![Compact clock, hardware mute, Gyro and player](screens/device.jpg)](screens/device.jpg) |
+
+For the remaining views, use the [screen inventory](screens.md). It includes first use, Migrate, games, offline reading, lighting, events, Garden sharing, privacy, recovery, phone and browser examples.
+
+## Measurements for the first build
+
+These values describe the 1280 × 800 reference. Use them to calibrate editable semantic Mood tokens. Adapt layout to content, input method, safe areas and text scale. Use the shared [font assets](../../../../packages/garden-ui/fonts) and verify any new token through save, export and import.
+
+| Element | Reference treatment |
+| --- | --- |
+| Field | Base `#040E0D`, diffuse upper-left `#0F4237`, lower-right `#145448`. Keep detail near the margins. |
+| Surface | `#122626B3` over the field, hairline `#B5EBD826`, roughly 25 px backdrop blur and 30 px panel corners. Round the ends of dock controls. |
+| Pearl rim | Around 1.35 px on key controls, 2 px selected. Thin mint, straw and lilac reflections, with a small bright catch. Test on light and dark content. |
+| Text | Warm white `#F3F6ED`, secondary `#A5BDB7`, mint `#A5F4DC`, amber attention `#F6D796`. Primary action fill `#B0F1DC` with `#092A23` text. |
+| Type | Cormorant Garamond for greetings (87 px), screen titles (66), section titles (45/32) and reading (28). Outfit for controls (19), body (21), secondary text (17) and tracked date labels (15). |
+| Geometry | Side margins 64–84 px. Header 32 px from top, 52 px mark. Home search 435 px wide. Hero Gyro in a 375 px square, center near 73% across and 42% down. Dock 42 px from bottom. |
+| Controls | Approximately 50 px high in this study. Check actual hit areas and focus order with touch, keyboard, remote and controller. |
+
+**MVP proposal.** Start with one customizable [Plasma Mood](../../../../ROADMAP.md#plasma-mood). The [Mood study](screens/mood.jpg) shows palette, iridescence, background detail, glass and motion. [Gyro settings](screens/persona.jpg) separate voice, personality, speed and expression previews. Exact controls and deeper user-authored Moods remain open.
+
+## First review
+
+1. Recreate [Home](screens/home.jpg) and [AI off](screens/off.jpg) using synthetic data. Compare at the reference size, then test longer names, large text, no active media and reduced motion.
+2. Activate Gyro, interrupt the transition halfway and return. Check the [motion guide](motion.md) for ring direction, panel timing, focus and privacy.
+3. Compare a [dense list](screens/files.jpg), [full-screen playback](screens/watch.jpg), [partial failure](screens/scene.jpg) and [phone](screens/phone.jpg). Document deliberate differences and verify frame pacing on the target device with concurrent workloads.
+
+## Reference provenance
+
+The stills are unmodified JPEGs from the reviewed study. The 1024 × 1024 transparent mark is the PNG used in those compositions. Fonts are bundled in this repository. See the [Lucide and Feather notice](lucide-LICENSE.txt) for the line icons. Artwork, household examples, provider choices, services and numbers are illustrative. Qualify production assets separately. Keep original review movies, animation exports and build folders outside Git.

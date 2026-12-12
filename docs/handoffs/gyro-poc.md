@@ -4,6 +4,8 @@ Updated December 12, 2026 · MacBook · native feature branch.
 
 ## TL;DR
 
+**Home design follow-up.** See the [Home handoff](home-plasma.md) for the later Botanical mark, selected mockups, motion and performance evidence. This adds design references only.
+
 **Integration.** The Gyro sources come from `codex/gyro-native` through `eb65099`. The [Pearl study](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/README.md#plasma-in-crux-garden) is in Plasma UI. Keep rendered videos and animated previews local. Use [stills and capture instructions](../../apps/gyro/native/README.md#reproduce-the-evidence) for review. The squash excludes the earlier video commits and unrelated Migrate workspace. Historical test counts and publication notes below describe the original experiments.
 
 **Direction.** Plasma is the default Mood. See [MVP proposal and later authoring](../../ROADMAP.md#plasma-mood) and [visual and motion decisions](../projects/gyro/README.md#plasma-and-the-crux-garden-mark). Keep the existing circled plus in the app pending an icon decision. Logo timing and type size remain open.
