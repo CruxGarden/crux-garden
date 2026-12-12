@@ -4,6 +4,22 @@
 
 The silent 2× loop is the first crossing take Daniel chose. It runs for 32 seconds, including two complete turns and eight alternating crossings of the pearl. The MP4 carries 1,920 frames at 60 fps. Enable repeat in a video player. The 540 × 540 WebP carries the same motion at 30 fps and requests infinite repeat. The current shader also softens the edge against the pearl and lets its glow catch the glass.
 
+## Crux Garden logo
+
+[Horizontal animation](evidence/Crux-Garden-Horizontal.mp4) · [Square animation](evidence/Crux-Garden-Square.mp4) · [Transparent icon](evidence/Gyro-Icon.png) · [Horizontal still](evidence/Crux-Garden-Horizontal.png) · [Square still](evidence/Crux-Garden-Square.png)
+
+The selected logo pairs Gyro with Cormorant Garamond. The inner ellipses sit about 46.6° above horizontal at alignment. Twice per turn, the logo eases the visible hoops into equal spans, brings the outer rim face-on and softens the trails. Both bearings keep turning. This optical treatment applies only to logo views. The avatar, Gimbal and task displays retain their own geometry.
+
+Run from this directory with the native build and ffmpeg available. The icon export mirrors the silhouette on both axes with a mint-to-violet gradient. The movies show 32 seconds of motion at 60 fps, reaching the mark every eight seconds at 2×.
+
+```sh
+./build/gyro --icon
+for layout in --logo --logo-stacked; do
+  ./build/gyro "$layout" --stills
+  ./build/gyro "$layout" --movie --speed=2
+done
+```
+
 ## Mechanism
 
 Gyro opens in **Orbit**. The inner hoops make continuous turns in opposite directions around two fixed, inclined axes. Their near arcs cross the pearl in alternation. The far arcs disappear behind it. The outer hoop maintains an open silhouette. In Serene Idle at Glide, the first pass arrives four seconds in, then another every eight seconds. **Orbit depth** (`personaOrbitDepth`, 0–1) controls the tilt of the axes. At 1 each hoop passes over the center twice a turn. At 0 the pearl stays clear. Small icons use the open view for readability.

@@ -17,7 +17,9 @@ ShaderEffect {
     readonly property bool upright: linked && theme.personaAxis !== "Horizontal pivot"
     readonly property real turn: linked && !upright ? Math.PI / 2 : 0
     // A gesture can bank the hoops without ever unwinding their azimuths.
-    property vector4d bearings: Qt.vector4d(driver.phases.x + 2.50579633, driver.phases.y - 2.50579633, driver.phases.z, (m.roll + gesture.pose.z) * free)
+    // Open the mark 7 degrees on each side without retiming the turns.
+    readonly property real bearingOffset: 2.50579633 - emblem.x * 7 * Math.PI / 180
+    property vector4d bearings: Qt.vector4d(driver.phases.x + bearingOffset, driver.phases.y - bearingOffset, driver.phases.z, (m.roll + gesture.pose.z) * free)
     readonly property var rig: linked ? driver.rig : null
     readonly property var prior: linked ? driver.previousRig : null
     property vector4d axle: rig ? Qt.vector4d(rig.axle.x, rig.axle.y, rig.axle.z, 1) : Qt.vector4d(0, 0, 0, 0)
@@ -29,7 +31,10 @@ ShaderEffect {
     property vector3d oldCarrier: prior ? prior.outer : Qt.vector3d(0, 0, 0)
     property vector4d expression: Qt.vector4d(gesture.light.x, gesture.light.y, gesture.light.z, gesture.pose.w * free)
     property vector4d activity: driver.activityVector
-    property vector4d viewport: Qt.vector4d((compact ? -1 : 1) * width, height, t, (compact ? .394 : .351) * m.zoom * m.size)
+    property vector2d emblem: Qt.vector2d(0, 0)
+    property vector2d center: Qt.vector2d(.5, .5)
+    property real iconScale: 1
+    property vector4d viewport: Qt.vector4d((compact ? -1 : 1) * width, height, t, (compact ? .394 : .351) * m.zoom * m.size * iconScale)
     property vector4d pose: Qt.vector4d(driver.phases.x, driver.phases.y, driver.phases.z, turn)
     readonly property real headMotion: driver.rotorUp ? 0 : free
     property vector4d gaze: Qt.vector4d(m.yaw * free + gesture.pose.x * headMotion, m.pitch * free + gesture.pose.y * headMotion, m.incline, driver.charge)

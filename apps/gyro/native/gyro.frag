@@ -4,6 +4,8 @@ layout(location=0) out vec4 fragColor;
 layout(std140,binding=0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
+    vec2 emblem; // logo projection, transparent icon
+    vec2 center; // normalized position of the pearl, independent of the field
     vec4 viewport; // size, time, zoom
     vec4 pose;     // joint phases and support orientation
     vec4 bearings; // signed Orbit directions and gesture bank
@@ -354,8 +356,17 @@ void main(){
     float t=viewport.z;
     float cycle=t*0.19634954085+mod(design.w*.713,6.283185);
     float unit=min(abs(viewport.x),viewport.y)*viewport.w;
-    vec2 uv=(qt_TexCoord0-.5)*abs(viewport.xy)/unit;
+    vec2 uv=(qt_TexCoord0-center)*abs(viewport.xy)/unit;
     uv.y=-uv.y;
+    // Twice a turn both orbit projections naturally form the same X.
+    // Only around those instants match their projected spans and present
+    // the outer circle face-on. Bearing phases and velocity never reset.
+    float alignment=emblem.x*(1.-smoothstep(0.,.64,abs(sin(pose.x))));
+    bool cutout=emblem.y>.5;
+    // Resolve one quadrant of the still so antialiasing, as well as the
+    // outline, mirrors pixel for pixel. Keep the vertical color gradient.
+    float signedY=uv.y;
+    if(cutout)uv=abs(uv);
     float l=length(uv);
     bool compact=viewport.x<0.;
     float aa=min(.023,.73/unit);
@@ -373,7 +384,7 @@ void main(){
         radius*=1.+energy*ripple*(1.-smoothstep(.4,.61,l));
     }
     vec3 bg=ground.rgb;
-    if(!flatLook&&!toon&&!compact){
+    if(!flatLook&&!toon&&!compact&&!cutout){
         vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
         bg=mix(ground.rgb,environment(frame,cycle),setting.x);
         bg+=c*.028*exp(-1.8*l*l);
@@ -391,15 +402,17 @@ void main(){
         float depth=setting.w*opening;
         float tilt=mix(1.104+gaze.z,compact?.53:.69,activity.x)+(1.57079633-1.104)*depth;
         float bank=.23*bearings.w;
-        float rimTilt=(compact?.32:.56)*(1.-activity.x);
+        float rimTilt=(compact?.32:.56)*(1.-activity.x)*(1.-alignment);
         orbitFrame(0,opening*(tilt+bank),depth);
         orbitFrame(1,opening*(tilt-bank),depth);
         orbitFrame(2,opening*rimTilt,0.);
     }
     radii=ringGeometry.xyz;
+    radii.xy=mix(radii.xy,vec2(radii.z-.114),alignment);
     if(form.y<2.5)radii.x=4.;
     if(form.y<1.5)radii.y=4.;
     wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
+    wire*=1.-.14*alignment;
     if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
     float strength=bloom*(1.+.32*voice+eventPhase.w*.52);
     if(glow&&(core==2||core>=9))strength*=.22;
@@ -633,6 +646,17 @@ void main(){
             float gleamScale=dot(outwards,tangent)>0.?1.:.38;
             mat+=mix(accent.rgb,highlight.rgb,.72)*inlay*(.23+.32*fiber+.19*rim)*form.z*gleamScale;
         }
+        if(alignment>0.){
+            // A paired reflection replaces directional highlights only at
+            // alignment, so light follows the symmetry of the printed mark.
+            float hue=.32+.235*signedY+.025*abs(uv.x);
+            vec3 edgeColor=mix(c,pow(spectrum(hue),vec3(1.35)),nacre*2.6);
+            float shoulder=sqrt(max(0.,1.-normal.z*normal.z));
+            float gleam=exp(-sq((shoulder-.74)/.19));
+            vec3 enamel=glassTint.rgb+edgeColor*(.13+.68*gleam+.24*rim);
+            enamel+=highlight.rgb*(.025+.13*gleam+.28*pow(shoulder,12.)+.12*exp(-sq((shoulder-.24)/.16)));
+            mat=mix(mat,enamel,alignment);
+        }
         if(id==2 && activity.x>.0001)mat=progressLight(mat,uv,1./unit);
         front=p.z;
         // At a grazing hit infer edge coverage from the local curvature.
@@ -735,7 +759,7 @@ void main(){
     }
     rgb=mix(rgb,ringColor,coverage);
     if(trails.w>0. && l<1.05 && glow)
-        rgb+=wake(uv,front,cycle);
+        rgb+=wake(uv,front,cycle)*(1.-alignment);
     float width=.034+.12*optics.y;
     float haze=.054*exp(-approach/width)+.052*exp(-approach/.014);
     rgb+=dye*strength*haze;
@@ -748,6 +772,11 @@ void main(){
     rgb=mix(rgb,ground.rgb,smoothstep(.14,.99,eventPhase.y)*(.92+.08*cos(l*7.)));
     rgb=max(vec3(0.),rgb);
     rgb=rgb-min(vec3(.68),max(vec3(0.),rgb-.76))*.48;
+    if(cutout){
+        float alpha=max(coverage,1.-smoothstep(radius-aa,radius+aa,l));
+        fragColor=vec4(clamp(rgb,0.,1.)*alpha,alpha)*qt_Opacity;
+        return;
+    }
     rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*(.006+heart.z*.16);
     fragColor=vec4(rgb,1.)*qt_Opacity;
 }

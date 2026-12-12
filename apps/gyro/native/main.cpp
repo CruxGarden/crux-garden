@@ -73,7 +73,27 @@ int main(int argc, char **argv) {
   const bool movie = demo || args.contains("--movie");
   const bool desktop = studio || args.contains("--desktop");
   const bool test = args.contains("--test");
-  const bool capture = movie || plates || desktop || test ||
+  const bool icon = args.contains("--icon");
+  if (icon)
+    QQuickWindow::setDefaultAlphaBuffer(true);
+  const bool stacked = args.contains("--logo-stacked");
+  const bool logo = stacked || args.contains("--logo");
+  if (icon && (logo || movie || desktop || test || plates || gimbal)) {
+    qCritical() << "Use --icon alone to export the static mark.";
+    return 1;
+  }
+  if (logo && (demo || plates || desktop || test ||
+               (stacked && args.contains("--logo")))) {
+    qCritical() << "Choose --logo or --logo-stacked with --movie or --stills.";
+    return 1;
+  }
+  const QString logoName = stacked ? "evidence/Crux-Garden-Square"
+                                   : "evidence/Crux-Garden-Horizontal";
+  engine.rootContext()->setContextProperty("iconExport", icon);
+  engine.rootContext()->setContextProperty("logoLayout", !logo     ? 0
+                                                         : stacked ? 2
+                                                                   : 1);
+  const bool capture = icon || movie || plates || desktop || test ||
                        app.arguments().contains("--stills");
   engine.rootContext()->setContextProperty(
       "performanceMode", QString(gimbalMovie     ? "gimbal"
@@ -95,7 +115,8 @@ int main(int argc, char **argv) {
   engine.rootContext()->setContextProperty("demoMovie", demo);
   engine.rootContext()->setContextProperty("statesMovie", states);
   engine.rootContext()->setContextProperty(
-      "displayOnly", !desktop && (capture || args.contains("--display")));
+      "displayOnly",
+      !desktop && (logo || capture || args.contains("--display")));
   engine.rootContext()->setContextProperty("controlled", capture);
   engine.rootContext()->setContextProperty("systemStill",
                                            !capture && reducedMotion());
@@ -208,7 +229,8 @@ int main(int argc, char **argv) {
         return;
       }
       if (movie) {
-        QString path = gimbalMovie           ? "evidence/Gimbal.mp4"
+        QString path = logo                  ? logoName + ".mp4"
+                       : gimbalMovie         ? "evidence/Gimbal.mp4"
                        : gimbal && living    ? "evidence/Gimbal-living.mp4"
                        : gimbal && progress  ? "evidence/Gimbal-progress.mp4"
                        : progress && avatars ? "evidence/Progress-avatars.mp4"
@@ -234,7 +256,11 @@ int main(int argc, char **argv) {
                      : 1);
         return;
       }
-      app.exit(window->grabWindow().save("evidence/orb.png") ? 0 : 1);
+      app.exit(window->grabWindow().save(icon   ? "evidence/Gyro-Icon.png"
+                                         : logo ? logoName + ".png"
+                                                : "evidence/orb.png")
+                   ? 0
+                   : 1);
     });
   return app.exec();
 }
