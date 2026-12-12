@@ -24,7 +24,11 @@ ApplicationWindow {
     property real position: 0
     readonly property bool narrow: width < 740
     readonly property int rounding: 16 * parseFloat(mood.radiusSm)
-    readonly property var story: [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
+    readonly property int storyDuration: statesMovie ? 32 : 24
+    readonly property var story: statesMovie ? [
+        [0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"],
+        [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]
+    ] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
     function change(k, v) {
         const next = Object.assign({}, mood);
         next[k] = String(v);
@@ -60,10 +64,10 @@ ApplicationWindow {
         if (soul.paused)
             return;
         if (preview) {
-            position = (position + dt) % 24;
+            position = (position + dt) % storyDuration;
             let scene = story[0];
             for (const item of story)
-                if (item[0] <= position)
+                if (item[0] <= position + 1e-8)
                     scene = item;
             if (scene[1] !== soul.mode)
                 selectMode(scene[1], scene[2]);
@@ -282,7 +286,8 @@ ApplicationWindow {
                 topMargin: parent.height * .064
             }
             text: catalog.states[soul.mode].label
-            font.letterSpacing: 2
+            font.letterSpacing: statesMovie ? 3 : 2
+            font.pixelSize: (statesMovie ? 17 : 14) * Number(win.mood.fontScale)
             font.capitalization: Font.AllUppercase
             color: large.tint
         }

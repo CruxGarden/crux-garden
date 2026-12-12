@@ -28,7 +28,8 @@ int main(int argc, char **argv) {
   Host host(catalog);
   QQmlApplicationEngine engine;
   const auto args = app.arguments();
-  const bool demo = args.contains("--demo-movie");
+  const bool states = args.contains("--states-movie");
+  const bool demo = states || args.contains("--demo-movie");
   const bool movie = demo || args.contains("--movie");
   const bool desktop = args.contains("--desktop");
   const bool test = args.contains("--test");
@@ -38,6 +39,7 @@ int main(int argc, char **argv) {
   engine.rootContext()->setContextProperty("host", &host);
   engine.rootContext()->setContextProperty("audio", &audio);
   engine.rootContext()->setContextProperty("demoMovie", demo);
+  engine.rootContext()->setContextProperty("statesMovie", states);
   engine.rootContext()->setContextProperty(
       "portrait", !desktop && (capture || args.contains("--display")));
   engine.rootContext()->setContextProperty("controlled", capture);
@@ -63,12 +65,10 @@ int main(int argc, char **argv) {
         return;
       }
       if (movie) {
-        app.exit(captureMovie(window,
-                              demo ? "evidence/conversation.mp4"
-                                   : "evidence/orb.mp4",
-                              demo, audio)
-                     ? 0
-                     : 1);
+        const QString path = states ? "evidence/states.mp4"
+                             : demo ? "evidence/conversation.mp4"
+                                    : "evidence/orb.mp4";
+        app.exit(captureMovie(window, path, demo, states, audio) ? 0 : 1);
         return;
       }
       app.exit(window->grabWindow().save("evidence/orb.png") ? 0 : 1);

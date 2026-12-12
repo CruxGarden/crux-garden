@@ -60,7 +60,8 @@ public:
         [](const Voice &v) { return v.amplitude + v.volume < .00001; });
     return samples;
   }
-  void chord(const QString &mode, const QString &style, bool pad, bool cue) {
+  void chord(const QString &mode, const QString &style, bool pad, bool cue,
+             bool glass = false) {
     for (auto &v : voices) {
       v.volume = 0;
       v.wait = 0;
@@ -76,7 +77,7 @@ public:
     if (pad)
       for (auto &note : notes) {
         double hz = note.toDouble() * reg;
-        double amp = .019 * settings["level"].toDouble();
+        double amp = (glass ? .012 : .019) * settings["level"].toDouble();
         voices.append({hz, amp, harmonic});
         voices.append(
             {hz + .31 * settings["detune"].toDouble(), amp * .7, harmonic});
@@ -84,9 +85,14 @@ public:
     double delay = 0;
     if (cue)
       for (auto &i : profile["cue"].toList()) {
-        voices.append(
-            {notes.value(i.toInt()).toDouble() * profile["octave"].toDouble(),
-             .078, .19, 0, 0, delay, 3.3});
+        const double note =
+            notes.value(i.toInt()).toDouble() * profile["octave"].toDouble();
+        voices.append({note, .078, .19, 0, 0, delay, 3.3});
+        if (glass) {
+          // A lingering octave and a short inharmonic partial for the attack.
+          voices.append({note * 2.002, .026, .04, 0, 0, delay + .009, 1.9});
+          voices.append({note * 3.97, .013, .02, 0, 0, delay, 11.0});
+        }
         delay += .125;
       }
     while (voices.size() > 64)

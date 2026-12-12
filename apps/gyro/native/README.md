@@ -1,6 +1,6 @@
 # Gyro on Qt Quick
 
-[Idle loop](evidence/orb.mp4) · [Conversation with sound](evidence/conversation.mp4) · [Resting pose](evidence/orb.png) · [Controls and avatars](evidence/desktop.png)
+[Idle loop](evidence/orb.mp4) · [Seven states with sound](evidence/states.mp4) · [Conversation with sound](evidence/conversation.mp4) · [Resting pose](evidence/orb.png) · [Controls and avatars](evidence/desktop.png)
 
 This standalone C++17 prototype uses Qt Quick's GPU backend (Metal on the tested Mac). The [web study](../README.md) still runs independently. Node and esbuild extract the existing state names, Mood defaults, chords and pad definitions at build time. There is no browser, account, network service, inference engine or microphone in the running program.
 
@@ -47,4 +47,4 @@ Material exposes two shared Mood values. `personaPearlescence` controls the inla
 
 The native test uses a real Qt window and requires a working graphics session. It checks 3D ring clearance, motion, the loop boundary, rendering across 28 combinations, both material controls, event parsing and release, Mood persistence and offline audio. Run the separate monorepo gate with `npm run verify` at the repository root.
 
-From this directory use `./build/gyro --stills`, `--desktop`, `--movie` or `--demo-movie` to replace the corresponding file in evidence. Both movie commands require ffmpeg with libx264, optionally selected via FFMPEG. Captures advance the native view in 1/60 second steps without recording the desktop. The conversation uses a scripted level envelope and synthesized accompaniment. The 60 fps encode does not measure live throughput. Other hardware, packaging, actual speakers, microphone and live AI integration remain unqualified.
+From this directory use `./build/gyro --stills`, `--desktop`, `--movie`, `--states-movie` or `--demo-movie` to replace the corresponding file in evidence. All movie commands require ffmpeg with libx264, optionally selected via FFMPEG. Captures advance the native view in 1/60 second steps without recording the desktop. The conversation uses a scripted level envelope and synthesized accompaniment. The separate 32-second state reel cycles through all seven states and returns to Idle. Its mix adds glassy overtones and short reflections to the native state cues, with a quieter underlying pad. Both clips use synthetic levels without microphone input or voice playback. The 60 fps encode does not measure live throughput. Other hardware, packaging, actual speakers, microphone and live AI integration remain unqualified.

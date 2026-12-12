@@ -6,7 +6,7 @@
 
 // Capture only the native view. A fixed clock makes every run reproducible.
 inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
-                         Soundscape &audio) {
+                         bool states, Soundscape &audio) {
   constexpr int fps = 60;
   const auto size = window->grabWindow().size();
   QTemporaryDir temp;
@@ -34,14 +34,17 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
        "+faststart",   clip});
   if (!ffmpeg.waitForStarted())
     return false;
-  for (int i = 0; i < fps * (demo ? 24 : 32); ++i) {
+  const int duration = demo ? window->property("storyDuration").toInt() : 32;
+  for (int i = 0; i < fps * duration; ++i) {
     if (i &&
         !QMetaObject::invokeMethod(window, "tick", Q_ARG(QVariant, 1.0 / fps)))
       return false;
     if (demo) {
       auto state = window->property("mode").toString();
-      if (state != previous)
-        audio.chord(state, "warm", true, true);
+      if (state != previous) {
+        qInfo() << "Cue frame" << i << state;
+        audio.chord(state, "warm", true, true, states);
+      }
       previous = state;
       auto samples = audio.render(48000 / fps);
       if (pcm.write(reinterpret_cast<const char *>(samples.constData()),
@@ -64,27 +67,17 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
   if (!demo)
     return true;
   pcm.close();
-  return QProcess::execute(qEnvironmentVariable("FFMPEG", "ffmpeg"),
-                           {"-loglevel",
-                            "error",
-                            "-y",
-                            "-i",
-                            clip,
-                            "-f",
-                            "s16le",
-                            "-ar",
-                            "48000",
-                            "-ac",
-                            "1",
-                            "-i",
-                            pcm.fileName(),
-                            "-c:v",
-                            "copy",
-                            "-af",
-                            "afade=t=out:st=22:d=2",
-                            "-c:a",
-                            "aac",
-                            "-movflags",
-                            "+faststart",
-                            path}) == 0;
+  // Small early reflections give the glass notes a tail on phone speakers.
+  QString mix = QString("afade=t=out:st=%1:d=2").arg(duration - 2);
+  if (states)
+    mix = "aecho=0.85:0.9:83|149|241:0.18|0.11|0.06,volume=2.5,"
+          "atrim=duration=" +
+          QString::number(duration) + "," + mix;
+  return QProcess::execute(
+             qEnvironmentVariable("FFMPEG", "ffmpeg"),
+             {"-loglevel", "error",     "-y",           "-i",    clip,
+              "-f",        "s16le",     "-ar",          "48000", "-ac",
+              "1",         "-i",        pcm.fileName(), "-c:v",  "copy",
+              "-af",       mix,         "-c:a",         "aac",   "-b:a",
+              "160k",      "-movflags", "+faststart",   path}) == 0;
 }
