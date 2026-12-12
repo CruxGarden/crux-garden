@@ -8,6 +8,10 @@ The silent 2× loop is the first crossing take Daniel chose. It runs for 32 seco
 
 [Horizontal animation](evidence/Crux-Garden-Horizontal.mp4) · [Square animation](evidence/Crux-Garden-Square.mp4) · [Transparent icon](evidence/Gyro-Icon.png) · [Horizontal still](evidence/Crux-Garden-Horizontal.png) · [Square still](evidence/Crux-Garden-Square.png)
 
+[Slower horizontal animation](evidence/Crux-Garden-Horizontal-Glide.mp4) · [Slower square animation](evidence/Crux-Garden-Square-Glide.mp4)
+
+The Glide previews use `--speed=1` for one full turn in 32 seconds. The rings align every 16 seconds while the light and pearl retain their original pace. Render into a separate working directory with an `evidence/` folder to keep both speeds.
+
 The selected logo pairs Gyro with Cormorant Garamond. The inner ellipses sit about 46.6° above horizontal at alignment. Twice per turn, the logo eases the visible hoops into equal spans, brings the outer rim face-on and softens the trails. Both bearings keep turning. This optical treatment applies only to logo views. The avatar, Gimbal and task displays retain their own geometry.
 
 Run from this directory with the native build and ffmpeg available. The icon export mirrors the silhouette on both axes with a mint-to-violet gradient. The movies show 32 seconds of motion at 60 fps, reaching the mark every eight seconds at 2×.

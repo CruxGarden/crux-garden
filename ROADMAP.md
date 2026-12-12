@@ -4,7 +4,7 @@ Updated November 28, 2026. Scope: **Home, Migrate, Lifecycle, Gyro**. Only this 
 
 ## TL;DR
 
-**Gyro · December 12, 2026** — Daniel selected the [Crux Garden logo](apps/gyro/native/README.md#crux-garden-logo) with a flatter symmetrical icon. Both silent animations align every eight seconds. The original [Gyro loop](apps/gyro/native/evidence/Gyro-Loop-Mobile.mp4) remains available. Metal CTest and 205 monorepo tests passed. [Local handoff](docs/handoffs/gyro-poc.md). No app icon change or new push.
+**Gyro · December 12, 2026** — Daniel selected the [Crux Garden logo](apps/gyro/native/README.md#crux-garden-logo) with a flatter symmetrical icon. The original 2× renders align every eight seconds. The [Glide previews](apps/gyro/native/README.md#crux-garden-logo) align every 16 seconds. The original [Gyro loop](apps/gyro/native/evidence/Gyro-Loop-Mobile.mp4) remains available. Metal CTest and 205 monorepo tests passed. [Local handoff](docs/handoffs/gyro-poc.md). No app icon change or new push.
 
 Gyro joins Home, Migrate and Lifecycle as an isolated interactive 3D persona prototype. Its seven editable states, four styles, per-ring shades and optional state/UI audio are published for visual review at [the public demo](https://crux-garden-gyro.thesantiagodog.chatgpt.site); smooth returns to one shared head-on starting pose are implemented. The main view now has a scrolling sidebar with seven collapsible sections, State first and Soundscape second, both open and sound enabled on first interaction. All states move every ring at independently editable rates. Production AI integration remains future work. Existing project priorities and stopped tasks are unchanged.
 

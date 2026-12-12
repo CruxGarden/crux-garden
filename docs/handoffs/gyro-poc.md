@@ -6,6 +6,8 @@ The earlier square pass is on [`codex/gyro-native`](https://github.com/CruxGarde
 
 ## TL;DR
 
+**Slower logo study · December 12.** [Horizontal](../../apps/gyro/native/evidence/Crux-Garden-Horizontal-Glide.mp4) and [square](../../apps/gyro/native/evidence/Crux-Garden-Square-Glide.mp4) use the existing Metal renderer with `--speed=1`. Alignment recurs every 16 seconds. FFmpeg decoded 1,920 silent frames at 60 fps for each. Both originals remain available pending a speed choice.
+
 **Logo · December 12.** Daniel selected the [flatter mark with Cormorant Garamond](../../apps/gyro/native/README.md#crux-garden-logo). Keep 7° less tilt on each side compared with the first proposal. The transparent icon is symmetrical. The logo animation meets it twice per turn and retains the alternating crossings. Leave the existing app icon in place. On macOS Metal the native CTest and npm run verify (205 tests) passed. Checked both 1,920-frame MP4s with ffmpeg and confirmed the 1024 × 1024 PNG alpha mask mirrors exactly across both axes. No push or deployment.
 
 **Mobile downloads · December 12.** Use the [9.05 MB MP4](../../apps/gyro/native/evidence/Gyro-Loop-Mobile.mp4) or [9.74 MB repeating WebP](../../apps/gyro/native/evidence/Gyro-Loop-Mobile.webp) for a 10 MB limit. Both preserve the selected silent 32-second crossing take. On macOS, FFmpeg two-pass H.264 at 2250 kb/s retained 1,920 frames at 1080 × 1080 and 60 fps. FFmpeg decoded the full video against the master (SSIM 0.9963). Pillow decoded all 960 WebP frames at 448 × 448 and verified infinite repeat. No runtime changes.
