@@ -1,6 +1,8 @@
 # Gyro — native persona and web reference
 
-Updated December 11, 2026 · MacBook / Codex · local branch `codex/gyro-native` from `0599c9c`. This handoff and the implementation travel in the same commit. No push, merge, production integration or new public deployment.
+Updated December 11, 2026 · ready-for-transfer · MacBook / Codex · receiver unassigned.
+
+Daniel authorized the push of [`codex/gyro-native`](https://github.com/CruxGarden/crux-garden/tree/codex/gyro-native/apps/gyro/native) from `0599c9c`. GitHub returned the implementation commit `97dfc3f91d5a56fb2b39226c9c9bc4cbceebc495` with the native sources, three MP4s and two PNGs. This documentation checkpoint follows the implementation. No merge, release or public deployment.
 
 ## TL;DR
 
