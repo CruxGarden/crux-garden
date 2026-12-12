@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · OS 0.1.0-alpha.1.** [Release procedure](os/release/README.md) · [Install guide](os/poc/INSTALL.md) · [Checksums](os/release/os-v0.1.0-alpha.1/SHA256SUMS). Publish the VM-tested full images as a [tagged GitHub prerelease](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.1.0-alpha.1) with single-file downloads from iso.crux.garden. Keep anonymous S3 access blocked. New builds are separate candidates. Preserve historical URLs and digests. The first release has no automatic updates, signing, physical hardware certification or real assistant services.
+
 **December 12, 2026 · [Direct Home preview](apps/home-desktop/README.md).** Prefer a native install for demonstrating the TV scene. The [desktop builds](.github/workflows/home-desktop.yml) reuse the OS renderer. Local macOS arm64 and Fedora x86-64 installed builds passed Home → Gyro → Home. Test Windows separately. Keep the VM preview for OS evaluation.
 
 **December 12, 2026 · OS release candidates.** [GitHub Actions](.github/workflows/os-build.yml) builds the two full offline ISOs in disposable Fedora builders. Keep release hosting separate from Git and short-lived CI artifacts. Use a tagged GitHub prerelease linking full downloads on iso.crux.garden. See the [distribution stack](os/release/downloads.yml). Test each candidate before promotion.

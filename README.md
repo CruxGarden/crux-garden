@@ -2,6 +2,10 @@
 
 **New to this checkout?** Read the [agent guide](AGENTS.md), [Home architecture](docs/projects/home/README.md) and [Crux Garden OS plan](docs/projects/os/README.md). The device direction is Qt Quick on an image-based Linux system. Fedora bootc is the first candidate to validate.
 
+## Try Crux Garden OS
+
+[Download the x86-64 and ARM64 installer ISOs](https://github.com/CruxGarden/crux-garden/releases) from the links in the tagged release notes. Start with [an empty virtual disk](os/poc/INSTALL.md). The preview boots into a scripted Botanical Plasma Home session. [Release process and sources](os/release/README.md) · [Direct Qt desktop preview](apps/home-desktop/README.md)
+
 ## Gyro and Plasma
 
 [Gyro](docs/projects/gyro/README.md) is the Crux Garden persona prototype. [Plasma](ROADMAP.md#plasma-mood) is the default Mood. See the [native build instructions](apps/gyro/native/README.md#run), [logo studies](apps/gyro/native/README.md#crux-garden-logo) and [current handoff](NEXT-AGENT-HANDOFF.md).
