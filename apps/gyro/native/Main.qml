@@ -578,7 +578,7 @@ ApplicationWindow {
             objectName: "hero"
             center: logoLayout === 1 ? Qt.vector2d((width - nameplate.width - nameplate.gap) / (2 * width), .5) : Qt.vector2d(.5, logoLayout === 2 ? .404 : .5)
             emblem: Qt.vector2d(logoLayout || iconExport ? 1 : 0, iconExport ? 1 : 0)
-            iconScale: iconExport ? 1.28 : logoLayout === 1 ? nameplate.em * 2.04 / Math.min(width, height) : logoLayout === 2 ? .654 : 1
+            iconScale: iconExport ? 1.28 : logoLayout === 1 ? nameplate.baseSize * 2.04 / Math.min(width, height) : logoLayout === 2 ? .654 : 1
             visible: !speedGrid
             anchors.fill: parent
             driver: soul
@@ -632,11 +632,12 @@ ApplicationWindow {
             color: win.mood.text
             font.family: wordmarkFamily
             font.weight: Number(win.mood.fontWeightDisplay)
-            readonly property real em: Math.round(logoLayout === 1 ? Math.min(parent.width / 9.8, parent.height * .29) : Math.min(parent.width, parent.height) * .11)
+            readonly property real baseSize: Math.round(logoLayout === 1 ? Math.min(parent.width / 9.8, parent.height * .29) : Math.min(parent.width, parent.height) * .11)
+            readonly property real em: Math.round(baseSize * wordmarkScale)
             font.pixelSize: em
             font.letterSpacing: em * .014
             renderType: Text.NativeRendering
-            readonly property real gap: em * .32
+            readonly property real gap: baseSize * .32
             x: logoLayout === 1 ? large.center.x * parent.width + Math.min(parent.width, parent.height) * large.viewport.w * 1.082 + gap : (parent.width - width) / 2
             y: parent.height * (logoLayout === 1 ? .5 : .777) - baselineOffset + capMetrics.capitalHeight / 2
             FontMetrics {

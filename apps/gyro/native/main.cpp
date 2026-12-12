@@ -78,6 +78,11 @@ int main(int argc, char **argv) {
     QQuickWindow::setDefaultAlphaBuffer(true);
   const bool stacked = args.contains("--logo-stacked");
   const bool logo = stacked || args.contains("--logo");
+  const bool largeWordmark = args.contains("--large-wordmark");
+  if (largeWordmark && !logo) {
+    qCritical() << "Use --large-wordmark with --logo or --logo-stacked.";
+    return 1;
+  }
   if (icon && (logo || movie || desktop || test || plates || gimbal)) {
     qCritical() << "Use --icon alone to export the static mark.";
     return 1;
@@ -87,8 +92,12 @@ int main(int argc, char **argv) {
     qCritical() << "Choose --logo or --logo-stacked with --movie or --stills.";
     return 1;
   }
-  const QString logoName = stacked ? "evidence/Crux-Garden-Square"
-                                   : "evidence/Crux-Garden-Horizontal";
+  QString logoName = stacked ? "evidence/Crux-Garden-Square"
+                             : "evidence/Crux-Garden-Horizontal";
+  if (largeWordmark)
+    logoName += "-Large-Type";
+  engine.rootContext()->setContextProperty("wordmarkScale",
+                                           largeWordmark ? 1.10 : 1.0);
   engine.rootContext()->setContextProperty("iconExport", icon);
   engine.rootContext()->setContextProperty("logoLayout", !logo     ? 0
                                                          : stacked ? 2

@@ -6,6 +6,8 @@ The earlier square pass is on [`codex/gyro-native`](https://github.com/CruxGarde
 
 ## TL;DR
 
+**Larger wordmark study · December 12.** The [horizontal](../../apps/gyro/native/evidence/Crux-Garden-Horizontal-Large-Type.mp4) and [square](../../apps/gyro/native/evidence/Crux-Garden-Square-Large-Type.mp4) Glide variants use `--large-wordmark --speed=1`. Cormorant Garamond grows about 10% while Gyro keeps its size. Both files decoded to 1,920 silent frames at 60 fps. Metal CTest and all 205 monorepo tests passed. The default logo is unchanged.
+
 **Slower logo study · December 12.** [Horizontal](../../apps/gyro/native/evidence/Crux-Garden-Horizontal-Glide.mp4) and [square](../../apps/gyro/native/evidence/Crux-Garden-Square-Glide.mp4) use the existing Metal renderer with `--speed=1`. Alignment recurs every 16 seconds. FFmpeg decoded 1,920 silent frames at 60 fps for each. Both originals remain available pending a speed choice.
 
 **Logo · December 12.** Daniel selected the [flatter mark with Cormorant Garamond](../../apps/gyro/native/README.md#crux-garden-logo). Keep 7° less tilt on each side compared with the first proposal. The transparent icon is symmetrical. The logo animation meets it twice per turn and retains the alternating crossings. Leave the existing app icon in place. On macOS Metal the native CTest and npm run verify (205 tests) passed. Checked both 1,920-frame MP4s with ffmpeg and confirmed the 1024 × 1024 PNG alpha mask mirrors exactly across both axes. No push or deployment.
