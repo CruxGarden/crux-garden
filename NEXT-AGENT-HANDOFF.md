@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · Try Crux Garden.** [Preview guide](os/poc/TRY.md) · [Build and test record](os/poc/README.md#arm64-and-try-crux-garden). Offline x86-64 and ARM64 installers, two read-only runners, an Apple Silicon app, a Windows x64 launcher and a private desktop browser VM demo are available as private proofs. Mac, Parallels with 3D off, x86 KVM and Chromium reached Home. Verify Windows WHPX, physical USB, NVIDIA support and clean shutdown before wider trials. OS-13 update and rollback remain open.
+
 **December 12, 2026 · OS installer POC.** [Recipe and verification](os/poc/README.md) · [Install and controls](os/poc/INSTALL.md). An x86-64 UEFI VM installed from the embedded Fedora 44 OCI image offline and booted into the native Botanical Plasma Home demo twice. The owner console and Gyro interaction worked. OS-13 still needs updates, rollback and recovery evidence. Keep ISO files, keys, VM disks and recordings outside Git.
 
 **Start here · December 12, 2026.** A checkout of `main` now includes the [Home studies](experiments/home-studies/README.md), [40 selected mockups](docs/projects/home/design/screens.md), [Qt distribution review](ROADMAP.md#qt-distribution-review) and [media ownership proposal](ROADMAP.md#media-ownership). Follow the [clean checkout instructions](#continue-from-a-clean-checkout). The Home scenes use a separate build of Plasma Native.

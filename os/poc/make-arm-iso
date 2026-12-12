@@ -1,0 +1,49 @@
+#!/bin/bash
+# Run in an isolated Fedora builder with arm64 binfmt or native ARM.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(realpath "$1")
+iso=$(realpath "$2")
+"$here/check" "$work"
+echo "814801fbdda7492d9ee24dab8426c72b29f1635fe98d4ba675ede7e81189d57e  $iso" | sha256sum -c -
+mkdir "$work/arm-image"
+cd "$work/arm-image"
+cp -a "$work/payload" "$here"/{session,greetd.toml,Containerfile} .
+for elf in payload/usr/libexec/crux-home/{gyro,plasma/Crux/Plasma/libplasmanative.so}; do
+  readelf -h "$elf" | grep -q 'AArch64'
+done
+tag=localhost/crux-garden/home:arm64
+podman build --arch arm64 --pull=never -t "$tag" -f Containerfile .
+test "$(podman image inspect "$tag" --format '{{.Architecture}}')" = arm64
+podman run --rm --arch arm64 --network=none -w /usr/libexec/crux-home \
+  -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
+  -e TV_OUTPUT=auto -e PHOTO=mark -e SAMPLES=1 "$tag" \
+  bash -c 'timeout 12 ./gyro --logo-stacked --large-wordmark; test "$?" = 124'
+podman run --rm --arch arm64 "$tag" rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > packages-arm64.txt
+if grep -q x86_64 packages-arm64.txt; then exit 1; fi
+mkdir tree
+skopeo --override-arch arm64 copy "containers-storage:$tag" oci:tree/crux.oci >copy.log
+# The ARM netinst uses El Torito. Rebuild its embedded FAT image AND
+# the ISO copy of grub.cfg, then expose the ESP via GPT for USB boot.
+xorriso -osirrox on -indev "$iso" -extract / tree
+test "$(sed -n 3p tree/.discinfo)" = aarch64
+test -s tree/EFI/BOOT/BOOTAA64.EFI
+chmod -R u+w tree/EFI tree/images
+cp "$here/home.ks" tree/
+sed -i -e 's/Fedora-E-dvd-aarch64-44/CRUX-ARM64/g' \
+  -e 's/Fedora 44/Crux Garden OS (Home POC)/g' \
+  -e 's/timeout=60/timeout=10/' \
+  -e '/^[[:space:]]*linux /s|$| inst.ks=hd:LABEL=CRUX-ARM64:/home.ks|' tree/EFI/BOOT/grub.cfg
+grep -q 'inst.stage2=hd:LABEL=CRUX-ARM64 .*inst.ks=' tree/EFI/BOOT/grub.cfg
+mv tree/images/efiboot.img stock-efi.img
+mv tree/boot.catalog stock.catalog
+truncate -s 16M esp.img
+mkfs.vfat -n ANACONDA esp.img
+mcopy -i esp.img -s tree/EFI ::/
+out=Crux-Garden-OS-arm64.iso
+xorriso -as mkisofs -iso-level 3 -R -V CRUX-ARM64 -o "$out" \
+  -append_partition 2 0xef esp.img -appended_part_as_gpt \
+  -e --interval:appended_partition_2:all:: -no-emul-boot tree
+implantisomd5 "$out"
+checkisomd5 "$out"
+sha256sum "$out" > SHA256SUMS-arm64

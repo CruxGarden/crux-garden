@@ -1,0 +1,9 @@
+# Try Crux Garden for Windows
+
+A private Windows 10/11 x64 test launcher. Requires Intel or AMD hardware with virtualization and Windows Hypervisor Platform enabled. It never changes Windows features, firmware or disks. Run Try-Crux-Garden.exe and confirm the local extraction. Keep at least 3 GB free in addition to the download. The executable includes its runtime and guest. There is no network adapter, host file share or writable guest disk. Close the guest window to end the session.
+
+The launcher verifies its embedded ZIP and extracts once to a versioned folder under %LOCALAPPDATA%\TryCruxGarden. To uninstall, close the preview and remove the launcher and this cache. See last-start.log in that version folder for startup errors. Keep the executable private until code signing, Windows hardware testing and redistribution review are complete.
+
+Run the [Linux build script](build) with a verified x86-64 runner, a firmware folder and an unused output path. Supply the matching 4 MiB edk2-ovmf pair (OVMF_CODE.4m.fd and OVMF_VARS.4m.fd) with License.txt and OvmfPkg.License.txt from that package. The builder downloads a [pinned QEMU package](https://qemu.weilnetz.de/w64/), verifies its SHA-512 and extracts the application, libraries, data and notices. Use Go 1.26 and Python 3.14 for the reference toolchain. Running the unit tests with CRUX_TEST_FULL=1 inside the staged windows folder also extracts the assembled Windows executable and checks critical files.
+
+Adapted the Windows host check in app/arch_windows.go and the WHPX CPU selection in app/qemu.go from [Try Omarchy for Windows](https://github.com/omacom/try-omarchy-windows/tree/a84df56b327878843729a2bfe01ec739121af205). Its [MIT notice](LICENSE-Try-Omarchy) is included in the payload. QEMU, firmware and OS packages retain their own licenses.

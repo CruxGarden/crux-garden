@@ -1,0 +1,1 @@
+{"name":"try-crux-garden","private":true,"type":"module","scripts":{"build":"esbuild client.js --format=esm --bundle --minify --outfile=dist/client.js","start":"node server.js"},"dependencies":{"@novnc/novnc":"1.7.0","esbuild":"0.28.2","ws":"8.23.2"},"devDependencies":{"playwright-core":"1.66.0"}}

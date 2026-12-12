@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · Try Crux Garden.** [Preview guide](os/poc/TRY.md) · [Build and test record](os/poc/README.md#arm64-and-try-crux-garden). Offline x86-64 and ARM64 installers, two read-only runners, an Apple Silicon app, a Windows x64 launcher and a private desktop browser VM demo are available as private proofs. Mac, Parallels with 3D off, x86 KVM and Chromium reached Home. Verify Windows WHPX, physical USB, NVIDIA support and clean shutdown before wider trials. OS-13 update and rollback remain open.
+
 **OS-13 · December 12, 2026 · Partial.** The [Home POC installer](os/poc/README.md) passed an offline UEFI VM install, owner console access, scripted Gyro interaction and reboot to Home. Next, test image updates and rollback with synthetic data. Physical TV hardware and distribution remain unqualified.
 
 **Distribution · December 12, 2026.** [Qt review and release checks](#qt-distribution-review) cover commercial hardware and MIT source publication.

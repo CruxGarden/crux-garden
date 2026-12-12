@@ -1,6 +1,6 @@
 # Crux Garden OS
 
-**Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. The [x86-64 Home installer POC](../../../os/poc/README.md) passed offline installation and two boots on a disposable UEFI VM. OS-13 remains open for update, rollback, persistence and recovery tests. Hardware qualification remains open.
+**Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. The [Home installer POC](../../../os/poc/README.md) passed offline installation on x86-64 and ARM64 UEFI VMs. [Try Crux Garden](../../../os/poc/TRY.md) covers the desktop apps, browser and USB runners. OS-13 remains open for update, rollback, persistence and recovery tests. Hardware qualification remains open.
 
 ## Foundation to evaluate
 

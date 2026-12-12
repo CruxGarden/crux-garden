@@ -1,0 +1,25 @@
+#!/bin/bash
+# Linux, Go 1.24+, 7zip, Python 3.12+, curl. Arguments: verified x86 runner, firmware folder, new output directory.
+set -euo pipefail
+disk=$(realpath "$1")
+fw=$(realpath "$2")
+out=$(realpath -m "$3")
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir "$out"
+cd "$out"
+mkdir windows
+cp "$here"/{*.go,go.mod,payload.py,LICENSE-Try-Omarchy} windows/
+curl -fsSL --retry 2 https://qemu.weilnetz.de/w64/qemu-w64-setup-20261211.exe -o qemu.exe
+echo '7a4b005ee160fcc2cc9a5003836397de702cde2e7722847da2eaf29db8c23772d5f2656e292915c82de8b036a5bc7c82b9e8e656f7feac991fad7d681baa7460  qemu.exe' | sha512sum -c -
+7z x -oruntime qemu.exe >extract.log
+cp windows/LICENSE-Try-Omarchy .
+python3 windows/payload.py runtime "$fw" "$disk"
+cd windows
+go test ./...
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-H=windowsgui -s -w -X main.digest=$(cat ../payload.sha256) -X main.payloadLength=$(stat -c%s ../payload.zip)" \
+  -o ../launcher.exe .
+cd ..
+cat launcher.exe payload.zip >Try-Crux-Garden.exe
+(cd windows && TMPDIR="$out" CRUX_TEST_FULL=1 go test -count=1 ./...)
+sha256sum Try-Crux-Garden.exe >Windows.sha256

@@ -1,0 +1,32 @@
+#!/bin/bash
+# Only inside a fresh, disposable x86-64 Fedora 44 build VM, as root.
+# Arguments: freshly unpacked source kit, ARM Everything netinst ISO.
+set -euo pipefail
+work=$(realpath "$1")
+netinst=$(realpath "$2")
+[[ $EUID == 0 && $(uname -m) == x86_64 ]]
+cd "$work"
+test -f tv/Home.qml
+test ! -e payload
+echo "814801fbdda7492d9ee24dab8426c72b29f1635fe98d4ba675ede7e81189d57e  $netinst" | sha256sum -c -
+dnf -y install podman skopeo lorax binutils qemu-user-static-aarch64
+systemctl restart systemd-binfmt
+grep -q 'flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
+sdk=$(mktemp -d /var/tmp/crux-sdk.XXXXXX)
+dnf -y --installroot="$sdk" --forcearch=aarch64 --releasever=44 --use-host-config \
+  --setopt=install_weak_deps=False install bash coreutils findutils diffutils \
+  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel qt6-qtmultimedia-devel \
+  qt6-qtshadertools-devel qt6-qttools-devel woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
+mkdir "$sdk/work"
+# Private mounts vanish with the namespace when compilation finishes.
+unshare --mount --propagation private bash -se -- "$sdk" "$work" <<'COMPILE'
+mount --bind "$2" "$1/work"
+for d in proc dev sys; do mount --rbind "/$d" "$1/$d"; done
+chroot "$1" /bin/bash -c 'cd /work && os/poc/compile /work'
+COMPILE
+base=quay.io/fedora/fedora-bootc@sha256:581c869671b2c516f07574f120844d3c979a38d26982bdef18186fbb74cfda11
+podman pull --arch arm64 "$base"
+mkdir deps
+sed "1cFROM $base" os/poc/Containerfile.deps >deps/Containerfile
+podman build --arch arm64 --network=host --pull=never -t localhost/crux-deps:44 deps
+os/poc/make-arm-iso "$work" "$netinst"
