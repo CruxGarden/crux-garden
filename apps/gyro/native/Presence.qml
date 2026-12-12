@@ -6,6 +6,7 @@ Item {
     id: root
     required property var mood
     property string mode: "idle"
+    property real rotationRate: Number(mood.personaRotationRate)
     property bool paused: false
     property bool manual: false
     property bool reduced: false
@@ -88,6 +89,7 @@ Item {
             size: Math.pow(Number(mood.personaIdleSize), .68),
             pulse: value("Pulse"),
             speed: value("Speed"),
+            rotationRate: root.rotationRate,
             inner: value("InnerSpeed"),
             middle: value("MiddleSpeed"),
             outer: value("OuterSpeed"),
@@ -186,8 +188,11 @@ Item {
             if (key === "roll" && temperament === 4)
                 dest -= .09 * Math.sin(elapsed * Math.PI / 16);
             const w = (key === "level" ? 24 : (key === "roll" || key === "incline" ? 4.1 : 6.4)) * rate * tempo;
+            // Critically damp speed changes so a fast-to-slow change lands
+            // on the chosen rate without dipping below it.
+            const damping = key === "rotationRate" ? 2 : 1.78;
             for (let i = 0; i < n; i++) {
-                v += (w * w * (dest - x) - 1.78 * w * v) * h;
+                v += (w * w * (dest - x) - damping * w * v) * h;
                 x += v * h;
             }
             velocity[key] = v;
@@ -195,7 +200,10 @@ Item {
         }
         motion = next;
         elapsed += dt * tempo;
-        const delta = (1 - .94 * sleeping) * dt * tempo * (Math.PI / 16) * (next.speed / Number(catalog.mood.personaIdleSpeed)) / (1 + 1.94 * Math.max(0, next.speed - .18));
+        // Use the same clock for rotation and trail history. The swept arc
+        // keeps its width while breathing, light and gestures run in real time.
+        const orbitDt = dt * next.rotationRate;
+        const delta = (1 - .94 * sleeping) * orbitDt * tempo * (Math.PI / 16) * (next.speed / Number(catalog.mood.personaIdleSpeed)) / (1 + 1.94 * Math.max(0, next.speed - .18));
         // Normalize against Idle, so each default revolution takes 32 seconds.
         const base = catalog.mood;
         phases = {
@@ -204,7 +212,7 @@ Item {
             z: phases.z + delta * next.outer / Number(base.personaIdleOuterSpeed)
         };
         if (Number(mood.personaTrail) > 0)
-            trace(dt);
+            trace(orbitDt);
         else if (history.length)
             clearHistory();
     }

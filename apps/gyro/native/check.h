@@ -38,6 +38,15 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
     qWarning() << "Automatic framing changed or manual zoom failed";
     return false;
   }
+  if (!QMetaObject::invokeMethod(w, "checkRotation",
+                                 Q_RETURN_ARG(QVariant, result)) ||
+      !result.toBool() ||
+      w->grabWindow().convertToFormat(QImage::Format_RGB32) != original) {
+    qWarning()
+        << "Rotation rate, counter-rotation, timing, trails or reset failed";
+    return false;
+  }
+  qInfo() << "Rotation presets, extremes and continuous speed changes passed";
   auto defaults = catalog["mood"].toMap();
   for (auto key : {"personaPearlescence", "personaPlasma", "plasmaRim",
                    "plasmaOpacity", "plasmaEdgeLine"}) {
@@ -70,6 +79,7 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
   auto mood = catalog["mood"].toMap();
   mood["personaPearlescence"] = "0.79";
   mood["personaPlasma"] = "0.45";
+  mood["personaRotationRate"] = "1.37";
   mood["plasmaField"] = "#07121e #10624c #35a885";
   mood["plasmaRim"] = "1.12";
   if (!host.save(path, mood) || host.load(path) != mood ||
@@ -77,6 +87,16 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
       !host.load(path).isEmpty() ||
       !host.save(path, {{"personaIdleSpeed", "NaN"}}) ||
       !host.load(path).isEmpty())
+    return false;
+  for (const auto &rate : {"0", "0.249", "2.501", "NaN", "Inf", "slow"}) {
+    if (!host.save(path, {{"personaRotationRate", rate}}) ||
+        !host.load(path).isEmpty())
+      return false;
+  }
+  host.consume(
+      "{\"speed\":1.37}\n{\"speed\":-1}\n{\"speed\":3}\n{\"speed\":\"2\"}\n");
+  if (w->property("rotationRate").toDouble() != 1.37 ||
+      w->property("mode") != "speaking")
     return false;
   QSet<QByteArray> frames;
   for (auto style : catalog["renderStyles"].toList()) {

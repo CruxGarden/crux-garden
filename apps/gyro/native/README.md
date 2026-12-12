@@ -2,6 +2,23 @@
 
 [Film · 96 seconds](evidence/Gyro-mobile.mp4) · [Prism settings · 36 seconds](evidence/Settings-mobile.mp4) · [Understory · audio](evidence/listening/Understory.m4a) · [Studio controls](evidence/studio.png)
 
+## Rotation
+
+[Four speeds together](evidence/Rotation-grid-mobile.mp4) · [Ease through the presets](evidence/Rotation-film-mobile.mp4) · [High-speed study](evidence/Rotation-fast-mobile.mp4) · [Rotation controls](evidence/rotation.png)
+
+Choose a preset or drag **Rotation → Ring speed** between 0.25× and 2.5×. The Mood stores the multiplier in `personaRotationRate`. It follows you across editions and states. The default Serene Idle orbit takes 32 seconds.
+
+| Preset | Speed | Seconds per turn at Idle |
+| ------ | ----: | -----------------------: |
+| Drift  |  0.5× |                       64 |
+| Glide  |    1× |                       32 |
+| Flow   |  1.5× |                     21.3 |
+| Surge  |    2× |                       16 |
+
+A critically damped spring changes angular velocity without resetting the pose. The multiplier applies after state and temperament adjustments. Per-state ring ratios stay editable under Movement. Trail history uses seconds at 1×, so the sweep retains its angular width as the speed changes. Pulse, background animation and music keep their own clocks. Pausing or enabling reduced motion still takes precedence.
+
+Start with `./build/gyro --speed=0.75` or send `{"speed":1.5}` over the local event stream to change speed during an interaction. Values outside the slider range are rejected at launch and on Mood import. Invalid speed events leave the current rate alone. The phase input still addresses the standard 32-second dial. For example, phase 8 seeks to a quarter turn at any speed.
+
 ## Studio
 
 Choose an edition with the menu or swatches. Genesis opens on the original Crux Garden palette. [Prism and Stillwater](evidence/glass.jpg) use refracted glass and a mirror finish respectively. The shader samples a procedural room containing the selected environment. Prism also traces the other hoops behind each tube. These studies do not use the camera. Verdant carries luminous strands inside its rings and a seedling in its nucleus. Foliage stays in the background.
@@ -74,7 +91,7 @@ Material exposes two shared Mood values. `personaPearlescence` controls the inla
 
 The native test uses a real Qt window and requires a working graphics session. It checks clearance, fixed framing, loop continuity, the 28 state/style combinations, 14 editions, atmosphere controls, Mood and palette handling, input, silent output and distinct stereo scores. Run the separate monorepo gate with `npm run verify` at the repository root.
 
-Capture from the native directory using ffmpeg with libx264 and AAC on PATH or set FFMPEG. The phone previews use 720×720 at 30 fps. The masters use 60 fixed clock steps per second. This is offline capture, not a live performance benchmark.
+Capture from the native directory using ffmpeg with libx264 and AAC on PATH or set FFMPEG. The original film and settings phone previews use 720×720 at 30 fps. Their masters use 60 fixed clock steps per second. This is offline capture, not a live performance benchmark.
 
 ```sh
 ./build/gyro --film
@@ -90,7 +107,21 @@ done
 ./build/gyro --settings-stills
 ```
 
-The two films share Understory. The 80-second collection movie compares the first five editions and their individual scores through a scripted state sequence. The ambient movie writes evidence/ambient.mp4. The still sets go to build/collection and build/settings. Pass `--trail=0` or `--trail=2` for the outer examples in the comparison. The sound study writes eight level-matched M4As in evidence/listening. All captures replace their named outputs.
+The speed studies use a square 60 fps output. The high-speed film alone exceeds the studio range. It moves through 1×, 4×, 8×, 16× and 32× before returning to 1×. The renderer evaluates 240 native time steps per second and combines three adjacent samples per output frame for motion blur. The score runs at normal speed.
+
+```sh
+./build/gyro --studio --speed=1
+./build/gyro --speed-grid --edition=Prism
+./build/gyro --speed-movie
+./build/gyro --fast-movie
+for name in grid film fast; do
+  crf=19
+  if [ "$name" = fast ]; then crf=18; fi
+  "${FFMPEG:-ffmpeg}" -i "evidence/Rotation-$name.mp4" -vf scale=720:720:flags=lanczos -c:v libx264 -crf "$crf" -preset medium -movflags +faststart -c:a copy -y "evidence/Rotation-$name-mobile.mp4"
+done
+```
+
+The film and settings study share Understory. The 80-second collection movie compares the first five editions and their individual scores through a scripted state sequence. The ambient movie writes evidence/ambient.mp4. The still sets go to build/collection and build/settings. Pass `--trail=0` or `--trail=2` for the outer examples in the comparison. The sound study writes eight level-matched M4As in evidence/listening. All captures replace their named outputs.
 
 [Previous idle loop](evidence/orb.mp4) · [Seven states](evidence/states.mp4) · [Conversation](evidence/conversation.mp4) · [Resting pose](evidence/orb.png) · [Earlier controls](evidence/desktop.png)
 

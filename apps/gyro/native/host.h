@@ -180,6 +180,11 @@ class Host : public QObject {
 public:
   explicit Host(const QVariantMap &data)
       : defaults(data["mood"].toMap()), studio(data["studio"].toMap()) {}
+  Q_INVOKABLE bool validRotationRate(double rate) const {
+    const auto range = studio["rotation"].toMap();
+    return rate >= range["minimum"].toDouble() &&
+           rate <= range["maximum"].toDouble();
+  }
   // Decode only an explicitly chosen local image. Keep colors, never a path.
   Q_INVOKABLE QVariantMap sample(const QUrl &url) const {
     if (!url.isLocalFile())
@@ -296,6 +301,7 @@ public:
             (k == "personaSpacing" && (x < .8 || x > 1.65)) ||
             (k == "personaThickness" && (x < .5 || x > 1.2)) ||
             (k == "personaCoreScale" && (x < .45 || x > 1.55)) ||
+            (k == "personaRotationRate" && !validRotationRate(x)) ||
             (k == "personaTrail" && x > 2) ||
             (k == "personaTrailLength" && (x < .5 || x > 7)) ||
             (k == "personaDensity" && x > 2) ||

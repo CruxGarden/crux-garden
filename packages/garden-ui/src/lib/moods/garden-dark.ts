@@ -43,6 +43,7 @@ export const GARDEN_DARK = {
   personaThickness: "1",
   personaSpacing: "1",
   personaOrbitCount: "3",
+  personaRotationRate: "1",
   personaCoreScale: "1",
   personaRelief: "1",
   personaTrail: "1.15",

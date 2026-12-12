@@ -6,6 +6,10 @@ The earlier square pass is on [`codex/gyro-native`](https://github.com/CruxGarde
 
 ## TL;DR
 
+**Rotation · December 11, local on `codex/gyro-native` after `f3bb4e9`.** [Controls and capture commands](../../apps/gyro/native/README.md#rotation) · [Four speeds](../../apps/gyro/native/evidence/Rotation-grid-mobile.mp4) · [Continuous change](../../apps/gyro/native/evidence/Rotation-film-mobile.mp4) · [High-speed film](../../apps/gyro/native/evidence/Rotation-fast-mobile.mp4). The Mood multiplier spans 0.25×–2.5× with a 1× default. Angular motion and history advance together. The 32× film uses a separate capture rate override and a weighted exposure from 240 simulated frames per second. The music, lighting and pulse clocks are independent. Review whether brief bursts belong in any live interaction.
+
+Qt 6.9.3 Release on macOS Metal passed CTest for periods, counter-rotation, trail width, clock independence, a change from maximum to minimum mid-turn, valid and invalid events and Mood JSON. Monorepo `npm run verify` passed 205 tests. The three phone clips decoded at 720×720, 60 fps with 48 kHz stereo AAC. No live performance or other device claim. Changes are local.
+
 **Studio · December 11, local on `codex/gyro-native`.** [Film](../../apps/gyro/native/evidence/Gyro-mobile.mp4) · [Settings](../../apps/gyro/native/evidence/Settings-mobile.mp4) · [Understory](../../apps/gyro/native/evidence/listening/Understory.m4a) · [Commands](../../apps/gyro/native/README.md). The earlier GitHub verification only covers the previous work. No push or transfer of the studio pass yet.
 
 Keep translucent sweeps at 1.15 with a 3.6 second history, selectable environments and the clear and mirrored variants. Daniel rejected leaves attached to the hoops. The prior Canopy score lacked depth and rhythm for him. Verdant now uses Understory, a three-revolution rhythmic score. The film uses this one score throughout. The separate collection capture switches voice with the first five editions. Next review is on a phone and hardware speakers, especially the softer lower register and timing.

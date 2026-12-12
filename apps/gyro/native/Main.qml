@@ -55,6 +55,8 @@ ApplicationWindow {
     readonly property bool narrow: width < 740
     readonly property int rounding: 16 * parseFloat(mood.radiusSm)
     readonly property int timbre: filmMovie ? catalog.studio.voices.indexOf("Understory") : catalog.studio.voices.indexOf(mood.personaVoice)
+    readonly property var rotation: catalog.studio.rotation
+    readonly property real rotationRate: Number(mood.personaRotationRate)
     property int editionIndex: 0
     property int settingIndex: 0
     property var previousTheme: mood
@@ -65,7 +67,11 @@ ApplicationWindow {
         const v = Math.max(0, Math.min(1, t));
         return v * v * (3 - 2 * v);
     }
-    readonly property int storyDuration: settingsMovie ? 36 : filmMovie ? 96 : collectionMovie ? 80 : statesMovie ? 32 : 24
+    property int speedIndex: 0
+    // Rates beyond the studio range are confined to the high-speed film.
+    readonly property var speedCuts: fastMovie ? [[0, 1], [2, 4], [6, 8], [10, 16], [14, 32], [20, 1]] : rotation.presets.map((p, i) => [i * 8, p.rate])
+    readonly property real filmRate: speedCuts[speedIndex][1]
+    readonly property int storyDuration: fastMovie ? 24 : speedGrid ? 16 : speedMovie ? 8 * rotation.presets.length : settingsMovie ? 36 : filmMovie ? 96 : collectionMovie ? 80 : statesMovie ? 32 : 24
     readonly property var story: collectionMovie ? [[0, "idle"], [4, "listening"], [7, "thinking"], [10, "speaking"], [13, "idle"]] : statesMovie ? [[0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"], [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
     // Qt may report the variable font family with its default weight suffix.
     function family(stack) {
@@ -82,6 +88,12 @@ ApplicationWindow {
         mood = next;
         if (["personaVoice", "personaSignature", "personaResonance"].includes(k))
             sound(false);
+    }
+    function startRotation(rate) {
+        change("personaRotationRate", speedMovie ? filmRate : rate);
+        soul.reset();
+        for (let i = 0; i < comparisons.count; i++)
+            comparisons.itemAt(i).driver.reset();
     }
     function applyEdition(i, transition) {
         if (i < 0 || i >= catalog.studio.editions.length)
@@ -120,6 +132,8 @@ ApplicationWindow {
             return;
         if (catalog.studio.layers.includes(e.atmosphere))
             change("personaAtmosphere", e.atmosphere);
+        if (typeof e.speed === "number" && host.validRotationRate(e.speed))
+            change("personaRotationRate", e.speed);
         if (typeof e.sleep === "boolean")
             soul.asleep = e.sleep;
         if (e.light === null)
@@ -147,12 +161,29 @@ ApplicationWindow {
     function discharge() {
         if (!soul.still)
             soul.charge = audio.discharge();
+        if (speedGrid) {
+            for (let i = 0; i < comparisons.count; i++)
+                comparisons.itemAt(i).driver.charge = soul.charge;
+        }
     }
     function tick(dt) {
         if (soul.paused)
             return;
         dissolve = soul.still ? 0 : Math.max(0, dissolve - dt / (filmMovie ? 1.42 : .89));
-        if (settingsMovie) {
+        if (speedGrid) {
+            for (let i = 0; i < comparisons.count; i++)
+                comparisons.itemAt(i).driver.advance(dt);
+        } else if (speedMovie) {
+            position += dt;
+            if (speedIndex + 1 < speedCuts.length && position + 1e-7 >= speedCuts[speedIndex + 1][0]) {
+                ++speedIndex;
+                if (!fastMovie)
+                    change("personaRotationRate", filmRate);
+            }
+            const local = position - speedCuts[speedIndex][0];
+            const end = speedIndex + 1 < speedCuts.length ? speedCuts[speedIndex + 1][0] : storyDuration;
+            titleStrength = smooth((local - .32) / .57) * smooth((end - position) / .55);
+        } else if (settingsMovie) {
             position += dt;
             const scene = Math.floor((position + 1e-7) / 6);
             if (scene !== settingIndex)
@@ -220,6 +251,43 @@ ApplicationWindow {
             return false;
         return true;
     }
+    function checkRotation() {
+        const arc = Number(mood.personaTrailLength) * Math.PI / 16;
+        const scale = large.viewport.w;
+        const rates = [rotation.minimum, ...rotation.presets.map(p => p.rate), rotation.maximum];
+        for (const rate of rates) {
+            startRotation(rate);
+            const period = 32 / rate;
+            const frames = Math.ceil(period * 16);
+            for (let i = 0; i < frames; i++) {
+                tick(period / frames);
+                const p = soul.phases;
+                if (Math.abs(p.x + p.y) > 1e-6 || Math.abs(p.x - p.z) > 1e-6 || Math.abs(soul.sweep.x - arc) > 1e-5 || large.viewport.w !== scale)
+                    return false;
+            }
+            if (Math.abs(soul.phases.x - 2 * Math.PI) > 1e-6 || Math.abs(soul.elapsed - period) > 1e-6)
+                return false;
+        }
+        // A mid-turn change must retarget velocity, preserving the pose.
+        soul.sync(8);
+        receive({
+            speed: rotation.minimum
+        });
+        if (Math.abs(soul.phases.x - Math.PI / 2) > 1e-6)
+            return false;
+        let previous = rotation.maximum;
+        for (let i = 0; i < 120; ++i) {
+            const x = soul.phases.x;
+            tick(1 / 60);
+            const speed = (soul.phases.x - x) * 960 / Math.PI;
+            if (speed > previous + 1e-6 || speed < rotation.minimum - 1e-6 || (i === 0 && speed < 2.4) || Math.abs(soul.sweep.x - arc) > 1e-5)
+                return false;
+            previous = speed;
+        }
+        const settled = Math.abs(previous - rotation.minimum) < .001;
+        startRotation(1);
+        return settled;
+    }
     function checkFraming() {
         const scale = large.viewport.w;
         const radii = large.ringGeometry;
@@ -268,6 +336,7 @@ ApplicationWindow {
     Presence {
         id: soul
         mood: win.mood
+        rotationRate: fastMovie ? win.filmRate : win.rotationRate
         manual: true
         reduced: systemStill
         onStillChanged: if (still)
@@ -426,6 +495,7 @@ ApplicationWindow {
         required property string token
         property real minimum: token.endsWith("Size") ? .1 : 0
         property real limit: 2
+        property string readout: Number(win.mood[token]).toFixed(2)
         width: parent.width
         Copy {
             text: dial.label
@@ -433,7 +503,7 @@ ApplicationWindow {
             Copy {
                 anchors.right: parent.right
                 color: win.mood.accent
-                text: Number(win.mood[dial.token]).toFixed(2)
+                text: dial.readout
             }
         }
         Slider {
@@ -443,7 +513,7 @@ ApplicationWindow {
             stepSize: .01
             value: Number(win.mood[dial.token])
             Accessible.name: dial.label
-            onMoved: win.change(dial.token, value)
+            onMoved: win.change(dial.token, Number(value.toFixed(2)))
             palette.highlight: win.mood.accent
             palette.window: win.mood.surface
             palette.button: win.mood.text
@@ -459,6 +529,7 @@ ApplicationWindow {
         width: win.width - (win.panel && !win.narrow ? sidebar.width : 0)
         Orb {
             id: large
+            visible: !speedGrid
             anchors.fill: parent
             driver: soul
             compact: false
@@ -470,6 +541,37 @@ ApplicationWindow {
             theme: win.previousTheme
             opacity: win.smooth(win.dissolve)
             visible: win.dissolve > 0
+        }
+        // Native, same-frame comparison. The four views share light, audio
+        // accents, and the starting pose, with independent angular velocities.
+        Grid {
+            anchors.fill: parent
+            columns: 2
+            visible: speedGrid
+            Repeater {
+                id: comparisons
+                model: speedGrid ? win.rotation.presets : []
+                Orb {
+                    id: sample
+                    required property var modelData
+                    width: parent.width / 2
+                    height: parent.height / 2
+                    compact: false
+                    driver: Presence {
+                        manual: true
+                        mood: Object.assign({}, win.mood, {
+                            personaRotationRate: String(sample.modelData.rate)
+                        })
+                    }
+                    Copy {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottomMargin: parent.height * .041
+                        font.pixelSize: 14 * Number(win.mood.fontScale)
+                        text: sample.modelData.name + "   ·   " + sample.modelData.rate + "×"
+                    }
+                }
+            }
         }
         MouseArea {
             anchors.fill: parent
@@ -504,14 +606,15 @@ ApplicationWindow {
             font.pixelSize: 38 * Number(win.mood.fontScale)
         }
         Copy {
-            visible: !filmMovie && (win.panel || win.preview || win.caption.length > 0)
+            visible: speedMovie ? !speedGrid : !filmMovie && (win.panel || win.preview || win.caption.length > 0)
+            opacity: speedMovie ? win.titleStrength : 1
             anchors {
                 top: parent.top
                 horizontalCenter: parent.horizontalCenter
                 topMargin: parent.height * .054
             }
-            text: catalog.states[soul.mode].label
-            font.letterSpacing: statesMovie ? 5 : 3
+            text: speedMovie ? Number((32 / win.filmRate).toFixed(1)) + " s per turn" : catalog.states[soul.mode].label
+            font.letterSpacing: speedMovie ? 1.8 : statesMovie ? 5 : 3
             font.pixelSize: (statesMovie ? 19 : 16) * Number(win.mood.fontScale)
             font.capitalization: Font.AllLowercase
             color: large.tint
@@ -524,7 +627,18 @@ ApplicationWindow {
             }
             width: parent.width * .88
             opacity: win.titleStrength
-            text: settingsMovie ? win.mood.personaEnvironment + (win.mood.personaAtmosphere === "Still" ? "" : "   ·   " + win.mood.personaAtmosphere) : filmMovie ? win.mood.personaEdition : collectionMovie ? win.mood.personaEdition + "   ·   " + win.mood.personaVoice : win.caption
+            visible: !speedGrid
+            text: {
+                if (speedMovie)
+                    return (fastMovie ? "" : win.rotation.presets[win.speedIndex].name + "   ·   ") + win.filmRate + "×";
+                if (settingsMovie)
+                    return win.mood.personaEnvironment + (win.mood.personaAtmosphere === "Still" ? "" : "   ·   " + win.mood.personaAtmosphere);
+                if (filmMovie)
+                    return win.mood.personaEdition;
+                if (collectionMovie)
+                    return win.mood.personaEdition + "   ·   " + win.mood.personaVoice;
+                return win.caption;
+            }
             font.family: win.family(filmMovie || collectionMovie ? win.mood.fontDisplay : win.mood.fontBody)
             wrapMode: Text.WordWrap
             maximumLineCount: 2
@@ -622,6 +736,34 @@ ApplicationWindow {
                     label: "State"
                     token: "personaState"
                     options: catalog.stateKeys
+                }
+                Section {
+                    title: "Rotation"
+                    expanded: true
+                    Dial {
+                        label: "Ring speed"
+                        token: "personaRotationRate"
+                        minimum: win.rotation.minimum
+                        limit: win.rotation.maximum
+                        readout: win.rotationRate.toFixed(2) + "×"
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: win.rotation.presets
+                            Action {
+                                required property var modelData
+                                width: (parent.width - 12) / 4
+                                text: modelData.name
+                                chosen: win.rotationRate === modelData.rate
+                                Accessible.name: text + " " + modelData.rate + "×"
+                                ToolTip.visible: hovered || visualFocus
+                                ToolTip.text: modelData.rate + "×"
+                                onClicked: win.change("personaRotationRate", modelData.rate)
+                            }
+                        }
+                    }
                 }
                 Section {
                     title: "Soundscape"
@@ -750,7 +892,7 @@ ApplicationWindow {
                         token: "personaTrail"
                     }
                     Dial {
-                        label: "Trail length in seconds"
+                        label: "Trail seconds at 1×"
                         token: "personaTrailLength"
                         minimum: .5
                         limit: 7
@@ -898,7 +1040,7 @@ ApplicationWindow {
                         model: ["Speed", "InnerSpeed", "MiddleSpeed", "OuterSpeed", "Pulse"]
                         Dial {
                             required property string modelData
-                            label: modelData === "Speed" ? modelData : modelData.replace("Speed", " speed")
+                            label: modelData === "Speed" ? catalog.states[soul.mode].label + " speed" : modelData.replace("Speed", " speed")
                             token: soul.prefix + modelData
                         }
                     }

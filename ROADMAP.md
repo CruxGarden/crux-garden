@@ -4,7 +4,7 @@ Updated November 28, 2026. Scope: **Home, Migrate, Lifecycle, Gyro**. Only this 
 
 ## TL;DR
 
-**Gyro studio · December 11, 2026** — [Native Qt Quick study](apps/gyro/native/README.md) on local `codex/gyro-native`. [14-edition film](apps/gyro/native/evidence/Gyro-mobile.mp4) and [settings study](apps/gyro/native/evidence/Settings-mobile.mp4) add translucent orbit trails, clear glass, reflected environments and the rhythmic Understory score. Metal CTest and all 205 repository tests passed. [Handoff](docs/handoffs/gyro-poc.md) tracks phone and speaker review. The previous GitHub checkpoint predates these changes.
+**Gyro rotation · December 11, 2026** — [Native studio](apps/gyro/native/README.md#rotation) on local `codex/gyro-native`. [Four speeds](apps/gyro/native/evidence/Rotation-grid-mobile.mp4) keep the translucent sweep consistent. Glide stays at 1×. [32× exposure study](apps/gyro/native/evidence/Rotation-fast-mobile.mp4) is capture-only. Metal CTest and all 205 repository tests passed. [Handoff](docs/handoffs/gyro-poc.md) covers the local studio and rotation passes.
 
 Gyro joins Home, Migrate and Lifecycle as an isolated interactive 3D persona prototype. Its seven editable states, four styles, per-ring shades and optional state/UI audio are published for visual review at [the public demo](https://crux-garden-gyro.thesantiagodog.chatgpt.site); smooth returns to one shared head-on starting pose are implemented. The main view now has a scrolling sidebar with seven collapsible sections, State first and Soundscape second, both open and sound enabled on first interaction. All states move every ring at independently editable rates. Production AI integration remains future work. Existing project priorities and stopped tasks are unchanged.
 

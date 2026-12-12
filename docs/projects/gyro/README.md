@@ -1,5 +1,9 @@
 # Gyro
 
+## Rotation · December 11, 2026
+
+The [native Rotation controls](../../../apps/gyro/native/README.md#rotation) adjust all orbits together. Keep Glide at 1× as the default. [Compare the four presets](../../../apps/gyro/native/evidence/Rotation-grid-mobile.mp4) or [watch the 32× experiment](../../../apps/gyro/native/evidence/Rotation-fast-mobile.mp4). The faster rates are a film study. Daniel has not selected a faster default or a new state mapping.
+
 ## Native studio · December 11, 2026
 
 [Film](../../../apps/gyro/native/evidence/Gyro-mobile.mp4) · [Setting studies](../../../apps/gyro/native/evidence/Settings-mobile.mp4) · [Controls](../../../apps/gyro/native/evidence/studio.png) · [Understory](../../../apps/gyro/native/evidence/listening/Understory.m4a)

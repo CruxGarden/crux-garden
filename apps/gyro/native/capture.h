@@ -6,8 +6,13 @@
 
 // Capture only the native view. A fixed clock makes every run reproducible.
 inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
-                         bool states, Soundscape &audio, bool ambient) {
-  constexpr int fps = 60;
+                         bool states, Soundscape &audio, bool ambient,
+                         bool fast) {
+  // Render the high-speed study at four subframes per presentation frame.
+  // A weighted half-frame exposure softens fast edges without retiming audio.
+  const int fps = fast ? 240 : 60;
+  const QString exposure =
+      fast ? "tmix=frames=3:weights='1 2 1',framestep=4" : "null";
   const auto size = window->grabWindow().size();
   QTemporaryDir temp;
   const auto clip = demo ? temp.filePath("scene.mp4") : path;
@@ -27,6 +32,7 @@ inline bool captureMovie(QQuickWindow *window, const QString &path, bool demo,
        "-s",           QString("%1x%2").arg(size.width()).arg(size.height()),
        "-framerate",   QString::number(fps),
        "-i",           "pipe:0",
+       "-vf",          exposure,
        "-an",          "-c:v",
        "libx264",      "-preset",
        "veryfast",     "-crf",
