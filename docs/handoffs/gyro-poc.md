@@ -8,13 +8,17 @@ Updated December 11, 2026 · MacBook / Codex · local branch `codex/gyro-native`
 
 The supplied atom reference replaces the old no-core and head-on rules. Daniel liked the smaller glowing center and revised fixed-axis motion. Keep the rings prominent, iridescence at 0.30, plasma at 0.08, Idle counter-rotation and a 32-second ambient loop. The first vertical outer axis repeatedly obscured the center. The current inclined axis keeps the silhouette open. The high-detail nucleus remains adjustable. Use the [project overview](../projects/gyro/README.md) for direction.
 
+## Square Plasma pass · December 11
+
+The [native preset](../../apps/gyro/native/CruxGarden.json) follows the landing page’s field, glass tint, mint accent and typography. Use the square display with faint peripheral leaves. Clouds, rays and the ground shadow were removed. No website changes or deployment. Rebuild with `woff2_decompress` available for the two bundled Garden UI fonts. Native Metal tests cover the editable glass values and Mood persistence. This pass supersedes the older portrait captures.
+
 ## Fixed framing · December 11
 
 Daniel asked to remove automatic zoom. Native Gyro keeps the same resting scale and fixed ring radii across transitions. The editable Overall size uses the shared Idle size for all native modes. Breathing and voice still affect the nucleus. The native regression test exercises seven state changes, input peaks and manual zoom.
 
 ## State reel · December 11
 
-Use `--states-movie` for the [32-second portrait sequence](../../apps/gyro/native/evidence/states.mp4). The reel adds glass overtones and short reflections to the native cues. Existing live sound defaults are unchanged. Idle, Listening, Thinking, Uncertain, Error, Speaking, Delighted and Idle trigger at 0, 3, 7, 11, 15, 19, 24 and 28 seconds. Metal CTest and all 205 monorepo tests passed. Decoded audio peaks at −6.6 dBFS. All eight onsets measured at least 5 dB above the following pad. No live speech or physical speaker qualification.
+Use `--states-movie` for the [32-second square sequence](../../apps/gyro/native/evidence/states.mp4). The reel adds glass overtones and short reflections to the native cues. Existing live sound defaults are unchanged. Idle, Listening, Thinking, Uncertain, Error, Speaking, Delighted and Idle trigger at 0, 3, 7, 11, 15, 19, 24 and 28 seconds. Metal CTest and all 205 monorepo tests passed. Decoded audio peaks at −6.6 dBFS. All eight onsets measured at least 5 dB above the following pad. No live speech or physical speaker qualification.
 
 ## Ring clearance · December 11
 
@@ -23,7 +27,7 @@ The equal-radius tracks offset along the camera axis in `3208fc8` intersected du
 ## Verification and next review
 
 - Apple M3 Pro, macOS, Qt 6.9.3 Release, Node 22.19.0. Monorepo `npm run verify` passed with 205 tests and zero skips. Run CTest separately in the native build. Metal confirmed, 28 distinct state/style renders, equal opposite Idle phases over 1,920 steps, pause, reduced motion, host events, audio samples and Mood round-trip passed. The mean absolute channel difference between native frames at 0 and 32 seconds was below 0.001 on a 0–255 scale.
-- Both H.264 captures decoded at 960 × 1200, 60 fps. The 24-second conversation uses captions, simulated levels and synthesized sound. Capture timing does not measure real-time performance.
+- The initial H.264 captures used 960 × 1200. The square pass uses 1080 × 1080 at 60 fps. The 24-second conversation uses captions, simulated levels and synthesized sound. Capture timing does not measure real-time performance.
 - Next review is on a physical display and at small UI sizes. Other hardware, power, live AI, microphone, speaker listening and production packaging are unverified. Existing Home and planning edits remain outside this checkpoint.
 
 ## November 28 web history

@@ -1,6 +1,6 @@
 // Build-time only. The native process consumes plain data with no web runtime.
 import { buildSync } from "esbuild";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 const bundle = buildSync({
   stdin: {
@@ -24,10 +24,12 @@ const { default: data } = await import(
   "data:text/javascript;base64," +
     Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
-Object.assign(data.mood, {
-  personaIdleColor: "#bdedcb",
-  bg: "#071612",
-  panel: "#101f1b",
-  personaIdleFlow: "0.5",
-});
+// Native profile for the Crux Garden landing page. Keep it portable as Mood JSON.
+const profile = JSON.parse(readFileSync("CruxGarden.json", "utf8"));
+for (const [key, value] of Object.entries(profile)) {
+  if (!Object.hasOwn(data.mood, key) || typeof value !== "string") {
+    throw new Error("Invalid Gyro Mood token " + key);
+  }
+  data.mood[key] = value;
+}
 writeFileSync(process.argv[2], JSON.stringify(data));

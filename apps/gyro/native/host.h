@@ -159,15 +159,29 @@ public:
       auto s = i.value().toString();
       if (!defaults.contains(k) || !i.value().isString() || s.size() > 2000)
         return {};
+      if (k == "plasmaField" &&
+          !QRegularExpression("^#[0-9a-fA-F]{6}(?:\\s+#[0-9a-fA-F]{6}){2}$")
+               .match(s)
+               .hasMatch())
+        return {};
+      if (k == "plasmaTint" && s.startsWith("#") &&
+          !QColor::fromString(s).isValid())
+        return {};
       bool numeric = false;
       defaults[k].toString().toDouble(&numeric);
-      if (numeric && (k.startsWith("persona") || k == "motionScale" ||
-                      k == "fontScale" || k == "filmGrain")) {
+      if (numeric &&
+          (k.startsWith("persona") ||
+           QStringList{"plasmaOpacity", "plasmaRim", "plasmaEdgeLine",
+                       "plasmaRimWidth"}
+               .contains(k) ||
+           k == "motionScale" || k == "fontScale" || k == "filmGrain")) {
         bool ok = false;
         double x = s.toDouble(&ok);
         if (!ok || !std::isfinite(x) || x < 0 || x > 10 ||
             (k.endsWith("Size") && x < .1) ||
-            ((k == "personaPlasma" || k == "personaPearlescence") && x > 1))
+            ((k == "personaPlasma" || k == "personaPearlescence" ||
+              k == "plasmaOpacity") &&
+             x > 1))
           return {};
       }
       if (k == "personaRenderStyle" &&

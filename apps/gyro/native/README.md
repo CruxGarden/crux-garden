@@ -6,7 +6,7 @@ This standalone C++17 prototype uses Qt Quick's GPU backend (Metal on the tested
 
 ## Run
 
-Use the repository's Node version and installed workspace dependencies. Add CMake, Ninja and Qt 6.7+ with Quick, Quick Controls, Shader Tools and Multimedia to the build environment. Set CMAKE_PREFIX_PATH to the Qt kit. From this directory run
+Use the repository's Node version and installed workspace dependencies. Add CMake, Ninja, `woff2_decompress` (from woff2) and Qt 6.7+ with Quick, Quick Controls, Shader Tools and Multimedia to the build environment. Set CMAKE_PREFIX_PATH to the Qt kit. From this directory run
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -15,7 +15,7 @@ ctest --test-dir build -V
 ./build/gyro
 ```
 
-Play demo runs a synthetic exchange. Sound starts muted. Select Sound off to enable the chord pad and transition cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Movement → Overall size controls framing across all native states using the Mood’s `personaIdleSize`. Other state size values are preserved for the web study. Breathing and speech animate the nucleus while the camera scale and ring radii remain fixed. Use `./build/gyro --display` for the uncluttered portrait view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
+Play demo runs a synthetic exchange. Sound starts muted. Select Sound off to enable the chord pad and transition cues. P or double-click hides the panel, Escape restores it, R resets the view, Space pauses movement and F toggles full screen. Drag to orbit and scroll to zoom. Movement → Overall size controls framing across all native states using the Mood’s `personaIdleSize`. Other state size values are preserved for the web study. Breathing and speech animate the nucleus while the camera scale and ring radii remain fixed. Use `./build/gyro --display` for the uncluttered square view. The interactive Mac build reads Reduce Motion at startup. Setting Motion scale to zero also holds a static pose.
 
 ## Drive the avatar
 
@@ -36,6 +36,21 @@ On macOS and other Unix hosts start with `--events` to consume one JSON object p
 ```
 
 States are idle, listening, thinking, speaking, delighted, uncertain and error. Optional level samples in [0, 1] drive a spring that releases after 105 ms without updates. A level sample preserves state and caption. Text is plain and limited to 180 UTF-16 code units. Lines over 8 KiB and invalid state names are ignored. EOF leaves the window open.
+
+## Crux Garden palette
+
+[CruxGarden.json](CruxGarden.json) is the native default and an importable Mood preset. The field colors, panel tint and mint accent come from the Crux Garden landing page. The native shader samples an iridescent spectrum along the curved edges of the rings. Faint leaves sit at the corners of the square view. The display and the captures share this treatment. Typography uses the Garden UI copies of Outfit and Cormorant Garamond with their OFL notices.
+
+| Use | Color |
+| --- | --- |
+| Midnight background | `#050b12` |
+| Canopy | `#0f5e46` |
+| Leaf | `#3fbf8f` |
+| Smoked glass | `#061016` |
+| Mint accent and Idle | `#9ff3e4` |
+| Type and reflected light | `#eef4f6` |
+
+Open Mood to edit these six swatches, rim strength and width, glass opacity and edge highlights. Light edits the active state color. Save exports the complete Mood, including the edits. Restore returns to the Crux Garden preset.
 
 ## Rendering
 

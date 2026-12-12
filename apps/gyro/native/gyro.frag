@@ -13,6 +13,12 @@ layout(std140,binding=0) uniform buf {
     vec4 finish;   // ring values and material
     vec4 tint;
     vec4 ground;
+    vec4 canopy;
+    vec4 sprout;
+    vec4 glassTint;
+    vec4 accent;
+    vec4 highlight;
+    vec4 glass; // Plasma rim, rim width, tint opacity, edge line
     vec4 ink;
     float nacre;
     float plasma;
@@ -27,19 +33,30 @@ float hash(vec2 p){
     h+=dot(h,h.yzx+33.33);
     return fract((h.x+h.y)*h.z);
 }
-float noise(vec2 p){
-    vec2 i=floor(p),f=fract(p);
-    f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+// Plasma UI's cosine spectrum, sampled along the turned glass lip.
+vec3 spectrum(float phase){
+    return .5+.5*cos(6.283185*(phase+vec3(0.,.33,.67)));
 }
-float cloud(vec2 p){
-    float v=0., w=.5;
-    for(int i=0;i<5;i++){
-        v+=w*noise(p);
-        p=mat2(1.6,1.2,-1.2,1.6)*p+5.21;
-        w*=.52;
-    }
-    return v;
+// A pointed leaf with a gently bowed midrib. Only the margins of the
+// composition pick up the silhouettes, fading into the surrounding water.
+float leaf(vec2 p,float bend){
+    float h=clamp(p.y,0.,1.);
+    float w=.32*h*(1.-h)*(1.+1.7*h);
+    float x=p.x-bend*h*(1.-h);
+    float d=abs(x)-w;
+    float mask=(1.-smoothstep(-.006,.012,d))*smoothstep(0.,.24,h)*(1.-smoothstep(.97,1.,h));
+    return mask*(.35+.32*smoothstep(-.008,.012,x)+.33*exp(-abs(x)*90.));
+}
+vec3 garden(vec2 p,float cycle){
+    float drift=.018*sin(cycle);
+    float pool=exp(-dot(p-vec2(1.22,-1.67),p-vec2(1.22,-1.67))*.92);
+    float canopyLight=exp(-dot(p+vec2(1.39,-1.57),p+vec2(1.39,-1.57))*.96);
+    vec3 base=ground.rgb+canopy.rgb*(.36*pool+.20*canopyLight);
+    float leaves=leaf(rot(-.68+drift)*(p+vec2(-1.96,2.16))*.55,-.62)
+                +leaf(rot(-1.19-drift)*(p+vec2(-1.78,2.14))*.59,.39)
+                +leaf(rot(2.38+drift)*(p+vec2(1.84,-2.22))*.61,-.47)
+                +leaf(rot(1.92-drift)*(p+vec2(1.84,-2.04))*.68,.37);
+    return base+sprout.rgb*(.044*leaves*smoothstep(1.09,1.65,length(p)));
 }
 float sq(float x){return x*x;}
 // Rodrigues rotation around fixed, slightly inclined axes. Applying the
@@ -92,26 +109,11 @@ void main(){
                     +.015*sin(7.*az-3.*cycle)+.005*sin(17.*az+cycle);
         radius*=1.+energy*ripple*(1.-smoothstep(.4,.61,l));
     }
-    float halo=exp(-2.7*l*l);
     vec3 bg=ground.rgb;
     if(!flatLook&&!toon&&!compact){
-        // Bounce light in a slowly shifting, low-contrast volume.
-        float fog=cloud(uv*1.48+vec2(.22*sin(cycle),.16*cos(cycle)));
-        bg+=c*(.016+.105*halo+.084*exp(-1.4*sq(l-.87)))*(.2+fog);
-        bg+=c*(.04+.052*fog)*max(0.,uv.y+.4)*exp(-.63*l*l);
-        vec2 sun=rot(-.52)*uv;
-        float beams=cloud(vec2(sun.x*2.+.34*sin(cycle),sun.y*.32));
-        vec3 sunColor=mix(c,vec3(1.,.82,.51),.52);
-        bg+=sunColor*(.04+.56*beams*beams)*smoothstep(-.72,1.7,sun.y);
-        float lightPool=exp(-sq(uv.x*.93)-sq((uv.y+1.18)*5.8));
-        bg+=sunColor*(.08*lightPool+.12*exp(-sq(uv.x*1.37)-sq((uv.y+1.183)*22.)));
-        bg*=1.-.63*exp(-sq(uv.x*2.66)-sq((uv.y+1.171)*20.));
-        bg*=1.-.39*smoothstep(1.06,2.32,l);
-        // Large, out-of-focus pools of filtered daylight at the periphery.
-        vec2 leaves=rot(.12)*uv+vec2(.045*sin(cycle),.04*sin(2.*cycle));
-        float dapple=cloud(3.42*leaves);
-        bg+=sunColor*smoothstep(.4,.88,dapple)*.19*smoothstep(.57,1.81,sun.y+.15);
-        bg+=c*.017*noise(uv*4.+fog);
+        vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
+        bg=garden(frame,cycle);
+        bg+=c*.028*exp(-1.8*l*l);
     }
     vec3 rgb=bg;
     // Both axes point partly toward the viewer, so the outer hoop stays
@@ -125,7 +127,7 @@ void main(){
     radii=ringGeometry.xyz;
     wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
     float strength=bloom*(1.+.32*voice);
-    rgb+=c*strength*(.17+voice*.1)*exp(-3.1*abs(l-radius));
+    rgb+=c*strength*(.105+voice*.08)*exp(-4.*abs(l-radius));
 
     // Trace the three circular tubes together. Keep the closest approach
     // along the ray for the atmospheric glow even when the ray misses.
@@ -148,7 +150,11 @@ void main(){
             vec2 v=q/vec2(1.,b);
             float d=abs(length(v)-radii[i])*max(.001,length(v))/max(.001,length(v/vec2(1.,b)));
             float mask=smoothstep(-aa,aa,wire-d);
-            if(mask>alpha) rgb=colorAt(i,t)*mix(.62,1.05,finish[i]*.74)*(.95-.16*v.y);
+            if(mask>alpha){
+                vec3 tone=colorAt(i,t);
+                if(glow)tone=mix(tone,spectrum(.13+.16*uv.y+.05*uv.x),nacre*.95);
+                rgb=tone*mix(.75,1.1,finish[i]*.74)*(.99-.16*v.y);
+            }
             alpha=max(alpha,mask);
         }
         float orb=smoothstep(-aa,aa,radius-l);
@@ -193,34 +199,37 @@ void main(){
         float shadow=clamp(nearest(field(p+normal*.039+lamp*.071))/.078,.22,1.);
         shadow*=.66+.34*smoothstep(.0,.15,nearest(field(p+normal*.04+lamp*.18)));
 
-        // Satin champagne rails either side of a translucent celadon inlay.
-        vec3 brass=mix(dye,vec3(1.,.73,.36),.78);
         float u=dot(normal,normalize(cross(cross(n,outwards),vec3(0.,0.,1.))));
-        u+=.12*face*(1.-abs(u));
-        float rails=smoothstep(.51,.60,abs(u));
-        float lip=exp(-sq((abs(u)-.58)*19.));
+        float incidence=abs(u);
         float sheen=.5+.5*cos(phase*3.+1.1*float(id)+.38*sin(2.*cycle));
-        float reflection=.16+.65*pow(.5+.5*light,3.)+.45*strip+edge;
-        reflection+=.34*pow(rim,3.)+.22*pow(sheen,5.);
-        vec3 metal=brass*reflection+vec3(1.,.88,.66)*(.56*edge+.27*strip);
-        vec3 jade=dye*dye*(.26+.14*light+.22*sheen)+dye*(.1+.24*fiber+.19*strip);
-        jade+=dye*(.25*max(0.,-dot(normal,outwards))+.27*pow(rim,3.));
-        if(glow) jade+=dye*(.14+.12*sheen+.1*light+.22*edge);
-        float vein=sin(phase*11.+2.*cycle+u*5.);
-        jade+=dye*(.052*vein+.14*exp(-sq((u+.18*vein)*10.)));
-        // Interference in a thin translucent coating. Vary optical thickness
-        // with the refracted view angle and the slow movement of the inlay.
-        float film=2.0*(663.+76.*sin(phase*2.+2.*cycle)+31.*sin(phase*3.-cycle))
-            *sqrt(1.44*1.44-1.+normal.z*normal.z);
-        vec3 pearl=cos(6.283185*film/vec3(625.,535.,452.));
-        jade+=nacre*(.43*pearl+vec3(.13,.05,.19))*(.74+.4*sheen);
-        metal+=nacre*pearl*(.08+.17*rim);
-        float amber=.5+.5*sin(3.*phase+2.*cycle+sin(phase-cycle)+u*.28);
-        jade+=vec3(.29,.155,.038)*smoothstep(.43,.96,amber)*optics.z;
-        vec3 mat=mix(jade,metal,rails)+lip*brass*.53;
-        mat+=dye*current*(.42+.34*strength);
-        mat*=mix(.48,1.07,depth)*mix(.64,1.09,finish[id]/1.35)*(.46+.54*shadow);
-        mat+=vec3(1.,.94,.8)*(.4*edge+.24*strip+.09*rim);
+        float shade=mix(.42,1.08,depth)*mix(.72,1.06,finish[id]/1.35)*(.5+.5*shadow);
+        vec3 mat;
+        if(glow){
+            // Dark teal glass carries state color in its transmitted light.
+            // The narrow spectral reflection stays on its rounded shoulders.
+            float wave=.05*sin(cycle+phase*2.)+.038*float(id);
+            float hue=.287+.266*outwards.y+.045*outwards.x+wave+.038*u;
+            vec3 prismatic=pow(spectrum(hue),vec3(1.35));
+            float response=smoothstep(.08,.69,length(dye-accent.rgb));
+            vec3 lip=mix(dye,prismatic,clamp(nacre*2.95,0.,1.)*(1.-.49*response));
+            float bevel=smoothstep(.26,.98,incidence);
+            float fresnel=pow(max(.00001,bevel),1.9/max(.1,glass.y));
+            float line=exp(-sq((incidence-.84)*12.));
+            float specular=gleam(refl,vec3(-.26,.94,.65),32.)+.72*gleam(refl,vec3(.84,-.45,.68),44.);
+            vec3 body=mix(bg,glassTint.rgb,glass.z);
+            body+=dye*(.065+.11*sheen+.095*light+.11*current+.23*response);
+            body+=accent.rgb*(.06*fiber+.05*strip);
+            mat=body+lip*glass.x*(.68*fresnel+.40*line);
+            mat+=highlight.rgb*glass.w*(.14*line+.21*strip+.94*specular+.16*edge);
+            mat+=dye*(.14*current+.08*edge+.10*rim);
+            mat*=shade;
+            float glint=exp(-sq((outwards.x+.13*sin(cycle))/.1))*smoothstep(.8,1.,outwards.y);
+            mat+=highlight.rgb*glass.w*(.49*specular+.8*glint*bevel);
+        } else {
+            float reflection=.16+.65*pow(.5+.5*light,3.)+.45*strip+edge;
+            reflection+=.34*pow(rim,3.)+.22*pow(sheen,5.);
+            mat=(dye*reflection+highlight.rgb*(.56*edge+.27*strip))*shade;
+        }
         if(flatLook) mat=dye*finish[id];
         if(toon) mat=rim>.45?ink.rgb:dye*(light>.6?1.2:(light>0.?.89:.55));
         // At a grazing hit infer edge coverage from the local curvature.
@@ -239,11 +248,11 @@ void main(){
         vec3 key=normalize(vec3(-.39+.22*sin(cycle),.42+.18*cos(cycle),.81));
         float diffuse=max(0.,dot(normal,key));
         float warmth=.5+.5*sin(2.*cycle);
-        vec3 pearl=mix(c,vec3(1.,.82,.49),.34+.1*warmth);
+        vec3 pearl=mix(c,highlight.rgb,.18+.09*warmth);
         vec3 body=c*c*(.26+.29*diffuse)+pearl*(.13+.52*nz+.24*diffuse);
         body+=mix(c,vec3(1.),.75)*(.32*pow(diffuse,4.)+.35*voice);
         body+=c*(.85*pow(f,2.)+.11*exp(-sq((r-.94)*15.)));
-        body+=nacre*vec3(.22,.08,.31)*sin(4.*refl.y+cycle)*f;
+        body+=nacre*spectrum(.105+.26*xy.y+.03*sin(cycle))*f;
         if(energy>0.){
             // Pin the currents to a rotating sphere. Warped bands in three
             // dimensions wrap behind the limb instead of sliding over a disc.
@@ -276,10 +285,10 @@ void main(){
         rgb=mix(rgb,body,smoothstep(0.,aa+.016*energy,radius-l));
     }
     float width=.034+.12*optics.y;
-    float haze=.065*exp(-approach/width)+.058*exp(-approach/.014);
+    float haze=.054*exp(-approach/width)+.052*exp(-approach/.014);
     rgb+=dye*strength*haze;
     rgb+=strength*c*(.27+.1*energy)*exp(-abs(l-radius)/.049);
-    rgb+=strength*vec3(.31,.205,.09)*exp(-4.8*l);
+    rgb+=strength*c*.18*exp(-4.8*l);
     rgb+=heart.w*vec3(1.,0.,-1.)*sin(uv.x*22.)*haze;
     rgb=max(vec3(0.),rgb);
     rgb=rgb-min(vec3(.68),max(vec3(0.),rgb-.76))*.48;

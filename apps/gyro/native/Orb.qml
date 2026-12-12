@@ -19,7 +19,14 @@ ShaderEffect {
     property vector4d heart: Qt.vector4d(pulse, m.level, Number(theme.filmGrain), m.split)
     property vector4d finish: Qt.vector4d(Number(theme.personaRingInnerShade), Number(theme.personaRingMiddleShade), Number(theme.personaRingOuterShade), ["glow", "metal", "flat", "cartoon"].indexOf(theme.personaRenderStyle))
     property color tint: Qt.rgba(m.r, m.g, m.b, 1)
-    property color ground: theme.bg
+    readonly property var field: theme.plasmaField.trim().split(/\s+/)
+    property color ground: field[0]
+    property color canopy: field[1]
+    property color sprout: field[2]
+    property color glassTint: theme.plasmaTint.startsWith("#") ? theme.plasmaTint : theme.panel
+    property color accent: theme.accent
+    property color highlight: theme.text
+    property vector4d glass: Qt.vector4d(Number(theme.plasmaRim), Number(theme.plasmaRimWidth), Number(theme.plasmaOpacity), Number(theme.plasmaEdgeLine))
     property real nacre: Number(theme.personaPearlescence)
     property real plasma: Number(theme.personaPlasma)
     property color ink: theme.personaOutlineColor

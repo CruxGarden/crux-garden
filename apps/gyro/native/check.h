@@ -39,7 +39,8 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
     return false;
   }
   auto defaults = catalog["mood"].toMap();
-  for (auto key : {"personaPearlescence", "personaPlasma"}) {
+  for (auto key : {"personaPearlescence", "personaPlasma", "plasmaRim",
+                   "plasmaOpacity", "plasmaEdgeLine"}) {
     auto adjusted = defaults;
     adjusted[key] = "0";
     w->setProperty("mood", adjusted);
@@ -69,7 +70,11 @@ inline bool check(QQuickWindow *w, Host &host, Soundscape &audio,
   auto mood = catalog["mood"].toMap();
   mood["personaPearlescence"] = "0.79";
   mood["personaPlasma"] = "0.45";
+  mood["plasmaField"] = "#07121e #10624c #35a885";
+  mood["plasmaRim"] = "1.12";
   if (!host.save(path, mood) || host.load(path) != mood ||
+      !host.save(path, {{"plasmaField", "#ffffff"}}) ||
+      !host.load(path).isEmpty() ||
       !host.save(path, {{"personaIdleSpeed", "NaN"}}) ||
       !host.load(path).isEmpty())
     return false;

@@ -4,6 +4,8 @@
 
 The [native study](../../../apps/gyro/native/README.md) supersedes the November design constraints. Daniel supplied a flat atom reference and selected a luminous, smaller pearl framed by three iridescent orbits. Start from a mirrored cross. Keep the inner pair counter-rotating about a fixed axis, with the outer ring inclined to keep the nucleus visible. Preserve the 32-second ambient rhythm, soft light and gentle transitions. The [display](../../../apps/gyro/native/evidence/orb.mp4) and [compact avatars](../../../apps/gyro/native/evidence/desktop.png) share a driver. Live voice, model integration and target hardware qualification remain open.
 
+The [Crux Garden palette](../../../apps/gyro/native/CruxGarden.json) brings the site’s dark glass, iridescent edges, mint accent and typography into the square display. Keep the background deep and quiet with just a suggestion of leaves at the edges.
+
 ## November web reference
 
 **Gyro** is an interactive gyroscope AI persona proof of concept for Crux Garden, authorized November 28, 2026. The web prototype uses **three simple rings**, with recognizable states and selectable styles. The user explicitly removed the earlier complicated core, lattice, engravings and particles; do not restore those from stale notes. They liked the simple LED rings and requested state-specific color/motion/size/effects, other visual styles, sound and per-ring shade variation.

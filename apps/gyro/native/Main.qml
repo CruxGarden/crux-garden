@@ -5,13 +5,13 @@ import QtQuick.Dialogs
 ApplicationWindow {
     id: win
     visible: true
-    width: portrait ? 480 : 1100
-    height: portrait ? 600 : 720
+    width: displayOnly ? 540 : 1100
+    height: displayOnly ? 540 : 720
     minimumWidth: 320
     minimumHeight: 320
     title: "Gyro"
     property var mood: catalog.mood
-    property bool panel: !portrait
+    property bool panel: !displayOnly
     property bool preview: demoMovie
     property bool muted: true
     property bool pads: true
@@ -25,10 +25,16 @@ ApplicationWindow {
     readonly property bool narrow: width < 740
     readonly property int rounding: 16 * parseFloat(mood.radiusSm)
     readonly property int storyDuration: statesMovie ? 32 : 24
-    readonly property var story: statesMovie ? [
-        [0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"],
-        [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]
-    ] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
+    readonly property var story: statesMovie ? [[0, "idle"], [3, "listening"], [7, "thinking"], [11, "uncertain"], [15, "error"], [19, "speaking"], [24, "delighted"], [28, "idle"]] : [[0, "idle", ""], [3, "listening", "What should we plant by the window?"], [8, "thinking", ""], [12, "speaking", "Basil would love that morning light."], [17, "delighted", "And we could make pesto."], [21, "idle", ""]]
+    // Qt may report the variable font family with its default weight suffix.
+    function family(stack) {
+        const name = stack.split(",")[0].replace(/'/g, "").trim();
+        if (name === "Outfit")
+            return outfitFamily;
+        if (name === "Cormorant Garamond")
+            return wordmarkFamily;
+        return name;
+    }
     function change(k, v) {
         const next = Object.assign({}, mood);
         next[k] = String(v);
@@ -171,7 +177,8 @@ ApplicationWindow {
     }
     component Copy: Label {
         color: win.mood.text
-        font.family: win.mood.fontBody.split(",")[0].replace(/'/g, "")
+        font.family: win.family(win.mood.fontBody)
+        font.weight: Number(win.mood.fontWeightBody)
         font.pixelSize: 14 * Number(win.mood.fontScale)
         textFormat: Text.PlainText
     }
@@ -182,16 +189,16 @@ ApplicationWindow {
         implicitWidth: Math.max(68, contentItem.implicitWidth + 24)
         contentItem: Copy {
             text: action.text
-            color: action.chosen ? win.mood.bg : win.mood.text
+            color: action.chosen ? win.mood.accent : win.mood.text
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
         }
         background: Rectangle {
-            color: action.chosen ? win.mood.accent : action.hovered ? win.mood.border : win.mood.surface
+            color: action.chosen ? win.mood.accentMuted : action.hovered ? win.mood.border : win.mood.surface
             radius: win.rounding
-            border.width: action.visualFocus ? parseFloat(win.mood.focusRingWidth) : 0
-            border.color: win.mood.accent
+            border.width: action.visualFocus ? parseFloat(win.mood.focusRingWidth) : 1
+            border.color: action.visualFocus || action.chosen ? win.mood.accent : win.mood.border
         }
     }
     component Section: Column {
@@ -297,19 +304,21 @@ ApplicationWindow {
                 top: parent.top
                 margins: 26
             }
-            font.pixelSize: 24 * Number(win.mood.fontScale)
+            font.family: win.family(win.mood.fontDisplay)
+            font.weight: parseInt(win.mood.fontWeightDisplay) || Font.Medium
+            font.pixelSize: 38 * Number(win.mood.fontScale)
         }
         Copy {
             visible: win.panel || win.preview || win.caption.length > 0
             anchors {
                 top: parent.top
                 horizontalCenter: parent.horizontalCenter
-                topMargin: parent.height * .064
+                topMargin: parent.height * .054
             }
             text: catalog.states[soul.mode].label
-            font.letterSpacing: statesMovie ? 3 : 2
-            font.pixelSize: (statesMovie ? 17 : 14) * Number(win.mood.fontScale)
-            font.capitalization: Font.AllUppercase
+            font.letterSpacing: statesMovie ? 5 : 3
+            font.pixelSize: (statesMovie ? 19 : 16) * Number(win.mood.fontScale)
+            font.capitalization: Font.AllLowercase
             color: large.tint
         }
         Copy {
@@ -514,6 +523,7 @@ ApplicationWindow {
                     Action {
                         text: "State color"
                         onClicked: {
+                            picker.token = soul.prefix + "Color";
                             picker.selectedColor = soul.hue;
                             picker.open();
                         }
@@ -534,6 +544,54 @@ ApplicationWindow {
                 }
                 Section {
                     title: "Mood"
+                    Copy {
+                        text: "Plasma palette"
+                    }
+                    Row {
+                        spacing: 8
+                        Repeater {
+                            model: ["Midnight", "Canopy", "Leaf", "Glass", "Accent", "Text"]
+                            Button {
+                                required property int index
+                                required property string modelData
+                                width: 40
+                                height: 32
+                                Accessible.name: modelData
+                                ToolTip.visible: hovered
+                                ToolTip.text: modelData
+                                readonly property string token: index < 3 ? "plasmaField" : ["plasmaTint", "accent", "text"][index - 3]
+                                background: Rectangle {
+                                    color: parent.index < 3 ? large.field[parent.index] : parent.index === 3 ? large.glassTint : win.mood[parent.token]
+                                    radius: win.rounding
+                                    border.color: parent.visualFocus || parent.hovered ? win.mood.accent : win.mood.border
+                                }
+                                onClicked: {
+                                    picker.token = token;
+                                    picker.fieldIndex = index;
+                                    picker.selectedColor = background.color;
+                                    picker.open();
+                                }
+                            }
+                        }
+                    }
+                    Dial {
+                        label: "Rim light"
+                        token: "plasmaRim"
+                    }
+                    Dial {
+                        label: "Rim width"
+                        token: "plasmaRimWidth"
+                        limit: 3
+                    }
+                    Dial {
+                        label: "Glass opacity"
+                        token: "plasmaOpacity"
+                        limit: 1
+                    }
+                    Dial {
+                        label: "Edge highlight"
+                        token: "plasmaEdgeLine"
+                    }
                     Row {
                         spacing: 6
                         Action {
@@ -566,7 +624,17 @@ ApplicationWindow {
     }
     ColorDialog {
         id: picker
-        onAccepted: win.change(soul.prefix + "Color", selectedColor.toString())
+        property string token
+        property int fieldIndex
+        onAccepted: {
+            if (token === "plasmaField") {
+                const colors = large.field.slice();
+                colors[fieldIndex] = selectedColor.toString();
+                win.change(token, colors.join(" "));
+            } else {
+                win.change(token, selectedColor.toString());
+            }
+        }
     }
     FileDialog {
         id: reader
