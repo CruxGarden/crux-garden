@@ -12,21 +12,53 @@ Use muted, translucent sage for the panels, deep green for their text and pearl 
 
 ## Home layout
 
-The selected study places the five tabs at upper left, aligned with the greeting. The clock, settings and search sit opposite. Gyro appears once in the scene. The only lower control is the compact Understory player at right. The player and tabs share the same frosted panel, type size, height and corner treatment. Keep the area around the central flowers open. The tabs slide up and the player slides down when the controls recede.
+One open row holds the tabs at left and soundscape, clock, settings and search at right. Only the active tab has a frosted surface. The canopy darkens gently behind the row. Preserve the open space below it.
 
-Search retains the prototype’s scripted Gyro entry point. The player toggles the soundscape. The tab labels are illustrative. Mood selection belongs in Settings in the proposed design. The study does not implement the picker or change the OS settings menu. The TV menu target still lines up with the settings glyph. Real typed search must work with AI off.
+**When Home has nothing to show, put Gyro in the center.** Center its pearl horizontally, just below the screen midpoint, and keep its size constant as content comes and goes. With content present, divide the usable width into two equal columns. Their centers sit at 256 and 704 on the 960 by 540 stage. Put the content on the left by default and let the viewer swap sides. A greeting can sit directly on the landscape. Independent artwork or an event can occupy one bounded display panel. The study lets the viewer choose the layout and the content independently.
+
+The camera reframes the nearest flowers to leave room for the rings, and the lighter opening in the canopy follows the occupied side. Gyro still lights the scene from its actual position. Lower the contrast of luminous petals and soften the folds while the header is present. Restore their detail as Gyro approaches during idle. Keep the flower and ring material related.
+
+### Which tab would you pick?
+
+Try three destinations on TV. These labels are a proposal. The old Files, Media and Library tabs could all plausibly lead to the same video.
+
+| Tab | What the viewer wants | Study example |
+| --- | --- | --- |
+| Home | Spend time with Gyro or glance at a chosen display | A quiet center, one panel or a carousel |
+| Library | Find something saved or pick up where they left off | A film with its playback position |
+| Apps | Open a tool or start an activity | Files, Photos, Music, Calendar, Games and Smart Home |
+
+A family video belongs in Library. Opening Files to rename the original or Photos to make an album starts in Apps. Keep the existing offline reading collection available within Library. Later, test pinning frequently used destinations without expanding the default row. Validate the wording with people trying to find a video, resume a book and schedule an event from the couch.
+
+Keep the header and camera steady between two occupied views. Fade and lower the outgoing panel before raising the next. Follow the latest selection, even on a quick reversal. Only move Gyro when the space it needs changes. Back returns to the chosen Home composition. Reduced motion switches directly and stops automatic paging.
+
+### Try it in the desktop study
+
+Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. A click selects an option directly. Return or Escape closes the chooser. The normal desktop study remembers the two choices in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
+
+| Preview | How to see it |
+| --- | --- |
+| Home | First launch centers Gyro. C toggles the panel, S swaps sides. |
+| Display | Choose Picture, Today, Weather or Greeting, or use `--picture`, `--tasks`, `--weather` or `--greeting`. |
+| Carousel | `--carousel` cycles through artwork, daily tasks and weather every 12 seconds. Click the panel or press N to advance. |
+| Sample event | `--event` shows Family game night. Add `--swap` to start with content at right. |
+| Layout chooser | `--customize` opens a temporary preview with the chooser visible. |
+| Tabs | Press Left or Right, or click a tab. Escape from Library or Apps returns Home. |
+| Film | Use one of `--layout-tour`, `--carousel-tour` or `--tab-tour` at a time. The carousel film shortens each page to 6.3 seconds. |
+
+All panel content is illustrative. The lake is drawn procedurally. The study reads no personal photos, calendar, weather or playback history. The app tiles and playback card demonstrate transitions only. Search opens the scripted Gyro interaction. The player toggles the soundscape. Typed search independent of AI, actual destinations, a Mood picker and pinning still need design and implementation.
 
 ## Frosted panels
 
 Preview night with `"$app" --night --calm --silent`. For a matched capture, use `--still 0 --hd --night --calm --silent`. The same frame starts the sunrise. Without either flag the study still opens in daylight. If both flags are present sunrise takes priority.
 
-Use the same frosted surface and tint opacity in both lighting conditions. At night the tint deepens from sage to eucalyptus, refraction recedes, and the rims pick up just a trace of the pearl. Keep the brightest iridescence on Gyro and the flowers. The panel labels use cooler, softer inks at night. Keep the floating greeting and date independent of the panel palette.
+Use the same frosted surface and tint opacity in both lighting conditions. At night the tint deepens from sage to eucalyptus, refraction recedes, and the rims pick up just a trace of the pearl. Keep the brightest iridescence on Gyro and the flowers. The active label uses soft ink at night. Keep the other labels and optional greeting independent of the selection palette.
 
 The first night trial used a lighter green that gave the panels too much visual weight. In matched 1080p snapshots of the original glass and the deeper frost, the brightest pixel along the central search rim fell from 0.327 to 0.068 in relative luminance. The previous search label had about 8:1 contrast in that frame, estimated from peak label and median panel luminance. These measurements predate the compact search icon. This is a visual study. Check other frames and the change of text color on a real TV before adopting it.
 
 ## Sunrise
 
-Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The camera stays in the daylight study’s framing so the transition never swaps scenes. Reduced motion starts in daylight. The default study without this flag still opens in daylight. The capture uses a fixed morning time. This is a preview of the lighting change only, with no new scheduling or settings behavior.
+Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The lighting changes within the same scene. Reduced motion starts in daylight. The default study without this flag still opens in daylight. The capture uses a fixed morning time. This is a preview of the lighting change only, with no new scheduling or settings behavior.
 
 Render the far stems and flowers at one quarter of the width and height. Gather 36 samples over a circular aperture in the foreground pass before drawing the nearer stems, flowers, Gyro and glass. Check for fine detail surviving on the closest petals while the background recedes. The panel tint changes continuously. The text and icons switch polarity together around 13 seconds to avoid fading through the glass color. Check contrast on a TV before integration.
 
@@ -62,6 +94,6 @@ The [patch](scene.patch) applies only to the prepared scene. If the baseline cha
   -crf 16 -maxrate 2850k -bufsize 3800k -preset fast -an -movflags +faststart Sunrise.mp4
 ```
 
-Remove `--idle-tour` and change the output name to `Sunrise-Home.mp4` for the same morning with the panels in view. Both recordings decoded to 720 frames at 1080p and 30 fps.
+Remove `--idle-tour` to keep the header visible throughout sunrise. Substitute `--layout-tour` for the column comparison or `--tab-tour` for the navigation study. Use separate output names.
 
 Tested December 13 on an Apple M3 Pro with Qt 6.9.3. The embedded scene and Home → Gyro → Home checks passed. The preview uses the existing accelerated idle tour. It does not change the device timeout or add a runtime theme switch. Check real TV readability and low-end GPU cost before adopting the additional shader work.

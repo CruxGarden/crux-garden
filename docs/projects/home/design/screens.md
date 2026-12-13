@@ -6,7 +6,7 @@ The 124 concepts include alternate states, permission prompts and recovery paths
 
 ## Home
 
-These earlier mockups show the original controls. The [current Home study](../../../../experiments/plasma-daylight/README.md#home-layout) places tabs at upper left, search beside settings at upper right and the compact player alone at lower right.
+These earlier mockups show the original controls. The [current Home study](../../../../experiments/plasma-daylight/README.md#home-layout) groups controls at the top. Gyro is centered with no content and shares two reversible columns with an optional display. The study proposes Home, Library and Apps for the top row. The sections below group features for review and do not prescribe tabs.
 
 - 001 · [Home](screens/home.jpg)
 - 002 · [Apps](screens/apps.jpg)

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Home layout](experiments/plasma-daylight/README.md#home-layout).** Tabs align with the greeting at upper left. Clock, settings and search sit at upper right. The compact player is the only lower panel, aligned right. Removed the second Gyro, search bar and Mood chip from this study. Settings is the proposed location for Mood selection. The public build is unchanged.
+**December 13 · [Home navigation and display](experiments/plasma-daylight/README.md#home-layout).** Daniel wants an open header with frost only on the active tab, a customizable Home and animated panel changes. Center Gyro when Home is empty. Offer either side for a single display or a carousel. The study moves playback to the top and softens nearby flowers until idle. Try Home, Library and Apps to reduce overlap. The labels and optional pinned shortcuts are proposals. Validate finding a film, resuming a book and scheduling an event on TV. Integrations and public builds remain unchanged.
 
 **December 13 · [Frosted Plasma panels](experiments/plasma-daylight/README.md#frosted-panels).** Daniel wants a quieter, unified surface so Gyro and the forest lead. The native study uses deep eucalyptus at night, muted sage by day and less reflected light on night rims. Use `--night` to hold the dark treatment or `--sunrise` to compare the two. The released Mood is unchanged.
 
