@@ -1,5 +1,7 @@
 # Crux Garden OS
 
+[Install from USB or in a VM](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
+
 **Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. The [Home installer POC](../../../os/poc/README.md) passed offline installation on x86-64 and ARM64 UEFI VMs. [Try Crux Garden](../../../os/poc/TRY.md) covers the desktop apps, browser and USB runners. The [OS-13 test](../../../os/tests/bootc/README.md) passed offline staging, reboot and manual rollback with synthetic data on x86-64 KVM. Recovery, a durable update source and [physical trials](first-install.md) remain open.
 
 ## Foundation to evaluate

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · OS quick start.** Share the [general installation guide](docs/projects/os/install.md) or [two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf) for alpha.1. The public ISO boots an installer. The temporary USB runner and other previews are separate private builds. Both download URLs and the checksum manifest were checked. Physical USB boot remains unverified.
+
 **December 12, 2026 · Graphics readiness.** Checked the x86-64 alpha.1 OCI files, RPM database and published inventory. RadeonSI and AMDGPU are present. RTX lacks the NVK userspace driver. See the [graphics check](docs/projects/os/first-install.md#graphics-and-motion). On the separate Omarchy TV build, Qt logged 3,600 swaps in 30.024 s at 3840 × 2160 with a proprietary RTX 5080 driver. Do not extrapolate that result to the ISO.
 
 **December 12, 2026 · OS-13.** The [x86-64 lab](os/tests/bootc/README.md) booted alpha.1 from emulated USB, installed offline, staged a marker layer, rebooted into it and rolled back. Synthetic edits from both deployments survived. The fixture supplies a local source missing after normal installation. No feed ships. Use the [first physical test checklist](docs/projects/os/first-install.md) on an isolated spare PC. Record GPU, HDMI output, two boots and poweroff before claiming hardware support.

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · OS quick start.** Share the [general installation guide](docs/projects/os/install.md) or [two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf) for alpha.1. The public ISO boots an installer. The temporary USB runner and other previews are separate private builds. Both download URLs and the checksum manifest were checked. Physical USB boot remains unverified.
+
 **December 12, 2026 · Graphics readiness.** Start the [physical trial](docs/projects/os/first-install.md#graphics-and-motion) with integrated Radeon graphics. Before RTX testing, build an x86-64 candidate with Fedora mesa-vulkan-drivers, check NVK and its manifest in the image and log the actual GL renderer and frame intervals on hardware. Keep the original release immutable.
 
 **December 12, 2026 · OS-13.** [Offline update and rollback](os/tests/bootc/README.md) passed on the x86-64 VM with a test layer and persistent synthetic files and SQLite data. OS-13 is partial. Next test [bare metal on a spare disk](docs/projects/os/first-install.md), recovery from failed boot, a signed update source and data compatibility across application versions.
