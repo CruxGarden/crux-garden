@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 12, 2026 · Signed previews.** [0102 · Release trust](docs/adr/0102-os-preview-trust.md) · [Install and update](docs/projects/os/preview.md) · [Operations](os/release/README.md). Provisioned the signing stack. Verified the x86-64 disk's owner setup and a signed local update followed by recovery from a broken Home. The original ISO does not acquire an updater. Check the actual main workflow and release before reporting promotion.
+**December 12, 2026 · Signed OS previews.** [Release and verification](docs/projects/os/README.md) · [Install and update](docs/projects/os/preview.md) · [Operations](os/release/README.md) · [ADR 0102](docs/adr/0102-os-preview-trust.md). The [first signed delivery](https://github.com/CruxGarden/crux-garden/actions/runs/49050801120) verified and published both ISOs, both persistent disk images and the update channel. The live update test found a shutdown ordering issue on the alpha.5 direct disk. Keep the OSTree bind mount and mask only the competing GPT automount. The same update finalized after the fix, passed the first-boot health check and retained data. Use newer media for fresh installs. Verify the [corrected candidate](https://github.com/CruxGarden/crux-garden/actions/runs/49056210191) and subsequent main publication before recommending it.
 
 **December 12, 2026 · OS first.** Complete signed x86-64 and ARM64 installation, main-branch delivery, automatic updates and recovery before resuming standalone packaging. The [device controls](docs/projects/os/README.md#device-candidate) passed an x86-64 USB install and power cycle in KVM. Physical GPU tests remain open.
 

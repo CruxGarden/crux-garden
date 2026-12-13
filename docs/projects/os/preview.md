@@ -2,6 +2,10 @@
 
 [Download the guide as a PDF](Crux-Garden-OS-Signed-Preview.pdf)
 
+### Existing alpha.5 direct disks
+
+For a fresh install, use a preview newer than 0.2.0-alpha.5. If you already wrote the alpha.5 **raw disk**, press **Ctrl+Alt+F2**, sign in as **owner**, run `sudo systemctl mask boot.automount` and restart before checking for updates. This keeps the OS boot mount available during shutdown. Skip this step on ISO installs and newer disks. If the upgrade did not take, check `cat /usr/share/crux-os/sequence` and `sudo crux-update status`. An attempted release number can be higher than the installed one. A newer signed release can still install.
+
 ## Download and verify
 
 Start with a virtual machine (VM) or a spare drive. This 0.2 preview opens a scripted Home and Gyro demo. Back up your files before installing. **0.1.0-alpha.1** has no updater and needs a fresh install.
@@ -38,7 +42,7 @@ Check the first result against the trusted key fingerprint below. Require **Veri
 
 1. **USB** · In [balenaEtcher](https://etcher.io/) select the ISO, choose an empty USB stick (8 GB suggested) and flash. Wait for verification. Decline any prompt to format it. Boot the target machine from the USB’s UEFI entry.
 2. **Or VM** · Create a UEFI Linux VM with 4 virtual CPUs, 8 GiB of RAM and a blank 40 GiB disk. Attach the ISO as a DVD. For Apple Silicon with Parallels, choose ARM64, VirtIO graphics and turn off 3D acceleration.
-3. Choose the media test and install entry. Wait for the text menu. Type an option number and press **Enter**. Use **c** and Enter to continue.
+3. Choose the media test and install entry. If an ARM VM displays a blank screen, check its serial console for the installer menu. Wait for the text menu. Type an option number and press **Enter**. Use **c** and Enter to continue.
 4. Open **Installation Destination**. Select just the blank disk, then **Use Free Space** and **Standard Partition**. If you see unexpected disks or a request to reclaim space, quit with **q** from the main menu.
 5. In **User creation**, choose a username and password. Keep **Administrator** enabled. Check the disk again and press **b** and Enter to install. Eject the USB or DVD when finished and reboot.
 
