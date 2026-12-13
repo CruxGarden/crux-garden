@@ -36,7 +36,7 @@ test "$(crux-home --version)" = "$(rpm -q --qf '%{VERSION}' crux-garden-home-pre
 runuser -u tester -- crux-home --check-scene
 render() {
     runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-        timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$@"
+        timeout --kill-after=10s 210s xvfb-run -a -s "-screen 0 1280x720x24" "$@"
 }
 render crux-home --smoke-test --screenshots
 render crux-installer --screenshot --expect-disks

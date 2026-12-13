@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 13 · Installer capture.** Wait for a fresh Qt frame after the metadata request, log cold-start timing and check the rendered nucleus. Both lighting modes passed locally with nine lit samples on M3 Pro. Verify Fedora ARM on the next [Installer run](https://github.com/CruxGarden/crux-garden/actions/workflows/os-installer.yml). Keep all source kits for seven days and record the Mac helper digest and revision.
+
+**December 13 · Evaluation checkpoint at cb7eb00.** [Home 27](https://github.com/CruxGarden/crux-garden/actions/runs/49161510389) passed all four package builds, Windows graphics and assembly. Publication was skipped. [Installer 13](https://github.com/CruxGarden/crux-garden/actions/runs/49161510321) passed Mac, Ubuntu and Fedora x86_64. Fedora ARM64 timed out during installed capture. Windows passed. Recheck [OS 15](https://github.com/CruxGarden/crux-garden/actions/runs/49161510320) before promotion. Public versions are unchanged.
+
 **December 13 · [Frosted Plasma icons](https://github.com/CruxGarden/crux-garden/pull/5).** Draft #5 adds color to the same frost used by the panels. On Apps, press C or open Settings → Icons to compare Mist, Bloom (default) and Prism without leaving the screen. The normal desktop profile remembers the choice. OS choices last for the session. Review on a TV before promotion. Use the latest revision of #5 for evaluation. It targets #3 and includes the runtime codec change from #4.
 
 **December 13 · [Interactive Plasma evaluation](experiments/plasma-daylight/README.md#try-the-demo).** Daniel wants the same design across OS images, standalone Home and the Installer UI. Branch `codex/plasma-evaluation` uses the desktop draft as its base and includes the OS codec restriction from draft #4. Test Night, Daylight and Local time, Home arrangements, twelve Library and Apps previews, scripted conversations and history. The helper uses the same scene and still selects only signed releases. A merge into main starts OS publication and needs Daniel’s approval. No release or channel changes yet.

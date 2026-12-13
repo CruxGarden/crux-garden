@@ -52,3 +52,7 @@ For a signing rehearsal on a dedicated Windows host, supply `-Thumbprint` with t
 The [earlier Windows run](https://github.com/CruxGarden/crux-garden/actions/runs/49143662761/job/151174342977) saved a screenshot even though the HLSL compiler rejected dynamically indexed vector writes in Gyro. The [Windows shader preparation](direct3d.cmake) uses constant components for the three ring masks and explicitly samples the single panorama level. The installed check requires a visible nucleus and dark background. Shader compilation errors also fail the check. Other platforms keep the shared shader unchanged.
 
 [Windows 0.1.9](https://github.com/CruxGarden/crux-garden/actions/runs/49144988654/job/151178653497) passed the installed Direct3D test at 1000 × 640. Its screenshot shows both the garden and Gyro. It selected the authenticated OS alpha.12 feed. This check uses the software Direct3D renderer on the Windows runner. It leaves physical GPU and trusted publisher tests open.
+
+### Cold-start checks
+
+The installed `--screenshot` test authenticates the public catalog and waits for a frame with the chooser. It saves Installer.png and checks for the bright nucleus at the center of Gyro. Inspect the QML, first frame, catalog and capture timestamps separately when debugging slow software renderers. The in-app deadline is 180 seconds and the Fedora and Windows runners enforce 210 seconds outside the process. Normal network deadlines and verification still apply. Use a fresh scratch directory for each capture.

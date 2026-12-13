@@ -39,7 +39,7 @@ jobs:
         with:
           name: installer-input
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
   check:
     needs: kit
@@ -118,6 +118,7 @@ jobs:
             cmp "$app/Contents/Resources/licenses/Qt-Third-Party-Notices.txt" installer/qt/Qt-Third-Party-Notices.txt
             "$app/Contents/MacOS/Crux Garden Installer" --screenshot
             test -s Installer.png
+            (cd installer && printf '%s\n' "$GITHUB_SHA" > SOURCE && shasum -a 256 ./*.dmg > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
           fi
       - if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -125,6 +126,8 @@ jobs:
           name: Installer-test-macOS-arm64
           path: |
             installer/*.dmg
+            installer/SOURCE
+            installer/SHA256SUMS
             installer/qt/
             Installer.png
           retention-days: 7

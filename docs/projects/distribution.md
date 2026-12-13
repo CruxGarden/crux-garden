@@ -24,7 +24,7 @@ Each workflow's `on.push.paths` list determines which files start it. For exampl
 
 ## Promote tested Fedora RPMs
 
-After both desktop workflows succeed on the same main push, an authorized maintainer can run [Publish tested Fedora previews](../../.github/workflows/fedora-preview.yml) on main. Supply the **run IDs** from the two Actions URLs while their artifacts still exist. Installer inputs expire after one day. The workflow checks the revision, workflow identities, package versions, names, architectures and digests. It publishes only the four Fedora 44 RPMs, their scene source kits and supporting metadata under a separate `fedora-preview-N` tag. The source checkout at the tag includes the Installer code.
+After both desktop workflows succeed on the same main push, an authorized maintainer can run [Publish tested Fedora previews](../../.github/workflows/fedora-preview.yml) on main. Supply the **run IDs** from the two Actions URLs while their artifacts still exist. Both source kits and the package artifacts expire after seven days. The workflow checks the revision, workflow identities, package versions, names, architectures and digests. It publishes only the four Fedora 44 RPMs, their scene source kits and supporting metadata under a separate `fedora-preview-N` tag. The source checkout at the tag includes the Installer code.
 
 GitHub attests the promotion, which verifies the attestations before publication. [Users verify the RPMs before running DNF](../../tools/distribution/fedora-notes.md). This manual preview path is independent of the multi-platform updater, the OS channel and the Home release switch. The protected Mac and Windows distribution paths still require their own signing and dependency review.
 
