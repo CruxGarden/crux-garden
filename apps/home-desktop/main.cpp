@@ -13,6 +13,7 @@
 #include <QTimer>
 #include "garden.h"
 #include "idle.h"
+#include "FrameStats.h"
 #include "demo-check.h"
 
 #ifdef HOME_DEVICE
@@ -59,6 +60,8 @@ int main(int argc, char **argv) {
     QQuickStyle::setStyle("Basic");
 #ifdef HOME_DEVICE
     OsControls controls;
+#else
+    FrameStats controls;
 #endif
     QQmlApplicationEngine engine;
     const auto bin = app.applicationDirPath();
@@ -72,6 +75,7 @@ int main(int argc, char **argv) {
     engine.addImportPath(bin + "/../lib/crux-home/plasma");
 #endif
     auto context = engine.rootContext();
+    context->setContextProperty("frameStats", &controls);
     QFile catalog(":/persona.json");
     if (!catalog.open(QFile::ReadOnly)) return 1;
     const auto data = QJsonDocument::fromJson(catalog.readAll()).toVariant().toMap();
@@ -145,13 +149,13 @@ int main(int argc, char **argv) {
     if (!window) return 2;
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
     window->setMinimumSize({480, 270});
+    controls.attach(window);
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");
     if (!panel) {
         qCritical() << "Missing device controls";
         return 16;
     }
-    controls.attach(window);
     if (args.contains("--check-device")) {
         // Test the same shortcuts as the console without dispatching a power action.
         if (!QMetaObject::invokeMethod(window, "quitOrMenu") || !panel->property("opened").toBool()
@@ -228,7 +232,7 @@ int main(int argc, char **argv) {
         });
     }
     if (capture) return gardenCapture(window,args);
-    if (timeout>0 && !idleTour) new GardenActivity(window);
+    if (!idleTour) new GardenActivity(window);
     if (!args.contains("--smoke-test")) {
         auto sounds = soundscape(window);
         if (args.contains("--audio-check")) {

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Screen testing](experiments/plasma-daylight/README.md#compare-screens).** [Draft #5](https://github.com/CruxGarden/crux-garden/pull/5) adds the Settings side panel, visual Layout and Icons choices, a live 48-second tour (F9), fullscreen on desktop (F11) and shared F8 performance measurements. Installer now checks all four candidate packages and records a combined [test report](docs/projects/distribution.md#test-one-design-on-several-screens). Confirm all three workflows for the same revision before testing. The release gates remain in force.
+
 **December 13 · Installer capture.** Wait for a fresh Qt frame after the metadata request, log cold-start timing and check the rendered nucleus. Both lighting modes passed locally with nine lit samples on M3 Pro. Verify Fedora ARM on the next [Installer run](https://github.com/CruxGarden/crux-garden/actions/workflows/os-installer.yml). Keep all source kits for seven days and record the Mac helper digest and revision.
 
 **December 13 · Evaluation checkpoint at cb7eb00.** [Home 27](https://github.com/CruxGarden/crux-garden/actions/runs/49161510389) passed all four package builds, Windows graphics and assembly. Publication was skipped. [Installer 13](https://github.com/CruxGarden/crux-garden/actions/runs/49161510321) passed Mac, Ubuntu and Fedora x86_64. Fedora ARM64 timed out during installed capture. Windows passed. Recheck [OS 15](https://github.com/CruxGarden/crux-garden/actions/runs/49161510320) before promotion. Public versions are unchanged.
@@ -133,6 +135,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Native screen checks.** Both Qt configurations passed navigation, looping, interruption and draft restoration. A fresh OS kit matched local sources. Decoded a 1,440-frame showcase and inspected the four settings captures. The Fedora ARM [Installer check](https://github.com/CruxGarden/crux-garden/actions/runs/49163427298/job/151237530259) passed install, upgrade and rollback. Its first software-rendered frame arrived at 40.744 seconds, beyond the former 40-second deadline. Watch the new combined report and both image builds. No physical display qualification yet.
 
 **December 13 · Distribution spot check.** Authenticated alpha.12 with check-installer --live. All four public image links served 32-byte ranges and both GitHub release pages loaded. Installer job 151231467096 passed both unit test runs and installed the baseline RPM before capture exited 8. Check startup timing separately from feed access. Windows capture timed out on the preceding revision. Do not infer an ARM OS failure from the separate helper workflow.
 

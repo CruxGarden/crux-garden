@@ -6,10 +6,16 @@ This branch promotes the [Plasma Garden](../plasma-garden/README.md) study into 
 
 Start with a keyboard and pointer. Use invented information on shared screens. This is a scripted demo with no microphone capture, model calls or personal media. Layout, display and icon choices persist in the desktop study profile. The OS uses session choices. A restart clears the sample conversation session by default.
 
-1. Pick the sliders at the top or press **U**. Choose a layout, display, lighting and icon color. Use the arrows and Return, or click. Try **D** for day or night, **C** to toggle the Home display or cycle icon colors in Apps, **S** to swap sides, **N** to advance the carousel, **M** for sound and **W** for rain. Close settings before trying the shortcuts.
+1. Pick the sliders at the top or press **U**. Each row shows its current value. Open Layout for a miniature preview or Icons for swatches. Use the arrows and Return, or click. Escape backs out one level. Try **D** for day or night, **C** to toggle the Home display or cycle icon colors in Apps, **S** to swap sides, **N** to advance the carousel, **M** for sound and **W** for rain. Close settings before trying the shortcuts.
 2. Move left and right across the tabs. In Library or Apps, use Down to browse, arrows to move, Return to open a preview and Escape to go back. Click any card directly. Left and Right browse the examples. Choose **Open sample chat** for the related conversation. These twelve previews illustrate content and do not launch software or play media.
 3. Click Gyro, use the search icon or press Space. Switch Focus and Chat with Tab outside a field. Press Return to focus the input and Return again to submit. Ask about flowers or game night. In Chat, choose History or press Ctrl+H outside a field. Use arrows and Return, or search and click a title. Ctrl+N creates a thread on Linux and Windows. Use Command+N on Mac.
-4. Escape steps back. **H** hides or restores Home. On the OS, **F8** shows performance and **F12** opens system controls. The desktop accepts **Q** to quit. These letter shortcuts are inactive while typing.
+4. Escape steps back. **H** hides or restores Home. Use **F8** on either build for performance. On the OS, **F12** opens system controls. The desktop accepts **Q** to quit. These letter shortcuts are inactive while typing.
+
+### Compare screens
+
+From Home open **Settings → Play demo** or press **F9**. The 48-second loop drives the live Qt scene through sunrise, Today, Library, Apps, Focus, Chat, History and Gyro exploring the forest. It uses sample topics even if the session already contains messages. Press Escape or click to stop and return to the prior view. Starting the loop is disabled when motion is paused or reduced. On desktop press **F11** for fullscreen. The OS already starts fullscreen.
+
+Press **F8** before or during playback. The overlay reports the renderer, window pixels, frame swaps per second and the 95th percentile frame interval over about two seconds. A 60 Hz screen has a 16.7 ms frame budget. The panel measures Qt swaps. It cannot establish display latency or GPU utilization. Record cold startup separately. On desktop you can start in the same scene with `--fullscreen --showcase --stats`. Compare the default against `--eco` on slow systems. Use the same display mode and close other GPU workloads. Do not enable sound on shared displays without checking the volume.
 
 For each screen record resolution, scaling, GPU, input, text readability, frame pacing, panel contrast and clipping during transitions. Test quick reversals, idle wake and returning from a sample with a draft. Use the OS stats overlay while moving between screens. Keep the same lighting and forest quality for comparisons.
 
@@ -84,7 +90,7 @@ Identify the participant, distinguish a person from an AI, and show clearly when
 
 ### Desktop study options
 
-Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. A click selects an option directly. Return or Escape closes the chooser. The normal desktop study remembers layout, display and icon finish in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
+Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. Return opens a row or confirms a choice. Escape returns to the list or closes it. A click opens a row or selects an option. The normal desktop study remembers layout, display and icon finish in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
 
 | Preview | How to see it |
 | --- | --- |

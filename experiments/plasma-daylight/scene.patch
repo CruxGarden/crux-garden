@@ -490,7 +490,7 @@
 +    }
 +    readonly property var sky: Palette.daylight
 +    readonly property var icons: sky.icons
-+    readonly property real dawn: !sunrise ? lightLevel : !systemStill ?
++    readonly property real dawn: showingDemo ? demoDay : !sunrise ? lightLevel : !systemStill ?
 +        Math.min(1,Math.max(0,(fieldTime-sky.firstLight)/(sky.fullSun-sky.firstLight))) : 1
 +    readonly property real glassLight: smooth((dawn-sky.tintMidpoint)/sky.tintSpan+.5)
 +    function material(low, high) { return low + (high-low)*glassLight }
@@ -518,7 +518,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,13 +58,206 @@
+@@ -37,13 +58,238 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers the layout, content and icon finish. Recordings and
@@ -536,13 +536,34 @@
 +    readonly property int startTab: args.includes("--library") ? 1 : (args.includes("--apps") || appTour) ? 2 : 0
 +    readonly property bool explicitLayout: startTab!==0 || example || sample!==0 || args.includes("--carousel") ||
 +        args.includes("--swap") || args.includes("--customize") || layoutTour || tabTour || carouselTour
-+    property int arrangement: args.includes("--swap") ? 2 : (explicitLayout && startTab===0 && !layoutTour && !tabTour && !carouselTour) ? 1 : 0
++    property int arrangement: args.includes("--swap") ? 2 : (explicitLayout && !args.includes("--customize") && startTab===0 && !layoutTour && !tabTour && !carouselTour) ? 1 : 0
 +    property int choice: sample
 +    property bool customizing: args.includes("--customize")
 +    property int finish: args.includes("--mist") ? 0 : args.includes("--prism") ? 2 : 1
 +    readonly property var settingsRows: [layouts, choices, lighting, icons.finishes]
 +    readonly property var settingsValues: [arrangement, choice, lightChoice, finish]
-+    onCustomizingChanged: if(customizing) choiceRow=activeTab===2 ? 3 : 0
++    property bool settingsDetail: false
++    property int detailIndex: 0
++    onCustomizingChanged: {
++        settingsDetail=false
++        if(customizing) choiceRow=activeTab===2 ? 3 : 0
++    }
++    function openSetting(index) {
++        if(settingsDetail) {
++            settingsDetail=false
++            choose(choiceRow,index)
++        } else if(index===4) playDemo()
++        else if(index===5) {
++            customizing=false
++            if(television) deviceOverlay.item.openMenu()
++            else if(visibility===Window.FullScreen) showNormal()
++            else showFullScreen()
++        } else {
++            choiceRow=index
++            detailIndex=settingsValues[choiceRow]
++            settingsDetail=true
++        }
++    }
 +    Shortcut {
 +        sequence: "C"; autoRepeat: false
 +        enabled: win.headerEnabled && win.activeTab===2
@@ -578,6 +599,9 @@
 +            }
 +            layoutTime=layoutTarget
 +        }
++        if(capture && customizing && args.includes("--settings-icons")) openSetting(3)
++        if(capture && customizing && args.includes("--settings-layout")) openSetting(0)
++        if(args.includes("--showcase") && !args.includes("--check-demo")) playDemo()
 +    }
 +    function choose(row, value) {
 +        choiceRow=row
@@ -611,6 +635,8 @@
 +            if(activeTab===2) appIndex=preview-4
 +            else libraryIndex=preview
 +        } else if (customizing) {
++            if(settingsDetail) { if(step<0) settingsDetail=false; else openSetting(detailIndex); return }
++            if(choiceRow>=4) { choiceRow=step<0 && !frozen ? 4 : 5; return }
 +            const count=settingsRows[choiceRow].length
 +            choose(choiceRow,(settingsValues[choiceRow]+step+count)%count)
 +        } else if(activeTab===1 && libraryIndex>0) {
@@ -699,7 +725,13 @@
 +    }
 +    Shortcut { sequence: "D"; autoRepeat: false; enabled: win.headerEnabled || (win.customizing && !win.menuOpen); onActivated: win.lightChoice=win.lightChoice===1?0:1 }
 +    function vertical(step) {
-+        if(customizing) choiceRow=Math.max(0,Math.min(settingsRows.length-1,choiceRow+step))
++        if(customizing) {
++            if(settingsDetail) detailIndex=Math.max(0,Math.min(settingsRows[choiceRow].length-1,detailIndex+step))
++            else {
++                choiceRow=Math.max(0,Math.min(5,choiceRow+step))
++                if(choiceRow===4 && frozen) choiceRow+=step
++            }
++        }
 +        else if(activeTab===1) libraryIndex=step<0 ? (libraryIndex>0 ? 0 : -1) : libraryIndex<0 ? 0 : Math.max(1,libraryIndex)
 +        else if(step<0) appIndex=Math.max(-1,appIndex-4)
 +        else if(appIndex<0) appIndex=0
@@ -730,14 +762,20 @@
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -61,5 +275,5 @@
+@@ -53,4 +299,5 @@
+     function activity() {
+         inactive = 0
++        if (showingDemo) { stopDemo(); return }
+         if (!exploring) return
+         exploring = false
+@@ -61,5 +308,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -103,9 +317,62 @@
+@@ -103,11 +350,64 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !weatherTour && !noWeather && !frozen && !weatherActive
@@ -800,8 +838,11 @@
 +            highlightPosition=systemStill || Math.abs(distance)<.0001 ? activeTab :
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
-         if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,25 +390,44 @@
+-        if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
++        if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
+         if (weatherTour && !startHome && !noGyro) {
+             quiet = cycle<8.25 || cycle>=19.75
+@@ -123,25 +423,45 @@
      }
      function toggleHome() {
 +        if(preview>=0) { preview=-1; return }
@@ -822,7 +863,7 @@
 -        if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
 +        if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
 +        else if(preview>=0) discuss()
-+        else if(customizing) customizing=false
++        else if(customizing) openSetting(settingsDetail ? detailIndex : choiceRow)
 +        else if(engaged) {
 +            if(historyOpen) selectTopic(historyCursor)
 +            else composer.forceActiveFocus()
@@ -837,7 +878,8 @@
 +        if(engaged && editingText) { clearInput(); return }
 +        if(engaged && historyOpen) { showHistory(false); return }
 +        if(engaged && reading) { changeView(false); return }
-+        if (customizing) customizing=false
++        if (customizing && settingsDetail) settingsDetail=false
++        else if (customizing) customizing=false
 +        else if(libraryIndex>=0 && !engaged) libraryIndex=-1
          else if (engaged) leave()
 -        else enter()
@@ -856,7 +898,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,4 +437,195 @@
+@@ -151,4 +471,196 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
@@ -873,7 +915,8 @@
 +    }
 +    readonly property bool rememberChats: args.includes("--remember-chats") && !capture &&
 +        !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !chatTour && !chatPreview && !voicePreview
-+    property var topics: [
++    property var topics: sampleTopics
++    readonly property var sampleTopics: [
 +        {name:"The plasma forest", turns:[
 +            "What makes these flowers glow?",
 +            "Their petals hold a little of the light that passes through the forest.",
@@ -928,7 +971,7 @@
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-chat-study.ini"
 +    }
 +    function saveTopics() {
-+        if (!rememberChats) return
++        if (showingDemo || !rememberChats) return
 +        notebook.setValue("topics",JSON.stringify(topics))
 +        notebook.setValue("current",topicIndex)
 +        notebook.sync()
@@ -1052,7 +1095,7 @@
 +    }
      property real localTime: 0
      property real advance: 0
-@@ -158,12 +635,8 @@
+@@ -158,12 +670,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -1065,27 +1108,115 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -174,5 +647,5 @@
+@@ -174,5 +682,5 @@
      readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
      readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
 -    readonly property real level: systemStill?0:rhythm(localTime)*shot
 +    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
      readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
      function smooth(p) {
-@@ -200,4 +673,6 @@
+@@ -200,9 +708,100 @@
      }
      function leave() {
 +        micPreview=false
 +        clearInput()
          if(!engaged)return
          engaged=false
-@@ -205,4 +680,5 @@
+         departure=elapsed
      }
++    // The demo runs the same controls as a viewer. Keep conversation data
++    // separate so a shared display can only show the built-in examples.
++    property var previousView: null
++    readonly property bool showingDemo: previousView !== null
++    property real demoTime: 0
++    readonly property real demoDay: smooth((demoTime-2)/12)*(1-smooth((demoTime-29)/12))
++    function playDemo() {
++        if(showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
++           frozen || tour || weatherTour || layoutTour || appTour || tabTour || chatTour || carouselTour) return
++        customizing=false
++        previousView={tab:activeTab, item:appIndex, book:libraryIndex, arrangement:arrangement,
++            choice:choice, page:pageTime, topics:topics, topic:topicIndex, y:logView.contentY,
++            input:composer.text, reply:focusReply, reading:reading, mic:micPreview,
++            history:historyOpen, cursor:historyCursor, search:finder.text}
++        inactive=0
++        quiet=false
++        micPreview=false
++        clearInput()
++        composer.text=""
++        topics=sampleTopics
++        topicIndex=0
++        focusReply=topic.turns[topic.turns.length-1]
++        changeView(false)
++        choice=2
++        demoTime=0
++        demoTick(0)
++    }
++    function stopDemo() {
++        if(!showingDemo) return
++        const old=previousView
++        leave()
++        // Hide the transcript before restoring the viewer's private text.
++        advance=0
++        quiet=false
++        activeTab=old.tab
++        appIndex=old.item
++        libraryIndex=old.book
++        arrangement=old.arrangement
++        choice=old.choice
++        pageTime=old.page
++        topics=old.topics
++        topicIndex=old.topic
++        focusReply=old.reply
++        composer.text=old.input
++        logView.contentY=old.y
++        reading=old.reading
++        chatTime=reading?1:0
++        micPreview=old.mic
++        historyOpen=old.history
++        historyCursor=old.cursor
++        finder.text=old.search
++        previousView=null
++        inactive=0
++    }
++    function demoTick(dt) {
++        demoTime=(demoTime+dt)%48
++        const t=demoTime
++        arrangement=t>=3 && t<19 ? 1 : 0
++        activeTab=t<9 || t>=19 ? 0 : t<13.5 ? 1 : 2
++        if(activeTab===1) libraryIndex=t<11.5 ? 0 : 2
++        if(activeTab===2) appIndex=t<15 ? 1 : t<17 ? 2 : 5
++        if(t>=21 && t<35) {
++            if(!engaged) enter()
++            const chat=t>=26 && t<33
++            if(reading!==chat) changeView(chat)
++            const history=t>=29.5 && t<32
++            if(historyOpen!==history) showHistory(history)
++            if(reading && !historyOpen) logView.contentY=logView.endY
++        } else if(engaged) leave()
++        quiet=t>=38 && t<45
++    }
++    Shortcut {
++        sequence: "F9"; autoRepeat: false
++        enabled: !win.engaged && !win.menuOpen && !win.quiet
++        onActivated: win.playDemo()
++    }
++    Shortcut {
++        sequence: "F11"; autoRepeat: false
++        enabled: !television
++        onActivated: win.visibility===Window.FullScreen ? win.showNormal() : win.showFullScreen()
++    }
++    property bool measuring: !television && args.includes("--stats")
++    onMeasuringChanged: if(!television) frameStats.measure(measuring)
++    Shortcut {
++        sequence: "F8"; autoRepeat: false; enabled: !television
++        onActivated: win.measuring=!win.measuring
++    }
      function tick(dt) {
++        if(showingDemo) demoTick(dt)
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -214,12 +690,21 @@
+@@ -214,12 +813,21 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -1114,9 +1245,27 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +722,34 @@
+@@ -237,6 +845,52 @@
          }
      }
++    Rectangle {
++        z: 99
++        visible: !television && win.measuring
++        x: 28; y: 75; width: 390; height: 66; radius: win.sky.sheetRadius
++        color: win.fieldTint; border.color: win.rule
++        Column {
++            x: 16; y: 10; spacing: 3
++            Label {
++                color: win.mint
++                text: frameStats.timing+"    ·    "+Math.round(win.width*Screen.devicePixelRatio)
++                    +" × "+Math.round(win.height*Screen.devicePixelRatio)
++            }
++            Label {
++                width: 356; elide: Text.ElideRight; font.pixelSize: 13
++                color: win.ink; text: frameStats.renderer
++            }
++        }
++    }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
 +    // are drawn after the lens pass so their edges cannot bleed into the mist.
 +    Garden {
@@ -1149,20 +1298,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +760,5 @@
+@@ -247,4 +901,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +779,5 @@
+@@ -265,5 +920,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +795,85 @@
+@@ -281,11 +936,167 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -1177,62 +1326,144 @@
          anchors.fill: parent
      }
 +    component Customize: Rectangle {
-+        implicitWidth: 574; implicitHeight: 214
++        id: sheet
++        implicitWidth: 308
++        implicitHeight: win.settingsDetail ? 100+win.settingsRows[win.choiceRow].length*54 : 354
 +        color: win.fieldTint; radius: win.sky.sheetRadius
-+        border.color: win.sky.rule
++        border.color: win.rule
++        readonly property var names: ["Layout","Display","Light","Icons"]
++        readonly property var marks: win.icons.settings
++        readonly property color accent: win.morning ? win.sky.selected : win.sky.nightSelection
++        readonly property color secondary: win.morning ? win.sky.accent : win.sky.nightQuietInk
 +        MouseArea { anchors.fill: parent }
 +        Label {
-+            x: 21; y: 180; color: win.quietInk
-+            text: "D   Light      M   Sound      W   Rain      H   Explore"
++            x: win.settingsDetail ? 57 : 26; y: 20
++            text: win.settingsDetail ? sheet.names[win.choiceRow] : "Settings"
++            font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
 +        }
 +        Item {
-+            visible: television
-+            x: 432; y: 170; width: 124; height: 38
-+            Label { anchors.centerIn: parent; text: "System   F12"; color: win.mint }
-+            Tap { label: "System controls"; onClicked: deviceOverlay.item.openMenu() }
++            visible: win.settingsDetail; x: 12; y: 14; width: 42; height: 42
++            Icon { anchors.centerIn: parent; width: 20; pathData: win.icons.controls.back }
++            Tap { label: "Back to settings"; onClicked: win.settingsDetail=false }
++        }
++        Item {
++            x: parent.width-58; y: 14; width: 42; height: 42
++            Icon { anchors.centerIn: parent; width: 18; pathData: sheet.marks.close }
++            Tap { label: "Close settings"; onClicked: win.customizing=false }
 +        }
 +        Repeater {
-+            model: win.settingsRows.length
-+            delegate: Item {
-+                id: line
++            model: win.settingsDetail ? win.settingsRows[win.choiceRow].length : sheet.names.length
++            delegate: Rectangle {
++                id: entry
 +                required property int index
-+                readonly property bool current: win.choiceRow===index
-+                readonly property string title: ["Layout","Display","Light","Icons"][index]
-+                x: 16; y: 12+index*40
-+                Label {
-+                    text: line.title; x: 5; height: 34
-+                    verticalAlignment: Text.AlignVCenter
-+                    color: line.current ? win.mint : win.ink
++                readonly property int category: win.settingsDetail ? win.choiceRow : index
++                readonly property int value: win.settingsDetail ? index : win.settingsValues[category]
++                readonly property bool picked: win.settingsDetail && win.settingsValues[category]===index &&
++                    (category!==1 || win.arrangement!==0)
++                readonly property bool current: (win.settingsDetail ? win.detailIndex : win.choiceRow)===index
++                readonly property string title: win.settingsDetail ? win.settingsRows[category][index] : sheet.names[category]
++                readonly property string summary: win.settingsDetail ? "" : category===1 && win.arrangement===0 ?
++                    "Off" : win.settingsRows[category][value]
++                x: 14; y: 71+index*54; width: sheet.width-28; height: 48
++                radius: win.sky.chatRadius
++                color: current ? sheet.accent : "transparent"
++                border.color: hot.containsMouse ? win.mint : "transparent"
++                Icon {
++                    visible: !win.settingsDetail || entry.category===1 || entry.category===2
++                    x: 15; anchors.verticalCenter: parent.verticalCenter; width: 20
++                    inkColor: win.mint
++                    pathData: !win.settingsDetail ? sheet.marks.categories[entry.category] :
++                        entry.category===1 ? sheet.marks.cards[index] :
++                        entry.category===2 ? sheet.marks.light[index] : ""
++                }
++                Rectangle {
++                    visible: win.settingsDetail && entry.category===0
++                    x: 14; anchors.verticalCenter: parent.verticalCenter
++                    width: 56; height: 33; radius: 6
++                    color: "transparent"; border.color: sheet.secondary
++                    Rectangle {
++                        x: index===1 ? 5 : 32; y: 6; width: 19; height: 21; radius: 3
++                        visible: index>0; color: win.mint
++                    }
++                    Rectangle {
++                        x: index===0 ? 19 : index===1 ? 32 : 7; y: 7
++                        width: 18; height: 18; radius: 9; color: "transparent"
++                        border.width: 2; border.color: win.ink
++                        Rectangle { anchors.centerIn: parent; width: 5; height: 5; radius: 3; color: win.ink }
++                    }
 +                }
 +                Row {
-+                    x: 88; spacing: 4
++                    visible: win.settingsDetail && entry.category===3
++                    x: 15; spacing: -5; anchors.verticalCenter: parent.verticalCenter
 +                    Repeater {
-+                        model: win.settingsRows[line.index]
++                        model: [win.icons.pigments.files,win.icons.pigments.music,win.icons.pigments.books]
 +                        delegate: Rectangle {
-+                            required property int index
-+                            required property string modelData
-+                            readonly property bool chosen: win.settingsValues[line.index]===index &&
-+                                (line.index!==1 || win.arrangement!==0)
-+                            width: 456/win.settingsRows[line.index].length-4; height: 34; radius: height/2
-+                            color: chosen ? (win.morning ? win.sky.selected : win.sky.nightSelection) : "transparent"
-+                            border.color: chosen && line.current ? (win.morning ? win.sw[10] : win.sky.nightSelectionLine) : "transparent"
-+                            Label {
-+                                anchors.centerIn: parent
-+                                text: parent.modelData
-+                                color: parent.chosen ? win.selectedInk : win.quietInk
-+                            }
-+                            MouseArea {
-+                                anchors.fill: parent
-+                                cursorShape: Qt.PointingHandCursor
-+                                Accessible.role: Accessible.RadioButton
-+                                Accessible.name: line.title+" "+parent.modelData
-+                                Accessible.checked: parent.chosen
-+                                Accessible.onPressAction: win.choose(line.index,parent.index)
-+                                onClicked: win.choose(line.index,parent.index)
-+                            }
++                            required property color modelData
++                            width: 20; height: 20; radius: 10
++                            border.color: win.fieldTint
++                            readonly property real mix: win.icons.strength[entry.index] || 0
++                            color: Qt.tint(sheet.secondary,Qt.alpha(modelData,mix))
 +                        }
 +                    }
 +                }
++                Label {
++                    x: win.settingsDetail && (entry.category===0 || entry.category===3) ? 87 : 49
++                    anchors.verticalCenter: parent.verticalCenter
++                    text: entry.title; font.pixelSize: win.sky.chatText
++                }
++                Label {
++                    anchors.right: parent.right; anchors.rightMargin: 38
++                    anchors.verticalCenter: parent.verticalCenter
++                    color: sheet.secondary; text: entry.summary
++                }
++                Icon {
++                    visible: !win.settingsDetail || entry.picked
++                    x: parent.width-29; width: 16; anchors.verticalCenter: parent.verticalCenter
++                    pathData: win.settingsDetail ? sheet.marks.tick : sheet.marks.next
++                    inkColor: win.settingsDetail ? win.ink : sheet.secondary
++                }
++                MouseArea {
++                    id: hot
++                    anchors.fill: parent
++                    cursorShape: Qt.PointingHandCursor
++                    hoverEnabled: true
++                    Accessible.role: win.settingsDetail ? Accessible.RadioButton : Accessible.Button
++                    Accessible.name: entry.title+" "+entry.summary
++                    Accessible.checked: entry.picked
++                    Accessible.focused: entry.current
++                    Accessible.onPressAction: win.openSetting(entry.index)
++                    onClicked: win.openSetting(entry.index)
++                }
++            }
++        }
++        Rectangle {
++            visible: !win.settingsDetail; x: 24; y: 291; width: sheet.width-48; height: 1
++            color: win.rule
++        }
++        Repeater {
++            model: win.settingsDetail ? 0 : 2
++            delegate: Rectangle {
++                id: action
++                required property int index
++                visible: index===1 || !win.frozen
++                x: 14+index*140; y: 301; width: 140; height: 39; radius: height/2
++                color: win.choiceRow===index+4 ? sheet.accent : "transparent"
++                Row {
++                    anchors.centerIn: parent; spacing: 8
++                    Icon {
++                        width: 16; anchors.verticalCenter: parent.verticalCenter
++                        pathData: action.index===0 ? win.icons.controls.play : television ?
++                            win.icons.controls.settings : win.icons.controls.focus
++                        inkColor: win.mint
++                    }
++                    Label {
++                        id: caption
++                        color: win.mint
++                        text: action.index===0 ? "Play demo" : television ? "System" :
++                            win.visibility===Window.FullScreen ? "Window" : "Full screen"
++                    }
++                }
++                Tap { label: caption.text; onClicked: win.openSetting(action.index+4) }
 +            }
 +        }
 +    }
@@ -1248,13 +1479,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +893,5 @@
+@@ -305,4 +1116,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +905,10 @@
+@@ -316,7 +1128,10 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1265,14 +1496,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +916,5 @@
+@@ -324,5 +1139,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +922,9 @@
+@@ -330,7 +1145,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -1285,14 +1516,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +938,5 @@
+@@ -344,5 +1161,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +944,6 @@
+@@ -350,6 +1167,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1301,7 +1532,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +954,6 @@
+@@ -360,6 +1177,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1310,7 +1541,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +966,294 @@
+@@ -372,93 +1189,294 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1688,7 +1919,7 @@
 +            }
          }
      }
-@@ -469,7 +1264,124 @@
+@@ -469,7 +1487,124 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -1814,7 +2045,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1391,7 @@
+@@ -479,6 +1614,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -1824,7 +2055,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1400,39 @@
+@@ -487,8 +1623,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1861,12 +2092,12 @@
 +    }
 +    Loader {
 +        active: win.customizing
-+        anchors.horizontalCenter: parent.horizontalCenter
-+        y: 308
++        x: win.activeTab===0 && win.arrangement===1 ? 28 : parent.width-width-28
++        y: 80
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1440,306 @@
+@@ -496,20 +1663,306 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2184,7 +2415,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +1755,9 @@
+@@ -525,9 +1978,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2199,7 +2430,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +1772,7 @@
+@@ -542,7 +1995,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
@@ -2429,7 +2660,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,192 @@
+@@ -5,2 +5,203 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -2591,6 +2822,17 @@
 +// so names, SVG artwork and the focus treatment can travel together.
 +daylight.icons = {
 +    name: "Plasma",
++    settings: {
++        next: "M9 5 L16 12 L9 19", close:"M5 5 L19 19 M5 19 L19 5", tick:"M4 12 L10 18 L21 6",
++        categories: ["M3 4 H21 V20 H3 Z M10 4 V20","M3 4 H21 V17 H3 Z M12 17 V21 M8 21 H16",
++            "M17 12 A5 5 0 1 1 7 12 A5 5 0 1 1 17 12 M12 1 V3 M12 21 V23 M1 12 H3 M21 12 H23 M4 4 L6 6 M18 18 L20 20 M4 20 L6 18 M18 6 L20 4",
++            "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M21 17.5 A3.5 3.5 0 1 1 14 17.5 A3.5 3.5 0 1 1 21 17.5"],
++        light: ["M20 15 A9 9 0 0 1 9 4 A9 9 0 1 0 20 15 Z","M18 12 A6 6 0 1 1 6 12 A6 6 0 1 1 18 12 M12 1 V3 M12 21 V23 M1 12 H3 M21 12 H23",
++            "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 M12 6 V12 L16 15"],
++        cards: ["M6 4 H18 V20 H6 Z M2 7 V17 M22 7 V17","M2 4 H22 V20 H2 Z M3 17 L10 10 L16 16 L19 13 L22 16",
++            "M3 6 H21 V21 H3 Z M7 3 V8 M17 3 V8 M3 11 H21","M6 18 A4 4 0 0 1 6 10 A6 6 0 0 1 18 11 A3.5 3.5 0 0 1 18 18 Z",
++            "M2 4 H22 V17 H10 L5 21 V17 H2 Z M7 10 H17"]
++    },
 +    pigments: {files:"#4ddabb",photos:"#efa37c",music:"#eb87b4",films:"#65caff",
 +               calendar:"#fc8871",games:"#a899f9",books:"#fac265",smartHome:"#a1d66d"},
 +    finishes: ["Mist", "Bloom", "Prism"],

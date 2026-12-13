@@ -20,6 +20,18 @@ Before promotion check the [dependency review](dependency-review.md) for the exa
 | [Standalone Home](../../.github/workflows/home-desktop.yml) | Builds and tests Mac, Windows and Fedora packages. Public prereleases require the separate Home switch, signing and [release checks](../adr/0103-home-desktop-distribution.md). Mac notarization and Windows publisher signing remain required. Fedora has its own promotion below. |
 | [Crux Garden Installer](../../.github/workflows/os-installer.yml) | Tests the helper that prepares OS media. It produces Fedora RPM candidates. Mac and Windows build checks do not publish end-user packages. The [Windows setup check](../../apps/os-installer/check-windows.ps1) exercises the installed app in test mode. The helper reads the signed OS feed, so each OS release does not require a new helper. |
 
+## Test one design on several screens
+
+Use the three workflow runs for the same commit. Compare the complete commit hash, including the working branch. A passing workflow for another commit is insufficient.
+
+| Workflow | Candidate to use after success |
+| --- | --- |
+| Native Home preview | Download the matching Home-preview package or Home-release bundle. Check SOURCE and SHA256SUMS. Run [the screen tour](../../experiments/plasma-daylight/README.md#compare-screens). |
+| Check OS installer | Read the final summary or Installer-report-N. Match the package and checksum to the Mac, Windows or Fedora artifact there. The report also identifies the source kit and captured frames. The helper always offers the published signed OS. |
+| Build OS candidates | For an isolated evaluation VM, use installer-x86_64 or installer-arm64 and the corresponding SHA256SUMS file. The x86 disk travels with its ISO. The ARM disk has its own disk-arm64 artifact. Use the matching DISK-SHA256SUMS. |
+
+Check the revision against GitHub and verify checksums before launching any candidate. These temporary checksums detect mismatches within a build. They do not provide a publisher signature. Keep candidate installs on disposable test systems. Do not bypass platform trust warnings or write a candidate to an everyday drive. Check [public download instructions](os/preview.md) before sharing releases.
+
 Each workflow's `on.push.paths` list determines which files start it. For example, editing only `apps/os-installer/Main.qml` runs the helper workflow. Changing only this guide publishes nothing. No manual tag is needed for the 0.2 OS channel. The older [tag workflow](../../.github/workflows/os-release.yml) belongs to the historical release procedure.
 
 ## Promote tested Fedora RPMs

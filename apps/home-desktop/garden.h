@@ -24,9 +24,10 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     const bool still = args.contains("--still");
     const bool bench = args.contains("--benchmark");
     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
-    // Study only. Sample the full 24 s timeline at 60 steps/s, without pacing.
+    // Study only. Sample the full timeline at 60 steps/s, without pacing.
     const bool trace = bench && !still && args.contains("--frame-times");
-    const int count = still ? 1 : trace ? 24 * 60 : bench ? 240 : 24 * fps;
+    const int duration = args.contains("--showcase") ? 48 : 24;
+    const int count = still ? 1 : trace ? duration * 60 : bench ? duration * 10 : duration * fps;
     // Some offscreen backends silently omit shader layers. A fast blank
     // capture is not evidence of rendering performance.
     if (QGuiApplication::platformName() == "xcb")
@@ -49,7 +50,7 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     QElapsedTimer time;
     QVector<qint64> times;
     for(int i=bench?-12:-3;i<count;++i) {
-        if(!step(i<0?0.:i==0?start:bench?24./count:1./fps)) return 9;
+        if(!step(i<0?0.:i==0?start:bench?double(duration)/count:1./fps)) return 9;
         QCoreApplication::processEvents();
         auto frame = window->grabWindow();
         if (frame.isNull() || !window->property("issue").toString().isEmpty()) {

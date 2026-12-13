@@ -108,5 +108,6 @@ try {
 Copy-Item "$work/Installer.png" dist/
 $uninstall = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Uninstall failed' }
+Set-Content dist/VERSION $version
 Set-Content dist/SOURCE $env:GITHUB_SHA
 Set-Content dist/SHA256SUMS ((Get-FileHash $setup).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($setup))
