@@ -33,6 +33,9 @@ def package_sources(raw):
         if not source.endswith(".src.rpm"):
             raise ValueError(f"Missing source for {package}")
         name, version, release = source.removesuffix(".src.rpm").rsplit("-", 2)
+        # Also catch subpackages and candidates built with older image recipes.
+        if name == "openh264":
+            raise ValueError(f"Bundled OpenH264 requires separate redistribution review: {package}")
         url = f"https://kojipkgs.fedoraproject.org/packages/{name}/{version}/{release}/src/{source}"
         rows.append(line + "\t" + url)
     if len(rows) == 1:
