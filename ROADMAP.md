@@ -168,9 +168,9 @@ December 11 · Native visual prototype implemented. Shared appearance values, op
 
 ## Crux Garden Installer
 
-**Internal prototype · December 13, 2026.** [Installer](apps/os-installer/README.md) uses Home's native forest and Gyro, the signed OS feed, OpenSSL, Qt Network and Zstandard. Delegate media selection, destructive confirmation and read-back to a separately installed balenaEtcher. Keep direct ISO and disk downloads available. Choose the target architecture explicitly because people often prepare media for another machine.
+**Internal prototype · December 13, 2026.** [Installer](apps/os-installer/README.md) uses Home's native forest and Gyro, the signed OS feed, OpenSSL, Qt Network and Zstandard. Delegate media selection and destructive confirmation to GNOME Disks on Fedora 44 and balenaEtcher on Mac and Windows. Keep direct ISO and disk downloads available. Choose the target architecture explicitly because people often prepare media for another machine.
 
-- Validate the Etcher handoff on Mac, Windows and Linux. Test on disposable drives before marketing it. Complete platform signing, dependency notices and clean-machine checks. Provide a download page when qualified.
+- Validate the Disks and Etcher handoffs and verify the written media on each platform. Test on disposable drives before marketing it. Complete platform signing, dependency notices and clean-machine checks. Provide a download page when qualified.
 - Bring the private [live USB](os/poc/TRY.md) forward to the shared Home scene. Prove that booting leaves internal drives untouched. Add a graphical installation path with explicit destination confirmation, connectivity, owner setup and recovery. Keep the signed offline installer available.
 - For OS distribution, review Fedora branding, redistribution, source retention and installer notices. Establish scheduled security rebuilds with reviewed base updates, vulnerability monitoring, and automatic VM install, update and rollback tests before promotion. Rehearse key replacement, Secure Boot, recovery and hardware qualification before opening a stable channel. The helper's weekly check only tests the installer and preview metadata.
 

@@ -1,4 +1,5 @@
 #include "release.h"
+#include "writer.h"
 #include <QtConcurrent>
 #include <QDesktopServices>
 #include <QFontDatabase>
@@ -17,7 +18,7 @@ static QByteArray readAsset(QString path) {
         qFatal("Missing installer resource");
     return file.readAll();
 }
-static QString findEtcher() {
+static QString findWriter() {
 #ifdef Q_OS_MACOS
     const auto app = QString("/Applications/balenaEtcher.app/Contents/MacOS/balenaEtcher");
     const QStringList candidates{app, QDir::homePath() + app};
@@ -29,7 +30,7 @@ static QString findEtcher() {
             if (QDir::isAbsolutePath(base))
                 candidates << base + file;
 #else
-    const QStringList candidates{QStandardPaths::findExecutable("balena-etcher"),
+    const QStringList candidates{disksProgram, QStandardPaths::findExecutable("balena-etcher"),
                                  QStandardPaths::findExecutable("balena-etcher-electron"),
                                  "/opt/balenaEtcher/etcher"};
 #endif
@@ -46,7 +47,7 @@ class Assistant final : public QObject {
     Q_PROPERTY(QString version READ version NOTIFY changed)
     Q_PROPERTY(QString detail MEMBER detail NOTIFY changed)
     Q_PROPERTY(QString fileName READ fileName NOTIFY changed)
-    Q_PROPERTY(bool hasEtcher READ hasEtcher NOTIFY changed)
+    Q_PROPERTY(QString writerName READ writerName NOTIFY changed)
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
     Q_PROPERTY(double progress MEMBER progress NOTIFY changed)
     Q_PROPERTY(QUrl downloads READ downloads CONSTANT)
@@ -60,7 +61,12 @@ class Assistant final : public QObject {
     bool running = false;
     QString version() const { return catalog.sequence ? catalog.tag().mid(4) : QString(); }
     QString fileName() const { return QFileInfo(saved).fileName(); }
-    bool hasEtcher() const { return !findEtcher().isEmpty(); }
+    QString writerName() const {
+        const auto program = findWriter();
+        if (program == disksProgram)
+            return "Disks";
+        return program.isEmpty() ? QString() : QStringLiteral("Etcher");
+    }
     bool paused() const { return task.paused; }
     QUrl downloads() const {
         return QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
@@ -176,14 +182,13 @@ class Assistant final : public QObject {
             show("error", "The file has changed or moved. Download a fresh copy.");
             return;
         }
-        auto etcher = findEtcher();
-        if (etcher.isEmpty()) {
+        const auto program = findWriter();
+        if (program.isEmpty()) {
             QDesktopServices::openUrl(QUrl("https://etcher.io/"));
             return;
         }
-        // Only the verified source. Etcher owns target selection, elevation and write confirmation.
-        if (!QProcess::startDetached(etcher, {saved})) {
-            detail = "Open Etcher manually and select the file below.";
+        if (!QProcess::startDetached(program, writerArguments(program, saved))) {
+            detail = "Open the image writer manually and select the verified file.";
             emit changed();
         }
     }
@@ -201,6 +206,8 @@ int main(int argc, char **argv) {
         QStandardPaths::setTestModeEnabled(true);
     QQuickStyle::setStyle("Basic");
     Assistant setup;
+    if (capture && args.contains("--expect-disks") && setup.property("writerName").toString() != "Disks")
+        return 10;
     QQmlApplicationEngine engine;
     auto context = engine.rootContext();
     context->setContextProperty("setup", &setup);
@@ -245,7 +252,7 @@ int main(int argc, char **argv) {
             QTimer::singleShot(700, &app, [&app, &setup, window, verifyLocal] {
                 const auto state = setup.property("phase").toString();
                 qInfo() << state << setup.property("detail") << setup.property("version")
-                        << setup.property("hasEtcher");
+                        << setup.property("writerName");
                 auto frame = window->grabWindow();
                 app.exit(frame.save("Installer.png") && state == (verifyLocal ? "ready" : "choose") ? 0
                                                                                                     : 5);

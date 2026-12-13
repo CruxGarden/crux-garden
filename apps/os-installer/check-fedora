@@ -19,12 +19,13 @@ package() {
 check_installed() {
   test "$(rpm -q --qf '%{VERSION} %{ARCH}' "$name")" = "0.1.$1 $arch"
   desktop-file-validate /usr/share/applications/crux-installer.desktop
+  test -x /usr/bin/gnome-disks
   test -s /usr/share/pixmaps/crux-installer.png
   test -s "/usr/share/licenses/$name/LGPL-3.0.txt"
   grep -qx retained /home/tester/.config/marker
   # Exit success requires the installed UI to authenticate current OS metadata.
   (cd /home/tester && runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-    timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" crux-installer --screenshot)
+    timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" crux-installer --screenshot --expect-disks)
   test -s /home/tester/Installer.png
   mv /home/tester/Installer.png "dist/$2.png"
 }

@@ -391,7 +391,7 @@ Window {
                         width: parent.width
                         wrapMode: Text.WordWrap
                         lineHeight: 1.3
-                        text: setup.detail || (win.disk ? "In Etcher, select a spare external SSD of at least 32 GB." : "In Etcher, select a blank USB stick of at least 8 GB. For a VM, attach the ISO as a DVD instead.")
+                        text: setup.detail || (win.disk ? "Select a spare external SSD of at least 32 GB." : "Select a blank USB stick of at least 8 GB. For a VM, attach the ISO as a DVD instead.")
                     }
                     LabelText {
                         y: 325
@@ -404,7 +404,7 @@ Window {
                         y: 406
                         spacing: 12
                         ButtonText {
-                            text: setup.hasEtcher ? "Open in Etcher" : "Get Etcher"
+                            text: setup.writerName ? "Open in " + setup.writerName : "Get Etcher"
                             primary: true
                             onClicked: setup.writer()
                         }

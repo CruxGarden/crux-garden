@@ -82,7 +82,7 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 
 ### Standalone package and builder direction
 
-- December 13, 2026 · Added [Installer RPM checks](apps/os-installer/check-fedora) for both Home architectures. Local Mac CTest and live alpha.7 authentication passed. Check both Fedora jobs before treating the RPMs as tested. No signing or publication changes.
+- December 13, 2026 · Added [Installer RPM checks](apps/os-installer/check-fedora) for both Home architectures. Local Mac CTest and live alpha.7 authentication passed. Both Fedora packages passed the [first container tests](https://github.com/CruxGarden/crux-garden/actions/runs/49132973040). The next build adds GNOME Disks detection. CTest checks ISO and raw file arguments with spaces for both writers. Interactive drive selection and physical media remain untested. No signing or publication changes.
 
 - December 13, 2026 · Rechecked eight pinned Qt archives. Git independently reproduced both candidate IDs. Each SDK accounted for 46,963 direct records plus the Qt Multimedia tag and 123 license texts. Mixed-platform input was rejected. Both Git reports exited 3 because the exact vendor inputs remain open. Passed 22 audit and 28 Home tests. No package rebuild, release change or TV access. Next compare actual deployed package inventories and notices with the audited SDKs and verify the vendor build inputs. Keep signing and recovery gates intact.
 

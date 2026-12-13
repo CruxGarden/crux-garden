@@ -1,4 +1,5 @@
 #include "release.h"
+#include "writer.h"
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDebug>
@@ -77,6 +78,12 @@ int main(int argc, char **argv) {
             resume.join();
             check(paused);
             return 0;
+        }
+        // A writer gets the source as one argument and must ask for a destination.
+        for (const auto &suffix : {".iso", ".raw"}) {
+            const auto file = QDir::temp().absoluteFilePath(QString("Crux Garden image") + suffix);
+            check(writerArguments(disksProgram, file) == QStringList{"--restore-disk-image", file});
+            check(writerArguments("balenaEtcher", file) == QStringList{file});
         }
         const QDir fixtures(args[2]);
         auto envelope = read(fixtures.filePath("channel.json"));
