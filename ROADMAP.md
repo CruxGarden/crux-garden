@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Gyro as a music visualizer](#gyro-as-a-music-visualizer).** Explore music playback that lights Gyro and the surrounding Plasma forest. Concept only.
+
 **December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [Internal candidate 0.1.12](https://github.com/CruxGarden/crux-garden/actions/runs/49073483271) at `0bbb2b7` passed all four installer jobs and assembly with the smaller Mac package and per-platform file lists. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
 
 **December 13 · [Render comparison](experiments/home-profile/README.md) and [Mac payload review](experiments/home-audit/README.md).** Home rendered at about 60 fps in a 4K Xwayland window on the RTX 5080. Frame intervals at p95 were about 23 ms. Repeat with the TV awake and on integrated graphics. The Mac inventory matched 89 binary names to Qt records. Public signing, source and notice review, paired updates and recovery are still open.
@@ -71,6 +73,14 @@
 **Keep for evaluation · Gyro exploring at idle.** Daniel describes Gyro’s personality as **open curiosity**. Give him time to notice a flower and linger beside it. After Home sits unused, its panels could slip away while Gyro drifts among the flowers and illuminates their folds. The first input restores Home. Keep the experiment off by default. No decision on shipping it or setting a timeout. Never dismiss active work or a conversation.
 
 **Future comparison.** Try the same café at three quality levels using a real scene, a lower-cost render with baked lighting and a still fallback. Measure frame times, GPU load and power while idle, navigating and talking to Gyro. Keep interface rendering responsive if the scene needs to render less often. Check the experience from the couch with speakers, with sound off and with reduced motion. Review asset rights, runtime licensing and Mood package size before committing to a renderer.
+
+## Gyro as a music visualizer
+
+**Idea · December 13, 2026.** Daniel suggested using Gyro as a music visualizer. Explore a small version in the music player and a fullscreen version for listening together on the TV. This is a proposal, with no MVP commitment.
+
+**First scene to try.** A bass note lights the nucleus. As it fades, a soft wave of light reaches the nearest plasma flowers. On a cymbal shimmer, a thread of iridescence travels around the rings. Let the rings keep their steady, independent rotations. Over a musical phrase, the light could reach deeper into the forest, then draw back toward Gyro during a quiet passage.
+
+Use the playing track as the signal, with no microphone or added score. Let the Mood control color and intensity. Keep a reduced-motion option and ease back to idle on pause. If someone calls Gyro, give the conversation visual priority.
 
 ## Story mode
 
