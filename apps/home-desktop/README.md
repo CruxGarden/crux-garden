@@ -41,11 +41,11 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
-| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. This does not test the graphics driver. |
+| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. The installed candidate runs Home → Gyro → Home with software OpenGL. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
 
-The platform artifacts include `payload.txt` for dependency review. It lists files in the mounted Mac bundle, the upgraded Windows installation or the Fedora RPM. Fedora also records the RPM requirements in `requires.txt`. The Mac build uses Qt’s Darwin plugin for the two synthesized WAV files and excludes the FFmpeg plugin and libraries. Check the Windows payload separately. These lists do not establish licensing or source completeness.
+The platform artifacts include `payload.txt` for dependency review. It lists files in the mounted Mac bundle, the upgraded Windows installation or the Fedora RPM. Fedora also records the RPM requirements in `requires.txt`. Mac and Windows use Qt’s native platform plugins for the two synthesized WAV files and exclude the FFmpeg plugin and libraries. Each job produces `qt-inventory.csv` from its own [Qt SDK records](../../experiments/home-audit/README.md). These lists do not establish licensing or source completeness.
 
 Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
 

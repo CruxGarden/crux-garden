@@ -48,6 +48,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("payload", type=Path)
     parser.add_argument("sbom", type=Path)
+    parser.add_argument("--report", action="store_true",
+                        help="Summarize exceptions on stderr and fail if there are no matches")
     args = parser.parse_args()
     rows = list(cross_reference(args.payload.read_text(encoding="utf-8-sig").splitlines(),
                                 index_sdk(args.sbom)))
@@ -57,6 +59,14 @@ def main():
     writer.writerow(["installed", "status", "SDK document", "SDK file", "component",
                      "version", "declared license in SDK"])
     writer.writerows(rows)
+    if args.report:
+        other = [row for row in rows if row[1] != "name match"]
+        print(f"Matched {len(rows)-len(other)} of {len(rows)} binary names to Qt components",
+              file=sys.stderr)
+        for row in other:
+            print(row[1], row[0], file=sys.stderr)
+        if len(other) == len(rows):
+            parser.error("No matches in this Qt SDK")
 
 
 if __name__ == "__main__":

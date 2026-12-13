@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Standalone installer tests](apps/home-desktop/README.md#standalone-installer-checks).** Added an installed Windows software OpenGL test, switched Windows to native multimedia, and included Qt inventory checks for Mac and Windows. Verify the new workflow run before relying on the results. Keep physical Windows graphics, audio and public trust checks separate.
+
 **December 13, 2026 · [Gyro as a music visualizer](ROADMAP.md#gyro-as-a-music-visualizer).** Explore music playback that lights Gyro and the surrounding Plasma forest. Concept only.
 
 **December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [Internal candidate 0.1.12](https://github.com/CruxGarden/crux-garden/actions/runs/49073483271) at `0bbb2b7` passed all four installer jobs and assembly with the smaller Mac package and per-platform file lists. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
@@ -59,6 +61,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · Windows validation exercises the installed application with the Qt SDK’s software OpenGL renderer. The Mac and Windows package jobs now emit CSVs for review. The TV session was still locked. Keep the music visualizer as an idea only.
 
 - December 13, 2026 · Recorded Daniel’s music visualizer idea and a possible first scene. No playback or renderer changes. Checked the roadmap links and whitespace.
 
