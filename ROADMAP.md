@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Plasma daylight study](experiments/plasma-daylight/README.md).** Preserve depth and mystery as daylight comes through a dense green canopy. Gyro and the flowers share iridescent highlights. Daniel prefers muted sage panels that blend into the scene. The artificial fern border is gone. The released dark Mood stays unchanged.
+
 **December 13 · [Dependency review](docs/projects/dependency-review.md).** No packaging blocker found in the four Fedora preview RPMs. Mac and Windows need Qt source evidence and platform-specific review. OS alpha.12 includes OpenH264 on both architectures. [Draft #4](https://github.com/CruxGarden/crux-garden/pull/4) isolates the OS fix from [desktop draft #3](https://github.com/CruxGarden/crux-garden/pull/3). Merging #4 into main triggers publication. Keep both drafts unmerged pending Daniel's decision.
 
 **December 13 · [Desktop license checks](experiments/home-audit/sources/reviewed.tsv).** Mac and Windows packaging now checks 49 distinct Qt third-party records across four packages, requires the reviewed Qt license options and rejects unexpected binaries. Added missing credits and excluded optional DirectX compilers from Windows Installer. Release approval remains separate.
@@ -171,6 +173,8 @@ These are examples from brainstorming. The quest sequence, rewards and ending ar
 Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
 
 ## Plasma Mood
+
+**Light mode direction · December 13.** [Study](experiments/plasma-daylight/README.md) daylight as part of Plasma. Keep nearby flowers sharp, let the next layers fade into green mist and reveal them with camera movement. Reserve high contrast for the shared plasma material. Use quiet sage glass, dark panel text and pale type against the forest. Avoid white panels and a repeated leaf vignette. Evaluate the same depth cues on the target TV.
 
 Use [Understory](experiments/plasma-garden/README.md) for the environment, material, sound and movement. Use the [Home design guide](docs/projects/home/design/README.md) for layout and legibility.
 

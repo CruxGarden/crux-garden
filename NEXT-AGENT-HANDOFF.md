@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Plasma daylight study](experiments/plasma-daylight/README.md).** Preserve depth and mystery as daylight comes through a dense green canopy. Gyro and the flowers share iridescent highlights. Daniel prefers muted sage panels that blend into the scene. The artificial fern border is gone. The released dark Mood stays unchanged.
+
 **December 13 · [Dependency review](docs/projects/dependency-review.md).** No packaging blocker found in the four Fedora preview RPMs. Mac and Windows need Qt source evidence and platform-specific review. OS alpha.12 includes OpenH264 on both architectures. [Draft #4](https://github.com/CruxGarden/crux-garden/pull/4) isolates the OS fix from [desktop draft #3](https://github.com/CruxGarden/crux-garden/pull/3). Merging #4 into main triggers publication. Keep both drafts unmerged pending Daniel's decision.
 
 **December 13 · [Desktop license checks](experiments/home-audit/sources/reviewed.tsv).** Mac and Windows packaging now checks 49 distinct Qt third-party records across four packages, requires the reviewed Qt license options and rejects unexpected binaries. Added missing credits and excluded optional DirectX compilers from Windows Installer. Release approval remains separate.
@@ -109,6 +111,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Daylight](experiments/plasma-daylight/README.md).** Applied the patch to a clean Fedora preview 1 source kit outside Git. A fresh Qt 6.9.3 Apple M3 Pro build passed scene verification and Home → Gyro → Home. Decoded both silent HD previews to 720 frames each and inspected the idle transitions. Keep the MP4s local. This optional study needs TV and performance checks before integration.
 
 **December 13 · License evidence.** Verified all 32 RPM notice files and 513 source RPM headers. Apple Silicon test copies loaded a thinned, locally re-signed QtCore. [Home 0.1.25](https://github.com/CruxGarden/crux-garden/actions/runs/49147398222) passed including graphics and assembly. The old Mac Installer run was cancelled and its successor passed on Mac. Windows Installer 0.1.10 omitted the three compiler DLLs, then the installed screenshot timed out with exit 8. [0.1.11](https://github.com/CruxGarden/crux-garden/actions/runs/49148649656) allows more capture time and logs the phase. Check that job and [both OS architectures](https://github.com/CruxGarden/crux-garden/actions/runs/49147781445) before any release decision. The x86_64 runtime selected noopenh264 and passed the scene and device checks. The disposable build VM has separate packages.
 
