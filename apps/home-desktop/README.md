@@ -12,6 +12,10 @@ The internal app opens on Home in the living [Plasma forest](../../experiments/p
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## Shared device build
+
+[Crux Garden OS](../../docs/projects/os/README.md#shared-native-home) compiles this same CMake target from the [device source archive](../../os/poc/README.md#rebuild-the-source-kit) with `HOME_DEVICE=ON`. Shared scene changes belong here or in [Plasma Garden](../../experiments/plasma-garden/README.md). Keep system power and session hooks in the device build. Its executable retains the name `gyro` for the update health service.
+
 ## Build
 
 Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the [OS](../../os/poc/README.md) source kit as a base. Desktop assembly adds the forest and synthesizes both sound layers once for all platforms. Use Python 3.11 or 3.12 for the kit.

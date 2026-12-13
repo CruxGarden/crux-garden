@@ -21,7 +21,7 @@ PY
 if [[ $# -gt 0 ]]; then
   dest="$1/payload/usr/libexec/crux-home"
   test -x "$dest/gyro"
-  for f in OsPanel.qml Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js mark.png plasma/Crux/Plasma/{qmldir,libplasmanative.so}; do
+  for f in licenses/{LICENSE,GPL-3.0.txt,LGPL-3.0.txt,Outfit-OFL.txt,CormorantGaramond-OFL.txt} plasma/Crux/Plasma/{qmldir,libplasmanative.so}; do
     test -s "$dest/$f" || { echo "Missing $f" >&2; exit 1; }
   done
   if find "$dest" -type l | grep .; then echo "External reference in payload" >&2; exit 1; fi

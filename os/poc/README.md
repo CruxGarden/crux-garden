@@ -2,24 +2,21 @@
 
 [Installation and controls](INSTALL.md) · [OS plan](../../docs/projects/os/README.md) · [Home](../../docs/projects/home/README.md)
 
-A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS releases](../release/README.md). See [ARM64 and Try Crux Garden](#arm64-and-try-crux-garden) for the second installer and previews. Anaconda installs an embedded OCI directory offline. On startup greetd opens a single Cage Wayland session on VT1 as an unprivileged user. The owner uses a separate console on VT2. SSH and automatic image updates are masked. This POC trusts the installation medium. Check the ISO digest before use. The installed image references a path on that medium and has no long-term update source.
+A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS releases](../release/README.md). See [ARM64 and Try Crux Garden](#arm64-and-try-crux-garden) for the second installer and previews. Anaconda installs an embedded OCI directory offline. On startup greetd opens a single Cage Wayland session on VT1 as an unprivileged user. The owner uses a separate console on VT2. SSH and the stock bootc update timer are masked. Signed OS previews use the [Crux update service](../../docs/adr/0102-os-preview-trust.md). Verify the installer before use.
 
-The renderer uses the encounter study, Opal ring shader, final Orb component, native Plasma module and the same TV adjustments for 8-bit RGB, dithering and anti-aliasing. The console selects the active display, scales the 960 × 540 layout and preserves its aspect ratio. Use one connected display at boot. The greeting and conversation use fixed samples. This build has no real voice processing or household services.
+The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. The encounter is scripted.
 
 ## Rebuild the source kit
 
-Start with a fresh Linux checkout, Node 22, npm, Python 3, Git, GNU patch and the separate Plasma UI repository. The reference build used monorepo base `fdb8f54699f0ee08167c4c4a8a8b2628f1ec9564` with this recipe applied. Pass the absolute Plasma checkout path in `PLASMA_REPO`. From the monorepo root run the following.
+Start in the monorepo root with Node 22, Python 3.11 or 3.12, Git and GNU patch. The kit builder fetches a pinned Plasma UI commit. CI supplies the sequence for the signed update channel. A local build is for testing only.
 
 ```bash
 set -euo pipefail
 npm ci
-os/poc/check
 scratch=$(mktemp -d)
-git -C "$PLASMA_REPO" archive 09ecfb73c589634b108802287496139591a5b886 \
-  -- plasma-native src package.json LICENSE | gzip -1 > "$scratch/plasma.tar.gz"
-os/poc/prepare "$scratch/src" "$scratch/plasma.tar.gz"
-tar -czf "$scratch/Home-sources.tar.gz" -C "$scratch/src" tv fonts plasma-src LICENSE \
-  -C "$PWD" os/poc
+python3 -m venv "$scratch/tools"
+"$scratch/tools/bin/pip" install numpy==2.2.6
+PATH="$scratch/tools/bin:$PATH" os/release/source-kit "$scratch/kit"
 ```
 
 ## Build in a disposable Fedora 44 x86-64 VM

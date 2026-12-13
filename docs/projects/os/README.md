@@ -6,6 +6,12 @@
 
 **Use a release newer than 0.2.0-alpha.5 for fresh installs.** On an existing alpha.5 direct disk use the [one-time boot fix](preview.md#existing-alpha5-direct-disks) before upgrading. Home still uses scripted content.
 
+### Shared native Home
+
+Both the OS and standalone installers compile [Home](../../../apps/home-desktop/main.cpp) using one [source kit builder](../../../apps/home-desktop/source-kit). The device flag adds the fullscreen Cage session, system menu, power controls, frame timing and first-frame marker for rollback. Desktop packages omit the OS controls. Both display the living forest, Gyro and weather and open muted. The signed alpha.7 images below predate this integration.
+
+The [OS workflow](../../../.github/workflows/os-build.yml) prepares the kit once for both architectures. Shared renderer, scene and audio changes also trigger the [standalone workflow](../../../.github/workflows/home-desktop.yml). Each workflow keeps its own release version and signing policy. Only the main OS workflow advances the OS preview channel. A standalone app update never updates the OS.
+
 ### 0.2.0-alpha.7 verification
 
 [Download the corrected preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7). [Candidate checks](https://github.com/CruxGarden/crux-garden/actions/runs/49056210191) and the [main build and publication](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) passed. The tag, signed feed and commit `e2d1485` matched. Verified both signed OCI manifest digests, all nine supporting assets and public byte ranges on all four images. The publisher checked each full download. Independently downloaded and verified both raw disk files.

@@ -14,6 +14,10 @@
 #include "garden.h"
 #include "idle.h"
 
+#ifdef HOME_DEVICE
+#include "OsControls.h"
+#endif
+
 #ifdef Q_OS_MACOS
 bool reducedMotion();
 #else
@@ -52,9 +56,14 @@ int main(int argc, char **argv) {
     app.setApplicationVersion(HOME_VERSION);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
+#ifdef HOME_DEVICE
+    OsControls controls;
+#endif
     QQmlApplicationEngine engine;
     const auto bin = app.applicationDirPath();
-#ifdef Q_OS_MACOS
+#if defined(HOME_DEVICE) && !defined(Q_OS_MACOS)
+    engine.addImportPath(bin + "/plasma");
+#elif defined(Q_OS_MACOS)
     engine.addImportPath(bin + "/../Resources/plasma");
 #elif defined(Q_OS_WIN)
     engine.addImportPath(bin + "/../plasma");
@@ -76,7 +85,13 @@ int main(int argc, char **argv) {
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
     context->setContextProperty("systemStill", reducedMotion());
-    for (const auto key : {"television", "controlled", "exerciseInteraction", "unframed",
+#ifdef HOME_DEVICE
+    context->setContextProperty("television", true);
+    context->setContextProperty("osControls", &controls);
+#else
+    context->setContextProperty("television", false);
+#endif
+    for (const auto key : {"controlled", "exerciseInteraction", "unframed",
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
     const auto args = app.arguments();
@@ -123,7 +138,28 @@ int main(int argc, char **argv) {
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
     window->setMinimumSize({480, 270});
-    if (app.arguments().contains("--fullscreen")) window->showFullScreen();
+#ifdef HOME_DEVICE
+    auto panel = window->findChild<QObject *>("devicePanel");
+    if (!panel) {
+        qCritical() << "Missing device controls";
+        return 16;
+    }
+    controls.attach(window);
+    if (args.contains("--check-device")) {
+        // Test the same shortcuts as the console without dispatching a power action.
+        if (!QMetaObject::invokeMethod(window, "quitOrMenu") || !panel->property("opened").toBool()
+            || !QMetaObject::invokeMethod(panel, "select", Q_ARG(QVariant, QVariant(2)))
+            || panel->property("confirmation").toInt() != 2
+            || !QMetaObject::invokeMethod(window, "backHome") || panel->property("confirmation").toInt()
+            || !QMetaObject::invokeMethod(window, "activateHome") || panel->property("opened").toBool()
+            || window->property("engaged").toBool()) return 16;
+        qInfo() << "Device controls and restart cancellation verified";
+        return 0;
+    }
+    window->showFullScreen();
+#else
+    if (args.contains("--fullscreen")) window->showFullScreen();
+#endif
     if (app.arguments().contains("--smoke-test")) {
         // Exercise the installed plugin, shaders and scene with a real graphics context.
         QTimer::singleShot(1500, window, [&] {

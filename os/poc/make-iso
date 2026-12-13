@@ -6,11 +6,10 @@ netinst=$2
 echo "bd285201494dd0ba09b54d05ac707de1401668b8512a573edb5922dcf9d7067e  $netinst" | sha256sum -c -
 podman build --pull=never -t localhost/crux-garden/home:poc -f Containerfile .
 # Validate the real QML imports from the installed path before mastering.
-# An intact scene keeps running until timeout. A missing component exits early.
 podman run --rm --network=none -w /usr/libexec/crux-home \
   -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
-  -e TV_OUTPUT=auto -e PHOTO=mark -e SAMPLES=1 localhost/crux-garden/home:poc \
-  bash -c 'timeout 4 ./gyro --logo-stacked --large-wordmark; test "$?" = 124'
+  localhost/crux-garden/home:poc \
+  bash -ec './gyro --check-scene && timeout 90 ./gyro --check-device'
 podman run --rm localhost/crux-garden/home:poc rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > packages.txt
 skopeo copy containers-storage:localhost/crux-garden/home:poc oci:crux.oci > copy.log
 mkksiso -V CRUXGARDEN-POC -R 'Fedora 44' 'Crux Garden OS (Home POC)' -R 'timeout=60' 'timeout=10' --ks "$PWD/home.ks" --add "$PWD/crux.oci" "$netinst" "$PWD/Crux-Garden-OS-x86_64.iso"

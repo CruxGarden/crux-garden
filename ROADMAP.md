@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** OS and standalone builds now compile the same living Plasma scene, renderer and soundscape. OS controls remain device-only. Both architectures consume one prepared OS kit. Candidate checks pending on draft PR #2. Signed alpha.7 retains its earlier Home.
+
 **December 13, 2026 · [Internal Home 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904).** All four packages, Windows graphics and assembly passed at `ee04d63`. Windows installed 38 binaries instead of 57. Its Actions archive shrank 23.2%. All five deployed Visual C++ DLLs matched the toolchain copies. The [notice audit](experiments/home-audit/sources/README.md#license-text-checks) checked 123 license texts per platform against pinned Qt source trees. Keep public distribution disabled.
 
 **December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.

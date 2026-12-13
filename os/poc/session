@@ -7,8 +7,4 @@ if [[ "$1" != app ]]; then
 fi
 export QT_QPA_PLATFORM=wayland QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export CRUX_OS_SESSION=1
-export PHOTO=mark SAMPLES=1 TV_OUTPUT=auto
-scale=$(./gyro --screen-scale)
-[[ $scale =~ ^[0-9]+[.][0-9]+$ ]]
-export QT_SCALE_FACTOR="$scale"
-exec ./gyro --logo-stacked --large-wordmark
+exec ./gyro --fullscreen

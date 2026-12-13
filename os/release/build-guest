@@ -19,9 +19,17 @@ else
   dnf install -y podman skopeo lorax
   dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
     qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
-    woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
+    woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch \
+    xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
   os/poc/compile "$w"
   os/poc/check "$w"
+  # Test the installed device executable in the disposable builder, including
+  # the first-frame signal consumed by automatic rollback. No live seat is used.
+  mkdir /run/crux-os
+  CRUX_OS_SESSION=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+    timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" \
+    "$w/payload/usr/libexec/crux-home/gyro" --smoke-test --eco
+  test -f /run/crux-os/ready
   mkdir deps image
   cp os/poc/Containerfile.deps deps/Containerfile
   podman pull "$(awk '/^FROM / {print $2}' deps/Containerfile)"

@@ -11,8 +11,8 @@ Use the Home prerequisites, Qt 6.9.3 with Multimedia and Shader Tools, Python 3.
 ```sh
 npm ci
 out=$(mktemp -d)
-os/release/source-kit "$out/kit"
-python3 experiments/plasma-garden/prepare.py "$out/kit/src" "$out/src"
+apps/home-desktop/source-kit "$out/kit"
+python3 experiments/plasma-garden/prepare.py "$out/kit/base/src" "$out/src"
 cmake -G Ninja -S "$out/src/apps/home-desktop" -B "$out/build" -DKIT="$out/src" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out/build" --target crux-home --parallel 4
 export QML_IMPORT_PATH="$out/build/plasma/qml"

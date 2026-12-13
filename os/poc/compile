@@ -1,24 +1,8 @@
 #!/usr/bin/env bash
+# Build the same native application as the desktop installers, with device controls.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
 cd "$1"
-# Apply device-only controls to a private tree. Desktop kits share the clean scene.
-mkdir -p os-tv
-cp -a tv/. os-tv/
-cp "$here"/{OsControls.h,OsPanel.qml} os-tv/
-patch -d os-tv -p1 < "$here/system.patch"
-cmake -S plasma-src/plasma-native -B plasma -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build plasma --target plasmanative -j 6
-cmake -S os-tv -B out -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build out -j 6
-dest="$PWD/payload/usr/libexec/crux-home"
-docs="$PWD/payload/usr/share/doc/crux-home"
-mkdir -p "$dest" "$docs"
-cp out/gyro "$dest/"
-cp os-tv/{OsPanel.qml,Home.qml,Orb.qml,Presence.qml,Gestures.qml,*.js,mark.png} "$dest/"
-mkdir -p "$dest/plasma"
-cp -R plasma/qml/. "$dest/plasma/"
-cp fonts/*OFL* LICENSE "$docs/"
-cp plasma-src/LICENSE "$docs/Plasma-UI-LICENSE"
-cp plasma-src/plasma-native/LICENSE "$docs/Plasma-Native-LICENSE"
-"$here/update/install" "$PWD/payload"
+cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build out --target crux-home -j 4
+cmake --install out --prefix "$PWD/payload/usr"
+os/poc/update/install "$PWD/payload"

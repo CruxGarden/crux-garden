@@ -3,6 +3,7 @@ import QtQuick.Window
 
 Item {
     id: panel
+    objectName: "devicePanel"
     required property var home
     property bool opened: false
     property bool measuring: false
@@ -48,7 +49,7 @@ Item {
     }
 
     MouseArea {
-        visible: !panel.home.engaged && panel.home.shot === 0
+        visible: !panel.home.engaged && !panel.home.quiet && panel.home.shot === 0
         x: parent.width - 121; y: 22; width: 39; height: 42
         cursorShape: Qt.PointingHandCursor
         onClicked: panel.openMenu()

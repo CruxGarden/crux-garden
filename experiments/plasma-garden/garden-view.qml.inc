@@ -1,3 +1,12 @@
+    // Use the same scaled stage as the settings icon and the rest of Home.
+    Loader {
+        id: deviceOverlay
+        anchors.fill: parent
+        z: 100
+        Component.onCompleted: {
+            if (television) setSource("OsPanel.qml", { home: win })
+        }
+    }
     Garden {
         id: understory
         anchors.fill: parent
