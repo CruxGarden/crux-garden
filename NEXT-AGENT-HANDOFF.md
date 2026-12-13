@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Frosted buttons](docs/projects/home/design/README.md).** Use one muted fill treatment across the interactive Home demo, OS controls and Installer. Keep a checkmark on selected Installer choices and an independent keyboard focus cue. Preserve the outline on Library artwork where it is the only indication of remote focus. Write “OS Preview” as a phrase. Use plain language in place of decorative dividers and a pipe for distinct shortcut groups. Continue in [draft #5](https://github.com/CruxGarden/crux-garden/pull/5). Check all three candidate workflows on this revision before promotion.
+
 **December 13 · [One open PR](https://github.com/CruxGarden/crux-garden/pull/5).** Continue OS, Home and Installer work on `codex/plasma-evaluation` in draft #5 against `main`. Daniel wants one PR for this work. Closed [#3](https://github.com/CruxGarden/crux-garden/pull/3) and [#4](https://github.com/CruxGarden/crux-garden/pull/4) as superseded and retained both branches. Merging #5 starts OS publication and requires Daniel’s explicit approval. Public releases and feeds are unchanged.
 
 **December 13 · [Screen checks and library replacement](docs/projects/dependency-review.md#rebuilding-qtsvg-for-the-mac-home-check).** Desktop and OS builds passed isolated Settings, F9 and F8 checks. Keep live TV timing open. All 167 shared source files matched across Home 29, OS 17, Installer 16 and [Installer 17](https://github.com/CruxGarden/crux-garden/actions/runs/49168568821). Installer 17 passed every job at `9b42a09`, including Windows. The combined report matched an independent replay of all five input artifacts. The previous OS and Home runs are from `9c26733`. Keep distinct revisions separate for promotion.
@@ -143,6 +145,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Native control checks.** Built the shared kit for Mac Home, the OS configuration and Installer. The two Home checks covered settings, previews, conversation history and tour interruption. The OS check covered idle and restart cancellation. Installer CTest and both native lighting captures passed. Verified the Library outline in a rendered tour. Qt Quick Test exercised twelve day and night fill states at a minimum 4.5 to 1 text contrast and checked the focus cue in pixels. The Home macOS workflow runs that test beside the generated control and palette. Workflow lint, OS checks and 103 Python tests passed. Recheck actual TV contrast when available. Screenshots and videos stay local.
 
 **December 13 · PR consolidation.** Verified that #5 contains #3 through `a32f36f` and the runtime guard, release test and documentation from #4 at `2d234e4`. Retargeted #5 to main before closing the other two drafts. GitHub showed one open draft. Main stayed at `f3d42ab`. [Installer 17](https://github.com/CruxGarden/crux-garden/actions/runs/49168568821) passed all seven jobs. Recomputed Installer.json from the source kit and four platform artifacts, including hashes for all eight captures. Both desktop Installer audits matched the reviewed 45 attributions and 42 texts.
 

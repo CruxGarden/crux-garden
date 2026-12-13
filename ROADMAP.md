@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Frosted buttons](docs/projects/home/design/README.md).** Use one muted fill treatment across the interactive Home demo, OS controls and Installer. Keep a checkmark on selected Installer choices and an independent keyboard focus cue. Preserve the outline on Library artwork where it is the only indication of remote focus. Write “OS Preview” as a phrase. Use plain language in place of decorative dividers and a pipe for distinct shortcut groups. Continue in [draft #5](https://github.com/CruxGarden/crux-garden/pull/5). Check all three candidate workflows on this revision before promotion.
+
 **December 13 · [One open PR](https://github.com/CruxGarden/crux-garden/pull/5).** Continue OS, Home and Installer work on `codex/plasma-evaluation` in draft #5 against `main`. Daniel wants one PR for this work. Closed [#3](https://github.com/CruxGarden/crux-garden/pull/3) and [#4](https://github.com/CruxGarden/crux-garden/pull/4) as superseded and retained both branches. Merging #5 starts OS publication and requires Daniel’s explicit approval. Public releases and feeds are unchanged.
 
 **December 13 · [Screen checks and library replacement](docs/projects/dependency-review.md#rebuilding-qtsvg-for-the-mac-home-check).** Desktop and OS builds passed isolated Settings, F9 and F8 checks. Keep live TV timing open. All 167 shared source files matched across Home 29, OS 17, Installer 16 and [Installer 17](https://github.com/CruxGarden/crux-garden/actions/runs/49168568821). Installer 17 passed every job at `9b42a09`, including Windows. The combined report matched an independent replay of all five input artifacts. The previous OS and Home runs are from `9c26733`. Keep distinct revisions separate for promotion.

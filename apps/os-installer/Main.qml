@@ -21,7 +21,6 @@ Window {
     readonly property color ink: bright ? sky.ink : sky.nightInk
     readonly property color mist: bright ? sky.accent : sky.nightQuietInk
     readonly property color line: bright ? sky.accent : sky.nightSelectionLine
-    readonly property color wash: bright ? sky.chatSelection : sky.nightSelection
     readonly property bool busy: ["download", "verify", "unpack"].includes(setup.phase)
     property bool disk: false
     property bool arm: false
@@ -46,7 +45,6 @@ Window {
     component ButtonText: Button {
         id: control
         property bool primary: false
-        property bool onForest: false
         property bool pill: false
         height: pill ? 34 : 50
         implicitWidth: label.implicitWidth + (pill ? 28 : 38)
@@ -54,16 +52,18 @@ Window {
         contentItem: LabelText {
             id: label
             text: control.text
-            color: control.onForest ? win.theme[10] : win.ink
+            color: control.background.ink
             font.pixelSize: control.pill ? 14 : 17
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
         }
-        background: Rectangle {
-            radius: height / 2
-            color: control.onForest ? win.sky.surface : control.primary || control.hovered ? win.wash : "transparent"
-            border.width: control.visualFocus ? 3 : 1
-            border.color: control.visualFocus || control.down || control.hovered ? win.theme[10] : control.onForest ? win.sky.nightSelectionLine : win.line
+        background: ControlFrost {
+            bright: win.bright
+            chosen: control.primary
+            resting: true
+            hovered: control.hovered
+            pressed: control.down
+            keyboard: control.visualFocus
         }
     }
     component Choices: Row {
@@ -81,41 +81,38 @@ Window {
                 readonly property bool picked: (index === 1) === row.second
                 width: 191
                 height: 52
+                hoverEnabled: true
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData
                 Accessible.checked: picked
                 onClicked: row.choose(index === 1)
                 contentItem: Item {
-                    Rectangle {
-                        x: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        radius: 8
-                        color: "transparent"
-                        border.color: choice.picked ? win.mint : win.mist
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 8
-                            height: 8
-                            radius: 4
-                            visible: choice.picked
-                            color: win.mint
-                        }
-                    }
                     LabelText {
                         anchors.verticalCenter: parent.verticalCenter
-                        x: 40
+                        x: 12
                         font.pixelSize: 16
                         text: choice.modelData
-                        color: choice.picked ? win.ink : win.mist
+                        color: choice.background.ink
+                    }
+                    // A tick stays with the selected option while Tab moves independently.
+                    Item {
+                        visible: choice.picked
+                        width: 16; height: 16
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        rotation: -45
+                        Rectangle { x: 2; y: 4; width: 2; height: 8; radius: 1; color: choice.background.ink }
+                        Rectangle { x: 2; y: 10; width: 14; height: 2; radius: 1; color: choice.background.ink }
                     }
                 }
-                background: Rectangle {
-                    color: choice.picked || choice.hovered ? win.wash : win.sky.chatInset
-                    radius: 14
-                    border.width: choice.visualFocus ? 3 : 1
-                    border.color: choice.visualFocus ? win.ink : choice.picked ? win.mint : win.line
+                background: ControlFrost {
+                    bright: win.bright
+                    chosen: choice.picked
+                    hovered: choice.hovered
+                    pressed: choice.down
+                    keyboard: choice.visualFocus
+                    radius: win.sky.chatRadius
                 }
             }
         }
@@ -234,20 +231,18 @@ Window {
             font.letterSpacing: 4
             font.pixelSize: 13
             color: win.theme[5]
-            text: "OS   /   PREVIEW"
+            text: "OS PREVIEW"
         }
         ButtonText {
             anchors.right: pause.left
             anchors.rightMargin: 10
             y: 26
             pill: true
-            onForest: true
             text: win.daylight ? "Night" : "Daylight"
             onClicked: win.daylight = !win.daylight
         }
         ButtonText {
             id: pause
-            onForest: true
             anchors.right: parent.right
             anchors.rightMargin: 30
             y: 26
@@ -282,7 +277,7 @@ Window {
                 width: 392
                 height: 510
                 Small {
-                    text: setup.version ? "OS PREVIEW   /   " + setup.version : "CRUX GARDEN OS"
+                    text: setup.version ? "VERSION " + setup.version : "CRUX GARDEN OS"
                     font.letterSpacing: 1.6
                     font.pixelSize: 13
                     color: win.mint
@@ -355,7 +350,7 @@ Window {
                         y: 125
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: setup.phase === "check" ? "Checking the release signature against the Crux Garden public key." : (win.arm ? "ARM64" : "Intel or AMD") + "   /   " + (win.disk ? "External drive" : "USB installer")
+                        text: setup.phase === "check" ? "Checking the release signature against the Crux Garden public key." : (win.disk ? "External drive" : "USB installer") + " for " + (win.arm ? "ARM64" : "Intel or AMD")
                     }
                     Rectangle {
                         y: 193
@@ -473,7 +468,6 @@ Window {
             width: 164
             y: 573
             pill: true
-            onForest: true
             text: "Installation guide"
             onClicked: Qt.openUrlExternally("https://github.com/CruxGarden/crux-garden/blob/main/docs/projects/os/preview.md")
         }

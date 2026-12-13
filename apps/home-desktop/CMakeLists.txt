@@ -29,6 +29,7 @@ if(HOME_DEVICE)
 endif()
 set(scene "${CMAKE_CURRENT_BINARY_DIR}/scene")
 file(MAKE_DIRECTORY "${scene}")
+configure_file("${KIT}/apps/home-desktop/ControlFrost.qml" "${scene}/ControlFrost.qml" COPYONLY)
 foreach(asset IN ITEMS Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js
                        persona.json mark.png gyro.frag silver.frag)
   configure_file("${KIT}/tv/${asset}" "${scene}/${asset}" COPYONLY)

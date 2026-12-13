@@ -77,7 +77,7 @@ Item {
         visible: panel.opened
         anchors.centerIn: parent
         width: 508; height: 212; radius: 28
-        color: panel.home.fieldTint; border.color: panel.home.mint
+        color: panel.home.fieldTint; border.color: panel.home.rule
         MouseArea { anchors.fill: parent }
         Column {
             anchors.centerIn: parent; spacing: 13
@@ -89,7 +89,7 @@ Item {
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter
                 color: panel.home.mint
-                text: osControls.powerError || (panel.confirmation ? "Save any open work first." : "F8   Performance     /     F12   System")
+                text: osControls.powerError || (panel.confirmation ? "Save any open work first." : "F8   Performance     |     F12   System")
             }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -97,15 +97,25 @@ Item {
                 Repeater {
                     id: options
                     model: panel.confirmation ? ["Cancel", panel.actions[panel.confirmation]] : panel.actions
-                    delegate: Rectangle {
+                    delegate: ControlFrost {
+                        id: option
                         required property int index
                         required property string modelData
                         width: 108; height: 44; radius: 22
-                        color: panel.choice === index ? (panel.home.morning ? panel.home.sky.chatSelection : panel.home.sky.nightSelection) : "transparent"
-                        border.color: panel.choice === index ? panel.home.mint : panel.home.rule
-                        Caption { anchors.centerIn: parent; text: parent.modelData }
+                        bright: panel.home.morning
+                        chosen: panel.choice === index
+                        keyboard: chosen
+                        hovered: hit.containsMouse
+                        pressed: hit.pressed
+                        Caption { anchors.centerIn: parent; text: option.modelData; color: option.ink }
                         MouseArea {
+                            id: hit
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            hoverEnabled: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: option.modelData
+                            Accessible.focused: option.chosen
+                            Accessible.onPressAction: panel.select(option.index)
                             onClicked: panel.select(parent.index)
                         }
                     }

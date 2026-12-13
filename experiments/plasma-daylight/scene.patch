@@ -1311,7 +1311,7 @@
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +936,167 @@
+@@ -281,11 +936,177 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -1333,7 +1333,6 @@
 +        border.color: win.rule
 +        readonly property var names: ["Layout","Display","Light","Icons"]
 +        readonly property var marks: win.icons.settings
-+        readonly property color accent: win.morning ? win.sky.selected : win.sky.nightSelection
 +        readonly property color secondary: win.morning ? win.sky.accent : win.sky.nightQuietInk
 +        MouseArea { anchors.fill: parent }
 +        Label {
@@ -1341,19 +1340,19 @@
 +            text: win.settingsDetail ? sheet.names[win.choiceRow] : "Settings"
 +            font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
 +        }
-+        Item {
++        Utility {
 +            visible: win.settingsDetail; x: 12; y: 14; width: 42; height: 42
 +            Icon { anchors.centerIn: parent; width: 20; pathData: win.icons.controls.back }
 +            Tap { label: "Back to settings"; onClicked: win.settingsDetail=false }
 +        }
-+        Item {
++        Utility {
 +            x: parent.width-58; y: 14; width: 42; height: 42
 +            Icon { anchors.centerIn: parent; width: 18; pathData: sheet.marks.close }
 +            Tap { label: "Close settings"; onClicked: win.customizing=false }
 +        }
 +        Repeater {
 +            model: win.settingsDetail ? win.settingsRows[win.choiceRow].length : sheet.names.length
-+            delegate: Rectangle {
++            delegate: ControlFrost {
 +                id: entry
 +                required property int index
 +                readonly property int category: win.settingsDetail ? win.choiceRow : index
@@ -1366,8 +1365,10 @@
 +                    "Off" : win.settingsRows[category][value]
 +                x: 14; y: 71+index*54; width: sheet.width-28; height: 48
 +                radius: win.sky.chatRadius
-+                color: current ? sheet.accent : "transparent"
-+                border.color: hot.containsMouse ? win.mint : "transparent"
++                bright: win.morning
++                chosen: current
++                hovered: hot.containsMouse
++                pressed: hot.pressed
 +                Icon {
 +                    visible: !win.settingsDetail || entry.category===1 || entry.category===2
 +                    x: 15; anchors.verticalCenter: parent.verticalCenter; width: 20
@@ -1409,12 +1410,12 @@
 +                Label {
 +                    x: win.settingsDetail && (entry.category===0 || entry.category===3) ? 87 : 49
 +                    anchors.verticalCenter: parent.verticalCenter
-+                    text: entry.title; font.pixelSize: win.sky.chatText
++                    text: entry.title; font.pixelSize: win.sky.chatText; color: entry.ink
 +                }
 +                Label {
 +                    anchors.right: parent.right; anchors.rightMargin: 38
 +                    anchors.verticalCenter: parent.verticalCenter
-+                    color: sheet.secondary; text: entry.summary
++                    color: entry.current || hot.containsMouse || hot.pressed ? entry.ink : sheet.secondary; text: entry.summary
 +                }
 +                Icon {
 +                    visible: !win.settingsDetail || entry.picked
@@ -1442,12 +1443,15 @@
 +        }
 +        Repeater {
 +            model: win.settingsDetail ? 0 : 2
-+            delegate: Rectangle {
++            delegate: ControlFrost {
 +                id: action
 +                required property int index
 +                visible: index===1 || !win.frozen
 +                x: 14+index*140; y: 301; width: 140; height: 39; radius: height/2
-+                color: win.choiceRow===index+4 ? sheet.accent : "transparent"
++                bright: win.morning
++                chosen: win.choiceRow===index+4
++                hovered: actionTap.containsMouse
++                pressed: actionTap.pressed
 +                Row {
 +                    anchors.centerIn: parent; spacing: 8
 +                    Icon {
@@ -1458,17 +1462,23 @@
 +                    }
 +                    Label {
 +                        id: caption
-+                        color: win.mint
++                        color: action.ink
 +                        text: action.index===0 ? "Play demo" : television ? "System" :
 +                            win.visibility===Window.FullScreen ? "Window" : "Full screen"
 +                    }
 +                }
-+                Tap { label: caption.text; onClicked: win.openSetting(action.index+4) }
++                Tap { id: actionTap; label: caption.text; onClicked: win.openSetting(action.index+4) }
 +            }
 +        }
 +    }
++    component Utility: ControlFrost {
++        bright: win.morning
++        hovered: pointer.hovered
++        HoverHandler { id: pointer }
++    }
 +    component Tap: MouseArea {
 +        required property string label
++        hoverEnabled: true
 +        anchors.fill: parent
 +        cursorShape: Qt.PointingHandCursor
 +        Accessible.role: Accessible.Button
@@ -1479,13 +1489,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +1116,5 @@
+@@ -305,4 +1126,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +1128,16 @@
+@@ -316,24 +1138,20 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1502,34 +1512,31 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +1145,5 @@
+         anchors.fill: parent
          fragmentShader: "qrc:/silver.frag.qsb"
-     }
+-    }
 -    component Pane: Plasma {
-+    component Rail: Plasma {
-         id: panel
-         Silver {
-@@ -330,7 +1151,9 @@
-             corner: panel.radius
-             origin: Qt.point(panel.x,panel.y)
+-        id: panel
+-        Silver {
+-            z: -1
+-            corner: panel.radius
+-            origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
 -        }
 -        radius: 26
-+            gauge: win.sky.railGauge
-+        }
-+        width: win.railWidth
-+        height: win.railHeight
-+        radius: height/2
-         fuse: false
-         lean: 0
-@@ -344,5 +1167,5 @@
+-        fuse: false
+-        lean: 0
+-        formIn: false
+     }
+     PlasmaProvider {
+@@ -344,5 +1162,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1173,6 @@
+@@ -350,6 +1168,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1538,7 +1545,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1183,6 @@
+@@ -360,6 +1178,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1547,15 +1554,18 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +1195,294 @@
+@@ -372,93 +1190,297 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
 -            id: navBar
 -            x: 352; y: 454+157*win.navTravel; width: 355; height: 48; radius: 24
 +        // Only the moving selection has a frosted background in the header.
-+        Rail {
++        ControlFrost {
 +            id: selection
++            bright: win.morning
++            chosen: true
++            width: win.railWidth; height: win.railHeight
 +            x: win.railInset+win.tabPitch*win.highlightPosition
 +            y: win.headerCenter-height/2-100*win.navTravel
 +        }
@@ -1570,7 +1580,7 @@
 +                x: win.railInset+index*win.tabPitch
 +                y: selection.y
 +                width: selection.width; height: selection.height
-+                color: Math.abs(index-win.highlightPosition)<.46 ? win.ink : win.sw[10]
++                color: Math.abs(index-win.highlightPosition)<.46 ? selection.ink : win.sw[10]
 +                font.pixelSize: win.sky.railLabelSize
 +            }
 +        }
@@ -1837,18 +1847,18 @@
 +                            id: caption
 +                            anchors.horizontalCenter: parent.horizontalCenter
 +                            y: 130; height: 37; width: appLabel.implicitWidth+36
-+                            Silver {
++                            ControlFrost {
++                                anchors.fill: parent
++                                bright: win.morning
++                                chosen: true
 +                                visible: opacity>0
 +                                opacity: appTile.emphasis
-+                                origin: Qt.point(gallery.x+appTile.x+caption.x,gallery.y+appTile.y+caption.y)
-+                                corner: height/2; gauge: win.icons.focus.rim
-+                                artwork: -win.sky.panelOpacity
 +                            }
 +                            Label {
 +                                id: appLabel
 +                                anchors.centerIn: parent
 +                                text: appTile.modelData.title
-+                                color: appTile.emphasis>.54 ? win.ink : win.sw[10]
++                                color: appTile.emphasis>.54 ? win.selectedInk : win.sw[10]
 +                                font.pixelSize: win.sky.appLabelSize
 +                            }
 +                        }
@@ -1925,7 +1935,7 @@
 +            }
          }
      }
-@@ -469,7 +1493,124 @@
+@@ -469,7 +1491,126 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -1994,18 +2004,20 @@
 +            Label { x: 30; y: 201; text: card.entry[1]+"    ·    Preview"; color: win.mint }
 +            Label { x: 28; y: 221; text: card.entry[0]; font.family: wordmarkFamily; font.pixelSize: win.sky.eventSize }
 +            Label { x: 30; y: 265; width: 572; text: card.entry[2]; wrapMode: Text.WordWrap }
-+            Item {
++            Utility {
 +                x: 17; y: 309; width: 100; height: 42
 +                Icon { x: 5; y: 11; width: 19; pathData: win.icons.controls.back }
 +                Label { x: 30; anchors.verticalCenter: parent.verticalCenter; text: "Back" }
 +                Tap { label: "Back"; onClicked: win.preview=-1 }
 +            }
-+            Rectangle {
-+                x: 400; y: 309; width: 204; height: 42; radius: height/2
-+                color: win.morning ? win.sky.chatSelection : win.sky.nightSelection
-+                border.color: win.mint
-+                Label { anchors.centerIn: parent; text: "Open sample chat" }
-+                Tap { label: "Open sample chat"; onClicked: win.discuss() }
++            ControlFrost {
++                x: 400; y: 309; width: 204; height: 42
++                bright: win.morning
++                chosen: true
++                hovered: discussTap.containsMouse
++                pressed: discussTap.pressed
++                Label { anchors.centerIn: parent; text: "Open sample chat"; color: parent.ink }
++                Tap { id: discussTap; label: "Open sample chat"; onClicked: win.discuss() }
 +            }
 +        }
 +    }
@@ -2103,7 +2115,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1669,306 @@
+@@ -496,20 +1669,308 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2122,22 +2134,20 @@
 +            x: 728; y: 23; width: 192; height: 40
 +            Repeater {
 +                model: ["Focus","Chat"]
-+                delegate: Item {
++                delegate: ControlFrost {
 +                    required property int index
 +                    required property string modelData
-+                    property bool chosen: win.reading===(index===1)
++                    bright: win.morning
++                    chosen: win.reading===(index===1)
++                    hovered: modeTap.containsMouse
++                    pressed: modeTap.pressed
 +                    x: index*98; width: 94; height: 40
-+                    Silver {
-+                        visible: parent.chosen
-+                        origin: Qt.point(728+parent.x,23); corner: 20; gauge: win.sky.railGauge
-+                        artwork: -win.sky.panelOpacity
-+                    }
 +                    Icon {
 +                        x: 14; y: 11; width: 18; pathData: index===0 ? win.icons.controls.focus : win.icons.controls.chat
-+                        inkColor: parent.chosen ? win.ink : win.quietInk
++                        inkColor: parent.chosen || parent.hovered || parent.pressed ? parent.ink : win.quietInk
 +                    }
-+                    Label { x: 40; y: 10; text: parent.modelData; color: parent.chosen ? win.ink : win.quietInk }
-+                    Tap { label: parent.modelData; Accessible.selected: parent.chosen; onClicked: win.changeView(parent.index===1) }
++                    Label { x: 40; y: 10; text: parent.modelData; color: parent.chosen || parent.hovered || parent.pressed ? parent.ink : win.quietInk }
++                    Tap { id: modeTap; label: parent.modelData; Accessible.selected: parent.chosen; onClicked: win.changeView(parent.index===1) }
 +                }
 +            }
 +        }
@@ -2153,12 +2163,12 @@
 +                artwork: -win.sky.conversationFrost
 +            }
 +            Rectangle { x: 22; y: 60; width: parent.width-44; height: 1; color: win.sky.panelLine }
-+            Item {
-+                x: 382; y: 10; width: 118; height: 42
++            Utility {
++                x: 376; y: 10; width: 108; height: 42
 +                opacity: win.smooth((win.paper-.54)/.46)
 +                visible: opacity>0
-+                Icon { x: 6; y: 11; width: 20; inkColor: win.mint; pathData: win.icons.controls.history }
-+                Label { x: 35; y: 10; text: win.historyOpen?"Close":"History"; color: win.ink }
++                Icon { x: 12; y: 11; width: 20; inkColor: win.mint; pathData: win.icons.controls.history }
++                Label { x: 41; y: 10; text: win.historyOpen?"Close":"History"; color: win.ink }
 +                Tap { label: win.historyOpen?"Close history":"Open history"; onClicked: win.showHistory(!win.historyOpen) }
 +            }
 +            Item {
@@ -2207,7 +2217,7 @@
 +                    x: 22; y: 14; text: "Conversations"
 +                    font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
 +                }
-+                Item {
++                Utility {
 +                    x: 319; y: 10; width: 44; height: 44
 +                    Icon { anchors.centerIn: parent; width: 22; pathData: win.icons.controls.add }
 +                    Tap { label: "New conversation"; onClicked: win.newTopic() }
@@ -2244,11 +2254,12 @@
 +                        readonly property bool matches: (modelData.name+" "+modelData.turns.join(" ")).toLowerCase().includes(finder.text.trim().toLowerCase())
 +                        width: historyList.width; height: matches ? 54 : 0
 +                        visible: matches
-+                        Rectangle {
++                        ControlFrost {
 +                            width: parent.width; height: 48; radius: win.sky.chatRadius
-+                            visible: parent.chosen
-+                            color: win.morning ? win.sky.chatSelection : win.sky.nightSelection
-+                            border.color: win.morning ? "transparent" : win.sky.nightSelectionLine
++                            bright: win.morning
++                            chosen: parent.chosen
++                            hovered: topicTap.containsMouse
++                            pressed: topicTap.pressed
 +                        }
 +                        Label {
 +                            x: 13; y: 13; width: 446; elide: Text.ElideRight
@@ -2257,6 +2268,7 @@
 +                            font.pixelSize: win.sky.chatText
 +                        }
 +                        Tap {
++                            id: topicTap
 +                            label: parent.modelData.name; Accessible.selected: parent.chosen
 +                            onClicked: { win.selectTopic(parent.index); finder.text=""; finder.focus=false }
 +                        }
@@ -2381,8 +2393,9 @@
 +                onAccepted: win.submitTurn()
 +                Keys.onEscapePressed: focus=false
 +            }
-+            Item {
++            Utility {
 +                x: parent.width-98; y: 4; width: 44; height: 44
++                chosen: win.micPreview
 +                Icon {
 +                    anchors.centerIn: parent; width: 21
 +                    pathData: win.micPreview ? win.icons.controls.stop : win.icons.controls.mic
@@ -2393,10 +2406,11 @@
 +                    onClicked: win.toggleMic()
 +                }
 +            }
-+            Item {
++            Utility {
 +                x: parent.width-51; y: 4; width: 44; height: 44
++                enabled: composer.text.trim().length>0
 +                Icon { anchors.centerIn: parent; width: 23; pathData: win.icons.controls.send }
-+                Tap { label: "Send message"; enabled: composer.text.trim().length>0; onClicked: win.submitTurn() }
++                Tap { label: "Send message"; onClicked: win.submitTurn() }
 +            }
 +        }
 +        Label {
@@ -2421,7 +2435,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +1984,9 @@
+@@ -525,9 +1986,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2436,7 +2450,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +2001,7 @@
+@@ -542,7 +2003,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
@@ -2666,7 +2680,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,203 @@
+@@ -5,2 +5,213 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -2688,6 +2702,16 @@
 +    topicTitle: 25,
 +    chatInset: "#22122b23",
 +    chatSelection: "#bce1d1",
++    // Paired surfaces for actions and choices on both screens.
++    controlNightRest: "#2a463f",
++    controlNightHover: "#405f55",
++    controlNightFocus: "#456759",
++    controlDayRest: "#9bc3ad",
++    controlDayHover: "#a7d4bd",
++    controlDayFocus: "#caead6",
++    focusInset: 4,
++    focusWidth: 18,
++    focusHeight: 3,
 +    firstLight: 1.5,
 +    fullSun: 21,
 +    tintMidpoint: .57,
@@ -2861,7 +2885,7 @@
 +        "sound": "M2 10 V14 M6 6 V18 M10 3 V21 M14 8 V16 M18 5 V19 M22 10 V14",
 +        "pause": "M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z"
 +    },
-+    focus: {"iconSize": 108.0, "lift": 6.0, "focusScale": 0.12, "focusSeconds": 0.32, "rim": 1.35},
++    focus: {"iconSize": 108.0, "lift": 6.0, "focusScale": 0.12, "focusSeconds": 0.32},
 +    apps: {
 +        files: appMark(0), photos: appMark(1), music: appMark(2), films: appMark(3),
 +        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7),

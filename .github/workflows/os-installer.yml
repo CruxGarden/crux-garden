@@ -10,6 +10,7 @@ on:
       - 'tools/distribution/test_installer_candidate.py'
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'
+      - 'apps/home-desktop/ControlFrost.qml'
       - 'experiments/home-audit/windows_runtime.py'
       - 'experiments/home-audit/qt_inventory.py'
       - 'experiments/home-audit/sources/**'
