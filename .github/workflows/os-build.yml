@@ -2,11 +2,13 @@ name: Build OS candidates
 on:
   workflow_dispatch:
   push:
-    branches: ['codex/**']
+    branches: ['codex/**', main]
     paths:
       - 'os/poc/**'
-      - 'os/release/build-*'
-      - 'os/release/source-kit'
+      - 'os/release/**'
+      - 'experiments/home-studies/**'
+      - 'apps/gyro/native/**'
+      - 'packages/garden-ui/fonts/**'
       - '.github/workflows/os-build.yml'
     tags: ['os-build-*']
 permissions:
@@ -29,6 +31,7 @@ jobs:
       - name: Assemble the pinned native renderer
         run: |
           npm ci
+          printf '%s\n' "$GITHUB_RUN_NUMBER" > os/poc/sequence
           os/release/source-kit "$RUNNER_TEMP/kit"
       - name: Build and check the offline installer
         run: |

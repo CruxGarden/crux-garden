@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the first boot after a Crux Garden OS update
+After=systemd-user-sessions.service
+ConditionPathExists=/var/lib/crux-os/state.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/crux-update confirm
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

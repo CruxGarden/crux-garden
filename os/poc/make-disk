@@ -1,0 +1,23 @@
+#!/bin/bash
+# Only inside the disposable Linux build VM. Never accept a block device path.
+set -euo pipefail
+case "$1" in
+    x86_64) tag=localhost/crux-garden/home:poc; cpu=amd64 ;;
+    arm64) tag=localhost/crux-garden/home:arm64; cpu=arm64 ;;
+    *) exit 2 ;;
+esac
+[[ $EUID == 0 && ! -e Crux-Garden-OS-"$1".raw.zst ]]
+[[ $(podman image inspect "$tag" --format '{{.Architecture}}') == "$cpu" ]]
+work=$(mktemp -d /var/tmp/crux-disk.XXXXXXXX)
+truncate -s 20G "$work/system.raw"
+podman run --rm --arch "$cpu" --privileged --pid=host --network=none \
+    --security-opt label=type:unconfined_t -v /dev:/dev \
+    -v /var/lib/containers:/var/lib/containers -v "$work:/target" "$tag" \
+    bootc install to-disk --via-loopback --target-transport oci \
+    --target-imgref /run/install/repo/crux.oci --skip-fetch-check --filesystem ext4 \
+    --karg crux.owner /target/system.raw
+sfdisk --verify "$work/system.raw"
+zstd -T2 -3 "$work/system.raw" -o "Crux-Garden-OS-$1.raw.zst"
+zstd -t "Crux-Garden-OS-$1.raw.zst"
+rm "$work/system.raw"
+rmdir "$work"

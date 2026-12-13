@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QFile>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QProcess>
@@ -30,6 +31,13 @@ public:
     QString powerError() const { return error; }
 
     void attach(QQuickWindow *window) {
+        if (qEnvironmentVariable("CRUX_OS_SESSION") == "1") {
+            connect(window, &QQuickWindow::frameSwapped, this, [] {
+                QFile ready("/run/crux-os/ready");
+                if (!ready.open(QIODevice::WriteOnly))
+                    qWarning() << "Could not record first frame" << ready.errorString();
+            }, Qt::ConnectionType(Qt::SingleShotConnection | Qt::QueuedConnection));
+        }
         connect(window, &QQuickWindow::beforeRendering, this, [this] {
             auto *ctx = QOpenGLContext::currentContext();
             if (!ctx) return;

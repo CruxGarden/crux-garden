@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the signed Crux Garden OS preview channel
+ConditionPathExists=/usr/share/crux-os/sequence
+ConditionKernelCommandLine=!systemd.volatile=overlay
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=12h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
