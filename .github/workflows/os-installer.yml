@@ -84,7 +84,7 @@ jobs:
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           else
             sudo apt-get update -q
-            sudo apt-get install -y libgl-dev libssl-dev libzstd-dev ninja-build libxkbcommon-dev
+            sudo apt-get install -y libgl-dev libegl1 libssl-dev libzstd-dev ninja-build libxkbcommon-dev
             sdk/bin/aqt install-qt linux desktop 6.9.3 linux_gcc_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/gcc_64"
           fi
