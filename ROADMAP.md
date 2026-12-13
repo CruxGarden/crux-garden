@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Standalone installer tests](apps/home-desktop/README.md#standalone-installer-checks).** Added an installed Windows software OpenGL test, switched Windows to native multimedia, and included Qt inventory checks for Mac and Windows. Qt’s bundled Windows software driver failed the new test with GLSL 1.30. Plasma needs 3.30. The next run uses a pinned Mesa driver on an isolated runner and excludes the old driver from setup. Keep physical Windows graphics, audio and public trust checks separate.
+**December 13, 2026 · [Qt source and attribution review](experiments/home-audit/sources/README.md).** 46,538 SDK file hashes matched on each platform. Missing Git metadata, different tag records and unresolved revision evidence are recorded. Keep publication off until the review and independent platform checks are complete.
+
+**December 13, 2026 · [Standalone installer tests](apps/home-desktop/README.md#standalone-installer-checks).** Added an installed Windows software OpenGL test, switched Windows to native multimedia, and included Qt inventory checks for Mac and Windows. Qt’s bundled Windows software driver failed the new test with GLSL 1.30. Plasma needs 3.30. The [isolated Mesa test](https://github.com/CruxGarden/crux-garden/actions/runs/49075658229/job/150959844148) then passed both 960×540 images and Home → Gyro → Home. The follow-up places the Visual C++ runtime beside Home and verifies its installed hashes. Keep physical Windows graphics, audio and public trust checks separate.
 
 **December 13, 2026 · [Gyro as a music visualizer](#gyro-as-a-music-visualizer).** Explore music playback that lights Gyro and the surrounding Plasma forest. Concept only.
 

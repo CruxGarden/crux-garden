@@ -123,7 +123,17 @@ jobs:
           cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           cmake --install build --prefix stage
-          windeployqt --release --no-ffmpeg --no-opengl-sw --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
+          windeployqt --release --no-compiler-runtime --no-ffmpeg --no-opengl-sw --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
+          # Setup is per user. Deploy the release CRT next to Home instead
+          # of copying a second installer that would need elevation.
+          $crt = @(Get-ChildItem -Directory -Path "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT")
+          if ($crt.Count -ne 1) { throw 'Expected one x64 MSVC runtime directory' }
+          Get-ChildItem -LiteralPath $crt[0].FullName -Filter '*.dll' -File |
+            Copy-Item -Destination stage/bin
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            if (!(Test-Path "stage/bin/$dll")) { throw "MSVC runtime missing $dll" }
+          }
+          if (Test-Path 'stage/bin/vc_redist*.exe') { throw 'Unexpected nested CRT installer' }
           if (!(Test-Path 'stage/bin/platforms/qwindows.dll')) { throw 'Missing Windows backend' }
           # WAV sound effects use the Windows backend. Some Qt releases
           # still copy the optional plugin when its codecs are excluded.

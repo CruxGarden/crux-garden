@@ -51,7 +51,13 @@ try {
     if (Select-String -Path dist/payload.txt -Pattern '\\(ffmpegmediaplugin|avcodec|avformat|avutil|swresample|swscale)(-\d+)?\.dll$' -Quiet) {
         throw 'Unexpected FFmpeg dependency in the Windows installation'
     }
-    foreach ($relative in 'bin/multimedia/windowsmediaplugin.dll','bin/crux-home.exe','bin/platforms/qwindows.dll','plasma/Crux/Plasma/plasmanative.dll','licenses/LICENSE','licenses/LGPL-3.0.txt','installer-version.txt') {
+    $required = @(
+        'bin/msvcp140.dll', 'bin/vcruntime140.dll', 'bin/vcruntime140_1.dll',
+        'bin/multimedia/windowsmediaplugin.dll', 'bin/crux-home.exe',
+        'bin/platforms/qwindows.dll', 'plasma/Crux/Plasma/plasmanative.dll',
+        'licenses/LICENSE', 'licenses/LGPL-3.0.txt', 'installer-version.txt'
+    )
+    foreach ($relative in $required) {
         if ((Get-FileHash "stage/$relative").Hash -ne (Get-FileHash "$target/$relative").Hash) {
             throw "Installed file mismatch: $relative"
         }
