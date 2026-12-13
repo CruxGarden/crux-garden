@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
+
 **[Story mode](#story-mode) · deferred.** The living plasma flowers represent the energy of creation. Players use them to make things. Keep story mode optional and separate from the current Plasma Mood work.
 
 **December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.

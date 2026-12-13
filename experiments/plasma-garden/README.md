@@ -56,3 +56,20 @@ The 24-second tour starts in the forest. At 4.75 seconds Gyro moves toward the H
 ```
 
 For a local Mac disk image use `"$out/src/apps/home-desktop/package-mac" "$out/build" "$out/installer"` with the desktop packaging prerequisites. This experiment has its own bundle identifier and no update channel. Distribution trust is tracked separately in [ADR 0103](../../docs/adr/0103-home-desktop-distribution.md).
+
+## Export the Plasma wordmark
+
+[Six PNG references](../../docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) pair the actual opening pose with Cormorant Garamond. The logo build uses a separate scratch tree. The renderer keeps the three unequal radii and uses the same material and lighting as Home. Omit `--animate` for stills alone. For animations, put FFmpeg with libx264 and libwebp_anim on PATH. Keep generated movies and animated WebP files outside the checkout.
+
+Using the prepared kit and Mac prerequisites above, run from the monorepo root.
+
+```sh
+brand=experiments/plasma-garden/brand
+python3 "$brand/prepare.py" "$out/kit/src" "$out/logo-src"
+cmake -G Ninja -S "$out/logo-src/apps/home-desktop" -B "$out/logo" -DKIT="$out/logo-src" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$out/logo" --target crux-home --parallel 4
+export QML_IMPORT_PATH="$out/logo/plasma/qml"
+"$brand/export" "$out/logo/Crux Garden Understory.app/Contents/MacOS/Crux Garden Understory" "$out/exports" --animate
+```
+
+The output directory must be new. The two silent loops run for 24 seconds at 30 fps. Square PNGs are 2400 × 2400 and horizontal PNGs are 4320 × 1440. The transparent versions are designed for dark backgrounds.

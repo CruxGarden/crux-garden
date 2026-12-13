@@ -2,12 +2,22 @@
 
 ## Plasma and the Crux Garden mark
 
+![Plasma wordmark](plasma/Crux-Garden-Horizontal.png)
+
+| Native render | Forest | Transparent |
+| --- | --- | --- |
+| Square | [PNG](plasma/Crux-Garden-Square.png) | [PNG](plasma/Crux-Garden-Square-Transparent.png) |
+| Horizontal | [PNG](plasma/Crux-Garden-Horizontal.png) | [PNG](plasma/Crux-Garden-Horizontal-Transparent.png) |
+| Gyro | [PNG](plasma/Gyro.png) | [PNG](plasma/Gyro-Transparent.png) |
+
+[Reproduce these images and silent loops](../../../experiments/plasma-garden/README.md#export-the-plasma-wordmark) with the native Understory scene. Use the true Orbital pose with physically separated rings. Earlier symmetrical studies remain available for comparison.
+
 **Home styling · December 12, 2026.** Follow [the Home motion guide](../home/design/motion.md) for the three independent axes, counter-rotating pearl, conversation travel and richer Idle treatment for Delighted. Use the [Botanical mark](../home/design/gyro-mark.png) alone in the Home header. The native preset descriptions below document earlier runnable studies.
 
 **Plasma is the default Crux Garden Mood.** Gyro is the reference for how its light and motion should feel across the interface. See the [MVP proposal](../../../ROADMAP.md#plasma-mood) for customization scope.
 
 - **Silhouette.** Keep the circle from the existing circled plus. The crossing rings suggest the two strokes turning in depth around a small luminous pearl. The [static mark](../../../apps/gyro/native/evidence/Gyro-Icon.png) mirrors across both axes. Gyro remains a candidate for the app icon. The current icon stays in place pending a decision.
-- **Motion.** Give the rings continuous opposing turns with a constant inclination. Let them pass in front of and behind the pearl. Keep translucent sweeps subtle, the camera still and the scale steady through state changes. The logo briefly returns to the symmetrical mark twice per turn. Use the static mark for a still presentation.
+- **Motion.** Give the rings continuous opposing turns with a constant inclination. Let them pass in front of and behind the pearl. Keep translucent sweeps subtle, the camera still and the scale steady through state changes. Use the opening pose for stills. The inner rings keep their distinct radii throughout the turn.
 - **Material and setting.** In [Plasma’s alien forest](../../../experiments/plasma-garden/README.md), Gyro illuminates the nearest flowers and haze. Give the rings the same translucent, finely ribbed iridescence as the petals. Preserve the clean silhouette and keep leaves off the rings. Carry that restraint into the [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/README.md#pearl-rim-study).
 - **Wordmark.** Pair the flatter Gyro mark with “Crux Garden” in Cormorant Garamond. The [horizontal and square studies](../../../apps/gyro/native/README.md#crux-garden-logo) compare 2× and Glide timing, with an additional 10% larger name at Glide. Final logo speed and type size remain open. Keep logo loops silent.
 
