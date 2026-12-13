@@ -15,10 +15,16 @@ Start with [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases)
 | Product | What a relevant push to main does |
 | --- | --- |
 | [Crux Garden OS](../../.github/workflows/os-build.yml) | Publishes a signed preview after checks pass. The tag is `os-v0.2.0-alpha.N`, where N is the OS workflow run number. Numbers can skip. **A manual OS build on main can also publish.** |
-| [Standalone Home](../../.github/workflows/home-desktop.yml) | Builds and tests Mac, Windows and Fedora packages. Public prereleases require the separate Home switch, signing and [release checks](../adr/0103-home-desktop-distribution.md). Keep distribution internal until these are complete. |
-| [Crux Garden Installer](../../.github/workflows/os-installer.yml) | Tests the helper that prepares OS media. It produces internal Fedora RPMs. Mac and Windows build checks do not publish end-user packages. The helper reads the signed OS feed, so each OS release does not require a new helper. |
+| [Standalone Home](../../.github/workflows/home-desktop.yml) | Builds and tests Mac, Windows and Fedora packages. Public prereleases require the separate Home switch, signing and [release checks](../adr/0103-home-desktop-distribution.md). Mac notarization and Windows publisher signing remain required. Fedora has its own promotion below. |
+| [Crux Garden Installer](../../.github/workflows/os-installer.yml) | Tests the helper that prepares OS media. It produces Fedora RPM candidates. Mac and Windows build checks do not publish end-user packages. The helper reads the signed OS feed, so each OS release does not require a new helper. |
 
 Each workflow's `on.push.paths` list determines which files start it. For example, editing only `apps/os-installer/Main.qml` runs the helper workflow. Changing only this guide publishes nothing. No manual tag is needed for the 0.2 OS channel. The older [tag workflow](../../.github/workflows/os-release.yml) belongs to the historical release procedure.
+
+## Promote tested Fedora RPMs
+
+After both desktop workflows succeed on the same main push, an authorized maintainer can run [Publish tested Fedora previews](../../.github/workflows/fedora-preview.yml) on main. Supply the **run IDs** from the two Actions URLs while their artifacts still exist. Installer inputs expire after one day. The workflow checks the revision, workflow identities, package versions, names, architectures and digests. It publishes only the four Fedora 44 RPMs, their scene source kits and supporting metadata under a separate `fedora-preview-N` tag. The source checkout at the tag includes the Installer code.
+
+GitHub attests the promotion, which verifies the attestations before publication. [Users verify the RPMs before running DNF](../../tools/distribution/fedora-notes.md). This manual preview path is independent of the multi-platform updater, the OS channel and the Home release switch. The protected Mac and Windows distribution paths still require their own signing and dependency review.
 
 ## Check the live version
 

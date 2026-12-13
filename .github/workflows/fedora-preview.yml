@@ -1,0 +1,56 @@
+name: Publish tested Fedora previews
+on:
+  workflow_dispatch:
+    inputs:
+      home_run:
+        description: Successful Native Home preview run ID for the current main commit
+        required: true
+        type: string
+      installer_run:
+        description: Successful Check OS installer run ID for the same main commit
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check main run identities and package hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOME_RUN: ${{ inputs.home_run }}
+          INSTALLER_RUN: ${{ inputs.installer_run }}
+        run: |
+          python3 -B tools/distribution/test_fedora.py
+          python3 -B tools/distribution/fedora.py "$RUNNER_TEMP" "$GITHUB_SHA" "$HOME_RUN" "$INSTALLER_RUN"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: ${{ runner.temp }}/release/*
+      - name: Verify provenance and publish Fedora packages only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          for rpm in *.rpm; do
+            gh attestation verify "$rpm" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
+              --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/fedora-preview.yml"
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          tag="fedora-preview-$GITHUB_RUN_NUMBER"
+          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Crux Garden Home and Installer for Fedora 44 · Preview $GITHUB_RUN_NUMBER" \
+            --prerelease --latest=false --notes-file "$GITHUB_WORKSPACE/tools/distribution/fedora-notes.md"

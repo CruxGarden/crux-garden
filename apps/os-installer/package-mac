@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local testing only. No distribution credentials or release permissions.
+# Developer ID is optional for local checks. Public distribution also requires notarization.
 set -euo pipefail
 build=$(cd "$1" && pwd)
 mkdir "$2"
@@ -38,9 +38,12 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$res/Gyro.icns" "$out/Gyro.iconset"
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"
-codesign --force --deep -s - "$app"
-codesign --verify --deep --strict "$app"
+source "$root/apps/home-desktop/sign-bundle"
 ln -s /Applications "$out/stage/Applications"
 hdiutil create -fs HFS+ -format UDZO -volname "Crux Garden Installer" \
   -srcfolder "$out/stage" "$out/Crux-Garden-Installer.dmg"
+if [[ -n ${HOME_SIGN_ID:-} ]]; then
+  sign "$out/Crux-Garden-Installer.dmg"
+  codesign --verify --strict "$out/Crux-Garden-Installer.dmg"
+fi
 hdiutil verify "$out/Crux-Garden-Installer.dmg"

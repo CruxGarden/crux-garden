@@ -30,18 +30,7 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$resources/Gyro.icns" "$out/Gyro.iconset"
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"
-sign() {
-  codesign --force --timestamp --options runtime --keychain "$HOME_KEYCHAIN" --sign "$HOME_SIGN_ID" "$1"
-}
-if [[ -n ${HOME_SIGN_ID:-} ]]; then
-  while IFS= read -r -d '' item; do
-    sign "$item"
-  done < <(find "$app" -depth \
-    \( -type f -name '*.dylib' -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.bundle' \) \) -print0)
-else
-  codesign --force --deep -s - "$app"
-fi
-codesign --verify --deep --strict "$app"
+source "$(dirname "$0")/sign-bundle"
 ln -s /Applications "$out/stage/Applications"
 hdiutil create -fs HFS+ -format UDZO -volname "Crux Garden Home" \
   -srcfolder "$out/stage" "$out/Crux-Garden-Home.dmg"

@@ -25,3 +25,7 @@ Do not treat an interactive command-line test as unattended end-user updating. T
 3. Verify the packaged graphics path on Windows, platform trust on clean systems, and attestation verification with the actual release identity. Keep release authorization separate from a merge. The approval switch is an operator control, not a substitute for these checks.
 
 [Apple code signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac) · [Notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) · [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) · [GitHub attestation verification](https://cli.github.com/manual/gh_attestation_verify)
+
+## December 13 · Fedora preview promotion
+
+Daniel requested public downloads for each ready platform. Promote the Fedora 44 system-library RPMs independently of the four-platform Home channel. Require both native architectures for both applications, matching successful pushes to main and GitHub provenance for the promoted files. Use a dedicated [manual workflow](../../.github/workflows/fedora-preview.yml) and tag namespace. This keeps the multi-platform manifest complete, lets Fedora supply Qt and avoids posting unnotarized or unsigned Mac and Windows installers. The [verification guide](../../tools/distribution/fedora-notes.md) covers this channel. The Home updater ignores Fedora-only tags.

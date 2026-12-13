@@ -4,12 +4,12 @@ Choose by what you want to do. **Home** and **Installer** run on your current co
 
 | Goal | Choose | First Linux targets | Availability |
 | --- | --- | --- | --- |
-| Run the interface on my desktop | [Crux Garden Home](../../apps/home-desktop/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | Internal preview |
-| Download and verify an OS image | [Crux Garden Installer](../../apps/os-installer/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | Internal preview |
+| Run the interface on my desktop | [Crux Garden Home](../../apps/home-desktop/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | [Fedora preview releases](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview) |
+| Download and verify an OS image | [Crux Garden Installer](../../apps/os-installer/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | [Fedora preview releases](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview) |
 | Boot a USB installer or VM | [Crux Garden OS](os/preview.md) · ISO | Intel/AMD x86_64 or compatible ARM64 UEFI | [Signed preview](https://github.com/CruxGarden/crux-garden/releases) |
 | Write an installed system to a dedicated disk | [Crux Garden OS](os/preview.md) · raw.zst | Same UEFI targets | [Signed preview](https://github.com/CruxGarden/crux-garden/releases) |
 
-**Desktop packages.** On Fedora 44, run `uname -m` to choose the matching RPM. Both apps use Fedora's Qt libraries. DNF installs GNOME Disks with Installer so you can open the verified file and choose your drive. The RPMs are for internal testing and lack public release signatures. Other distros have no supported desktop package yet.
+**Desktop packages.** On Fedora 44, run `uname -m` to choose the matching RPM. Both apps use Fedora's Qt libraries. DNF installs GNOME Disks with Installer so you can open the verified file and choose your drive. Use the [verification and installation steps](../../tools/distribution/fedora-notes.md) for published RPMs. Each file has GitHub provenance. There is no embedded RPM signature. Other distros have no supported desktop package yet.
 
 **OS images.** Choose the processor of the destination. An Intel or AMD laptop can prepare an ARM64 image. Fedora calls ARM64 `aarch64`. The image filename uses `arm64`. No existing Linux installation is required. A compatible UEFI VM is the best-tested starting point. Board firmware, drivers, Secure Boot and physical installs still need validation.
 

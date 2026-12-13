@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Fedora promotion](docs/projects/distribution.md#promote-tested-fedora-rpms).** Publish paired Fedora packages with GitHub attestations from the same main revision. The Mac Home and Installer disk images passed Developer ID signing locally. Notarization, Windows publisher signing and review of bundled dependencies remain open. See [ADR 0103](docs/adr/0103-home-desktop-distribution.md).
+
 **December 13, 2026 · [Living Plasma Garden](docs/projects/os/preview.md#home-and-recovery).** Daniel authorized the squash merge and OS preview. Device Home now enables idle exploration after 90 seconds. Check the [signed feed](docs/projects/distribution.md#check-the-live-version) for the published tag. Keep separate signing and source checks for standalone downloads.
 
 **December 13, 2026 · [From a code change to a download](docs/projects/distribution.md).** The [public check](os/verify_public.py) verified alpha.7 at `e2d1485` and all four image ranges. The public OS still has the earlier scene. Home, the helper and the living forest remain internal. The new read-only workflow checks main OS releases after publication.
@@ -85,6 +87,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · Shared inside-out Mac signing with the OS helper. Two temporary keychain runs produced timestamped Developer ID images. Strict app and image checks passed. Never commit signing materials. The new Fedora promotion tests reject mismatched commits, workflows, packages and hashes. Record real release tags after promotion.
 
 - December 13, 2026 · Offscreen device probe reproduced exploration over an open system menu. Inhibiting idle there fixed it. The compiled device check covers the 90-second boundary, menu, wake key and restart cancellation. Standalone Home keeps its opt-in idle switch.
 
