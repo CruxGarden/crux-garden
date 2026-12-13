@@ -83,6 +83,26 @@ if (!$process.WaitForExit(90000)) {
 $process.WaitForExit()
 Get-Content $log
 if ($process.ExitCode -ne 0) { throw "Installed app failed with $($process.ExitCode)" }
+if (Select-String -LiteralPath $log -Pattern 'shader compilation failed|error X[0-9]{4}|Failed to create graphics pipeline' -Quiet) {
+    throw 'Installer graphics pipeline failed'
+}
+# A saved frame and valid channel can coexist with an empty ShaderEffect.
+# Sample the luminous nucleus at Main.qml's stage.pearl and the dark surround.
+Add-Type -AssemblyName System.Drawing
+$frame = [System.Drawing.Bitmap]::new((Join-Path $work 'Installer.png'))
+try {
+    $x = [int]($frame.Width * .745)
+    $y = [int]($frame.Height * .43)
+    $lit = 0
+    foreach ($offset in -4..4) {
+        $pixel = $frame.GetPixel(($x + $offset), $y)
+        if ($pixel.G -gt 115 -and $pixel.B -gt 90) { $lit++ }
+    }
+    if ($lit -lt 5 -or $frame.GetPixel(8, 8).G -gt 110) { throw 'Installer did not render Gyro' }
+    Write-Host "Verified Installer nucleus and background at $($frame.Width)x$($frame.Height)"
+} finally {
+    $frame.Dispose()
+}
 Copy-Item "$work/Installer.png" dist/
 $uninstall = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Uninstall failed' }

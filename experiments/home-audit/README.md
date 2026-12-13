@@ -13,7 +13,7 @@ On December 13 the local Apple Silicon package listed 91 binaries. The Qt 6.9.3 
 
 ### December 13 · Signed Apple Silicon test packages
 
-The mounted Developer ID disk images passed [signature checks](../../tools/distribution/notarize-mac). The [Qt source review](sources/README.md#third-party-notice-review) used a fresh file list for each signed app and the Qt 6.9.3 macOS SDK. License mapping and signature verification are independent checks.
+The first mounted Developer ID disk images passed [signature checks](../../tools/distribution/notarize-mac). The [Qt source review](sources/README.md#third-party-notice-review) used a fresh file list for each signed app and the Qt 6.9.3 macOS SDK. License mapping and signature verification are independent checks.
 
 | Package | Signed binaries | Architecture slices | Qt filename matches | Reachable packages | Candidate attributions | Texts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -21,6 +21,14 @@ The mounted Developer ID disk images passed [signature checks](../../tools/distr
 | Installer | 92 | 183 | 91 | 150 | 45 | 41 |
 
 The unmatched names were the two application executables and Home's Plasma Native plugin. Both notice runs reported zero mapping issues and exited 3 for outstanding review. These results cover this local build only. Check static dependencies separately, including Installer's OpenSSL and Zstandard. Retain the SDK source, system dependency and attribution review before publication. Neither disk image was submitted to Apple.
+
+### December 13 · Packages with embedded third-party notices
+
+After adding [separate copyright files](sources/README.md#packaged-notices-and-sources), both local Developer ID disk images passed all 363 architecture checks again. The read-only mounted apps contained byte-identical copies of the generated notices. Both files contained 45 attributions and 42 texts, including the JPEG copyright. Home passed its scene check. Installer authenticated OS alpha.12. Neither was submitted for notarization.
+
+The dynamic load commands of all 183 binaries referenced only system paths and loader-relative, executable-relative or run-path names. The local Installer build links static libcrypto and Zstandard. Its OpenSSL and Zstandard notices matched the Homebrew installation files for 3.6.4 and 1.6.0 respectively. Repeat on the exact release machine. This check covers notice bytes and linkage, leaving the source and terms review open.
+
+[Home 0.1.24](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983) installed Windows baseline 0.1.0, upgraded and restored the original executable hash. The installed Qt file inventory matched 30 of 38 names, with five Microsoft runtime libraries, the app, Plasma and the uninstaller separately accounted for. Windows selected 44 notices and 41 text files. The [graphics check](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983/job/151175820752) rendered Home and the Gyro conversation, then returned Home. The [assembly check](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983/job/151176105050) verified both notice files and all eight upstream archive digests. This was a branch build.
 
 ### Windows packages
 

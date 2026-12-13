@@ -44,3 +44,7 @@ On Mac use Homebrew openssl@3, zstd and ImageMagick. Configure with `-DOPENSSL_R
 On a disposable x64 Windows runner, [CI](../../.github/workflows/os-installer.yml) stages Qt, the required Visual C++ runtime files, OpenSSL and Zstandard. [Inno Setup](installer.iss) installs for the current user. The [test](check-windows.ps1) compares the installed payload, captures the installed app after it verifies the signed OS feed without SDK paths, then uninstalls. The explicit `-TestOnly` switch yields an unsigned diagnostic artifact. Keep it out of releases.
 
 For a signing rehearsal on a dedicated Windows host, supply `-Thumbprint` with the certificate's SHA-1 identifier in the current user's signing store. SignTool signs the executable, setup and uninstaller with SHA-256 and a timestamp. Verification requires that exact publisher and timestamp. This path requires a compatible installed identity. Test with real publisher credentials and complete dependency review before public release.
+
+### Direct3D rendering
+
+The [earlier Windows run](https://github.com/CruxGarden/crux-garden/actions/runs/49143662761/job/151174342977) saved a screenshot even though the HLSL compiler rejected dynamically indexed vector writes in Gyro. The [Windows shader preparation](direct3d.cmake) uses constant components for the three ring masks and explicitly samples the single panorama level. The installed check requires a visible nucleus and dark background. Shader compilation errors also fail the check. Other platforms keep the shared shader unchanged.
