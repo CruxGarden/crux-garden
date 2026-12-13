@@ -60,7 +60,7 @@ On Fedora 44 you can use [GNOME Disks](https://packages.fedoraproject.org/pkgs/g
 
 **Space** opens the Gyro conversation. **Esc** returns. **F8** shows graphics timing. **F12** opens the system menu for restart and shutdown.
 
-On builds with the living Plasma forest, sound starts muted. Press **M** to hear the garden or mute it again. The alpha.7 installer includes the earlier Home scene.
+In the living Plasma Garden, Gyro lights the flowers and the sky changes with local time. Leave Home idle for 90 seconds to let Gyro explore. A key press brings the panels back. The timer pauses in conversation and in the system menu. Sound starts muted. Press **M** to hear the garden or mute it again. The alpha.7 images have the earlier scene.
 
 ### Connect and update
 

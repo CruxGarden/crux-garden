@@ -100,7 +100,12 @@ int main(int argc, char **argv) {
     if (args.contains("--smoke-test") && capture) return 15;
     const int option = args.indexOf("--idle-seconds");
     bool valid = true;
-    const int timeout = option < 0 ? (idleTour ? 3 : 0) : args.value(option+1).toInt(&valid);
+#ifdef HOME_DEVICE
+    constexpr int defaultIdleSeconds = 90;
+#else
+    constexpr int defaultIdleSeconds = 0;
+#endif
+    const int timeout = option < 0 ? (idleTour ? 3 : defaultIdleSeconds) : args.value(option+1).toInt(&valid);
     if (!valid || timeout < 0) {
         qWarning() << "Expected a nonnegative whole number for --idle-seconds";
         return 15;
@@ -153,6 +158,26 @@ int main(int argc, char **argv) {
             || !QMetaObject::invokeMethod(window, "backHome") || panel->property("confirmation").toInt()
             || !QMetaObject::invokeMethod(window, "activateHome") || panel->property("opened").toBool()
             || window->property("engaged").toBool()) return 16;
+        // The installed image check uses an offscreen display. Advance the idle
+        // clock explicitly so the check also covers the actual OS default.
+        if (QGuiApplication::platformName() == "offscreen") {
+            window->show();
+            GardenActivity activity(window);
+            const auto tick = [window](double seconds) {
+                return QMetaObject::invokeMethod(window, "idleTick", Q_ARG(QVariant, QVariant(seconds)));
+            };
+            if (timeout != 90 || !QMetaObject::invokeMethod(window, "quitOrMenu")
+                || !tick(91) || window->property("exploring").toBool()
+                || !QMetaObject::invokeMethod(window, "backHome")
+                || !tick(89) || window->property("exploring").toBool()
+                || !tick(1) || !window->property("exploring").toBool()
+                || !window->property("quiet").toBool()) return 17;
+            QKeyEvent wake(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &wake);
+            if (window->property("exploring").toBool() || window->property("quiet").toBool()
+                || window->property("engaged").toBool()) return 18;
+            qInfo() << "Device idle, menu inhibition and wake verified";
+        }
         qInfo() << "Device controls and restart cancellation verified";
         return 0;
     }

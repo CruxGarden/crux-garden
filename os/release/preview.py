@@ -175,7 +175,9 @@ def main():
             verify(Path(test.name), checksums(out, [path.name]).split()[0])
     guide = f"https://github.com/{REPO}/blob/{commit}/docs/projects/os/preview.md"
     notes = [f"[Verify the signature and follow the installation guide]({guide}).",
-             "Early Home demo. Use a blank drive. Physical devices and Secure Boot remain unqualified.",
+             "Living Plasma Garden preview. Gyro lights the flowers as the weather and daylight change.",
+             "Leave Home idle for 90 seconds to watch Gyro explore. Press a key to return. Press M for sound.", "",
+             "Home is a scripted demo. Use a blank drive. Physical devices and Secure Boot remain unqualified.",
              "Use ARM64 only on compatible UEFI systems with suitable firmware. Test in a VM first.", ""]
     notes.extend(f"- [{name}]({base}/{name})" for name in large)
     notes.extend(["", "Signed preview updates stage automatically and apply on reboot.",

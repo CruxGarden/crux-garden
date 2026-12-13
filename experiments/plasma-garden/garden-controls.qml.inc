@@ -28,7 +28,7 @@
     function idleTick(dt) {
         if (idleTour && cycle >= 19.5) {
             activity()
-        } else if (engaged || advance > 0 || quiet || visibilityMix < 1 ||
+        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                    frozen || systemStill || !visible) {
             inactive = 0
         } else {

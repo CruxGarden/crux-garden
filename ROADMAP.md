@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Living Plasma Garden](docs/projects/os/preview.md#home-and-recovery).** Daniel authorized the squash merge and OS preview. Device Home now enables idle exploration after 90 seconds. Check the [signed feed](docs/projects/distribution.md#check-the-live-version) for the published tag. Keep separate signing and source checks for standalone downloads.
+
 **December 13, 2026 · [From a code change to a download](docs/projects/distribution.md).** The [public check](os/verify_public.py) verified alpha.7 at `e2d1485` and all four image ranges. The public OS still has the earlier scene. Home, the helper and the living forest remain internal. The new read-only workflow checks main OS releases after publication.
 
 **December 13, 2026 · [Linux compatibility](docs/projects/linux.md).** Fedora 44 is the first shared desktop target. [Home 0.1.20](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) and [Installer 0.1.4](https://github.com/CruxGarden/crux-garden/actions/runs/49133309260) passed RPM tests on x86_64 and aarch64. Both remain internal. The signed OS preview targets x86_64 and ARM64 UEFI independently of the host distro.
