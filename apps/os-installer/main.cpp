@@ -2,6 +2,7 @@
 #include "writer.h"
 #include <QtConcurrent>
 #include <QDesktopServices>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -202,8 +203,12 @@ int main(int argc, char **argv) {
     app.setApplicationName("Crux Garden Installer");
     const auto args = app.arguments();
     const bool capture = args.contains("--screenshot");
-    if (capture)
+    QElapsedTimer elapsed;
+    if (capture) {
+        elapsed.start();
+        qInfo() << "Installer capture starting";
         QStandardPaths::setTestModeEnabled(true);
+    }
     QQuickStyle::setStyle("Basic");
     Assistant setup;
     if (capture && args.contains("--expect-disks") && setup.property("writerName").toString() != "Disks")
@@ -231,9 +236,20 @@ int main(int argc, char **argv) {
     if (capture) {
         window->setFlags(Qt::Tool | Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
         window->setOpacity(0);
-        QTimer::singleShot(40000, &app, [&] { app.exit(8); });
+        // Wait for the signed catalog and a frame containing its controls.
+        // Software shader compilation can block event dispatch on a cold runner.
+        // The parent process also enforces a wall-clock deadline.
+        QTimer::singleShot(180000, &app, [&] {
+            qWarning() << "Capture timed out in phase" << setup.property("phase").toString()
+                       << "after" << elapsed.elapsed() << "ms";
+            app.exit(8);
+        });
         const bool verifyLocal = args.contains("--verify-local");
-        QObject::connect(&setup, &Assistant::changed, &app, [&setup, &app, window, verifyLocal] {
+        qInfo() << "Installer QML ready after" << elapsed.elapsed() << "ms";
+        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&elapsed] {
+            qInfo() << "Installer first frame after" << elapsed.elapsed() << "ms";
+        }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+        QObject::connect(&setup, &Assistant::changed, &app, [&setup, &app, window, verifyLocal, &elapsed] {
             auto phase = setup.property("phase").toString();
             if (phase == "check")
                 return;
@@ -249,14 +265,32 @@ int main(int argc, char **argv) {
             }
             if (phase != "choose" && phase != "ready" && phase != "error")
                 return;
-            QTimer::singleShot(700, &app, [&app, &setup, window, verifyLocal] {
+            qInfo() << "Installer state" << phase << "after" << elapsed.elapsed() << "ms";
+            QObject::connect(window, &QQuickWindow::frameSwapped, &app,
+                             [&app, &setup, window, verifyLocal, &elapsed] {
                 const auto state = setup.property("phase").toString();
                 qInfo() << state << setup.property("detail") << setup.property("version")
                         << setup.property("writerName");
                 auto frame = window->grabWindow();
-                app.exit(frame.save("Installer.png") && state == (verifyLocal ? "ready" : "choose") ? 0
-                                                                                                    : 5);
-            });
+                if (frame.isNull() || !frame.save("Installer.png") ||
+                    state != (verifyLocal ? "ready" : "choose")) {
+                    app.exit(5);
+                    return;
+                }
+                // The scene can render its text even when a GPU shader is missing.
+                // Check the illuminated center of Gyro in the installed bundle.
+                const int x = qRound(frame.width() * .745);
+                const int y = qRound(frame.height() * .43);
+                int lit = 0;
+                for (int i = -4; i <= 4; ++i) {
+                    const QColor pixel = frame.pixelColor(x + i, y);
+                    if (pixel.green() > 115 && pixel.blue() > 90) ++lit;
+                }
+                qInfo() << "Installer capture" << frame.size() << "in" << elapsed.elapsed()
+                        << "ms, lit samples" << lit;
+                app.exit(lit >= 5 ? 0 : 11);
+            }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+            window->update();
         });
     }
     window->show();

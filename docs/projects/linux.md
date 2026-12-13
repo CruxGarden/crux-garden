@@ -4,8 +4,8 @@ Choose by what you want to do. **Home** and **Installer** run on your current co
 
 | Goal | Choose | First Linux targets | Availability |
 | --- | --- | --- | --- |
-| Run the interface on my desktop | [Crux Garden Home](../../apps/home-desktop/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | [Fedora preview releases](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview) |
-| Download and verify an OS image | [Crux Garden Installer](../../apps/os-installer/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | [Fedora preview releases](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview) |
+| Run the interface on my desktop | [Crux Garden Home](../../apps/home-desktop/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | [Fedora previews](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview) |
+| Download and verify an OS image | [Crux Garden Installer](../../apps/os-installer/README.md) | Fedora 44 · RPM · x86_64 and aarch64 | [Fedora previews](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview) |
 | Boot a USB installer or VM | [Crux Garden OS](os/preview.md) · ISO | Intel/AMD x86_64 or compatible ARM64 UEFI | [Signed preview](https://github.com/CruxGarden/crux-garden/releases) |
 | Write an installed system to a dedicated disk | [Crux Garden OS](os/preview.md) · raw.zst | Same UEFI targets | [Signed preview](https://github.com/CruxGarden/crux-garden/releases) |
 

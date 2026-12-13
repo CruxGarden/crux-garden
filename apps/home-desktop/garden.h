@@ -20,15 +20,20 @@
 // of actual render speed. No screen recording or system audio is involved.
 static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     const int width = args.contains("--uhd") ? 3840 : args.contains("--hd") ? 1920 : 1280;
-    const int fps = 30;
+    const int fps = args.contains("--fps60") ? 60 : 30;
     const bool still = args.contains("--still");
     const bool bench = args.contains("--benchmark");
     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
-    const int count = still ? 1 : bench ? 240 : 24 * fps;
+    // Study only. Sample the full timeline at 60 steps/s, without pacing.
+    const bool trace = bench && !still && args.contains("--frame-times");
+    const int duration = args.contains("--showcase") ? 48 : 24;
+    const int count = still ? 1 : trace ? duration * 60 : bench ? duration * 10 : duration * fps;
     // Some offscreen backends silently omit shader layers. A fast blank
     // capture is not evidence of rendering performance.
     if (QGuiApplication::platformName() == "xcb")
         window->setFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
+    else if (trace && QGuiApplication::platformName()=="cocoa")
+        window->setFlags(Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
     QObject::connect(window, &QQuickWindow::beforeRendering, window, [] {
         if (auto gl = QOpenGLContext::currentContext())
             std::fprintf(stderr,"GPU: %s\n",gl->functions()->glGetString(GL_RENDERER));
@@ -45,7 +50,7 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     QElapsedTimer time;
     QVector<qint64> times;
     for(int i=bench?-12:-3;i<count;++i) {
-        if(!step(i<0?0.:i==0?start:bench?24./count:1./fps)) return 9;
+        if(!step(i<0?0.:i==0?start:bench?double(duration)/count:1./fps)) return 9;
         QCoreApplication::processEvents();
         auto frame = window->grabWindow();
         if (frame.isNull() || !window->property("issue").toString().isEmpty()) {
@@ -69,6 +74,10 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
         if (video.write(reinterpret_cast<const char *>(rgba.constBits()),rgba.sizeInBytes())!=rgba.sizeInBytes()) return 12;
     }
     if (bench) {
+        if (trace) {
+            for (int i=0; i<times.size(); ++i)
+                std::fprintf(stderr,"sample %d %.4f\n",i,times[i]/1.e6);
+        }
         std::sort(times.begin(),times.end());
         std::fprintf(stderr,"%d frames %dx%d including readback, ms p50 %.3f p95 %.3f p99 %.3f\n",
                      count,width,width*9/16,times[count/2]/1.e6,

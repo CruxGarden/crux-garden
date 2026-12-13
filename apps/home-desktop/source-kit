@@ -12,6 +12,10 @@ git -C "$base/upstream" archive "$pin" -- plasma-native src package.json LICENSE
   gzip -1 > "$base/plasma.tar.gz"
 os/poc/prepare "$base/src" "$base/plasma.tar.gz"
 python3 experiments/plasma-garden/prepare.py --desktop "$base/src" "$dest/src"
+# Home and the OS use the same interactive composition. Installer reuses
+# the two forest passes, Gyro and the Mood from this exact kit.
+scene="$PWD/experiments/plasma-daylight/scene.patch"
+(cd "$dest/src" && git apply --whitespace=error "$scene")
 if [[ ${2:-} == --device ]]; then
   mkdir -p "$dest/src/os/release"
   cp -R os/poc "$dest/src/os/"

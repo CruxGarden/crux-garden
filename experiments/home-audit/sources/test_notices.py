@@ -69,3 +69,24 @@ class NoticeTest(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "Unresolved SDK", self.packet)
         self.inventory[0]["component"] = "other"
         self.assertRaisesRegex(ValueError, "Wrong SDK package", self.packet)
+
+    def test_separate_copyright_text_and_generic_license(self):
+        self.entry["metadata"]["CopyrightFile"] = "COPYRIGHT"
+        with self.assertRaisesRegex(ValueError, "Regenerate"):
+            self.packet()
+        self.entry["copyright_file"] = "util/sub/COPYRIGHT"
+        self.assertTrue(self.packet()["issues"])
+        self.report["base"]["license_texts"]["util/sub/COPYRIGHT"] = "Author"
+        packet = self.packet()
+        self.assertEqual(packet["notices"]["base/demo"]["texts"],
+                         ["base/util/sub/COPYRIGHT", "base/LICENSES/MIT.txt"])
+        self.assertIn("Author", "\n".join(render(packet)))
+
+    def test_packaging_rejects_changed_qt_terms(self):
+        lib = self.docs["mod"]["packages"][0]
+        for expression in ("GPL-3.0-only", "LGPL-3.0-only AND GPL-3.0-only", "NOASSERTION"):
+            lib["licenseConcluded"] = expression
+            with self.assertRaisesRegex(ValueError, "Review Qt license"):
+                review(self.inventory, self.docs, self.report, packaging=True)
+        lib["licenseConcluded"] = "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        self.assertFalse(review(self.inventory, self.docs, self.report, packaging=True)["issues"])

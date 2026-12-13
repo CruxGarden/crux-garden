@@ -19,13 +19,41 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def source_pins(platform):
+    suffix = ".zip" if platform == "windows" else ".tar.xz"
+    root = Path(__file__).resolve().parents[2]
+    lines = (root / "experiments/home-audit/sources/SHA256SUMS").read_text().splitlines()
+    files = {name: digest for digest, name in (line.split() for line in lines) if name.endswith(suffix)}
+    if len(files) != 4:
+        raise ValueError("Expected four Qt modules")
+    return files
+
+
+def include_qt(folder, output, platform, version):
+    expected = source_pins(platform)
+    report = json.loads((folder / "audit.json").read_bytes())
+    if (report["product"], report["platform"], report["sources"]) != ("Home", platform, expected):
+        raise ValueError("Qt source set mismatch")
+    for name, checksum in expected.items():
+        archive = folder / name
+        if archive.is_symlink() or digest(archive) != checksum:
+            raise ValueError(f"Qt source checksum mismatch for {name}")
+        shutil.copyfile(archive, output / name)
+    notice = folder / "Qt-Third-Party-Notices.txt"
+    if notice.is_symlink() or not notice.stat().st_size or digest(notice) != report["notice_sha256"]:
+        raise ValueError("Qt notice checksum mismatch")
+    name = f"Crux-Garden-Home-{version}-{platform}-Qt-Notices.txt"
+    shutil.copyfile(notice, output / name)
+    return dict(sources=expected, notices=name, notice_sha256=report["notice_sha256"])
+
+
 def assemble(inputs, output, revision, version, channel):
     if not re.fullmatch("[0-9a-f]{40}", revision) or not re.fullmatch(r"0\.1\.[1-9]\d*", version):
         raise ValueError("Invalid release identity")
     if channel not in ("internal", "preview"):
         raise ValueError("Invalid channel")
     output.mkdir()
-    packages = {}
+    packages, qt = {}, {}
     for runner, (target, ext) in TARGETS.items():
         folder = inputs / f"Home-preview-{runner}"
         package, = folder.glob(f"*.{ext}")
@@ -46,10 +74,13 @@ def assemble(inputs, output, revision, version, channel):
         name = f"Crux-Garden-Home-{version}-{target}.{ext}"
         shutil.copyfile(package, output / name)
         packages[target] = dict(name=name, bytes=package.stat().st_size, sha256=checksum)
+        if ext in ("dmg", "exe"):
+            platform = "macos" if ext == "dmg" else "windows"
+            qt[target] = include_qt(folder / "qt", output, platform, version)
     source = f"Crux-Garden-Home-{version}-sources.tar.gz"
     shutil.copyfile(inputs / "source-kit/Home-sources.tar.gz", output / source)
     manifest = dict(schema=1, channel=channel, tag=f"home-v{version}", commit=revision,
-                    packages=packages, source=dict(name=source, sha256=digest(output / source)))
+                    packages=packages, qt=qt, source=dict(name=source, sha256=digest(output / source)))
     (output / "Home.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     sums = [f"{digest(path)}  {path.name}\n" for path in sorted(output.iterdir())]
     (output / "SHA256SUMS").write_text("".join(sums))

@@ -4,8 +4,11 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'experiments/plasma-daylight/scene.patch'
       - 'apps/home-desktop/**'
       - 'experiments/home-audit/*.py'
+      - 'experiments/home-audit/sources/**'
+      - '!experiments/home-audit/sources/README.md'
       - 'experiments/plasma-garden/**'
       - '!experiments/plasma-garden/brand/**'
       - '!experiments/plasma-garden/README.md'
@@ -34,6 +37,8 @@ jobs:
       - run: |
           python3 -B -m unittest discover -s apps/home-desktop
           python3 -B -m unittest discover -s experiments/home-audit
+          python3 -B -m unittest discover -s experiments/home-audit/sources
+          python3 -B -m unittest discover -s tools/distribution
           npm ci
           python3 -m venv "$RUNNER_TEMP/synthesis"
           "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
@@ -82,6 +87,13 @@ jobs:
           cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
+      - name: Check shared button contrast and keyboard focus
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/frost-test"
+          cp build/scene/{ControlFrost.qml,Palettes.js} apps/home-desktop/tests/tst_controlfrost.qml "$RUNNER_TEMP/frost-test/"
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            "$RUNNER_TEMP/Qt/6.9.3/macos/bin/qmltestrunner" -input "$RUNNER_TEMP/frost-test"
       - name: Sign and notarize
         if: runner.os == 'macOS' && env.HOME_CHANNEL == 'preview'
         env:
@@ -90,7 +102,10 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: apps/home-desktop/sign-mac
+        run: |
+          export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
+          export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
+          apps/home-desktop/sign-mac
       - name: Check mounted app
         if: runner.os == 'macOS'
         run: |
@@ -100,15 +115,19 @@ jobs:
           app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/Crux Garden Home" --check-scene
+          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-demo
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
           grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt
+          grep -qx 'Contents/PlugIns/imageformats/libqsvg.dylib' dist/payload.txt
           if grep -E '/(libffmpegmediaplugin|libavcodec|libavutil|libavformat|libswscale|libswresample)\.' dist/payload.txt; then exit 1; fi
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
           test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"
           if [[ "$HOME_CHANNEL" = preview ]]; then spctl --assess --type execute "$app"; fi
           arch=$(uname -m)
           lipo "$app/Contents/MacOS/Crux Garden Home" -verify_arch "$arch"
+          cmp "$app/Contents/Resources/licenses/Qt-Third-Party-Notices.txt" installer/qt/Qt-Third-Party-Notices.txt
+          cp -R installer/qt dist/
           cp installer/*.dmg "dist/Crux-Garden-Home-macOS-$arch.dmg"
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
@@ -150,6 +169,7 @@ jobs:
           }
           if (!(Test-Path 'stage/bin/multimedia/windowsmediaplugin.dll')) { throw 'Missing native audio backend' }
           if (Test-Path 'stage/bin/opengl32sw.dll') { throw 'Incompatible legacy OpenGL driver' }
+          python -B experiments/home-audit/sources/bundle.py Home windows stage "$env:CMAKE_PREFIX_PATH/sbom" dist/qt
       - name: Test Windows setup, replacement, rollback and removal
         if: runner.os == 'Windows'
         shell: pwsh

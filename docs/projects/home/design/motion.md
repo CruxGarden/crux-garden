@@ -6,10 +6,10 @@
 
 ![Idle beside Delighted, with the same white pearl and a more colorful glass edge](screens/joy.jpg)
 
-- Keep the small luminous pearl centered. The rings carry the silhouette. The static mark has equal projected inner spans and a circular outer rim. Use the [Botanical mark](gyro-mark.png) for comparison.
+- Keep the small luminous pearl centered. The rings carry the silhouette. For the static pose, pause the real rings with the outer rim face-on. The different spans of the inner rings follow from their different radii. The [Botanical mark](gyro-mark.png) records an earlier symmetric study.
 - Give each ring one fixed axis through the center. The outer axis is vertical. The two inner axes are mirrored at ±45° to vertical. The inner rings turn in opposite directions, independently of the outer ring. The pearl’s surface turns opposite the outer ring about the same vertical axis.
 - Use slow continuous full rotations. All three rings pass in front of and behind the pearl. Check depth order at crossings, including edge-on poses. Keep translucent sweeps faint. Avoid oscillation, unexpected pauses and phase resets.
-- Let the projected mark return to symmetry periodically. The logo study blends the inner radii toward a common span near alignment and softens the trails. This is an optical treatment. It changes projected geometry while the bearings keep turning. Treat this as stylized orbital motion.
+- Use the [same spacing in Home, the OS and the Installer](../../../../experiments/plasma-daylight/scene.patch). Hold the outer radius at 1.042 and step inward by 0.116 twice, giving 0.926 and 0.810. Equal tube widths give both neighboring pairs equal minimum clearance in 3D. Let the projected gaps vary naturally throughout the turn. Check the face-on pose at header size and above the wordmark.
 - Keep the camera still during listening, thinking and speaking. A deliberate change between Home and conversation is the reason to move it. Audio level may affect a subtle light response, never the camera or apparent size. Keep the baseline silent. Sound effects are optional and no backing track is required.
 
 The fixed axes and three crossings describe the later Home study. The earlier [native Orbit and logo presets](../../gyro/README.md) have different defaults. Their names and controls describe that prototype.

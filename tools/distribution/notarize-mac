@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# No credentials in the checkout or command line. A profile name is not its password.
+set -euo pipefail
+umask 077
+if [[ $# != 2 && $# != 4 ]]; then
+  echo 'Usage: notarize-mac Home|Installer signed.dmg [--profile KEYCHAIN_PROFILE]' >&2
+  exit 2
+fi
+product=$1
+case "$product" in Home|Installer) ;; *) exit 2 ;; esac
+image=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+if [[ $# == 4 && ( $3 != --profile || -z $4 ) ]]; then exit 2; fi
+team=${APPLE_TEAM_ID:?Set the expected Apple team ID}
+[[ "$team" =~ ^[A-Z0-9]{10}$ ]]
+requirement="anchor apple generic and certificate leaf[subject.OU] = \"$team\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+verify_image() {
+  codesign --verify --strict -R="$requirement" "$image"
+  codesign -dv --verbose=4 "$image" 2>&1 | grep '^Timestamp='
+}
+verify_image
+mount=$(mktemp -d)
+trap 'rmdir "$mount"' EXIT
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image" >/dev/null
+trap 'hdiutil detach "$mount" >/dev/null && rmdir "$mount"' EXIT
+app="$mount/Crux Garden $product.app"
+codesign --verify --deep --strict -R="$requirement and identifier \"garden.crux.$product\"" "$app"
+# Qt frameworks can be universal even in an Apple Silicon-only application.
+# Require our Developer ID on every binary and inspect every slice, including
+# plugins below Resources that are outside the usual nested-code locations.
+python3 - "$app" "$requirement" "$product" <<'PY'
+from pathlib import Path
+import subprocess
+import sys
+
+app, requirement, product = sys.argv[1:]
+root = Path(app) / 'Contents'
+binaries = set()
+slices = 0
+magic = {bytes.fromhex(h) for h in ('feedface', 'feedfacf', 'cafebabe', 'cafebabf')}
+magic |= {m[::-1] for m in magic}
+for path in sorted(root.rglob('*')):
+    if path.is_symlink() or not path.is_file():
+        continue
+    with path.open('rb') as stream:
+        if stream.read(4) not in magic:
+            continue
+    subprocess.run(['codesign', '--verify', '--all-architectures', '--strict',
+                    '-R=' + requirement, path], check=True)
+    architectures = subprocess.check_output(['lipo', '-archs', path], text=True).split()
+    if 'arm64' not in architectures:
+        sys.exit(f'Missing arm64 code in {path.name}')
+    for arch in architectures:
+        info = subprocess.check_output(['codesign', '-d', '--verbose=4',
+                                        '--arch', arch, path], stderr=subprocess.STDOUT, text=True)
+        if '(runtime)' not in info or not any(line.startswith('Timestamp=') for line in info.splitlines()):
+            sys.exit(f'Missing hardened runtime or timestamp for {path.name} ({arch})')
+        slices += 1
+    binaries.add(path.relative_to(root).as_posix())
+required = {'MacOS/Crux Garden ' + product, 'Frameworks/QtCore.framework/Versions/A/QtCore'}
+if product == 'Home':
+    required.add('Resources/plasma/Crux/Plasma/libplasmanative.dylib')
+if required - binaries:
+    sys.exit('Missing signed code: ' + ', '.join(sorted(required - binaries)))
+print(f'Checked {len(binaries)} signed binaries across {slices} architecture slices')
+PY
+hdiutil detach "$mount" >/dev/null
+trap 'rmdir "$mount"' EXIT
+if [[ $# == 2 ]]; then
+  echo "Verified $product signatures. No submission requested."
+  exit 0
+fi
+python3 -B - "$(dirname "$0")" "$image" "$product" "$team" "$4" "$requirement" <<'PY'
+import sys
+from pathlib import Path
+
+directory, image, product, team, profile, requirement = sys.argv[1:]
+sys.path.insert(0, directory)
+from notary import notarize
+
+notarize(Path(image), product, team, profile, requirement)
+PY

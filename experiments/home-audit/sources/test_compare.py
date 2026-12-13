@@ -23,8 +23,9 @@ class SourceCheck(unittest.TestCase):
             archive.writestr("module/.tag", "revision\n")
             archive.writestr("module/src/example", b"hello")
             archive.writestr("module/src/demo/qt_attribution.json",
-                             json.dumps([{"LicenseFile": "../text"}, {"LicenseFiles": ["unknown"]}]))
+                             json.dumps([{"LicenseFile": "../text", "CopyrightFile": "COPYRIGHT"}, {"LicenseFiles": ["unknown"]}]))
             archive.writestr("module/src/text", "Notice")
+            archive.writestr("module/src/demo/COPYRIGHT", "Author")
             for folder in ("cmake", "util", "examples"):
                 archive.writestr(f"module/{folder}/qt_attribution.json",
                                  json.dumps({"Id": folder, "LicenseFile": "COPYING"}))
@@ -36,6 +37,7 @@ class SourceCheck(unittest.TestCase):
         self.assertEqual(report["matched"], 1)
         self.assertEqual(report["archive_tag"], "revision")
         self.assertEqual(report["license_texts"], {"src/text": "Notice", "util/COPYING": "util",
+                                                   "src/demo/COPYRIGHT": "Author",
                                                    "cmake/COPYING": "cmake"})
         self.assertEqual(report["unresolved_references"], ["src/demo/unknown"])
         report["sdk_revision"] = "revision"

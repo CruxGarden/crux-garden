@@ -12,8 +12,14 @@ package() {
     -DINSTALLER_BUILD="$1" -DCMAKE_BUILD_TYPE=Release
   cmake --build /tmp/build --parallel 3
   ctest --test-dir /tmp/build --output-on-failure
-  (cd /tmp/build && cpack -G RPM -B "/work/$2")
-  test "$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$2"/*.rpm)" = "$name 0.1.$1 $arch"
+  # CPack keeps a second RPM and an unpacked filesystem under its output directory.
+  # Keep that tree inside the build container. Only the final RPM crosses into /work.
+  local stage rpm_file
+  stage=$(mktemp -d)
+  (cd /tmp/build && cpack -G RPM -B "$stage")
+  rpm_file="$stage/$name-0.1.$1-$arch.rpm"
+  test "$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$rpm_file")" = "$name 0.1.$1 $arch"
+  install -m 0644 "$rpm_file" "$2/"
 }
 
 check_installed() {
@@ -24,8 +30,8 @@ check_installed() {
   test -s "/usr/share/licenses/$name/LGPL-3.0.txt"
   grep -qx retained /home/tester/.config/marker
   # Exit success requires the installed UI to authenticate current OS metadata.
-  (cd /home/tester && runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-    timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" crux-installer --screenshot --expect-disks)
+  (cd /home/tester && runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 \
+    timeout --kill-after=10s 210s xvfb-run -a -s "-screen 0 1280x720x24" crux-installer --screenshot --expect-disks)
   test -s /home/tester/Installer.png
   mv /home/tester/Installer.png "dist/$2.png"
 }

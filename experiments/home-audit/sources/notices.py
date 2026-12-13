@@ -51,13 +51,18 @@ def trace(inventory, documents):
     return [(key[0], packages[key], path) for key, path in paths.items()], unmatched
 
 
-def review(inventory, documents, reports):
+def review(inventory, documents, reports, *, packaging=False):
     dependencies, unmatched = trace(inventory, documents)
     notices, texts, system, issues = {}, {}, [], []
     for module, package, path in dependencies:
         key = package["SPDXID"]
         if "-system-3rdparty-" in key:
             system.append(path)
+        elif packaging and "-3rdparty-" not in key:
+            # Pinned SDK expression. Do not accept a substring of a conjunction.
+            if package.get("licenseConcluded") != (
+                    "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"):
+                raise ValueError(f"Review Qt license for {key}")
         comment = package.get("comment", "").replace("\\", "/")
         match = re.search(r"^\s*Id: ([^\r\n]+)", comment, re.MULTILINE)
         if not match:
@@ -94,7 +99,11 @@ def review(inventory, documents, reports):
                                        basis="explicit" if entry["licenses"] else "identifier", texts=[])
         if not refs:
             issues.append(f"No license file for {label}")
-        for ref in refs:
+        if info.get("CopyrightFile"):
+            if not entry.get("copyright_file"):
+                raise ValueError(f"Regenerate the source report with copyright files for {label}")
+            refs = [entry["copyright_file"], *refs]
+        for ref in dict.fromkeys(refs):
             name = module + "/" + ref
             text = report["license_texts"].get(ref)
             if not text or not text.strip():
@@ -110,7 +119,7 @@ def review(inventory, documents, reports):
 
 
 def render(packet):
-    yield "Crux Garden Home — Qt third-party review draft"
+    yield "Crux Garden — Qt third-party review draft"
     yield "Dependency candidates only. Build tools can appear here. Review before distribution."
     for key in ("unmatched", "system", "issues", "source_review"):
         yield f"\n{key.replace('_', ' ').title()} ({len(packet[key])})"

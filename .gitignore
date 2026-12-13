@@ -147,3 +147,7 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Local Mac distribution candidates and submission receipts
+*.dmg
+*.dmg.notary/

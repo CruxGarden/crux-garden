@@ -16,8 +16,20 @@ public:
     }
 
     bool eventFilter(QObject *, QEvent *event) override {
-        const bool sleeping = view->property("exploring").toBool();
         const auto type = event->type();
+        const bool demo = view->property("showingDemo").toBool();
+        if (demo) {
+            // The key which launched the tour may still be held. Pointer
+            // drift on a shared screen should not stop the presentation.
+            if (type == QEvent::MouseMove || type == QEvent::MouseButtonRelease ||
+                type == QEvent::KeyRelease) return false;
+            if (type == QEvent::ShortcutOverride || type == QEvent::KeyPress) {
+                auto *key = static_cast<QKeyEvent *>(event);
+                if (key->key() == Qt::Key_F8 || key->key() == Qt::Key_F11) return false;
+                if (key->isAutoRepeat()) return true;
+            }
+        }
+        const bool sleeping = demo || view->property("exploring").toBool();
         switch (type) {
         case QEvent::ShortcutOverride:
         case QEvent::KeyPress:

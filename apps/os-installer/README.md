@@ -2,7 +2,9 @@
 
 [Linux compatibility and downloads](../../docs/projects/linux.md)
 
-Internal native Qt preview for preparing [Crux Garden OS](../../docs/projects/os/preview.md) installation media. It uses the [Home source kit](../home-desktop/source-kit) for Gyro, the forest, fonts and shaders. The host computer can be different from the machine that will run Crux Garden.
+[Fedora 44 preview](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) · Native Qt helper for preparing [Crux Garden OS](../../docs/projects/os/preview.md) installation media. It uses the [Home source kit](../home-desktop/source-kit) for Gyro, the forest, fonts and shaders. The host computer can be different from the machine that will run Crux Garden.
+
+The evaluation build uses the [Plasma scene](../../experiments/plasma-daylight/README.md#try-the-demo) and includes Night, Daylight and motion controls. The release label comes from the authenticated OS feed. The helper cannot fetch an unsigned branch image. After publication, the same helper discovers the new signed OS automatically.
 
 ## Try the helper
 
@@ -22,7 +24,7 @@ The installer cannot establish freshness on a new machine or after its local set
 
 ## Build and test
 
-For the internal Fedora 44 RPM, use the [two-container check](check-fedora) on x86_64 or aarch64 as shown in [CI](../../.github/workflows/os-installer.yml). The build uses CPack, system Qt, OpenSSL and Zstandard. A fresh container installs the RPM, opens the installed app as an ordinary user under Xvfb and checks GNOME Disks detection and signed OS metadata after install, upgrade and downgrade. Removal must preserve the test profile. The workflow retains the candidate, checksum, source revision, dependency list and screenshots for seven days. The checksum detects corruption only. The Ubuntu job checks source compatibility.
+To build the Fedora 44 RPM, use the [two-container check](check-fedora) on x86_64 or aarch64 as shown in [CI](../../.github/workflows/os-installer.yml). The build uses CPack, system Qt, OpenSSL and Zstandard. A fresh container installs the RPM, opens the installed app as an ordinary user under Xvfb and checks GNOME Disks detection and signed OS metadata after install, upgrade and downgrade. Removal must preserve the test profile. The workflow retains the candidate, checksum, source revision, dependency list and screenshots for seven days. The checksum detects corruption only. The Ubuntu job checks source compatibility.
 
 Use the [existing Home build recipe](../home-desktop/README.md#build) through source kit creation. The following assumes the kit is in $out/kit/src. Install Qt 6.8+ with Quick, Quick Controls, Shader Tools and Network, CMake, Ninja, OpenSSL 3 and Zstandard development files. See [CI](../../.github/workflows/os-installer.yml) for platform configuration.
 
@@ -35,4 +37,22 @@ ctest --test-dir "$out/installer" --output-on-failure
 
 The offline tests use signed [alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) metadata in fixtures. The live check reads only the channel and signed manifests. For a full scratch download add three arguments after --live, for example `arm64 disk "$out/empty"` or `x86_64 iso "$out/empty"`. Use a new empty directory. This test pauses, resumes, verifies and checks the GPT or ISO header. It never launches Etcher.
 
+Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
+
 On Mac use Homebrew openssl@3, zstd and ImageMagick. Configure with `-DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DOPENSSL_USE_STATIC_LIBS=TRUE` and make Qt's bin directory available. Run `apps/os-installer/package-mac "$out/installer" "$out/dmg"` for local testing. To use a temporary Developer ID keychain instead, pass `--installer`, the certificate path, the build folder and a new output folder to [with-developer-id](../home-desktop/with-developer-id). Supply the password through MAC_CERT_PASSWORD. Pass --screenshot to the app from an empty scratch folder to save Installer.png after signature verification. Add --verify-local to exercise an existing, correctly named x86 ISO in that folder.
+
+## Windows setup checks
+
+On a disposable x64 Windows runner, [CI](../../.github/workflows/os-installer.yml) stages Qt, the required Visual C++ runtime files, OpenSSL and Zstandard. [Inno Setup](installer.iss) installs for the current user. The [test](check-windows.ps1) compares the installed payload, captures the installed app after it verifies the signed OS feed without SDK paths, then uninstalls. The explicit `-TestOnly` switch yields an unsigned diagnostic artifact. Keep it out of releases.
+
+For a signing rehearsal on a dedicated Windows host, supply `-Thumbprint` with the certificate's SHA-1 identifier in the current user's signing store. SignTool signs the executable, setup and uninstaller with SHA-256 and a timestamp. Verification requires that exact publisher and timestamp. This path requires a compatible installed identity. Test with real publisher credentials and complete dependency review before public release.
+
+### Direct3D rendering
+
+The [earlier Windows run](https://github.com/CruxGarden/crux-garden/actions/runs/49143662761/job/151174342977) saved a screenshot even though the HLSL compiler rejected dynamically indexed vector writes in Gyro. The [Windows shader preparation](direct3d.cmake) uses constant components for the three ring masks and explicitly samples the single panorama level. The installed check requires a visible nucleus and dark background. Shader compilation errors also fail the check. Other platforms keep the shared shader unchanged.
+
+[Windows 0.1.9](https://github.com/CruxGarden/crux-garden/actions/runs/49144988654/job/151178653497) passed the installed Direct3D test at 1000 × 640. Its screenshot shows both the garden and Gyro. It selected the authenticated OS alpha.12 feed. This check uses the software Direct3D renderer on the Windows runner. It leaves physical GPU and trusted publisher tests open.
+
+### Cold-start checks
+
+The installed `--screenshot` test authenticates the public catalog and waits for a frame with the chooser. It saves Installer.png and checks for the bright nucleus at the center of Gyro. Inspect the QML, first frame, catalog and capture timestamps separately when debugging slow software renderers. The in-app deadline is 180 seconds and the Fedora and Windows runners enforce 210 seconds outside the process. Normal network deadlines and verification still apply. Use a fresh scratch directory for each capture.

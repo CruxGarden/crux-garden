@@ -42,6 +42,14 @@ git push origin "refs/tags/$tag"
 
 ## Sources and notices
 
+### OpenH264 in the OS image
+
+The signed alpha.12 [x86_64](https://iso.crux.garden/os-v0.2.0-alpha.12/packages-x86_64.tsv) and [ARM64](https://iso.crux.garden/os-v0.2.0-alpha.12/packages-arm64.tsv) inventories both list openh264 2.6.0-3.fc44. The BSD license covers the code. [Cisco's binary terms](https://www.openh264.org/BINARY_LICENSE.txt) condition its AVC patent coverage on separate end-user delivery and other requirements. Do not assume that coverage for a preloaded image. Have counsel assess existing distribution and any independent rights. Preserve signed historical artifacts and recovery paths pending that decision.
+
+The [shared image recipe](../poc/Containerfile.deps) selects [Fedora 44's noopenh264](https://packages.fedoraproject.org/pkgs/noopenh264/noopenh264/fedora-44.html) to satisfy the library dependency without encoding or decoding H.264. Home's ambient effects use PCM. This decision does not change the owner's repositories. The release step also rejects any subpackage built from the openh264 source RPM. Before promotion verify both candidate package lists contain the stub, inspect the installer environment separately and test Home, PCM playback and updating. A future H.264 feature requires its own review.
+
+### Source delivery
+
 Home and Plasma Native use MIT-licensed project code. The release includes a source kit with the generated scene, Plasma sources, build recipe, licenses and font notices. See also [Plasma UI at the pinned revision](https://github.com/CruxGarden/plasma-ui/tree/09ecfb73c589634b108802287496139591a5b886). The UI dynamically links system Qt libraries. The licenses of bundled Fedora packages, firmware, fonts and Qt apply independently. See each installed package's files in `/usr/share/licenses`, the release GPLv3 and LGPLv3 texts and the [Qt distribution review](../../ROADMAP.md#qt-distribution-review).
 
 The package tables link the installed RPMs to version-specific source RPMs in Fedora's build system. The original installation environment comes from [Fedora 44 Everything](https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything/). See [Fedora source packages](https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/source/) and the Fedora legal notice on the ISO. Preserve access to corresponding source and patches. Report broken source links to the project. A package index alone does not establish distribution compliance.

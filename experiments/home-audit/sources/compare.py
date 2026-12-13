@@ -49,7 +49,10 @@ def attributions(name, data):
         files = item.get("LicenseFiles") or []
         if item.get("LicenseFile"):
             files = [*files, item["LicenseFile"]]
-        yield dict(record=name, metadata=item, licenses=[
+        copyright_file = item.get("CopyrightFile")
+        if copyright_file:
+            copyright_file = posixpath.normpath(posixpath.join(posixpath.dirname(name), copyright_file))
+        yield dict(record=name, metadata=item, copyright_file=copyright_file, licenses=[
             posixpath.normpath(posixpath.join(posixpath.dirname(name), f)) for f in files
         ])
 
@@ -89,6 +92,7 @@ def compare(path, digest, document, include_notices=False):
                   missing=missing, changed=sorted(changed), extra=sorted(extra))
     if include_notices:
         referenced = {p for entry in entries for p in entry["licenses"]}
+        referenced.update(entry["copyright_file"] for entry in entries if entry["copyright_file"])
         texts = {}
         for full, stream in members(path):
             name = full.removeprefix(prefix)

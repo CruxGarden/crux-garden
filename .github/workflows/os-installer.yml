@@ -4,9 +4,17 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'experiments/plasma-daylight/scene.patch'
       - 'apps/os-installer/**'
+      - 'tools/distribution/installer_candidate.py'
+      - 'tools/distribution/test_installer_candidate.py'
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'
+      - 'apps/home-desktop/ControlFrost.qml'
+      - 'experiments/home-audit/windows_runtime.py'
+      - 'experiments/home-audit/qt_inventory.py'
+      - 'experiments/home-audit/sources/**'
+      - '!experiments/home-audit/sources/README.md'
       - 'os/poc/preview.pem'
       - 'experiments/plasma-garden/prepare.py'
       - '.github/workflows/os-installer.yml'
@@ -26,6 +34,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Prepare the Home assets
         run: |
+          python3 -B tools/distribution/test_installer_candidate.py
           npm ci
           python3 -m venv "$RUNNER_TEMP/synthesis"
           "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
@@ -34,7 +43,7 @@ jobs:
         with:
           name: installer-input
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
   check:
     needs: kit
@@ -68,10 +77,18 @@ jobs:
           vcpkg install openssl:x64-windows zstd:x64-windows
           $env:CMAKE_PREFIX_PATH = "$env:RUNNER_TEMP/Qt/6.9.3/msvc2022_64"
           $env:Path = "$env:CMAKE_PREFIX_PATH/bin;$env:Path"
-          cmake -S apps/os-installer -B build -G Ninja "-DKIT=$pwd/kit" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/os-installer -B build -G Ninja "-DKIT=$pwd/kit" "-DINSTALLER_BUILD=$env:GITHUB_RUN_NUMBER" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 3
           ctest --test-dir build --output-on-failure
           build/check-installer.exe os/poc/preview.pem --live
+          ./apps/os-installer/check-windows.ps1 -TestOnly
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Installer-test-windows-x64
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
       - name: Build and test on Mac or Linux
         if: runner.os != 'Windows'
         run: |
@@ -79,6 +96,7 @@ jobs:
           sdk/bin/pip install aqtinstall==3.3.0
           if [[ $RUNNER_OS == macOS ]]; then
             brew install openssl@3 zstd
+            command -v magick || brew install imagemagick
             export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
             sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
@@ -89,10 +107,37 @@ jobs:
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/gcc_64"
           fi
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
-          cmake -S apps/os-installer -B build -G Ninja -DKIT="$PWD/kit" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/os-installer -B build -G Ninja -DKIT="$PWD/kit" -DINSTALLER_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 3
           ctest --test-dir build --output-on-failure
           build/check-installer os/poc/preview.pem --live
+          if [[ $RUNNER_OS == macOS ]]; then
+            apps/os-installer/package-mac build installer
+            mkdir "$RUNNER_TEMP/installer-check"
+            hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/installer-check" installer/*.dmg
+            trap 'hdiutil detach "$RUNNER_TEMP/installer-check"' EXIT
+            app="$RUNNER_TEMP/installer-check/Crux Garden Installer.app"
+            codesign --verify --deep --strict "$app"
+            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "0.1.$GITHUB_RUN_NUMBER"
+            cmp "$app/Contents/Resources/licenses/Qt-Third-Party-Notices.txt" installer/qt/Qt-Third-Party-Notices.txt
+            "$app/Contents/MacOS/Crux Garden Installer" --screenshot
+            test -s Installer.png
+            cp build/INSTALLER_VERSION installer/VERSION
+            (cd installer && printf '%s\n' "$GITHUB_SHA" > SOURCE && shasum -a 256 ./*.dmg > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          fi
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Installer-test-macOS-arm64
+          path: |
+            installer/*.dmg
+            installer/VERSION
+            installer/SOURCE
+            installer/SHA256SUMS
+            installer/qt/
+            Installer.png
+          retention-days: 7
+          if-no-files-found: error
   fedora:
     needs: kit
     strategy:
@@ -123,6 +168,7 @@ jobs:
               fedora:44 apps/os-installer/check-fedora "$phase"
           done
           cd dist
+          echo "0.1.$GITHUB_RUN_NUMBER" > VERSION
           printf '%s\n' "$GITHUB_SHA" > SOURCE
           sha256sum ./*.rpm > SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -130,5 +176,26 @@ jobs:
         with:
           name: Installer-preview-fedora-44-${{ matrix.arch }}
           path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  verify-candidates:
+    needs: [check, fedora]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: inputs
+      - name: Verify all four helper packages and capture evidence
+        run: |
+          python3 -B tools/distribution/installer_candidate.py inputs "$GITHUB_SHA" "0.1.$GITHUB_RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Installer-report-${{ github.run_number }}
+          path: Installer.json
           retention-days: 7
           if-no-files-found: error

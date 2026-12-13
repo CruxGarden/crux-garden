@@ -1,6 +1,6 @@
 **Fedora 44 only.** Run `uname -m` and choose the matching **x86_64** or **aarch64** RPM under Assets.
 
-- **Home** opens the scripted living Plasma Garden with Gyro. Press **M** for audio or launch `crux-home --idle-seconds 90` for automatic exploration.
+- **Home** runs the interactive Plasma Garden. Start **Settings → Play demo** or press **F9** for the live 48-second tour. Press **Esc** to explore on your own, **F11** for fullscreen and **F8** for frame timing. [Try the sample conversations and apps](https://github.com/CruxGarden/crux-garden/blob/main/experiments/plasma-daylight/README.md#try-the-demo). Press **M** for audio or launch `crux-home --idle-seconds 90` for automatic exploration.
 - **Installer** downloads and verifies [Crux Garden OS](https://github.com/CruxGarden/crux-garden/releases?q=os-v) for a separate drive or VM. Fedora installs GNOME Disks for writing media. **Writing an image erases the selected drive.** Check the destination carefully.
 
 ### Verify and install

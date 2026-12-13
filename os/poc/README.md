@@ -4,7 +4,7 @@
 
 A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS releases](../release/README.md). See [ARM64 and Try Crux Garden](#arm64-and-try-crux-garden) for the second installer and previews. Anaconda installs an embedded OCI directory offline. On startup greetd opens a single Cage Wayland session on VT1 as an unprivileged user. The owner uses a separate console on VT2. SSH and the stock bootc update timer are masked. Signed OS previews use the [Crux update service](../../docs/adr/0102-os-preview-trust.md). Verify the installer before use.
 
-The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. The encounter is scripted.
+The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
 ## Rebuild the source kit
 

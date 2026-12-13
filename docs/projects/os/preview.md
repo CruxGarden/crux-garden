@@ -60,7 +60,9 @@ On Fedora 44 you can use [GNOME Disks](https://packages.fedoraproject.org/pkgs/g
 
 **Space** opens the Gyro conversation. **Esc** returns. **F8** shows graphics timing. **F12** opens the system menu for restart and shutdown.
 
-In the living Plasma Garden, Gyro lights the flowers and the sky changes with local time. Leave Home idle for 90 seconds to let Gyro explore. A key press brings the panels back. The timer pauses in conversation and in the system menu. Sound starts muted. Press **M** to hear the garden or mute it again. The alpha.7 images have the earlier scene.
+**Interactive previews after alpha.12** · Start **Settings → Play demo** or press **F9**. The live 48-second tour loops until you click or press **Esc**. Motion must be enabled. Use the arrows and Return to try Library and Apps. Press **D** to watch the light change. [Try a conversation and compare screens](../../../experiments/plasma-daylight/README.md#try-the-demo). Media, apps and replies are examples. Use sample text.
+
+In the living Plasma Garden, Gyro lights the flowers. Choose lighting in Settings on the interactive preview. Leave Home idle for 90 seconds to let Gyro explore. A key press brings the panels back. The timer pauses in conversation and in the system menu. Sound starts muted. Press **M** to hear the garden or mute it again. The alpha.7 images have the earlier scene.
 
 ### Connect and update
 

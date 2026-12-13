@@ -6,7 +6,7 @@ The 124 concepts include alternate states, permission prompts and recovery paths
 
 ## Home
 
-Keep the greeting and search legible at a distance. The lower controls give direct access to playback, destinations and the current Mood.
+These earlier mockups show the original controls. The [current Home study](../../../../experiments/plasma-daylight/README.md#home-layout) groups controls at the top. Gyro is centered with no content and shares two reversible columns with an optional display. The study proposes Home, Library and Apps for the top row. The sections below group features for review and do not prescribe tabs.
 
 - 001 · [Home](screens/home.jpg)
 - 002 · [Apps](screens/apps.jpg)
@@ -33,7 +33,7 @@ Keep the conversation in the same environment. Make the destination of a request
 - 013 · [Listening](screens/listen.jpg)
 - 014 · [Thinking](screens/think.jpg)
 - 015 · [Speaking](screens/speak.jpg)
-- 016 · [Text conversation](screens/chat.jpg)
+- 016 · [Text conversation](screens/chat.jpg) · [Focus, Chat and named history study](../../../../experiments/plasma-daylight/README.md#conversations-with-gyro)
 - 017 · [One-time action approval](screens/allow.jpg)
 - 018 · Declined action
 - 019 · [Physical mute](screens/mute.jpg)

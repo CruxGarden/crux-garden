@@ -1,9 +1,15 @@
 FROM quay.io/fedora/fedora-bootc@sha256:5382399ba1bceda449481a86231553088c67947d305a6a97a131d4027a3ea082
 # On x86, newer NVIDIA GPUs use Mesa Zink over NVK for Home's OpenGL context.
+# Home plays PCM effects. Use Fedora's ABI stub for multimedia dependencies.
+# The Cisco binary has separate delivery terms and cannot ride in an image
+# under Cisco's patent coverage. Keep this restriction local to this build.
 RUN set -eu; \
     extra=""; \
     if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then extra=mesa-vulkan-drivers; fi; \
-    dnf -y install --setopt=install_weak_deps=False cage greetd pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
+    dnf -y install --setopt=install_weak_deps=False --exclude='openh264*' --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' noopenh264 \
+        cage greetd pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtsvg qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
+    rpm -q noopenh264; \
+    if rpm -q --quiet openh264; then echo 'Unexpected bundled OpenH264 codec' >&2; exit 1; fi; \
     dnf clean all; \
     if [ -n "$extra" ]; then \
       test -s /usr/lib64/dri/radeonsi_dri.so; \

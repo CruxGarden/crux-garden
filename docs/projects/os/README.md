@@ -10,6 +10,8 @@
 
 ### Shared native Home
 
+The [interactive evaluation guide](../../../experiments/plasma-daylight/README.md#try-the-demo) covers Home, Library, Apps, sample chats, lighting and testing on different screens. On this branch both OS image types and all standalone Home targets embed the same scene. The download assistant has the same visual treatment and keeps its separate trust checks. The public releases below predate these changes.
+
 Both the OS and standalone installers compile [Home](../../../apps/home-desktop/main.cpp) using one [source kit builder](../../../apps/home-desktop/source-kit). The device flag adds the fullscreen Cage session, system menu, power controls, frame timing and first-frame marker for rollback. Desktop packages omit the OS controls. Both display the living forest, Gyro and weather and open muted. The signed alpha.7 images below predate this integration.
 
 The [OS workflow](../../../.github/workflows/os-build.yml) prepares the kit once for both architectures. Shared renderer, scene and audio changes also trigger the [standalone workflow](../../../.github/workflows/home-desktop.yml). Each workflow keeps its own release version and signing policy. Only the main OS workflow advances the OS preview channel. A standalone app update never updates the OS.
@@ -17,6 +19,10 @@ The [OS workflow](../../../.github/workflows/os-build.yml) prepares the kit once
 For a local rebuild, [assemble the source kit](../../../os/poc/README.md#rebuild-the-source-kit) and use the [same guest script as CI](../../../os/release/README.md#signed-previews-from-main) in a fresh Fedora VM. It can fetch the pinned Fedora base from Fedora's own registry if Quay drops the manifest.
 
 At `15bd0d8`, [both installer and disk builds](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [all four standalone packages](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed. The installed application in each OS image checked its embedded assets and cancelled a simulated restart. The x86 builder also rendered Home, entered Gyro, returned and checked the first-frame marker. A boot from these new images and testing on physical hardware remain open.
+
+### 0.2.0-alpha.12 verification
+
+[Living Plasma Garden](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.12) includes Gyro, the flowers, local daylight, weather and idle exploration. [Build 12](https://github.com/CruxGarden/crux-garden/actions/runs/49137340811) verified all four full downloads. The public checker confirmed both signed manifests, the tag, the main commit and all four image links. The native Installer authenticated this release. The published source kit matched the device session and Home code at `f3d42ab`. The earlier boot and rollback results below apply to their original builds.
 
 ### 0.2.0-alpha.7 verification
 

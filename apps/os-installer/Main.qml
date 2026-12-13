@@ -12,11 +12,15 @@ Window {
     minimumHeight: 544
     color: theme[1]
     readonly property var theme: Palettes.swatches[1]
-    readonly property color mint: theme[5]
-    readonly property color ink: theme[10]
-    readonly property color mist: "#b2ccc4"
-    readonly property color line: "#43736a"
-    readonly property color wash: "#aa0d2521"
+    readonly property var sky: Palettes.daylight
+    property bool daylight: Qt.application.arguments.includes("--day")
+    property real light: daylight ? 1 : 0
+    Behavior on light { enabled: win.motion; NumberAnimation { duration: win.sky.layoutSeconds * 1000; easing.type: Easing.InOutSine } }
+    readonly property bool bright: light >= sky.inkThreshold
+    readonly property color mint: bright ? sky.accent : sky.nightAccent
+    readonly property color ink: bright ? sky.ink : sky.nightInk
+    readonly property color mist: bright ? sky.accent : sky.nightQuietInk
+    readonly property color line: bright ? sky.accent : sky.nightSelectionLine
     readonly property bool busy: ["download", "verify", "unpack"].includes(setup.phase)
     property bool disk: false
     property bool arm: false
@@ -48,16 +52,18 @@ Window {
         contentItem: LabelText {
             id: label
             text: control.text
-            color: control.primary ? win.color : control.hovered ? win.ink : win.mint
+            color: control.background.ink
             font.pixelSize: control.pill ? 14 : 17
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
         }
-        background: Rectangle {
-            radius: height / 2
-            color: control.primary ? (control.down ? win.mist : control.hovered ? win.ink : win.mint) : control.hovered ? win.wash : "transparent"
-            border.width: control.visualFocus ? 3 : control.primary ? 0 : 1
-            border.color: control.visualFocus ? win.ink : win.line
+        background: ControlFrost {
+            bright: win.bright
+            chosen: control.primary
+            resting: true
+            hovered: control.hovered
+            pressed: control.down
+            keyboard: control.visualFocus
         }
     }
     component Choices: Row {
@@ -75,41 +81,38 @@ Window {
                 readonly property bool picked: (index === 1) === row.second
                 width: 191
                 height: 52
+                hoverEnabled: true
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData
                 Accessible.checked: picked
                 onClicked: row.choose(index === 1)
                 contentItem: Item {
-                    Rectangle {
-                        x: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        radius: 8
-                        color: "transparent"
-                        border.color: choice.picked ? win.mint : win.mist
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 8
-                            height: 8
-                            radius: 4
-                            visible: choice.picked
-                            color: win.mint
-                        }
-                    }
                     LabelText {
                         anchors.verticalCenter: parent.verticalCenter
-                        x: 40
+                        x: 12
                         font.pixelSize: 16
                         text: choice.modelData
-                        color: choice.picked ? win.ink : win.mist
+                        color: choice.background.ink
+                    }
+                    // A tick stays with the selected option while Tab moves independently.
+                    Item {
+                        visible: choice.picked
+                        width: 16; height: 16
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        rotation: -45
+                        Rectangle { x: 2; y: 4; width: 2; height: 8; radius: 1; color: choice.background.ink }
+                        Rectangle { x: 2; y: 10; width: 14; height: 2; radius: 1; color: choice.background.ink }
                     }
                 }
-                background: Rectangle {
-                    color: choice.picked ? "#3438ac90" : choice.hovered ? win.wash : "#33010609"
-                    radius: 14
-                    border.width: choice.visualFocus ? 3 : 1
-                    border.color: choice.visualFocus ? win.ink : choice.picked ? win.mint : win.line
+                background: ControlFrost {
+                    bright: win.bright
+                    chosen: choice.picked
+                    hovered: choice.hovered
+                    pressed: choice.down
+                    keyboard: choice.visualFocus
+                    radius: win.sky.chatRadius
                 }
             }
         }
@@ -139,7 +142,32 @@ Window {
             }
         }
         Garden {
+            id: canopyPass
+            anchors.fill: parent
+            rear: 1
+            framing: forest.framing
+            dawn: forest.dawn
+            clockTime: forest.clockTime
+            weather: forest.weather
+            bloom: forest.bloom
+            travel: forest.travel
+            lamp: forest.lamp
+            resolution: forest.resolution
+        }
+        ShaderEffectSource {
+            id: distant
+            anchors.fill: parent
+            sourceItem: canopyPass
+            hideSource: true
+            visible: false
+            smooth: true
+            textureSize: Qt.size(stage.width / 4, stage.height / 4)
+        }
+        Garden {
             id: forest
+            farField: distant
+            framing: 1
+            dawn: win.light
             anchors.fill: parent
             clockTime: soul.elapsed
             weather: Qt.vector4d(.11, 0, 0, 0)
@@ -166,8 +194,8 @@ Window {
             canopy: win.theme[2]
             sprout: win.theme[3]
             glassTint: win.theme[4]
-            tint: win.mint
-            accent: win.mint
+            tint: win.theme[5]
+            accent: win.theme[5]
             highlight: win.theme[6]
             lowerLip: win.theme[7]
             middleLip: win.theme[8]
@@ -176,6 +204,11 @@ Window {
             plasmaReturn: .21
             heart: Qt.vector4d(pulse, 0, Number(theme.filmGrain), m.split)
             property variant panorama: forestBuffer
+            property real framing: forest.framing
+            property real dawn: win.light
+            property real headerShade: win.sky.headerShade
+            property real appShade: 0
+            property real readingShade: 0
             property real showUI: 1
             property real focusTravel: 0
             property real presenceMix: 1
@@ -187,6 +220,7 @@ Window {
             horizontalAlignment: Text.AlignHCenter
             font.family: wordmark
             font.pixelSize: 61
+            color: win.theme[10]
             text: "Crux Garden"
         }
         LabelText {
@@ -196,10 +230,19 @@ Window {
             horizontalAlignment: Text.AlignHCenter
             font.letterSpacing: 4
             font.pixelSize: 13
-            color: win.mint
-            text: "OS   /   PREVIEW"
+            color: win.theme[5]
+            text: "OS PREVIEW"
         }
         ButtonText {
+            anchors.right: pause.left
+            anchors.rightMargin: 10
+            y: 26
+            pill: true
+            text: win.daylight ? "Night" : "Daylight"
+            onClicked: win.daylight = !win.daylight
+        }
+        ButtonText {
+            id: pause
             anchors.right: parent.right
             anchors.rightMargin: 30
             y: 26
@@ -207,44 +250,26 @@ Window {
             text: win.motion ? "Pause motion" : "Resume motion"
             onClicked: win.motion = !win.motion
         }
-        Rectangle {
+        Item {
+            id: sheet
             x: 36
             y: 33
             width: 464
             height: 574
-            radius: 36
-            gradient: Gradient {
-                GradientStop {
-                    position: 0
-                    color: "#ca9ee0c1"
-                }
-                GradientStop {
-                    position: .37
-                    color: "#9054ada3"
-                }
-                GradientStop {
-                    position: .7
-                    color: "#557aa8b5"
-                }
-                GradientStop {
-                    position: 1
-                    color: "#a49e87aa"
-                }
-            }
-            Rectangle {
+            ShaderEffect {
                 anchors.fill: parent
-                anchors.margins: 1
-                radius: parent.radius - 1
-                gradient: Gradient {
-                    GradientStop {
-                        position: 0
-                        color: "#102623"
-                    }
-                    GradientStop {
-                        position: 1
-                        color: "#071615"
-                    }
-                }
+                property real corner: win.sky.displayRadius
+                property real gauge: win.sky.railGauge
+                property vector4d region: Qt.vector4d(sheet.x, sheet.y, width, height)
+                property vector4d camera: Qt.vector4d(stage.width, stage.height, 2, soul.elapsed)
+                property variant panorama: forestBuffer
+                property real edgeMix: win.sky.nightRim + win.light * (win.sky.dayRim - win.sky.nightRim)
+                property real sheen: win.sky.nightSheen + win.light * (win.sky.daySheen - win.sky.nightSheen)
+                property color pearl: win.mint
+                property color dark: win.daylight ? win.sky.tint : win.sky.nightTint
+                Behavior on dark { enabled: win.motion; ColorAnimation { duration: win.sky.layoutSeconds * 1000; easing.type: Easing.InOutSine } }
+                property real artwork: -win.sky.panelOpacity
+                fragmentShader: "qrc:/silver.frag.qsb"
             }
             Item {
                 x: 36
@@ -252,7 +277,7 @@ Window {
                 width: 392
                 height: 510
                 Small {
-                    text: setup.version ? "OS PREVIEW   /   " + setup.version : "CRUX GARDEN OS"
+                    text: setup.version ? "VERSION " + setup.version : "CRUX GARDEN OS"
                     font.letterSpacing: 1.6
                     font.pixelSize: 13
                     color: win.mint
@@ -325,7 +350,7 @@ Window {
                         y: 125
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: setup.phase === "check" ? "Checking the release signature against the Crux Garden public key." : (win.arm ? "ARM64" : "Intel or AMD") + "   /   " + (win.disk ? "External drive" : "USB installer")
+                        text: setup.phase === "check" ? "Checking the release signature against the Crux Garden public key." : (win.disk ? "External drive" : "USB installer") + " for " + (win.arm ? "ARM64" : "Intel or AMD")
                     }
                     Rectangle {
                         y: 193
@@ -397,7 +422,7 @@ Window {
                         y: 325
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        color: win.theme[9]
+                        color: win.bright ? win.sky.ink : win.theme[9]
                         text: "Flashing erases the selected drive. Check its name and capacity first."
                     }
                     Row {
