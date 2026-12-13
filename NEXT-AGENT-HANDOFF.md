@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Mac notarization recovery](docs/projects/distribution.md#resume-an-interrupted-apple-submission).** Local Home and Installer signing now retains the submission ID before waiting. Offline tests covered interrupted waits and ticket validation failures. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) remains a draft. Apple submission, Windows signing, clean-system checks and dependency review remain open.
+
 **December 13, 2026 · [Living Plasma Garden OS alpha.12](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.12) and [Fedora 44 preview 1](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) are public.** PR #2 merged as `f3d42ab`. The OS preview feed and both UEFI installer and direct disk downloads were verified for x86_64 and ARM64. Home idles after 90 seconds on the OS. Desktop Home needs `--idle-seconds 90`. See [distribution and signing work](https://github.com/CruxGarden/crux-garden/pull/3) before a Mac or Windows release. Physical hardware and Secure Boot remain unverified.
 
 **December 13, 2026 · [Fedora preview 1](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1).** Home 0.1.23 and Installer 0.1.6 are public on Fedora 44 for x86_64 and aarch64. All four RPMs and both source kits passed full download and checksum checks at `f3d42ab`. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) covers test-only [Windows setup](https://github.com/CruxGarden/crux-garden/actions/runs/49137635584) and [Mac signature checks](experiments/home-audit/README.md). Apple notarization, a Windows publisher identity, clean-machine trust and source review remain open.
@@ -95,6 +97,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · Seven offline Mac submission tests and two Fedora promotion tests passed. A scratch copy of the signed Installer passed both real preflights. A simulated notary service recorded one submit and two waits across retries. The original bytes matched and no output DMG was issued. No Apple upload, release setting change or new build. Continue source and attribution review before public promotion.
 
 - December 13, 2026 · [OS build 12](https://github.com/CruxGarden/crux-garden/actions/runs/49137340811) verified full downloads before promotion. The [public checker](https://github.com/CruxGarden/crux-garden/actions/runs/49142242674) matched the tag, signed feed and checksums to `f3d42ab` and sampled all four images. Checked the signed Home source kit for the scene, audio and device idle behavior. The native Installer authenticated alpha.12. Test a clean boot and an upgrade in disposable UEFI guests before expanding hardware claims.
 

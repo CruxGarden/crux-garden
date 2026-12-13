@@ -50,4 +50,17 @@ tools/distribution/notarize-mac Home ./Crux-Garden-Home.dmg
 tools/distribution/notarize-mac Installer ./Crux-Garden-Installer.dmg
 ```
 
-For an authorized candidate, add `--profile NAME` to use an existing [notarytool Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). The helper waits for acceptance, staples the ticket, validates it, checks Gatekeeper and prints the post-stapling SHA-256. Retain the submission ID. On timeout check the existing submission before resubmitting. Verify a quarantined copy on an independent Mac before publishing. The [distribution review](../adr/0103-home-desktop-distribution.md) includes separate source, notice and trust checks.
+### Resume an interrupted Apple submission
+
+For an authorized candidate on a release Mac, add `--profile NAME` to use an existing [notarytool Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Use Python 3.11 or later. Keep each signed DMG in its own private release directory outside the checkout. Keep its filename and directory unchanged until the submission completes.
+
+The [local helper](../../tools/distribution/notary.py) reserves a directory beside the image, such as `Crux-Garden-Home.dmg.notary/`. It records the product, team and SHA-256, saves Apple's submission ID and then waits up to 20 minutes. The receipt omits the Keychain profile and its credentials.
+
+- **Timeout after receiving an ID** — Repeat the same command. The helper checks the candidate, then waits for the saved submission. A different product, team or file digest stops recovery.
+- **No receipt** — An interrupted upload may have reached Apple. Inspect `xcrun notarytool history --keychain-profile NAME` and reconcile the submission manually. Preserve the directory. The helper refuses another upload when the result is unknown.
+- **Rejected** — Inspect `xcrun notarytool log ID --keychain-profile NAME`. Keep the evidence and prepare a corrected build in a new directory.
+- **Accepted** — The helper staples a temporary copy, verifies the ticket, Developer ID signature and timestamp, and checks Gatekeeper. Only then does it save the DMG inside the receipt directory and print its SHA-256. The original stays unchanged. A retry never overwrites a completed copy.
+
+Verify a quarantined copy of the **stapled output** on an independent Mac before publishing. The [distribution review](../adr/0103-home-desktop-distribution.md) includes separate source, notice and trust checks. These recovery steps apply to the local Keychain helper. Hosted Home builds still use a separate signing job.
+
+Run `python3 -B -m unittest discover -s tools/distribution` for offline tests. The tests simulate Apple's responses. Actual acceptance, stapling and Gatekeeper checks on the final ticket still need a configured account.

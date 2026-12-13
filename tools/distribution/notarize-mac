@@ -69,13 +69,13 @@ if [[ $# == 2 ]]; then
   echo "Verified $product signatures. No submission requested."
   exit 0
 fi
-xcrun notarytool submit "$image" --keychain-profile "$4" --wait --timeout 20m --output-format json |
-  python3 -c 'import json,sys
-reply=json.load(sys.stdin)
-print("Submission", reply.get("id"), reply.get("status"))
-if reply.get("status") != "Accepted": sys.exit(1)'
-xcrun stapler staple "$image"
-xcrun stapler validate "$image"
-verify_image
-spctl --assess --type open --context context:primary-signature "$image"
-shasum -a 256 "$image"
+python3 -B - "$(dirname "$0")" "$image" "$product" "$team" "$4" "$requirement" <<'PY'
+import sys
+from pathlib import Path
+
+directory, image, product, team, profile, requirement = sys.argv[1:]
+sys.path.insert(0, directory)
+from notary import notarize
+
+notarize(Path(image), product, team, profile, requirement)
+PY
