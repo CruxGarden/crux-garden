@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        os: [macos-15, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -64,7 +64,16 @@ jobs:
           cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           apps/home-desktop/package-mac build installer
-          cp installer/*.dmg dist/
+          mkdir "$RUNNER_TEMP/check-dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/check-dmg" installer/*.dmg
+          trap 'hdiutil detach "$RUNNER_TEMP/check-dmg"' EXIT
+          app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
+          codesign --verify --deep --strict "$app"
+          test -x "$app/Contents/MacOS/Crux Garden Home"
+          test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
+          arch=$(uname -m)
+          lipo -verify_arch "$arch" "$app/Contents/MacOS/Crux Garden Home"
+          cp installer/*.dmg "dist/Crux-Garden-Home-macOS-$arch.dmg"
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
       - name: Windows per-user installer
@@ -83,6 +92,17 @@ jobs:
           windeployqt --release --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
           if (!(Test-Path 'stage/bin/platforms/qwindows.dll')) { throw 'Missing Windows backend' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" apps/home-desktop/installer.iss
+          $installer = (Resolve-Path 'dist/*.exe').Path
+          $target = Join-Path $env:RUNNER_TEMP 'Home test install'
+          $result = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer failed with $($result.ExitCode)" }
+          foreach ($relative in 'bin/crux-home.exe','bin/platforms/qwindows.dll','plasma/Crux/Plasma/plasmanative.dll','licenses/LICENSE') {
+            if ((Get-FileHash "stage/$relative").Hash -ne (Get-FileHash "$target/$relative").Hash) {
+              throw "Installed file mismatch: $relative"
+            }
+          }
+          $result = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($result.ExitCode -ne 0 -or (Test-Path "$target/bin/crux-home.exe")) { throw 'Uninstall failed' }
       - name: Fedora package and installed graphical test
         if: runner.os == 'Linux'
         run: |
@@ -94,10 +114,26 @@ jobs:
             cmake --build build --target crux-home --parallel 3
             cd build
             cpack -G RPM
+            test "$(rpm -qp --qf "%{ARCH}" ./*.rpm)" = "$(uname -m)"
             dnf install -y ./*.rpm
-            timeout 60 xvfb-run -a -s "-screen 0 1280x720x24" crux-home --smoke-test
+            timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" crux-home --smoke-test
             cp ./*.rpm ../dist/
           '
+      - name: Record package checksum and source revision
+        shell: bash
+        run: |
+          cd dist
+          python3 - <<'PYTHON'
+          import hashlib, os
+          from pathlib import Path
+          package, = Path(".").iterdir()
+          with package.open("rb") as stream:
+              digest = hashlib.sha256()
+              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          Path("SHA256SUMS").write_text(f"{digest.hexdigest()}  {package.name}\n")
+          Path("SOURCE").write_text(os.environ["GITHUB_SHA"] + "\n")
+          PYTHON
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Home-preview-${{ matrix.os }}
