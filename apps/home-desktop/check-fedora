@@ -34,4 +34,6 @@ dnf upgrade -y /tmp/candidate/*.rpm
 check "$GITHUB_RUN_NUMBER"
 dnf downgrade -y /tmp/baseline/*.rpm
 check 0
+rpm -qpl /tmp/candidate/*.rpm > /work/dist/payload.txt
+rpm -qp --requires /tmp/candidate/*.rpm > /work/dist/requires.txt
 cp /tmp/candidate/*.rpm /work/dist/

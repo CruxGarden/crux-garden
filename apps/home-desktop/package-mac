@@ -14,6 +14,13 @@ mkdir "$out/excluded"
 for extra in "$app/Contents/PlugIns/sqldrivers" "$app/Contents/Frameworks/"{libiodbc.2,libpq.5}.dylib; do
   if [[ -e "$extra" ]]; then mv "$extra" "$out/excluded/"; fi
 done
+# Home uses PCM sound effects. Retain Qt's Darwin backend and leave the
+# alternate FFmpeg plugin and its codecs out of this Mac package.
+test -s "$app/Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib"
+for extra in "$app/Contents/PlugIns/multimedia/libffmpegmediaplugin.dylib" \
+  "$app/Contents/Frameworks/"{libavcodec,libavdevice,libavfilter,libavformat,libavutil,libpostproc,libswresample,libswscale}.*.dylib; do
+  if [[ -e "$extra" ]]; then mv "$extra" "$out/excluded/"; fi
+done
 mkdir "$out/Gyro.iconset"
 magick -size 1024x1024 xc:none -fill '#071b17' -draw 'roundrectangle 48,48 976,976 205,205' \
   \( "$build/scene/mark.png" -resize 732x732 \) -gravity center -compose over -composite "$out/icon.png"

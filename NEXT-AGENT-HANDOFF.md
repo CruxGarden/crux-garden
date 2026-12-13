@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. On `codex/living-plasma-home` the actual desktop app now opens over the forest. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [All four installers and assembly](https://github.com/CruxGarden/crux-garden/actions/runs/49072946412) passed at `be03337`. The follow-up trims Mac codecs and records per-platform payloads for review. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
 
 **December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
 
@@ -56,7 +56,7 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 
 ### Standalone package and builder direction
 
-- December 13, 2026 · After the squash merge, switched desktop packaging to a [shared scene kit](apps/home-desktop/source-kit) and added installed resource checks. The local Mac build passed Home → Gyro → Home and muted audio checks. Check the packaging workflow before handing off. Keep videos out of Git and public release disabled.
+- December 13, 2026 · After the squash merge, switched desktop packaging to a [shared scene kit](apps/home-desktop/source-kit) and added installed resource checks. The local Mac build passed Home → Gyro → Home and muted audio checks. Check the follow-up packaging run before handing off. The mounted Mac app and Omarchy rendered the forest. Linux had no detected audio device with HDMI asleep. Both effects started on an isolated PipeWire sink, including when it appeared after launch. Keep videos out of Git and public release disabled.
 
 - December 13, 2026 · Rebuilt the logo from a fresh source kit on Mac. All six PNGs matched the originals byte for byte. Native Gyro CTest, the 13 desktop packaging tests and Home workflow lint passed.
 

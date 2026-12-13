@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. On `codex/living-plasma-home` the actual desktop app now opens over the forest. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [All four installers and assembly](https://github.com/CruxGarden/crux-garden/actions/runs/49072946412) passed at `be03337`. The follow-up trims Mac codecs and records per-platform payloads for review. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
 
 **December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
 
@@ -213,6 +213,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13, 2026 · Standalone audit inputs.** Each internal desktop installer job now records its file list. Fedora records RPM requirements too. The Mac package uses Qt’s Darwin backend for sound effects. Check the [installer notes](apps/home-desktop/README.md#standalone-installer-checks) and the actual payloads for the candidate under review before preparing notices or matching source. Windows needs its own multimedia review.
 
 **Preliminary review · December 12, 2026.** Daniel wants to sell hardware and publish Crux Garden's own code under [MIT](LICENSE). The [Gyro build](apps/gyro/native/CMakeLists.txt) and [Plasma Native build](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/CMakeLists.txt) appear compatible with using Qt's LGPL option. The inspected macOS builds use shared Qt frameworks. This review covers the prototypes. Recheck the final Linux image, including every plugin, against the licenses for the versions shipped.
 

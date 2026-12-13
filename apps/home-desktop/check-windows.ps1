@@ -45,6 +45,9 @@ try {
     if ($thumb) { signtool.exe verify /pa $installer }
     Install-HomeTest $baseline '0.1.0'
     Install-HomeTest $installer $version
+    Get-ChildItem -LiteralPath $target -File -Recurse |
+        ForEach-Object { [IO.Path]::GetRelativePath($target, $_.FullName) } |
+        Sort-Object | Set-Content -Encoding utf8 dist/payload.txt
     foreach ($relative in 'bin/crux-home.exe','bin/platforms/qwindows.dll','plasma/Crux/Plasma/plasmanative.dll','licenses/LICENSE','licenses/LGPL-3.0.txt','installer-version.txt') {
         if ((Get-FileHash "stage/$relative").Hash -ne (Get-FileHash "$target/$relative").Hash) {
             throw "Installed file mismatch: $relative"

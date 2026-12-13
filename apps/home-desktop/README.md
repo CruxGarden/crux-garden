@@ -45,6 +45,8 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
 
+The platform artifacts include `payload.txt` for dependency review. It lists files in the mounted Mac bundle, the upgraded Windows installation or the Fedora RPM. Fedora also records the RPM requirements in `requires.txt`. The Mac build uses Qt’s Darwin plugin for the two synthesized WAV files and excludes the FFmpeg plugin and libraries. Check the Windows payload separately. These lists do not establish licensing or source completeness.
+
 Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
 
 The combined Home-release artifact contains the prepared app source, checksums, Home.json and one installer per platform. Each CI run has a distinct 0.1.N version. Missing packages, mismatched revisions, different release channels and altered package bytes stop assembly. Run `python3 -B -m unittest discover -s apps/home-desktop` with Python 3.11 or later for the offline tests.
