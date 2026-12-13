@@ -27,7 +27,7 @@ Replayed the Qt SDK ownership and dependency checks on [Home 0.1.24](https://git
 | Windows Home | 30 / 37 | 84 | 44 / 41 |
 | Windows Installer before compiler removal | 73 / 84 | 128 | 45 / 42 |
 
-[Home 0.1.25](https://github.com/CruxGarden/crux-garden/actions/runs/49147398222) passed graphics and assembly. [Installer 0.1.11](https://github.com/CruxGarden/crux-garden/actions/runs/49148649656) passed the Mac, Ubuntu and both Fedora checks. Require a successful Windows capture before closing that test. The Windows 0.1.10 check timed out capturing the installed window after passing packaging. The later test allows up to 120 seconds for capture and retains the shader and pixel checks.
+[Home 0.1.25](https://github.com/CruxGarden/crux-garden/actions/runs/49147398222) passed graphics and assembly. [Installer 0.1.11](https://github.com/CruxGarden/crux-garden/actions/runs/49148649656) passed all five platform checks. The [Windows job](https://github.com/CruxGarden/crux-garden/actions/runs/49148649656/job/151190320863) counted 45 notices and 42 texts, verified the nucleus and background at 1000 × 640 and uploaded artifact 16691336373. The Windows 0.1.10 check timed out capturing the installed window after passing packaging. The later test allows up to 120 seconds for capture and retains the shader and pixel checks.
 
 Setup also generates an uninstaller on Windows. File matches identify candidate SDK owners by name. The [packager](../../experiments/home-audit/sources/bundle.py) now checks the exact Qt license expression, the third-party matrix, required notices and unexpected non-Qt binaries. Changed terms, missing records or additions require review. These checks cannot detect arbitrary code statically compiled inside a binary.
 
@@ -77,6 +77,18 @@ Verified the alpha.12 signature and both linked package manifests against the si
 
 Both images include openh264 2.6.0-3.fc44. Its Fedora source spec explicitly replaces the stub. [Cisco's binary terms](https://www.openh264.org/BINARY_LICENSE.txt) require separate delivery for its patent coverage. Do not rely on that coverage for a preloaded image. Have counsel assess continued distribution and any independent rights for alpha.12. [Draft #4](https://github.com/CruxGarden/crux-garden/pull/4) selects [Fedora's compatibility stub](https://packages.fedoraproject.org/pkgs/noopenh264/noopenh264/fedora-44.html) for future images and rejects packages built from the real codec source. It leaves historical releases intact. **A merge to main triggers the OS publication workflow.**
 
-Both architectures in the [OS candidate run](https://github.com/CruxGarden/crux-garden/actions/runs/49147781445) selected Fedora’s noopenh264 2.6.0-4.fc44 stub in the runtime and passed Home scene and device checks. Check the separate ARM disk job before using a candidate disk. This evidence covers the candidate runtime. The installer environment, previously published ISOs and any independent patent rights still need separate review.
+Both architectures in the [OS candidate run](https://github.com/CruxGarden/crux-garden/actions/runs/49147781445) selected Fedora’s noopenh264 2.6.0-4.fc44 stub in the runtime and passed Home scene and device checks. The separate [ARM disk job](https://github.com/CruxGarden/crux-garden/actions/runs/49147781445/job/151193337969) assembled the disk and uploaded artifact 16691491950. Publication was skipped. Physical boot remains untested. This evidence covers the candidate runtime. The published alpha.12 installer findings below are separate. Earlier ISOs and independent patent rights still need review.
 
 The manifests also list Fedora's GPL-licensed FFmpeg libraries, Qt Quick 3D and Quick Timeline. Presence in an image does not establish linkage to Home. Trace actual plugin loading and review the Fedora patches, codec patent position and complete image separately. This review excludes the historical Try launchers, Electron workspace, third-party content services and independent clearance of art and branding.
+
+
+### Installation environment
+
+On December 13, read the ISO 9660 directory and the SquashFS data for `images/install.img` separately from the embedded runtime in each public alpha.12 ISO. The RPM metadata inside `/usr/lib64/libopenh264.so.2.6.0` identifies **noopenh264 2.6.0-4.fc44** on both architectures. The filename alone cannot distinguish the stub from the codec.
+
+| Public ISO | Library bytes | SHA-256 of the library |
+| --- | ---: | --- |
+| [ARM64](https://iso.crux.garden/os-v0.2.0-alpha.12/Crux-Garden-OS-0.2.0-alpha.12-arm64.iso) | 68,472 | `c8a696dddbfb362fa42315f98a49237f2514b7e3191c11ee21f9ffa273db806a` |
+| [x86-64](https://iso.crux.garden/os-v0.2.0-alpha.12/Crux-Garden-OS-0.2.0-alpha.12-x86_64.iso) | 11,120 | `76c07b08a5c27e37a35e60890f6c9f41553d52dfa19b168b48e0e056e41f2464` |
+
+Used validated HTTP byte ranges and PySquashfsImage 0.9.0 to read the libraries from the public endpoint. Each matched a local proof-of-concept installer library byte for byte. This targeted inspection did not rehash the entire remote ISO or audit every package. The installed alpha.12 runtime still contains the actual codec. Keep the existing counsel escalation and review source delivery for the installer separately.
