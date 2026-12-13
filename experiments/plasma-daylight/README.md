@@ -36,7 +36,15 @@ Give Library and Apps the full width between the side margins. Move the same Gyr
 
 From Home the move takes 1.22 seconds. Start the shelves after the outer ring clears their top edge. Switching between Library and Apps keeps Gyro in place. Fade and lower the outgoing panels before bringing the next set in. Follow the most recent selection, including a quick reversal. Clear the shelves before the descent. Back restores the previous Home layout and carousel position. Reduced motion switches directly and stops automatic paging.
 
-The study uses the same animated landscape for the feature and Home picture. Three original shader illustrations represent music, film and reading. In Apps, the frost and fine line icons adapt to daylight. Test whether the small rotating mark is legible from a couch and whether it distracts from browsing.
+The study uses the same animated landscape for the feature and Home picture. Three original shader illustrations represent music, film and reading. Test whether the small rotating mark is legible from a couch and whether it distracts from browsing.
+
+### Apps in the garden
+
+Keep the forest visible between eight illustrated objects. The earlier grid of large square panels made the glass the dominant feature. Use translucent layers, a fine iridescent edge and a soft shadow on each silhouette. Only the focused app gets a frosted label. Lift it slightly and let its pigment come through as the light catches it. Reduced motion skips the transition. The label and size difference keep focus visible without relying on hue.
+
+The study defaults to a subdued palette. Compare full color with `--prism`. Use `--app-tour` to move across the eight apps during a sunrise recording. Validate the two treatments from the couch, especially where the label crosses a bright leaf. Neither palette is final.
+
+In Apps, press Down or Return to move from the tabs into the grid, then use the arrows. Up from the first row or Escape returns to the header. Pointer movement or a click also focuses an icon. Space and the live Gyro still start the scripted conversation. The icons demonstrate focus and have no app launch actions.
 
 ### Try it in the desktop study
 
@@ -49,11 +57,11 @@ Click the settings icon or press U. Use Up and Down to choose a row and Left and
 | Carousel | `--carousel` cycles through artwork, daily tasks and weather every 12 seconds. Click the panel or press N to advance. |
 | Sample event | `--event` shows Family game night. Add `--swap` to start with content at right. |
 | Layout chooser | `--customize` opens a temporary preview with the chooser visible. |
-| Tabs | Press Left or Right, or click a tab. Escape from Library or Apps returns Home. Use `--library` or `--apps` to start there. |
+| Tabs | Press Left or Right, or click a tab. Escape from the header returns Home. Use `--library` or `--apps` to start there. |
 | Return to a panel | `--tab-tour --tasks --swap` starts and ends with Today on the right. |
 | Film | Use one of `--layout-tour`, `--carousel-tour` or `--tab-tour` at a time. The carousel film shortens each page to 6.3 seconds. |
 
-All panel content is illustrative. The lake is drawn procedurally. The study reads no personal photos, calendar, weather or playback history. The app tiles and playback card demonstrate transitions only. Search opens the scripted Gyro interaction. The player toggles the soundscape. Typed search independent of AI, actual destinations, a Mood picker and pinning still need design and implementation.
+All panel content is illustrative. The lake is drawn procedurally. The study reads no personal photos, calendar, weather or playback history. The playback card demonstrates transitions only. Search opens the scripted Gyro interaction. The player toggles the soundscape. Typed search independent of AI, actual destinations, a Mood picker and pinning still need design and implementation.
 
 ## Frosted panels
 

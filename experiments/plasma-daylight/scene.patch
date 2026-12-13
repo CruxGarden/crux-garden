@@ -383,7 +383,7 @@
      required property real bloom
 --- a/tv/gyro.frag
 +++ b/tv/gyro.frag
-@@ -46,6 +46,9 @@
+@@ -46,6 +46,10 @@
      float plasmaReturn;
      float showUI;
 +    float framing;
@@ -391,9 +391,10 @@
      float focusTravel;
      float presenceMix;
 +    float dawn;
++    float appShade;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -398,6 +401,9 @@
+@@ -398,6 +402,9 @@
  }
  vec3 opal(float t){
 -    vec3 color=.545+.455*cos(vec3(2.53,.91,-.065)+t);
@@ -405,7 +406,7 @@
 +    return mix(night,film*vec3(1.02,.98,1.11)+vec3(.084,.102,.13),smoothstep(.11,.84,dawn));
  }
 
-@@ -450,7 +456,16 @@
+@@ -450,7 +457,18 @@
      if(!flatLook&&!toon&&!compact&&!cutout){
          vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
 -        float shade=1.-smoothstep(.1,.72,qt_TexCoord0.x);
@@ -421,11 +422,13 @@
 +        float recess=exp(-sq((contentU-.26)*3.3)-sq((h.y-.53)*4.1));
 +        bg*=1.-.61*daylight*showUI*abs(framing)*recess;
 +        // Diffuse shade from the canopy keeps bare labels readable at sunrise.
++        // Make a quiet field behind the unframed launcher labels.
++        bg*=1.-appShade*smoothstep(.08,.31,h.y)*(.32+.68*daylight);
 +        bg*=1.-headerShade*(1.-smoothstep(.03,.245,h.y));
 +        bg*=1.-.64*focusTravel*smoothstep(.61,.9,h.y);
          bg+=c*.028*exp(-1.8*l*l);
          if(paletteStyle>1.5)bg-=vec3(.13,.093,.052)*exp(-2.8*l*l);
-@@ -492,5 +507,6 @@
+@@ -492,5 +510,6 @@
      if(form.y<1.5)radii.y=4.;
      wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
 -    if(fixedLogo)wire=solo>=0?.049:.037;
@@ -433,7 +436,7 @@
 +    if(fixedLogo)wire=solo>=0?.049:mix(.046,.037,smoothstep(19.,45.,unit));
      else wire*=1.-.14*alignment;
      if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
-@@ -776,9 +792,12 @@
+@@ -776,9 +795,12 @@
  float lip=exp(-sq((abs(u)-.82)*7.5));
  float openingLight=mix(.62,1.08,opening);
 -vec3 membrane=bg*.60+petal*(.22+.28*opening+.25*ridge+.17*ribs);
@@ -448,7 +451,7 @@
 +membrane+=highlight.rgb*.28*lip*sunlit;
  ringColor=mix(membrane,mat,.16);
 
-@@ -904,4 +923,6 @@
+@@ -904,4 +926,6 @@
      }
      if(paletteStyle>1.5)ringColor=ringColor*.70+vec3(.04,.035,.02)*clamp(p.z,0.,1.);
 +    // Let the glass catch a little more pearl light at TV header size.
@@ -501,7 +504,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,10 +49,106 @@
+@@ -37,10 +49,119 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers only the arrangement and content choice. Recordings and
@@ -515,7 +518,8 @@
 +    readonly property bool example: args.includes("--event")
 +    readonly property int sample: args.includes("--greeting") ? 4 : args.includes("--weather") ? 3 :
 +        args.includes("--tasks") ? 2 : args.includes("--picture") ? 1 : 0
-+    readonly property int startTab: args.includes("--library") ? 1 : args.includes("--apps") ? 2 : 0
++    readonly property bool appTour: args.includes("--app-tour")
++    readonly property int startTab: args.includes("--library") ? 1 : (args.includes("--apps") || appTour) ? 2 : 0
 +    readonly property bool explicitLayout: startTab!==0 || example || sample!==0 || args.includes("--carousel") ||
 +        args.includes("--swap") || args.includes("--customize") || layoutTour || tabTour || carouselTour
 +    property int arrangement: args.includes("--swap") ? 2 : (explicitLayout && startTab===0 && !layoutTour && !tabTour && !carouselTour) ? 1 : 0
@@ -556,6 +560,8 @@
 +        if (customizing) {
 +            const count=choiceRow===0 ? layouts.length : choices.length
 +            choose(choiceRow, ((choiceRow===0 ? arrangement : choice)+step+count)%count)
++        } else if(activeTab===2 && appIndex>=0) {
++            if(appIndex%4+step>=0 && appIndex%4+step<4) appIndex+=step
 +        } else activeTab=Math.max(0,Math.min(tabs.length-1,activeTab+step))
 +    }
 +    property int shownTab: startTab
@@ -594,8 +600,18 @@
 +    Shortcut { sequence: "C"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===0?1:0) }
 +    Shortcut { sequence: "S"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===2?1:2) }
 +    Shortcut { sequence: "U"; autoRepeat: false; enabled: !win.menuOpen && !win.engaged && !win.quiet; onActivated: win.customizing=!win.customizing }
-+    Shortcut { sequence: "Up"; enabled: win.customizing; onActivated: win.choiceRow=0 }
-+    Shortcut { sequence: "Down"; enabled: win.customizing; onActivated: win.choiceRow=1 }
++    readonly property var apps: ["Files","Photos","Music","Films","Calendar","Games","Books","Smart Home"]
++    property int appIndex: appTour ? 1 : -1
++    readonly property bool browsing: headerEnabled && activeTab===2
++    onActiveTabChanged: if(activeTab!==2) appIndex=-1
++    function vertical(step) {
++        if(customizing) choiceRow=step<0?0:1
++        else if(step<0) appIndex=Math.max(-1,appIndex-4)
++        else if(appIndex<0) appIndex=0
++        else if(appIndex<4) appIndex+=4
++    }
++    Shortcut { sequence: "Up"; enabled: win.customizing || win.browsing; onActivated: win.vertical(-1) }
++    Shortcut { sequence: "Down"; enabled: win.customizing || win.browsing; onActivated: win.vertical(1) }
 +    function nextPage() {
 +        pageTime=((page+1)%3)*pageDuration+sky.pageFade
 +    }
@@ -610,18 +626,29 @@
 +                           y+(homeY+(.386-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
      }
      Shortcut { enabled: !win.menuOpen; sequence: "L"; onActivated: win.lit=!win.lit }
-@@ -61,5 +169,5 @@
+@@ -61,5 +182,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -108,4 +216,46 @@
+@@ -108,4 +229,57 @@
      function sceneTick(dt) {
          if (!frozen) fieldTime += dt
 +        if (tabTour && !systemStill) {
 +            activeTab=fieldTime<3 || fieldTime>=20 ? 0 : fieldTime<9 || fieldTime>=15 ? 1 : 2
++        }
++        if (appTour && !systemStill && activeTab===2)
++            appIndex=[1,2,3,7,6,5,4,0][Math.min(7,Math.floor(fieldTime/3))]
++        if (shownTab===2) {
++            const stepFocus=dt/sky.appFocusSeconds
++            for(let n=0;n<apps.length;n++) {
++                const item=appItems.itemAt(n)
++                if(!item) continue
++                const goal=appIndex===n?1:0
++                item.focusTime=systemStill ? goal : item.focusTime+Math.max(-stepFocus,Math.min(stepFocus,goal-item.focusTime))
++            }
 +        }
 +        if (carouselTour && !systemStill) arrangement=fieldTime>=1.7 && fieldTime<20.1 ? 1 : 0
 +        const step=dt/sky.tabFade
@@ -664,26 +691,29 @@
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,4 +273,5 @@
+@@ -123,4 +297,5 @@
      }
      function toggleHome() {
 +        if (customizing) { customizing=false; return }
          returning = false
          if (engaged) leave()
-@@ -133,15 +284,19 @@
+@@ -133,15 +308,21 @@
      readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
      function activateHome() {
 -        if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
 +        if (customizing) customizing=false
 +        else if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
          else if (engaged) leave()
-         else enter()
+-        else enter()
++        else if(activeTab===2 && appIndex<0) appIndex=0
++        else if(activeTab!==2) enter()
      }
      function backHome() {
 -        if (menuOpen) deviceOverlay.item.cancel()
 +        if (customizing) customizing=false
 +        else if (menuOpen) deviceOverlay.item.cancel()
          else if (engaged) leave()
++        else if(appIndex>=0) appIndex=-1
 +        else if(activeTab!==0) activeTab=0
          else toggleHome()
      }
@@ -693,7 +723,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -158,12 +313,8 @@
+@@ -158,12 +339,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -706,7 +736,7 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -214,6 +365,15 @@
+@@ -214,8 +391,17 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -723,8 +753,11 @@
 +    Shortcut { sequence: "Right"; enabled: win.headerEnabled || win.customizing; onActivated: win.horizontal(1) }
 +    readonly property real headerCenter: 43
      FrameAnimation { running: !controlled && !capture && win.visible; onTriggered: win.tick(frameTime) }
-     Shortcut { sequence: "Space"; autoRepeat: false; onActivated: win.activateHome() }
-@@ -237,6 +397,34 @@
+-    Shortcut { sequence: "Space"; autoRepeat: false; onActivated: win.activateHome() }
++    Shortcut { sequence: "Space"; autoRepeat: false; onActivated: win.browsing ? win.enter() : win.activateHome() }
+     Shortcut { sequence: "Escape"; autoRepeat: false; onActivated: win.backHome() }
+     Shortcut { sequence: "Return"; autoRepeat: false; onActivated: win.activateHome() }
+@@ -237,6 +423,34 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -759,25 +792,26 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +435,5 @@
+@@ -247,4 +461,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +454,5 @@
+@@ -265,5 +480,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(.912-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,9 +470,62 @@
+@@ -281,9 +496,63 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
          property real showUI: win.showUI
 +        property real framing: win.side
++        property real appShade: win.shownTab===2 ? win.sky.appShade*win.shelfAlpha*win.panelReveal*win.homeLevel : 0
 +        property real headerShade: win.sky.headerShade*win.panelReveal*win.homeLevel
          property real focusTravel: win.shot
          property real presenceMix: win.presenceMix
@@ -835,17 +869,16 @@
 +        }
      }
      component Label: Text {
-@@ -305,4 +547,5 @@
+@@ -305,4 +574,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +559,11 @@
+@@ -316,7 +586,10 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
-+        property real tileOpacity: 0
          property vector4d region: Qt.vector4d(origin.x, origin.y, width, height)
          property vector4d camera: Qt.vector4d(vista.width,vista.height,vista.scene,win.elapsed)
          property variant panorama: vista.panorama
@@ -853,14 +886,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +571,5 @@
+@@ -324,5 +597,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +577,9 @@
+@@ -330,7 +603,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -873,14 +906,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +593,5 @@
+@@ -344,5 +619,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +599,6 @@
+@@ -350,6 +625,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -889,7 +922,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +609,6 @@
+@@ -360,6 +635,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -898,7 +931,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +621,272 @@
+@@ -372,93 +647,288 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1038,44 +1071,13 @@
 +                    model: 3
                      delegate: Rectangle {
                          required property int index
--                        required property string modelData
--                        width: 69; height: 38; radius: 19
--                        color: index===0 ? win.glazed : win.clear
--                        Silver { visible: parent.index===0; origin: Qt.point(navBar.x+5,navBar.y+5); corner: 19; gauge: 1.15 }
--                        Label { text: parent.modelData; anchors.centerIn: parent; color: parent.index===0 ? win.mint : win.ink; font.pixelSize: 14 }
 +                        width: win.page===index ? 14 : 4; height: 4; radius: 2
 +                        color: win.page===index ? (win.view===2 ? win.ink : win.sw[5]) :
 +                            (win.view===2 ? win.rule : win.sky.separator)
-                     }
-                 }
-             }
-         }
--        Row {
--            anchors.right: parent.right
--            anchors.rightMargin: 43
--            opacity: 1-win.smooth((win.clockTravel-.21)/.65)
--            y: 23-91*win.clockTravel
--            spacing: 17
--            Label { text: Qt.formatTime(win.now,"h:mm AP"); color: win.ink; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
--            Icon {anchors.verticalCenter: parent.verticalCenter; width: 18; inkColor: win.ink; pathData: "M3 5 H13 M18 5 H21 M3 12 H6 M11 12 H21 M3 19 H12 M17 19 H21 M18 5 A2.5 2.5 0 1 1 13 5 A2.5 2.5 0 1 1 18 5 M11 12 A2.5 2.5 0 1 1 6 12 A2.5 2.5 0 1 1 11 12 M17 19 A2.5 2.5 0 1 1 12 19 A2.5 2.5 0 1 1 17 19"}
--            Image { id: mark; source: scenePath+"mark.png"; width: 40; height: 40; mipmap: true }
--        }
--        Label {
--            opacity: 1-win.smooth((win.dateTravel-.025)/.61)
--            x: 64-315*win.dateTravel; y: 113
--            text: Qt.formatDate(win.now,"dddd, MMMM d").toUpperCase()
--            font.pixelSize: 12; font.letterSpacing: 2.35; color: win.mint
--        }
--        Label {
--            opacity: 1-win.smooth((win.greetingTravel-.03)/.66)
--            x: 60-490*win.greetingTravel; y: 143
--            text: (win.now.getHours()<12?"Good morning,":win.now.getHours()<17?"Good afternoon,":"Good evening,")+"\nDaniel"
--            font.family: wordmarkFamily; font.pixelSize: 62
--            lineHeightMode: Text.FixedHeight; lineHeight: 63
--        }
--        Pane {
--            id: searchPanel
--            x: 64-440*win.searchTravel; y: 293; width: 326; height: 54; radius: 27
++                    }
++                }
++            }
++        }
 +        // The header is shared. Both destinations get the entire usable stage.
 +        Item {
 +            id: gallery
@@ -1143,44 +1145,90 @@
 +            Item {
 +                visible: win.shownTab===2
 +                Repeater {
-+                    model: [
-+                        ["Files","M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22"],
-+                        ["Photos","M12 11 C-1 -4 25 -4 12 11 M13 12 C28 -1 28 25 13 12 M12 13 C25 28 -1 28 12 13 M11 12 C-4 25 -4 -1 11 12"],
-+                        ["Music","M9 17 V5 L21 2 V14 M9 9 L21 6 M9 17 A3.5 3 0 1 1 2 17 A3.5 3 0 1 1 9 17 M21 14 A3.5 3 0 1 1 14 14 A3.5 3 0 1 1 21 14"],
-+                        ["Films","M4 4 H20 Q22 4 22 6 V18 Q22 20 20 20 H4 Q2 20 2 18 V6 Q2 4 4 4 M10 9 L15 12 L10 15 Z"],
-+                        ["Calendar","M4 5 H20 Q22 5 22 7 V19 Q22 21 20 21 H4 Q2 21 2 19 V7 Q2 5 4 5 M7 3 V7 M17 3 V7 M2 10 H22 M7 15 H11"],
-+                        ["Games","M5 6 C1 6 0 21 3 20 L8 16 H16 L21 20 C24 21 23 6 19 6 Z M5 11 H10 M7.5 8.5 V13.5 M16 12 H16.5 M18 10 H18.5"],
-+                        ["Books","M12 6 Q7 3 2 5 V19 Q7 17 12 20 Q17 17 22 19 V5 Q17 3 12 6 V20"],
-+                        ["Smart Home","M2 11 L12 2 L22 11 M5 9 V21 H19 V9 M9 21 V14 H15 V21"]
-+                    ]
++                    id: appItems
++                    model: win.apps
 +                    delegate: Item {
 +                        id: appTile
 +                        required property int index
-+                        required property var modelData
+                         required property string modelData
+-                        width: 69; height: 38; radius: 19
+-                        color: index===0 ? win.glazed : win.clear
+-                        Silver { visible: parent.index===0; origin: Qt.point(navBar.x+5,navBar.y+5); corner: 19; gauge: 1.15 }
+-                        Label { text: parent.modelData; anchors.centerIn: parent; color: parent.index===0 ? win.mint : win.ink; font.pixelSize: 14 }
 +                        readonly property int row: Math.floor(index/4)
-+                        width: (gallery.width-54)/4; height: (gallery.height-18)/2
++                        readonly property real emphasis: win.smooth(focusTime)
++                        property real focusTime: win.appIndex===index ? 1 : 0
++                        width: gallery.width/4; height: gallery.height/2
 +                        opacity: win.shelfEntry(row*2+.5*(index%4))
-+                        x: (index%4)*(width+18)
-+                        y: row*(height+18)+win.sky.lift*(1-opacity)
-+                        Silver {
-+                            origin: Qt.point(gallery.x+appTile.x,gallery.y+appTile.y)
-+                            corner: win.sky.displayRadius; gauge: win.sky.railGauge
-+                            tileOpacity: win.sky.tileOpacity
++                        x: (index%4)*width
++                        y: row*height+win.sky.lift*(1-opacity)
++                        Image {
++                            id: mark
++                            visible: false
++                            mipmap: true
++                            source: Palette.appMark(appTile.index)
 +                        }
-+                        Icon {
++                        Item {
 +                            anchors.horizontalCenter: parent.horizontalCenter
-+                            y: 51; width: win.sky.appIconSize; weight: win.sky.appStroke
-+                            pathData: appTile.modelData[1]; inkColor: win.mint
++                            width: win.sky.appIconSize; height: width
++                            y: 20-win.sky.appLift*appTile.emphasis
++                            scale: 1+win.sky.appFocusScale*appTile.emphasis
++                            Silver {
++                                origin: Qt.point(0,0); corner: 0
++                                panorama: mark
++                                artwork: 20+appTile.emphasis
++                                sheen: win.args.includes("--prism") ? 1 : win.sky.appColour
++                            }
 +                        }
-+                        Label {
++                        Item {
++                            id: caption
 +                            anchors.horizontalCenter: parent.horizontalCenter
-+                            y: 116; text: appTile.modelData[0]
-+                            font.pixelSize: win.sky.appLabelSize
++                            y: 130; height: 37; width: appLabel.implicitWidth+36
++                            Silver {
++                                visible: opacity>0
++                                opacity: appTile.emphasis
++                                origin: Qt.point(gallery.x+appTile.x+caption.x,gallery.y+appTile.y+caption.y)
++                                corner: height/2; gauge: win.sky.appRim
++                                artwork: -win.sky.panelOpacity
++                            }
++                            Label {
++                                id: appLabel
++                                anchors.centerIn: parent
++                                text: appTile.modelData
++                                color: appTile.emphasis>.54 ? win.ink : win.sw[10]
++                                font.pixelSize: win.sky.appLabelSize
++                            }
 +                        }
-+                    }
-+                }
-+            }
-+        }
+                     }
+                 }
+             }
+         }
+-        Row {
+-            anchors.right: parent.right
+-            anchors.rightMargin: 43
+-            opacity: 1-win.smooth((win.clockTravel-.21)/.65)
+-            y: 23-91*win.clockTravel
+-            spacing: 17
+-            Label { text: Qt.formatTime(win.now,"h:mm AP"); color: win.ink; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
+-            Icon {anchors.verticalCenter: parent.verticalCenter; width: 18; inkColor: win.ink; pathData: "M3 5 H13 M18 5 H21 M3 12 H6 M11 12 H21 M3 19 H12 M17 19 H21 M18 5 A2.5 2.5 0 1 1 13 5 A2.5 2.5 0 1 1 18 5 M11 12 A2.5 2.5 0 1 1 6 12 A2.5 2.5 0 1 1 11 12 M17 19 A2.5 2.5 0 1 1 12 19 A2.5 2.5 0 1 1 17 19"}
+-            Image { id: mark; source: scenePath+"mark.png"; width: 40; height: 40; mipmap: true }
+-        }
+-        Label {
+-            opacity: 1-win.smooth((win.dateTravel-.025)/.61)
+-            x: 64-315*win.dateTravel; y: 113
+-            text: Qt.formatDate(win.now,"dddd, MMMM d").toUpperCase()
+-            font.pixelSize: 12; font.letterSpacing: 2.35; color: win.mint
+-        }
+-        Label {
+-            opacity: 1-win.smooth((win.greetingTravel-.03)/.66)
+-            x: 60-490*win.greetingTravel; y: 143
+-            text: (win.now.getHours()<12?"Good morning,":win.now.getHours()<17?"Good afternoon,":"Good evening,")+"\nDaniel"
+-            font.family: wordmarkFamily; font.pixelSize: 62
+-            lineHeightMode: Text.FixedHeight; lineHeight: 63
+-        }
+-        Pane {
+-            id: searchPanel
+-            x: 64-440*win.searchTravel; y: 293; width: 326; height: 54; radius: 27
 +        Item {
 +            id: player
 +            anchors.right: utilities.left
@@ -1250,13 +1298,32 @@
 +            }
          }
      }
-@@ -469,7 +897,28 @@
+@@ -469,7 +939,47 @@
          onClicked: win.toggleHome()
      }
 +    // The gallery is illustrative. A tile tap must not dismiss the header.
 +    MouseArea {
 +        enabled: win.headerEnabled && win.shownTab!==0
 +        x: win.railInset; y: 88; width: 840; height: 408
++    }
++    // Overlay input shares the gallery positions. Focus is illustrative.
++    Repeater {
++        model: win.apps
++        delegate: MouseArea {
++            required property int index
++            required property string modelData
++            width: gallery.width/4; height: gallery.height/2
++            x: gallery.x+(index%4)*width
++            y: gallery.y+Math.floor(index/4)*height
++            enabled: win.browsing && win.shownTab===2 && win.shelfAlpha===1
++            hoverEnabled: true
++            onPositionChanged: win.appIndex=index
++            onClicked: win.appIndex=index
++            Accessible.role: Accessible.ListItem
++            Accessible.name: modelData
++            Accessible.selected: win.appIndex===index
++            Accessible.onPressAction: win.appIndex=index
++        }
 +    }
 +    Repeater {
 +        model: win.tabs
@@ -1280,7 +1347,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -480,5 +929,6 @@
+@@ -480,5 +990,6 @@
      MouseArea {
          enabled: !win.engaged && !win.quiet
 -        x: 559; y: 84; width: 276; height: 276
@@ -1288,7 +1355,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +937,39 @@
+@@ -487,8 +998,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1330,7 +1397,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -525,9 +1006,9 @@
+@@ -525,9 +1067,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -1342,7 +1409,7 @@
 +            Label { text: win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -543,5 +1024,5 @@
+@@ -543,5 +1085,5 @@
                  font.pixelSize: 31
                  opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
 -                text: modelData[2]
@@ -1351,16 +1418,15 @@
              }
 --- a/tv/silver.frag
 +++ b/tv/silver.frag
-@@ -11,4 +11,8 @@
+@@ -11,4 +11,7 @@
     vec4 pearl;
     vec4 dark;
 +   float edgeMix;
 +   float sheen;
 +   float artwork;
-+   float tileOpacity;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -61,4 +65,117 @@
+@@ -61,5 +64,137 @@
      return color*.91+vec3(.044,.068,.075)+pearl.rgb*.16*pow(abs(a),6.);
  }
 +// Sample event artwork. The ridgelines and their reflection share one profile.
@@ -1469,16 +1535,36 @@
 +    return mix(col,vec3(.013,.05,.06),shade)+.038*grain;
 +}
 +
-+vec3 tile(vec2 uv,vec3 base){
-+    float phase=region.x*.007+region.y*.013;
-+    float edge=length((uv-vec2(.5+.34*sin(phase),-.59))*vec2(.82,1.));
-+    vec3 sheen=.5+.5*cos(vec3(1.,0.,-1.)+vec3(phase+edge*3.));
-+    return base+sheen*(.075*exp(-sq((edge-.71)*9.))+.035*exp(-sq((edge-.77)*44.)));
++// The illustration is premultiplied. Gather bright nearby edges for a
++// narrow halo and let a reflection travel over them while the icon lifts.
++vec4 appGlass(vec2 st,float focus){
++    vec2 p=(st-.5)*1.24+.5;
++    vec4 ink=texture(panorama,p);
++    vec4 nearby=vec4(0.);
++    for(int i=0;i<8;i++){
++        float a=float(i)*PI*.25;
++        vec2 dir=vec2(cos(a),sin(a));
++        nearby+=texture(panorama,p+.035*dir)*.08+texture(panorama,p+.09*dir)*.045;
++    }
++    float band=exp(-sq((p.x+.34*p.y-.07-focus*1.25)*6.))*sin(PI*focus);
++    // Sea-glass tint at rest. Focus restores the pigment of the object.
++    float value=dot(ink.rgb,vec3(.30,.53,.17));
++    vec3 pearlTint=mix(vec3(.44,.88,.87),vec3(.99,1.,.84),smoothstep(.22,.95,value));
++    vec3 rgb=mix(pearlTint*value,ink.rgb,mix(sheen,1.,focus));
++    rgb+=ink.a*vec3(.75,1.,.90)*band*.45;
++    rgb+=nearby.rgb*(.065+.085*focus);
++    float shade=texture(panorama,p-vec2(0.,.038)).a;
++    return vec4(rgb,ink.a+(.15*nearby.a+.34*shade)*(1.-ink.a));
 +}
 +
  void main(){
++    if(artwork>=20.){
++        fragColor=appGlass(qt_TexCoord0,artwork-20.)*qt_Opacity;
++        return;
++    }
      vec2 sz=region.zw;
-@@ -76,4 +193,26 @@
+     vec2 p=(qt_TexCoord0-.5)*sz;
+@@ -76,4 +211,26 @@
      float halfAA=.76*aa;
      float cover=smoothstep(-halfAA,halfAA,sd);
 +    if(artwork>.5){
@@ -1505,7 +1591,7 @@
 +    }
      float inset=max(0.,sd-w);
      float gl=exp(-sq((inset-1.)/1.8));
-@@ -81,8 +220,10 @@
+@@ -81,8 +238,9 @@
      float top=1.-qt_TexCoord0.y;
      float light=.28+.72*top;
 -    float alpha=.21+.10*top+.22*gl;
@@ -1513,14 +1599,13 @@
 -    c+=pearl.rgb*.23*pow(top,7.);
 -    c+=pearl.rgb*(.28*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
 +    // Keep fine labels legible as darker leaves move under the pane.
-+    float alpha=tileOpacity>0. ? tileOpacity : (artwork<0. ? -artwork : .19+.19*top+.14*gl);
++    float alpha=artwork<0. ? -artwork : .19+.19*top+.14*gl;
 +    vec3 c=mix(dark.rgb,front*vec3(.74,.91,1.),light*.11*sheen);
 +    c+=vec3(.71,.91,.64)*.062*sheen*pow(top,7.);
 +    c+=vec3(.58,.9,.61)*sheen*(.12*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
-+    if(tileOpacity>0.) c=tile(qt_TexCoord0,c);
      float lip=1.-smoothstep(w-halfAA,w+halfAA,sd);
      if(lip>0.){
-@@ -104,5 +245,6 @@
+@@ -104,5 +262,6 @@
          alloy+=vec3(.84,.94,.99)*(.15*facing*line+.31*glint*line);
          alloy+=pearl.rgb*(.09+.25*pow(.5+.5*cos(xy.x*15.+xy.y*5.+camera.w*.51),22.));
 -        c=mix(c*alpha,alloy,lip);
@@ -1530,7 +1615,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,67 @@
+@@ -5,2 +5,166 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -1562,11 +1647,15 @@
 +    shelfDelay: .075,
 +    featureSize: 43,
 +    coverSize: 24,
-+    appLabelSize: 18,
-+    appStroke: 1.2,
-+    appIconSize: 46,
++    appLabelSize: 17,
++    appIconSize: 108,
++    appLift: 6,
++    appFocusScale: .12,
++    appFocusSeconds: .32,
++    appShade: .44,
++    appColour: .29,
++    appRim: 1.35,
 +    tileRadius: 20,
-+    tileOpacity: .84,
 +    featureTracking: 2,
 +    coverTracking: 1.55,
 +    lift: 22,
@@ -1597,4 +1686,99 @@
 +    tint: "#a5ceb0",
 +    tintOpacity: .67,
 +    frost: .39
++}
++
++// Art for the launcher study. Build each silhouette once at high resolution.
++// Translucent layers share a thin-film rim, with a different tint per object.
++var glassTints = [
++    ["#fff6bb","#91efc5","#218987","#153b52"], // Files
++    ["#fff4ca","#f4b5cf","#a080ce","#38396b"], // Photos
++    ["#ffe6d3","#e9a6fa","#846bda","#243a79"], // Music
++    ["#e4fffe","#88e2fc","#4d92d4","#222d57"], // Films
++    ["#fff6da","#f9c493","#c66a61","#632d48"], // Calendar
++    ["#f7faff","#a0c8ff","#6d89d7","#413379"], // Games
++    ["#fffad0","#f6cd7e","#d78854","#5e3c4a"], // Books
++    ["#fffbc8","#aceda9","#4cac83","#10484b"]  // Smart Home
++]
++function appMark(id) {
++    const t=glassTints[id]
++    function gradient(key, colors, axis) {
++        return '<linearGradient id="'+key+'" '+axis+'>'+colors.map((color,i)=>
++            '<stop offset="'+(i/(colors.length-1))+'" stop-color="'+color+'"/>').join('')+'</linearGradient>'
++    }
++    const down='x1="0" y1="0" x2=".25" y2="1"'
++    const across='x1="0" y1=".2" x2="1" y2=".7"'
++    const defs=gradient("glass",[t[0],t[1],t[2],t[3],t[2]],down)
++        +gradient("rim",[t[1],"#ffffe9",t[1],"#80f5ee","#aca6ff",t[0]],across)
++        +gradient("light",["#ffffff",t[0],t[1]],down)
++        +gradient("fold",[t[2],t[1],t[0],t[1],t[2]],across)
++        +gradient("shade",[t[2],t[3],t[2]],across)
++    function path(d,fill,alpha,width) {
++        return '<path d="'+d+'" fill="'+(fill?'url(#'+fill+')':'none')+'" fill-opacity="'+alpha+'" stroke="url(#rim)" stroke-width="'+width+'"/>'
++    }
++    function glass(d,fill="glass",alpha=.76) {
++        return '<path d="'+d+'" fill="none" stroke="'+t[2]+'" stroke-opacity=".52" stroke-width="3.3"/>'
++            +path(d,fill,alpha,1.42)
++    }
++    function line(d,w=1.2) {return path(d,"",0,w)}
++    function bead(x,y,r,fill="light") {
++        return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="url(#'+fill+')" stroke="url(#rim)" stroke-width="1"/>'
++    }
++    function twin(part) {return part+'<g transform="translate(100 0) scale(-1 1)">'+part+'</g>'}
++    let art=""
++    switch(id) {
++    case 0:
++        art=glass("M12 71 L8 29 Q7 19 17 19 H34 C42 19 42 29 51 29 H81 Q89 29 88 37 L86 71 Q86 80 77 80 H21 Q13 80 12 71 Z","shade")
++           +path("M18 53 L17 38 Q17 34 22 34 H76 Q81 34 81 38 L80 54 Z","light",.86,1)
++           +glass("M14 72 L9 50 Q8 44 15 44 H40 Q45 44 50 41 Q53 39 60 39 H88 Q95 39 93 47 L86 73 Q85 81 76 81 H23 Q16 81 14 72 Z")
++           +line("M17 72 Q18 78 25 78 H73",.7)
++        break
++    case 1:
++        art=glass("M7 30 L65 13 Q72 11 74 18 L87 61 Q89 67 83 69 L24 86 Q18 88 16 81 L3 38 Q1 32 7 30 Z","fold",.64)
++           +glass("M18 38 Q18 31 25 31 H88 Q95 31 95 38 V75 Q95 82 88 82 H25 Q18 82 18 75 Z","shade",.93)
++           +bead(73,46,7)
++           +path("M19 66 L37 47 Q40 44 43 47 L74 81 H25 Q19 81 19 74 Z","glass",.94,1.3)
++           +path("M38 81 L62 57 Q65 54 68 57 L91 80 Q89 81 86 81 Z","fold",.80,1.1)
++        break
++    case 2:
++        art=glass("M31 65 V31 Q31 25 38 23 L75 13 Q81 12 81 18 V65 C81 83 53 87 53 72 C53 63 64 59 75 59 V30 L37 40 V75 C37 91 10 95 10 80 C10 71 20 66 31 65 Z")
++           +path("M34 35 V30 Q34 27 39 26 L75 16 Q78 15 78 19 V24 Z","light",.75,.6)
++           +line("M14 79 Q16 73 29 71 M57 71 Q59 65 73 64",1.35)
++        break
++    case 3:
++        art=glass("M15 35 L11 24 Q10 20 15 19 L80 9 Q85 8 86 13 L88 21 Z","fold")
++           +glass("M12 37 H88 V74 Q88 83 79 83 H21 Q12 83 12 74 Z")
++           +path("M12 37 H88 V47 H12 Z","shade",.88,1.1)
++           +line("M25 37 L31 47 M42 37 L48 47 M59 37 L65 47 M75 37 L81 47 M23 20 L31 30 M40 17 L48 27 M57 14 L65 24 M73 12 L81 21",2.7)
++           +glass("M44 55 Q44 52 47 54 L61 62 Q64 64 61 66 L47 74 Q44 76 44 73 Z","light",.96)
++        break
++    case 4:
++        art=glass("M15 32 Q15 21 26 21 H74 Q85 21 85 32 V74 Q85 85 74 85 H26 Q15 85 15 74 Z")
++           +path("M15 38 V32 Q15 21 26 21 H74 Q85 21 85 32 V38 Z","fold",.94,1.1)
++           +twin(glass("M29 28 V15 Q29 11 32 11 Q35 11 35 15 V28 Q35 32 32 32 Q29 32 29 28 Z","light"))
++        for(let j=0;j<3;j++) for(let k=0;k<4;k++)
++            art+=bead(29+14*k,49+j*12,j===1&&k===2?5:1.5,j===1&&k===2?"light":"fold")
++        break
++    case 5:
++        art=glass("M7 67 Q11 29 24 25 Q31 21 41 26 Q50 30 59 26 Q70 21 77 25 Q89 30 93 67 C96 86 84 87 75 76 L65 65 H35 L25 76 C16 87 4 86 7 67 Z")
++           +glass("M24 36 H31 V43 H38 V50 H31 V57 H24 V50 H17 V43 H24 Z","light",.98)
++           +bead(72,38,3.4)+bead(80,46,3.4)+bead(64,46,3.4)+bead(72,54,3.4)
++           +line("M46 36 H54",2)
++        break
++    case 6:
++        art=glass("M8 29 Q28 24 50 35 Q72 24 92 29 V82 Q72 76 50 85 Q28 76 8 82 Z","shade")
++           +twin(glass("M50 31 Q35 17 14 19 V74 Q34 72 50 82 Z","glass",.95)
++           +line("M20 34 Q32 33 43 40 M20 42 Q32 41 43 48 M20 50 Q32 49 43 56",1.3))
++           +path("M69 20 V46 L74 41 L79 43 V19 Z","light",.83,.65)
++        break
++    case 7:
++        art=glass("M20 45 L50 19 L80 45 V76 Q80 84 72 84 H28 Q20 84 20 76 Z")
++           +glass("M8 46 L46 13 Q50 9 54 13 L92 46 Q95 49 91 53 Q88 56 85 54 L50 24 L15 54 Q12 56 9 53 Q5 49 8 46 Z","fold")
++           +path("M40 68 Q33 47 63 44 Q64 72 40 68 Z","light",.72,1)
++           +line("M37 75 Q43 59 56 51",2)
++        break
++    }
++    return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
++        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'
++        +'<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+art+'</g></svg>')
 +}

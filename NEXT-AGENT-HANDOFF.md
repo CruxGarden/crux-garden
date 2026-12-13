@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Apps in the garden](experiments/plasma-daylight/README.md#apps-in-the-garden).** Daniel prefers the more open Apps study. Eight illustrated icons sit directly on the garden. Focus lifts an icon and puts frost behind its label. Try muted colors that strengthen on focus and compare full color with `--prism`. These are native visual studies. The icons do not launch apps. Review focus and contrast on TV before shipping.
+
 **December 13 · [Gyro in the header](experiments/plasma-daylight/README.md#gyro-in-the-header).** Daniel suggested giving Library and Apps the entire content area. In the native study the live Gyro moves to the center of the top row. Both tabs use the available width, and returning Home restores the chosen layout. Try the small rotating mark from the couch before deciding. This is a design experiment with sample content. The public builds are unchanged.
 
 **December 13 · [Home navigation and display](experiments/plasma-daylight/README.md#home-layout).** Daniel wants an open header with frost only on the active tab, a customizable Home and animated panel changes. Center Gyro when Home is empty. Offer either side for a single display or a carousel. The study moves playback to the top and softens nearby flowers until idle. Try Home, Library and Apps to reduce overlap. The labels and optional pinned shortcuts are proposals. Validate finding a film, resuming a book and scheduling an event on TV. Integrations and public builds remain unchanged.
@@ -119,6 +121,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Apps focus verification](experiments/plasma-daylight/README.md#apps-in-the-garden).** The opt-in Qt scene and Home and Apps conversation round trips passed on M3 Pro. A QML fixture exercised movement between rows, edge handling, focus reset, reduced motion and the earlier header checks. Derive pointer targets from the shared gallery dimensions because delegates can be null during startup. Verified six patched inputs and decoded 720 frames each for `--app-tour` and its `--prism` variant. Keep videos outside Git.
 
 **December 13 · [Header transition verification](experiments/plasma-daylight/README.md#gyro-in-the-header).** On M3 Pro with Qt 6.9.3, checked all six inputs against a fresh patch application, the embedded scene and a conversation round trip from both `--library --night` and `--apps`. An isolated QML fixture caught early shelf entry. Delaying it until 80% of the 1.22-second ascent kept the panel clear of the rings at simulated 24, 30, 60 and 120 Hz. Tested rapid reversal, reduced motion and returning to a saved side. The centered `--tab-tour` and `--tab-tour --tasks --swap` films each decoded to 720 frames at 1080p30. Media stays outside Git.
 
