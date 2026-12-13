@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Windows Installer](apps/os-installer/README.md#windows-setup-checks).** Build a per-user setup file, check the installed application and require a publisher identity for signed packages. The first workflow test is unsigned.
+
 **December 13, 2026 · [Fedora promotion](docs/projects/distribution.md#promote-tested-fedora-rpms).** Publish paired Fedora packages with GitHub attestations from the same main revision. The Mac Home and Installer disk images passed Developer ID signing locally. Notarization, Windows publisher signing and review of bundled dependencies remain open. See [ADR 0103](docs/adr/0103-home-desktop-distribution.md).
 
 **December 13, 2026 · [Living Plasma Garden](docs/projects/os/preview.md#home-and-recovery).** Daniel authorized the squash merge and OS preview. Device Home now enables idle exploration after 90 seconds. Check the [signed feed](docs/projects/distribution.md#check-the-live-version) for the published tag. Keep separate signing and source checks for standalone downloads.

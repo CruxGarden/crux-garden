@@ -7,6 +7,7 @@ on:
       - 'apps/os-installer/**'
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'
+      - 'experiments/home-audit/windows_runtime.py'
       - 'os/poc/preview.pem'
       - 'experiments/plasma-garden/prepare.py'
       - '.github/workflows/os-installer.yml'
@@ -68,10 +69,18 @@ jobs:
           vcpkg install openssl:x64-windows zstd:x64-windows
           $env:CMAKE_PREFIX_PATH = "$env:RUNNER_TEMP/Qt/6.9.3/msvc2022_64"
           $env:Path = "$env:CMAKE_PREFIX_PATH/bin;$env:Path"
-          cmake -S apps/os-installer -B build -G Ninja "-DKIT=$pwd/kit" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/os-installer -B build -G Ninja "-DKIT=$pwd/kit" "-DINSTALLER_BUILD=$env:GITHUB_RUN_NUMBER" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 3
           ctest --test-dir build --output-on-failure
           build/check-installer.exe os/poc/preview.pem --live
+          ./apps/os-installer/check-windows.ps1 -TestOnly
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Installer-test-windows-x64
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
       - name: Build and test on Mac or Linux
         if: runner.os != 'Windows'
         run: |
