@@ -1485,10 +1485,16 @@
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +1128,10 @@
+@@ -316,7 +1128,16 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
++        // The sample lake and covers are animated procedurally. Shade only
++        // their artwork at up to two pixels per stage unit. Labels, controls
++        // and the forest composition retain the display's own resolution.
++        layer.enabled: artwork>=5 && artwork<20 && Math.min(win.width/960,win.height/540)*Screen.devicePixelRatio>2
++        layer.textureSize: Qt.size(Math.ceil(width*2),Math.ceil(height*2))
++        layer.smooth: true
          property vector4d region: Qt.vector4d(origin.x, origin.y, width, height)
          property vector4d camera: Qt.vector4d(vista.width,vista.height,vista.scene,win.elapsed)
          property variant panorama: vista.panorama
@@ -1496,14 +1502,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +1139,5 @@
+@@ -324,5 +1145,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +1145,9 @@
+@@ -330,7 +1151,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -1516,14 +1522,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +1161,5 @@
+@@ -344,5 +1167,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1167,6 @@
+@@ -350,6 +1173,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1532,7 +1538,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1177,6 @@
+@@ -360,6 +1183,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1541,7 +1547,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +1189,294 @@
+@@ -372,93 +1195,294 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1919,7 +1925,7 @@
 +            }
          }
      }
-@@ -469,7 +1487,124 @@
+@@ -469,7 +1493,124 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -2045,7 +2051,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1614,7 @@
+@@ -479,6 +1620,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -2055,7 +2061,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1623,39 @@
+@@ -487,8 +1629,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -2097,7 +2103,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1663,306 @@
+@@ -496,20 +1669,306 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2415,7 +2421,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +1978,9 @@
+@@ -525,9 +1984,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2430,7 +2436,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +1995,7 @@
+@@ -542,7 +2001,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])

@@ -19,6 +19,20 @@ Press **F8** before or during playback. The overlay reports the renderer, window
 
 For each screen record resolution, scaling, GPU, input, text readability, frame pacing, panel contrast and clipping during transitions. Test quick reversals, idle wake and returning from a sample with a draft. Use the OS stats overlay while moving between screens. Keep the same lighting and forest quality for comparisons.
 
+### 4K Library timing
+
+The native tour lasts 48 seconds. Use `--showcase --silent --uhd --benchmark --frame-times` on a Release build to sample 2,880 steps. For the shareable film add `--fps60` to `--showcase --hd --film --silent` and read the raw RGBA stream at 60 fps. Omitting the switch records at 30 fps. Do not encode a film while benchmarking.
+
+On December 13 the M3 Pro with Qt 6.9.3 spent most of its slow frames drawing the animated lake and three sample covers. Above 1080p, render those illustrations at two pixels per 960 × 540 stage unit and filter them into the full-size composition. Gyro, icon shapes, controls and labels retain their resolution.
+
+| 4K comparison on the same Mac | Original | Limited illustration resolution |
+| --- | ---: | ---: |
+| Library at 10–13.5 seconds, p95 | 18.28 ms | 15.29 ms |
+| Library samples over 16.67 ms | 203 of 210 | 1 of 210 |
+| Whole tour, p95 | 17.93 ms | 15.78 ms |
+
+These consecutive runs include synchronous readback. A separate trial with the encoder active improved Library but worsened overall timing. Recheck p95 with F8 during live TV playback and inspect fine lines on the covers before promotion.
+
 ## Art direction
 
 Keep the viewer **inside** the forest. Leave the horizon hidden. Let yellow-green light penetrate the upper mist, hold deep jade between the stems and allow the more distant flowers to disappear into haze. A few suspended particles give the eye a depth reference. The earlier regular fern shapes at the frame edges looked artificial and were removed.

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [4K screen tour](experiments/plasma-daylight/README.md#4k-library-timing).** Keep the large Library illustrations at up to two pixels per stage unit. In isolated 4K Mac runs, Library p95 fell from 18.28 to 15.29 ms. Run the repeatable tour from Settings or F9 and check F8 on real displays. Candidate tests are separate from public releases. Continue checking [draft #5](https://github.com/CruxGarden/crux-garden/pull/5) at the actual head.
+
 **December 13 · [Screen testing](experiments/plasma-daylight/README.md#compare-screens).** [Draft #5](https://github.com/CruxGarden/crux-garden/pull/5) adds the Settings side panel, visual Layout and Icons choices, a live 48-second tour (F9), fullscreen on desktop (F11) and shared F8 performance measurements. Installer now checks all four candidate packages and records a combined [test report](docs/projects/distribution.md#test-one-design-on-several-screens). Confirm all three workflows for the same revision before testing. The release gates remain in force.
 
 **December 13 · Installer capture.** Wait for a fresh Qt frame after the metadata request, log cold-start timing and check the rendered nucleus. Both lighting modes passed locally with nine lit samples on M3 Pro. Verify Fedora ARM on the next [Installer run](https://github.com/CruxGarden/crux-garden/actions/workflows/os-installer.yml). Keep all source kits for seven days and record the Mac helper digest and revision.
@@ -135,6 +137,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Screen tour hardware preparation.** All five Installer checks passed on 2c34ccc. OS 15 including the ARM disk passed for cb7eb00. Neither proves the newest revision. At b6f26a4 the Mac Home and Installer DMGs passed local ad hoc bundle checks. Both 60 fps MP4 exports decoded to 2,880 evenly spaced frames without consecutive duplicates. Keep them local. Isolated Linux Home, OS controls and Installer checks passed in the TV lab. HDMI was asleep. Leave the session and display settings alone. Verify the newer 4K change independently on hardware.
 
 **December 13 · Native screen checks.** Both Qt configurations passed navigation, looping, interruption and draft restoration. A fresh OS kit matched local sources. Decoded a 1,440-frame showcase and inspected the four settings captures. The Fedora ARM [Installer check](https://github.com/CruxGarden/crux-garden/actions/runs/49163427298/job/151237530259) passed install, upgrade and rollback. Its first software-rendered frame arrived at 40.744 seconds, beyond the former 40-second deadline. Watch the new combined report and both image builds. No physical display qualification yet.
 

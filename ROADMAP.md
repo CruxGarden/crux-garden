@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [4K screen tour](experiments/plasma-daylight/README.md#4k-library-timing).** Keep the large Library illustrations at up to two pixels per stage unit. In isolated 4K Mac runs, Library p95 fell from 18.28 to 15.29 ms. Run the repeatable tour from Settings or F9 and check F8 on real displays. Candidate tests are separate from public releases. Continue checking [draft #5](https://github.com/CruxGarden/crux-garden/pull/5) at the actual head.
+
 **December 13 · [Screen testing](experiments/plasma-daylight/README.md#compare-screens).** [Draft #5](https://github.com/CruxGarden/crux-garden/pull/5) adds the Settings side panel, visual Layout and Icons choices, a live 48-second tour (F9), fullscreen on desktop (F11) and shared F8 performance measurements. Installer now checks all four candidate packages and records a combined [test report](docs/projects/distribution.md#test-one-design-on-several-screens). Confirm all three workflows for the same revision before testing. The release gates remain in force.
 
 **December 13 · Installer capture.** Wait for a fresh Qt frame after the metadata request, log cold-start timing and check the rendered nucleus. Both lighting modes passed locally with nine lit samples on M3 Pro. Verify Fedora ARM on the next [Installer run](https://github.com/CruxGarden/crux-garden/actions/workflows/os-installer.yml). Keep all source kits for seven days and record the Mac helper digest and revision.
