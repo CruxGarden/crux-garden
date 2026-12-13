@@ -21,3 +21,18 @@ cmake --build "$out/build" --target crux-home --parallel 4
 On an installed build run the executable with `--smoke-test` to exercise Home, conversation and return on a real graphics context. Add `--screenshots` in a writable scratch directory to save Home.png and Gyro.png. An exit code of zero means the interaction and Plasma checks passed. The test needs a display and working graphics drivers.
 
 These are internal test packages. Public desktop distribution still needs signing, platform testing and a [dependency and source review](../../ROADMAP.md#qt-distribution-review).
+
+## Standalone installer checks
+
+The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared source kit and packages four internal targets. Choose the artifact for your machine. GitHub sign-in is required and the files expire after seven days.
+
+| Actions artifact | Package and automated checks |
+| --- | --- |
+| Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
+| Home-preview-windows-2025 | Windows x64 setup. Install to a temporary user directory, compare installed file hashes, then uninstall. This does not test the graphics driver. |
+| Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check the RPM architecture, install it and run the graphical test under Xvfb. |
+| Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
+
+Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
+
+Keep desktop promotion separate from the OS feed. Next steps are publisher identities and platform trust, tagged releases with notices and corresponding source, a supported upgrade path, and rollback tests with retained user data. The OS signing role stays scoped to OS releases.
