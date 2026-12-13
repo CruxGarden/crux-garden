@@ -32,6 +32,8 @@ cmake -G Ninja -S apps/home-desktop -B "$out/build" -DKIT="$out/kit/src" -DCMAKE
 cmake --build "$out/build" --target crux-home --parallel 4
 ```
 
+Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
+
 - **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. For a local development build copy Crux Garden Home into a scratch directory. The local build is ad hoc signed.
 - **Fedora 44** · Install rpm-build, then run `(cd "$out/build" && cpack -G RPM)`. Install the RPM with DNF. The package uses system Qt. Launch Crux Garden Home from the desktop menu or run `crux-home`.
 - **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. It installs the x64 Visual C++ release runtime DLLs [alongside the executable](https://learn.microsoft.com/en-us/cpp/windows/choosing-a-deployment-method). Rebuild and redistribute Home to update these private DLLs. Include them in the dependency review. Verify on Windows with OpenGL 3.3 support before sharing.

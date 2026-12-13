@@ -94,7 +94,11 @@ def review(inventory, documents, reports):
                                        basis="explicit" if entry["licenses"] else "identifier", texts=[])
         if not refs:
             issues.append(f"No license file for {label}")
-        for ref in refs:
+        if info.get("CopyrightFile"):
+            if not entry.get("copyright_file"):
+                raise ValueError(f"Regenerate the source report with copyright files for {label}")
+            refs = [entry["copyright_file"], *refs]
+        for ref in dict.fromkeys(refs):
             name = module + "/" + ref
             text = report["license_texts"].get(ref)
             if not text or not text.strip():

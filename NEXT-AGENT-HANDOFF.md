@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Packaged notices and sources](experiments/home-audit/sources/README.md#packaged-notices-and-sources).** Corrected missing separate copyright records, including JPEG. All 127 texts matched the pinned Git trees for each platform. Home and Installer now prepare Qt notices before Mac signing and Windows setup. Check both branch workflows. Keep the release gates in place.
+
 **December 13, 2026 · [Mac notarization recovery](docs/projects/distribution.md#resume-an-interrupted-apple-submission).** Local Home and Installer signing now retains the submission ID before waiting. Offline tests covered interrupted waits and ticket validation failures. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) remains a draft. Apple submission, Windows signing, clean-system checks and dependency review remain open.
 
 **December 13, 2026 · [Living Plasma Garden OS alpha.12](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.12) and [Fedora 44 preview 1](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) are public.** PR #2 merged as `f3d42ab`. The OS preview feed and both UEFI installer and direct disk downloads were verified for x86_64 and ARM64. Home idles after 90 seconds on the OS. Desktop Home needs `--idle-seconds 90`. See [distribution and signing work](https://github.com/CruxGarden/crux-garden/pull/3) before a Mac or Windows release. Physical hardware and Secure Boot remain unverified.

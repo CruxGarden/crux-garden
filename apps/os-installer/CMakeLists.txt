@@ -33,7 +33,9 @@ qt_add_executable(installer WIN32 MACOSX_BUNDLE main.cpp)
 target_link_libraries(installer PRIVATE release Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent)
 if(APPLE)
   set_target_properties(installer PROPERTIES OUTPUT_NAME "Crux Garden Installer"
-      MACOSX_BUNDLE_GUI_IDENTIFIER garden.crux.Installer MACOSX_BUNDLE_BUNDLE_NAME "Crux Garden Installer")
+      MACOSX_BUNDLE_GUI_IDENTIFIER garden.crux.Installer MACOSX_BUNDLE_BUNDLE_NAME "Crux Garden Installer"
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
 endif()
 set(scene "${CMAKE_CURRENT_BINARY_DIR}/scene")
 file(MAKE_DIRECTORY "${scene}")

@@ -37,6 +37,8 @@ $crt = @(Get-ChildItem -Directory -Path "$env:VCToolsRedistDir/x64/Microsoft.VC*
 if ($crt.Count -ne 1) { throw 'Expected one Visual C++ runtime directory' }
 python -B experiments/home-audit/windows_runtime.py deploy stage ($crt[0].FullName)
 
+python -B experiments/home-audit/sources/bundle.py Installer windows stage "$env:CMAKE_PREFIX_PATH/sbom" dist/qt
+
 function Test-PublisherSignature($File) {
     if ($TestOnly) { return }
     signtool.exe verify /pa $File

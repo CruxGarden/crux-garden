@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from release import TARGETS, assemble, digest
 
 
@@ -10,6 +11,10 @@ class ReleaseTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        pins = patch("release.source_pins", side_effect=lambda platform: self.pins[platform])
+        self.pins = {}
+        pins.start()
+        self.addCleanup(pins.stop)
         self.source = "a" * 40
         self.out = self.root / "assembled"
         (self.root / "source-kit").mkdir()
@@ -23,6 +28,18 @@ class ReleaseTest(unittest.TestCase):
             (folder / "VERSION").write_text("0.1.5")
             (folder / "CHANNEL").write_text("internal")
             (folder / "SHA256SUMS").write_text(f"{digest(package)}  {package.name}\n")
+            if ext in ("dmg", "exe"):
+                platform = "macos" if ext == "dmg" else "windows"
+                qt = folder / "qt"
+                qt.mkdir()
+                archive = qt / (platform + ".archive")
+                archive.write_bytes(b"source")
+                self.pins[platform] = {archive.name: digest(archive)}
+                notice = qt / "Qt-Third-Party-Notices.txt"
+                notice.write_bytes(b"notice")
+                (qt / "audit.json").write_text(json.dumps(dict(
+                    product="Home", platform=platform, sources=self.pins[platform],
+                    notice_sha256=digest(notice))))
         self.mac = self.root / "Home-preview-macos-15"
 
     def build(self):
@@ -33,6 +50,11 @@ class ReleaseTest(unittest.TestCase):
         data = json.loads((self.out / "Home.json").read_text())
         self.assertEqual(data["tag"], "home-v0.1.5")
         self.assertEqual(len(data["packages"]), 4)
+        self.assertEqual(set(data["qt"]), {"macOS-arm64", "Windows-x64"})
+        for item in data["qt"].values():
+            self.assertEqual(digest(self.out / item["notices"]), item["notice_sha256"])
+            for name, checksum in item["sources"].items():
+                self.assertEqual(digest(self.out / name), checksum)
         for line in (self.out / "SHA256SUMS").read_text().splitlines():
             expected, name = line.split("  ")
             self.assertEqual(expected, digest(self.out / name))
@@ -60,3 +82,16 @@ class ReleaseTest(unittest.TestCase):
     def test_missing(self):
         next(self.mac.glob("*.dmg")).unlink()
         self.assertRaises(ValueError, self.build)
+
+    def test_modified_qt_archive(self):
+        (self.mac / "qt/macos.archive").write_bytes(b"changed")
+        self.assertRaisesRegex(ValueError, "Qt source checksum", self.build)
+
+    def test_wrong_qt_product(self):
+        report = self.mac / "qt/audit.json"
+        report.write_text(report.read_text().replace("Home", "Installer"))
+        self.assertRaisesRegex(ValueError, "source set", self.build)
+
+    def test_modified_notices(self):
+        (self.mac / "qt/Qt-Third-Party-Notices.txt").write_bytes(b"changed")
+        self.assertRaisesRegex(ValueError, "notice checksum", self.build)

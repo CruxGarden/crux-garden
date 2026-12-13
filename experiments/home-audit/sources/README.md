@@ -2,6 +2,16 @@
 
 Use this alongside the [binary inventory](../README.md) for standalone Home. It compares SDK source file records with the upstream source archives. It does not prove how a binary was built. Keep the reports and source downloads out of Git.
 
+## Packaged notices and sources
+
+[The package step](bundle.py) runs against deployed Qt files before signing the Mac app or building Windows Setup. Home uses qtbase, qtdeclarative, qtsvg and qtmultimedia. Installer omits qtmultimedia. Each build requires the matching Qt 6.9.3 SDK and Python 3.11 or later. To work offline, point `CRUX_QT_ARCHIVES` at a folder containing the [pinned source archives](SHA256SUMS). Otherwise the script downloads these archives from Qt over HTTPS. Each file is checked before use.
+
+The installed licenses folder contains `Qt-Third-Party-Notices.txt`. The package job retains the same file with the platform source archives and `audit.json` under `qt/`. Assembly rechecks Home's platform, product, archive set and hashes. It records source and notice digests per target in `Home.json`. Fedora uses the system Qt packages.
+
+Qt's JPEG attribution references a separate copyright file. The generator now follows `CopyrightFile` in addition to both license fields. Recreate older reports before using them. All 127 collected license and copyright files per platform matched the pinned Git trees, including four additional copyright files. The local Mac Home and Installer deployments each selected 45 attributions and 42 texts. The Windows Home 0.1.18 file list selected 44 and 41. Earlier results below predate the copyright fix.
+
+The report keeps system and non-Qt dependencies separate. SDK filename matching and upstream archives still need review against the vendor build. Keep the [release checks](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) in place.
+
 ## Reproduce
 
 Start in this directory. Use Python 3.11 or later. Set `sdk` to the matching Qt installation directory, such as `.../6.9.3/macos` or `.../6.9.3/msvc2022_64`. The installation must include the SDK's `sbom` directory. Choose `macos` for the tarballs and `windows` for the ZIPs. The two sets have different line endings.

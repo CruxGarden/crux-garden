@@ -1,0 +1,50 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import bundle
+
+
+class BundleTests(unittest.TestCase):
+    def test_platform_and_product_source_sets(self):
+        for platform, extension in (("macos", ".tar.xz"), ("windows", ".zip")):
+            home = bundle.pins("Home", platform)
+            installer = bundle.pins("Installer", platform)
+            self.assertEqual(set(home) - set(installer), {"qtmultimedia"})
+            self.assertEqual(len(installer), 3)
+            for name, digest in home.values():
+                self.assertTrue(name.endswith(extension))
+                self.assertRegex(digest, r"^[a-f0-9]{64}$")
+
+    def test_read_only_cache_checked_before_use(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "demo.zip"
+            archive.write_bytes(b"original")
+            pins = {"demo": (archive.name, bundle.sha256(archive))}
+            bundle.collect(pins, root / "first", root)
+            self.assertEqual((root / "first/demo.zip").read_bytes(), b"original")
+            archive.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                bundle.collect(pins, root / "second", root)
+
+    def test_bad_network_download_stops_packaging(self):
+        def fake(argv, check):
+            Path(argv[argv.index("-o") + 1]).write_bytes(b"unexpected")
+        with tempfile.TemporaryDirectory() as temp, patch.object(bundle.subprocess, "run", fake):
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                bundle.collect({"demo": ("example.zip", "0" * 64)}, Path(temp) / "out", None)
+
+    def test_notices_preserve_separate_copyright_and_inline_credits(self):
+        packet = dict(issues=[], notices={
+            "module/lib": dict(metadata=dict(Name="Lib", Copyright=["First", "Second"]),
+                               texts=["COPYRIGHT", "LICENSE"])},
+                      texts={"COPYRIGHT": "Author", "LICENSE": "Terms"})
+        text = "\n".join(bundle.render("Home", "windows", {}, packet))
+        self.assertIn("First\nSecond", text)
+        self.assertIn("Author", text)
+        self.assertIn("Terms", text)
+        packet["issues"].append("missing")
+        with self.assertRaisesRegex(ValueError, "Unresolved Qt notices"):
+            list(bundle.render("Home", "windows", {}, packet))
