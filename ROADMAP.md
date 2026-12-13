@@ -64,6 +64,12 @@ December 11 · Native visual prototype implemented. Shared appearance values, op
 
 **Earlier web study · November 28.** `apps/gyro` is a registered workspace with `npm run gyro`, typecheck/build in the verification gate, and shared Mood JSON editing/export/import. The web study uses three simple rings; the earlier core, lattice, engravings and particles were explicitly removed. Glow, Metal, Flat and Cartoon styles share seven editable states: blue Idle, green Listening, purple Thinking, gold Speaking, whole-ring color-cycling Delighted, amber Uncertain and red Error/danger. Each state owns color, speed, size, glow strength/spread, electrical flow, pulse, color cycling and RGB split; the rings use deeper/base/lighter shades. Optional local Web Audio includes crossfading state pads with Warm/Airy/Analog/Deep choices, transition cues and button sounds with independent toggles. All styles use head-on framing with centered, mirrored axis motion. Every state uses the same head-on concentric starting pose. State changes ease back to it, then restart animation phase. Rapid changes retarget the current pose. Reset view restores the shared pose and phase. Per-state angles were reverted; the proposed tilted resting pose was rejected. Each ring uses one solid color that fades over time; the spatial rainbow material was rejected. Introductory hero copy and the invented brand icon were removed while preserving state controls. Three development presentation contexts remain available. WebGL 2 is the renderer, with no real model or microphone connection. Demo version 4 is published publicly through Sites from monorepo source `9b7da63`; the isolated static publishing source is `29060191af578c42c30d44995c84af524a7a71ea`. Sidebar labels are State, Soundscape, Playback, Style, Settings, Effects and Mood. Final production integration and device qualification are open. See [project](docs/projects/gyro/README.md) and [validation handoff](docs/handoffs/gyro-poc.md).
 
+## Standalone Home distribution
+
+**Internal preview · [ADR 0103](docs/adr/0103-home-desktop-distribution.md) · [Build and install](apps/home-desktop/README.md).** Target macOS Apple Silicon, Windows x64 and Fedora 44 x86-64 and ARM64 using the same prepared Home scene. The [workflow](.github/workflows/home-desktop.yml) assembles tested packages and the corresponding app source. Keep signing, provenance, release tags, updates and recovery independent of [the OS](docs/adr/0102-os-preview-trust.md).
+
+The first local Developer ID image passed a mounted copy and a graphical interaction test on an M3 Pro. The operator updater rejected that image before installation because it lacked Apple notarization. Keep the release switch off while completing platform signing and dependency review. Test two published versions, automatic delivery and recovery before offering end-user updates.
+
 ## App Builder destinations
 
 **Product direction · December 12, 2026.** Make the intended destination explicit when creating a Crux. Ask “Where will this run?” early enough to guide the tools, preview and delivery steps.
@@ -91,6 +97,36 @@ Build the first-party apps directly. As we build them, keep the parts a future c
 - **First test** — can we change a quiz round without changing Home, then reuse joining and turn-taking in a different app? Keep a small sample and tests for each shared interface. Use what actually repeats to shape the builder.
 
 Do not make delivering the first games depend on a visual editor, a plugin runtime or a public SDK. The implementation language for creator-built apps is still open.
+
+### Portable app definitions
+
+**Direction · December 12, 2026.** A first-party native app should be serializable. The running Garden should be able to open its saved definition and build the app in memory without recompiling Home. A future builder should read and write the same format. Native describes how the app runs and feels. Its definition can be data.
+
+1. **Serialize** the app's identity, format version, screens, content, assets, state defaults, actions, rules, transitions and requested capabilities. Use stable IDs for references. Keep participant identities, credentials, granted permissions and live session state outside the definition.
+2. **Parse** into a typed model before anything runs. Validate types, limits, references and supported versions. Report errors against the affected screen or action. Opening a definition must never execute embedded code.
+3. **Import** by resolving packaged assets and the required native components and actions against those available in this Garden. Show the owner what the app requests. A request cannot grant access. Reject unsupported requirements and broken references before replacing the working app.
+4. **Run** the validated model using native components, Garden services and the active Mood. The runtime creates session state and enforces who can see or trigger each action. Reuse this path for first-party apps, previews and imported projects.
+5. **Round-trip** through a future builder. Edit a quiz, save it, open it in another Garden and verify that questions, answer rules, turn order and scores behave the same for the same inputs. A new session starts with fresh participants and scores. Changing a question or reordering rounds should require no native code changes.
+
+For the first experiment, give a quiz a question screen, a reveal screen and a score screen. One player locking in an answer must not reveal anyone else's answer. Try a missing screen reference, an unsupported action and a denied permission. Each failure should leave the last working version playable.
+
+This describes the intended behavior. The file format, rule language and packaging are open. Standalone apps and websites may need different runtimes and export steps.
+
+### Designing with Gyro
+
+**Product direction · December 12, 2026.** Gyro should be able to build the app while a person designs it. Prompts and direct edits should change the same portable definition. A person should be able to adjust anything Gyro creates in the builder, then ask Gyro to continue from those changes. There is no separate AI-only project format.
+
+For example, place a question on the TV, then ask Gyro to add a timed team round. Gyro adds the timer, actions and scoring rules to that draft. Change the timer by hand and ask Gyro to add a tie-breaker. The new round should preserve the hand-edited timer. Save, reopen and check that the live preview still matches the imported app.
+
+Apply each change against the current revision. Keep manual edits if Gyro worked from an older draft, surface conflicts, and make each accepted change undoable. Use the same parser and validation for preview and import. Leave the last working preview visible on error. Gyro may request a capability but cannot grant it, publish or invite participants just by editing a definition. Manual design and playing a finished app remain available with AI Off.
+
+### What can a creator invent?
+
+**Proposed design test.** Try making three activities from the same building blocks. A quiz needs timed rounds and scoring. Show and Tell needs a presenter queue, an item and a handoff. A bluffing game needs a secret role, private clues, voting and a reveal. The bluffing game should be possible without adding a native “bluffing game” component.
+
+For example, on **vote submitted**, record one vote per eligible player. Only that player can see their choice. When all votes are in or time expires, close voting once, reveal the tally on the shared screen and advance the round. Garden enforces private visibility before sending data to each device. Hiding a label on the TV is insufficient. The creator can change the winning condition or reveal order without touching native code.
+
+That calls for reusable components, typed state and collections, events, conditions, bounded actions, timers, layout, motion and media. Start with understandable rules that Gyro and the visual editor can both change. If a new activity needs custom physics, rendering or device access, consider a reviewed runtime extension. Keep unrestricted code out of imported definitions.
 
 ## Quiz games
 

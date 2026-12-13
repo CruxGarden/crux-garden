@@ -46,6 +46,12 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 
 ## Home
 
+### Standalone package and builder direction
+
+[Desktop recipe](apps/home-desktop/README.md) · [Trust and blockers](docs/adr/0103-home-desktop-distribution.md) · [Workflow](.github/workflows/home-desktop.yml). Test offline with `python3 -B -m unittest discover -s apps/home-desktop`. The Windows fixture uses the current program twice with distinct installer versions. Fedora uses separately compiled versions. The profile marker is synthetic. A Mac developer build can pass a launch test locally and still fail a Gatekeeper assessment. Use an equals sign before inline codesign requirements. Keep `--version` independent of graphics initialization.
+
+The [first-party native apps](ROADMAP.md#doing-things-together) open directly from Home. Future [portable app definitions](ROADMAP.md#portable-app-definitions) should go through the same parser, importer and runtime for built-in apps and creator previews. [Gyro and manual edits](ROADMAP.md#designing-with-gyro) should share one draft. See the [builder destinations](ROADMAP.md#app-builder-destinations) before planning exports. This is product direction only.
+
 ### Continue from a clean checkout
 
 1. Read [AGENTS.md](AGENTS.md). With Python 3 and zsh, run `python3 experiments/home-studies/verify.py` from the root. Expect 23 studies and two matching measurement summaries. On a machine with work in progress, use a separate worktree and leave existing files intact.

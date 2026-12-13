@@ -14,7 +14,7 @@ cmake -G Ninja -S apps/home-desktop -B "$out/build" -DKIT="$out/kit/src" -DCMAKE
 cmake --build "$out/build" --target crux-home --parallel 4
 ```
 
-- **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. Open the DMG and drag Crux Garden Home to Applications. The local build is ad hoc signed.
+- **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. For a local development build copy Crux Garden Home into a scratch directory. The local build is ad hoc signed.
 - **Fedora 44** · Install rpm-build, then run `(cd "$out/build" && cpack -G RPM)`. Install the RPM with DNF. The package uses system Qt. Launch Crux Garden Home from the desktop menu or run `crux-home`.
 - **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. Verify on Windows with OpenGL 3.3 support before sharing.
 
@@ -29,10 +29,37 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
-| Home-preview-windows-2025 | Windows x64 setup. Install to a temporary user directory, compare installed file hashes, then uninstall. This does not test the graphics driver. |
-| Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check the RPM architecture, install it and run the graphical test under Xvfb. |
+| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. This does not test the graphics driver. |
+| Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
 
 Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
 
-Keep desktop promotion separate from the OS feed. Next steps are publisher identities and platform trust, tagged releases with notices and corresponding source, a supported upgrade path, and rollback tests with retained user data. The OS signing role stays scoped to OS releases.
+The combined Home-release artifact contains the prepared app source, checksums, Home.json and one installer per platform. Each CI run has a distinct 0.1.N version. Missing packages, mismatched revisions, different release channels and altered package bytes stop assembly. Run `python3 -B -m unittest discover -s apps/home-desktop` with Python 3.11 or later for the offline tests.
+
+## Installing a published preview
+
+These instructions apply once a **home-v0.1.N** prerelease is available on [GitHub](https://github.com/CruxGarden/crux-garden/releases). OS downloads are separate. Close Home before updating. Keep the previous installer.
+
+- **Apple Silicon** — Open the notarized DMG and copy Crux Garden Home to Applications. Use your own `~/Applications` folder if testing the operator updater. Replace the previous copy at the same location.
+- **Windows x64** — Open the signed Setup file and run the per-user installer again to upgrade. Use Windows Installed apps to remove it.
+- **Fedora 44** — Choose x86_64 or aarch64 to match `uname -m`. Verify the package as below, then use `sudo dnf install ./filename.rpm` with the downloaded file. For a previous verified version use `sudo dnf downgrade ./filename.rpm`. These local RPMs use GitHub attestations. There is no DNF update repository.
+
+## Operator update and recovery test
+
+From a trusted checkout use Python 3.11+ with an authenticated [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify). On Windows, use `py -3` in place of `python3`. Run as the desktop user. The Fedora install step asks for sudo. Avoid running two updates at once.
+
+```sh
+python3 apps/home-desktop/home_update.py download
+python3 apps/home-desktop/home_update.py check
+python3 apps/home-desktop/home_update.py update
+python3 apps/home-desktop/home_update.py rollback
+```
+
+Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. On Mac it restores the previous app if the new one fails the launch test. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
+
+## Enabling publication
+
+Keep `HOME_RELEASE_ENABLED` unset until [ADR 0103](../../docs/adr/0103-home-desktop-distribution.md) is satisfied. Configure a main-only `home-release` GitHub environment. For Apple, supply `MAC_CERT_P12` (base64), `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD`. For an exportable Windows publisher identity use `HOME_WINDOWS_PFX` (base64) and `HOME_WINDOWS_PASSWORD`. Never commit these values. For a hardware-backed key, integrate its signing service first.
+
+After review, setting the repository variable `HOME_RELEASE_ENABLED` to `true` allows eligible pushes to main to publish attested GitHub prereleases. The switch does not start a build by itself. Dispatches and feature branches stay internal. Verify a pair of published previews on clean systems before promising update support.

@@ -85,7 +85,7 @@ def install_mac(image, destination):
         for app in (replacement, current):
             if app.exists():
                 run("codesign", "--verify", "--strict", "--deep", "-R",
-                    'identifier "garden.crux.Home" and anchor apple generic', app)
+                    '=identifier "garden.crux.Home" and anchor apple generic', app)
                 run("spctl", "--assess", "--type", "execute", app)
         # Keep the installed app available if the swap or launch check fails.
         backup = destination / ".crux-home-previous.app"
