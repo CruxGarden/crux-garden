@@ -2,11 +2,9 @@
 
 ## TL;DR
 
-**December 13 · [Gyro spacing](docs/projects/home/design/motion.md).** Both gaps use one wider radial step in the shared Plasma renderer. Keep the outer silhouette, tube width, pearl and rotation unchanged. The live mark keeps its natural difference in inner spans. Continue on [draft #5](https://github.com/CruxGarden/crux-garden/pull/5).
+**December 13 · [Interactive Plasma preview](https://github.com/CruxGarden/crux-garden/pull/5).** Daniel authorized the squash merge and preview deployment for team testing. Check the signed OS feed and Fedora releases against the main commit. Promote Fedora 44 Home and Installer together after both main runs pass. Mac and Windows public distribution still requires platform signing and dependency review. Use Settings → Play demo or F9, Esc to take over and F8 for frame timing. Earlier alpha.12 and Fedora preview 1 lack the tour.
 
-**December 13 · [Frosted buttons](docs/projects/home/design/README.md).** Use one muted fill treatment across the interactive Home demo, OS controls and Installer. Reserve a thin outline for the action Enter or remote Select will activate. Hover and saved choices alone stay borderless. Keep a checkmark on selected Installer choices as focus moves. Preserve the outline on Library artwork where it is the only indication of remote focus. Write “OS Preview” as a phrase. Use plain language in place of decorative dividers and a pipe for distinct shortcut groups. Continue in [draft #5](https://github.com/CruxGarden/crux-garden/pull/5). Check all three candidate workflows on this revision before promotion.
-
-**December 13 · [One open PR](https://github.com/CruxGarden/crux-garden/pull/5).** Continue OS, Home and Installer work on `codex/plasma-evaluation` in draft #5 against `main`. Daniel wants one PR for this work. Closed [#3](https://github.com/CruxGarden/crux-garden/pull/3) and [#4](https://github.com/CruxGarden/crux-garden/pull/4) as superseded and retained both branches. Merging #5 starts OS publication and requires Daniel’s explicit approval. Public releases and feeds are unchanged.
+**Plasma design.** Keep the equal 0.116 radial steps, the outer silhouette and pearl, muted controls, checkmarks for saved choices, and outlines for keyboard or remote focus. Preserve Library focus on artwork. Keep “OS Preview” together. Use a pipe only between distinct shortcut groups or levels. A matching homepage with Gyro, the wordmark, newsletter and system lighting is a separate design study. Leave the live site unchanged.
 
 **December 13 · [Screen checks and library replacement](docs/projects/dependency-review.md#rebuilding-qtsvg-for-the-mac-home-check).** Desktop and OS builds passed isolated Settings, F9 and F8 checks. Keep live TV timing open. All 167 shared source files matched across Home 29, OS 17, Installer 16 and [Installer 17](https://github.com/CruxGarden/crux-garden/actions/runs/49168568821). Installer 17 passed every job at `9b42a09`, including Windows. The combined report matched an independent replay of all five input artifacts. The previous OS and Home runs are from `9c26733`. Keep distinct revisions separate for promotion.
 
@@ -147,6 +145,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Team evaluation.** The code candidate is `399a5d6` on PR #5. Added the tour to the download instructions and Fedora release template. Check the exact main builds before sharing download links. Superseded PRs #3 and #4 are closed.
 
 **December 13 · Gyro clearance.** Widened the common radial step from 0.096 to 0.116. Checked the small Apps header, both Installer lighting modes and a synchronized 32-second rotation using the Qt scene. The Mac desktop and device builds, Installer and native Gyro CTests, 16 Qt Quick checks and 103 distribution tests passed. Keep films outside Git. Confirm the new candidate workflows before promotion.
 

@@ -4,11 +4,13 @@
 
 **New to this checkout?** Read the [agent guide](AGENTS.md), [Home architecture](docs/projects/home/README.md) and [Crux Garden OS plan](docs/projects/os/README.md). The device direction is Qt Quick on an image-based Linux system. Fedora bootc is the first candidate to validate.
 
-**Already running Fedora 44?** [Download Home or Installer for x86_64 or aarch64](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1). Home runs the Plasma Garden on your desktop. Installer prepares Crux Garden OS media. [Check the package before installing](tools/distribution/fedora-notes.md).
+**Already running Fedora 44?** [Download Home or Installer for x86_64 or aarch64](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview). Home runs the Plasma Garden on your desktop. Installer prepares Crux Garden OS media. [Check the package before installing](tools/distribution/fedora-notes.md).
 
 ## Try Crux Garden OS
 
-[Living Plasma Garden preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.12) · Leave Home idle for 90 seconds to watch Gyro explore. Press **M** to enable sound.
+[OS previews](https://github.com/CruxGarden/crux-garden/releases?q=os-v) · [Interactive demo guide](experiments/plasma-daylight/README.md#try-the-demo)
+
+On the interactive preview, open **Settings → Play demo** or press **F9** for a 48-second tour. Press **Esc** to take over. Use **F8** to compare frame timing on different screens. The earlier OS alpha.12 and Fedora preview 1 have the original Garden without the tour.
 
 1. Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and find the newest **Crux Garden OS** preview.
 2. In the release description, choose **x86_64.iso** for an Intel or AMD PC or **arm64.iso** for a compatible ARM UEFI system. The links download from `iso.crux.garden`.
