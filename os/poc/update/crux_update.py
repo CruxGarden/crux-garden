@@ -161,7 +161,7 @@ def stage(history, check):
         # Record intent first. A power cut cannot silently bypass the health check.
         pending = {"before": digest(st, "booted"), "target": ref["digest"],
                    "boot": BOOT_ID.read_text().strip()}
-        atomic(STATE / "state.json", json.dumps({"sequence": seq, "pending": pending}).encode())
+        atomic(STATE / "state.json", json.dumps({**history, "sequence": seq, "pending": pending}).encode())
         try:
             subprocess.run(["bootc", "upgrade"], check=True)
             require(digest(status(), "staged") == ref["digest"], "Unexpected staged deployment")
@@ -194,7 +194,15 @@ def confirm(history):
                                                       "failed": current}).encode())
             subprocess.run(["systemctl", "reboot"], check=True)
             return
-    # Retain the high water mark even if the owner chose the older boot entry.
+    else:
+        # The bootloader may still point at the original deployment after
+        # failed finalization. Preserve the known bad rollback digest, too.
+        retained = {k: v for k, v in history.items() if k != "pending"}
+        retained["unconfirmed"] = pending["target"]
+        atomic(STATE / "state.json", json.dumps(retained).encode())
+        print("Previous OS still running. Inspect the prior boot's ostree-finalize-staged log.")
+        return
+    # Keep the high water mark after a successful first boot.
     atomic(STATE / "state.json", json.dumps({"sequence": history["sequence"]}).encode())
 
 

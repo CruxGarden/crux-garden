@@ -2,6 +2,19 @@
 
 [Signed previews and recovery](preview.md) · [Signed preview guide (PDF)](Crux-Garden-OS-Signed-Preview.pdf) · [Original alpha USB and VM guide](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
 
+[Current releases](https://github.com/CruxGarden/crux-garden/releases) · [Trust and recovery](../../adr/0102-os-preview-trust.md)
+
+**Use a release newer than 0.2.0-alpha.5 for fresh installs.** On an existing alpha.5 direct disk use the [one-time boot fix](preview.md#existing-alpha5-direct-disks) before upgrading. Home still uses scripted content.
+
+### 0.2.0-alpha.5 verification
+
+- The [candidate run](https://github.com/CruxGarden/crux-garden/actions/runs/49048493475) passed before squash. The [separate main build](https://github.com/CruxGarden/crux-garden/actions/runs/49050801120) at `c250bdf` signed checksums and the update feed through KMS. Independent checks matched the public tag, commit and signed channel, both OCI manifest digests, all nine GitHub assets and the four full CDN downloads.
+- Booted both published compressed disks after decompression. Each prompted for the local owner password and opened Home. The x86-64 KVM guest also entered Gyro and shut down from the system menu. The ARM64 machine used full CPU emulation and software rendering. It took minutes to draw Home. Do not use it as a hardware performance estimate.
+- The x86-64 ISO installed offline from emulated USB to an empty 40 GiB virtual disk. After removing USB, it booted Home, entered Gyro and reported sequence 5 with an active timer and zero failed units.
+- The ARM64 ISO also installed offline from emulated USB to an empty 40 GiB virtual disk. A QEMU virt machine with UEFI exposed Anaconda on its serial console. After removing installation media, the normal VirtIO display showed Home. The direct ARM64 disk also reached the scripted Gyro Listening view.
+- An online x86-64 lab disk automatically staged the signed feed after 16 minutes. The timer reused 65 of 70 layers. The first restart exposed a GPT automount competing with the OSTree bind mount on the direct disk. The OS remained on the prior deployment. With `boot.automount` masked, the same disk kept its OSTree mount past the idle timeout, staged the same signed digest via the update service and finalized after another two minutes idle. Home and health checks passed, both test files survived and the installed sequence was 5.
+- The [recovery exercise](../../../os/release/README.md#december-12--kvm-recovery-exercise) used an intentionally broken local deployment. Recovery depends on reaching systemd. Test physical hardware, bootloader fallback, signing-key rotation and Secure Boot before stable distribution.
+
 **Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. The [Home installer POC](../../../os/poc/README.md) passed offline installation on x86-64 and ARM64 UEFI VMs. [Try Crux Garden](../../../os/poc/TRY.md) covers the desktop apps, browser and USB runners. The [OS-13 test](../../../os/tests/bootc/README.md) passed offline staging, reboot and manual rollback with synthetic data on x86-64 KVM. The 0.2 preview adds signed updates and health-based rollback. [Physical trials](first-install.md) remain open.
 
 ## Foundation to evaluate

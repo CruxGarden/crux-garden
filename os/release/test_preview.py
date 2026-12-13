@@ -110,6 +110,20 @@ class UpdateTests(unittest.TestCase):
         for field in ("staged", "rollbackQueued"):
             self.assertTrue(client.decide(st | {field: True}, {}, 3, 4, "new"))
 
+    def test_failed_finalization_retains_failed_rollback_guard(self):
+        history = {"sequence": 8, "failed": "broken",
+                   "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        st = {"booted": {"image": {"imageDigest": "old"}},
+              "rollback": {"image": {"imageDigest": "broken"}}}
+        with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
+             patch.object(client, "status", return_value=st), patch.object(subprocess, "run") as run:
+            client.confirm(history)
+            run.assert_not_called()
+            self.assertEqual(json.loads((self.d / "state.json").read_text()),
+                             {"sequence": 8, "failed": "broken", "unconfirmed": "new"})
+
     def test_unhealthy_release_only_rolls_back_to_recorded_digest(self):
         history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
         boot = self.d / "boot"

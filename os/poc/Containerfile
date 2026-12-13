@@ -2,10 +2,13 @@ FROM localhost/crux-deps:44
 COPY payload/ /
 COPY session /usr/libexec/crux-home/session
 COPY greetd.toml /etc/greetd/config.toml
+# OSTree provides boot.mount. A second GPT-generated boot.automount can
+# detach the bind mount before ostree-finalize-staged finishes on shutdown.
 RUN set -eu; \
   chmod +x /usr/libexec/crux-home/session; \
   printf '%s\n' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
-  systemctl mask sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
+  systemctl mask boot.automount sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
+  test "$(readlink /etc/systemd/system/boot.automount)" = /dev/null; \
   systemctl enable greetd.service crux-update.timer crux-owner.service crux-health.service; \
   systemctl set-default graphical.target; \
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \
