@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Crux Garden Installer](apps/os-installer/README.md).** Native media helper on draft PR #2. Verified live alpha.7 x86-64 ISO and ARM64 disk downloads with pause and resume. The helper hands a source path to Etcher. No actual drive write, release change or hardware qualification. Platform CI pending.
+**December 13, 2026 · [Crux Garden Installer](apps/os-installer/README.md).** Native preview in [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Builds and tests passed on [Mac](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800891), [Windows](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800897) and [Ubuntu](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800911). The internal Apple Silicon DMG verified the live alpha.7 ISO. The helper delegates drive selection and flashing to balenaEtcher. Keep it private pending signing, notice review and physical media testing. No change to OS publishing.
 
 **December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** [OS candidates](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [internal Home 0.1.20](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed at `15bd0d8` on [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Both ISOs, both disk images and all four standalone packages use the living Plasma forest. Only the OS adds system controls and the recovery signal. Daniel owns the merge. The signed public preview remains alpha.7 with the earlier Home.
 
@@ -77,6 +77,9 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · The native helper at `c81679b` verified signed metadata and resumed two real alpha.7 downloads. Checked the Intel/AMD ISO (2,632,056,832 bytes) and expanded the ARM64 Zstandard disk to 21,474,836,480 bytes. ISO and GPT headers matched. Cleared both large scratch files. Ubuntu needed libegl1 for Qt shader compilation. Only the Linux workflow dependencies changed in `7573018`. [Mac](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800891), [Windows](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800897) and [Ubuntu](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800911) passed on the same application source. The read-only weekly job checks platform builds, fixtures and live metadata. It never publishes.
+- December 13, 2026 · Mounted the ad hoc Mac DMG read-only, checked its code signature and used the packaged application to verify the existing ISO. Qt's deployment tool reported an optional Mimer dependency before the script removed unused SQL drivers. The final import scan found no unresolved framework paths. A local writer stand-in received the verified source path as its sole argument. No real Etcher launch or storage write was tested. Next, exercise on clean hosts with sacrificial drives and check recovery. The OS installer itself remains text-based. No app packages, movies or installation images belong in Git.
 
 - December 13, 2026 · New [installer tests](apps/os-installer/check.cpp) use alpha.7 metadata. Both signed package inventories still list fedora-release. Four sampled upstream source URLs returned RPM headers. Review the modified distribution and installer against [Fedora's trademark guidance](https://docs.fedoraproject.org/en-US/legal/trademarks/) and check source retention before broad distribution. Keep release settings unchanged.
 
