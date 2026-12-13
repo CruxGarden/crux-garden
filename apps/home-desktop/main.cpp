@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstring>
 #include <QFile>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -17,6 +19,10 @@ bool reducedMotion() { return false; }
 #endif
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
+        std::puts(HOME_VERSION);
+        return 0;
+    }
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
     format.setVersion(3, 3);
@@ -28,10 +34,6 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("Crux Garden Home");
     app.setApplicationVersion(HOME_VERSION);
-    if (app.arguments().contains("--version")) {
-        qInfo().noquote() << app.applicationVersion();
-        return 0;
-    }
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
     QQmlApplicationEngine engine;

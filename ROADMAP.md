@@ -78,9 +78,19 @@ For example, a quiz inside Garden could invite household members into a TV sessi
 
 ## Doing things together
 
-**Product direction · December 12, 2026.** Crux Garden is a place to do things on a computer with friends, family and colleagues. The Crux Garden team would build Family Game Night, Show and Tell and quiz games as first-party native apps inside Crux Garden. Playing together is a reason to open Crux Garden in its own right. People can go straight from Home into a shared activity without creating a Crux, prompting an AI, writing code or publishing anything. Keep this path distinct from using the App Builder to make things, even when a creator targets Garden. The shared activity gives people a reason to be there together. A friend could join a music listening session, a family could play a game around the TV, or colleagues could open a project and make something together.
+**Product direction · December 12, 2026.** Crux Garden is a place to do things on a computer with friends, family and colleagues. The Crux Garden team would build Family Game Night, Show and Tell and quiz games as first-party native apps inside Crux Garden. Playing together is a reason to open Crux Garden in its own right. People can go straight from Home into a shared activity without creating a Crux, prompting an AI, writing code or publishing anything. Keep this path distinct from using the App Builder to make things, even when a creator targets Garden.
 
 For each social app, ask what people can do together, how someone joins, who can see or change what, and what remains when the session ends. Explore both sharing a screen in the same room and joining from separate devices. [Family Game Night](#family-game-night) is one example. These are ideas to explore, with no change to the current release scope.
+
+### Design native apps for a future builder
+
+Build the first-party apps directly. As we build them, keep the parts a future creator could change separate from the responsibilities Garden must retain. The eventual “Inside Crux Garden” builder should use the same interfaces as our own native apps.
+
+- **Garden** owns who can join, what each person may see or do, input from each device, and what survives after a session. Apps request only the capabilities they need. Garden enforces them.
+- **Each app** defines its screens, actions, content, rules and transitions. In a quiz, questions and scoring belong to the app. In Show and Tell, the app decides whose turn it is and which item to present. Garden limits sharing to the selected item and participants.
+- **First test** — can we change a quiz round without changing Home, then reuse joining and turn-taking in a different app? Keep a small sample and tests for each shared interface. Use what actually repeats to shape the builder.
+
+Do not make delivering the first games depend on a visual editor, a plugin runtime or a public SDK. The implementation language for creator-built apps is still open.
 
 ## Quiz games
 
