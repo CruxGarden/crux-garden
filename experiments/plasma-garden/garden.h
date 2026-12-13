@@ -1,0 +1,69 @@
+#pragma once
+#include <QElapsedTimer>
+#include <QFile>
+#include <QSoundEffect>
+#include <QQuickWindow>
+#include <QTimer>
+#include <QDebug>
+#include <algorithm>
+
+// Recording walks the exact same QML timeline at a fixed step, independent
+// of actual render speed. No screen recording or system audio is involved.
+static int gardenCapture(QQuickWindow *window, const QStringList &args) {
+    const int width = args.contains("--hd") ? 1920 : 1280;
+    const int fps = 30;
+    const bool still = args.contains("--still");
+    const bool bench = args.contains("--benchmark");
+    const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
+    const int count = still ? 1 : bench ? 180 : 24 * fps;
+    window->resize(qRound(width/window->devicePixelRatio()), qRound((width*9./16)/window->devicePixelRatio()));
+    QFile video;
+    if (!still && !bench && !video.open(stdout,QIODevice::WriteOnly)) return 8;
+    auto step = [window](double dt) {
+        return QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(dt)));
+    };
+    QElapsedTimer time;
+    QVector<qint64> times;
+    for(int i=-3;i<count;++i) {
+        if(!step(i<0?0.:i==0?start:1./fps)) return 9;
+        QCoreApplication::processEvents();
+        auto frame = window->grabWindow();
+        if (frame.isNull() || !window->property("issue").toString().isEmpty()) {
+            qWarning() << "Failed frame" << i << window->property("issue");
+            return 10;
+        }
+        if (i<0) { time.start(); continue; }
+        if (bench) { times.append(time.nsecsElapsed()); time.restart(); continue; }
+        if (frame.width()!=width || frame.height()!=width*9/16)
+            frame=frame.scaled(width,width*9/16,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+        if (still) return frame.save("garden.png")?0:11;
+        auto rgba = frame.convertToFormat(QImage::Format_RGBA8888);
+        if (video.write(reinterpret_cast<const char *>(rgba.constBits()),rgba.sizeInBytes())!=rgba.sizeInBytes()) return 12;
+    }
+    if (bench) {
+        std::sort(times.begin(),times.end());
+        qInfo() << "Frame including grab in ms p50" << times[count/2]/1.e6 << "p95" << times[count*95/100]/1.e6;
+    } else qInfo() << count << "frames in" << time.elapsed() << "ms";
+    return 0;
+}
+
+static QSoundEffect *soundscape(QQuickWindow *window) {
+    auto effect = new QSoundEffect(window);
+    effect->setLoopCount(QSoundEffect::Infinite);
+    effect->setVolume(0);
+    effect->setSource(QUrl("qrc:/understory.wav"));
+    auto update = new QTimer(effect);
+    QObject::connect(update,&QTimer::timeout,effect,[effect,window] {
+        if (effect->status()!=QSoundEffect::Ready) return;
+        const float volume = window->property("muted").toBool() || !window->isVisible()
+                            ? 0 : .68f-.38f*window->property("shot").toFloat();
+        if (!effect->isPlaying()) {
+            const auto stamp = window->property("fieldTime");
+            if (stamp.toDouble()<1.) window->setProperty("fieldTime",0.);
+            effect->play();
+        }
+        effect->setVolume(effect->volume() + (volume-effect->volume())*.14f);
+    });
+    update->start(32);
+    return effect;
+}

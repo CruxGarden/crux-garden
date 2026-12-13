@@ -2,9 +2,11 @@
 
 ## TL;DR
 
-**December 12, 2026 · [Standalone distribution](apps/home-desktop/README.md).** Developer ID signed Mac image verified locally through Home → Gyro → Home. Notarization, Windows publisher verification and public distribution remain gated. The desktop pipeline now tests package replacement and assembles versioned candidates. See [native social apps](ROADMAP.md#doing-things-together) and [App Builder destinations](ROADMAP.md#app-builder-destinations) for the new product direction.
+**December 12, 2026 · [Understory](experiments/plasma-garden/README.md).** Standalone native Plasma Garden proof of concept. Gyro and the alien flowers share a translucent iridescent material. Gyro moves through a dense forest and lights it. The 24-second loop includes a synthesized stereo soundscape. This is an isolated experiment. Desktop installers and the OS keep their existing default Mood.
 
-**December 12, 2026 · Standalone preview builds.** [Four packages passed](https://github.com/CruxGarden/crux-garden/actions/runs/49061724955) on `codex/home-installer-checks`. The Mac DMG passed mounted signature and architecture checks. A local Apple Silicon build passed Home → Gyro → Home after copying out of the DMG. Windows x64 passed silent installation, installed file hashes and uninstallation. Its graphical session is unverified. Fedora 44 x86-64 and ARM64 passed installed graphical tests. These seven-day artifacts are internal. Public desktop signing, release tags, upgrades and rollback remain open. Physical OS testing is deferred. The 3D persona creator is a deferred proposal only.
+**December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
+
+**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). [3D places](ROADMAP.md#moods-as-3d-places) would bring scene events and ambient sound into a Mood. These are proposals.
 
 **December 12, 2026 · [OS 0.2.0-alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) live.** [Install](docs/projects/os/preview.md) · [Evidence](docs/projects/os/README.md) · [Release workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) · [Trust](docs/adr/0102-os-preview-trust.md). Four signed downloads. The x86-64 KVM guest passed fresh disk boot, a live upgrade from the corrected alpha.5 installation and a manual rollback with data retained. Earlier tests covered both USB installers, both disk architectures and automatic recovery from a broken Home. Physical testing deferred. Continue with standalone Home builds.
 
@@ -39,6 +41,24 @@
 **Media ownership · December 12, 2026.** [MVP proposal](#media-ownership) — Aim for one verified way to buy and keep a local copy in each supported media category. Use existing sellers. Where no suitable source exists, keep local import available and defer purchasing.
 
 **Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
+
+## Moods as 3D places
+
+**Concept · December 12, 2026.** A Mood could put the room around you inside a place. Show a real-time 3D environment behind the interface, with a soundscape, lighting, environmental effects and occasional events. A person could leave the TV and speakers on just to spend time there. Botanical Plasma remains the default. Explore this as an optional extension without making it a launch dependency.
+
+| Place | What stays present | An event you might catch |
+| --- | --- | --- |
+| Paris café | A table by the window, soft conversation and movement in the street | A passing tram casts light across the table and Gyro, rattles a cup and fades into the distance. |
+| Natural vista | A valley, water below and wind in nearby grass | A gust moves through the foreground, reaches the treetops and dies away as the lake settles. |
+| Robotic factory | A deep assembly hall, distant machinery and a slow mechanical rhythm | A gantry carries a part overhead. Its shadow crosses the floor, the motor changes pitch and the room returns to its steady hum. |
+
+**One event, multiple senses.** Give each event a location, timing and duration. Drive animation, light, reflections and spatial audio together. Vary the quiet intervals and avoid stacking attention-grabbing events. A scene can develop rhythm without a music track. Keep music optional and give voices and media priority. Let the user control ambience, event frequency, effects and motion independently. Silent and reduced-motion versions should still convey the place.
+
+**Keep Home usable.** Let the Mood own the environment. Keep text, input, focus and access rules in Home. Match panel refraction and Gyro reflections to the scene. Move the viewpoint sparingly during the transition to conversation and restore it on return. When Gyro or a person speaks, lower the ambience and hold distracting events. A Mood event must have no authority to use a microphone, open an app or act on private information.
+
+**[Understory experiment](experiments/plasma-garden/README.md) · December 12, 2026.** Daniel chose an intimate alien forest over a landscape with a distant horizon. Surround the viewer with strange curving growths, large dark gaps and green-black haze. Keep detail sparse on the nearest iridescent flowers. Gyro carries the light, changing what is visible as it approaches. The rings and growths should look like the same material. On entering Home, Gyro glides to its place first. The clock, greeting and search appear, then the bottom glass panels slide into position. The same movement plays in reverse when dismissed. The scene uses procedural perspective layers with a constrained camera. Keep music off. No movies, installer files or audio recordings belong in Git.
+
+**Future comparison.** Try the same café at three quality levels using a real scene, a lower-cost render with baked lighting and a still fallback. Measure frame times, GPU load and power while idle, navigating and talking to Gyro. Keep interface rendering responsive if the scene needs to render less often. Check the experience from the couch with speakers, with sound off and with reduced motion. Review asset rights, runtime licensing and Mood package size before committing to a renderer.
 
 ## Plasma Mood
 

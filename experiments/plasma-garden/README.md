@@ -1,0 +1,44 @@
+# Understory · a Plasma Garden study
+
+An opt-in native Qt experiment. The camera sits inside a forest with no skyline or ground plane. A moving Gyro illuminates mist, curved stems and folded translucent flowers. The petals and hoops use the same iridescent color function. The first bloom peaks eight seconds into the loop. Home can enter the scene, start the scripted Gyro encounter and return.
+
+This is a procedural scene with perspective depth layers, approximate normals, a moving point light, haze scattering and local occlusion. It does not support free walking or general scene import. The experiment overlays the [Home sources](../../apps/home-desktop/README.md) in a scratch directory so it can be evaluated separately from the OS and desktop release builds. No stock assets or music are needed. Keep renders and installers out of Git.
+
+## Run on Apple Silicon
+
+Use the Home prerequisites, Qt 6.9.3 with Multimedia and Shader Tools, Python 3.11 or newer with NumPy, Node from .nvmrc, CMake and Ninja. Set CMAKE_PREFIX_PATH to the Qt macos directory and put its bin directory on PATH. Start at the monorepo root.
+
+```sh
+npm ci
+out=$(mktemp -d)
+os/release/source-kit "$out/kit"
+python3 experiments/plasma-garden/prepare.py "$out/kit/src" "$out/src"
+cmake -G Ninja -S "$out/src/apps/home-desktop" -B "$out/build" -DKIT="$out/src" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$out/build" --target crux-home --parallel 4
+export QML_IMPORT_PATH="$out/build/plasma/qml"
+app="$out/build/Crux Garden Understory.app/Contents/MacOS/Crux Garden Understory"
+"$app"
+```
+
+Click the background or press **H** to reveal Home. **Space** enters or leaves the encounter. **Escape** backs out. **M** mutes the soundscape. **L** toggles the light on the forest. **G** hides Gyro in ambient view. **R** holds the environment still. **Q** quits. Other Home controls are illustrative.
+
+Use `--home` to start with the interface visible, `--tour` for a repeating Home transition, `--forest` for plants alone, `--unlit` for a lighting comparison or `--silent` to start muted. The scene texture defaults to a maximum width of 1280 pixels. `--eco` limits it to 800 and `--hd` allows 1920.
+
+## Transition timing
+
+The 24-second tour starts in the forest. At 4.75 seconds Gyro moves toward the Home position. The date, greeting, search and lower controls arrive on staggered curves over 2.78 seconds. At 11.4 seconds the panels leave for the scripted conversation. They return at 16.45 seconds. At 20.45 seconds Home recedes into the forest. The ambient cycle runs continuously. In interactive mode the same progress value reverses when Home is dismissed mid-transition. Reduced motion suppresses travel.
+
+## Verify and capture
+
+- Run `"$app" --smoke-test` to exercise Home → Gyro → Home. Run `"$app" --audio-check --silent` to verify the Qt audio loop starts without changing system volume.
+- From a scratch directory, `"$app" --still 8 --hd` writes garden.png. Compare with `--unlit` at the same time. Compare 0 and 24 seconds to check the ambient loop boundary.
+- `"$app" --benchmark` measures 180 frames including synchronous window readback. Repeat with `--home`. This is a local diagnostic, not a TV refresh or GPU-only measurement.
+- With FFmpeg on PATH, capture a fixed-step 24-second 1080p sequence and mux the original synthesized stereo track. Add `--tour` to the app invocation for the interface transition. Live audio fades down during conversation. The example below uses the full ambient track.
+
+```sh
+"$app" --film --hd | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 30 -i - \
+  -i "$out/src/understory.wav" -c:v libx264 -pix_fmt yuv420p -crf 17 \
+  -c:a aac -b:a 192k -movflags +faststart "$out/Understory.mp4"
+```
+
+For a local Mac disk image use `"$out/src/apps/home-desktop/package-mac" "$out/build" "$out/installer"` with the desktop packaging prerequisites. This experiment has its own bundle identifier and no update channel. Distribution trust is tracked separately in [ADR 0103](../../docs/adr/0103-home-desktop-distribution.md).
