@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Apple verification](docs/projects/distribution.md#apple-signing-and-notarization).** Home and Installer passed the local signature checks on mounted DMGs. The helper rejected a different team and a different app. No Apple notary submission was made.
+
 **December 13, 2026 · [Release build](https://github.com/CruxGarden/crux-garden/actions/runs/49137340811).** PR #2 merged as `f3d42ab`. Check main OS run 12, Home run 23 and Installer run 6. The Windows setup follow-up uses a separate branch.
 
 **December 13, 2026 · [Fedora promotion](docs/projects/distribution.md#promote-tested-fedora-rpms).** Publish paired Fedora packages with GitHub attestations from the same main revision. The Mac Home and Installer disk images passed Developer ID signing locally. Notarization, Windows publisher signing and review of bundled dependencies remain open. See [ADR 0103](docs/adr/0103-home-desktop-distribution.md).

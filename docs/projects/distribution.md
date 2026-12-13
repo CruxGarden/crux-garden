@@ -38,3 +38,16 @@ python3 -B os/verify_public.py
 To check one release, add `--expect-commit FULL_MAIN_SHA --expect-run N`. Use the main OS build's number and full commit, even if other changes have landed since. For example, alpha.7 came from run 7 at `e2d14853a55e4d509a17a70c0ea11de196f6aeb5`.
 
 The [checker](../../os/verify_public.py) compares the signed channel, Git tag, public release, GitHub and CDN checksum files and all four image links. It requests 64 bytes per image. That confirms the downloads respond. A complete image still needs its own checksum check. Physical installs and boot tests are separate.
+
+## Apple signing and notarization
+
+Use a dedicated macOS release machine. [Home](../../apps/home-desktop/with-developer-id) and [Installer](../../apps/os-installer/README.md) support a temporary signing keychain. Build with Developer ID Application, hardened runtime and Apple timestamps. Verify that the signed packages contain the expected assets, attribution and licenses before submission. Do not commit certificates, signing passwords or Apple credentials.
+
+Set `APPLE_TEAM_ID` to the expected developer team. Run the following checks on the actual signed disk images. The [notarization helper](../../tools/distribution/notarize-mac) mounts each image read-only and verifies its signature, the app identifier and the nested code. Without a profile the commands stop before submission.
+
+```sh
+tools/distribution/notarize-mac Home ./Crux-Garden-Home.dmg
+tools/distribution/notarize-mac Installer ./Crux-Garden-Installer.dmg
+```
+
+For an authorized candidate, add `--profile NAME` to use an existing [notarytool Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). The helper waits for acceptance, staples the ticket, validates it, checks Gatekeeper and prints the post-stapling SHA-256. Retain the submission ID. On timeout check the existing submission before resubmitting. Verify a quarantined copy on an independent Mac before publishing. The [distribution review](../adr/0103-home-desktop-distribution.md) includes separate source, notice and trust checks.

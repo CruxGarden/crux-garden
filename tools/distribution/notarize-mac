@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# No credentials in the checkout or command line. A profile name is not its password.
+set -euo pipefail
+umask 077
+if [[ $# != 2 && $# != 4 ]]; then
+  echo 'Usage: notarize-mac Home|Installer signed.dmg [--profile KEYCHAIN_PROFILE]' >&2
+  exit 2
+fi
+product=$1
+case "$product" in Home|Installer) ;; *) exit 2 ;; esac
+image=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+if [[ $# == 4 && ( $3 != --profile || -z $4 ) ]]; then exit 2; fi
+team=${APPLE_TEAM_ID:?Set the expected Apple team ID}
+[[ "$team" =~ ^[A-Z0-9]{10}$ ]]
+requirement="anchor apple generic and certificate leaf[subject.OU] = \"$team\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+verify_image() {
+  codesign --verify --strict -R="$requirement" "$image"
+  codesign -dv --verbose=4 "$image" 2>&1 | grep '^Timestamp='
+}
+verify_image
+mount=$(mktemp -d)
+trap 'rmdir "$mount"' EXIT
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image" >/dev/null
+trap 'hdiutil detach "$mount" >/dev/null && rmdir "$mount"' EXIT
+app="$mount/Crux Garden $product.app"
+codesign --verify --deep --strict -R="$requirement and identifier \"garden.crux.$product\"" "$app"
+codesign -dv --verbose=4 "$app" 2>&1 | grep 'flags=.*(runtime)'
+codesign -dv --verbose=4 "$app" 2>&1 | grep '^Timestamp='
+hdiutil detach "$mount" >/dev/null
+trap 'rmdir "$mount"' EXIT
+if [[ $# == 2 ]]; then
+  echo "Verified $product signatures. No submission requested."
+  exit 0
+fi
+xcrun notarytool submit "$image" --keychain-profile "$4" --wait --timeout 20m --output-format json |
+  python3 -c 'import json,sys
+reply=json.load(sys.stdin)
+print("Submission", reply.get("id"), reply.get("status"))
+if reply.get("status") != "Accepted": sys.exit(1)'
+xcrun stapler staple "$image"
+xcrun stapler validate "$image"
+verify_image
+spctl --assess --type open --context context:primary-signature "$image"
+shasum -a 256 "$image"
