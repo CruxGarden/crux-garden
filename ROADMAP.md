@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**[Story mode](#story-mode) · deferred.** Daniel’s notes on the legend, Gyro, plasma life, restoring a Garden through creation and inviting others are preserved in the monorepo. Keep story mode optional and separate from the current Plasma Mood work.
+
 **December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
 
 **December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
@@ -63,6 +65,42 @@
 **Keep for evaluation · Gyro exploring at idle.** Daniel describes Gyro’s personality as **open curiosity**. Give him time to notice a flower and linger beside it. After Home sits unused, its panels could slip away while Gyro drifts among the flowers and illuminates their folds. The first input restores Home. Keep the experiment off by default. No decision on shipping it or setting a timeout. Never dismiss active work or a conversation.
 
 **Future comparison.** Try the same café at three quality levels using a real scene, a lower-cost render with baked lighting and a still fallback. Measure frame times, GPU load and power while idle, navigating and talking to Gyro. Keep interface rendering responsive if the scene needs to render less often. Check the experience from the couch with speakers, with sound off and with reduced motion. Review asset rights, runtime licensing and Mood package size before committing to a renderer.
+
+## Story mode
+
+**Finding Crux Garden · creative notes, December 12, 2026.** Daniel wants to keep this idea for later. Story mode would be an optional game and tutorial. The current priority is [Plasma](#plasma-mood), the living forest behind Home. Anyone should be able to enjoy the forest, its soundscape and weather, and use the full interface without starting a game.
+
+### The legend and the survivor
+
+You are looking for the legendary Crux Garden. On an alien planet, deep in a forest of plasma, you find the ruins of a great civilization. No one knows how much time has passed since it fell. Among the ruins you find Gyro. He is the only survivor of that civilization.
+
+Gyro tells you what happened. An inventor built the ultimate tool for creation. Evil corrupted the tool, and the civilization crumbled. Gyro remembers the world before the fall. Daniel cited the Lorax as a reference for the role Gyro plays in the telling. He witnessed what was lost and can tell you about it as you explore.
+
+**The flowers are alive.** They grow out of the ruins. Gyro and the flowers are made of the same substance, called **plasma**. The iridescence shared by the petals and his rings can let the player notice the connection before Gyro ever explains it. The significance of that connection is still open.
+
+**Gyro’s personality is open curiosity.** He can be fascinated by a flower in a place he has known for ages. In the optional idle study, Home recedes and he drifts toward the flowers, illuminating their folds and the haze around them. That small behavior can carry his character even outside story mode.
+
+### Curation as a way to learn
+
+Daniel imagines a game in which you curate your own Garden, gradually discover what happened, and invite people to visit. Bringing the Garden back to life could teach you how to use Crux Garden. The same power that once helped bring down a civilization might now help you restore what remains.
+
+The Garden could keep growing after the tutorial. What you actually make would shape the place over time. Daniel cited Animal Crossing for the pleasure of returning to a familiar place, seeing small changes, making it your own and having friends over. A visit should feel worthwhile even on a day when you make nothing.
+
+**Build it with the tools people get.** Use ordinary Schedules, [portable app definitions](#portable-app-definitions), Garden customization, Mood settings and the [same social features](#doing-things-together) that creators can use. [Gyro and the player](#designing-with-gyro) edit the same work. The native renderer draws the forest. If a story activity needs a new reusable capability, make it available to creators under the same permissions. A person should be able to inspect, change and reuse what they built during a lesson.
+
+### Ideas to try later
+
+These are examples from brainstorming. The quest sequence, rewards and ending are undecided.
+
+- **First light.** Meet Gyro and learn to talk with him. Build a lamp controller in the app builder for a ruined greenhouse, set a Schedule for sunset and adjust its glow. A dormant flower opens. Leave the story, change the Schedule by hand and see the greenhouse follow the new time. The lamp stays yours as an editable Crux.
+- **Recover the archives.** Learn Growth by revisiting an earlier version of something you made. Restoring a ruined structure might teach you to revise a creation. Reconnecting two places could introduce sharing and publishing when the player chooses.
+- **A record of creative life.** A painting could give a flower its colors. A vine could pulse to music you composed. An app could awaken a structure. A marked Growth version could produce a new branch. Return years later, follow a bloom to the original Crux and ask Gyro what he remembers.
+- **A shared Garden.** Invite friends to a greenhouse opening or a game night. Use Show and Tell, exchange specimens, restore a ruin together or design a treasure hunt. A collaboration might grow a species found in both Gardens. Let guests see only the space and work the host chose to share. The host decides what stays.
+- **Small discoveries.** A flower that opens at dusk might attract a creature. A visitor might leave a living gift. Seasons could reveal a new chamber. Let discoveries recur and let people take time away without penalty. Preserve dark, quiet spaces as the collection grows and give the owner control over what appears on a shared screen.
+
+### The hidden search
+
+Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
 
 ## Plasma Mood
 

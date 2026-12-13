@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**[Story mode](ROADMAP.md#story-mode) · deferred.** Daniel’s notes on the legend, Gyro, plasma life, restoring a Garden through creation and inviting others are preserved in the monorepo. Keep story mode optional and separate from the current Plasma Mood work.
+
 **December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
 
 **December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
@@ -49,6 +51,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 12, 2026 · Daniel asked to preserve the complete [story mode notes](ROADMAP.md#story-mode) in GitHub. The roadmap distinguishes the established premise from possible lessons, social activities, the hidden ARG and unresolved questions. The optional game remains deferred.
 
 - December 12, 2026 · Preserved the idle idea as an opt-in Understory study. Daniel calls Gyro’s personality “open curiosity”. An isolated offscreen Qt input test verified an interrupted departure, pointer and key wake, no click through, a second Return to enter conversation, and no idle during conversation or frozen motion. Try `--idle-seconds 90` or record `--film --idle-tour`. No changes to the default experience or installer builds.
 
