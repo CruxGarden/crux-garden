@@ -18,6 +18,10 @@ For a local rebuild, [assemble the source kit](../../../os/poc/README.md#rebuild
 
 At `15bd0d8`, [both installer and disk builds](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [all four standalone packages](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed. The installed application in each OS image checked its embedded assets and cancelled a simulated restart. The x86 builder also rendered Home, entered Gyro, returned and checked the first-frame marker. A boot from these new images and testing on physical hardware remain open.
 
+### 0.2.0-alpha.12 verification
+
+[Living Plasma Garden](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.12) includes Gyro, the flowers, local daylight, weather and idle exploration. [Build 12](https://github.com/CruxGarden/crux-garden/actions/runs/49137340811) verified all four full downloads. The public checker confirmed both signed manifests, the tag, the main commit and all four image links. The native Installer authenticated this release. The published source kit matched the device session and Home code at `f3d42ab`. The earlier boot and rollback results below apply to their original builds.
+
 ### 0.2.0-alpha.7 verification
 
 [Download the corrected preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7). [Candidate checks](https://github.com/CruxGarden/crux-garden/actions/runs/49056210191) and the [main build and publication](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) passed. The tag, signed feed and commit `e2d1485` matched. Verified both signed OCI manifest digests, all nine supporting assets and public byte ranges on all four images. The publisher checked each full download. Independently downloaded and verified both raw disk files.

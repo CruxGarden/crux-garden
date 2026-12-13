@@ -8,6 +8,8 @@
 
 ## Try Crux Garden OS
 
+[Living Plasma Garden preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.12) · Leave Home idle for 90 seconds to watch Gyro explore. Press **M** to enable sound.
+
 1. Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and find the newest **Crux Garden OS** preview.
 2. In the release description, choose **x86_64.iso** for an Intel or AMD PC or **arm64.iso** for a compatible ARM UEFI system. The links download from `iso.crux.garden`.
 3. Under **Assets**, download `SHA256SUMS` and `SHA256SUMS.sig` for that release. [Verify the image and install from USB or a VM](docs/projects/os/preview.md). Use a blank target disk.
