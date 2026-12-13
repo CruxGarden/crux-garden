@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Frosted Plasma panels](experiments/plasma-daylight/README.md#frosted-panels).** Daniel wants a quieter, unified surface so Gyro and the forest lead. The native study uses deep eucalyptus at night, muted sage by day and less reflected light on night rims. Use `--night` to hold the dark treatment or `--sunrise` to compare the two. The released Mood is unchanged.
+
 **December 13 · [Sunrise](experiments/plasma-daylight/README.md#sunrise).** The native daylight study now offers a 24-second dark-to-light preview. Warm light filters through the canopy, then settles into jade. Daniel wants the depth preserved with a quieter distant forest. A separate lens pass softens the far field while keeping the nearby flowers and Gyro sharp. No change to the released Mood.
 
 **December 13 · [Plasma daylight study](experiments/plasma-daylight/README.md).** Preserve depth and mystery as daylight comes through a dense green canopy. Gyro and the flowers share iridescent highlights. Daniel prefers muted sage panels that blend into the scene. The artificial fern border is gone. The released dark Mood stays unchanged.
@@ -113,6 +115,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Night study](experiments/plasma-daylight/README.md#frosted-panels).** Compared the original glass with two frosted tints at the same camera and lighting. The deeper tint gave the controls less visual weight. Verified byte-identical reproduction of the six patched inputs. Keep the original sunrise in commit `1738003` for comparison and the movies outside Git.
 
 **December 13 · [Sunrise verification](experiments/plasma-daylight/README.md#sunrise).** The patch reproduced all six source inputs byte for byte. Scene and Home → Gyro → Home checks passed on Apple M3 Pro. Captured `--film --sunrise --calm --hd --silent` with and without `--idle-tour`. Both local MP4s decoded to 720 frames each. Verify the glass contrast during the ink change on a real TV and profile the new rear pass on modest hardware before integration.
 

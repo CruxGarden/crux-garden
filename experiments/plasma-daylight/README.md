@@ -10,6 +10,14 @@ Gyro and the flowers share the same iridescent film. Preserve narrow gold and vi
 
 Use muted, translucent sage for the panels, deep green for their text and pearl for labels seen directly against the forest. Keep the brightest highlights on Gyro and the petals. Adjust the study's named glass values in the generated `tv/Palettes.js` under `daylight`. Before integration expose them through the Mood editor and verify contrast during weather changes and across the full animation.
 
+## Frosted panels
+
+Preview night with `"$app" --night --calm --silent`. For a matched capture, use `--still 0 --hd --night --calm --silent`. The same frame starts the sunrise. Without either flag the study still opens in daylight. If both flags are present sunrise takes priority.
+
+Use the same frosted surface and tint opacity in both lighting conditions. At night the tint deepens from sage to eucalyptus, refraction recedes, and the rims pick up just a trace of the pearl. Keep the brightest iridescence on Gyro and the flowers. The panel labels use cooler, softer inks at night. Keep the floating greeting and date independent of the panel palette.
+
+The first night trial used a lighter green that gave the panels too much visual weight. In matched 1080p snapshots of the original glass and the deeper frost, the brightest pixel along the central search rim fell from 0.327 to 0.068 in relative luminance. The search label still had about 8:1 contrast in that frame, estimated from peak label and median panel luminance. This is a visual study. Check other frames and the change of text color on a real TV before adopting it.
+
 ## Sunrise
 
 Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The camera stays in the daylight study’s framing so the transition never swaps scenes. Reduced motion starts in daylight. The default study without this flag still opens in daylight. The capture uses a fixed morning time. This is a preview of the lighting change only, with no new scheduling or settings behavior.

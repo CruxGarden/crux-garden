@@ -400,7 +400,7 @@
 
 --- a/tv/Home.qml
 +++ b/tv/Home.qml
-@@ -16,9 +16,21 @@
+@@ -16,9 +16,23 @@
      readonly property var tokens: catalog.mood
      readonly property var sw: Palette.swatches[1]
 -    readonly property color ink: sw[10]
@@ -408,25 +408,27 @@
 -    readonly property color fieldTint: sw[1]
 +    // An accelerated morning for the study. Keep the normal preview in daylight.
 +    readonly property bool sunrise: Qt.application.arguments.indexOf("--sunrise") >= 0
++    readonly property bool night: !sunrise && Qt.application.arguments.indexOf("--night") >= 0
 +    readonly property var sky: Palette.daylight
-+    readonly property real dawn: sunrise && !systemStill ?
++    readonly property real dawn: night ? 0 : sunrise && !systemStill ?
 +        Math.min(1,Math.max(0,(fieldTime-sky.firstLight)/(sky.fullSun-sky.firstLight))) : 1
 +    readonly property real glassLight: smooth((dawn-sky.tintMidpoint)/sky.tintSpan+.5)
++    function material(low, high) { return low + (high-low)*glassLight }
 +    readonly property bool morning: glassLight >= sky.inkThreshold
-+    readonly property color nightTint: sw[1]
++    readonly property color nightTint: sky.nightTint
 +    readonly property color dayTint: sky.tint
-+    readonly property color ink: morning ? sky.ink : sw[10]
-+    readonly property color mint: morning ? sky.accent : sw[5]
++    readonly property color ink: morning ? sky.ink : sky.nightInk
++    readonly property color mint: morning ? sky.accent : sky.nightAccent
 +    readonly property color fieldTint: Qt.rgba(
-+        nightTint.r + (dayTint.r-nightTint.r)*glassLight,
-+        nightTint.g + (dayTint.g-nightTint.g)*glassLight,
-+        nightTint.b + (dayTint.b-nightTint.b)*glassLight, 1)
++        material(nightTint.r, dayTint.r),
++        material(nightTint.g, dayTint.g),
++        material(nightTint.b, dayTint.b), 1)
      readonly property color pane: sw[4]
 -    readonly property color soft: Qt.alpha(ink,.78)
-+    readonly property color soft: morning ? sky.secondaryInk : Qt.alpha(ink,sky.nightSecondary)
++    readonly property color soft: morning ? sky.secondaryInk : sky.nightSecondaryInk
      readonly property color glazed: Qt.alpha(mint,.13)
      readonly property color rule: Qt.alpha(ink,.22)
-@@ -26,8 +38,9 @@
+@@ -26,8 +40,9 @@
      readonly property bool rendering: board.supported
      readonly property string issue: board.renderError
 +        || (deep.status === ShaderEffect.Error ? deep.log || "Canopy shader failed" : "")
@@ -434,11 +436,11 @@
          || (vista.status === ShaderEffect.Error ? vista.log || "Gyro shader failed" : "")
 -    property date now: new Date()
 -    Timer { interval: 1000; running: !controlled; repeat: true; onTriggered: win.now=new Date() }
-+    property date now: sunrise && capture ? new Date(2026,11,13,6,18) : new Date()
++    property date now: (sunrise || night) && capture ? new Date(2026,11,13,6,18) : new Date()
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -237,6 +250,33 @@
+@@ -237,6 +252,33 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -472,41 +474,51 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -281,4 +321,5 @@
+@@ -281,4 +323,5 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
          property real showUI: win.showUI
          property real focusTravel: win.shot
-@@ -305,4 +346,5 @@
+@@ -305,4 +348,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -319,4 +361,5 @@
+@@ -319,4 +363,6 @@
          property vector4d camera: Qt.vector4d(vista.width,vista.height,vista.scene,win.elapsed)
          property variant panorama: vista.panorama
-+        property real glassLight: win.glassLight
++        property real edgeMix: win.material(win.sky.nightRim, win.sky.dayRim)
++        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -344,5 +387,5 @@
+@@ -344,5 +390,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
-+        theme: win.glassLight > 0.25 ? win.sky.theme : "dark"
++        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +393,6 @@
+@@ -350,6 +396,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
 -        frost: .31
-+        tintOpacity: win.sky.nightTintOpacity+(win.sky.tintOpacity-win.sky.nightTintOpacity)*win.glassLight
-+        frost: win.sky.nightFrost+(win.sky.frost-win.sky.nightFrost)*win.glassLight
++        tintOpacity: win.sky.tintOpacity
++        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -396,6 +439,6 @@
+@@ -360,6 +406,6 @@
+         pointerPull: false
+         pointerDrop: false
+-        refraction: 1.63
+-        dispersion: .32
++        refraction: win.material(win.sky.nightRefraction, win.sky.refraction)
++        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
+         pearlTint: win.mint
+         pearlescence: .06
+@@ -396,6 +442,6 @@
              y: 23-91*win.clockTravel
              spacing: 17
 -            Label { text: Qt.formatTime(win.now,"h:mm AP"); color: win.ink; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
@@ -515,7 +527,7 @@
 +            Icon {anchors.verticalCenter: parent.verticalCenter; width: 18; inkColor: win.sw[10]; pathData: "M3 5 H13 M18 5 H21 M3 12 H6 M11 12 H21 M3 19 H12 M17 19 H21 M18 5 A2.5 2.5 0 1 1 13 5 A2.5 2.5 0 1 1 18 5 M11 12 A2.5 2.5 0 1 1 6 12 A2.5 2.5 0 1 1 11 12 M17 19 A2.5 2.5 0 1 1 12 19 A2.5 2.5 0 1 1 17 19"}
              Image { id: mark; source: scenePath+"mark.png"; width: 40; height: 40; mipmap: true }
          }
-@@ -404,9 +447,9 @@
+@@ -404,9 +450,9 @@
              x: 64-315*win.dateTravel; y: 113
              text: Qt.formatDate(win.now,"dddd, MMMM d").toUpperCase()
 -            font.pixelSize: 12; font.letterSpacing: 2.35; color: win.mint
@@ -527,7 +539,7 @@
 +            x: 60-490*win.greetingTravel; y: 143; color: win.sw[10]
              text: (win.now.getHours()<12?"Good morning,":win.now.getHours()<17?"Good afternoon,":"Good evening,")+"\nDaniel"
              font.family: wordmarkFamily; font.pixelSize: 62
-@@ -525,9 +568,9 @@
+@@ -525,9 +571,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -539,7 +551,7 @@
 +            Label { text: win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -543,5 +586,5 @@
+@@ -543,5 +589,5 @@
                  font.pixelSize: 31
                  opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
 -                text: modelData[2]
@@ -548,36 +560,37 @@
              }
 --- a/tv/silver.frag
 +++ b/tv/silver.frag
-@@ -11,4 +11,5 @@
+@@ -11,4 +11,6 @@
     vec4 pearl;
     vec4 dark;
-+   float glassLight;
++   float edgeMix;
++   float sheen;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -81,8 +82,8 @@
+@@ -81,8 +83,8 @@
      float top=1.-qt_TexCoord0.y;
      float light=.28+.72*top;
 -    float alpha=.21+.10*top+.22*gl;
 -    vec3 c=mix(dark.rgb,front*vec3(.74,.91,1.),light*.74);
 -    c+=pearl.rgb*.23*pow(top,7.);
 -    c+=pearl.rgb*(.28*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
-+    float alpha=mix(.21+.10*top+.22*gl,.19+.19*top+.14*gl,glassLight);
-+    vec3 c=mix(dark.rgb,front*vec3(.74,.91,1.),light*mix(.74,.11,glassLight));
-+    c+=mix(pearl.rgb*.23,vec3(.71,.91,.64)*.062,glassLight)*pow(top,7.);
-+    c+=mix(pearl.rgb,vec3(.58,.9,.61),glassLight)*(mix(.28,.12,glassLight)*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
++    float alpha=.19+.19*top+.14*gl;
++    vec3 c=mix(dark.rgb,front*vec3(.74,.91,1.),light*.11*sheen);
++    c+=vec3(.71,.91,.64)*.062*sheen*pow(top,7.);
++    c+=vec3(.58,.9,.61)*sheen*(.12*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
      float lip=1.-smoothstep(w-halfAA,w+halfAA,sd);
      if(lip>0.){
-@@ -104,5 +105,6 @@
+@@ -104,5 +106,6 @@
          alloy+=vec3(.84,.94,.99)*(.15*facing*line+.31*glint*line);
          alloy+=pearl.rgb*(.09+.25*pow(.5+.5*cos(xy.x*15.+xy.y*5.+camera.w*.51),22.));
 -        c=mix(c*alpha,alloy,lip);
 +        vec3 dew=.62+.37*cos(vec3(.13,1.49,3.1)+normal.x*1.9+xy.x*6.2+xy.y*2.3);
-+        c=mix(c*alpha,mix(alloy,alloy*.52+dew*.29+dark.rgb*.16,glassLight),lip);
++        c=mix(c*alpha,mix(dark.rgb,alloy*.52+dew*.29+dark.rgb*.16,edgeMix),lip);
          alpha=mix(alpha,1.,lip);
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,21 @@
+@@ -5,2 +5,32 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -588,10 +601,21 @@
 +    fullSun: 21,
 +    tintMidpoint: .57,
 +    tintSpan: .22,
-+    inkThreshold: .646,
-+    nightTintOpacity: .56,
-+    nightFrost: .31,
-+    nightSecondary: .78,
++    inkThreshold: .57,
++    // One frosted surface, with a quieter edge under the pearl at night.
++    nightTint: "#223d37",
++    nightInk: "#d1e1d9",
++    nightAccent: "#a3cdb9",
++    nightSecondaryInk: "#b7ccc0",
++    nightRim: .28,
++    dayRim: 1,
++    nightSheen: .49,
++    daySheen: 1,
++    nightFrost: .64,
++    refraction: 1.63,
++    nightRefraction: 1.14,
++    dispersion: .32,
++    nightDispersion: .23,
 +    ink: "#09251d",
 +    accent: "#073c2d",
 +    tint: "#a5ceb0",

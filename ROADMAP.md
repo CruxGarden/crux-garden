@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Frosted Plasma panels](experiments/plasma-daylight/README.md#frosted-panels).** Daniel wants a quieter, unified surface so Gyro and the forest lead. The native study uses deep eucalyptus at night, muted sage by day and less reflected light on night rims. Use `--night` to hold the dark treatment or `--sunrise` to compare the two. The released Mood is unchanged.
+
 **December 13 · [Sunrise](experiments/plasma-daylight/README.md#sunrise).** The native daylight study now offers a 24-second dark-to-light preview. Warm light filters through the canopy, then settles into jade. Daniel wants the depth preserved with a quieter distant forest. A separate lens pass softens the far field while keeping the nearby flowers and Gyro sharp. No change to the released Mood.
 
 **December 13 · [Plasma daylight study](experiments/plasma-daylight/README.md).** Preserve depth and mystery as daylight comes through a dense green canopy. Gyro and the flowers share iridescent highlights. Daniel prefers muted sage panels that blend into the scene. The artificial fern border is gone. The released dark Mood stays unchanged.
