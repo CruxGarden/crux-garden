@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Dependency review](docs/projects/dependency-review.md).** No packaging blocker found in the four Fedora preview RPMs. Mac and Windows need Qt source evidence and platform-specific review. OS alpha.12 includes OpenH264 on both architectures. [Draft #4](https://github.com/CruxGarden/crux-garden/pull/4) isolates the OS fix from [desktop draft #3](https://github.com/CruxGarden/crux-garden/pull/3). Merging #4 into main triggers publication. Keep both drafts unmerged pending Daniel's decision.
+
 **December 13 · [Desktop license checks](experiments/home-audit/sources/reviewed.tsv).** Mac and Windows packaging now checks 49 distinct Qt third-party records across four packages, requires the reviewed Qt license options and rejects unexpected binaries. Added missing credits and excluded optional DirectX compilers from Windows Installer. Release approval remains separate.
 
 **December 13, 2026 · [Public Fedora checks](https://github.com/CruxGarden/crux-garden/actions/runs/49145760836) passed on x86_64 and aarch64.** Both installed the published Home 0.1.23 and Installer 0.1.6, rendered all three scenes and removed both apps. [Windows Installer 0.1.9](https://github.com/CruxGarden/crux-garden/actions/runs/49144988654/job/151178653497) restored the missing garden and Gyro. [Home 0.1.24](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983) passed all package and assembly checks. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) remains a draft. No OS or Fedora release changed.
@@ -287,6 +289,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13 · [Review outcome](docs/projects/dependency-review.md).** Keep project code MIT. The examined native desktop modules offer LGPLv3. Use the [reviewed terms](experiments/home-audit/sources/reviewed.tsv) for packaging. Outstanding gates include corresponding source, library replacement, Mac header terms and Windows redistribution rights. Separately refer historical OS codec delivery to counsel and verify the [stub builds](https://github.com/CruxGarden/crux-garden/pull/4).
 
 **December 13 · Dependency review.** Replayed the checks on Home 0.1.24, local Mac Installer 0.1.9 and Windows Installer 0.1.9. The last failed for exactly the three optional compiler DLLs. Recheck the new package on Windows. The prior Mac job was cancelled. All 85 focused tests passed. See the [packaging rules](experiments/home-audit/sources/README.md#packaged-notices-and-sources).
 

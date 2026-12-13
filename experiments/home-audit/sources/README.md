@@ -4,6 +4,8 @@ Use this alongside the [binary inventory](../README.md) for standalone Home. It 
 
 ## Packaged notices and sources
 
+The [December 13 review](../../../docs/projects/dependency-review.md) records the license choices and remaining holds. [reviewed.tsv](reviewed.tsv) pins the attribution IDs and declared expressions seen in each product. A new record, changed terms or missing record stops packaging. Recheck its source, actual use, notices, any alternatives and the source delivery path before changing that table. The review command can still inspect an unapproved inventory. Never approve a table by regenerating it blindly.
+
 [The package step](bundle.py) runs against deployed Qt files before signing the Mac app or building Windows Setup. Home uses qtbase, qtdeclarative, qtsvg and qtmultimedia. Installer omits qtmultimedia. Each build requires the matching Qt 6.9.3 SDK and Python 3.11 or later. To work offline, point `CRUX_QT_ARCHIVES` at a folder containing the [pinned source archives](SHA256SUMS). Otherwise the script downloads these archives from Qt over HTTPS. Each file is checked before use.
 
 The installed licenses folder contains `Qt-Third-Party-Notices.txt`. The package job retains the same file with the platform source archives and `audit.json` under `qt/`. Assembly rechecks Home's platform, product, archive set and hashes. It records source and notice digests per target in `Home.json`. Fedora uses the system Qt packages.
@@ -118,4 +120,4 @@ The identifier-only records agreed with the package license fields in both SDKs.
 | unicode-character-database, unicode-cldr | Unicode-3.0.txt |
 | wintab (Windows) | LicenseRef-Lcs-Telegraphics.txt |
 
-These checks establish the provenance of the candidate texts. Final notice selection still needs review. Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, review the [reconstructed revision evidence](#reconstructing-the-sdk-revisions) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.
+These checks establish the provenance of the candidate texts. The [December 13 review](../../../docs/projects/dependency-review.md#desktop-qt-review) records the identifier-only decisions. Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, review the [reconstructed revision evidence](#reconstructing-the-sdk-revisions) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.

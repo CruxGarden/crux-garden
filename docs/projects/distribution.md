@@ -2,6 +2,8 @@
 
 Start with [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) for public downloads. For an OS preview, follow the four image links in its description. [Choose and verify an image](os/preview.md) before writing it. An Actions artifact is a short-lived test build.
 
+Before promotion check the [dependency review](dependency-review.md) for the exact channel. The desktop packages and the complete OS image have different redistribution requirements.
+
 ## Example · Changing how Gyro moves in Home
 
 1. Change the renderer in `apps/home-desktop/main.cpp` on a `codex/` branch and push. This file starts the OS and standalone Home workflows. Review the tests, downloaded candidates and [changes in the PR](https://github.com/CruxGarden/crux-garden/pull/2). There is no public release at this point.
