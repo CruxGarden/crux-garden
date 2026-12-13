@@ -4,9 +4,9 @@ This branch promotes the [Plasma Garden](../plasma-garden/README.md) study into 
 
 ## Try the demo
 
-Start with a keyboard and pointer. Use invented information on shared screens. This is a scripted demo with no microphone capture, model calls or personal media. Layout and display choices persist in the desktop study profile. The OS uses session choices. A restart clears the sample conversation session by default.
+Start with a keyboard and pointer. Use invented information on shared screens. This is a scripted demo with no microphone capture, model calls or personal media. Layout, display and icon choices persist in the desktop study profile. The OS uses session choices. A restart clears the sample conversation session by default.
 
-1. Pick the sliders at the top or press **U**. Choose a layout, display and lighting. Use the arrows and Return, or click. Try **D** for day or night, **C** for a display, **S** to swap sides, **N** to advance the carousel, **M** for sound and **W** for rain. Close settings before trying the shortcuts.
+1. Pick the sliders at the top or press **U**. Choose a layout, display, lighting and icon color. Use the arrows and Return, or click. Try **D** for day or night, **C** to toggle the Home display or cycle icon colors in Apps, **S** to swap sides, **N** to advance the carousel, **M** for sound and **W** for rain. Close settings before trying the shortcuts.
 2. Move left and right across the tabs. In Library or Apps, use Down to browse, arrows to move, Return to open a preview and Escape to go back. Click any card directly. Left and Right browse the examples. Choose **Open sample chat** for the related conversation. These twelve previews illustrate content and do not launch software or play media.
 3. Click Gyro, use the search icon or press Space. Switch Focus and Chat with Tab outside a field. Press Return to focus the input and Return again to submit. Ask about flowers or game night. In Chat, choose History or press Ctrl+H outside a field. Use arrows and Return, or search and click a title. Ctrl+N creates a thread on Linux and Windows. Use Command+N on Mac.
 4. Escape steps back. **H** hides or restores Home. On the OS, **F8** shows performance and **F12** opens system controls. The desktop accepts **Q** to quit. These letter shortcuts are inactive while typing.
@@ -51,9 +51,9 @@ The study uses the same animated landscape for the feature and Home picture. Thr
 
 ### Apps in the garden
 
-Keep the forest visible between eight illustrated objects. The earlier grid of large square panels made the glass the dominant feature. Use translucent layers, a fine iridescent edge and a soft shadow on each silhouette. Only the focused app gets a frosted label. Lift it slightly and let its pigment come through as the light catches it. Reduced motion skips the transition. The label and size difference keep focus visible without relying on hue.
+Keep the forest visible between eight illustrated objects. Give the silhouettes the same dense frost as the panels. Each SVG supplies a relief mask, inset details and a rim. The shader combines them with the panel tint and a pigment for each app. A soft shadow grounds each shape. Keep the brightest reflections on Gyro. Only the focused app gets a frosted label. The label and change in size keep focus visible without relying on hue.
 
-The study defaults to a subdued palette. Compare full color with `--prism`. Use `--app-tour` to move across the eight apps during a sunrise recording. Validate the two treatments from the couch, especially where the label crosses a bright leaf. Neither palette is final.
+Open **Apps → Settings → Icons** or press **C** while viewing Apps. **Bloom** is the default. It mixes rose, apricot, blue, violet, green and gold with the panel tint. **Mist** draws the icons closer to the panel color. **Prism** uses the strongest pigmentation. The Plasma Mood owns the pigments and blend strengths in `daylight.icons`. Check all three on the same screen at night and in daylight. Use `--apps` with `--mist` or `--prism` for repeatable comparisons. Use `--app-tour` to move across the eight apps during a sunrise recording.
 
 In Apps, press Down or Return to move from the tabs into the grid, then use the arrows. Up from the first row or Escape returns to the header. Pointer movement focuses an icon. Click or press Return on a focused item to open its example. Space and the live Gyro still start the scripted conversation. These are examples with related sample conversations.
 
@@ -84,7 +84,7 @@ Identify the participant, distinguish a person from an AI, and show clearly when
 
 ### Desktop study options
 
-Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. A click selects an option directly. Return or Escape closes the chooser. The normal desktop study remembers the two choices in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
+Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. A click selects an option directly. Return or Escape closes the chooser. The normal desktop study remembers layout, display and icon finish in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
 
 | Preview | How to see it |
 | --- | --- |

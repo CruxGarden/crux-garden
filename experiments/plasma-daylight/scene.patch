@@ -518,10 +518,10 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,13 +58,185 @@
+@@ -37,13 +58,206 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
-+    // Home remembers only the arrangement and content choice. Recordings and
++    // Home remembers the layout, content and icon finish. Recordings and
 +    // the packaged smoke test never read the viewer's settings.
 +    readonly property var args: Qt.application.arguments
 +    readonly property bool layoutTour: args.includes("--layout-tour")
@@ -539,7 +539,15 @@
 +    property int arrangement: args.includes("--swap") ? 2 : (explicitLayout && startTab===0 && !layoutTour && !tabTour && !carouselTour) ? 1 : 0
 +    property int choice: sample
 +    property bool customizing: args.includes("--customize")
-+    onCustomizingChanged: if(customizing) activeTab=0
++    property int finish: args.includes("--mist") ? 0 : args.includes("--prism") ? 2 : 1
++    readonly property var settingsRows: [layouts, choices, lighting, icons.finishes]
++    readonly property var settingsValues: [arrangement, choice, lightChoice, finish]
++    onCustomizingChanged: if(customizing) choiceRow=activeTab===2 ? 3 : 0
++    Shortcut {
++        sequence: "C"; autoRepeat: false
++        enabled: win.headerEnabled && win.activeTab===2
++        onActivated: win.choose(3,(win.finish+1)%win.icons.finishes.length)
++    }
 +    property int choiceRow: 0
 +    readonly property bool storeEnabled: !capture && !args.includes("--smoke-test") &&
 +        !args.includes("--check-device") && !args.includes("--check-demo") && !television && !explicitLayout
@@ -564,12 +572,25 @@
 +            const kind=Number(memory.value("content",0))
 +            if(Number.isInteger(mode) && mode>=0 && mode<layouts.length) arrangement=mode
 +            if(Number.isInteger(kind) && kind>=0 && kind<choices.length) choice=kind
++            if(!args.includes("--mist") && !args.includes("--prism")) {
++                const saved=icons.finishes.indexOf(memory.value("iconFinish","Bloom"))
++                if(saved>=0) finish=saved
++            }
 +            layoutTime=layoutTarget
 +        }
 +    }
 +    function choose(row, value) {
 +        choiceRow=row
++        if(row===3) {
++            finish=value
++            if(storeEnabled) {
++                memory.setValue("iconFinish",icons.finishes[value])
++                memory.sync()
++            }
++            return
++        }
 +        if(row===2) { lightChoice=value; return }
++        activeTab=0
 +        if(row===0) arrangement=value
 +        else {
 +            choice=value
@@ -590,8 +611,8 @@
 +            if(activeTab===2) appIndex=preview-4
 +            else libraryIndex=preview
 +        } else if (customizing) {
-+            const count=choiceRow===0 ? layouts.length : choiceRow===1 ? choices.length : lighting.length
-+            choose(choiceRow, ((choiceRow===0 ? arrangement : choiceRow===1 ? choice : lightChoice)+step+count)%count)
++            const count=settingsRows[choiceRow].length
++            choose(choiceRow,(settingsValues[choiceRow]+step+count)%count)
 +        } else if(activeTab===1 && libraryIndex>0) {
 +            libraryIndex=Math.max(1,Math.min(3,libraryIndex+step))
 +        } else if(activeTab===2 && appIndex>=0) {
@@ -678,7 +699,7 @@
 +    }
 +    Shortcut { sequence: "D"; autoRepeat: false; enabled: win.headerEnabled || (win.customizing && !win.menuOpen); onActivated: win.lightChoice=win.lightChoice===1?0:1 }
 +    function vertical(step) {
-+        if(customizing) choiceRow=Math.max(0,Math.min(2,choiceRow+step))
++        if(customizing) choiceRow=Math.max(0,Math.min(settingsRows.length-1,choiceRow+step))
 +        else if(activeTab===1) libraryIndex=step<0 ? (libraryIndex>0 ? 0 : -1) : libraryIndex<0 ? 0 : Math.max(1,libraryIndex)
 +        else if(step<0) appIndex=Math.max(-1,appIndex-4)
 +        else if(appIndex<0) appIndex=0
@@ -709,14 +730,14 @@
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -61,5 +254,5 @@
+@@ -61,5 +275,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -103,9 +296,62 @@
+@@ -103,9 +317,62 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !weatherTour && !noWeather && !frozen && !weatherActive
@@ -780,7 +801,7 @@
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,25 +369,44 @@
+@@ -123,25 +390,44 @@
      }
      function toggleHome() {
 +        if(preview>=0) { preview=-1; return }
@@ -835,7 +856,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,4 +416,195 @@
+@@ -151,4 +437,195 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
@@ -1031,7 +1052,7 @@
 +    }
      property real localTime: 0
      property real advance: 0
-@@ -158,12 +614,8 @@
+@@ -158,12 +635,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -1044,27 +1065,27 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -174,5 +626,5 @@
+@@ -174,5 +647,5 @@
      readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
      readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
 -    readonly property real level: systemStill?0:rhythm(localTime)*shot
 +    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
      readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
      function smooth(p) {
-@@ -200,4 +652,6 @@
+@@ -200,4 +673,6 @@
      }
      function leave() {
 +        micPreview=false
 +        clearInput()
          if(!engaged)return
          engaged=false
-@@ -205,4 +659,5 @@
+@@ -205,4 +680,5 @@
      }
      function tick(dt) {
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -214,12 +669,21 @@
+@@ -214,12 +690,21 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -1093,7 +1114,7 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +701,34 @@
+@@ -237,6 +722,34 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -1128,20 +1149,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +739,5 @@
+@@ -247,4 +760,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +758,5 @@
+@@ -265,5 +779,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +774,85 @@
+@@ -281,11 +795,85 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -1156,27 +1177,27 @@
          anchors.fill: parent
      }
 +    component Customize: Rectangle {
-+        implicitWidth: 574; implicitHeight: 174
++        implicitWidth: 574; implicitHeight: 214
 +        color: win.fieldTint; radius: win.sky.sheetRadius
 +        border.color: win.sky.rule
 +        MouseArea { anchors.fill: parent }
 +        Label {
-+            x: 21; y: 140; color: win.quietInk
++            x: 21; y: 180; color: win.quietInk
 +            text: "D   Light      M   Sound      W   Rain      H   Explore"
 +        }
 +        Item {
 +            visible: television
-+            x: 432; y: 130; width: 124; height: 38
++            x: 432; y: 170; width: 124; height: 38
 +            Label { anchors.centerIn: parent; text: "System   F12"; color: win.mint }
 +            Tap { label: "System controls"; onClicked: deviceOverlay.item.openMenu() }
 +        }
 +        Repeater {
-+            model: 3
++            model: win.settingsRows.length
 +            delegate: Item {
 +                id: line
 +                required property int index
 +                readonly property bool current: win.choiceRow===index
-+                readonly property string title: ["Layout","Display","Light"][index]
++                readonly property string title: ["Layout","Display","Light","Icons"][index]
 +                x: 16; y: 12+index*40
 +                Label {
 +                    text: line.title; x: 5; height: 34
@@ -1186,13 +1207,13 @@
 +                Row {
 +                    x: 88; spacing: 4
 +                    Repeater {
-+                        model: line.index===0 ? win.layouts : line.index===1 ? win.choices : win.lighting
++                        model: win.settingsRows[line.index]
 +                        delegate: Rectangle {
 +                            required property int index
 +                            required property string modelData
-+                            readonly property bool chosen: line.index===0 ? win.arrangement===index :
-+                                line.index===2 ? win.lightChoice===index : win.arrangement!==0 && win.choice===index
-+                            width: 456/(line.index===1?5:3)-4; height: 34; radius: height/2
++                            readonly property bool chosen: win.settingsValues[line.index]===index &&
++                                (line.index!==1 || win.arrangement!==0)
++                            width: 456/win.settingsRows[line.index].length-4; height: 34; radius: height/2
 +                            color: chosen ? (win.morning ? win.sky.selected : win.sky.nightSelection) : "transparent"
 +                            border.color: chosen && line.current ? (win.morning ? win.sw[10] : win.sky.nightSelectionLine) : "transparent"
 +                            Label {
@@ -1227,13 +1248,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +872,5 @@
+@@ -305,4 +893,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +884,10 @@
+@@ -316,7 +905,10 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1244,14 +1265,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +895,5 @@
+@@ -324,5 +916,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +901,9 @@
+@@ -330,7 +922,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -1264,14 +1285,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +917,5 @@
+@@ -344,5 +938,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +923,6 @@
+@@ -350,6 +944,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1280,7 +1301,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +933,6 @@
+@@ -360,6 +954,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1289,7 +1310,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +945,288 @@
+@@ -372,93 +966,294 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1566,7 +1587,13 @@
 +                                origin: Qt.point(0,0); corner: 0
 +                                panorama: mark
 +                                artwork: 20+appTile.emphasis
-+                                sheen: win.args.includes("--prism") ? 1 : win.icons.focus.colour
++                                pearl: win.icons.pigments[appTile.modelData.role] || win.mint
++                                edgeMix: win.glassLight
++                                sheen: win.icons.strength[win.finish]
++                                Behavior on sheen {
++                                    enabled: !win.systemStill && !win.capture && !win.frozen
++                                    NumberAnimation { duration: win.icons.focus.focusSeconds*1000; easing.type: Easing.InOutSine }
++                                }
 +                            }
 +                        }
 +                        Item {
@@ -1661,7 +1688,7 @@
 +            }
          }
      }
-@@ -469,7 +1237,124 @@
+@@ -469,7 +1264,124 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -1787,7 +1814,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1364,7 @@
+@@ -479,6 +1391,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -1797,7 +1824,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1373,39 @@
+@@ -487,8 +1400,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1835,11 +1862,11 @@
 +    Loader {
 +        active: win.customizing
 +        anchors.horizontalCenter: parent.horizontalCenter
-+        y: 348
++        y: 308
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1413,306 @@
+@@ -496,20 +1440,306 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        enabled: win.engaged && !win.menuOpen
@@ -2157,7 +2184,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +1728,9 @@
+@@ -525,9 +1755,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2172,7 +2199,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +1745,7 @@
+@@ -542,7 +1772,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
@@ -2204,7 +2231,7 @@
 +vec3 rimMetal(vec3 d,vec2 outwards,vec2 xy,float x){
      float a=clamp(x,-.999,.999);
      vec3 tangent=vec3(-outwards.y,outwards.x,0.);
-@@ -61,5 +64,137 @@
+@@ -61,5 +64,139 @@
      return color*.91+vec3(.044,.068,.075)+pearl.rgb*.16*pow(abs(a),6.);
  }
 +// Sample event artwork. The ridgelines and their reflection share one profile.
@@ -2313,36 +2340,38 @@
 +    return mix(col,vec3(.013,.05,.06),shade)+.038*grain;
 +}
 +
-+// The illustration is premultiplied. Gather bright nearby edges for a
-+// narrow halo and let a reflection travel over them while the icon lifts.
-+vec4 appGlass(vec2 st,float focus){
-+    vec2 p=(st-.5)*1.24+.5;
-+    vec4 ink=texture(panorama,p);
-+    vec4 nearby=vec4(0.);
-+    for(int i=0;i<8;i++){
-+        float a=float(i)*PI*.25;
-+        vec2 dir=vec2(cos(a),sin(a));
-+        nearby+=texture(panorama,p+.035*dir)*.08+texture(panorama,p+.09*dir)*.045;
-+    }
-+    float band=exp(-sq((p.x+.34*p.y-.07-focus*1.25)*6.))*sin(PI*focus);
-+    // Sea-glass tint at rest. Focus restores the pigment of the object.
-+    float value=dot(ink.rgb,vec3(.30,.53,.17));
-+    vec3 pearlTint=mix(vec3(.44,.88,.87),vec3(.99,1.,.84),smoothstep(.22,.95,value));
-+    vec3 rgb=mix(pearlTint*value,ink.rgb,mix(sheen,1.,focus));
-+    rgb+=ink.a*vec3(.75,1.,.90)*band*.45;
-+    rgb+=nearby.rgb*(.065+.085*focus);
-+    float shade=texture(panorama,p-vec2(0.,.038)).a;
-+    return vec4(rgb,ink.a+(.15*nearby.a+.34*shade)*(1.-ink.a));
++// A softly lit, opaque face with the same eucalyptus / sage tint as
++// the panels. Focus lifts the whole object without a traveling glint.
++vec4 appFrost(vec2 st,float focus){
++    vec2 p=(st-.5)*1.20+.5;
++    vec4 texel=texture(panorama,p);
++    vec3 mask=texel.rgb/max(texel.a,.001);
++    float lift=1.-.68*p.y-.32*p.x;
++    float colour=min(1.,sheen*(1.+focus*.13));
++    vec3 dye=pearl.rgb*mix(.70,.94,edgeMix);
++    vec3 pigment=mix(dark.rgb,dye,colour);
++    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))))-.5;
++    float relief=.17*(lift-.42)+.24*(mask.r-.53)+.03*focus+.022*grain;
++    vec3 body=pigment*(1.-.075*edgeMix)+vec3(.87,1.,.94)*relief;
++    body+=.04*vec3(.79,.92,1.)*exp(-sq((p.x+.48*p.y-.46)*3.));
++    vec3 edge=mix(vec3(.47,.68,.62),vec3(.82,.94,.80),edgeMix);
++    edge+=.088*cos(vec3(.3,1.8,3.6)+p.x*4.1+p.y*1.8);
++    edge=mix(edge,pearl.rgb*.86+.18,colour*.78);
++    vec3 inlay=mix(vec3(.79,.89,.83),vec3(.13,.28,.22),edgeMix);
++    inlay=mix(inlay,mix(pearl.rgb*.28+.72,pearl.rgb*.21+.03,edgeMix),colour);
++    vec3 rgb=mix(mix(body,edge,mask.b*.89),inlay,mask.g*.93);
++    float shadow=texture(panorama,p-vec2(0.,.032)).a;
++    return vec4(rgb*texel.a*.96,texel.a*.96+.25*shadow*(1.-texel.a));
 +}
 +
  void main(){
 +    if(artwork>=20.){
-+        fragColor=appGlass(qt_TexCoord0,artwork-20.)*qt_Opacity;
++        fragColor=appFrost(qt_TexCoord0,artwork-20.)*qt_Opacity;
 +        return;
 +    }
      vec2 sz=region.zw;
      vec2 p=(qt_TexCoord0-.5)*sz;
-@@ -76,4 +211,26 @@
+@@ -76,4 +213,26 @@
      float halfAA=.76*aa;
      float cover=smoothstep(-halfAA,halfAA,sd);
 +    if(artwork>.5){
@@ -2369,7 +2398,7 @@
 +    }
      float inset=max(0.,sd-w);
      float gl=exp(-sq((inset-1.)/1.8));
-@@ -81,8 +238,9 @@
+@@ -81,8 +240,9 @@
      float top=1.-qt_TexCoord0.y;
      float light=.28+.72*top;
 -    float alpha=.21+.10*top+.22*gl;
@@ -2383,14 +2412,14 @@
 +    c+=vec3(.58,.9,.61)*sheen*(.12*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
      float lip=1.-smoothstep(w-halfAA,w+halfAA,sd);
      if(lip>0.){
-@@ -97,5 +255,5 @@
+@@ -97,5 +257,5 @@
              float slope=dot(p*vec2(1.,-1.),tangent)/(sz.x*.5);
              vec3 ray=normalize(view+vec3(tangent*(.18*slope),0.));
 -            alloy+=metal(ray,dir,xy,x)*(1.-abs(offset))/6.;
 +            alloy+=rimMetal(ray,dir,xy,x)*(1.-abs(offset))/6.;
          }
          float facing=.5+.5*dot(normal,vec2(-.6,-.8));
-@@ -104,5 +262,6 @@
+@@ -104,5 +264,6 @@
          alloy+=vec3(.84,.94,.99)*(.15*facing*line+.31*glint*line);
          alloy+=pearl.rgb*(.09+.25*pow(.5+.5*cos(xy.x*15.+xy.y*5.+camera.w*.51),22.));
 -        c=mix(c*alpha,alloy,lip);
@@ -2400,7 +2429,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,213 @@
+@@ -5,2 +5,192 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -2487,99 +2516,74 @@
 +    frost: .39
 +}
 +
-+// Art for the launcher study. Build each silhouette once at high resolution.
-+// Translucent layers share a thin-film rim, with a different tint per object.
-+var glassTints = [
-+    ["#fff6bb","#91efc5","#218987","#153b52"], // Files
-+    ["#fff4ca","#f4b5cf","#a080ce","#38396b"], // Photos
-+    ["#ffe6d3","#e9a6fa","#846bda","#243a79"], // Music
-+    ["#e4fffe","#88e2fc","#4d92d4","#222d57"], // Films
-+    ["#fff6da","#f9c493","#c66a61","#632d48"], // Calendar
-+    ["#f7faff","#a0c8ff","#6d89d7","#413379"], // Games
-+    ["#fffad0","#f6cd7e","#d78854","#5e3c4a"], // Books
-+    ["#fffbc8","#aceda9","#4cac83","#10484b"]  // Smart Home
-+]
++// The SVG is a three-channel mask. Red gives a face its tone, green
++// identifies inset detail and blue traces the narrow edge. One reusable
++// texture per role keeps the artwork stable while the Mood changes.
 +function appMark(id) {
-+    const t=glassTints[id]
-+    function gradient(key, colors, axis) {
-+        return '<linearGradient id="'+key+'" '+axis+'>'+colors.map((color,i)=>
-+            '<stop offset="'+(i/(colors.length-1))+'" stop-color="'+color+'"/>').join('')+'</linearGradient>'
++    const tone={body:"#8a0000",shade:"#260000",fold:"#ca0000",light:"#92ff00"}
++    function path(d,fill,width) {
++        const stroke=fill ? "#6800ff" : "#80fb00"
++        return '<path d="'+d+'" fill="'+(tone[fill] || "none")+'" stroke="'+stroke+'" stroke-width="'+width+'"/>'
 +    }
-+    const down='x1="0" y1="0" x2=".25" y2="1"'
-+    const across='x1="0" y1=".2" x2="1" y2=".7"'
-+    const defs=gradient("glass",[t[0],t[1],t[2],t[3],t[2]],down)
-+        +gradient("rim",[t[1],"#ffffe9",t[1],"#80f5ee","#aca6ff",t[0]],across)
-+        +gradient("light",["#ffffff",t[0],t[1]],down)
-+        +gradient("fold",[t[2],t[1],t[0],t[1],t[2]],across)
-+        +gradient("shade",[t[2],t[3],t[2]],across)
-+    function path(d,fill,alpha,width) {
-+        return '<path d="'+d+'" fill="'+(fill?'url(#'+fill+')':'none')+'" fill-opacity="'+alpha+'" stroke="url(#rim)" stroke-width="'+width+'"/>'
-+    }
-+    function glass(d,fill="glass",alpha=.76) {
-+        return '<path d="'+d+'" fill="none" stroke="'+t[2]+'" stroke-opacity=".52" stroke-width="3.3"/>'
-+            +path(d,fill,alpha,1.42)
-+    }
-+    function line(d,w=1.2) {return path(d,"",0,w)}
-+    function bead(x,y,r,fill="light") {
-+        return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="url(#'+fill+')" stroke="url(#rim)" stroke-width="1"/>'
++    function face(d,fill="body") { return path(d,fill,1.05) }
++    function line(d,w=1.6) {return path(d,"",w)}
++    function bead(x,y,r) {
++        return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#80ff00"/>'
 +    }
 +    function twin(part) {return part+'<g transform="translate(100 0) scale(-1 1)">'+part+'</g>'}
 +    let art=""
 +    switch(id) {
 +    case 0:
-+        art=glass("M12 71 L8 29 Q7 19 17 19 H34 C42 19 42 29 51 29 H81 Q89 29 88 37 L86 71 Q86 80 77 80 H21 Q13 80 12 71 Z","shade")
-+           +path("M18 53 L17 38 Q17 34 22 34 H76 Q81 34 81 38 L80 54 Z","light",.86,1)
-+           +glass("M14 72 L9 50 Q8 44 15 44 H40 Q45 44 50 41 Q53 39 60 39 H88 Q95 39 93 47 L86 73 Q85 81 76 81 H23 Q16 81 14 72 Z")
-+           +line("M17 72 Q18 78 25 78 H73",.7)
++        art=face("M12 71 L8 29 Q7 19 17 19 H34 C42 19 42 29 51 29 H81 Q89 29 88 37 L86 71 Q86 80 77 80 H21 Q13 80 12 71 Z","shade")
++           +path("M18 53 L17 38 Q17 34 22 34 H76 Q81 34 81 38 L80 54 Z","light",1)
++           +face("M14 72 L9 50 Q8 44 15 44 H40 Q45 44 50 41 Q53 39 60 39 H88 Q95 39 93 47 L86 73 Q85 81 76 81 H23 Q16 81 14 72 Z")
 +        break
 +    case 1:
-+        art=glass("M7 30 L65 13 Q72 11 74 18 L87 61 Q89 67 83 69 L24 86 Q18 88 16 81 L3 38 Q1 32 7 30 Z","fold",.64)
-+           +glass("M18 38 Q18 31 25 31 H88 Q95 31 95 38 V75 Q95 82 88 82 H25 Q18 82 18 75 Z","shade",.93)
++        art=face("M7 30 L65 13 Q72 11 74 18 L87 61 Q89 67 83 69 L24 86 Q18 88 16 81 L3 38 Q1 32 7 30 Z","fold")
++           +face("M18 38 Q18 31 25 31 H88 Q95 31 95 38 V75 Q95 82 88 82 H25 Q18 82 18 75 Z","shade")
 +           +bead(73,46,7)
-+           +path("M19 66 L37 47 Q40 44 43 47 L74 81 H25 Q19 81 19 74 Z","glass",.94,1.3)
-+           +path("M38 81 L62 57 Q65 54 68 57 L91 80 Q89 81 86 81 Z","fold",.80,1.1)
++           +path("M19 66 L37 47 Q40 44 43 47 L74 81 H25 Q19 81 19 74 Z","body",1.3)
++           +path("M38 81 L62 57 Q65 54 68 57 L91 80 Q89 81 86 81 Z","fold",1.1)
 +        break
 +    case 2:
-+        art=glass("M31 65 V31 Q31 25 38 23 L75 13 Q81 12 81 18 V65 C81 83 53 87 53 72 C53 63 64 59 75 59 V30 L37 40 V75 C37 91 10 95 10 80 C10 71 20 66 31 65 Z")
-+           +path("M34 35 V30 Q34 27 39 26 L75 16 Q78 15 78 19 V24 Z","light",.75,.6)
-+           +line("M14 79 Q16 73 29 71 M57 71 Q59 65 73 64",1.35)
++        art=face("M31 65 V31 Q31 25 38 23 L75 13 Q81 12 81 18 V65 C81 83 53 87 53 72 C53 63 64 59 75 59 V30 L37 40 V75 C37 91 10 95 10 80 C10 71 20 66 31 65 Z")
 +        break
 +    case 3:
-+        art=glass("M15 35 L11 24 Q10 20 15 19 L80 9 Q85 8 86 13 L88 21 Z","fold")
-+           +glass("M12 37 H88 V74 Q88 83 79 83 H21 Q12 83 12 74 Z")
-+           +path("M12 37 H88 V47 H12 Z","shade",.88,1.1)
++        art=face("M15 35 L11 24 Q10 20 15 19 L80 9 Q85 8 86 13 L88 21 Z","fold")
++           +face("M12 37 H88 V74 Q88 83 79 83 H21 Q12 83 12 74 Z")
++           +path("M12 37 H88 V47 H12 Z","shade",1.1)
 +           +line("M25 37 L31 47 M42 37 L48 47 M59 37 L65 47 M75 37 L81 47 M23 20 L31 30 M40 17 L48 27 M57 14 L65 24 M73 12 L81 21",2.7)
-+           +glass("M44 55 Q44 52 47 54 L61 62 Q64 64 61 66 L47 74 Q44 76 44 73 Z","light",.96)
++           +face("M44 55 Q44 52 47 54 L61 62 Q64 64 61 66 L47 74 Q44 76 44 73 Z","light")
 +        break
 +    case 4:
-+        art=glass("M15 32 Q15 21 26 21 H74 Q85 21 85 32 V74 Q85 85 74 85 H26 Q15 85 15 74 Z")
-+           +path("M15 38 V32 Q15 21 26 21 H74 Q85 21 85 32 V38 Z","fold",.94,1.1)
-+           +twin(glass("M29 28 V15 Q29 11 32 11 Q35 11 35 15 V28 Q35 32 32 32 Q29 32 29 28 Z","light"))
++        art=face("M15 32 Q15 21 26 21 H74 Q85 21 85 32 V74 Q85 85 74 85 H26 Q15 85 15 74 Z")
++           +path("M15 38 V32 Q15 21 26 21 H74 Q85 21 85 32 V38 Z","fold",1.1)
++           +twin(face("M29 28 V15 Q29 11 32 11 Q35 11 35 15 V28 Q35 32 32 32 Q29 32 29 28 Z","light"))
 +        for(let j=0;j<3;j++) for(let k=0;k<4;k++)
-+            art+=bead(29+14*k,49+j*12,j===1&&k===2?5:1.5,j===1&&k===2?"light":"fold")
++            art+=bead(29+14*k,49+j*12,j===1&&k===2?5:1.9)
 +        break
 +    case 5:
-+        art=glass("M7 67 Q11 29 24 25 Q31 21 41 26 Q50 30 59 26 Q70 21 77 25 Q89 30 93 67 C96 86 84 87 75 76 L65 65 H35 L25 76 C16 87 4 86 7 67 Z")
-+           +glass("M24 36 H31 V43 H38 V50 H31 V57 H24 V50 H17 V43 H24 Z","light",.98)
++        art=face("M7 67 Q11 29 24 25 Q31 21 41 26 Q50 30 59 26 Q70 21 77 25 Q89 30 93 67 C96 86 84 87 75 76 L65 65 H35 L25 76 C16 87 4 86 7 67 Z")
++           +face("M24 36 H31 V43 H38 V50 H31 V57 H24 V50 H17 V43 H24 Z","light")
 +           +bead(72,38,3.4)+bead(80,46,3.4)+bead(64,46,3.4)+bead(72,54,3.4)
 +           +line("M46 36 H54",2)
 +        break
 +    case 6:
-+        art=glass("M8 29 Q28 24 50 35 Q72 24 92 29 V82 Q72 76 50 85 Q28 76 8 82 Z","shade")
-+           +twin(glass("M50 31 Q35 17 14 19 V74 Q34 72 50 82 Z","glass",.95)
-+           +line("M20 34 Q32 33 43 40 M20 42 Q32 41 43 48 M20 50 Q32 49 43 56",1.3))
-+           +path("M69 20 V46 L74 41 L79 43 V19 Z","light",.83,.65)
++        art=face("M8 29 Q28 24 50 35 Q72 24 92 29 V82 Q72 76 50 85 Q28 76 8 82 Z","shade")
++           +twin(face("M50 31 Q35 17 14 19 V74 Q34 72 50 82 Z","body")
++           +line("M20 39 Q32 38 43 45 M20 47 Q32 46 43 53 M20 55 Q32 54 43 61",1.3))
++           +path("M69 20 V36 L74 32 L79 35 V19 Z","light",.65)
 +        break
 +    case 7:
-+        art=glass("M20 45 L50 19 L80 45 V76 Q80 84 72 84 H28 Q20 84 20 76 Z")
-+           +glass("M8 46 L46 13 Q50 9 54 13 L92 46 Q95 49 91 53 Q88 56 85 54 L50 24 L15 54 Q12 56 9 53 Q5 49 8 46 Z","fold")
-+           +path("M40 68 Q33 47 63 44 Q64 72 40 68 Z","light",.72,1)
-+           +line("M37 75 Q43 59 56 51",2)
++        art=face("M20 45 L50 19 L80 45 V76 Q80 84 72 84 H28 Q20 84 20 76 Z")
++           +face("M8 46 L46 13 Q50 9 54 13 L92 46 Q95 49 91 53 Q88 56 85 54 L50 24 L15 54 Q12 56 9 53 Q5 49 8 46 Z","fold")
++           +path("M40 68 Q33 47 63 44 Q64 72 40 68 Z","light",1)
++           +line("M37 75 Q40 66 43 63",2)
 +        break
 +    }
 +    return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
 +        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'
-+        +'<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+art+'</g></svg>')
++        +'<g stroke-linecap="round" stroke-linejoin="round">'+art+'</g></svg>')
 +}
 +
 +
@@ -2587,6 +2591,10 @@
 +// so names, SVG artwork and the focus treatment can travel together.
 +daylight.icons = {
 +    name: "Plasma",
++    pigments: {files:"#4ddabb",photos:"#efa37c",music:"#eb87b4",films:"#65caff",
++               calendar:"#fc8871",games:"#a899f9",books:"#fac265",smartHome:"#a1d66d"},
++    finishes: ["Mist", "Bloom", "Prism"],
++    strength: [0.13, 0.66, 1.0],
 +    controls: {
 +        "focus": "M8 3 H5 Q3 3 3 5 V8 M16 3 H19 Q21 3 21 5 V8 M3 16 V19 Q3 21 5 21 H8 M21 16 V19 Q21 21 19 21 H16 M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12",
 +        "mic": "M8 6 A4 4 0 0 1 16 6 V12 A4 4 0 0 1 8 12 Z M5 11 V12 A7 7 0 0 0 19 12 V11 M12 19 V22",
@@ -2605,12 +2613,12 @@
 +        "sound": "M2 10 V14 M6 6 V18 M10 3 V21 M14 8 V16 M18 5 V19 M22 10 V14",
 +        "pause": "M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z"
 +    },
-+    focus: {"iconSize": 108.0, "lift": 6.0, "focusScale": 0.12, "focusSeconds": 0.32, "colour": 0.29, "rim": 1.35},
++    focus: {"iconSize": 108.0, "lift": 6.0, "focusScale": 0.12, "focusSeconds": 0.32, "rim": 1.35},
 +    apps: {
 +        files: appMark(0), photos: appMark(1), music: appMark(2), films: appMark(3),
 +        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7),
 +        generic: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
 +            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'+
-+            '<path d="M50 7 L91 50 L50 93 L9 50 Z" fill="'+glassTints[0][2]+'" stroke="'+glassTints[0][0]+'" stroke-width="2"/></svg>')
++            '<path d="M50 7 L91 50 L50 93 L9 50 Z" fill="#8a0000" stroke="#6800ff" stroke-width="2"/></svg>')
 +    }
 +}

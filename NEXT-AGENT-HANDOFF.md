@@ -2,13 +2,15 @@
 
 ## TL;DR
 
+**December 13 · [Frosted Plasma icons](https://github.com/CruxGarden/crux-garden/pull/5).** Draft #5 adds color to the same frost used by the panels. On Apps, press C or open Settings → Icons to compare Mist, Bloom (default) and Prism without leaving the screen. The normal desktop profile remembers the choice. OS choices last for the session. Review on a TV before promotion. Use the latest revision of #5 for evaluation. It targets #3 and includes the runtime codec change from #4.
+
 **December 13 · [Interactive Plasma evaluation](experiments/plasma-daylight/README.md#try-the-demo).** Daniel wants the same design across OS images, standalone Home and the Installer UI. Branch `codex/plasma-evaluation` uses the desktop draft as its base and includes the OS codec restriction from draft #4. Test Night, Daylight and Local time, Home arrangements, twelve Library and Apps previews, scripted conversations and history. The helper uses the same scene and still selects only signed releases. A merge into main starts OS publication and needs Daniel’s approval. No release or channel changes yet.
 
 **December 13 · [Conversation performance](experiments/plasma-daylight/README.md#conversation-frame-times).** The revised Focus and Chat study on M3 Pro averaged about 116 frames/s at 1080p and 4K with the default forest. About 3.5% of Qt render intervals exceeded 16.67 ms. Check presentation on an awake 60 Hz TV, especially on integrated graphics with inference or playback. This is a native study only. Released packages are unchanged.
 
 **December 13 · [Focus and Chat](experiments/plasma-daylight/README.md#conversations-with-gyro).** Daniel wants both views to support typing with voice off. In Focus use a smaller Gyro at 43% height above two lines of reply and the input. In Chat center the larger Gyro vertically beside a single right panel with named conversations, history, search and drafts. Keep dark selections quiet and preserve light mode. The native study uses scripted replies and opt-in local test storage. [Plasma icons](experiments/plasma-daylight/README.md#plasma-icons) belong to the Mood. Later try the same layout with [a person’s avatar or video](experiments/plasma-daylight/README.md#people-avatars-and-video). No calling, live AI or production Mood import is included.
 
-**December 13 · [Apps in the garden](experiments/plasma-daylight/README.md#apps-in-the-garden).** Daniel prefers the more open Apps study. Eight illustrated icons sit directly on the garden. Focus lifts an icon and puts frost behind its label. Try muted colors that strengthen on focus and compare full color with `--prism`. These are native visual studies. The icons do not launch apps. Review focus and contrast on TV before shipping.
+**December 13 · [Apps in the garden](experiments/plasma-daylight/README.md#apps-in-the-garden).** Daniel prefers the more open Apps study. Eight illustrated icons sit directly on the garden. Focus lifts an icon and puts frost behind its label. The subsequent frosted version adds three color strengths. These are native visual studies. The icons do not launch apps. Review focus and contrast on TV before shipping.
 
 **December 13 · [Gyro in the header](experiments/plasma-daylight/README.md#gyro-in-the-header).** Daniel suggested giving Library and Apps the entire content area. In the native study the live Gyro moves to the center of the top row. Both tabs use the available width, and returning Home restores the chosen layout. Try the small rotating mark from the couch before deciding. This is a design experiment with sample content. The public builds are unchanged.
 
@@ -127,6 +129,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Icon color verification.** Rebuilt the OS kit and compared all six patched files and the demo check against the local builds. In both Home configurations, --check-demo exercised cycling in both directions on Apps and returning to Bloom without navigating away. Checked native captures in Night and Daylight, all three finishes and the Icons chooser on M3 Pro. The desktop run for 08f50e0 passed before this color change. Verify the new revision separately. Preview DMGs use local ad hoc signatures. Keep recordings and packages out of Git.
 
 **December 13 · [Shared kit checks](experiments/plasma-daylight/README.md#try-the-demo).** A fresh OS kit matched all six patched inputs. Both native configurations passed --check-demo on M3 Pro. The device also passed idle, wake and cancelled restart. Installer passed its offline test and rendered the signed alpha.12 choice in both lighting modes. Rename the GLSL rim function to avoid the Metal namespace. Keep Qt SVG installed for Mood icons. Check package jobs and physical systems before promotion.
 

@@ -21,6 +21,14 @@ static bool checkDemo(QQmlApplicationEngine &engine, QQuickWindow *window) {
     if (state("storeEnabled") || state("rememberChats") || state("micPreview")) return false;
     if (!call("choose", {2, 1}) || state("lightChoice") != 1 ||
         !call("choose", {0, 2}) || state("arrangement") != 2) return false;
+    view.setProperty("activeTab", 2);
+    view.setProperty("customizing", true);
+    if (state("choiceRow") != 3 || state("finish") != 1 ||
+        !call("horizontal", {1}) || state("finish") != 2 ||
+        !call("horizontal", {1}) || state("finish") != 0 ||
+        !call("horizontal", {-1}) || state("finish") != 2 ||
+        !call("choose", {3, 1}) || state("activeTab") != 2) return false;
+    view.setProperty("customizing", false);
     for (int index = 0; index < 12; ++index) {
         view.setProperty("activeTab", index < 4 ? 1 : 2);
         if (!call("openExample", {index}) || state("preview") != index ||
