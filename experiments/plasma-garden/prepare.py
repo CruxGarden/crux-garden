@@ -32,7 +32,7 @@ for name in ["plasma-src","fonts"]:
         link.symlink_to(kit/name)
     if link.resolve() != (kit/name).resolve():
         raise ValueError("Build folder already references a different source kit")
-for name in ("Garden.qml","garden.frag","garden.h"):
+for name in ("Garden.qml","garden.frag","garden.h","idle.h"):
     shutil.copy(here/name,desktop)
 
 def edit(path, pairs):
@@ -62,9 +62,19 @@ file(GLOB assets'''),
 ])
 edit(desktop/"main.cpp",[
     ('app.setApplicationName("Crux Garden Home")','app.setApplicationName("Crux Garden Understory")'),
-    ('#include <QTimer>', '#include <QTimer>\n#include "garden.h"'),
+    ('#include <QTimer>', '#include <QTimer>\n#include "garden.h"\n#include "idle.h"'),
     ('engine.load(QUrl', '''const auto args = app.arguments();
     const bool capture = args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
+    const bool idleTour = args.contains("--idle-tour");
+    const int option = args.indexOf("--idle-seconds");
+    bool valid = true;
+    const int timeout = option < 0 ? (idleTour ? 3 : 0) : args.value(option+1).toInt(&valid);
+    if (!valid || timeout < 0) {
+        qWarning() << "Expected a nonnegative whole number for --idle-seconds";
+        return 15;
+    }
+    context->setContextProperty("idleSeconds",timeout);
+    context->setContextProperty("idleTour",idleTour);
     context->setContextProperty("capture",capture);
     context->setContextProperty("noLamp",args.contains("--unlit"));
     context->setContextProperty("noGyro",args.contains("--forest"));
@@ -76,11 +86,12 @@ edit(desktop/"main.cpp",[
     context->setContextProperty("weatherTour",args.contains("--weather-tour"));
     context->setContextProperty("noWeather",args.contains("--calm"));
     context->setContextProperty("tour",args.contains("--tour"));
-    context->setContextProperty("startHome",args.contains("--home") || args.contains("--smoke-test"));
+    context->setContextProperty("startHome",timeout>0 || args.contains("--home") || args.contains("--smoke-test"));
     context->setContextProperty("silent",args.contains("--silent") || args.contains("--smoke-test"));
     context->setContextProperty("maxGardenWidth",args.contains("--eco")?800:args.contains("--hd")?1920:1280);
     engine.load(QUrl'''),
     ('    return app.exec();','''    if (capture) return gardenCapture(window,args);
+    if (timeout>0 && !idleTour) new GardenActivity(window);
     if (!args.contains("--smoke-test")) {
         auto sounds = soundscape(window);
         if (args.contains("--audio-check")) {

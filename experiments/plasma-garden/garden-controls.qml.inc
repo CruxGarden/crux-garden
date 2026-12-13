@@ -13,6 +13,32 @@
     }
     Shortcut { sequence: "L"; onActivated: win.lit=!win.lit }
     Shortcut { sequence: "G"; onActivated: win.hidden=!win.hidden }
+    // Only automatic idle consumes the wake gesture. A deliberate H or
+    // background click still leaves the manual ambient controls available.
+    property bool exploring: false
+    property real inactive: 0
+    property bool returning: false
+    function activity() {
+        inactive = 0
+        if (!exploring) return
+        exploring = false
+        returning = true
+        quiet = false
+    }
+    function idleTick(dt) {
+        if (idleTour && cycle >= 19.5) {
+            activity()
+        } else if (engaged || advance > 0 || quiet || visibilityMix < 1 ||
+                   frozen || systemStill || !visible) {
+            inactive = 0
+        } else {
+            inactive += dt
+            if (inactive >= idleSeconds) {
+                exploring = true
+                quiet = true
+            }
+        }
+    }
     property bool quiet: !startHome
     property bool muted: silent
     property bool frozen: systemStill
@@ -50,6 +76,7 @@
     function sceneTick(dt) {
         if (!frozen) fieldTime += dt
         if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
+        if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
         if (weatherTour && !startHome && !noGyro) {
             quiet = cycle<8.25 || cycle>=19.75
         } else if (tour) {
@@ -57,10 +84,13 @@
             if (cycle >= 11.4 && cycle < 16.45) enter()
             else if (engaged) leave()
         }
+        const duration = exploring ? 3.6 : returning ? 1.45 : 2.78
         visibilityMix = systemStill ? (quiet?0:1) :
-            Math.min(1,Math.max(0,visibilityMix+(quiet?-1:1)*dt/2.78))
+            Math.min(1,Math.max(0,visibilityMix+(quiet?-1:1)*dt/duration))
+        if (visibilityMix >= 1) returning = false
     }
     function toggleHome() {
+        returning = false
         if (engaged) leave()
         quiet = !quiet
     }

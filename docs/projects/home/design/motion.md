@@ -14,6 +14,10 @@
 
 The fixed axes and three crossings describe the later Home study. The earlier [native Orbit and logo presets](../../gyro/README.md) have different defaults. Their names and controls describe that prototype.
 
+## Open curiosity
+
+Daniel describes Gyro’s personality as **open curiosity**. In the [optional idle study](../../../../experiments/plasma-garden/README.md#optional-idle-study), the panels recede and he drifts toward a flower. Let his light trace a fold as he slows beside it. Give the viewer a moment to notice what caught his attention. When someone returns, he should turn his attention back to them promptly. Keep his rings revolving throughout.
+
 ## Expression
 
 | State | Visual cue and behavior |

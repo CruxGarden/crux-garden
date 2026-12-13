@@ -24,6 +24,14 @@ Click the background or press **H** to reveal Home. **Space** enters or leaves t
 
 Use `--home` to start with the interface visible, `--tour` for a repeating Home transition, `--forest` for plants alone, `--unlit` for a lighting comparison or `--silent` to start muted. The scene texture defaults to a maximum width of 1280 pixels. `--eco` limits it to 800 and `--hd` allows 1920.
 
+## Optional idle study
+
+Start with `--idle-seconds 90` to try a 90-second wait on Home. Omit the flag or pass zero to leave automatic idle off. This only observes input in the study window. The timer waits for Home to settle and pauses during the scripted conversation. It stays off with reduced motion or a frozen scene. Hiding Home manually still works independently.
+
+On inactivity, the panels drift away over 3.6 seconds. Gyro follows the same continuous path through the flowers, carrying the light. The first key, mouse movement, click, scroll or touch restores Home over 1.45 seconds. To check for accidental activation, wake over Gyro with a click or press Return. Home should appear without entering the conversation. Once Home settles, repeat to talk to Gyro.
+
+For a 24-second recording add `--idle-tour` to the film command below. The preview uses a three-second wait and simulates a wake at 19.5 seconds. Use `-af volume=0.68` to match the interactive ambience level.
+
 ## Daylight and weather
 
 The live forest follows the local clock with a fixed dawn from 03:00 to 08:00 and dusk from 17:00 to 22:00. Weather is simulated offline. The first shower starts after 150 seconds, then recurs after quiet intervals of 280 to 540 seconds. Press **W** to call a shower early. Start with `--calm` to disable storms. **M** mutes both sound layers. Reduced motion suppresses storms.
