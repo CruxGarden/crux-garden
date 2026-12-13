@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · Graphics readiness.** Checked the x86-64 alpha.1 OCI files, RPM database and published inventory. RadeonSI and AMDGPU are present. RTX lacks the NVK userspace driver. See the [graphics check](docs/projects/os/first-install.md#graphics-and-motion). On the separate Omarchy TV build, Qt logged 3,600 swaps in 30.024 s at 3840 × 2160 with a proprietary RTX 5080 driver. Do not extrapolate that result to the ISO.
+
 **December 12, 2026 · OS-13.** The [x86-64 lab](os/tests/bootc/README.md) booted alpha.1 from emulated USB, installed offline, staged a marker layer, rebooted into it and rolled back. Synthetic edits from both deployments survived. The fixture supplies a local source missing after normal installation. No feed ships. Use the [first physical test checklist](docs/projects/os/first-install.md) on an isolated spare PC. Record GPU, HDMI output, two boots and poweroff before claiming hardware support.
 
 **December 12, 2026 · OS 0.1.0-alpha.1.** [Release procedure](os/release/README.md) · [Install guide](os/poc/INSTALL.md) · [Checksums](os/release/os-v0.1.0-alpha.1/SHA256SUMS). The VM-tested full images are live in a [tagged GitHub prerelease](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.1.0-alpha.1) with single-file downloads from iso.crux.garden. Keep anonymous S3 access blocked. New builds are separate candidates. Preserve historical URLs and digests. The first release has no automatic updates, signing, physical hardware certification or real assistant services.

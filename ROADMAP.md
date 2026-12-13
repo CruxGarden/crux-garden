@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · Graphics readiness.** Start the [physical trial](docs/projects/os/first-install.md#graphics-and-motion) with integrated Radeon graphics. Before RTX testing, build an x86-64 candidate with Fedora mesa-vulkan-drivers, check NVK and its manifest in the image and log the actual GL renderer and frame intervals on hardware. Keep the original release immutable.
+
 **December 12, 2026 · OS-13.** [Offline update and rollback](os/tests/bootc/README.md) passed on the x86-64 VM with a test layer and persistent synthetic files and SQLite data. OS-13 is partial. Next test [bare metal on a spare disk](docs/projects/os/first-install.md), recovery from failed boot, a signed update source and data compatibility across application versions.
 
 **December 12, 2026 · OS 0.1.0-alpha.1.** [Release procedure](os/release/README.md) · [Install guide](os/poc/INSTALL.md) · [Checksums](os/release/os-v0.1.0-alpha.1/SHA256SUMS). The VM-tested full images are live in a [tagged GitHub prerelease](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.1.0-alpha.1) with single-file downloads from iso.crux.garden. Keep anonymous S3 access blocked. New builds are separate candidates. Preserve historical URLs and digests. The first release has no automatic updates, signing, physical hardware certification or real assistant services.

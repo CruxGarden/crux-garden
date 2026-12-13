@@ -4,6 +4,8 @@ This is an **installer**. It writes an operating system to a disk. For a first h
 
 The goal is to boot straight into Botanical Plasma Home twice, try Gyro on the intended display and shut down cleanly. The unsigned alpha runs a scripted demo offline. It has no live assistant, automatic updates or recovery wizard. Use test data only.
 
+**Have integrated Radeon graphics and an RTX card?** Start with the Radeon enabled and selected as the primary GPU in firmware. Connect the TV to the motherboard HDMI port. If the machine is still being assembled, try this run before adding the RTX card. [Why the port matters](#graphics-and-motion)
+
 ## Before turning on the test PC
 
 - Have a keyboard, one monitor or TV, a disposable USB stick (8 GB or larger suggested) and a dedicated blank SSD ready. The [virtual USB test](../../../os/tests/bootc/README.md) used four virtual CPUs, 8 GiB RAM and a 40 GiB disk. A 64 GB or larger SSD gives some room. Hardware minimums are unknown.
@@ -36,6 +38,21 @@ The x86-64 result must match `c99b261b4ded63015d32472e35b7dfd6f6edf38880ff9fd3e7
 - [ ] Return to the console, log in and run `sudo systemctl poweroff`. Confirm the PC powers down.
 
 For a blank screen, try **Ctrl+Alt+F2** and check `systemctl status greetd --no-pager`. If the console works, record the error before trying `sudo systemctl restart greetd`. Log out and use **Ctrl+Alt+F1** to return to Home.
+
+## Graphics and motion
+
+Start with a 1080p 60 Hz display if available. The alpha chooses the output mode automatically. Check the actual input mode on the TV. A 4K TV can start at 4K even when you expected 1080p.
+
+1. Let Home settle for 30 seconds. Watch the rings for a minute and enter and exit Gyro five times. Look for pauses during the approach, the larger rings and the return of the panels. Repeat at 4K if available. Record the input mode for each run.
+2. With Home running, press **Ctrl+Alt+F2**, log in and run the following command. It lists the app's rendering and worker threads.
+
+   ```sh
+   ps -p $(pgrep -x gyro) -L -o comm | sort -u
+   ```
+
+   Entries like `llvmpipe-0` indicate CPU rendering. We reproduced this in the unaccelerated x86-64 VM. Absence of those entries alone cannot confirm acceleration. If the command reports a missing process, check the Home session. Log out and return with **Ctrl+Alt+F1**.
+
+The [alpha.1 package list](https://github.com/CruxGarden/crux-garden/releases/download/os-v0.1.0-alpha.1/packages-x86_64.tsv) includes GPU firmware and Mesa 26.2.8. We found AMDGPU and RadeonSI in the embedded image. For RTX cards, [Mesa uses NVK and Zink for OpenGL](https://docs.mesa3d.org/drivers/nvk.html). The image contains Nouveau and Zink but lacks the NVK library and Vulkan driver manifest supplied by [Fedora's mesa-vulkan-drivers package](https://packages.fedoraproject.org/pkgs/mesa/mesa-vulkan-drivers/fedora-44-updates.html). No proprietary NVIDIA driver ships either. Treat RTX output as unverified even if the installer displays correctly.
 
 ## Send back a short report
 
