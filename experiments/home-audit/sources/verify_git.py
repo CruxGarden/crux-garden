@@ -5,7 +5,7 @@ import json
 from pathlib import Path, PurePosixPath
 import subprocess
 
-from compare import records
+from compare import records, sdk_revision
 
 
 # Commits peeled from each module's v6.9.3 tag. QtDeclarative exports its tree ID.
@@ -15,6 +15,34 @@ COMMITS = {
     "qtmultimedia": "0bbd3bc533aae9079e94d9c903a509239514aea7",
     "qtsvg": "84a5bad7715ac1a05043014a0f81f636117290da",
 }
+
+
+# Earlier committer times that reproduce the SDK identifiers. These are
+# hypotheses about build inputs, not additional trusted release commits.
+EARLIER_TIMES = {"qtdeclarative": 1758742464, "qtmultimedia": 1758771390}
+
+
+def reconstruct(data, expected_commit, timestamp):
+    """Change just the committer second. Never check out or write a Git object."""
+    def oid(raw):
+        return hashlib.sha1(b"commit %d\0" % len(raw) + raw).hexdigest()
+
+    if oid(data) != expected_commit:
+        raise ValueError("Unexpected release commit bytes")
+    header, separator, message = data.partition(b"\n\n")
+    fields = header.split(b"\n")
+    author, = [line for line in fields if line.startswith(b"author ")]
+    committer, = [line for line in fields if line.startswith(b"committer ")]
+    identity, seconds, zone = committer.rsplit(b" ", 2)
+    if not separator or not int(author.rsplit(b" ", 2)[1]) <= timestamp < int(seconds):
+        raise ValueError("Expected a timestamp between authorship and release")
+    fields[fields.index(committer)] = b" ".join((identity, str(timestamp).encode("ascii"), zone))
+    return oid(b"\n".join(fields) + separator + message)
+
+
+def expansion_matches(candidate, expected, windows):
+    data = candidate.encode("ascii") + (b"\r\n" if windows else b"\n")
+    return hashlib.sha1(data).hexdigest() == expected
 
 
 def changed_licenses(tree, texts, windows):
@@ -74,6 +102,15 @@ def check(module, repo, report, sbom, windows):
                 unresolved=sorted(set(paths) - set(matched)))
 
 
+def check_inputs(module, report, sbom):
+    document = sbom / f"{module}-6.9.3.source.spdx"
+    revision = sdk_revision(sbom / f"{module}-6.9.3.spdx.json", module)
+    if (report.get("sdk_source_sha256") != hashlib.sha256(document.read_bytes()).hexdigest()
+            or revision != report["sdk_revision"]):
+        raise ValueError(f"Regenerate the source report with the matching SDK for {module}")
+    return document, revision
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="JSON from compare.py")
@@ -84,8 +121,28 @@ def main():
     result = {}
     for module in COMMITS:
         report = reports[module]
-        result[module] = check(module, args.clones / module, report, args.sbom,
-                               report["archive"].endswith(".zip"))
+        repo = args.clones / module
+        windows = report["archive"].endswith(".zip")
+        document, revision = check_inputs(module, report, args.sbom)
+        item = check(module, repo, report, args.sbom, windows)
+        item["accounted_source_hashes"] = report["matched"] + item["metadata_matches"]
+        if module in EARLIER_TIMES:
+            second = EARLIER_TIMES[module]
+            raw = subprocess.check_output(["git", "--no-lazy-fetch", "-C", repo,
+                                           "cat-file", "commit", COMMITS[module]])
+            candidate = reconstruct(raw, COMMITS[module], second)
+            tag_match = None
+            if item["archive_id_kind"] == "commit" and ".tag" in item["unresolved"]:
+                tag_match = expansion_matches(candidate, records(document)[".tag"], windows)
+            item["timestamp_evidence"] = dict(
+                committer_second=second, candidate=candidate,
+                matches_sdk_revision=revision == candidate if revision else None,
+                matches_expanded_tag=tag_match,
+            )
+            # Preserve the original discrepancies and nonzero review status.
+            if tag_match:
+                item["accounted_source_hashes"] += 1
+        result[module] = item
     print(json.dumps(result, indent=2))
     return 3 if any(item["unresolved"] or item["license_mismatches"] or not item["sdk_revision_matches_commit"]
                     for item in result.values()) else 0

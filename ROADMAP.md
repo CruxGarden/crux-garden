@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Home Qt source review](experiments/home-audit/sources/README.md#reconstructing-the-sdk-revisions).** Changing only Git committer timestamps reproduced the Qt Declarative SDK revision and the Qt Multimedia tag hashes for Mac and Windows. Each four-module audit now accounts for 46,964 file hashes, including one inferred metadata file. Both checks still require review. Keep public Home distribution disabled.
+
 **December 13, 2026 · [Crux Garden Installer](apps/os-installer/README.md).** Native preview in [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Builds and tests passed on [Mac](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800891), [Windows](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800897) and [Ubuntu](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800911). The internal Apple Silicon DMG verified the live alpha.7 ISO. The helper delegates drive selection and flashing to balenaEtcher. Keep it private pending signing, notice review and physical media testing. No change to OS publishing.
 
 **December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** [OS candidates](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [internal Home 0.1.20](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed at `15bd0d8` on [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Both ISOs, both disk images and all four standalone packages use the living Plasma forest. Only the OS adds system controls and the recovery signal. Daniel owns the merge. The signed public preview remains alpha.7 with the earlier Home.
@@ -251,6 +253,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13, 2026 · [SDK revision evidence](experiments/home-audit/sources/README.md#reconstructing-the-sdk-revisions).** Both remaining discrepancies are consistent with the tagged source trees. The audit retains the distinction between direct matches and reconstructed metadata. Verify vendor inputs or build from controlled sources before closing this review.
 
 **December 13, 2026 · [License text checks](experiments/home-audit/sources/README.md#license-text-checks).** Verified the 123 collected files per platform against the pinned Git trees, including 114 omitted by the SDK's source file lists. The five candidate texts selected by identifier agree across both archives after line-ending normalization. Review their use and final attribution language before release.
 

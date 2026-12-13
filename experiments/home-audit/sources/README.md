@@ -57,7 +57,18 @@ Both platforms matched all 422 omitted files. Git preserves LF on three Windows 
 
 The [qtdeclarative template](https://github.com/qt/qtdeclarative/blob/c1640ba76059882e1d2bc978b6904a19333be4a9/.tag) expands to the Git **tree** ID `557a7173`. The corresponding v6.9.3 commit is `c1640ba7`. The same full tree ID appeared in both SDKs' `qml_compile_hash_p.h` and QtQml binaries, as well as the locally packaged Mac framework. This is evidence for the [QML cache version](https://github.com/qt/qtdeclarative/blob/c1640ba76059882e1d2bc978b6904a19333be4a9/cmake/QtDeclarativeSetup.cmake). It cannot establish the complete vendor build inputs.
 
-**Open review.** The qtdeclarative SDK metadata still cites commit `9c543276`. Fetching it from the Qt and GitHub remotes returned “not our ref”. The qtmultimedia SDK has no pinned revision and its tag checksum differs from both the template and exported tag. Review those two revisions, build options, patches, non-Qt dependencies, notices and source access before considering [public distribution](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates).
+### Reconstructing the SDK revisions
+
+**December 13 follow-up.** Both remaining discrepancies can be reproduced by changing only the committer timestamp of each pinned Git commit in memory. The source tree, parent, author and commit message stay byte-for-byte identical. The checker verifies the original object ID first. It hashes each candidate using Git’s commit header without writing anything into a checkout. The timestamps below were found by testing the seconds between authorship and commit. The verifier uses only these two recorded values.
+
+| Module | Tagged commit | Earlier committer time (Unix seconds) | Reconstructed Git ID | SDK evidence |
+| --- | --- | ---: | --- | --- |
+| qtdeclarative | [c1640ba7](https://github.com/qt/qtdeclarative/commit/c1640ba76059882e1d2bc978b6904a19333be4a9) | 1758742464 | `9c543276dc2ca87f5a94dee1758c17312ffe2654` | Exact download revision in both binary SPDX files |
+| qtmultimedia | [0bbd3bc5](https://github.com/qt/qtmultimedia/commit/0bbd3bc533aae9079e94d9c903a509239514aea7) | 1758771390 | `c359748041d87efc931c4f76e02cbcddd07f23fb` | SHA-1 of this ID followed by LF on Mac or CRLF on Windows equals the source SPDX hash for `.tag` |
+
+Run the two checks above with newly generated reports. The second pass rejects a different source SPDX digest or binary SDK revision. In each platform's JSON, `accounted_source_hashes` now totals **46,964 of 46,964** across these four modules. This adds one inferred metadata file to 46,963 direct archive or Git matches. All 123 license text checks still match. The two reconstructed IDs also agreed with an independent `git hash-object -t commit --stdin` calculation.
+
+**Limits.** The SDK does not directly identify a qtmultimedia commit. Its reconstructed ID is an inference from the tag bytes. Neither earlier commit could be retrieved from the public mirrors. The report preserves the direct mismatch fields, lists the separate `timestamp_evidence` and still exits **3**. These matches do not prove which sources, patches and build flags produced the deployed binaries. Obtain vendor evidence or test a controlled source build and complete the notices and non-Qt review under the [publication gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates).
 
 ## Third-party notice review
 
@@ -97,4 +108,4 @@ The identifier-only records agreed with the package license fields in both SDKs.
 | unicode-character-database, unicode-cldr | Unicode-3.0.txt |
 | wintab (Windows) | LicenseRef-Lcs-Telegraphics.txt |
 
-These checks establish the provenance of the candidate texts. Final notice selection still needs review. Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, check the [outstanding Git evidence](#git-metadata-follow-up) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.
+These checks establish the provenance of the candidate texts. Final notice selection still needs review. Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, review the [reconstructed revision evidence](#reconstructing-the-sdk-revisions) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.
