@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Feed this script to a disposable Fedora container. Mount only verified downloads.
+set -euo pipefail
+test -f /run/.containerenv || test -f /.dockerenv
+test "$(rpm -E '%fedora')" = 44
+arch=$(uname -m)
+case "$arch" in x86_64|aarch64) ;; *) exit 1 ;; esac
+dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xorg-x11-xauth \
+    mesa-dri-drivers desktop-file-utils shadow-utils util-linux
+useradd --create-home tester
+cd /home/tester
+echo retained > marker
+apps=(/verified/*-"$arch".rpm)
+test "${#apps[@]}" = 2
+for package in "${apps[@]}"; do
+    test "$(rpm -qp --qf '%{NAME}-%{VERSION}-%{ARCH}.rpm' "$package")" = "$(basename "$package")"
+done
+dnf install -y "${apps[@]}"
+for package in "${apps[@]}"; do
+    name=$(rpm -qp --qf '%{NAME}' "$package")
+    test "$(rpm -q --qf '%{NAME}-%{VERSION}-%{ARCH}.rpm' "$name")" = "$(basename "$package")"
+done
+desktop-file-validate /usr/share/applications/crux-{home,installer}.desktop
+test -s /usr/lib/crux-home/licenses/LGPL-3.0.txt
+test -s /usr/share/licenses/crux-garden-installer-preview/LGPL-3.0.txt
+test "$(crux-home --version)" = "$(rpm -q --qf '%{VERSION}' crux-garden-home-preview)"
+runuser -u tester -- crux-home --check-scene
+render() {
+    runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+        timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$@"
+}
+render crux-home --smoke-test --screenshots
+render crux-installer --screenshot --expect-disks
+for image in Home Gyro Installer; do test -s "$image.png"; done
+dnf remove -y crux-garden-home-preview crux-garden-installer-preview
+test ! -e /usr/bin/crux-home
+test ! -e /usr/bin/crux-installer
+grep -qx retained marker
+echo "Public Fedora packages installed, rendered and removed on $arch"

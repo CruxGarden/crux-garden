@@ -26,6 +26,18 @@ After both desktop workflows succeed on the same main push, an authorized mainta
 
 GitHub attests the promotion, which verifies the attestations before publication. [Users verify the RPMs before running DNF](../../tools/distribution/fedora-notes.md). This manual preview path is independent of the multi-platform updater, the OS channel and the Home release switch. The protected Mac and Windows distribution paths still require their own signing and dependency review.
 
+## Verify a published Fedora preview
+
+From a trusted checkout with an authenticated GitHub CLI, curl and Python 3.11+, choose a new directory for the [verified download](../../tools/distribution/verify_fedora.py).
+
+```sh
+python3 -B tools/distribution/verify_fedora.py ./fedora-verified
+```
+
+The default selects the highest numbered public Fedora preview. Add `--tag fedora-preview-1` for a specific release. All eight files must pass attestation verification against the tagged main commit and promotion workflow. Both architectures must have matching versions per product. The tool checks the complete manifest before moving the files into place. It leaves installation to the [Fedora instructions](../../tools/distribution/fedora-notes.md).
+
+The [public check](../../.github/workflows/public-fedora.yml) repeats this after a successful promotion. It uses the exact release number and commit. Each native runner gives a disposable Fedora 44 container read-only access to the downloads. The [install test](../../tools/distribution/check-fedora-installed) exercises Home, Gyro and Installer as an ordinary user under a virtual display. No drives, signing keys or host profiles enter the container. Check the three screenshots per architecture in the workflow artifacts within seven days.
+
 ## Check the live version
 
 From a trusted checkout with macOS or Linux, Python 3.11+, curl and OpenSSL, run the following commands. No release credentials are needed.

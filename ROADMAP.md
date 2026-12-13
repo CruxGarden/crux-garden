@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Fedora public checks](docs/projects/distribution.md#verify-a-published-fedora-preview).** Added a verified download command and separate post-publication test for both architectures. Check the branch run against the existing release. No promotion or rebuild is needed.
+
 **December 13, 2026 · [Packaged notices and sources](experiments/home-audit/sources/README.md#packaged-notices-and-sources).** Corrected missing separate copyright records, including JPEG. All 127 texts matched the pinned Git trees for each platform. Home and Installer now prepare Qt notices before Mac signing and Windows setup. Check both branch workflows. Keep the release gates in place.
 
 **December 13, 2026 · [Mac notarization recovery](docs/projects/distribution.md#resume-an-interrupted-apple-submission).** Local Home and Installer signing now retains the submission ID before waiting. Offline tests covered interrupted waits and ticket validation failures. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) remains a draft. Apple submission, Windows signing, clean-system checks and dependency review remain open.
