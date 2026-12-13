@@ -70,7 +70,21 @@ python3 apps/home-desktop/home_update.py update
 python3 apps/home-desktop/home_update.py rollback
 ```
 
-Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. On Mac it restores the previous app if the new one fails the launch test. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
+Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
+
+### Interrupted Mac update
+
+Close Home before using the operator utility. It verifies the previous and requested versions and both apps’ signatures and Gatekeeper assessments. It then exchanges the two directory names atomically under `~/Applications`. The previous copy stays available until the launch test and installed version check pass. If either fails, the tool attempts to put the previous copy back. Unsupported filesystems fail without moving the working app.
+
+If an interruption leaves `.crux-home-pending`, close Home and run this command from the trusted checkout.
+
+```sh
+python3 apps/home-desktop/home_update.py recover
+```
+
+This command checks the original bundle, restores it if the exchange happened and prints the location of the interrupted files retained for inspection. It does not download or install another version. It only applies to an unfinished exchange in this utility. If either directory was replaced or the trust check fails, keep both copies for review. Use `rollback` to select an earlier published release after a completed update.
+
+The macOS workflow exercises the filesystem exchange and an abrupt child-process exit in temporary folders. Bundle fixtures simulate trust checks and app launch. Signed and notarized release-to-release recovery still needs testing on a separate Mac.
 
 ## Enabling publication
 

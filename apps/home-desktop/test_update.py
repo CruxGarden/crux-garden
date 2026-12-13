@@ -56,20 +56,3 @@ class UpdateTest(unittest.TestCase):
         for key, wrong in (("name", "../other.dmg"), ("bytes", 5), ("sha256", "f" * 64)):
             with patch.dict(self.item, {key: wrong}):
                 self.assertRaises(ValueError, self.check)
-
-    def test_failed_mac_smoke_test_restores_previous_app(self):
-        app = self.root / "Crux Garden Home.app"
-        app.mkdir()
-        (app / "test").write_text("original")
-
-        def fake(*args):
-            if args[0] == "ditto":
-                args[2].mkdir()
-                (args[2] / "test").write_text("new")
-            if args[-1] == "--smoke-test":
-                self.assertEqual((app / "test").read_text(), "new")
-                raise subprocess.CalledProcessError(1, "smoke-test")
-
-        with patch.object(update, "run", side_effect=fake):
-            self.assertRaises(subprocess.CalledProcessError, update.install_mac, "fixture.dmg", self.root)
-        self.assertEqual((app / "test").read_text(), "original")

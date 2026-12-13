@@ -1,5 +1,6 @@
 """Operator tool for published Home previews. Requires Python 3.11+ and GitHub CLI."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -10,7 +11,7 @@ import shutil
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 REPO = "CruxGarden/crux-garden"
 WORKFLOW = REPO + "/.github/workflows/home-desktop.yml"
@@ -67,52 +68,139 @@ def verified(folder, version, target, suffix):
     return path
 
 
-def install_mac(image, destination):
-    name = "Crux Garden Home.app"
-    destination.mkdir(exist_ok=True)
-    current = destination / name
-    if current.is_symlink():
-        raise ValueError("Refusing to replace a symlink")
-    with TemporaryDirectory(dir=destination) as tmp:
+MAC_APP = "Crux Garden Home.app"
+PENDING = ".crux-home-pending"
+
+
+def mac_version(app):
+    if app.is_symlink() or not app.is_dir():
+        raise ValueError("Expected a local Home app bundle")
+    data = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if data["CFBundleIdentifier"] != "garden.crux.Home":
+        raise ValueError("Wrong application")
+    return data["CFBundleShortVersionString"]
+
+
+def verify_mac(app, version):
+    if mac_version(app) != version:
+        raise ValueError(f"Expected Home {version}")
+    run("codesign", "--verify", "--strict", "--deep", "-R",
+        '=identifier "garden.crux.Home" and anchor apple generic', app)
+    run("spctl", "--assess", "--type", "execute", app)
+
+
+@contextmanager
+def mac_lock(destination):
+    # An advisory lock disappears on process exit, unlike a lock file.
+    import fcntl
+    fd = os.open(destination, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def exchange_mac(first, second):
+    # Darwin's RENAME_SWAP exchanges both names in one operation. Do not
+    # fall back to moving the working app out of the way on failure.
+    import ctypes
+    swap = ctypes.CDLL(None, use_errno=True).renamex_np
+    swap.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    swap.restype = ctypes.c_int
+    if swap(os.fsencode(first), os.fsencode(second), 0x00000002) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def mac_identity(path):
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError(f"Unexpected bundle at {path}")
+    info = path.stat()
+    if info.st_dev != path.parent.stat().st_dev:
+        raise ValueError("Unexpected mounted bundle")
+    # Device numbers can change on reboot. Both names stay on one volume.
+    return info.st_ino
+
+
+def restore_mac(destination, state):
+    # The old app may still occupy its original name if the update was
+    # interrupted just before the atomic exchange. Never guess from version order.
+    current = destination / MAC_APP
+    pending = destination / PENDING
+    if pending.is_symlink() or pending.stat().st_dev != destination.stat().st_dev:
+        raise ValueError("Unexpected recovery directory")
+    other = pending / MAC_APP
+    pair = [mac_identity(current), mac_identity(other)]
+    expected = [state["original"], state["candidate"]]
+    if pair == expected:
+        return
+    if pair != expected[::-1]:
+        raise ValueError("Home bundles changed since interruption. Preserve both for review.")
+    exchange_mac(current, other)
+
+
+def recover_mac(destination):
+    pending = destination / PENDING
+    with mac_lock(destination):
+        if not pending.is_dir() or pending.is_symlink():
+            raise ValueError("No interrupted Home exchange to recover")
+        state = json.loads((pending / "state.json").read_bytes())
+        current = destination / MAC_APP
+        original = current if mac_identity(current) == state["original"] else pending / MAC_APP
+        verify_mac(original, state["previous"])
+        restore_mac(destination, state)
+        # An operator recovery preserves the interrupted candidate for inspection.
+        retained = Path(mkdtemp(prefix=".crux-home-inspect-", dir=destination))
+        pending.rename(retained / "interrupted")
+        print(f"Restored Home {state['previous']}. Interrupted files retained in {retained}")
+
+
+def install_mac(image, destination, previous, expected):
+    current = destination / MAC_APP
+    pending = destination / PENDING
+    with mac_lock(destination), TemporaryDirectory(dir=destination) as tmp:
+        if pending.exists() or pending.is_symlink():
+            raise ValueError("Interrupted Home exchange. Close Home and run recover.")
+        legacy = destination / ".crux-home-previous.app"
+        if legacy.exists() or legacy.is_symlink():
+            raise ValueError(f"Resolve previous interrupted installation at {legacy}")
         mount = Path(tmp) / "mounted"
         mount.mkdir()
-        replacement = Path(tmp) / name
+        slot = Path(tmp) / "slot"
+        slot.mkdir()
+        replacement = slot / MAC_APP
         run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
         try:
-            run("ditto", mount / name, replacement)
+            run("ditto", mount / MAC_APP, replacement)
         finally:
             run("hdiutil", "detach", mount)
-        for app in (replacement, current):
-            if app.exists():
-                run("codesign", "--verify", "--strict", "--deep", "-R",
-                    '=identifier "garden.crux.Home" and anchor apple generic', app)
-                run("spctl", "--assess", "--type", "execute", app)
-        # Keep the installed app available if the swap or launch check fails.
-        backup = destination / ".crux-home-previous.app"
-        if backup.exists() or backup.is_symlink():
-            raise ValueError(f"Resolve previous interrupted installation at {backup}")
-        if current.exists():
-            current.rename(backup)
+        state = dict(original=mac_identity(current), candidate=mac_identity(replacement),
+                     previous=previous)
+        verify_mac(replacement, expected)
+        verify_mac(current, previous)
+        if mac_identity(current) != state["original"] or mac_identity(replacement) != state["candidate"]:
+            raise ValueError("Home changed during verification")
+        (slot / "state.json").write_text(json.dumps(state))
+        # Move the recovery slot outside automatic scratch cleanup before the
+        # swap. Both apps survive a hard stop or a failed reverse exchange.
+        slot.rename(pending)
         try:
-            replacement.rename(current)
+            exchange_mac(current, pending / MAC_APP)
             run(current / "Contents/MacOS/Crux Garden Home", "--smoke-test")
+            if (mac_version(current) != expected or mac_identity(current) != state["candidate"]
+                    or mac_identity(pending / MAC_APP) != state["original"]):
+                raise ValueError("Installed Home changed during launch check")
         except BaseException:
-            if current.exists():
-                current.rename(replacement)
-            if backup.exists():
-                backup.rename(current)
+            restore_mac(destination, state)
+            pending.rename(slot)
             raise
-        if backup.exists():
-            backup.rename(Path(tmp) / "previous.app")
+        pending.rename(slot)
 
 
 def installed(suffix):
     if suffix == "dmg":
-        path = Path.home() / "Applications/Crux Garden Home.app/Contents/Info.plist"
-        data = plistlib.loads(path.read_bytes())
-        if data["CFBundleIdentifier"] != "garden.crux.Home":
-            raise ValueError("Wrong application")
-        return data["CFBundleShortVersionString"]
+        return mac_version(Path.home() / "Applications" / MAC_APP)
     if suffix == "exe":
         import winreg
         key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\garden.crux.Home_is1"
@@ -121,9 +209,9 @@ def installed(suffix):
     return run("rpm", "-q", "--qf", "%{VERSION}", "crux-garden-home-preview")
 
 
-def install(path, rollback):
+def install(path, rollback, previous, expected):
     if path.suffix == ".dmg":
-        install_mac(path, Path.home() / "Applications")
+        install_mac(path, Path.home() / "Applications", previous, expected)
     elif path.suffix == ".exe":
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                         "if ((Get-AuthenticodeSignature -LiteralPath $env:HOME_SETUP).Status -ne 'Valid') {exit 1}"],
@@ -138,9 +226,14 @@ def install(path, rollback):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "download", "update", "rollback"])
+    parser.add_argument("action", choices=["check", "download", "update", "rollback", "recover"])
     args = parser.parse_args()
     target, suffix = TARGETS[platform.system(), platform.machine().lower()]
+    if args.action == "recover":
+        if suffix != "dmg":
+            parser.error("Interrupted exchange recovery applies only to macOS")
+        recover_mac(Path.home() / "Applications")
+        return
     if suffix == "rpm":
         os_info = platform.freedesktop_os_release()
         if (os_info["ID"], os_info["VERSION_ID"]) != ("fedora", "44"):
@@ -168,7 +261,7 @@ def main():
         else:
             if installed(suffix) != current:
                 raise ValueError("Installed version changed during download")
-            install(path, rollback)
+            install(path, rollback, current, f"0.1.{version}")
             if installed(suffix) != f"0.1.{version}":
                 raise ValueError("Installed version does not match the selected preview")
             print(f"Installed Home 0.1.{version}")
@@ -177,5 +270,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as failure:
+    except (OSError, KeyError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError) as failure:
         sys.exit(f"Home update stopped. {failure}")

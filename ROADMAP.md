@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Interrupted Mac updates](apps/home-desktop/README.md#interrupted-mac-update).** The standalone operator updater now rejects an unexpected bundle version before replacement, swaps directory names atomically, and keeps both copies recoverable through the final launch and version checks. Explicit `recover` restores an interrupted exchange. Public updates and unattended recovery remain gated.
+
 **December 13, 2026 · [Standalone Home 0.1.15](https://github.com/CruxGarden/crux-garden/actions/runs/49076052576).** All four internal packages, Windows software rendering and assembly passed at `b24176e` in [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). On the [M3 Pro at 1080p](experiments/home-profile/README.md#mac-gpu-follow-up), eco, default and detail all averaged about 118–119 fps with 54%, 70% and 99% whole-device GPU activity. Keep 1280 as the default forest width. Test eco on lower-power hardware. The visualizer stays a roadmap idea.
 
 **December 13, 2026 · [Qt source and attribution review](experiments/home-audit/sources/README.md).** 46,538 SDK file hashes matched on each platform. Missing Git metadata, different tag records and unresolved revision evidence are recorded. Keep publication off until the review and independent platform checks are complete.

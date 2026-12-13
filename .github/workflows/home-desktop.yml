@@ -71,6 +71,8 @@ jobs:
       - name: macOS disk image
         if: runner.os == 'macOS'
         run: |
+          # Exercise the real Darwin directory exchange, including process death.
+          python3 -B -m unittest discover -s apps/home-desktop -p test_mac_recovery.py
           command -v magick || brew install imagemagick
           python3 -m venv sdk
           sdk/bin/pip install aqtinstall==3.3.0
