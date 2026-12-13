@@ -123,20 +123,16 @@ jobs:
           cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           cmake --install build --prefix stage
-          windeployqt --release --no-ffmpeg --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
+          windeployqt --release --no-ffmpeg --no-opengl-sw --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
           if (!(Test-Path 'stage/bin/platforms/qwindows.dll')) { throw 'Missing Windows backend' }
           # WAV sound effects use the Windows backend. Some Qt releases
           # still copy the optional plugin when its codecs are excluded.
           if (Test-Path 'stage/bin/multimedia/ffmpegmediaplugin.dll') {
             Move-Item stage/bin/multimedia/ffmpegmediaplugin.dll "$env:RUNNER_TEMP/"
           }
-          if (!(Test-Path 'stage/bin/opengl32sw.dll')) {
-            Copy-Item "$env:CMAKE_PREFIX_PATH/bin/opengl32sw.dll" stage/bin/
-          }
-          foreach ($library in 'multimedia/windowsmediaplugin.dll','opengl32sw.dll') {
-            if (!(Test-Path "stage/bin/$library")) { throw "Missing Windows runtime $library" }
-          }
-      - name: Test Windows setup, graphics, replacement, rollback and removal
+          if (!(Test-Path 'stage/bin/multimedia/windowsmediaplugin.dll')) { throw 'Missing native audio backend' }
+          if (Test-Path 'stage/bin/opengl32sw.dll') { throw 'Incompatible legacy OpenGL driver' }
+      - name: Test Windows setup, replacement, rollback and removal
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -179,8 +175,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  assemble:
+  windows-graphics:
+    # Keep the test-only driver off the packaging and signing runners.
     needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Home-preview-windows-2025
+          path: dist
+      - name: Render both installed scenes with software OpenGL
+        shell: pwsh
+        run: ./apps/home-desktop/check-graphics.ps1
+
+  assemble:
+    needs: [package, windows-graphics]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

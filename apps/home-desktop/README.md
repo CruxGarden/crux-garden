@@ -41,7 +41,7 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
-| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. The installed candidate runs Home → Gyro → Home with software OpenGL. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
+| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
 

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Standalone installer tests](apps/home-desktop/README.md#standalone-installer-checks).** Added an installed Windows software OpenGL test, switched Windows to native multimedia, and included Qt inventory checks for Mac and Windows. Verify the new workflow run before relying on the results. Keep physical Windows graphics, audio and public trust checks separate.
+**December 13, 2026 · [Standalone installer tests](apps/home-desktop/README.md#standalone-installer-checks).** Added an installed Windows software OpenGL test, switched Windows to native multimedia, and included Qt inventory checks for Mac and Windows. Qt’s bundled Windows software driver failed the new test with GLSL 1.30. Plasma needs 3.30. The next run uses a pinned Mesa driver on an isolated runner and excludes the old driver from setup. Keep physical Windows graphics, audio and public trust checks separate.
 
 **December 13, 2026 · [Gyro as a music visualizer](#gyro-as-a-music-visualizer).** Explore music playback that lights Gyro and the surrounding Plasma forest. Concept only.
 
