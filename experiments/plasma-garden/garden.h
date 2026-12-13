@@ -47,13 +47,16 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     return 0;
 }
 
-static QSoundEffect *soundscape(QQuickWindow *window) {
+static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window) {
     auto effect = new QSoundEffect(window);
     effect->setLoopCount(QSoundEffect::Infinite);
     effect->setVolume(0);
     effect->setSource(QUrl("qrc:/understory.wav"));
+    auto storm = new QSoundEffect(window);
+    storm->setVolume(0);
+    storm->setSource(QUrl("qrc:/storm.wav"));
     auto update = new QTimer(effect);
-    QObject::connect(update,&QTimer::timeout,effect,[effect,window] {
+    QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.]() mutable {
         if (effect->status()!=QSoundEffect::Ready) return;
         const float volume = window->property("muted").toBool() || !window->isVisible()
                             ? 0 : .68f-.38f*window->property("shot").toFloat();
@@ -62,8 +65,15 @@ static QSoundEffect *soundscape(QQuickWindow *window) {
             if (stamp.toDouble()<1.) window->setProperty("fieldTime",0.);
             effect->play();
         }
+        const double second = window->property("weatherTime").toDouble();
+        if (storm->status()==QSoundEffect::Ready) {
+            if (second<previous && second<1.) storm->play();
+            if (second>=24. && storm->isPlaying()) storm->stop();
+            previous=second;
+        }
+        storm->setVolume(storm->volume() + (.80f/.68f*volume-storm->volume())*.14f);
         effect->setVolume(effect->volume() + (volume-effect->volume())*.14f);
     });
     update->start(32);
-    return effect;
+    return {effect,storm};
 }

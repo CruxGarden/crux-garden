@@ -1,4 +1,6 @@
 """Synthesize a seamless 24 second stereo field. All sounds are original."""
+import json
+from pathlib import Path
 import sys
 import wave
 import numpy as np
@@ -129,3 +131,54 @@ mix = np.tanh(mix * (.083/np.sqrt(np.mean(mix**2)))) * .9
 with wave.open(sys.argv[1],"wb") as file:
     file.setparams((2,2,rate,n,"NONE","PCM"))
     file.writeframes((32767*mix.T).astype("<i2").tobytes())
+
+# Wind, rain and the diffuse glow of sheet lightning share the exact same
+# timeline as the shader. Only the preview accelerates daylight.
+folder = Path(sys.argv[1]).parent
+def ease(start, end):
+    u = np.clip((t-start)/(end-start),0,1)
+    return u*u*(3-2*u)
+
+gust = (ease(3,8)-ease(15,22))*(.49+.51*soft((t-7.3)/1.24)
+        +.45*soft((t-11.8)/1.44)+.36*soft((t-16.1)/1.04))
+rain = (ease(7.1,11.3)-ease(15.7,21))*(.9+.10*np.sin(t*2.24))
+light = .89*soft((t-11.8)/.41)+.56*soft((t-15.47)/.59)
+profile = np.stack([gust,rain,light],axis=1)[::rate//30]
+(folder/"weather.json").write_text(json.dumps(profile.round(6).tolist()))
+
+base = mix.copy()
+mix.fill(0)
+for side in (-1,1):
+    air = np.roll(gust,round(side*.27*rate))
+    place(.024*band(69,364)*air,pan=.77*side)
+    place(.009*band(330,1760)*air**2,pan=.89*side)
+    place(.013*band(520,8700)*rain,pan=.93*side)
+    place(.008*band(210,2600)*rain,pan=.56*side)
+
+# Transients patter on thin and thick leaves at different depths.
+for i in range(2450):
+    at = rng.uniform(7,21)
+    x = grain(.041)
+    hz = rng.uniform(560,5400)
+    level = rain[int(rate*at)] * rng.uniform(.004,.034)
+    tap = .56*rng.normal(size=x.size)+np.sin(tau*hz*x*(1+3*x))
+    place(level*tap*np.exp(-x*rng.uniform(170,560)),at,rng.uniform(-1,1))
+
+# Distant rolls reach the listener after the glow. Keep energy above 45 Hz
+# so the motion travels across small speakers as well as a subwoofer.
+for start,side,gain in [(12.61,.66,1),(16.69,-.7,.63)]:
+    for delay,hi,level,pan in [(0,270,.039,side),(.22,125,.065,.14),(.72,88,.042,-side)]:
+        x=t-start-delay
+        body = ease(start+delay,start+delay+.16+delay)*np.exp(-np.maximum(x,0)/1.38)
+        roll = body*(.81+.16*np.sin(x*10)+.17*np.cos(x*17.3))
+        place(gain*level*roll*band(47,hi),pan=pan)
+# Gate the one-shot tail that the stereo delay would wrap to its start.
+mix *= ease(1,2)-ease(21,23.8)
+assert not mix[:,:rate].any() and not mix[:,-rate//10:].any()
+mix = np.tanh(mix*1.62)
+# The preview is the same two sources at the same relative levels as Qt.
+for name, samples in [('storm',mix),('preview',.68*base+.80*mix)]:
+    assert np.max(np.abs(samples)) < 1
+    with wave.open(str(folder/(name+".wav")),"wb") as file:
+        file.setparams((2,2,rate,n,"NONE","PCM"))
+        file.writeframes((32767*samples.T).astype("<i2").tobytes())

@@ -53,9 +53,11 @@ edit(desktop/"CMakeLists.txt",[
     ('garden.crux.Home','garden.crux.PlasmaGarden'),
     ('file(GLOB assets', '''configure_file(Garden.qml "${scene}/Garden.qml" COPYONLY)
 configure_file(garden.frag "${scene}/garden.frag" COPYONLY)
-configure_file("${KIT}/understory.wav" "${scene}/understory.wav" COPYONLY)
+foreach(weather IN ITEMS understory.wav storm.wav weather.json)
+  configure_file("${KIT}/${weather}" "${scene}/${weather}" COPYONLY)
+endforeach()
 file(GLOB assets'''),
-    ('"${scene}/*.png"', '"${scene}/*.png" "${scene}/understory.wav"'),
+    ('"${scene}/*.png"', '"${scene}/*.png" "${scene}/*.wav"'),
     ('FILES "${scene}/gyro.frag"','FILES "${scene}/garden.frag" "${scene}/gyro.frag"')
 ])
 edit(desktop/"main.cpp",[
@@ -66,6 +68,13 @@ edit(desktop/"main.cpp",[
     context->setContextProperty("capture",capture);
     context->setContextProperty("noLamp",args.contains("--unlit"));
     context->setContextProperty("noGyro",args.contains("--forest"));
+    QFile profile(":/weather.json");
+    if (!profile.open(QFile::ReadOnly)) return 14;
+    const auto samples = QJsonDocument::fromJson(profile.readAll()).toVariant().toList();
+    if (samples.size()!=24*30) return 14;
+    context->setContextProperty("weatherProfile",samples);
+    context->setContextProperty("weatherTour",args.contains("--weather-tour"));
+    context->setContextProperty("noWeather",args.contains("--calm"));
     context->setContextProperty("tour",args.contains("--tour"));
     context->setContextProperty("startHome",args.contains("--home") || args.contains("--smoke-test"));
     context->setContextProperty("silent",args.contains("--silent") || args.contains("--smoke-test"));
@@ -73,11 +82,13 @@ edit(desktop/"main.cpp",[
     engine.load(QUrl'''),
     ('    return app.exec();','''    if (capture) return gardenCapture(window,args);
     if (!args.contains("--smoke-test")) {
-        auto sound = soundscape(window);
+        auto sounds = soundscape(window);
         if (args.contains("--audio-check")) {
-            QTimer::singleShot(2500, window, [sound] {
-                qInfo() << "Audio loop ready and playing" << sound->isPlaying();
-                QCoreApplication::exit(sound->isPlaying() ? 0 : 13);
+            QTimer::singleShot(2500, window, [window,sounds] {
+                const bool ok = sounds.first->isPlaying() && sounds.second->status()==QSoundEffect::Ready
+                    && (!window->property("weatherActive").toBool() || sounds.second->isPlaying());
+                qInfo() << "Forest audio and storm ready" << ok;
+                QCoreApplication::exit(ok ? 0 : 13);
             });
         }
     }
@@ -101,7 +112,6 @@ edit(tv/"Home.qml",entrance+[
     ('opacity: win.phrase(modelData[0],modelData[1])','opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])'),
     ('parent.width*.34','parent.width*win.cycle/24'),
     ('"M7 4 L20 12 L7 20 Z"', 'win.muted ? "M7 4 L20 12 L7 20 Z" : "M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z"'),
-    ('// One gesture enters from Home. The same path reverses at any point.', (here/"garden-hit.qml.inc").read_text()),
     ('title: "Crux Garden Home"', 'title: "Crux Garden · Understory"'),
     ('property bool muted: true',(here/"garden-controls.qml.inc").read_text()),
     ('    Orb {',(here/"garden-view.qml.inc").read_text()+'    Orb {'),
@@ -120,6 +130,7 @@ edit(tv/"Home.qml",entrance+[
     ('opacity: win.homeLevel','opacity: win.homeLevel*win.panelReveal'),
     ('opacity: win.overlay','opacity: win.overlay*win.showUI'),
     ('enabled: !win.engaged','enabled: !win.engaged && !win.quiet'),
+    ('// One gesture enters from Home. The same path reverses at any point.', (here/"garden-hit.qml.inc").read_text()),
     ('sequence: "Escape"; onActivated: win.leave()', 'sequence: "Escape"; onActivated: win.engaged ? win.leave() : win.toggleHome()'),
     ('"Afterglow"', '"Understory"'), ('"Mira Vale"', '"Garden sounds"'),
     ('"Gyro, what’s playing?"','"Gyro, where are we?"'),

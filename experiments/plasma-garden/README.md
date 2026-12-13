@@ -24,13 +24,19 @@ Click the background or press **H** to reveal Home. **Space** enters or leaves t
 
 Use `--home` to start with the interface visible, `--tour` for a repeating Home transition, `--forest` for plants alone, `--unlit` for a lighting comparison or `--silent` to start muted. The scene texture defaults to a maximum width of 1280 pixels. `--eco` limits it to 800 and `--hd` allows 1920.
 
+## Daylight and weather
+
+The live forest follows the local clock with a fixed dawn from 03:00 to 08:00 and dusk from 17:00 to 22:00. Weather is simulated offline. The first shower starts after 150 seconds, then recurs after quiet intervals of 280 to 540 seconds. Press **W** to call a shower early. Start with `--calm` to disable storms. **M** mutes both sound layers. Reduced motion suppresses storms.
+
+Use `--weather-tour` to compress the daylight cycle into 24 seconds. Home arrives at 8.25 seconds and starts to recede at 19.75 seconds. The clock in Home still shows local time. Add `--home` to leave the controls in place. To capture this tour, add `--weather-tour` to the film command below and replace `understory.wav` with `preview.wav`. The live app uses separate ambience and storm tracks. The same generator produces the stereo preview mix and 30 Hz wind, rain and light cues for the shader.
+
 ## Transition timing
 
 The 24-second tour starts in the forest. At 4.75 seconds Gyro moves toward the Home position. The date, greeting, search and lower controls arrive on staggered curves over 2.78 seconds. At 11.4 seconds the panels leave for the scripted conversation. They return at 16.45 seconds. At 20.45 seconds Home recedes into the forest. The ambient cycle runs continuously. In interactive mode the same progress value reverses when Home is dismissed mid-transition. Reduced motion suppresses travel.
 
 ## Verify and capture
 
-- Run `"$app" --smoke-test` to exercise Home → Gyro → Home. Run `"$app" --audio-check --silent` to verify the Qt audio loop starts without changing system volume.
+- Run `"$app" --smoke-test` to exercise Home → Gyro → Home. Run `"$app" --weather-tour --audio-check --silent` to verify the Qt audio loop starts without changing system volume.
 - From a scratch directory, `"$app" --still 8 --hd` writes garden.png. Compare with `--unlit` at the same time. Compare 0 and 24 seconds to check the ambient loop boundary.
 - `"$app" --benchmark` measures 180 frames including synchronous window readback. Repeat with `--home`. This is a local diagnostic, not a TV refresh or GPU-only measurement.
 - With FFmpeg on PATH, capture a fixed-step 24-second 1080p sequence and mux the original synthesized stereo track. Add `--tour` to the app invocation for the interface transition. Live audio fades down during conversation. The example below uses the full ambient track.

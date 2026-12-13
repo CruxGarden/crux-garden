@@ -2,6 +2,7 @@
         id: understory
         anchors.fill: parent
         clockTime: win.cycle
+        weather: win.weather
         bloom: win.flowering
         travel: win.shot
         lamp: Qt.vector4d(win.lampPosition.x,win.lampPosition.y,

@@ -29,9 +29,30 @@
     function pulseAt(t) {
         return smooth((cycle-t+2.5)/2.5) * (1-smooth((cycle-t)/3.6))
     }
+    // Real use follows local civil time. A 24 s lighting study is opt-in.
+    readonly property real localHour: now.getHours()+now.getMinutes()/60+now.getSeconds()/3600
+    readonly property real sunHour: weatherTour ? cycle : localHour
+    readonly property real daylight: smooth((sunHour-3)/5)*(1-smooth((sunHour-17)/5))
+    property real nextShower: 150
+    onFrozenChanged: {
+        if (frozen && fieldTime>=nextShower) nextShower=fieldTime+280
+    }
+    readonly property real weatherTime: noWeather || frozen ? 24 : weatherTour ? cycle :
+        (fieldTime < nextShower ? 24 : Math.min(24,fieldTime-nextShower))
+    readonly property bool weatherActive: weatherTime < 24
+    readonly property var conditions: weatherActive ? weatherProfile[Math.floor(weatherTime*30)] : [0,0,0]
+    readonly property vector4d weather: Qt.vector4d(daylight,conditions[0],conditions[1],conditions[2]*(1-shot))
+    Shortcut {
+        sequence: "W"
+        enabled: !weatherTour && !noWeather && !frozen && !weatherActive
+        onActivated: win.nextShower=win.fieldTime
+    }
     function sceneTick(dt) {
         if (!frozen) fieldTime += dt
-        if (tour) {
+        if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
+        if (weatherTour && !startHome && !noGyro) {
+            quiet = cycle<8.25 || cycle>=19.75
+        } else if (tour) {
             quiet = cycle < 4.75 || cycle >= 20.45
             if (cycle >= 11.4 && cycle < 16.45) enter()
             else if (engaged) leave()

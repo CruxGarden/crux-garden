@@ -4,6 +4,8 @@
 
 Gyro carries the light. When it approaches a flower, the folds catch the same shifting colors as its rings. Let the forest continue moving as the glass panels arrive and recede. Keep the soundscape quiet enough to hear the change as a bloom opens. With sound or motion off, preserve the sense of depth and the contrast around the controls.
 
+Let daylight filter through the canopy without opening up a horizon. A gust bends the flowers before rain arrives. Keep storm light diffuse and thunder distant. Let Gyro catch individual drops in its light, and keep the brightest movement away from the greeting and controls.
+
 [124-view inventory](screens.md) · [Gyro motion and transitions](motion.md) · [Transparent mark](gyro-mark.png) · [Build handoff](../../../handoffs/home-plasma.md)
 
 ![Home with a greeting and search on the left, Gyro on the right, and playback, navigation and Mood controls along the bottom](screens/home.jpg)

@@ -8,12 +8,16 @@ layout(std140,binding=0) uniform buf {
     float bloom;
     float travel;
     vec2 resolution;
+    vec4 weather; // daylight, gust, rain, distant sky illumination
     vec4 lamp; // screen position of Gyro, luminous flux, Home visibility
 };
 
 // A forest of chiral membranes, growing in a green-black void.
 const float turn=6.28318530718;
 float phase;
+float sun;
+float wind;
+vec3 canopy;
 vec3 toLamp;
 vec3 emitter;
 float incident;
@@ -74,6 +78,7 @@ vec3 stalk(vec3 base,vec2 p,float seed,float radius,float lean,float blur,float 
     float mask=inside(h,blur)*inside(p.y,blur);
     float facing=max(0.,(side*2.-1.)*toLamp.x-.21*toLamp.z);
     lit=lit*.55+jade*incident*(.17*edge+.06+.054*tendril)*facing;
+    lit+=canopy*strength*(.13+.68*edge*side);
     return mix(base,lit,mask);
 }
 
@@ -127,13 +132,18 @@ vec3 veil(vec3 base,vec2 p,float seed,float opening,float height,float tilt,floa
     vec3 oil=opal(path+1.07*front+.32*toLamp.x);
     body=mix(body,body*(oil+.57),.62)*(.57+.68*incident*scatter);
     body+=a*incident*(oil*.28*scatter+mix(oil,jade,.48)*(.71*rim+.18*gill+.33*glint))*smoothstep(.0,.6,y);
+    // Folded petal tips transmit the skylight. Wet ridges catch the pearl.
+    body+=canopy*a*(.27+.68*rim+.21*gill)*(.32+.68*y);
+    body+=jade*incident*weather.z*a*glint*(.22+.58*gill);
     return mix(base,base*.68+body,coverage);
 }
 
 vec3 spire(vec3 base,vec2 p,float seed,float size,float strength,float blur,float lean){
     p/=size; blur/=size;
     float sway=.14*sin(seed+phase);
-    p.x+=sway;
+    float bending=wind*(.88+.12*cos(seed+clockTime*3.1));
+    p.x+=sway-.14*bending*smoothstep(-1.45,.26,p.y);
+    lean+=.18*bending;
     base=stalk(base,p-vec2(-.009*lean,.009),seed,.056,lean,blur,strength);
     base+=vec3(.017,.049,.045)*gauss(length(p)*14.)*strength;
     float outer=length(p-vec2(.34*lean,.57));
@@ -149,12 +159,29 @@ vec3 spire(vec3 base,vec2 p,float seed,float size,float strength,float blur,floa
     base+=vec3(.034,.112,.094)*gauss(socket/.02)*strength;
     return base;
 }
+// Individual shafts of rain, falling through two different focal planes.
+// Shearing the whole layer along gravity keeps each streak on its path.
+float shower(vec2 q,float scale,float speed,float blur){
+    vec2 p=vec2(q.x+.22*q.y,q.y)*scale;
+    float lane=floor(p.x);
+    p.y=p.y*.055+clockTime*speed*(.82+.31*hash(vec2(lane,scale)));
+    float key=hash(vec2(lane,floor(p.y)));
+    float x=fract(p.x)-.2-.6*key;
+    float y=fract(p.y)-.5;
+    float width=blur+scale*.54/resolution.y;
+    return smoothstep(.42,.96,key)*gauss(x/width)*gauss(y*(9.+4.*key))*.067/width;
+}
+
 void main(){
     phase=turn*clockTime/24.;
     vec2 q=(qt_TexCoord0-.5)*vec2(resolution.x/resolution.y,-1.);
+    sun=weather.x*(1.-.87*weather.z);
+    wind=weather.y*(.84+.16*sin(clockTime*2.7));
+    canopy=vec3(.44,.55,.29)*sun+vec3(.45,.59,.75)*weather.w;
     vec3 eye=vec3(.24*sin(phase),.035*cos(phase),.221*cos(phase)+.37*travel);
     vec2 ray=q-vec2(.023*sin(phase),-.011*travel);
     vec2 drift=vec2(cos(phase),sin(phase));
+    drift.x-=.92*wind;
     float mist=haze(q*vec2(2.2,2.8)+.17*drift+vec2(11.4,7.3));
     float veilFog=haze(q*vec2(4.9,1.67)+.23*drift+mist);
     float hazeTop=gauss(length((q-vec2(.23,.30))*vec2(1.6,1.87)));
@@ -168,6 +195,15 @@ void main(){
     float zLight=2.92+.24*sin(phase)-.36*travel;
     emitter=vec3(eye.xy+lightRay*(zLight-eye.z),zLight);
     fog*=.39;
+    // A broken canopy, no visible sky. Keep the brightest patch above
+    // the flowers and let the backlit silhouettes cut into the mist.
+    float high=gauss(length((q-vec2(.08,.54))*vec2(1.52,1.72)));
+    float gap=haze(q*vec2(4.1,3.2)+drift*.33+mist*.72);
+    float clearing=smoothstep(.28,.83,gap)*(.28+.72*mist);
+    fog+=sun*vec3(.028,.105,.082)*(.24+veilFog);
+    fog+=canopy*high*(.17+.87*clearing);
+    fog+=vec3(.064,.132,.18)*weather.z*(.28+high)*veilFog;
+    fog+=vec3(.26,.39,.52)*weather.w*hazeTop*(.33+.57*mist);
     vec3 c=fog;
     // Far stems at the back of the space.
     for(int i=0;i<7;++i){
@@ -209,6 +245,7 @@ void main(){
             float soft=.085+.18*id;
             float rim=gauss((dist-.23*soft)/soft);
             vec3 trunk=vec3(.004,.018,.018)+vec3(.025,.068,.063)*rim*(.33+id);
+            trunk+=canopy*rim*.11*high;
             c=mix(c,trunk,(.34+.34*id)*inside(dist,soft));
         }
         c=mix(c,fog,.09+.12*veilFog);
@@ -234,6 +271,10 @@ void main(){
     c=stalk(c,mid-vec2(-2.05,3.7),1.72,.073,-.11,.044,.21);
     c=mix(c,fog,veilFog*.18);
     c*=1.-.53*gauss(length((q-vec2(.23,.04))*vec2(2.4,2.19)));
+    if(weather.z>0.){
+        float fall=shower(q,101.,5.4,.09)+shower(q+12.7,68.,4.7,.05);
+        c+=weather.z*fall*(vec3(.24,.38,.41)+canopy*.36);
+    }
     vec2 nearPoint=eye.xy+ray*(3.3-eye.z);
     float aa=(3.3-eye.z)/resolution.y;
     // Integrate the pearl's scattered light along the eye ray. Backlit
@@ -258,6 +299,11 @@ void main(){
     illuminate(nearPoint,3.3);
     c=spire(c,nearPoint-vec2(-1.36,-.60),.91,1.105,.92,aa*1.48,.14);
     c=spire(c,nearPoint-vec2(-.86,-1.08),2.75,.56,.56,aa*1.68,.11);
+    if(weather.z>0.){
+        float drops=shower(q-3.12,38.,4.25,.056);
+        float radiance=lamp.z*gauss(length(q-lightQ)*3.4);
+        c+=weather.z*drops*(1.-.39*lamp.w)*(vec3(.14,.25,.29)+jade*radiance*.38+canopy*.25);
+    }
     vec2 foreground=eye.xy+ray*(1.91-eye.z);
     illuminate(foreground,1.91);
     c=stalk(c,foreground-vec2(-1.95,2.23),7.,.14,-.11,.066,.06);
