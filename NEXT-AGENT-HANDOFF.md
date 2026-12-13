@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
+
+**[Story mode](ROADMAP.md#story-mode) · deferred.** The living plasma flowers represent the energy of creation. Players use them to make things. Keep story mode optional and separate from the current Plasma Mood work.
+
+**December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
+
+**December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
+
+**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). Other [3D places](ROADMAP.md#moods-as-3d-places) remain proposals.
+
 **December 12, 2026 · [OS 0.2.0-alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) live.** [Install](docs/projects/os/preview.md) · [Evidence](docs/projects/os/README.md) · [Release workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) · [Trust](docs/adr/0102-os-preview-trust.md). Four signed downloads. The x86-64 KVM guest passed fresh disk boot, a live upgrade from the corrected alpha.5 installation and a manual rollback with data retained. Earlier tests covered both USB installers, both disk architectures and automatic recovery from a broken Home. Physical testing deferred. Continue with standalone Home builds.
 
 **December 12, 2026 · OS first.** Complete signed x86-64 and ARM64 installation, main-branch delivery, automatic updates and recovery before resuming standalone packaging. The [device controls](docs/projects/os/README.md#device-candidate) passed an x86-64 USB install and power cycle in KVM. Physical GPU tests remain open.
@@ -41,6 +51,26 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+### Standalone package and builder direction
+
+- December 13, 2026 · Rebuilt the logo from a fresh source kit on Mac. All six PNGs matched the originals byte for byte. Native Gyro CTest, the 13 desktop packaging tests and Home workflow lint passed.
+
+- December 12, 2026 · Daniel established that players create with the plasma flowers. The flowers represent the energy of creation. The interaction is still undecided.
+
+- December 12, 2026 · Daniel asked to preserve the complete [story mode notes](ROADMAP.md#story-mode) in GitHub. The roadmap distinguishes the established premise from possible lessons, social activities, the hidden ARG and unresolved questions. The optional game remains deferred.
+
+- December 12, 2026 · Preserved the idle idea as an opt-in Understory study. Daniel calls Gyro’s personality “open curiosity”. An isolated offscreen Qt input test verified an interrupted departure, pointer and key wake, no click through, a second Return to enter conversation, and no idle during conversation or frozen motion. Try `--idle-seconds 90` or record `--film --idle-tour`. No changes to the default experience or installer builds.
+
+- December 12, 2026 · Added daylight, wind, rain, diffuse storm light and synchronized stereo ambience to Understory. Run the study with `--weather-tour` for a 24-second preview. On the M3 Pro, the Home → Gyro → Home smoke test and muted weather audio check passed. Both MP4 exports decoded 720 frames with stereo audio. Live weather uses a local demo timer. Integration with Schedules and release builds remains open.
+
+- December 12, 2026 · Daniel confirmed the verdant alien forest as Plasma’s default design. Use Understory for the environment and lighting, and the earlier Home mockups for screen layout.
+
+- December 12, 2026 · Understory passed the Qt graphical interaction and silent audio playback checks on an Apple M3 Pro, including from a fresh copy of the Developer ID signed DMG. Apple notarization is pending. Copy the license into the bundle as a regular file. An external symlink fails strict signing. At 1280×720 the 180-frame synchronous readback test measured ambient p50/p95 of 10.8/12.4 ms and Home 12.0/13.4 ms. These are local capture timings. The 0 and 24 second ambient frames matched exactly. Both 24-second 1080p videos and smaller phone exports remain outside Git. No Windows, Linux or TV performance claim for this experiment.
+
+[Desktop recipe](apps/home-desktop/README.md) · [Trust and blockers](docs/adr/0103-home-desktop-distribution.md) · [Workflow](.github/workflows/home-desktop.yml). Test offline with `python3 -B -m unittest discover -s apps/home-desktop`. The Windows fixture uses the current program twice with distinct installer versions. Fedora uses separately compiled versions. The profile marker is synthetic. A Mac developer build can pass a launch test locally and still fail a Gatekeeper assessment. Use an equals sign before inline codesign requirements. Keep `--version` independent of graphics initialization.
+
+The [first-party native apps](ROADMAP.md#doing-things-together) open directly from Home. Future [portable app definitions](ROADMAP.md#portable-app-definitions) should go through the same parser, importer and runtime for built-in apps and creator previews. [Gyro and manual edits](ROADMAP.md#designing-with-gyro) should share one draft. See the [builder destinations](ROADMAP.md#app-builder-destinations) before planning exports. This is product direction only.
 
 ### Continue from a clean checkout
 

@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Run package-mac with a temporary signing keychain, then remove it."""
+from pathlib import Path
+import os
+import re
+import secrets
+import shlex
+import subprocess
+import sys
+import tempfile
+
+
+def security(*args):
+    return subprocess.check_output(["security", *args], text=True)
+
+
+def run():
+    cert = Path(sys.argv[1]).resolve(strict=True)
+    password = os.environ.pop("MAC_CERT_PASSWORD")
+    original = shlex.split(security("list-keychains", "-d", "user"))
+    with tempfile.TemporaryDirectory() as tmp:
+        key = str(Path(tmp) / "home.keychain-db")
+        unlock = secrets.token_hex(32)
+        security("create-keychain", "-p", unlock, key)
+        try:
+            security("unlock-keychain", "-p", unlock, key)
+            security("import", str(cert), "-k", key, "-P", password,
+                     "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
+            if os.environ.get("MAC_INTERMEDIATE"):
+                security("import", os.environ["MAC_INTERMEDIATE"], "-k", key)
+            security("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
+                     "-s", "-k", unlock, key)
+            identity, = re.findall(r'([A-F0-9]{40}) "Developer ID Application:',
+                                   security("find-identity", "-v", "-p", "codesigning", key))
+            subprocess.run([str(Path(__file__).with_name("package-mac")), *sys.argv[2:]],
+                           env=dict(os.environ, HOME_SIGN_ID=identity, HOME_KEYCHAIN=key),
+                           check=True)
+        finally:
+            try:
+                security("delete-keychain", key)
+            finally:
+                if shlex.split(security("list-keychains", "-d", "user")) != original:
+                    security("list-keychains", "-d", "user", "-s", *original)
+
+
+try:
+    run()
+except subprocess.CalledProcessError as error:
+    # The arguments of the security command can contain credentials.
+    sys.exit(f"{Path(error.cmd[0]).name} failed ({error.returncode})")

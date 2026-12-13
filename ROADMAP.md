@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
+
+**[Story mode](#story-mode) · deferred.** The living plasma flowers represent the energy of creation. Players use them to make things. Keep story mode optional and separate from the current Plasma Mood work.
+
+**December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
+
+**December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
+
+**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). Other [3D places](ROADMAP.md#moods-as-3d-places) remain proposals.
+
 **December 12, 2026 · [OS 0.2.0-alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) live.** [Install](docs/projects/os/preview.md) · [Evidence](docs/projects/os/README.md) · [Release workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) · [Trust](docs/adr/0102-os-preview-trust.md). Four signed downloads. The x86-64 KVM guest passed fresh disk boot, a live upgrade from the corrected alpha.5 installation and a manual rollback with data retained. Earlier tests covered both USB installers, both disk architectures and automatic recovery from a broken Home. Physical testing deferred. Continue with standalone Home builds.
 
 **December 12, 2026 · OS first.** Complete signed x86-64 and ARM64 installation, main-branch delivery, automatic updates and recovery before resuming standalone packaging. The [device controls](docs/projects/os/README.md#device-candidate) passed an x86-64 USB install and power cycle in KVM. Physical GPU tests remain open.
@@ -36,9 +46,69 @@
 
 **Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
 
+## Moods as 3D places
+
+**Concept · December 12, 2026.** A Mood could put the room around you inside a place. Show a real-time 3D environment behind the interface, with a soundscape, lighting, environmental effects and occasional events. A person could leave the TV and speakers on just to spend time there. Plasma takes its identity from the alien forest. These other settings are future ideas.
+
+| Place | What stays present | An event you might catch |
+| --- | --- | --- |
+| Paris café | A table by the window, soft conversation and movement in the street | A passing tram casts light across the table and Gyro, rattles a cup and fades into the distance. |
+| Natural vista | A valley, water below and wind in nearby grass | A gust moves through the foreground, reaches the treetops and dies away as the lake settles. |
+| Robotic factory | A deep assembly hall, distant machinery and a slow mechanical rhythm | A gantry carries a part overhead. Its shadow crosses the floor, the motor changes pitch and the room returns to its steady hum. |
+
+**One event, multiple senses.** Give each event a location, timing and duration. Drive animation, light, reflections and spatial audio together. Vary the quiet intervals and avoid stacking attention-grabbing events. A scene can develop rhythm without a music track. Keep music optional and give voices and media priority. Let the user control ambience, event frequency, effects and motion independently. Silent and reduced-motion versions should still convey the place.
+
+**Keep Home usable.** Let the Mood own the environment. Keep text, input, focus and access rules in Home. Match panel refraction and Gyro reflections to the scene. Move the viewpoint sparingly during the transition to conversation and restore it on return. When Gyro or a person speaks, lower the ambience and hold distracting events. A Mood event must have no authority to use a microphone, open an app or act on private information.
+
+**[Plasma design reference · Understory](experiments/plasma-garden/README.md) · December 12, 2026.** The Mood is called **Plasma**. Understory is the name of its native study. Surround the viewer with strange curving growths, deep pockets of darkness and green-black haze. Keep the horizon out of sight. Keep detail sparse on the nearest iridescent flowers. Gyro carries the light, changing what is visible as it approaches. The rings and growths should look like the same material. On entering Home, Gyro glides to its place first. The clock, greeting and search appear, then the bottom glass panels slide into position. The same movement plays in reverse when dismissed. The scene uses procedural perspective layers with a constrained camera. Keep music off. No movies, installer files or audio recordings belong in Git.
+
+**Current scope · living Plasma.** Keep Home usable over the forest. Let daylight filter through the canopy, wind bend the growths and passing storms change the light and sound together. Gyro remains the nearby light source. The native study simulates weather locally. A future integration should use shared Schedules for timed events and keep the Mood responsible for presentation.
+
+**Keep for evaluation · Gyro exploring at idle.** Daniel describes Gyro’s personality as **open curiosity**. Give him time to notice a flower and linger beside it. After Home sits unused, its panels could slip away while Gyro drifts among the flowers and illuminates their folds. The first input restores Home. Keep the experiment off by default. No decision on shipping it or setting a timeout. Never dismiss active work or a conversation.
+
+**Future comparison.** Try the same café at three quality levels using a real scene, a lower-cost render with baked lighting and a still fallback. Measure frame times, GPU load and power while idle, navigating and talking to Gyro. Keep interface rendering responsive if the scene needs to render less often. Check the experience from the couch with speakers, with sound off and with reduced motion. Review asset rights, runtime licensing and Mood package size before committing to a renderer.
+
+## Story mode
+
+**Finding Crux Garden · creative notes, December 12, 2026.** Daniel wants to keep this idea for later. Story mode would be an optional game and tutorial. The current priority is [Plasma](#plasma-mood), the living forest behind Home. Anyone should be able to enjoy the forest, its soundscape and weather, and use the full interface without starting a game.
+
+### The legend and the survivor
+
+You are looking for the legendary Crux Garden. On an alien planet, deep in a forest of plasma, you find the ruins of a great civilization. No one knows how much time has passed since it fell. Among the ruins you find Gyro. He is the only survivor of that civilization.
+
+Gyro tells you what happened. An inventor built the ultimate tool for creation. Evil corrupted the tool, and the civilization crumbled. Gyro remembers the world before the fall. Daniel cited the Lorax as a reference for the role Gyro plays in the telling. He witnessed what was lost and can tell you about it as you explore.
+
+**The flowers are alive.** They grow out of the ruins. Gyro and the flowers are made of the same substance, called **plasma**. The iridescence shared by the petals and his rings can let the player notice the connection before Gyro ever explains it.
+
+**The energy of creation.** You make things with the flowers. They represent the energy of creation, growing from the ruins of the civilization that lost its greatest creative tool. How you draw on a flower’s energy and what happens to the flower afterward remain open questions.
+
+**Gyro’s personality is open curiosity.** He can be fascinated by a flower in a place he has known for ages. In the optional idle study, Home recedes and he drifts toward the flowers, illuminating their folds and the haze around them. That small behavior can carry his character even outside story mode.
+
+### Curation as a way to learn
+
+Daniel imagines a game in which you curate your own Garden, gradually discover what happened, and invite people to visit. Bringing the Garden back to life could teach you how to use Crux Garden. The same power that once helped bring down a civilization might now help you restore what remains.
+
+The Garden could keep growing after the tutorial. What you actually make would shape the place over time. Daniel cited Animal Crossing for the pleasure of returning to a familiar place, seeing small changes, making it your own and having friends over. A visit should feel worthwhile even on a day when you make nothing.
+
+**Build it with the tools people get.** Use ordinary Schedules, [portable app definitions](#portable-app-definitions), Garden customization, Mood settings and the [same social features](#doing-things-together) that creators can use. [Gyro and the player](#designing-with-gyro) edit the same work. The native renderer draws the forest. If a story activity needs a new reusable capability, make it available to creators under the same permissions. A person should be able to inspect, change and reuse what they built during a lesson.
+
+### Ideas to try later
+
+These are examples from brainstorming. The quest sequence, rewards and ending are undecided.
+
+- **First light.** Meet Gyro and learn to talk with him. Build a lamp controller in the app builder for a ruined greenhouse, set a Schedule for sunset and adjust its glow. A dormant flower opens. Leave the story, change the Schedule by hand and see the greenhouse follow the new time. The lamp stays yours as an editable Crux.
+- **Recover the archives.** Learn Growth by revisiting an earlier version of something you made. Restoring a ruined structure might teach you to revise a creation. Reconnecting two places could introduce sharing and publishing when the player chooses.
+- **A record of creative life.** A painting could give a flower its colors. A vine could pulse to music you composed. An app could awaken a structure. A marked Growth version could produce a new branch. Return years later, follow a bloom to the original Crux and ask Gyro what he remembers.
+- **A shared Garden.** Invite friends to a greenhouse opening or a game night. Use Show and Tell, exchange specimens, restore a ruin together or design a treasure hunt. A collaboration might grow a species found in both Gardens. Let guests see only the space and work the host chose to share. The host decides what stays.
+- **Small discoveries.** A flower that opens at dusk might attract a creature. A visitor might leave a living gift. Seasons could reveal a new chamber. Let discoveries recur and let people take time away without penalty. Preserve dark, quiet spaces as the collection grows and give the owner control over what appears on a shared screen.
+
+### The hidden search
+
+Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
+
 ## Plasma Mood
 
-Use the [Botanical treatment](docs/projects/home/design/README.md) for the first Home implementation.
+Use [Understory](experiments/plasma-garden/README.md) for the environment, material, sound and movement. Use the [Home design guide](docs/projects/home/design/README.md) for layout and legibility.
 
 **Decision · December 12, 2026.** Plasma is the default Mood for Crux Garden. Use the [Gyro mark and motion](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) and [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/README.md#pearl-rim-study) as visual references. Preserve a recognizable identity from the smallest avatar to a full display.
 
@@ -50,7 +120,7 @@ Use the [Botanical treatment](docs/projects/home/design/README.md) for the first
 
 Use [the platform decision](docs/adr/0101-home-platform.md) for the device host and the [Home stories](docs/projects/home/README.md#mvp-stories-to-prove) for functional scope.
 
-Use [Home in Botanical Plasma](docs/projects/home/design/README.md) as the visual acceptance reference. Preserve the quiet botanical field, pearl glass, icon-only header and reversible transition to a centered Gyro. The [screen inventory](docs/projects/home/design/screens.md) groups the proposed surfaces and alternate states. [Motion and performance notes](docs/projects/home/design/motion.md) distinguish measured results from targets.
+Use the [Home mockups](docs/projects/home/design/README.md) for composition. Preserve the living forest beneath the pearl glass, icon-only header and reversible transition to a centered Gyro. The [screen inventory](docs/projects/home/design/screens.md) groups the proposed surfaces and alternate states. [Motion and performance notes](docs/projects/home/design/motion.md) distinguish measured results from targets.
 
 Start with the same Home layout with AI available and off. Check activation, interruption and return with reduced motion as well as full motion. Then verify dense content, TV focus, touch layouts and recovery states. Specific integrations, graphics backend and minimum hardware remain open.
 
@@ -59,6 +129,86 @@ Start with the same Home layout with AI available and off. Check activation, int
 December 11 · Native visual prototype implemented. Shared appearance values, optional sound, local state and speech-level input, display and small avatar views. Review on a target screen and measure power and frame pacing before choosing deployment hardware.
 
 **Earlier web study · November 28.** `apps/gyro` is a registered workspace with `npm run gyro`, typecheck/build in the verification gate, and shared Mood JSON editing/export/import. The web study uses three simple rings; the earlier core, lattice, engravings and particles were explicitly removed. Glow, Metal, Flat and Cartoon styles share seven editable states: blue Idle, green Listening, purple Thinking, gold Speaking, whole-ring color-cycling Delighted, amber Uncertain and red Error/danger. Each state owns color, speed, size, glow strength/spread, electrical flow, pulse, color cycling and RGB split; the rings use deeper/base/lighter shades. Optional local Web Audio includes crossfading state pads with Warm/Airy/Analog/Deep choices, transition cues and button sounds with independent toggles. All styles use head-on framing with centered, mirrored axis motion. Every state uses the same head-on concentric starting pose. State changes ease back to it, then restart animation phase. Rapid changes retarget the current pose. Reset view restores the shared pose and phase. Per-state angles were reverted; the proposed tilted resting pose was rejected. Each ring uses one solid color that fades over time; the spatial rainbow material was rejected. Introductory hero copy and the invented brand icon were removed while preserving state controls. Three development presentation contexts remain available. WebGL 2 is the renderer, with no real model or microphone connection. Demo version 4 is published publicly through Sites from monorepo source `9b7da63`; the isolated static publishing source is `29060191af578c42c30d44995c84af524a7a71ea`. Sidebar labels are State, Soundscape, Playback, Style, Settings, Effects and Mood. Final production integration and device qualification are open. See [project](docs/projects/gyro/README.md) and [validation handoff](docs/handoffs/gyro-poc.md).
+
+## Standalone Home distribution
+
+**Internal preview · [ADR 0103](docs/adr/0103-home-desktop-distribution.md) · [Build and install](apps/home-desktop/README.md).** Target macOS Apple Silicon, Windows x64 and Fedora 44 x86-64 and ARM64 using the same prepared Home scene. The [workflow](.github/workflows/home-desktop.yml) assembles tested packages and the corresponding app source. Keep signing, provenance, release tags, updates and recovery independent of [the OS](docs/adr/0102-os-preview-trust.md).
+
+The first local Developer ID image passed a mounted copy and a graphical interaction test on an M3 Pro. The operator updater rejected that image before installation because it lacked Apple notarization. Keep the release switch off while completing platform signing and dependency review. Test two published versions, automatic delivery and recovery before offering end-user updates.
+
+## App Builder destinations
+
+**Product direction · December 12, 2026.** Make the intended destination explicit when creating a Crux. Ask “Where will this run?” early enough to guide the tools, preview and delivery steps.
+
+| Destination | What the builder should make clear |
+| --- | --- |
+| Inside Crux Garden | Which Garden services and permissions the app needs. Preview it in Home with the intended controls and session participants. |
+| Standalone app | Which platforms to support, what works without Garden, and how people will install and update it. |
+| Website | What runs in a browser, who can visit and what publishing will expose. |
+
+For example, a quiz inside Garden could invite household members into a TV session. A web version would need an explicit way to join and a decision about where the answers go. Keep the destination visible as the project evolves. Explore adding a second destination after reviewing missing capabilities, without promising automatic conversion or carrying private data into a public build. This is separate from packaging the Home preview itself.
+
+## Doing things together
+
+**Product direction · December 12, 2026.** Crux Garden is a place to do things on a computer with friends, family and colleagues. The Crux Garden team would build Family Game Night, Show and Tell and quiz games as first-party native apps inside Crux Garden. Playing together is a reason to open Crux Garden in its own right. People can go straight from Home into a shared activity without creating a Crux, prompting an AI, writing code or publishing anything. Keep this path distinct from using the App Builder to make things, even when a creator targets Garden.
+
+For each social app, ask what people can do together, how someone joins, who can see or change what, and what remains when the session ends. Explore both sharing a screen in the same room and joining from separate devices. [Family Game Night](#family-game-night) is one example. These are ideas to explore, with no change to the current release scope.
+
+### Design native apps for a future builder
+
+Build the first-party apps directly. As we build them, keep the parts a future creator could change separate from the responsibilities Garden must retain. The eventual “Inside Crux Garden” builder should use the same interfaces as our own native apps.
+
+- **Garden** owns who can join, what each person may see or do, input from each device, and what survives after a session. Apps request only the capabilities they need. Garden enforces them.
+- **Each app** defines its screens, actions, content, rules and transitions. In a quiz, questions and scoring belong to the app. In Show and Tell, the app decides whose turn it is and which item to present. Garden limits sharing to the selected item and participants.
+- **First test** — can we change a quiz round without changing Home, then reuse joining and turn-taking in a different app? Keep a small sample and tests for each shared interface. Use what actually repeats to shape the builder.
+
+Do not make delivering the first games depend on a visual editor, a plugin runtime or a public SDK. The implementation language for creator-built apps is still open.
+
+### Portable app definitions
+
+**Direction · December 12, 2026.** A first-party native app should be serializable. The running Garden should be able to open its saved definition and build the app in memory without recompiling Home. A future builder should read and write the same format. Native describes how the app runs and feels. Its definition can be data.
+
+1. **Serialize** the app's identity, format version, screens, content, assets, state defaults, actions, rules, transitions and requested capabilities. Use stable IDs for references. Keep participant identities, credentials, granted permissions and live session state outside the definition.
+2. **Parse** into a typed model before anything runs. Validate types, limits, references and supported versions. Report errors against the affected screen or action. Opening a definition must never execute embedded code.
+3. **Import** by resolving packaged assets and the required native components and actions against those available in this Garden. Show the owner what the app requests. A request cannot grant access. Reject unsupported requirements and broken references before replacing the working app.
+4. **Run** the validated model using native components, Garden services and the active Mood. The runtime creates session state and enforces who can see or trigger each action. Reuse this path for first-party apps, previews and imported projects.
+5. **Round-trip** through a future builder. Edit a quiz, save it, open it in another Garden and verify that questions, answer rules, turn order and scores behave the same for the same inputs. A new session starts with fresh participants and scores. Changing a question or reordering rounds should require no native code changes.
+
+For the first experiment, give a quiz a question screen, a reveal screen and a score screen. One player locking in an answer must not reveal anyone else's answer. Try a missing screen reference, an unsupported action and a denied permission. Each failure should leave the last working version playable.
+
+This describes the intended behavior. The file format, rule language and packaging are open. Standalone apps and websites may need different runtimes and export steps.
+
+### Designing with Gyro
+
+**Product direction · December 12, 2026.** Gyro should be able to build the app while a person designs it. Prompts and direct edits should change the same portable definition. A person should be able to adjust anything Gyro creates in the builder, then ask Gyro to continue from those changes. There is no separate AI-only project format.
+
+For example, place a question on the TV, then ask Gyro to add a timed team round. Gyro adds the timer, actions and scoring rules to that draft. Change the timer by hand and ask Gyro to add a tie-breaker. The new round should preserve the hand-edited timer. Save, reopen and check that the live preview still matches the imported app.
+
+Apply each change against the current revision. Keep manual edits if Gyro worked from an older draft, surface conflicts, and make each accepted change undoable. Use the same parser and validation for preview and import. Leave the last working preview visible on error. Gyro may request a capability but cannot grant it, publish or invite participants just by editing a definition. Manual design and playing a finished app remain available with AI Off.
+
+### What can a creator invent?
+
+**Proposed design test.** Try making three activities from the same building blocks. A quiz needs timed rounds and scoring. Show and Tell needs a presenter queue, an item and a handoff. A bluffing game needs a secret role, private clues, voting and a reveal. The bluffing game should be possible without adding a native “bluffing game” component.
+
+For example, on **vote submitted**, record one vote per eligible player. Only that player can see their choice. When all votes are in or time expires, close voting once, reveal the tally on the shared screen and advance the round. Garden enforces private visibility before sending data to each device. Hiding a label on the TV is insufficient. The creator can change the winning condition or reveal order without touching native code.
+
+That calls for reusable components, typed state and collections, events, conditions, bounded actions, timers, layout, motion and media. Start with understandable rules that Gyro and the visual editor can both change. If a new activity needs custom physics, rendering or device access, consider a reviewed runtime extension. Keep unrestricted code out of imported definitions.
+
+## Quiz games
+
+**Idea · December 12, 2026.** Play a quiz with friends, family or colleagues. A possible [Family Game Night](#family-game-night) round shows a question on the TV, lets players or teams lock in answers, then reveals the result together. Explore letting the host write questions about the group. No format or release is committed.
+
+## Show and Tell
+
+**Idea · December 12, 2026.** A [social app](#doing-things-together) where people take turns sharing something they made, found or care about. Picture someone showing a song, a photo or a Crux on the shared screen, telling its story and passing the floor to the next person. Explore a way to share just the chosen item with the people present without publishing it. Format and controls are open.
+
+## Family Game Night
+
+**Idea · December 12, 2026.** A Crux Garden app for playing together around the TV. One possible first game is a team guessing game where a player gets a private clue on their phone and everyone else sees the timer and score on the TV. Explore a shared remote option for households without phones. The game and controls are open questions. No release is scheduled.
+
+## 3D AI persona creator
+
+**Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
 

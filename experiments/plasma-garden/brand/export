@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Run from a clean output directory. No movie or animation goes in Git.
+set -euo pipefail
+app=${1:?pass the absolute path to the logo binary}
+dir=${2:?pass a new output directory}
+mkdir "$dir"
+cd "$dir"
+still() {
+  local name=$1
+  shift
+  "$app" "$@"
+  mv mark.png "$name.png"
+  "$app" --alpha "$@"
+  mv mark.png "$name-Transparent.png"
+}
+still Gyro --icon
+still Crux-Garden-Square
+still Crux-Garden-Horizontal --wide
+[[ ${3:-} == --animate ]] || exit 0
+movie() {
+  local base=$1 dims=$2 proof=$3 scale=$4
+  shift 4
+  "$app" --film "$@" | ffmpeg -v error -f rawvideo -pix_fmt rgba -s "$dims" -r 30 -i - \
+    -an -vf 'scale=out_color_matrix=bt709:flags=lanczos,format=yuv420p' \
+    -colorspace bt709 -color_trc bt709 -color_primaries bt709 -c:v libx264 \
+    -preset fast -crf 16 -maxrate 2750k -bufsize 3M -movflags +faststart "$base.mp4"
+  "$app" --film --proof --alpha "$@" | ffmpeg -v error -f rawvideo -pix_fmt rgba \
+    -s "$proof" -r 30 -i - -an -vf "scale=$scale:flags=lanczos,format=bgra" \
+    -c:v libwebp_anim -compression_level 3 -quality 84 -loop 0 "$base-Transparent.webp"
+}
+movie Crux-Garden-Square 1080x1080 720x720 720:720
+movie Crux-Garden-Horizontal 2160x720 2160x720 1440:480 --wide

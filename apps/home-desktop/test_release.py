@@ -1,0 +1,62 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from release import TARGETS, assemble, digest
+
+
+class ReleaseTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.source = "a" * 40
+        self.out = self.root / "assembled"
+        (self.root / "source-kit").mkdir()
+        (self.root / "source-kit/Home-sources.tar.gz").write_bytes(b"source")
+        for runner, (target, ext) in TARGETS.items():
+            folder = self.root / f"Home-preview-{runner}"
+            folder.mkdir()
+            package = folder / f"Home-{target}.{ext}"
+            package.write_bytes(target.encode())
+            (folder / "SOURCE").write_text(self.source)
+            (folder / "VERSION").write_text("0.1.5")
+            (folder / "CHANNEL").write_text("internal")
+            (folder / "SHA256SUMS").write_text(f"{digest(package)}  {package.name}\n")
+        self.mac = self.root / "Home-preview-macos-15"
+
+    def build(self):
+        assemble(self.root, self.out, self.source, "0.1.5", "internal")
+
+    def test_complete(self):
+        self.build()
+        data = json.loads((self.out / "Home.json").read_text())
+        self.assertEqual(data["tag"], "home-v0.1.5")
+        self.assertEqual(len(data["packages"]), 4)
+        for line in (self.out / "SHA256SUMS").read_text().splitlines():
+            expected, name = line.split("  ")
+            self.assertEqual(expected, digest(self.out / name))
+
+    def test_changed_package(self):
+        next(self.mac.glob("*.dmg")).write_bytes(b"changed")
+        self.assertRaisesRegex(ValueError, "Checksum", self.build)
+
+    def test_mixed_source(self):
+        (self.mac / "SOURCE").write_text("b" * 40)
+        self.assertRaisesRegex(ValueError, "SOURCE", self.build)
+
+    def test_mixed_version(self):
+        (self.mac / "VERSION").write_text("0.1.1")
+        self.assertRaisesRegex(ValueError, "VERSION", self.build)
+
+    def test_internal_promotion(self):
+        self.assertRaisesRegex(ValueError, "CHANNEL", assemble, self.root,
+                               self.out, self.source, "0.1.5", "preview")
+
+    def test_architecture(self):
+        next(self.mac.glob("*.dmg")).rename(self.mac / "Home-x64.dmg")
+        self.assertRaisesRegex(ValueError, "architecture", self.build)
+
+    def test_missing(self):
+        next(self.mac.glob("*.dmg")).unlink()
+        self.assertRaises(ValueError, self.build)
