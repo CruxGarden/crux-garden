@@ -29,6 +29,8 @@ Replayed the Qt SDK ownership and dependency checks on [Home 0.1.24](https://git
 
 [Home 0.1.25](https://github.com/CruxGarden/crux-garden/actions/runs/49147398222) passed graphics and assembly. [Installer 0.1.11](https://github.com/CruxGarden/crux-garden/actions/runs/49148649656) passed all five platform checks. The [Windows job](https://github.com/CruxGarden/crux-garden/actions/runs/49148649656/job/151190320863) counted 45 notices and 42 texts, verified the nucleus and background at 1000 × 640 and uploaded artifact 16691336373. The Windows 0.1.10 check timed out capturing the installed window after passing packaging. The later test allows up to 120 seconds for capture and retains the shader and pixel checks.
 
+**Plasma evaluation at `9c26733`.** Rechecked the Mac and Windows artifacts from [Home 29](https://github.com/CruxGarden/crux-garden/actions/runs/49165312250) and [Installer 16](https://github.com/CruxGarden/crux-garden/actions/runs/49165312219). For each package, `qt/audit.json` matched the reviewed component column and source archive pins. The accompanying notices matched the SHA-256 recorded in each audit. Counts remained 45 attributions and 42 texts except for Windows Home at 44 and 41. The Mac Home inventory now lists 93 files and Windows Installer lists 81. The [Windows Home graphics check](https://github.com/CruxGarden/crux-garden/actions/runs/49165312250/job/151245479026) used llvmpipe. These checks cover candidate records and software rendering. Hardware graphics, source provenance and signing remain separate gates.
+
 Setup also generates an uninstaller on Windows. File matches identify candidate SDK owners by name. The [packager](../../experiments/home-audit/sources/bundle.py) now checks the exact Qt license expression, the third-party matrix, required notices and unexpected non-Qt binaries. Changed terms, missing records or additions require review. These checks cannot detect arbitrary code statically compiled inside a binary.
 
 - **Qt.** Every reachable first-party SDK package offered LGPL-3.0-only. Choose it for Qt Base, Declarative, SVG and Home's Multimedia. No deployed Quick 3D, Virtual Keyboard, Wayland Compositor, qsb compiler, FFmpeg, libx264 or OpenH264 binary appeared in these desktop inventories. Home uses Darwin and Windows media plugins. KWin and extra-cmake-modules are BSD build scripts, retained in the notices. Keep qsb build-only.
@@ -61,6 +63,42 @@ case "$app" in
 esac
 DYLD_PRINT_LIBRARIES=1 "$app/Contents/MacOS/$exe" "$flag" 2>loader.log
 grep -F "$qt" loader.log
+codesign --verify --deep --strict "$ORIGINAL"
+```
+
+### Rebuilding QtSvg for the Mac Home check
+
+On December 13 an Apple Silicon scratch copy of Home from the 4K design passed `--check-demo` with a locally compiled arm64 QtSvg. The loader recorded both the bundled SVG image plugin and the replacement framework. Only the offscreen platform plugin came from the SDK during the test. The original bundle passed signature verification again. This is evidence for one replaceable library in a local build. It leaves clean-machine checks, the other modules and vendor binary provenance open.
+
+Run from the repository root with a local Home build in `ORIGINAL`, the matching Qt 6.9.3 macOS SDK in `SDK`, and the downloaded [source archive directory](../../experiments/home-audit/sources/README.md) in `ARCHIVES`. Use absolute paths, Xcode, CMake and Ninja. The bundled platform plugin is Cocoa, so the offscreen check explicitly selects the SDK platform plugin directory.
+
+```sh
+set -eu
+work=$(mktemp -d)
+archive=qtsvg-everywhere-src-6.9.3.tar.xz
+grep "  $archive$" experiments/home-audit/sources/SHA256SUMS > "$work/pin"
+(cd "$ARCHIVES" && shasum -a 256 -c "$work/pin")
+mkdir "$work/src" "$work/build"
+tar xf "$ARCHIVES/$archive" -C "$work/src" --strip-components=1
+cd "$work/build"
+"$SDK/bin/qt-configure-module" ../src -- -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF
+cmake --build . --target Svg --parallel 4
+app="$work/Crux Garden Home.app"
+rel=QtSvg.framework/Versions/A/QtSvg
+qt="$app/Contents/Frameworks/$rel"
+codesign --verify --deep --strict "$ORIGINAL"
+ditto "$ORIGINAL" "$app"
+test -f "$qt" && test ! -L "$qt" || exit 1
+cp "lib/$rel" "$qt"
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
+unset QML_IMPORT_PATH
+QT_QPA_PLATFORM_PLUGIN_PATH="$SDK/plugins/platforms" QT_QPA_PLATFORM=offscreen \
+  QT_QUICK_BACKEND=software DYLD_PRINT_LIBRARIES=1 \
+  "$app/Contents/MacOS/Crux Garden Home" --check-demo 2>loader.log
+grep -F "$qt" loader.log
+grep -F "$app/Contents/PlugIns/imageformats/libqsvg.dylib" loader.log
 codesign --verify --deep --strict "$ORIGINAL"
 ```
 

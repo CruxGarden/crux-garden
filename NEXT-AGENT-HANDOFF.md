@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Screen checks and library replacement](docs/projects/dependency-review.md#rebuilding-qtsvg-for-the-mac-home-check).** Desktop and OS builds passed isolated Settings, F9 and F8 checks. Keep live TV timing open. All 167 shared source files matched across Home 29, OS 17, Installer 16 and [Installer 17](https://github.com/CruxGarden/crux-garden/actions/runs/49168568821). Both Fedora 17 artifacts now contain one RPM each. Check Windows and the combined report at `9b42a09` before relying on Installer 17. The previous OS and Home runs are from `9c26733`. Keep distinct revisions separate for promotion.
+
 **December 13 · Plasma candidates.** At `9c26733`, [OS 17](https://github.com/CruxGarden/crux-garden/actions/runs/49165312308) passed including the ARM disk and [Home 29](https://github.com/CruxGarden/crux-garden/actions/runs/49165312250) passed including Windows graphics. [Installer 16](https://github.com/CruxGarden/crux-garden/actions/runs/49165312219) passed platform checks but failed the combined report. Keep Fedora's CPack staging tree inside the build container and copy only the validated RPM. Verify the next Installer.json before using the set. No release change.
 
 **December 13 · [4K screen tour](experiments/plasma-daylight/README.md#4k-library-timing).** Keep the large Library illustrations at up to two pixels per stage unit. In isolated 4K Mac runs, Library p95 fell from 18.28 to 15.29 ms. Run the repeatable tour from Settings or F9 and check F8 on real displays. Candidate tests are separate from public releases. Continue checking [draft #5](https://github.com/CruxGarden/crux-garden/pull/5) at the actual head.
@@ -139,6 +141,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Plasma verification.** Compared file contents and modes in the four Actions source kits. OS adds only 57 entries under `os/`. OS 17 selected the Fedora stub on both architectures. Home 29 passed Windows graphics via llvmpipe. Mac scratch builds with the shared 4K QML passed Settings and draft restoration, F9 start, F8 timing during playback, F8 dismissal and interruption without opening chat. Qt Test sent keys only to offscreen windows. This does not measure TV presentation. Both Fedora runners passed install, upgrade and rollback on Installer 17 with nine lit samples per capture. Rechecked the four Mac and Windows Qt notice lists at `9c26733` and loaded an arm64 QtSvg compiled from the pinned source in a separate ad hoc Home copy. No change to signing, published downloads or feeds.
 
 **December 13 · Installer report recovery.** Downloaded the five run 16 inputs and reproduced the rejection on both Fedora architectures. Each uploaded tree included a second byte-identical RPM under `_CPack_Packages/Linux/RPM/RPMS`. The unchanged verifier accepted all four packages in a scratch replay after excluding the duplicates. Added a nested duplicate regression. Workflow lint, OS checks and 103 Python tests passed locally. The TV remained asleep. Check the next Installer run on draft #5. The Home and OS sources are unchanged by the packaging fix.
 
