@@ -46,6 +46,20 @@ The study defaults to a subdued palette. Compare full color with `--prism`. Use 
 
 In Apps, press Down or Return to move from the tabs into the grid, then use the arrows. Up from the first row or Escape returns to the header. Pointer movement or a click also focuses an icon. Space and the live Gyro still start the scripted conversation. The icons demonstrate focus and have no app launch actions.
 
+### Plasma icons
+
+Daniel wants icons to belong to each Mood. In the prepared study, `tv/Palettes.js` builds `daylight.icons` as serializable data. The eight apps request roles like `photos` or `smartHome`. An unknown role uses the generic mark. The same Mood supplies twelve control paths, including Voice, Chat and Send, plus the app focus treatment. Changing label text or reordering a list must leave its artwork intact. Use this contract in the Mood Builder when integrating. Preserve accessible names, focus and reduced motion across Moods. The study has no external pack importer.
+
+### Conversations with Gyro
+
+Voice and Chat are two views of one topic. Open Gyro and choose Chat, or use Tab outside an input. The live rings move beside the topic title. Choose Voice to bring Gyro back to center. The first conversation illustrates the spoken captions as text. No audio is recorded or sent. Replies and voice states are scripted.
+
+- Search titles or messages, select an earlier conversation, use + for a new one, and select the pencil to rename it. Press Return to commit a name or send text. A first message can supply an untitled conversation’s name.
+- Scroll with a wheel, a drag or Up and Down outside an input. During this session each topic remembers its draft and reading position. Escape leaves the field, then Chat, then the conversation.
+- Use `--voice` or `--chat` to start in a particular view. Use `--film --conversation-tour --sunrise --calm --silent --hd` for the sample walkthrough. The camera stays inside the garden.
+
+History is temporary by default. A normal desktop study launch with `--remember-chats` stores names, text and the active topic in **unencrypted** `plasma-chat-study.ini` under Qt's application configuration directory. Use invented data. Drafts and scroll positions stay in memory. Captures, conversation previews, device sessions and smoke tests ignore the saved notebook. The test notebook is separate from real project history. Before product use, define profile ownership, privacy on a shared screen, deletion, export and the relationship to a Crux. Connect real voice and text to the same authorized session.
+
 ### Try it in the desktop study
 
 Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. A click selects an option directly. Return or Escape closes the chooser. The normal desktop study remembers the two choices in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
