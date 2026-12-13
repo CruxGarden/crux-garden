@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Home installer checks](apps/home-desktop/README.md).** Windows now builds two executables to test upgrade and rollback. The operator checks embedded Windows versions and the Fedora RPM identity before installation. Platform verification is pending on draft PR #2. Keep public release disabled.
+**December 13, 2026 · [Internal Home 0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465).** All four desktop packages, Windows rendering and assembly passed at `c302c4c`. Windows restored the original executable byte for byte after upgrading to a distinct build. The operator checks the Windows file version and Fedora RPM identity before installation. [Qt source review](experiments/home-audit/sources/README.md#git-metadata-follow-up) accounts for 46,963 of 46,964 SDK file hashes per platform. Keep publication disabled.
 
 **December 13, 2026 · [Interrupted Mac updates](apps/home-desktop/README.md#interrupted-mac-update).** [Internal Home 0.1.16](https://github.com/CruxGarden/crux-garden/actions/runs/49081432113) passed all four package jobs, Windows rendering and assembly at `7ee7bb4`. The standalone operator updater now rejects an unexpected bundle version before replacement, swaps directory names atomically, and keeps both copies recoverable through the final launch and version checks. Explicit `recover` restores an interrupted exchange. Public updates and unattended recovery remain gated.
 
@@ -69,6 +69,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · [Windows setup](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151010849846) installed 0.1.0 (`b98e639f`), 0.1.17 (`8598117c`) and 0.1.0 (`b98e639f`). These are SHA-256 prefixes for executables built from one commit. The [graphics job](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151011830802) verified both 960×540 images. Fedora ran the RPM identity check and installed upgrade and downgrade on both architectures. All 28 desktop tests, nine audit tests and workflow lint passed locally. Both Git checks accounted for 425 more records per SDK and returned 3 for open items. Next map deployed components to third-party notices and review the two unresolved vendor revisions. The Omarchy TV remained locked. Signed release pairs and clean hardware still need testing.
 
 - December 13, 2026 · The earlier Windows rollback fixture changed a marker and registry entry while reinstalling the same executable. The replacement builds 0.1.0 and the candidate from one revision and checks the installed binary against each build. Reproduced mismatched installer metadata reaching the mocked installer paths on Windows and Fedora. All 28 desktop and six audit tests passed locally after adding preflight checks. Real signed release pairs and clean machines remain separate gates.
 

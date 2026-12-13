@@ -27,10 +27,10 @@ A completed run exits **3** for open discrepancies and **0** when the checked re
 
 Both local SDKs gave these counts per platform. Both runs exited **3**.
 
-| Module | File matches | Missing Git metadata | Changed files | Archive-only files | SDK revision vs archive tag |
+| Module | File matches | Missing Git metadata | Changed files | Archive-only files | SDK revision and archive ID |
 | --- | ---: | ---: | --- | ---: | --- |
 | qtbase | 21,913 | 401 | .tag | 327 | be09b211 agrees |
-| qtdeclarative | 21,356 | 11 | .tag | 32,402 | 9c543276 vs 557a7173 |
+| qtdeclarative | 21,356 | 11 | .tag | 32,402 | 9c543276 and tree 557a7173 |
 | qtmultimedia | 2,669 | 0 | .tag | 37 | SDK URL lacks a commit, archive 0bbd3bc5 |
 | qtsvg | 600 | 10 | .tag | 12 | 84a5bad7 agrees |
 
@@ -38,4 +38,23 @@ The 422 missing paths were 394 .gitignore and 28 .gitattributes files. All 46,53
 
 Each source set included 66 attribution entries under src. All explicit license file references resolved. Fourteen entries did not name a license file. Compare these records with the actual deployed libraries and their dependencies. The presence of an entry in a source archive alone does not mean that component was shipped.
 
-**Open review.** Reconcile the qtdeclarative and qtmultimedia revisions and the .tag records with the vendor build inputs. Fetching the declared qtdeclarative commit from the Qt and GitHub remotes returned “not our ref” during this check. Review build options, patches, non-Qt dependencies, notices and source access before considering [public distribution](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates).
+## Git metadata follow-up
+
+Use fresh sparse checkouts alongside the JSON from the first pass. The [second check](verify_git.py) verifies the pinned module commits, applies Git's checkout filters per platform and compares only the remaining Git metadata. Run on a Unix host with Git supporting `--no-lazy-fetch`. Use the same platform, SDK and output directory as above.
+
+```sh
+for module in qtbase qtdeclarative qtmultimedia qtsvg; do
+  repo="$out/$module"
+  git clone --no-checkout --filter=blob:none --depth 1 --branch v6.9.3 \
+    "https://github.com/qt/$module.git" "$repo" || exit 1
+  git -C "$repo" sparse-checkout set --no-cone .gitattributes .gitignore /.tag || exit 1
+  git -C "$repo" read-tree -mu HEAD || exit 1
+done
+python3 -B verify_git.py "$out/$platform.json" "$sdk/sbom" "$out"
+```
+
+Both platforms matched all 422 omitted files. Git preserves LF on three Windows test-server attribute files. The original `.tag` templates also matched for qtbase, qtsvg and qtdeclarative. Together the two checks account for 46,963 of 46,964 source file hashes per SDK. The remaining file is qtmultimedia's `.tag`. Both second checks exited **3** as expected for open review.
+
+The [qtdeclarative template](https://github.com/qt/qtdeclarative/blob/c1640ba76059882e1d2bc978b6904a19333be4a9/.tag) expands to the Git **tree** ID `557a7173`. The corresponding v6.9.3 commit is `c1640ba7`. The same full tree ID appeared in both SDKs' `qml_compile_hash_p.h` and QtQml binaries, as well as the locally packaged Mac framework. This is evidence for the [QML cache version](https://github.com/qt/qtdeclarative/blob/c1640ba76059882e1d2bc978b6904a19333be4a9/cmake/QtDeclarativeSetup.cmake). It cannot establish the complete vendor build inputs.
+
+**Open review.** The qtdeclarative SDK metadata still cites commit `9c543276`. Fetching it from the Qt and GitHub remotes returned “not our ref”. The qtmultimedia SDK has no pinned revision and its tag checksum differs from both the template and exported tag. Review those two revisions, build options, patches, non-Qt dependencies, notices and source access before considering [public distribution](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates).

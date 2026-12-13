@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Home installer checks](apps/home-desktop/README.md).** Windows now builds two executables to test upgrade and rollback. The operator checks embedded Windows versions and the Fedora RPM identity before installation. Platform verification is pending on draft PR #2. Keep public release disabled.
+**December 13, 2026 · [Internal Home 0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465).** All four desktop packages, Windows rendering and assembly passed at `c302c4c`. Windows restored the original executable byte for byte after upgrading to a distinct build. The operator checks the Windows file version and Fedora RPM identity before installation. [Qt source review](experiments/home-audit/sources/README.md#git-metadata-follow-up) accounts for 46,963 of 46,964 SDK file hashes per platform. Keep publication disabled.
 
 **December 13, 2026 · [Interrupted Mac updates](apps/home-desktop/README.md#interrupted-mac-update).** [Internal Home 0.1.16](https://github.com/CruxGarden/crux-garden/actions/runs/49081432113) passed all four package jobs, Windows rendering and assembly at `7ee7bb4`. The standalone operator updater now rejects an unexpected bundle version before replacement, swaps directory names atomically, and keeps both copies recoverable through the final launch and version checks. Explicit `recover` restores an interrupted exchange. Public updates and unattended recovery remain gated.
 
@@ -235,6 +235,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13, 2026 · [Git metadata](experiments/home-audit/sources/README.md#git-metadata-follow-up).** Reconciled all 422 omitted metadata files and three tag templates for each SDK. The QtDeclarative archive identifies its tree. Its SDK revision remains unexplained. QtMultimedia still has an unmatched tag checksum and no SDK revision. Retain the source and notice review gate.
 
 **December 13, 2026 · Standalone audit inputs.** Each internal desktop installer job now records its file list. Fedora records RPM requirements too. The Mac package uses Qt’s Darwin backend for sound effects. Check the [installer notes](apps/home-desktop/README.md#standalone-installer-checks) and the actual payloads for the candidate under review before preparing notices or matching source. Windows needs its own multimedia review.
 
