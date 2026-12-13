@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Linux with X11 or Xwayland. Build disposable copies of a desktop kit.
+# Build disposable copies of a desktop kit on macOS or Linux.
 set -euo pipefail
-: "${DISPLAY:?Use a live graphical session}"
+platform=$(uname -s)
+case "$platform" in
+  Darwin) backend=cocoa; app='Crux Garden Home.app/Contents/MacOS/Crux Garden Home' ;;
+  Linux) : "${DISPLAY:?Use a live graphical session}"; backend=xcb; app=crux-home ;;
+  *) echo "Use macOS or Linux with X11 or Xwayland" >&2; exit 2 ;;
+esac
 kit=${1:?Pass the directory produced by apps/home-desktop/source-kit}
 out=${2:?Pass a new scratch directory}
 mkdir "$out"
@@ -34,15 +39,24 @@ for label in control living; do
   cmake -G Ninja -S "$label/apps/home-desktop" -B "$label-build" -DKIT="$out/$label" -DCMAKE_BUILD_TYPE=Release
   cmake --build "$label-build" --target crux-home --parallel 4
 done
-export QSG_RENDER_LOOP=basic QT_QPA_PLATFORM=xcb
+export QSG_RENDER_LOOP=basic QT_QPA_PLATFORM="$backend"
 sample() {
-  local label=$1 pid
+  local label=$1 pid i
   shift
   echo "Testing $label $*"
   export QML_IMPORT_PATH="$out/$label-build/plasma/qml"
-  "$label-build/crux-home" --silent --home "$@" &
+  "$label-build/$app" --silent --home "$@" &
   pid=$!
-  if command -v nvidia-smi >/dev/null; then
+  if [[ "$platform" == Darwin ]]; then
+    sleep 2
+    # ioreg exposes device-wide utilization. Other applications contribute.
+    for ((i=0; i<10; i++)); do
+      ioreg -r -c AGXAccelerator -l -w0 | awk -F '"Device Utilization %"=' '
+        NF > 1 {print $2 + 0}
+      '
+      sleep .94
+    done | awk '{n++; total+=$1} END {if(n) print "GPU samples",n,"mean device %",total/n}'
+  elif command -v nvidia-smi >/dev/null; then
     sleep 2
     nvidia-smi pmon -s u -c 10 | awk -v pid="$pid" '
       $2==pid && $4~/^[0-9]+$/ {samples++; sm+=$4}
@@ -51,10 +65,15 @@ sample() {
   fi
   wait "$pid"
 }
-sample control --uhd
-sample living --uhd
-sample living --uhd --weather-tour
-sample living --uhd --eco
-sample living --uhd --hd
+if [[ "$platform" == Linux ]]; then
+  sample control --uhd
+  sample living --uhd
+  sample living --uhd --weather-tour
+  sample living --uhd --eco
+  sample living --uhd --hd
+fi
 sample control
 sample living
+sample living --weather-tour
+sample living --eco
+sample living --hd

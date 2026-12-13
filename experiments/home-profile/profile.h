@@ -7,7 +7,10 @@
 static int profileHome(QQuickWindow *window, const QStringList &args) {
     const int width = args.contains("--uhd") ? 3840 : 1920;
     const QSize target(width, width * 9 / 16);
-    window->setFlags(Qt::BypassWindowManagerHint | Qt::FramelessWindowHint);
+    if (QGuiApplication::platformName() == "xcb")
+        window->setFlags(Qt::BypassWindowManagerHint | Qt::FramelessWindowHint);
+    else
+        window->setFlags(Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
     window->resize(target / window->devicePixelRatio());
 
     QElapsedTimer elapsed;
