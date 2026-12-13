@@ -4,7 +4,9 @@
 
 ## Try Crux Garden OS
 
-[Download the x86-64 and ARM64 installer ISOs](https://github.com/CruxGarden/crux-garden/releases) from the links in the tagged release notes. Use the [USB and VM quick start](docs/projects/os/install.md) or [download the two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf). The preview boots into a scripted Botanical Plasma Home session. [First install on a spare PC](docs/projects/os/first-install.md) · [Release process and sources](os/release/README.md) · [Direct Qt desktop preview](apps/home-desktop/README.md)
+[Signed preview downloads, disk installation and updates](docs/projects/os/preview.md) · [Release trust](docs/adr/0102-os-preview-trust.md)
+
+[Download the x86-64 and ARM64 installer ISOs](https://github.com/CruxGarden/crux-garden/releases) from the links in the tagged release notes. For the original alpha, use the [USB and VM quick start](docs/projects/os/install.md) or [download the two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf). The preview boots into a scripted Botanical Plasma Home session. [First install on a spare PC](docs/projects/os/first-install.md) · [Release process and sources](os/release/README.md) · [Direct Qt desktop preview](apps/home-desktop/README.md)
 
 ## Gyro and Plasma
 

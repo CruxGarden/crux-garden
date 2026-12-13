@@ -1,0 +1,132 @@
+import base64
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import preview
+
+client = preview.client
+
+
+class UpdateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.temp = Path(temporary.name)
+        cls.private = cls.temp / "key"
+        cls.public = cls.temp / "key.pub"
+        subprocess.run(["openssl", "genrsa", "-out", cls.private, "2048"], check=True,
+                       stderr=subprocess.DEVNULL)
+        subprocess.run(["openssl", "pkey", "-in", cls.private, "-pubout", "-out", cls.public],
+                       check=True)
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.d = Path(temp.name)
+        self.oci = self.d / "source"
+        self.pool = self.oci / "blobs/sha256"
+        self.pool.mkdir(parents=True)
+        self.image = {"layers": [self.blob(b"fixture")], "config": self.blob(
+            b'{"architecture":"amd64","os":"linux"}')}
+        self.ref = self.blob(json.dumps(self.image).encode())
+        (self.oci / "index.json").write_text(json.dumps({"manifests": [self.ref]}))
+        self.payload = dict(sequence=8, channel="crux-os-preview-v1", tag="os-v0.2.0-alpha.8",
+                            images={"x86_64": self.ref}, issued=int(time.time()))
+
+    def blob(self, data):
+        digest = hashlib.sha256(data).hexdigest()
+        (self.pool / digest).write_bytes(data)
+        return {"digest": "sha256:" + digest, "size": len(data)}
+
+    def envelope(self, tamper=False):
+        data = json.dumps(self.payload).encode()
+        signature = subprocess.check_output(
+            ["openssl", "dgst", "-sha256", "-sign", self.private], input=data)
+        return json.dumps({"data": preview.encoded(data + (b" " if tamper else b"")),
+                           "signature": preview.encoded(signature)}).encode()
+
+    def test_signed_payload_and_historical_signature(self):
+        self.assertEqual(client.verify(self.envelope(), self.public, "x86_64"), (8, self.ref))
+        folder = preview.ROOT / "os-v0.1.0-alpha.1"
+        subprocess.run(["openssl", "dgst", "-sha256", "-verify", preview.KEY, "-signature",
+                        folder / "SHA256SUMS.sig", folder / "SHA256SUMS"], check=True)
+
+    def test_tampering_and_wrong_key(self):
+        for envelope, public in ((self.envelope(True), self.public),
+                                 (self.envelope(), preview.KEY)):
+            with self.assertRaises(subprocess.CalledProcessError):
+                client.verify(envelope, public, "x86_64")
+
+    def test_wrong_channel_version_and_arch(self):
+        for key, value in [("channel", "unrelated"), ("tag", "os-v0.2.0-alpha.7"),
+                           ("issued", int(time.time()) + 7200)]:
+            with patch.dict(self.payload, {key: value}), self.assertRaises(ValueError):
+                client.verify(self.envelope(), self.public, "x86_64")
+        with self.assertRaises(KeyError):
+            client.verify(self.envelope(), self.public, "arm64")
+        with self.assertRaises(ValueError):
+            preview.inspect_image(self.oci, "arm64")
+
+    def test_content_addressed_reuse_and_tamper(self):
+        ref, files = preview.inspect_image(self.oci, "x86_64")
+        self.assertEqual(len(files), 3)
+        cache = self.d / "cache"
+        def download(url, path, size):
+            shutil.copyfile(self.pool / url.split("/")[-1], path)
+        with patch.object(client, "download", side_effect=download) as fetch:
+            client.materialize(cache, ref, "x86_64")
+            client.materialize(cache, ref, "x86_64")
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(preview.inspect_image(cache, "x86_64")[0], ref)
+            digest = self.image["layers"][0]["digest"][7:]
+            (cache / "blobs/sha256" / digest).write_bytes(b"changed")
+            client.materialize(cache, ref, "x86_64")
+            self.assertEqual(fetch.call_count, 4)
+            (self.pool / digest).write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                client.materialize(self.d / "broken", ref, "x86_64")
+            self.assertFalse((self.d / "broken/index.json").exists())
+
+    def test_traversal_and_oversize(self):
+        for name, size in [("sha256:../x", 5), ("sha256:" + "f" * 64, 2**40)]:
+            with self.assertRaises(ValueError):
+                client.descriptor({"digest": name, "size": size})
+
+    def test_replay_downgrade_and_pending(self):
+        st = {"booted": {"image": {"imageDigest": "old"}}}
+        self.assertIsNone(client.decide(st, {}, 3, 4, "new"))
+        self.assertTrue(client.decide(st, {}, 4, 4, "new"))
+        self.assertTrue(client.decide(st, {"sequence": 8}, 3, 7, "new"))
+        self.assertTrue(client.decide(st, {"pending": True}, 3, 7, "new"))
+        self.assertTrue(client.decide(st, {}, 3, 4, "old"))
+        for field in ("staged", "rollbackQueued"):
+            self.assertTrue(client.decide(st | {field: True}, {}, 3, 4, "new"))
+
+    def test_unhealthy_release_only_rolls_back_to_recorded_digest(self):
+        history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        st = {"booted": {"image": {"imageDigest": "new"}}}
+        with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
+             patch.object(client, "status", return_value=st), patch.object(time, "sleep"), \
+             patch.object(subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                client.confirm(history)
+            st["rollback"] = {"image": {"imageDigest": "old"}}
+            client.confirm(history)
+            self.assertEqual([args[0][0] for args in run.call_args_list],
+                             [["bootc", "rollback"], ["systemctl", "reboot"]])
+            self.assertEqual(json.loads((self.d / "state.json").read_text()),
+                             {"sequence": 8, "failed": "new"})
+
+
+if __name__ == "__main__":
+    unittest.main()

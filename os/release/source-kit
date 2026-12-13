@@ -11,5 +11,5 @@ git -C "$out/upstream" fetch --depth 1 https://github.com/CruxGarden/plasma-ui.g
 git -C "$out/upstream" archive "$pin" -- plasma-native src package.json LICENSE |
   gzip -1 > "$out/plasma.tar.gz"
 os/poc/prepare "$out/src" "$out/plasma.tar.gz"
-tar czf "$out/Home-sources.tar.gz" -C "$out/src" tv fonts plasma-src LICENSE \
+COPYFILE_DISABLE=1 tar czf "$out/Home-sources.tar.gz" -C "$out/src" tv fonts plasma-src LICENSE \
   -C "$PWD" os/poc os/release/build-guest

@@ -53,7 +53,7 @@ def verify(envelope, key, arch):
         signature.flush()
         subprocess.run(["openssl", "dgst", "-sha256", "-verify", key,
                         "-signature", signature.name], input=raw, check=True,
-                       stdout=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     release = json.loads(raw)
     require(release["channel"] == "crux-os-preview-v1", "Wrong channel")
     seq = release["sequence"]
@@ -217,6 +217,7 @@ def main():
             st = status()
             require(digest(st, "rollback") and not st.get("staged") and not st.get("rollbackQueued"),
                     "No available rollback or an operation is pending")
+            require(digest(st, "rollback") != history.get("failed"), "Refusing a known failed deployment")
             subprocess.run(["bootc", "rollback"], check=True)
             print("Restart to use the previous OS. Data is unchanged.")
         else:
