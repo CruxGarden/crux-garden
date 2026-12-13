@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** OS and standalone builds now compile the same living Plasma scene, renderer and soundscape. OS controls remain device-only. Both architectures consume one prepared OS kit. Candidate checks pending on draft PR #2. Signed alpha.7 retains its earlier Home.
+**December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** OS and standalone builds now compile the same living Plasma scene, renderer and soundscape. OS controls remain device-only. Both architectures consume one prepared OS kit. The first candidate passed the x86 render test, then Quay returned 404 for the pinned Fedora base. The builder now also uses Fedora’s own registry with the same digests. Candidate checks pending on draft PR #2. Signed alpha.7 retains its earlier Home.
 
 **December 13, 2026 · [Internal Home 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904).** All four packages, Windows graphics and assembly passed at `ee04d63`. Windows installed 38 binaries instead of 57. Its Actions archive shrank 23.2%. All five deployed Visual C++ DLLs matched the toolchain copies. The [notice audit](experiments/home-audit/sources/README.md#license-text-checks) checked 123 license texts per platform against pinned Qt source trees. Keep public distribution disabled.
 
@@ -75,6 +75,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · [Initial device build](https://github.com/CruxGarden/crux-garden/actions/runs/49120991935/job/151102192441) passed the graphics and readiness checks before failing at the base pull. Fedora's registry served both original 44.20261212.0 manifests and both configuration blobs with matching digests. All 65 layers per architecture returned HTTP 200 to HEAD requests. Added a digest-only mirror within the disposable builder. The [desktop workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49120991928) uses the same app sources.
 
 - December 13, 2026 · Compared the two locally generated archives. All 164 shared files matched by SHA-256. Built the device variant from the extracted archive on Mac. The offscreen scene and restart-cancellation checks passed with the Qt SDK framework path. The device build keeps the gyro process name and first-frame marker. OS CI runs the installer payload checks on both targets and exercises Home, Gyro and the marker in the x86 builder. Check both workflows before merge. No change to publishing policy.
 

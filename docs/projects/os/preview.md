@@ -12,7 +12,7 @@ Start with a virtual machine (VM) or a spare drive. This 0.2 preview opens a scr
 
 ### Pick an image
 
-Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and choose the newest Crux Garden OS 0.2 preview. Download one image plus **SHA256SUMS** and **SHA256SUMS.sig** from that release.
+Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and choose the newest Crux Garden OS 0.2 preview. Select an image link in the release description. Your browser downloads the full file from `iso.crux.garden`. Expand **Assets** on that same release to download **SHA256SUMS** and **SHA256SUMS.sig**.
 
 **x86_64** for Intel or AMD UEFI computers and VMs. **arm64** for compatible 64-bit ARM UEFI machines and VMs. Individual boards require suitable firmware and drivers. Physical hardware, Secure Boot and direct Mac installation remain unverified.
 

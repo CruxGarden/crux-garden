@@ -9,6 +9,16 @@ case "$arch" in
   *) exit 2 ;;
 esac
 w=$PWD
+# Quay expires older Fedora manifests when the daily tag moves. In this
+# disposable builder only, try Fedora's own registry for the same digest.
+mkdir -p /etc/containers/registries.conf.d
+cat > /etc/containers/registries.conf.d/90-crux-fedora.conf <<'REGISTRY'
+[[registry]]
+location = "quay.io/fedora/fedora-bootc"
+mirror-by-digest-only = true
+[[registry.mirror]]
+location = "registry.fedoraproject.org/fedora-bootc"
+REGISTRY
 base=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything
 curl --retry 4 -fLsS "$base/$fedora/iso/Fedora-Everything-netinst-$fedora-44-1.7.iso" -o everything.iso
 if [[ $arch == arm64 ]]; then
