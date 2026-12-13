@@ -2,13 +2,15 @@
 
 ## TL;DR
 
+**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. On `codex/living-plasma-home` the actual desktop app now opens over the forest. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+
 **December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
 
 **[Story mode](ROADMAP.md#story-mode) · deferred.** The living plasma flowers represent the energy of creation. Players use them to make things. Keep story mode optional and separate from the current Plasma Mood work.
 
-**December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
+**December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. At this checkpoint the desktop installers and OS used the earlier scene.
 
-**December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
+**December 12, 2026 · [Standalone Home PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
 
 **Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). Other [3D places](ROADMAP.md#moods-as-3d-places) remain proposals.
 
@@ -53,6 +55,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · After the squash merge, switched desktop packaging to a [shared scene kit](apps/home-desktop/source-kit) and added installed resource checks. The local Mac build passed Home → Gyro → Home and muted audio checks. Check the packaging workflow before handing off. Keep videos out of Git and public release disabled.
 
 - December 13, 2026 · Rebuilt the logo from a fresh source kit on Mac. All six PNGs matched the originals byte for byte. Native Gyro CTest, the 13 desktop packaging tests and Home workflow lint passed.
 

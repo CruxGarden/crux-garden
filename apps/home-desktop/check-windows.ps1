@@ -29,6 +29,8 @@ function Install-HomeTest($path, $expected) {
     $result = Start-Process $path -ArgumentList $arguments -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Installer failed with $($result.ExitCode)" }
     if ((Get-ItemProperty $key).DisplayVersion -ne $expected) { throw "Expected $expected" }
+    $check = Start-Process (Join-Path $target 'bin/crux-home.exe') -ArgumentList '--check-scene' -Wait -PassThru
+    if ($check.ExitCode -ne 0) { throw "Installed scene failed with $($check.ExitCode)" }
     if ((Get-Content $marker) -ne 'retained') { throw 'Profile marker missing' }
 }
 try {

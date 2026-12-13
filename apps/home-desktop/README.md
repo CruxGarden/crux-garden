@@ -2,14 +2,26 @@
 
 Run the scripted TV encounter directly as a Qt Quick application. It has no guest OS, guest disk, remote session, account or microphone. Use Space, Enter or click Gyro to start. Esc returns Home. Q quits. Pass `--fullscreen` for a TV. The layout scales to fit 16:9. The other Home controls are illustrative.
 
+The internal app opens on Home in the living [Plasma forest](../../experiments/plasma-garden/README.md). Gyro lights the flowers. Daylight follows local time. Press M or use the player to hear the forest and passing weather. Audio starts muted. Automatic exploration stays off unless enabled.
+
+| Launch option | Behavior |
+| --- | --- |
+| `--sound` | Start with audio enabled. |
+| `--idle-seconds 90` | After 90 seconds of inactivity in Home, ease the panels away and let Gyro explore. Input brings Home back. |
+| `--ambient` | Begin in the forest with the panels hidden. |
+| `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
+| `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
+
 ## Build
 
-Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the same prepared Home scene, mark, shaders and catalog as [the OS](../../os/poc/README.md).
+Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the [OS](../../os/poc/README.md) source kit as a base. Desktop assembly adds the forest and synthesizes both sound layers once for all platforms. Use Python 3.11 or 3.12 for the kit.
 
 ```sh
 npm ci
 out=$(mktemp -d)
-os/release/source-kit "$out/kit"
+python3 -m venv "$out/tools"
+"$out/tools/bin/pip" install numpy==2.2.6
+PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit"
 cmake -G Ninja -S apps/home-desktop -B "$out/build" -DKIT="$out/kit/src" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out/build" --target crux-home --parallel 4
 ```
@@ -18,7 +30,7 @@ cmake --build "$out/build" --target crux-home --parallel 4
 - **Fedora 44** · Install rpm-build, then run `(cd "$out/build" && cpack -G RPM)`. Install the RPM with DNF. The package uses system Qt. Launch Crux Garden Home from the desktop menu or run `crux-home`.
 - **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. Verify on Windows with OpenGL 3.3 support before sharing.
 
-On an installed build run the executable with `--smoke-test` to exercise Home, conversation and return on a real graphics context. Add `--screenshots` in a writable scratch directory to save Home.png and Gyro.png. An exit code of zero means the interaction and Plasma checks passed. The test needs a display and working graphics drivers.
+Use `--check-scene` to check embedded resources without a display. On an installed build run the executable with `--smoke-test` to exercise Home, conversation and return on a real graphics context. Add `--screenshots` in a writable scratch directory to save Home.png and Gyro.png. An exit code of zero means the interaction and Plasma checks passed. The test needs a display and working graphics drivers.
 
 These are internal test packages. Public desktop distribution still needs signing, platform testing and a [dependency and source review](../../ROADMAP.md#qt-distribution-review).
 

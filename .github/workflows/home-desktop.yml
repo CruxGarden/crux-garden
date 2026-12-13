@@ -5,6 +5,9 @@ on:
     branches: ['codex/**', main]
     paths:
       - 'apps/home-desktop/**'
+      - 'experiments/plasma-garden/**'
+      - '!experiments/plasma-garden/brand/**'
+      - '!experiments/plasma-garden/README.md'
       - '.github/workflows/home-desktop.yml'
       - 'os/release/source-kit'
       - 'os/poc/**'
@@ -30,9 +33,9 @@ jobs:
       - run: |
           python3 -B -m unittest discover -s apps/home-desktop
           npm ci
-          os/release/source-kit "$RUNNER_TEMP/kit"
-          tar czf "$RUNNER_TEMP/kit/Home-sources.tar.gz" -C "$RUNNER_TEMP/kit/src" tv fonts plasma-src LICENSE \
-            -C "$PWD" apps/home-desktop apps/gyro/native/motion.mm
+          python3 -m venv "$RUNNER_TEMP/synthesis"
+          "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
+          PATH="$RUNNER_TEMP/synthesis/bin:$PATH" apps/home-desktop/source-kit "$RUNNER_TEMP/kit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: source-kit
@@ -92,7 +95,7 @@ jobs:
           trap 'hdiutil detach "$RUNNER_TEMP/check-dmg"' EXIT
           app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
           codesign --verify --deep --strict "$app"
-          test -x "$app/Contents/MacOS/Crux Garden Home"
+          "$app/Contents/MacOS/Crux Garden Home" --check-scene
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
           test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"

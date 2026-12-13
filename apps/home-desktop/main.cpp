@@ -11,6 +11,8 @@
 #include <QScreen>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include "garden.h"
+#include "idle.h"
 
 #ifdef Q_OS_MACOS
 bool reducedMotion();
@@ -22,6 +24,20 @@ int main(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
         std::puts(HOME_VERSION);
         return 0;
+    }
+    // Installed packages can verify their embedded payload without a display.
+    // The graphical smoke test separately exercises the driver and Qt plugin.
+    if (argc == 2 && std::strcmp(argv[1], "--check-scene") == 0) {
+        for (const auto path : {":/Home.qml", ":/Garden.qml", ":/garden.frag.qsb",
+                                ":/gyro.frag.qsb", ":/silver.frag.qsb",
+                                ":/understory.wav", ":/storm.wav"}) {
+            QFile asset(path);
+            if (!asset.open(QFile::ReadOnly) || !asset.size()) return 14;
+            if (asset.fileName().endsWith(".wav") && asset.read(4) != "RIFF") return 14;
+        }
+        QFile weather(":/weather.json");
+        if (!weather.open(QFile::ReadOnly)) return 14;
+        return QJsonDocument::fromJson(weather.readAll()).toVariant().toList().size() == 720 ? 0 : 14;
     }
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
@@ -63,6 +79,45 @@ int main(int argc, char **argv) {
     for (const auto key : {"television", "controlled", "exerciseInteraction", "unframed",
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
+    const auto args = app.arguments();
+    const bool capture = args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
+    const bool idleTour = args.contains("--idle-tour");
+    if (args.contains("--smoke-test") && capture) return 15;
+    const int option = args.indexOf("--idle-seconds");
+    bool valid = true;
+    const int timeout = option < 0 ? (idleTour ? 3 : 0) : args.value(option+1).toInt(&valid);
+    if (!valid || timeout < 0) {
+        qWarning() << "Expected a nonnegative whole number for --idle-seconds";
+        return 15;
+    }
+    context->setContextProperty("idleSeconds",timeout);
+    context->setContextProperty("idleTour",idleTour);
+    context->setContextProperty("capture",capture);
+    context->setContextProperty("noLamp",args.contains("--unlit"));
+    context->setContextProperty("noGyro",args.contains("--forest"));
+    QFile profile(":/weather.json");
+    if (!profile.open(QFile::ReadOnly)) return 14;
+    const auto samples = QJsonDocument::fromJson(profile.readAll()).toVariant().toList();
+    if (samples.size()!=24*30) return 14;
+    context->setContextProperty("weatherProfile",samples);
+    context->setContextProperty("weatherTour",args.contains("--weather-tour"));
+    context->setContextProperty("noWeather",args.contains("--calm"));
+    context->setContextProperty("tour",args.contains("--tour"));
+    // Desktop opens on Home with sound off. The design study starts in the forest.
+#ifdef HOME_STUDY
+    const bool openHome = false;
+    const bool muteByDefault = false;
+#else
+    const bool openHome = !args.contains("--ambient") && !args.contains("--forest")
+        && !args.contains("--tour") && !args.contains("--weather-tour");
+    const bool muteByDefault = !args.contains("--sound");
+#endif
+    context->setContextProperty("startHome",openHome || timeout>0 || args.contains("--home")
+                                || args.contains("--smoke-test"));
+    context->setContextProperty("silent",muteByDefault || args.contains("--silent")
+                                || args.contains("--smoke-test"));
+    const int textureWidth = args.contains("--eco") ? 800 : args.contains("--hd") ? 1920 : 1280;
+    context->setContextProperty("maxGardenWidth", textureWidth);
     engine.load(QUrl("qrc:/Home.qml"));
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -108,6 +163,19 @@ int main(int argc, char **argv) {
             });
             poll->start(100);
         });
+    }
+    if (capture) return gardenCapture(window,args);
+    if (timeout>0 && !idleTour) new GardenActivity(window);
+    if (!args.contains("--smoke-test")) {
+        auto sounds = soundscape(window);
+        if (args.contains("--audio-check")) {
+            QTimer::singleShot(2500, window, [window,sounds] {
+                const bool ok = sounds.first->isPlaying() && sounds.second->status()==QSoundEffect::Ready
+                    && (!window->property("weatherActive").toBool() || sounds.second->isPlaying());
+                qInfo() << "Forest audio and storm ready" << ok;
+                QCoreApplication::exit(ok ? 0 : 13);
+            });
+        }
     }
     return app.exec();
 }

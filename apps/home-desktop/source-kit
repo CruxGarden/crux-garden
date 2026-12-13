@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Assemble once so all desktop targets receive identical audio, shaders and QML.
+set -euo pipefail
+dest=${1:?pass a new scratch directory outside the repository}
+mkdir "$dest"
+dest=$(cd "$dest" && pwd)
+os/release/source-kit "$dest/base"
+python3 experiments/plasma-garden/prepare.py --desktop "$dest/base/src" "$dest/src"
+COPYFILE_DISABLE=1 tar czf "$dest/Home-sources.tar.gz" -C "$dest/src" \
+  tv fonts plasma-src LICENSE apps/home-desktop apps/gyro/native/motion.mm \
+  understory.wav storm.wav weather.json
