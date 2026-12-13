@@ -1,0 +1,78 @@
+#!/bin/bash
+# Run inside the disposable alpha.1 test VM only. No disk partitioning or reboot.
+set -euo pipefail
+[[ $EUID == 0 ]]
+[[ $(systemd-detect-virt --vm) == kvm ]]
+[[ $(cat /sys/class/dmi/id/product_serial) == crux-update-test ]]
+base=sha256:d51515c2cc5b216fe2d808eb29429e37ad7ad56ab0b492ddf7e2f6d9507039fa
+next=$(cat /run/install/repo/update.digest)
+[[ $next =~ ^sha256:[a-f0-9]{64}$ && $next != "$base" ]]
+state=/var/lib/crux-update-test
+owner=/var/home/labuser
+marker=/usr/share/crux-home-lab
+status() {
+    bootc status --json | python3 -c '
+import sys,json
+s=json.load(sys.stdin)["status"]
+for slot,expected in zip(("booted","staged","rollback"),sys.argv[1:]):
+    image=(s.get(slot) or {}).get("image") or {}
+    actual=image.get("imageDigest","-")
+    print(slot,actual)
+    if expected!="*" and actual!=expected:
+        sys.exit("Unexpected deployment in "+slot)
+' "$@"
+}
+health() {
+    [[ $(getenforce) == Enforcing ]]
+    systemctl is-active greetd
+    pgrep -x -u greetd gyro >/dev/null
+    systemctl --failed --no-pager --no-legend
+    [[ -z $(systemctl --failed --no-legend --no-pager) ]]
+    echo "Home process healthy, SELinux enforcing, no failed units"
+}
+inventory() {
+    for path in "$state"/{save,secret,library.db} "$owner"/lab-artifact /etc/crux-lab-setting; do
+        stat -c '%u:%g %a %n' "$path"
+        sha256sum "$path"
+    done
+}
+case "${1:-}" in
+  stage)
+    status "$base" - -
+    health
+    [[ ! -e $marker && ! -e $state && ! -e $owner/lab-artifact && ! -e /etc/crux-lab-setting ]]
+    umask 077
+    mkdir "$state"
+    printf 'before\n' > "$state/save"
+    printf 'synthetic-only\n' > "$state/secret"
+    printf 'settings-sample\n' > /etc/crux-lab-setting
+    runuser -u labuser -- bash -c 'umask 027; echo initial > /var/home/labuser/lab-artifact'
+    python3 -c 'import sqlite3; c=sqlite3.connect("/var/lib/crux-update-test/library.db"); c.execute("create table sample(id integer primary key)"); c.execute("insert into sample values(1)"); c.commit()'
+    inventory > "$state/before"
+    bootc upgrade
+    status "$base" "$next" '*'
+    [[ ! -e $marker ]]
+    ;;
+  rollback)
+    status "$next" - "$base"
+    [[ $(cat "$marker") == 44.20261212.1-lab ]]
+    health
+    inventory | diff -u "$state/before" -
+    echo "First inventory matches"
+    printf 'after\n' >> "$state/save"
+    runuser -u labuser -- bash -c 'echo updated >> /var/home/labuser/lab-artifact'
+    python3 -c 'import sqlite3; c=sqlite3.connect("/var/lib/crux-update-test/library.db"); c.execute("insert into sample values(2)"); c.commit()'
+    inventory > "$state/after"
+    bootc rollback
+    ;;
+  verify)
+    status "$base" - '*'
+    [[ ! -e $marker ]]
+    health
+    inventory | diff -u "$state/after" -
+    python3 -c 'import sqlite3; c=sqlite3.connect("file:/var/lib/crux-update-test/library.db?mode=ro",uri=True); assert c.execute("select id from sample order by id").fetchall()==[(1,),(2,)]'
+    echo "Second inventory matches, including changes during the update"
+    ;;
+  *) exit 2 ;;
+esac
+echo "PASS $1"

@@ -1,0 +1,24 @@
+booted sha256:d51515c2cc5b216fe2d808eb29429e37ad7ad56ab0b492ddf7e2f6d9507039fa
+staged -
+rollback -
+Home process healthy, SELinux enforcing, no failed units
+layers already present: 70; layers needed: 1 (129 bytes)
+Queued for next boot: ostree-unverified-image:oci:/run/install/repo/crux.oci
+Added layers:     1     Size: 129 bytes
+booted sha256:d51515c2cc5b216fe2d808eb29429e37ad7ad56ab0b492ddf7e2f6d9507039fa
+staged sha256:8a7d84b43ad1f6b57f2f3be92d0805a02e5f215819f9e34044854b96bae3101f
+rollback -
+PASS stage
+booted sha256:8a7d84b43ad1f6b57f2f3be92d0805a02e5f215819f9e34044854b96bae3101f
+staged -
+rollback sha256:d51515c2cc5b216fe2d808eb29429e37ad7ad56ab0b492ddf7e2f6d9507039fa
+Home process healthy, SELinux enforcing, no failed units
+First inventory matches
+Next boot: rollback deployment
+PASS rollback
+booted sha256:d51515c2cc5b216fe2d808eb29429e37ad7ad56ab0b492ddf7e2f6d9507039fa
+staged -
+rollback sha256:8a7d84b43ad1f6b57f2f3be92d0805a02e5f215819f9e34044854b96bae3101f
+Home process healthy, SELinux enforcing, no failed units
+Second inventory matches, including changes during the update
+PASS verify

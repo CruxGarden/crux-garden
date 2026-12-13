@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · OS-13.** The [x86-64 lab](os/tests/bootc/README.md) booted alpha.1 from emulated USB, installed offline, staged a marker layer, rebooted into it and rolled back. Synthetic edits from both deployments survived. The fixture supplies a local source missing after normal installation. No feed ships. Use the [first physical test checklist](docs/projects/os/first-install.md) on an isolated spare PC. Record GPU, HDMI output, two boots and poweroff before claiming hardware support.
+
 **December 12, 2026 · OS 0.1.0-alpha.1.** [Release procedure](os/release/README.md) · [Install guide](os/poc/INSTALL.md) · [Checksums](os/release/os-v0.1.0-alpha.1/SHA256SUMS). The VM-tested full images are live in a [tagged GitHub prerelease](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.1.0-alpha.1) with single-file downloads from iso.crux.garden. Keep anonymous S3 access blocked. New builds are separate candidates. Preserve historical URLs and digests. The first release has no automatic updates, signing, physical hardware certification or real assistant services.
 
 **Verified December 12, 2026.** The annotated tag points to `83bb2c2`. [Publication](https://github.com/CruxGarden/crux-garden/actions/runs/49043356061), [both independent ISO builds](https://github.com/CruxGarden/crux-garden/actions/runs/49041953722) and [all three desktop packages](https://github.com/CruxGarden/crux-garden/actions/runs/49042992771) passed. Both CDN downloads matched the tested originals. The seven GitHub assets matched the recorded hashes. Desktop packages are short-lived test artifacts. On slow software rendering, wait for both transition endpoints instead of sampling after a fixed delay.
