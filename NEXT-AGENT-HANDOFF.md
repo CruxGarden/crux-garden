@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Frosted buttons](docs/projects/home/design/README.md).** Use one muted fill treatment across the interactive Home demo, OS controls and Installer. Keep a checkmark on selected Installer choices and an independent keyboard focus cue. Preserve the outline on Library artwork where it is the only indication of remote focus. Write “OS Preview” as a phrase. Use plain language in place of decorative dividers and a pipe for distinct shortcut groups. Continue in [draft #5](https://github.com/CruxGarden/crux-garden/pull/5). Check all three candidate workflows on this revision before promotion.
+**December 13 · [Frosted buttons](docs/projects/home/design/README.md).** Use one muted fill treatment across the interactive Home demo, OS controls and Installer. Reserve a thin outline for the action Enter or remote Select will activate. Hover and saved choices alone stay borderless. Keep a checkmark on selected Installer choices as focus moves. Preserve the outline on Library artwork where it is the only indication of remote focus. Write “OS Preview” as a phrase. Use plain language in place of decorative dividers and a pipe for distinct shortcut groups. Continue in [draft #5](https://github.com/CruxGarden/crux-garden/pull/5). Check all three candidate workflows on this revision before promotion.
 
 **December 13 · [One open PR](https://github.com/CruxGarden/crux-garden/pull/5).** Continue OS, Home and Installer work on `codex/plasma-evaluation` in draft #5 against `main`. Daniel wants one PR for this work. Closed [#3](https://github.com/CruxGarden/crux-garden/pull/3) and [#4](https://github.com/CruxGarden/crux-garden/pull/4) as superseded and retained both branches. Merging #5 starts OS publication and requires Daniel’s explicit approval. Public releases and feeds are unchanged.
 
@@ -145,6 +145,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Keyboard and remote focus.** Replaced the underline in the shared control. A fresh kit passed the Home, OS configuration and Installer checks on Mac. All 16 Qt Quick tests passed. In Night and Daylight the four sampled edges reached at least 3 to 1 contrast against both focused and saved fills. The outline disappeared when focus moved away. Inspected both system menu captures on Mac. Live TV evaluation remains open.
 
 **December 13 · Native control checks.** Built the shared kit for Mac Home, the OS configuration and Installer. The two Home checks covered settings, previews, conversation history and tour interruption. The OS check covered idle and restart cancellation. Installer CTest and both native lighting captures passed. Verified the Library outline in a rendered tour. Qt Quick Test exercised twelve day and night fill states at a minimum 4.5 to 1 text contrast and checked the focus cue in pixels. The Home macOS workflow runs that test beside the generated control and palette. Workflow lint, OS checks and 103 Python tests passed. Recheck actual TV contrast when available. Screenshots and videos stay local.
 

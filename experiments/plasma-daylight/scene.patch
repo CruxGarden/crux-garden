@@ -2680,7 +2680,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,213 @@
+@@ -5,2 +5,211 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -2709,9 +2709,7 @@
 +    controlDayRest: "#9bc3ad",
 +    controlDayHover: "#a7d4bd",
 +    controlDayFocus: "#caead6",
-+    focusInset: 4,
-+    focusWidth: 18,
-+    focusHeight: 3,
++    focusStroke: 2,
 +    firstLight: 1.5,
 +    fullSun: 21,
 +    tintMidpoint: .57,
