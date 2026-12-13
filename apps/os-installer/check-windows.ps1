@@ -77,8 +77,9 @@ $env:QSG_RHI_PREFER_SOFTWARE_RENDERER = '1'
 $env:QT_FORCE_STDERR_LOGGING = '1'
 $log = Join-Path $work 'helper.log'
 $process = Start-Process $exe -ArgumentList '--screenshot' -WorkingDirectory $work -RedirectStandardError $log -PassThru
-if (!$process.WaitForExit(90000)) {
+if (!$process.WaitForExit(150000)) {
     $process.Kill()
+    Get-Content $log
     throw 'Installed app timed out'
 }
 $process.WaitForExit()

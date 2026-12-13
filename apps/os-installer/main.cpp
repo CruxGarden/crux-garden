@@ -231,7 +231,17 @@ int main(int argc, char **argv) {
     if (capture) {
         window->setFlags(Qt::Tool | Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
         window->setOpacity(0);
-        QTimer::singleShot(40000, &app, [&] { app.exit(8); });
+        // Cold software rendering can block the UI thread during the initial
+        // shader compile. Allow that time in the Windows capture harness only.
+#ifdef Q_OS_WIN
+        constexpr int captureTimeoutMs = 120000;
+#else
+        constexpr int captureTimeoutMs = 40000;
+#endif
+        QTimer::singleShot(captureTimeoutMs, &app, [&] {
+            qWarning() << "Capture timed out in phase" << setup.property("phase").toString();
+            app.exit(8);
+        });
         const bool verifyLocal = args.contains("--verify-local");
         QObject::connect(&setup, &Assistant::changed, &app, [&setup, &app, window, verifyLocal] {
             auto phase = setup.property("phase").toString();
