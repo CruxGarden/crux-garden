@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · Plasma candidates.** At `9c26733`, [OS 17](https://github.com/CruxGarden/crux-garden/actions/runs/49165312308) passed including the ARM disk and [Home 29](https://github.com/CruxGarden/crux-garden/actions/runs/49165312250) passed including Windows graphics. [Installer 16](https://github.com/CruxGarden/crux-garden/actions/runs/49165312219) passed platform checks but failed the combined report. Keep Fedora's CPack staging tree inside the build container and copy only the validated RPM. Verify the next Installer.json before using the set. No release change.
+
 **December 13 · [4K screen tour](experiments/plasma-daylight/README.md#4k-library-timing).** Keep the large Library illustrations at up to two pixels per stage unit. In isolated 4K Mac runs, Library p95 fell from 18.28 to 15.29 ms. Run the repeatable tour from Settings or F9 and check F8 on real displays. Candidate tests are separate from public releases. Continue checking [draft #5](https://github.com/CruxGarden/crux-garden/pull/5) at the actual head.
 
 **December 13 · [Screen testing](experiments/plasma-daylight/README.md#compare-screens).** [Draft #5](https://github.com/CruxGarden/crux-garden/pull/5) adds the Settings side panel, visual Layout and Icons choices, a live 48-second tour (F9), fullscreen on desktop (F11) and shared F8 performance measurements. Installer now checks all four candidate packages and records a combined [test report](docs/projects/distribution.md#test-one-design-on-several-screens). Confirm all three workflows for the same revision before testing. The release gates remain in force.
@@ -137,6 +139,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Installer report recovery.** Downloaded the five run 16 inputs and reproduced the rejection on both Fedora architectures. Each uploaded tree included a second byte-identical RPM under `_CPack_Packages/Linux/RPM/RPMS`. The unchanged verifier accepted all four packages in a scratch replay after excluding the duplicates. Added a nested duplicate regression. Workflow lint, OS checks and 103 Python tests passed locally. The TV remained asleep. Check the next Installer run on draft #5. The Home and OS sources are unchanged by the packaging fix.
 
 **December 13 · Screen tour hardware preparation.** All five Installer checks passed on 2c34ccc. OS 15 including the ARM disk passed for cb7eb00. Neither proves the newest revision. At b6f26a4 the Mac Home and Installer DMGs passed local ad hoc bundle checks. Both 60 fps MP4 exports decoded to 2,880 evenly spaced frames without consecutive duplicates. Keep them local. Isolated Linux Home, OS controls and Installer checks passed in the TV lab. HDMI was asleep. Leave the session and display settings alone. Verify the newer 4K change independently on hardware.
 

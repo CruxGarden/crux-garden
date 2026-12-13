@@ -49,6 +49,15 @@ class InstallerCandidateTests(unittest.TestCase):
                     self.verify()
                 p.write_bytes(saved)
 
+    def test_nested_cpack_duplicate(self):
+        folder = self.root / (candidate.FEDORA + "x86_64")
+        rpm = next(folder.glob("*.rpm"))
+        scratch = folder / "_CPack_Packages/Linux/RPM/RPMS"
+        scratch.mkdir(parents=True)
+        (scratch / rpm.name).write_bytes(rpm.read_bytes())
+        with self.assertRaisesRegex(ValueError, "Unexpected package set"):
+            self.verify()
+
     def test_extra_or_missing(self):
         extra = self.mac / "unexpected.exe"
         extra.write_bytes(b"wrong")

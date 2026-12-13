@@ -12,8 +12,14 @@ package() {
     -DINSTALLER_BUILD="$1" -DCMAKE_BUILD_TYPE=Release
   cmake --build /tmp/build --parallel 3
   ctest --test-dir /tmp/build --output-on-failure
-  (cd /tmp/build && cpack -G RPM -B "/work/$2")
-  test "$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$2"/*.rpm)" = "$name 0.1.$1 $arch"
+  # CPack keeps a second RPM and an unpacked filesystem under its output directory.
+  # Keep that tree inside the build container. Only the final RPM crosses into /work.
+  local stage rpm_file
+  stage=$(mktemp -d)
+  (cd /tmp/build && cpack -G RPM -B "$stage")
+  rpm_file="$stage/$name-0.1.$1-$arch.rpm"
+  test "$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$rpm_file")" = "$name 0.1.$1 $arch"
+  install -m 0644 "$rpm_file" "$2/"
 }
 
 check_installed() {
