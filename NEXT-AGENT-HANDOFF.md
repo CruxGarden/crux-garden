@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Gyro spacing](docs/projects/home/design/motion.md).** Both gaps use one wider radial step in the shared Plasma renderer. Keep the outer silhouette, tube width, pearl and rotation unchanged. The live mark keeps its natural difference in inner spans. Continue on [draft #5](https://github.com/CruxGarden/crux-garden/pull/5).
+
 **December 13 · [Frosted buttons](docs/projects/home/design/README.md).** Use one muted fill treatment across the interactive Home demo, OS controls and Installer. Reserve a thin outline for the action Enter or remote Select will activate. Hover and saved choices alone stay borderless. Keep a checkmark on selected Installer choices as focus moves. Preserve the outline on Library artwork where it is the only indication of remote focus. Write “OS Preview” as a phrase. Use plain language in place of decorative dividers and a pipe for distinct shortcut groups. Continue in [draft #5](https://github.com/CruxGarden/crux-garden/pull/5). Check all three candidate workflows on this revision before promotion.
 
 **December 13 · [One open PR](https://github.com/CruxGarden/crux-garden/pull/5).** Continue OS, Home and Installer work on `codex/plasma-evaluation` in draft #5 against `main`. Daniel wants one PR for this work. Closed [#3](https://github.com/CruxGarden/crux-garden/pull/3) and [#4](https://github.com/CruxGarden/crux-garden/pull/4) as superseded and retained both branches. Merging #5 starts OS publication and requires Daniel’s explicit approval. Public releases and feeds are unchanged.
@@ -145,6 +147,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Gyro clearance.** Widened the common radial step from 0.096 to 0.116. Checked the small Apps header, both Installer lighting modes and a synchronized 32-second rotation using the Qt scene. The Mac desktop and device builds, Installer and native Gyro CTests, 16 Qt Quick checks and 103 distribution tests passed. Keep films outside Git. Confirm the new candidate workflows before promotion.
 
 **December 13 · Keyboard and remote focus.** Replaced the underline in the shared control. A fresh kit passed the Home, OS configuration and Installer checks on Mac. All 16 Qt Quick tests passed. In Night and Daylight the four sampled edges reached at least 3 to 1 contrast against both focused and saved fills. The outline disappeared when focus moved away. Inspected both system menu captures on Mac. Live TV evaluation remains open.
 

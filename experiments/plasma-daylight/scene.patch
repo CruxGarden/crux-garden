@@ -431,7 +431,16 @@
 +        bg*=1.-.64*focusTravel*smoothstep(.61,.9,h.y);
          bg+=c*.028*exp(-1.8*l*l);
          if(paletteStyle>1.5)bg-=vec3(.13,.093,.052)*exp(-2.8*l*l);
-@@ -492,5 +513,6 @@
+@@ -485,12 +506,13 @@
+     radii=ringGeometry.xyz;
+     if(fixedLogo){
+-        // No optical size matching. Keep a constant clear gap at every crossing.
+-        radii=vec3(.850,.946,1.042);
++        // One radial step for both gaps, even when the rings turn edge-on.
++        radii=vec3(ringGeometry.z)-vec3(2.,1.,0.)*.116;
+         if(solo>=0)for(int i=0;i<3;++i)if(i!=solo)radii[i]=4.;
+     }else radii.xy=mix(radii.xy,vec2(radii.z-.114),alignment);
+     if(form.y<2.5)radii.x=4.;
      if(form.y<1.5)radii.y=4.;
      wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
 -    if(fixedLogo)wire=solo>=0?.049:.037;
