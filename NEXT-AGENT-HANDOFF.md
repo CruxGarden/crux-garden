@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 13 · [Focus and Chat](experiments/plasma-daylight/README.md#conversations-with-gyro).** Daniel wants both views to support typing with voice off. Center Gyro vertically and slide it left at constant size beside a single right panel with named conversations, history, search and drafts. Keep dark selections quiet and preserve light mode. The native study uses scripted replies and opt-in local test storage. [Plasma icons](experiments/plasma-daylight/README.md#plasma-icons) belong to the Mood. Later try the same layout with [a person’s avatar or video](experiments/plasma-daylight/README.md#people-avatars-and-video). No calling, live AI or production Mood import is included.
+**December 13 · [Conversation performance](experiments/plasma-daylight/README.md#conversation-frame-times).** The revised Focus and Chat study on M3 Pro averaged about 116 frames/s at 1080p and 4K with the default forest. About 3.5% of Qt render intervals exceeded 16.67 ms. Check presentation on an awake 60 Hz TV, especially on integrated graphics with inference or playback. This is a native study only. Released packages are unchanged.
+
+**December 13 · [Focus and Chat](experiments/plasma-daylight/README.md#conversations-with-gyro).** Daniel wants both views to support typing with voice off. In Focus use a smaller Gyro at 43% height above two lines of reply and the input. In Chat center the larger Gyro vertically beside a single right panel with named conversations, history, search and drafts. Keep dark selections quiet and preserve light mode. The native study uses scripted replies and opt-in local test storage. [Plasma icons](experiments/plasma-daylight/README.md#plasma-icons) belong to the Mood. Later try the same layout with [a person’s avatar or video](experiments/plasma-daylight/README.md#people-avatars-and-video). No calling, live AI or production Mood import is included.
 
 **December 13 · [Apps in the garden](experiments/plasma-daylight/README.md#apps-in-the-garden).** Daniel prefers the more open Apps study. Eight illustrated icons sit directly on the garden. Focus lifts an icon and puts frost behind its label. Try muted colors that strengthen on focus and compare full color with `--prism`. These are native visual studies. The icons do not launch apps. Review focus and contrast on TV before shipping.
 
@@ -123,6 +125,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Focus spacing and timing](experiments/plasma-daylight/README.md#real-time-conversation).** Checked two-line wrapping and bottom clearance in the isolated Qt fixture. The revised patch reproduced seven inputs. Build from the patched kit’s apps/home-desktop directory so the C++ capture options are included. Use --benchmark --frame-times for 1,440 synchronous samples or --film --fps60 with a matching encoder rate for motion review. The first decorated 4K capture failed size validation. A frameless benchmark passed. Separate real-time runs reached the final conversation phase on the locked Mac. Display pacing, video and model workloads remain unverified.
 
 **December 13 · [Conversation verification](experiments/plasma-daylight/README.md#conversations-with-gyro).** Qt 6.9.3 on Apple Silicon passed embedded scene and Home and Apps interaction checks. Isolated Qt tests exercised keyboard shortcuts while typing, search, draft and scroll restoration, naming, submission and saved history in a second process. Use a file URL for a test Settings location. The Plasma icon data round-tripped through JSON with eight app marks, a fallback, sixteen controls and focus values. Rechecked keyboard input in Focus, switching with a draft and changing the independent microphone preview. The patch reproduced six inputs. The night and sunrise tours each decoded to 720 frames at 1080p30. Keep recordings outside Git. No live microphone, model or TV test.
 

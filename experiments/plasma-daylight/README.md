@@ -52,9 +52,11 @@ Daniel wants icons to belong to each Mood. In the prepared study, `tv/Palettes.j
 
 ### Conversations with Gyro
 
-**Focus and Chat are layouts.** Both use the same text field and an independent voice preview, off by default. Switching views keeps the input mode, topic, draft, ring phases, scale and vertical center. Do not activate audio capture on entry. The prototype records nothing, contacts no provider and uses scripted replies.
+**Focus and Chat are layouts.** Both use the same text field and an independent voice preview, off by default. Switching views keeps the input mode, topic, draft and ring phases. Do not activate audio capture on entry. The prototype records nothing, contacts no provider and uses scripted replies.
 
-In Focus, center Gyro at half the screen height with the latest reply and input underneath. In Chat, move it horizontally to 23% of the screen width. Leave space around the outer ring. Place the title, transcript, history and input within a single frosted panel opposite. Keep the panel and Gyro in place while browsing history. In dark mode use a muted green fill and a fine outline for selections. Preserve the light palette.
+In Focus, center the pearl at 50% across and 43% down. Reduce Gyro’s diameter by about one fifth relative to Chat. The reply can use two lines above the input. Longer text ends in an ellipsis and remains available in Chat. Keep the input stationary as lines wrap. On the 960 × 540 stage it has 39 units clear below it.
+
+Opening Chat brings the same Gyro to full size at 23% across and halfway down. The lamp follows the pearl. Use the same 1.08 second easing for position and scale so reversing halfway remains continuous. Skip the transition for reduced motion. Leave space around the outer ring. Place the title, transcript, history and input within a single frosted panel opposite. Keep the panel and Gyro in place while browsing history. In dark mode use a muted green fill and a fine outline for selections. Preserve the light palette.
 
 - Open Gyro and select Chat, or press Tab outside an input. Type in either view and press Return. The microphone button toggles a labeled demonstration. Changing layout never starts it.
 - Open History to search titles and messages or select an earlier conversation. Use + to start a topic and the pencil to rename it. Return commits a name. The first message can supply an untitled topic’s name.
@@ -114,7 +116,7 @@ mkdir "$kit"
 tar -xzf "$work/input/Home-sources.tar.gz" -C "$kit"
 (cd "$kit" && git apply --check "$root/experiments/plasma-daylight/scene.patch" &&
     git apply "$root/experiments/plasma-daylight/scene.patch")
-cmake -G Ninja -S apps/home-desktop -B "$work/build" -DKIT="$kit" -DCMAKE_BUILD_TYPE=Release
+cmake -G Ninja -S "$kit/apps/home-desktop" -B "$work/build" -DKIT="$kit" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$work/build" --target crux-home --parallel 4
 export QML_IMPORT_PATH="$work/build/plasma/qml"
 app="$work/build/Crux Garden Home.app/Contents/MacOS/Crux Garden Home"
@@ -135,3 +137,38 @@ The [patch](scene.patch) applies only to the prepared scene. If the baseline cha
 Remove `--idle-tour` to keep the header visible throughout sunrise. Substitute `--layout-tour` for the column comparison or `--tab-tour` for the navigation study. Use separate output names.
 
 Tested December 13 on an Apple M3 Pro with Qt 6.9.3. The embedded scene and Home → Gyro → Home checks passed. The preview uses the existing accelerated idle tour. It does not change the device timeout or add a runtime theme switch. Check real TV readability and low-end GPU cost before adopting the additional shader work.
+
+## Conversation frame times
+
+On December 13 the M3 Pro ran a Qt 6.9.3 Release build with OpenGL. Each run advanced 24 seconds in 1,440 fixed steps after 12 warmups. Timing includes Qt event processing, rendering and reading the full frame back to the CPU. These are frame costs. The test does not wait for refresh or measure display delivery. A 60 Hz display allows about 16.67 ms per frame.
+
+| Output and lighting | Forest width | Median ms | p95 ms | View change p95 ms | Frames over budget |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1080p night | 1920 | 14.06 | 14.73 | 14.59 | 0 |
+| 1080p sunrise | 1920 | 14.05 | 14.75 | 14.74 | 0 |
+| 4K sunrise | 1280 | 15.25 | 15.88 | 15.89 | 3 |
+| 4K sunrise, eco | 800 | 13.17 | 13.84 | 13.52 | 1 |
+
+The full timeline includes typing, a scripted response, both layout changes, scrolling, history and switching topics. View changes cover samples 312–377 and 1200–1265. The table uses nearest-rank percentiles of the sample lines. The built-in summary uses a zero-based index and can differ by a few microseconds. The 4K runs use a frameless window because the first decorated window returned 3840 × 2104. That run failed the size check and is excluded.
+
+Build from the patched kit above to include the study-only timing option. Keep the 1280-wide forest as the starting point for 4K. Gyro and text stay at output resolution. Compare the 800-wide forest on modest hardware before reducing animation cadence.
+
+```sh
+"$app" --benchmark --frame-times --silent --calm --conversation-tour --night --hd 2>night.times
+"$app" --benchmark --frame-times --silent --calm --conversation-tour --sunrise --hd 2>morning.times
+"$app" --benchmark --frame-times --silent --calm --conversation-tour --sunrise --uhd 2>uhd.times
+"$app" --benchmark --frame-times --silent --calm --conversation-tour --sunrise --uhd --eco 2>eco.times
+```
+
+### Real-time conversation
+
+A separate run used the [Home profiler](../home-profile/profile.h) in a scratch copy with the basic Qt render loop, default 1280-wide forest, `--home --conversation-tour --sunrise --calm --silent` and no pixel readback. Measure for 22.2 seconds instead of 12 after the 1.5 second warmup so the return to Focus is included. Both runs reached the final scene. Times are between Qt afterRendering callbacks. Approximate view changes use 5.1–6.5 and 19.9–21.3 seconds from the first callback.
+
+| Window | Mean frames/s | CPU, % of one core | p95 interval | p99 interval | View change p95 | Intervals over 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1080p | 115.87 | 37.05 | 12.82 ms | 19.92 ms | 13.07 ms | 92 of 2573 |
+| 4K | 116.00 | 36.75 | 13.12 ms | 20.27 ms | 12.60 ms | 88 of 2576 |
+
+The layout changes showed no sustained slowdown here. The longer intervals still matter. The Mac was locked. This test cannot establish visible smoothness or count missed TV refreshes. Repeat on an awake 60 Hz TV with integrated graphics, including playback and local model activity. Validate longer conversations and video separately. This scene uses short scripted topics.
+
+For a 60 fps preview add `--fps60` to `--film` and set the FFmpeg raw input rate to 60. This advances the native scene in 1,440 steps. The resulting video shows the intended motion independently of real-time performance.

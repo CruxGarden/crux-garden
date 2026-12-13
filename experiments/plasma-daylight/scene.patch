@@ -1,3 +1,34 @@
+--- a/apps/home-desktop/garden.h
++++ b/apps/home-desktop/garden.h
+@@ -21,13 +21,17 @@
+ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
+     const int width = args.contains("--uhd") ? 3840 : args.contains("--hd") ? 1920 : 1280;
+-    const int fps = 30;
++    const int fps = args.contains("--fps60") ? 60 : 30;
+     const bool still = args.contains("--still");
+     const bool bench = args.contains("--benchmark");
+     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
+-    const int count = still ? 1 : bench ? 240 : 24 * fps;
++    // Study only. Sample the full 24 s timeline at 60 steps/s, without pacing.
++    const bool trace = bench && !still && args.contains("--frame-times");
++    const int count = still ? 1 : trace ? 24 * 60 : bench ? 240 : 24 * fps;
+     // Some offscreen backends silently omit shader layers. A fast blank
+     // capture is not evidence of rendering performance.
+     if (QGuiApplication::platformName() == "xcb")
+         window->setFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
++    else if (trace && QGuiApplication::platformName()=="cocoa")
++        window->setFlags(Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
+     QObject::connect(window, &QQuickWindow::beforeRendering, window, [] {
+         if (auto gl = QOpenGLContext::currentContext())
+@@ -70,4 +74,8 @@
+     }
+     if (bench) {
++        if (trace) {
++            for (int i=0; i<times.size(); ++i)
++                std::fprintf(stderr,"sample %d %.4f\n",i,times[i]/1.e6);
++        }
+         std::sort(times.begin(),times.end());
+         std::fprintf(stderr,"%d frames %dx%d including readback, ms p50 %.3f p95 %.3f p99 %.3f\n",
 --- a/apps/home-desktop/garden.frag
 +++ b/apps/home-desktop/garden.frag
 @@ -6,4 +6,7 @@
@@ -510,7 +541,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,13 +52,135 @@
+@@ -37,13 +52,139 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers only the arrangement and content choice. Recordings and
@@ -541,6 +572,7 @@
 +    }
 +    Component.onCompleted: {
 +        loadTopics()
++        if(args.includes("--focus")) focusReply=topic.turns[topic.turns.length-1] || ""
 +        if(chatTour && !systemStill) updateTopic(topic.name,topic.turns.slice(0,-2))
 +        Qt.callLater(restorePosition)
 +        if(chatPreview || voicePreview || chatTour) {
@@ -636,6 +668,9 @@
 +    }
 +    Shortcut { sequence: "N"; enabled: win.headerEnabled && win.activeTab===0 && win.carousel && win.populated; onActivated: win.nextPage() }
      readonly property real angle: fieldTime * Math.PI / 12
++    // Reserve the lower third for two lines and the composer in Focus.
++    readonly property real speakerY: sky.focusCenterY+(.5-sky.focusCenterY)*paper
++    readonly property real speakerSize: sky.focusScale+(sky.speakerScale-sky.focusScale)*paper
      readonly property vector2d lampPosition: {
          const x=.535+.148*Math.cos(angle+.94)
          const y=.465+.085*Math.sin(angle*2-.38)+.028*Math.sin(angle)
@@ -645,20 +680,20 @@
 -    Shortcut { enabled: !win.menuOpen; sequence: "L"; onActivated: win.lit=!win.lit }
 -    Shortcut { enabled: !win.menuOpen; sequence: "G"; onActivated: win.hidden=!win.hidden }
 +        return Qt.vector2d(x+(homeX+(.5-.270*paper-homeX)*shot-x)*showUI,
-+                           y+(homeY+(.5-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
++                           y+(homeY+(speakerY-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
 +    }
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "L"; onActivated: win.lit=!win.lit }
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -61,5 +198,5 @@
+@@ -61,5 +202,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -103,9 +240,62 @@
+@@ -103,9 +244,62 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !weatherTour && !noWeather && !frozen && !weatherActive
@@ -722,7 +757,7 @@
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,25 +313,35 @@
+@@ -123,25 +317,35 @@
      }
      function toggleHome() {
 +        if (customizing) { customizing=false; return }
@@ -765,7 +800,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,4 +351,181 @@
+@@ -151,4 +355,181 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
@@ -947,7 +982,7 @@
 +    }
      property real localTime: 0
      property real advance: 0
-@@ -158,12 +535,8 @@
+@@ -158,12 +539,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -960,27 +995,27 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -174,5 +547,5 @@
+@@ -174,5 +551,5 @@
      readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
      readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
 -    readonly property real level: systemStill?0:rhythm(localTime)*shot
 +    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
      readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
      function smooth(p) {
-@@ -200,4 +573,6 @@
+@@ -200,4 +577,6 @@
      }
      function leave() {
 +        micPreview=false
 +        clearInput()
          if(!engaged)return
          engaged=false
-@@ -205,4 +580,5 @@
+@@ -205,4 +584,5 @@
      }
      function tick(dt) {
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -214,12 +590,21 @@
+@@ -214,12 +594,21 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -1009,7 +1044,7 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +622,34 @@
+@@ -237,6 +626,34 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -1044,20 +1079,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +660,5 @@
+@@ -247,4 +664,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +679,5 @@
+@@ -265,5 +683,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
-+        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.sky.speakerScale-win.homeScale)*win.shot)*win.showUI
++        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,9 +695,72 @@
+@@ -281,9 +699,72 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -1130,13 +1165,13 @@
 +        Accessible.onPressAction: clicked(null)
      }
      component Label: Text {
-@@ -305,4 +782,5 @@
+@@ -305,4 +786,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +794,10 @@
+@@ -316,7 +798,10 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1147,14 +1182,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +805,5 @@
+@@ -324,5 +809,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +811,9 @@
+@@ -330,7 +815,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -1167,14 +1202,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +827,5 @@
+@@ -344,5 +831,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +833,6 @@
+@@ -350,6 +837,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1183,7 +1218,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +843,6 @@
+@@ -360,6 +847,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1192,7 +1227,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +855,288 @@
+@@ -372,93 +859,288 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1564,7 +1599,7 @@
 +            }
          }
      }
-@@ -469,7 +1147,47 @@
+@@ -469,7 +1151,47 @@
          onClicked: win.toggleHome()
      }
 +    // The gallery is illustrative. A tile tap must not dismiss the header.
@@ -1613,7 +1648,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -480,5 +1198,6 @@
+@@ -480,5 +1202,6 @@
      MouseArea {
          enabled: !win.engaged && !win.quiet
 -        x: 559; y: 84; width: 276; height: 276
@@ -1621,7 +1656,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1206,39 @@
+@@ -487,8 +1210,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1663,7 +1698,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1246,298 @@
+@@ -496,20 +1250,299 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        // One title and one transcript survive both presentations.
@@ -1903,7 +1938,7 @@
 +        Item {
 +            id: inputBar
 +            x: (parent.width-width)/2*(1-win.paper)+441*win.paper
-+            y: 463-20*win.paper+193*(1-win.cueTravel)
++            y: 449-6*win.paper+193*(1-win.cueTravel)
 +            width: 510-47*win.paper; height: 52
 +            opacity: 1-win.drawer
 +            visible: opacity>0
@@ -1954,14 +1989,15 @@
 +        }
 +        Label {
 +            anchors.horizontalCenter: parent.horizontalCenter
-+            width: 780; y: 421; height: 34
++            id: latestReply
++            width: 640; y: 370; height: 60
 +            horizontalAlignment: Text.AlignHCenter
 +            verticalAlignment: Text.AlignVCenter
 +            font.family: wordmarkFamily; font.pixelSize: win.sky.replySize
 +            color: win.sw[10]
 +            text: win.focusReply
 +            textFormat: Text.PlainText; wrapMode: Text.Wrap
-+            maximumLineCount: 1; elide: Text.ElideRight
++            maximumLineCount: 2; elide: Text.ElideRight
 +            opacity: win.micPreview ? 0 : 1-win.smooth(win.paper/.32)
          }
          Row {
@@ -1973,7 +2009,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +1553,9 @@
+@@ -525,9 +1558,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -1988,7 +2024,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +1570,7 @@
+@@ -542,7 +1575,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
@@ -1996,7 +2032,7 @@
 -                y: 445+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
 +                opacity: !win.micPreview || tour || win.topicIndex!==0 ? 0 : (1-win.smooth(win.paper/.4))*win.phrase(modelData[0],modelData[1])
 +                text: modelData[2]; color: win.sw[10]
-+                y: 419+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
++                y: latestReply.y+(latestReply.height-height)/2+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
              }
          }
 --- a/tv/silver.frag
@@ -2198,7 +2234,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,211 @@
+@@ -5,2 +5,213 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -2209,6 +2245,8 @@
 +    readingShade: .12,
 +    conversationFrost: .87,
 +    replySize: 22,
++    focusScale: .615,
++    focusCenterY: .43,
 +    speakerScale: .765,
 +    messageFrost: "#59b1dfcd",
 +    messageAccent: "#bf345e54",
