@@ -24,8 +24,45 @@ hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image" >/d
 trap 'hdiutil detach "$mount" >/dev/null && rmdir "$mount"' EXIT
 app="$mount/Crux Garden $product.app"
 codesign --verify --deep --strict -R="$requirement and identifier \"garden.crux.$product\"" "$app"
-codesign -dv --verbose=4 "$app" 2>&1 | grep 'flags=.*(runtime)'
-codesign -dv --verbose=4 "$app" 2>&1 | grep '^Timestamp='
+# Qt frameworks can be universal even in an Apple Silicon-only application.
+# Require our Developer ID on every binary and inspect every slice, including
+# plugins below Resources that are outside the usual nested-code locations.
+python3 - "$app" "$requirement" "$product" <<'PY'
+from pathlib import Path
+import subprocess
+import sys
+
+app, requirement, product = sys.argv[1:]
+root = Path(app) / 'Contents'
+binaries = set()
+slices = 0
+magic = {bytes.fromhex(h) for h in ('feedface', 'feedfacf', 'cafebabe', 'cafebabf')}
+magic |= {m[::-1] for m in magic}
+for path in sorted(root.rglob('*')):
+    if path.is_symlink() or not path.is_file():
+        continue
+    with path.open('rb') as stream:
+        if stream.read(4) not in magic:
+            continue
+    subprocess.run(['codesign', '--verify', '--all-architectures', '--strict',
+                    '-R=' + requirement, path], check=True)
+    architectures = subprocess.check_output(['lipo', '-archs', path], text=True).split()
+    if 'arm64' not in architectures:
+        sys.exit(f'Missing arm64 code in {path.name}')
+    for arch in architectures:
+        info = subprocess.check_output(['codesign', '-d', '--verbose=4',
+                                        '--arch', arch, path], stderr=subprocess.STDOUT, text=True)
+        if '(runtime)' not in info or not any(line.startswith('Timestamp=') for line in info.splitlines()):
+            sys.exit(f'Missing hardened runtime or timestamp for {path.name} ({arch})')
+        slices += 1
+    binaries.add(path.relative_to(root).as_posix())
+required = {'MacOS/Crux Garden ' + product, 'Frameworks/QtCore.framework/Versions/A/QtCore'}
+if product == 'Home':
+    required.add('Resources/plasma/Crux/Plasma/libplasmanative.dylib')
+if required - binaries:
+    sys.exit('Missing signed code: ' + ', '.join(sorted(required - binaries)))
+print(f'Checked {len(binaries)} signed binaries across {slices} architecture slices')
+PY
 hdiutil detach "$mount" >/dev/null
 trap 'rmdir "$mount"' EXIT
 if [[ $# == 2 ]]; then

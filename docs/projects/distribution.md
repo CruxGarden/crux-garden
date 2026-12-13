@@ -16,7 +16,7 @@ Start with [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases)
 | --- | --- |
 | [Crux Garden OS](../../.github/workflows/os-build.yml) | Publishes a signed preview after checks pass. The tag is `os-v0.2.0-alpha.N`, where N is the OS workflow run number. Numbers can skip. **A manual OS build on main can also publish.** |
 | [Standalone Home](../../.github/workflows/home-desktop.yml) | Builds and tests Mac, Windows and Fedora packages. Public prereleases require the separate Home switch, signing and [release checks](../adr/0103-home-desktop-distribution.md). Mac notarization and Windows publisher signing remain required. Fedora has its own promotion below. |
-| [Crux Garden Installer](../../.github/workflows/os-installer.yml) | Tests the helper that prepares OS media. It produces Fedora RPM candidates. Mac and Windows build checks do not publish end-user packages. The helper reads the signed OS feed, so each OS release does not require a new helper. |
+| [Crux Garden Installer](../../.github/workflows/os-installer.yml) | Tests the helper that prepares OS media. It produces Fedora RPM candidates. Mac and Windows build checks do not publish end-user packages. The [Windows setup check](../../apps/os-installer/check-windows.ps1) exercises the installed app in test mode. The helper reads the signed OS feed, so each OS release does not require a new helper. |
 
 Each workflow's `on.push.paths` list determines which files start it. For example, editing only `apps/os-installer/Main.qml` runs the helper workflow. Changing only this guide publishes nothing. No manual tag is needed for the 0.2 OS channel. The older [tag workflow](../../.github/workflows/os-release.yml) belongs to the historical release procedure.
 
@@ -43,7 +43,7 @@ The [checker](../../os/verify_public.py) compares the signed channel, Git tag, p
 
 Use a dedicated macOS release machine. [Home](../../apps/home-desktop/with-developer-id) and [Installer](../../apps/os-installer/README.md) support a temporary signing keychain. Build with Developer ID Application, hardened runtime and Apple timestamps. Verify that the signed packages contain the expected assets, attribution and licenses before submission. Do not commit certificates, signing passwords or Apple credentials.
 
-Set `APPLE_TEAM_ID` to the expected developer team. Run the following checks on the actual signed disk images. The [notarization helper](../../tools/distribution/notarize-mac) mounts each image read-only and verifies its signature, the app identifier and the nested code. Without a profile the commands stop before submission.
+Set `APPLE_TEAM_ID` to the expected developer team. Run the following checks on the actual signed disk images. The [notarization helper](../../tools/distribution/notarize-mac) mounts each image read-only and verifies its signature, the app identifier and the nested code. The Apple Silicon check requires the expected team signature on every Mach-O binary. It checks for a timestamp and hardened runtime on every architecture slice, including the second slice of universal Qt frameworks. Without a profile the commands stop before submission.
 
 ```sh
 tools/distribution/notarize-mac Home ./Crux-Garden-Home.dmg

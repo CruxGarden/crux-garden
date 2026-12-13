@@ -11,6 +11,19 @@ The CSV matches framework executables, plugins and Windows binaries to candidate
 
 On December 13 the local Apple Silicon package listed 91 binaries. The Qt 6.9.3 SDK matched 67 to qtdeclarative, 17 to qtbase, three to qtsvg and two to qtmultimedia. The two remaining files were the Home executable and the Plasma Native plugin. The deployed multimedia plugin was the Darwin backend. The packaging workflow now runs the inventory against each platform’s own SDK and stores the result in `qt-inventory.csv` beside the installer. For Fedora check the RPM requirements against the installed system packages.
 
+### December 13 · Signed Apple Silicon test packages
+
+The mounted Developer ID disk images passed [signature checks](../../tools/distribution/notarize-mac). The [Qt source review](sources/README.md#third-party-notice-review) used a fresh file list for each signed app and the Qt 6.9.3 macOS SDK. License mapping and signature verification are independent checks.
+
+| Package | Signed binaries | Architecture slices | Qt filename matches | Reachable packages | Candidate attributions | Texts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Home | 91 | 180 | 89 | 148 | 45 | 41 |
+| Installer | 92 | 183 | 91 | 150 | 45 | 41 |
+
+The unmatched names were the two application executables and Home's Plasma Native plugin. Both notice runs reported zero mapping issues and exited 3 for outstanding review. These results cover this local build only. Check static dependencies separately, including Installer's OpenSSL and Zstandard. Retain the SDK source, system dependency and attribution review before publication. Neither disk image was submitted to Apple.
+
+### Windows packages
+
 The [earlier Windows 0.1.15 package job](https://github.com/CruxGarden/crux-garden/actions/runs/49076052576/job/150960367974) matched 41 of 57 installed binary names. The other 16 included ten app-local Microsoft runtime libraries, d3dcompiler_47.dll, dxcompiler.dll, dxil.dll, the Home executable, Plasma Native and the Inno uninstaller. The previous vc_redist.x64.exe was present but never invoked.
 
 The [Windows runtime check](windows_runtime.py) follows the import list reported by dumpbin for every staged executable and DLL, including the selected runtime files themselves. It only copies matching DLLs from the x64 release CRT directory. It does not discover arbitrary libraries loaded by name at runtime. The [installation check](../../apps/home-desktop/check-windows.ps1) compares each installed file to staging, compares the runtime DLLs directly to the toolchain copies and writes `windows-runtime.csv`. Signature status is recorded for review. Every installed binary outside the runtime list, Home, Plasma Native and the generated uninstaller must have a single Qt match. The packaging check rejects the optional DirectX compiler and QML debugger plugins. Test on a clean PC without an existing developer runtime and confirm audio on a physical device.

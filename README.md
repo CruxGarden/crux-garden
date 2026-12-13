@@ -4,6 +4,8 @@
 
 **New to this checkout?** Read the [agent guide](AGENTS.md), [Home architecture](docs/projects/home/README.md) and [Crux Garden OS plan](docs/projects/os/README.md). The device direction is Qt Quick on an image-based Linux system. Fedora bootc is the first candidate to validate.
 
+**Already running Fedora 44?** [Download Home or Installer for x86_64 or aarch64](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1). Home runs the Plasma Garden on your desktop. Installer prepares Crux Garden OS media. [Check the package before installing](tools/distribution/fedora-notes.md).
+
 ## Try Crux Garden OS
 
 1. Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and find the newest **Crux Garden OS** preview.

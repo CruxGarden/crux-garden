@@ -110,7 +110,7 @@ def review(inventory, documents, reports):
 
 
 def render(packet):
-    yield "Crux Garden Home — Qt third-party review draft"
+    yield "Crux Garden — Qt third-party review draft"
     yield "Dependency candidates only. Build tools can appear here. Review before distribution."
     for key in ("unmatched", "system", "issues", "source_review"):
         yield f"\n{key.replace('_', ' ').title()} ({len(packet[key])})"
