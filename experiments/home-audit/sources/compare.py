@@ -68,7 +68,7 @@ def compare(path, digest, document, include_notices=False):
         if not full.startswith(prefix) or name in seen:
             raise ValueError(f"Unexpected or repeated archive member: {full}")
         seen.add(name)
-        if name == ".tag" or (include_notices and name.startswith("src/")
+        if name == ".tag" or (include_notices and name.startswith(("src/", "util/", "cmake/"))
                               and name.endswith("/qt_attribution.json")):
             data = stream.read()
             if name == ".tag":
@@ -84,6 +84,7 @@ def compare(path, digest, document, include_notices=False):
             changed.append(name)
     missing = sorted(expected.keys() - seen)
     result = dict(archive=path.name, sha256=digest, archive_tag=tag,
+                  sdk_source_sha256=hashlib.sha256(document.read_bytes()).hexdigest(),
                   matched=len(expected) - len(changed) - len(missing),
                   missing=missing, changed=sorted(changed), extra=sorted(extra))
     if include_notices:

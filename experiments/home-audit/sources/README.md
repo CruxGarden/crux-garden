@@ -36,7 +36,7 @@ Both local SDKs gave these counts per platform. Both runs exited **3**.
 
 The 422 missing paths were 394 .gitignore and 28 .gitattributes files. All 46,538 other records apart from the four .tag files matched. Most qtdeclarative extras were under tests/auto. The SDK package revision and the checksum of the .tag file are separate checks. A matching revision does not erase a file discrepancy.
 
-Each source set included 66 attribution entries under src. All explicit license file references resolved. Fourteen entries did not name a license file. Compare these records with the actual deployed libraries and their dependencies. The presence of an entry in a source archive alone does not mean that component was shipped.
+Each source set included 66 attribution entries under src and three under cmake and util. All explicit license file references resolved. Fourteen entries did not name a license file. Compare these records with the actual deployed libraries and their dependencies. The presence of an entry in a source archive alone does not mean that component was shipped.
 
 ## Git metadata follow-up
 
@@ -58,3 +58,28 @@ Both platforms matched all 422 omitted files. Git preserves LF on three Windows 
 The [qtdeclarative template](https://github.com/qt/qtdeclarative/blob/c1640ba76059882e1d2bc978b6904a19333be4a9/.tag) expands to the Git **tree** ID `557a7173`. The corresponding v6.9.3 commit is `c1640ba7`. The same full tree ID appeared in both SDKs' `qml_compile_hash_p.h` and QtQml binaries, as well as the locally packaged Mac framework. This is evidence for the [QML cache version](https://github.com/qt/qtdeclarative/blob/c1640ba76059882e1d2bc978b6904a19333be4a9/cmake/QtDeclarativeSetup.cmake). It cannot establish the complete vendor build inputs.
 
 **Open review.** The qtdeclarative SDK metadata still cites commit `9c543276`. Fetching it from the Qt and GitHub remotes returned “not our ref”. The qtmultimedia SDK has no pinned revision and its tag checksum differs from both the template and exported tag. Review those two revisions, build options, patches, non-Qt dependencies, notices and source access before considering [public distribution](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates).
+
+## Third-party notice review
+
+Run the [review tool](notices.py) with a fresh `compare.py --notices` report, the same SDK and the [binary inventory](../README.md) from the package being checked. Use a new output directory. The source report includes the SHA-256 of each SDK source document so the tool can reject mixed inputs.
+
+```sh
+python3 -B notices.py /path/to/qt-inventory.csv "$sdk/sbom" "$out/$platform.json" "$out/$platform-review"
+```
+
+`review.txt` collects candidate notices, dependency paths and license texts. `review.json` preserves the source records for inspection. An exit of **3** signals outstanding review even if all candidate texts were found. Invalid input or an unresolved package dependency stops the run.
+
+Starting with each matched binary, the tool finds its owning SDK package and follows SPDX `DEPENDS_ON` links across modules. It keeps one path to each reachable package, including build dependencies if the SDK lists them there. It matches an attribution by source path and identifier. Explicit references must resolve. For records with no file reference and a single license identifier, it flags a possible text from the same module's `LICENSES` directory for manual review.
+
+### December 13 evidence
+
+| Input | Matched binaries | Reachable packages | Candidate notices | Explicit references | Identifier only |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Local Mac 0.1.0 bundle | 89 of 91 | 148 | 45 | 38 | 7 |
+| Windows 0.1.17 setup file list | 41 of 57 | 96 | 44 | 36 | 8 |
+
+The Windows list came from the [candidate Inno compression log and installed uninstaller entry](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151010849846). The Mac sample is a local package. Repeat with the actual release inventories. Neither test establishes binary identity or distribution clearance.
+
+Both runs found three records previously missed by looking only under `src`. WebGradients supplies gradient presets to Qt GUI. The extra-cmake-modules and KWin records describe build scripts. The scanner now also reads `util` and `cmake`. No selected candidate lacked a text. Both runs returned **3**. The review rejected a Windows source report paired with the Mac SDK.
+
+Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, check the [outstanding Git evidence](#git-metadata-follow-up) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.

@@ -25,13 +25,18 @@ class SourceCheck(unittest.TestCase):
             archive.writestr("module/src/demo/qt_attribution.json",
                              json.dumps([{"LicenseFile": "../text"}, {"LicenseFiles": ["unknown"]}]))
             archive.writestr("module/src/text", "Notice")
+            for folder in ("cmake", "util", "examples"):
+                archive.writestr(f"module/{folder}/qt_attribution.json",
+                                 json.dumps({"Id": folder, "LicenseFile": "COPYING"}))
+                archive.writestr(f"module/{folder}/COPYING", folder)
         self.digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
     def test_windows_files_and_notices(self):
         report = compare(self.archive, self.digest, self.doc, True)
         self.assertEqual(report["matched"], 1)
         self.assertEqual(report["archive_tag"], "revision")
-        self.assertEqual(report["license_texts"], {"src/text": "Notice"})
+        self.assertEqual(report["license_texts"], {"src/text": "Notice", "util/COPYING": "util",
+                                                   "cmake/COPYING": "cmake"})
         self.assertEqual(report["unresolved_references"], ["src/demo/unknown"])
         report["sdk_revision"] = "revision"
         self.assertTrue(needs_review(report))

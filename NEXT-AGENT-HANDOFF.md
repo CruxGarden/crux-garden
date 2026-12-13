@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.
+
 **December 13, 2026 · [Internal Home 0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465).** All four desktop packages, Windows rendering and assembly passed at `c302c4c`. Windows restored the original executable byte for byte after upgrading to a distinct build. The operator checks the Windows file version and Fedora RPM identity before installation. [Qt source review](experiments/home-audit/sources/README.md#git-metadata-follow-up) accounts for 46,963 of 46,964 SDK file hashes per platform. Keep publication disabled.
 
 **December 13, 2026 · [Interrupted Mac updates](apps/home-desktop/README.md#interrupted-mac-update).** [Internal Home 0.1.16](https://github.com/CruxGarden/crux-garden/actions/runs/49081432113) passed all four package jobs, Windows rendering and assembly at `7ee7bb4`. The standalone operator updater now rejects an unexpected bundle version before replacement, swaps directory names atomically, and keeps both copies recoverable through the final launch and version checks. Explicit `recover` restores an interrupted exchange. Public updates and unattended recovery remain gated.
@@ -69,6 +71,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · The [notice checker](experiments/home-audit/sources/README.md#third-party-notice-review) matched 148 reachable SDK packages on Mac and 96 on Windows. Both reports returned 3 with review still required. Mixing the Mac SDK and Windows source report failed before writing output. All 13 audit tests and 28 desktop tests passed. No packaging inputs changed. The Omarchy session was locked. Next capture file origins, versions and hashes for Windows runtime and graphics DLLs outside Qt's inventory, review the identifier-only matches and preserve the existing signing and hardware gates.
 
 - December 13, 2026 · [Windows setup](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151010849846) installed 0.1.0 (`b98e639f`), 0.1.17 (`8598117c`) and 0.1.0 (`b98e639f`). These are SHA-256 prefixes for executables built from one commit. The [graphics job](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151011830802) verified both 960×540 images. Fedora ran the RPM identity check and installed upgrade and downgrade on both architectures. All 28 desktop tests, nine audit tests and workflow lint passed locally. Both Git checks accounted for 425 more records per SDK and returned 3 for open items. Next map deployed components to third-party notices and review the two unresolved vendor revisions. The Omarchy TV remained locked. Signed release pairs and clean hardware still need testing.
 

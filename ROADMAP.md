@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.
+
 **December 13, 2026 · [Internal Home 0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465).** All four desktop packages, Windows rendering and assembly passed at `c302c4c`. Windows restored the original executable byte for byte after upgrading to a distinct build. The operator checks the Windows file version and Fedora RPM identity before installation. [Qt source review](experiments/home-audit/sources/README.md#git-metadata-follow-up) accounts for 46,963 of 46,964 SDK file hashes per platform. Keep publication disabled.
 
 **December 13, 2026 · [Interrupted Mac updates](apps/home-desktop/README.md#interrupted-mac-update).** [Internal Home 0.1.16](https://github.com/CruxGarden/crux-garden/actions/runs/49081432113) passed all four package jobs, Windows rendering and assembly at `7ee7bb4`. The standalone operator updater now rejects an unexpected bundle version before replacement, swaps directory names atomically, and keeps both copies recoverable through the final launch and version checks. Explicit `recover` restores an interrupted exchange. Public updates and unattended recovery remain gated.
@@ -235,6 +237,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13, 2026 · [Third-party notices](experiments/home-audit/sources/README.md#third-party-notice-review).** Source collection includes Qt gradient presets and two build-script attributions. Recreate the review packets with release inventories before choosing final notices. Review non-Qt files and platform dependencies separately.
 
 **December 13, 2026 · [Git metadata](experiments/home-audit/sources/README.md#git-metadata-follow-up).** Reconciled all 422 omitted metadata files and three tag templates for each SDK. The QtDeclarative archive identifies its tree. Its SDK revision remains unexplained. QtMultimedia still has an unmatched tag checksum and no SDK revision. Retain the source and notice review gate.
 
