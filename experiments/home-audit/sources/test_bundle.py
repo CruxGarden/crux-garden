@@ -48,3 +48,30 @@ class BundleTests(unittest.TestCase):
         packet["issues"].append("missing")
         with self.assertRaisesRegex(ValueError, "Unresolved Qt notices"):
             list(bundle.render("Home", "windows", {}, packet))
+
+    def test_credits_and_source_access(self):
+        packet = dict(issues=[], notices={}, texts={})
+        for platform in ("macos", "windows"):
+            text = "\n".join(bundle.render("Installer", platform, {}, packet))
+            for credit in ("Independent JPEG Group", "FreeType Project", "PRONOM",
+                           "Imlib2", "public_suffix_list.dat", "The Qt Company"):
+                self.assertIn(credit, text)
+            self.assertEqual("Inno Setup" in text, platform == "windows")
+
+    def test_terms_and_new_dependencies_require_review(self):
+        packet = dict(notices={"qtbase/demo": dict(metadata=dict(LicenseId="MIT"))},
+                      unmatched=["bin/installer.exe", "bin/libcrypto-3-x64.dll", "bin/zstd.dll"])
+        with tempfile.TemporaryDirectory() as temp, patch.object(bundle, "HERE", Path(temp)):
+            (Path(temp) / "reviewed.tsv").write_text(
+                "Component\tLicense expression\tWindows Installer\nqtbase/demo\tMIT\tyes\n")
+            bundle.check_terms("Installer", "windows", packet)
+            packet["unmatched"].append("bin/DXCompiler.dll")
+            with self.assertRaisesRegex(ValueError, "non-Qt"):
+                bundle.check_terms("Installer", "windows", packet)
+            packet["unmatched"].pop()
+            packet["notices"]["qtbase/demo"]["metadata"]["LicenseId"] = "GPL-3.0-only"
+            with self.assertRaisesRegex(ValueError, "third-party terms"):
+                bundle.check_terms("Installer", "windows", packet)
+            packet["notices"].clear()
+            with self.assertRaisesRegex(ValueError, "third-party terms"):
+                bundle.check_terms("Installer", "windows", packet)

@@ -81,3 +81,12 @@ class NoticeTest(unittest.TestCase):
         self.assertEqual(packet["notices"]["base/demo"]["texts"],
                          ["base/util/sub/COPYRIGHT", "base/LICENSES/MIT.txt"])
         self.assertIn("Author", "\n".join(render(packet)))
+
+    def test_packaging_rejects_changed_qt_terms(self):
+        lib = self.docs["mod"]["packages"][0]
+        for expression in ("GPL-3.0-only", "LGPL-3.0-only AND GPL-3.0-only", "NOASSERTION"):
+            lib["licenseConcluded"] = expression
+            with self.assertRaisesRegex(ValueError, "Review Qt license"):
+                review(self.inventory, self.docs, self.report, packaging=True)
+        lib["licenseConcluded"] = "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        self.assertFalse(review(self.inventory, self.docs, self.report, packaging=True)["issues"])

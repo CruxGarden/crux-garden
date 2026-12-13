@@ -1,0 +1,50 @@
+Component	License expression	Mac Home	Mac Installer	Windows Home	Windows Installer
+qtbase/aglfn	BSD-3-Clause	yes	yes	yes	yes
+qtbase/blake2	CC0-1.0 OR Apache-2.0	yes	yes	yes	yes
+qtbase/cocoa-platform-plugin	BSD-3-Clause	yes	yes	-	-
+qtbase/d3d12memoryallocator	MIT	-	-	yes	yes
+qtbase/doubleconversion	BSD-3-Clause	yes	yes	yes	yes
+qtbase/easing	BSD-3-Clause	yes	yes	yes	yes
+qtbase/extra-cmake-modules	BSD-3-Clause	yes	yes	yes	yes
+qtbase/forkfd	MIT	yes	yes	-	-
+qtbase/freetype	FTL OR GPL-2.0-only	yes	yes	yes	yes
+qtbase/freetype-bdf	MIT	yes	yes	yes	yes
+qtbase/freetype-pcf	MIT AND MIT-open-group	yes	yes	yes	yes
+qtbase/freetype-zlib	Zlib	yes	yes	yes	yes
+qtbase/grayraster	FTL OR GPL-2.0-only	yes	yes	yes	yes
+qtbase/harfbuzz-ng	MIT	yes	yes	yes	yes
+qtbase/icc-srgb-color-profile	LicenseRef-ICC-License	yes	yes	yes	yes
+qtbase/kwin	BSD-3-Clause	yes	yes	yes	yes
+qtbase/libdbus-1-headers	AFL-2.1 OR GPL-2.0-or-later	yes	yes	-	-
+qtbase/libjpeg	IJG AND BSD-3-Clause	yes	yes	yes	yes
+qtbase/libpng	Libpng AND libpng-2.0	yes	yes	yes	yes
+qtbase/libpsl	BSD-3-Clause	yes	yes	yes	yes
+qtbase/md4	CC0-1.0	yes	yes	yes	yes
+qtbase/md4c	MIT	yes	yes	yes	yes
+qtbase/md5	CC0-1.0	yes	yes	yes	yes
+qtbase/opengl-es2-headers	MIT	yes	yes	yes	yes
+qtbase/opengl-headers	MIT	yes	yes	yes	yes
+qtbase/pcre2	LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception	yes	yes	yes	yes
+qtbase/pcre2-sljit	BSD-2-Clause	yes	yes	yes	yes
+qtbase/psl-data	MPL-2.0	yes	yes	yes	yes
+qtbase/qeventdispatcher_cf	BSD-3-Clause	yes	yes	-	-
+qtbase/rfc6234	BSD-3-Clause	yes	yes	yes	yes
+qtbase/rhi-miniengine-d3d12-mipmap	MIT	yes	yes	yes	yes
+qtbase/sha1	LicenseRef-SHA1-Public-Domain	yes	yes	yes	yes
+qtbase/sha3_endian	BSD-2-Clause	yes	yes	yes	yes
+qtbase/sha3_keccak	CC0-1.0	yes	yes	yes	yes
+qtbase/siphash	CC0-1.0	yes	yes	yes	yes
+qtbase/smooth-scaling-algorithm	BSD-2-Clause AND Imlib2	yes	yes	yes	yes
+qtbase/tika-mimetypes	Apache-2.0	yes	yes	yes	yes
+qtbase/tinycbor	MIT	yes	yes	yes	yes
+qtbase/unicode-character-database	Unicode-3.0	yes	yes	yes	yes
+qtbase/unicode-cldr	Unicode-3.0	yes	yes	yes	yes
+qtbase/vulkan-xml-spec	Apache-2.0 OR MIT	-	-	yes	yes
+qtbase/vulkanmemoryallocator	MIT	yes	yes	yes	yes
+qtbase/webgradients	MIT	yes	yes	yes	yes
+qtbase/wintab	LicenseRef-Lcs-Telegraphics	-	-	yes	yes
+qtbase/xserverhelper	X11 AND HPND	yes	yes	yes	yes
+qtbase/zlib	Zlib	-	-	yes	yes
+qtdeclarative/masm	BSD-2-Clause	yes	yes	yes	yes
+qtdeclarative/shadow_angular_material	MIT	yes	yes	-	yes
+qtsvg/xsvg	HPND-sell-variant	yes	yes	yes	yes

@@ -51,13 +51,18 @@ def trace(inventory, documents):
     return [(key[0], packages[key], path) for key, path in paths.items()], unmatched
 
 
-def review(inventory, documents, reports):
+def review(inventory, documents, reports, *, packaging=False):
     dependencies, unmatched = trace(inventory, documents)
     notices, texts, system, issues = {}, {}, [], []
     for module, package, path in dependencies:
         key = package["SPDXID"]
         if "-system-3rdparty-" in key:
             system.append(path)
+        elif packaging and "-3rdparty-" not in key:
+            # Pinned SDK expression. Do not accept a substring of a conjunction.
+            if package.get("licenseConcluded") != (
+                    "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"):
+                raise ValueError(f"Review Qt license for {key}")
         comment = package.get("comment", "").replace("\\", "/")
         match = re.search(r"^\s*Id: ([^\r\n]+)", comment, re.MULTILINE)
         if not match:

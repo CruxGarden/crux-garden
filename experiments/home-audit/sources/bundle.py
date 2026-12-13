@@ -1,5 +1,6 @@
 """Build the Qt notice file and collect pinned upstream sources before signing."""
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -67,11 +68,54 @@ def inventory(paths, sbom):
     return rows
 
 
+def check_terms(product, platform, packet):
+    column = ("Mac " if platform == "macos" else "Windows ") + product
+    with (HERE / "reviewed.tsv").open(encoding="utf-8", newline="") as stream:
+        reviewed = {r["Component"]: r["License expression"] for r in csv.DictReader(stream, delimiter="\t")
+                    if r[column] == "yes"}
+    current = {key: item["metadata"]["LicenseId"] for key, item in packet["notices"].items()}
+    if current != reviewed:
+        changed = sorted(k for k in current.keys() | reviewed.keys() if current.get(k) != reviewed.get(k))
+        raise ValueError(f"Review third-party terms for {column}: {changed}")
+
+    if platform == "windows":
+        allowed = {"bin/" + name + ".dll" for name in (
+            "msvcp140", "msvcp140_1", "msvcp140_2", "vcruntime140", "vcruntime140_1")}
+        allowed |= ({"bin/crux-home.exe", "plasma/crux/plasma/plasmanative.dll"} if product == "Home"
+                    else {"bin/installer.exe", "bin/libcrypto-3-x64.dll", "bin/zstd.dll"})
+    elif product == "Home":
+        allowed = {"contents/macos/crux garden home", "contents/resources/plasma/crux/plasma/libplasmanative.dylib"}
+    else:
+        # The local macOS recipe links libcrypto statically. CI deploys the dylib.
+        allowed = {"contents/macos/crux garden installer", "contents/frameworks/libcrypto.3.dylib"}
+    unexpected = {name.lower() for name in packet["unmatched"]} - allowed
+    if unexpected:
+        raise ValueError(f"Review non-Qt binaries for {column}: {sorted(unexpected)}")
+
+
 def render(product, platform, files, packet):
     if packet["issues"]:
         raise ValueError(f'Unresolved Qt notices: {packet["issues"]}')
     yield f"Crux Garden {product} · Qt 6.9.3 · {platform}"
     yield "Third-party notices"
+    yield "Qt is used under LGPLv3. Copyright (C) The Qt Company Ltd. and other contributors."
+    yield "See LGPL-3.0.txt and GPL-3.0.txt for terms and shared-library replacement rights."
+    yield "\nThis software is based in part on the work of the Independent JPEG Group."
+    yield "Portions of this software are based on the work of the FreeType Project"
+    yield "(https://freetype.org/) under the FreeType License. All rights reserved."
+    yield "Qt image scaling includes work from Imlib2."
+    yield "\nApache Tika · Copyright 2021 The Apache Software Foundation"
+    yield "This product includes software developed at The Apache Software Foundation (http://www.apache.org/)."
+    yield "Qt adapts Apache Tika MIME definitions. These include definitions adapted from"
+    yield "The National Archives’ PRONOM Technical Registry (https://www.nationalarchives.gov.uk/PRONOM/)."
+    yield "Contains public sector information licensed under the Open Government Licence v3.0."
+    yield "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+    yield "\nPublic Suffix List · MPL-2.0. The editable list used for Qt network data is available at"
+    yield "https://raw.githubusercontent.com/publicsuffix/list/2141aa8a1f634c2b839175c559ceaac6a849592c/public_suffix_list.dat"
+    yield "See src/3rdparty/libpsl in the qtbase source archive for the generator and license."
+    if platform == "windows":
+        yield "\nSetup and uninstaller created with Inno Setup (https://jrsoftware.org/)."
+        yield "Microsoft Visual C++ runtime files are separate Microsoft components."
     yield "\nQt uses third-party components. This list also covers build dependencies."
     yield "See the adjacent Qt, application and font license files."
     yield "\nUpstream source archives and SHA-256 checksums"
@@ -98,7 +142,13 @@ def prepare(product, platform, tree, sbom, dest):
     if deployed != {f"{module}-6.9.3.spdx.json" for module in files}:
         raise ValueError(f"Check the deployed Qt modules: {sorted(deployed)}")
     licenses = tree / ("Contents/Resources/licenses" if platform == "macos" else "licenses")
-    for name in ("NOTICE.txt", "LGPL-3.0.txt", "GPL-3.0.txt"):
+    required = ["LICENSE", "NOTICE.txt", "LGPL-3.0.txt", "GPL-3.0.txt",
+                "Outfit-OFL.txt", "CormorantGaramond-OFL.txt"]
+    if product == "Home":
+        required.extend(["Plasma-Native-LICENSE", "Plasma-UI-LICENSE"])
+    else:
+        required.extend(["OpenSSL.txt", "Zstandard.txt"])
+    for name in required:
         if not (licenses / name).stat().st_size:
             raise ValueError(f"Missing bundled notice {name}")
     collect(files, dest, os.environ.get("CRUX_QT_ARCHIVES"))
@@ -110,7 +160,8 @@ def prepare(product, platform, tree, sbom, dest):
         report["sdk_revision"] = compare.sdk_revision(sdk, module)
         report["review_required"] = compare.needs_review(report)
         reports[module] = report
-    packet = notices.review(rows, docs, reports)
+    packet = notices.review(rows, docs, reports, packaging=True)
+    check_terms(product, platform, packet)
     body = "\n".join(render(product, platform, files, packet)) + "\n"
     (dest / NOTICE).write_bytes(body.encode("utf-8"))
     shutil.copyfile(dest / NOTICE, licenses / NOTICE)

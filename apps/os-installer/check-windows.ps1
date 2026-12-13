@@ -19,6 +19,7 @@ New-Item -ItemType Directory -Path $work,'stage/bin',$licenses,'dist' | Out-Null
 Copy-Item build/installer.exe stage/bin/
 Copy-Item apps/os-installer/Main.qml build/scene/
 windeployqt --release --no-compiler-runtime --no-opengl-sw --skip-plugin-types qmltooling,sqldrivers `
+    --no-system-d3d-compiler --no-system-dxc-compiler `
     --qmldir build/scene --dir stage/bin stage/bin/installer.exe
 Copy-Item "$deps/bin/libcrypto-3-x64.dll","$deps/bin/zstd.dll" stage/bin/
 Copy-Item LICENSE,apps/home-desktop/licenses/*.txt,packages/garden-ui/fonts/Outfit-OFL.txt,packages/garden-ui/fonts/CormorantGaramond-OFL.txt $licenses

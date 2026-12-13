@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Desktop license checks](experiments/home-audit/sources/reviewed.tsv).** Mac and Windows packaging now checks 49 distinct Qt third-party records across four packages, requires the reviewed Qt license options and rejects unexpected binaries. Added missing credits and excluded optional DirectX compilers from Windows Installer. Release approval remains separate.
+
 **December 13, 2026 · [Public Fedora checks](https://github.com/CruxGarden/crux-garden/actions/runs/49145760836) passed on x86_64 and aarch64.** Both installed the published Home 0.1.23 and Installer 0.1.6, rendered all three scenes and removed both apps. [Windows Installer 0.1.9](https://github.com/CruxGarden/crux-garden/actions/runs/49144988654/job/151178653497) restored the missing garden and Gyro. [Home 0.1.24](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983) passed all package and assembly checks. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) remains a draft. No OS or Fedora release changed.
 
 **December 13, 2026 · [Windows graphics](apps/os-installer/README.md#direct3d-rendering).** The Installer test accepted a screenshot despite HLSL errors X3500 and X3511. The next Windows build checks the shader log and rendered pixels. The prepared HLSL no longer has the two indexed writes.
@@ -105,6 +107,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · Dependency review.** Replayed the checks on Home 0.1.24, local Mac Installer 0.1.9 and Windows Installer 0.1.9. The last failed for exactly the three optional compiler DLLs. Recheck the new package on Windows. The prior Mac job was cancelled. All 85 focused tests passed. See the [packaging rules](experiments/home-audit/sources/README.md#packaged-notices-and-sources).
 
 - December 13, 2026 · 82 local tests passed. Rechecked alpha.12's signed feed, release tag and both ISO and direct-disk links for each architecture. The first ARM public install stalled on Fedora metadata. The follow-up verified all eight public assets on each architecture and installed the RPMs in fresh containers. The public greeting is scripted for Daniel. Mac Developer ID packages include JPEG's separate copyright file. A signed Installer 0.1.8 with bundled libcrypto passed 184 slice checks and selected alpha.12. A fresh 0.1.9 ad hoc Mac package passed locally with the unchanged shader, a version check and a read-only mount test. The [Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/49144988654/job/151178653550) was still queued at last check. Windows 0.1.8 authenticated the feed despite failing X3500/X3511 and losing the entire garden. Verified the repaired 1000 × 640 Windows 0.1.9 screenshot and the new pixel check. Remaining work includes a configured Apple notary profile, trusted Windows publisher, vendor source and runtime review, and independent trust and recovery exercises with two releases. No credential changes or merges.
 
