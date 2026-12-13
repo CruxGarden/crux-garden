@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [From a code change to a download](docs/projects/distribution.md).** The [public check](os/verify_public.py) verified alpha.7 at `e2d1485` and all four image ranges. The public OS still has the earlier scene. Home, the helper and the living forest remain internal. The new read-only workflow checks main OS releases after publication.
+
 **December 13, 2026 · [Linux compatibility](docs/projects/linux.md).** Fedora 44 is the first shared desktop target. [Home 0.1.20](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) and [Installer 0.1.4](https://github.com/CruxGarden/crux-garden/actions/runs/49133309260) passed RPM tests on x86_64 and aarch64. Both remain internal. The signed OS preview targets x86_64 and ARM64 UEFI independently of the host distro.
 
 **December 13, 2026 · [Home Qt source review](experiments/home-audit/sources/README.md#reconstructing-the-sdk-revisions).** Changing only Git committer timestamps reproduced the Qt Declarative SDK revision and the Qt Multimedia tag hashes for Mac and Windows. Each four-module audit now accounts for 46,964 file hashes, including one inferred metadata file. Both checks still require review. Keep public Home distribution disabled.
@@ -165,6 +167,10 @@ Start with the same Home layout with AI available and off. Check activation, int
 December 11 · Native visual prototype implemented. Shared appearance values, optional sound, local state and speech-level input, display and small avatar views. Review on a target screen and measure power and frame pacing before choosing deployment hardware.
 
 **Earlier web study · November 28.** `apps/gyro` is a registered workspace with `npm run gyro`, typecheck/build in the verification gate, and shared Mood JSON editing/export/import. The web study uses three simple rings; the earlier core, lattice, engravings and particles were explicitly removed. Glow, Metal, Flat and Cartoon styles share seven editable states: blue Idle, green Listening, purple Thinking, gold Speaking, whole-ring color-cycling Delighted, amber Uncertain and red Error/danger. Each state owns color, speed, size, glow strength/spread, electrical flow, pulse, color cycling and RGB split; the rings use deeper/base/lighter shades. Optional local Web Audio includes crossfading state pads with Warm/Airy/Analog/Deep choices, transition cues and button sounds with independent toggles. All styles use head-on framing with centered, mirrored axis motion. Every state uses the same head-on concentric starting pose. State changes ease back to it, then restart animation phase. Rapid changes retarget the current pose. Reset view restores the shared pose and phase. Per-state angles were reverted; the proposed tilted resting pose was rejected. Each ring uses one solid color that fades over time; the spatial rainbow material was rejected. Introductory hero copy and the invented brand icon were removed while preserving state controls. Three development presentation contexts remain available. WebGL 2 is the renderer, with no real model or microphone connection. Demo version 4 is published publicly through Sites from monorepo source `9b7da63`; the isolated static publishing source is `29060191af578c42c30d44995c84af524a7a71ea`. Sidebar labels are State, Soundscape, Playback, Style, Settings, Effects and Mood. Final production integration and device qualification are open. See [project](docs/projects/gyro/README.md) and [validation handoff](docs/handoffs/gyro-poc.md).
+
+## Public download verification
+
+Use the [read-only workflow](.github/workflows/public-preview.yml) after OS publication. Match the public feed to the main build's revision and sequence. Keep [full download verification](os/release/preview.py) in the publisher. Verify the first automatic follow-up after the workflow lands on main.
 
 ## Crux Garden Installer
 
