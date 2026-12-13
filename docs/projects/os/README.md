@@ -6,6 +6,12 @@
 
 **Use a release newer than 0.2.0-alpha.5 for fresh installs.** On an existing alpha.5 direct disk use the [one-time boot fix](preview.md#existing-alpha5-direct-disks) before upgrading. Home still uses scripted content.
 
+### 0.2.0-alpha.7 verification
+
+[Download the corrected preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7). [Candidate checks](https://github.com/CruxGarden/crux-garden/actions/runs/49056210191) and the [main build and publication](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) passed. The tag, signed feed and commit `e2d1485` matched. Verified both signed OCI manifest digests, all nine supporting assets and public byte ranges on all four images. The publisher checked each full download. Independently downloaded and verified both raw disk files.
+
+On x86-64 KVM, a fresh alpha.7 disk booted Home and Gyro with the extra automount masked, the update timer active and no failed units. A separate corrected alpha.5 VM upgraded through the public channel using the normal update service started manually. After restart the booted digest matched the signed target. Health confirmed it. Manual rollback returned to alpha.5, preserved the two test files, retained the sequence floor at 7 and did not immediately reinstall the rolled-back build. The four installation exercises below used alpha.5. The physical hardware trial is deferred.
+
 ### 0.2.0-alpha.5 verification
 
 - The [candidate run](https://github.com/CruxGarden/crux-garden/actions/runs/49048493475) passed before squash. The [separate main build](https://github.com/CruxGarden/crux-garden/actions/runs/49050801120) at `c250bdf` signed checksums and the update feed through KMS. Independent checks matched the public tag, commit and signed channel, both OCI manifest digests, all nine GitHub assets and the four full CDN downloads.
