@@ -10,13 +10,19 @@ Gyro and the flowers share the same iridescent film. Preserve narrow gold and vi
 
 Use muted, translucent sage for the panels, deep green for their text and pearl for labels seen directly against the forest. Keep the brightest highlights on Gyro and the petals. Adjust the study's named glass values in the generated `tv/Palettes.js` under `daylight`. Before integration expose them through the Mood editor and verify contrast during weather changes and across the full animation.
 
+## Home layout
+
+The selected study places the five tabs at upper left, aligned with the greeting. The clock, settings and search sit opposite. Gyro appears once in the scene. The only lower control is the compact Understory player at right. The player and tabs share the same frosted panel, type size, height and corner treatment. Keep the area around the central flowers open. The tabs slide up and the player slides down when the controls recede.
+
+Search retains the prototype’s scripted Gyro entry point. The player toggles the soundscape. The tab labels are illustrative. Mood selection belongs in Settings in the proposed design. The study does not implement the picker or change the OS settings menu. The TV menu target still lines up with the settings glyph. Real typed search must work with AI off.
+
 ## Frosted panels
 
 Preview night with `"$app" --night --calm --silent`. For a matched capture, use `--still 0 --hd --night --calm --silent`. The same frame starts the sunrise. Without either flag the study still opens in daylight. If both flags are present sunrise takes priority.
 
 Use the same frosted surface and tint opacity in both lighting conditions. At night the tint deepens from sage to eucalyptus, refraction recedes, and the rims pick up just a trace of the pearl. Keep the brightest iridescence on Gyro and the flowers. The panel labels use cooler, softer inks at night. Keep the floating greeting and date independent of the panel palette.
 
-The first night trial used a lighter green that gave the panels too much visual weight. In matched 1080p snapshots of the original glass and the deeper frost, the brightest pixel along the central search rim fell from 0.327 to 0.068 in relative luminance. The search label still had about 8:1 contrast in that frame, estimated from peak label and median panel luminance. This is a visual study. Check other frames and the change of text color on a real TV before adopting it.
+The first night trial used a lighter green that gave the panels too much visual weight. In matched 1080p snapshots of the original glass and the deeper frost, the brightest pixel along the central search rim fell from 0.327 to 0.068 in relative luminance. The previous search label had about 8:1 contrast in that frame, estimated from peak label and median panel luminance. These measurements predate the compact search icon. This is a visual study. Check other frames and the change of text color on a real TV before adopting it.
 
 ## Sunrise
 

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Home layout](experiments/plasma-daylight/README.md#home-layout).** Tabs align with the greeting at upper left. Clock, settings and search sit at upper right. The compact player is the only lower panel, aligned right. Removed the second Gyro, search bar and Mood chip from this study. Settings is the proposed location for Mood selection. The public build is unchanged.
+
 **December 13 · [Frosted Plasma panels](experiments/plasma-daylight/README.md#frosted-panels).** Daniel wants a quieter, unified surface so Gyro and the forest lead. The native study uses deep eucalyptus at night, muted sage by day and less reflected light on night rims. Use `--night` to hold the dark treatment or `--sunrise` to compare the two. The released Mood is unchanged.
 
 **December 13 · [Sunrise](experiments/plasma-daylight/README.md#sunrise).** The native daylight study now offers a 24-second dark-to-light preview. Warm light filters through the canopy, then settles into jade. Daniel wants the depth preserved with a quieter distant forest. A separate lens pass softens the far field while keeping the nearby flowers and Gyro sharp. No change to the released Mood.
@@ -115,6 +117,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Home layout verification](experiments/plasma-daylight/README.md#home-layout).** After comparing lower and centered tabs, Daniel requested upper left. The patch reproduced six inputs exactly. Qt scene and Home → Gyro → Home checks passed at night and in daylight on the M3 Pro. Both 24-second local captures decoded to 720 frames. Search still invokes the scripted interaction. The tab destinations and Settings picker remain future work. Check TV focus, margins and hardware performance before promoting the study.
 
 **December 13 · [Night study](experiments/plasma-daylight/README.md#frosted-panels).** Compared the original glass with two frosted tints at the same camera and lighting. The deeper tint gave the controls less visual weight. Verified byte-identical reproduction of the six patched inputs. Keep the original sunrise in commit `1738003` for comparison and the movies outside Git.
 

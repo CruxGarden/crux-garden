@@ -10,16 +10,16 @@ Let daylight filter through the canopy without opening up a horizon. A gust bend
 
 ![Home with a greeting and search on the left, Gyro on the right, and playback, navigation and Mood controls along the bottom](screens/home.jpg)
 
-**Use this earlier Botanical mockup for layout.** Follow Understory for the forest, lighting, materials and transition into Home. Plasma is the name shown to users.
+**Use the [native study](../../../../experiments/plasma-daylight/README.md#home-layout) for the current Home layout.** The image above records an earlier arrangement. Follow Understory for the forest, lighting and motion. Plasma is the name shown to users.
 
 The 40 selected images are HTML/CSS design mockups using native Gyro artwork and illustrative content. They show the intended visual hierarchy. The [existing Qt prototype](../../../../apps/gyro/native/README.md) demonstrates the persona. Home and the pictured integrations still need implementation.
 
 ## Decisions to carry forward
 
 - **A quiet place.** Keep the camera close to the growths, with soft foreground shapes, a few sharply resolved petals and no visible horizon. Leave room for text and Gyro. Keep leaves off the rings. Omit clouds, rays and stars.
-- **One mark.** The upper right has the clock, settings and a small Gyro in the current Mood. No “Crux Garden” text in the shell header. Use the [symmetric still](gyro-mark.png) at rest in small slots. Reserve the Cormorant Garamond wordmark for brand lockups. Replacing the installed app icon is a separate decision.
-- **One focal point.** At Home, give the greeting and search the left side and the living Gyro the right. Keep an active player low left, a compact navigation strip low center and the current Mood low right. Preserve breathing room when a control is absent. Avoid filling it with status widgets.
-- **Subtle glass.** Dark translucent surfaces pick up the environment. Use a narrow pearl edge, a few moving highlights and restrained iridescence on selected, focused or prominent surfaces. Keep ordinary lists quiet. Anchor labels and controls to the glass as it moves. Maintain readable contrast over bright artwork.
+- **One Gyro.** The animated Gyro is the only mark on Home. Keep the clock, settings and search together at upper right. Omit the additional mark and wordmark in that group. Reserve the Cormorant Garamond wordmark for brand lockups. Replacing the installed app icon is a separate decision.
+- **Home.** Align the navigation tabs at upper left with the greeting below. Leave the center open for the flowers. The active player sits alone at lower right. The proposed home for Mood selection is Settings.
+- **Frosted surfaces.** The tabs and player share a height, corner radius and subtle iridescent edge. At night use deep eucalyptus. In daylight use muted sage. Keep the strongest reflections on Gyro and the blooms.
 - **Content leads.** Let art take over for viewing and playback. Give reading and editing generous measures and steady surfaces. Keep remote focus distinct from the persistent selection, and pair state color with a label or icon.
 - **Gyro is optional.** With AI off, preserve navigation, typed search, media, device control and events. Remove capture affordances and keep model work off. A hardware mute still allows text when AI is on. Make local and cloud destinations visible and review the scope of actions before executing them.
 

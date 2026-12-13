@@ -6,7 +6,7 @@ The 124 concepts include alternate states, permission prompts and recovery paths
 
 ## Home
 
-Keep the greeting and search legible at a distance. The lower controls give direct access to playback, destinations and the current Mood.
+These earlier mockups show the original controls. The [current Home study](../../../../experiments/plasma-daylight/README.md#home-layout) places tabs at upper left, search beside settings at upper right and the compact player alone at lower right.
 
 - 001 · [Home](screens/home.jpg)
 - 002 · [Apps](screens/apps.jpg)
