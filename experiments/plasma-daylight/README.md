@@ -1,6 +1,17 @@
 # Plasma · daylight study
 
-An opt-in native rendering of the [Plasma Garden](../plasma-garden/README.md). This study keeps the released dark appearance and default packages untouched. The daylight treatment belongs to the same Mood. The existing clock, rain, wind, idle behavior and reduced-motion settings still apply.
+This branch promotes the [Plasma Garden](../plasma-garden/README.md) study into the shared evaluation kit. The [OS session](../../os/poc/README.md), [desktop](../../apps/home-desktop/README.md) and [Installer](../../apps/os-installer/README.md) all consume this kit. Installed Home runs the interactive scene directly. Installer shares the live backdrop, Gyro, typography, frost and lighting with its own image selection and verification controls. It still downloads the current signed release. A candidate build does not advance that channel.
+
+## Try the demo
+
+Start with a keyboard and pointer. Use invented information on shared screens. This is a scripted demo with no microphone capture, model calls or personal media. Layout and display choices persist in the desktop study profile. The OS uses session choices. A restart clears the sample conversation session by default.
+
+1. Pick the sliders at the top or press **U**. Choose a layout, display and lighting. Use the arrows and Return, or click. Try **D** for day or night, **C** for a display, **S** to swap sides, **N** to advance the carousel, **M** for sound and **W** for rain. Close settings before trying the shortcuts.
+2. Move left and right across the tabs. In Library or Apps, use Down to browse, arrows to move, Return to open a preview and Escape to go back. Click any card directly. Left and Right browse the examples. Choose **Open sample chat** for the related conversation. These twelve previews illustrate content and do not launch software or play media.
+3. Click Gyro, use the search icon or press Space. Switch Focus and Chat with Tab outside a field. Press Return to focus the input and Return again to submit. Ask about flowers or game night. In Chat, choose History or press Ctrl+H outside a field. Use arrows and Return, or search and click a title. Ctrl+N creates a thread on Linux and Windows. Use Command+N on Mac.
+4. Escape steps back. **H** hides or restores Home. On the OS, **F8** shows performance and **F12** opens system controls. The desktop accepts **Q** to quit. These letter shortcuts are inactive while typing.
+
+For each screen record resolution, scaling, GPU, input, text readability, frame pacing, panel contrast and clipping during transitions. Test quick reversals, idle wake and returning from a sample with a draft. Use the OS stats overlay while moving between screens. Keep the same lighting and forest quality for comparisons.
 
 ## Art direction
 
@@ -44,7 +55,7 @@ Keep the forest visible between eight illustrated objects. The earlier grid of l
 
 The study defaults to a subdued palette. Compare full color with `--prism`. Use `--app-tour` to move across the eight apps during a sunrise recording. Validate the two treatments from the couch, especially where the label crosses a bright leaf. Neither palette is final.
 
-In Apps, press Down or Return to move from the tabs into the grid, then use the arrows. Up from the first row or Escape returns to the header. Pointer movement or a click also focuses an icon. Space and the live Gyro still start the scripted conversation. The icons demonstrate focus and have no app launch actions.
+In Apps, press Down or Return to move from the tabs into the grid, then use the arrows. Up from the first row or Escape returns to the header. Pointer movement focuses an icon. Click or press Return on a focused item to open its example. Space and the live Gyro still start the scripted conversation. These are examples with related sample conversations.
 
 ### Plasma icons
 
@@ -71,7 +82,7 @@ Daniel's future direction is to use this same space for a conversation with anot
 
 Identify the participant, distinguish a person from an AI, and show clearly when camera or microphone input is live. Switching layouts must never grant permissions, transmit history, start recording or bring Gyro into a private conversation. Decide how shared-screen privacy, invitations, captions, consent and retention work before enabling calls. This is a design note. There is no calling or streaming implementation.
 
-### Try it in the desktop study
+### Desktop study options
 
 Click the settings icon or press U. Use Up and Down to choose a row and Left and Right to change its value. A click selects an option directly. Return or Escape closes the chooser. The normal desktop study remembers the two choices in `plasma-home-study.ini` in Qt’s application configuration directory. Captures, smoke tests and explicit layout previews ignore these choices and leave them alone.
 
@@ -98,13 +109,13 @@ The first night trial used a lighter green that gave the panels too much visual 
 
 ## Sunrise
 
-Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The lighting changes within the same scene. Reduced motion starts in daylight. The default study without this flag still opens in daylight. The capture uses a fixed morning time. This is a preview of the lighting change only, with no new scheduling or settings behavior.
+Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The lighting changes within the same scene. Reduced motion starts in daylight. Home starts at night. Use `--day` for daylight or `--local-time` for the clock. The capture uses a fixed morning time. The sunrise recording overrides the light setting.
 
 Render the far stems and flowers at one quarter of the width and height. Gather 36 samples over a circular aperture in the foreground pass before drawing the nearer stems, flowers, Gyro and glass. Check for fine detail surviving on the closest petals while the background recedes. The panel tint changes continuously. The text and icons switch polarity together around 13 seconds to avoid fading through the glass color. Check contrast on a TV before integration.
 
 ## Reproduce on Apple Silicon
 
-Use the [native prerequisites](../plasma-garden/README.md#run-on-apple-silicon). From the checkout root, prepare a fresh desktop kit in a scratch directory outside Git. Alternatively use the verified `home-scene-sources.tar.gz` from [Fedora preview 1](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) and extract it into the empty `kit` directory below, skipping the source-kit command.
+Use the [native prerequisites](../plasma-garden/README.md#run-on-apple-silicon). From the checkout root, prepare a fresh desktop kit in a scratch directory outside Git. The source builder applies the [patch](scene.patch) automatically. Use a fresh kit from this revision. Earlier public archives have an older composition.
 
 ```sh
 set -eu
@@ -114,14 +125,13 @@ kit="$work/kit"
 apps/home-desktop/source-kit "$work/input"
 mkdir "$kit"
 tar -xzf "$work/input/Home-sources.tar.gz" -C "$kit"
-(cd "$kit" && git apply --check "$root/experiments/plasma-daylight/scene.patch" &&
-    git apply "$root/experiments/plasma-daylight/scene.patch")
 cmake -G Ninja -S "$kit/apps/home-desktop" -B "$work/build" -DKIT="$kit" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$work/build" --target crux-home --parallel 4
 export QML_IMPORT_PATH="$work/build/plasma/qml"
 app="$work/build/Crux Garden Home.app/Contents/MacOS/Crux Garden Home"
 cd "$work"
 "$app" --check-scene
+QT_QUICK_BACKEND=software "$app" --check-demo
 "$app" --smoke-test --screenshots --silent
 "$app" --sunrise --idle-tour --hd --silent
 ```
@@ -136,7 +146,7 @@ The [patch](scene.patch) applies only to the prepared scene. If the baseline cha
 
 Remove `--idle-tour` to keep the header visible throughout sunrise. Substitute `--layout-tour` for the column comparison or `--tab-tour` for the navigation study. Use separate output names.
 
-Tested December 13 on an Apple M3 Pro with Qt 6.9.3. The embedded scene and Home → Gyro → Home checks passed. The preview uses the existing accelerated idle tour. It does not change the device timeout or add a runtime theme switch. Check real TV readability and low-end GPU cost before adopting the additional shader work.
+Tested December 13 on an Apple M3 Pro with Qt 6.9.3. The embedded scene and Home → Gyro → Home checks passed. The preview uses the existing accelerated idle tour and leaves the device timeout unchanged. Check real TV readability and low-end GPU cost before adopting the additional shader work.
 
 ## Conversation frame times
 

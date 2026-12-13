@@ -13,6 +13,7 @@
 #include <QTimer>
 #include "garden.h"
 #include "idle.h"
+#include "demo-check.h"
 
 #ifdef HOME_DEVICE
 #include "OsControls.h"
@@ -142,6 +143,7 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+    if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
     window->setMinimumSize({480, 270});
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");

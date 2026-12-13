@@ -1,34 +1,3 @@
---- a/apps/home-desktop/garden.h
-+++ b/apps/home-desktop/garden.h
-@@ -21,13 +21,17 @@
- static int gardenCapture(QQuickWindow *window, const QStringList &args) {
-     const int width = args.contains("--uhd") ? 3840 : args.contains("--hd") ? 1920 : 1280;
--    const int fps = 30;
-+    const int fps = args.contains("--fps60") ? 60 : 30;
-     const bool still = args.contains("--still");
-     const bool bench = args.contains("--benchmark");
-     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
--    const int count = still ? 1 : bench ? 240 : 24 * fps;
-+    // Study only. Sample the full 24 s timeline at 60 steps/s, without pacing.
-+    const bool trace = bench && !still && args.contains("--frame-times");
-+    const int count = still ? 1 : trace ? 24 * 60 : bench ? 240 : 24 * fps;
-     // Some offscreen backends silently omit shader layers. A fast blank
-     // capture is not evidence of rendering performance.
-     if (QGuiApplication::platformName() == "xcb")
-         window->setFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
-+    else if (trace && QGuiApplication::platformName()=="cocoa")
-+        window->setFlags(Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
-     QObject::connect(window, &QQuickWindow::beforeRendering, window, [] {
-         if (auto gl = QOpenGLContext::currentContext())
-@@ -70,4 +74,8 @@
-     }
-     if (bench) {
-+        if (trace) {
-+            for (int i=0; i<times.size(); ++i)
-+                std::fprintf(stderr,"sample %d %.4f\n",i,times[i]/1.e6);
-+        }
-         std::sort(times.begin(),times.end());
-         std::fprintf(stderr,"%d frames %dx%d including readback, ms p50 %.3f p95 %.3f p99 %.3f\n",
 --- a/apps/home-desktop/garden.frag
 +++ b/apps/home-desktop/garden.frag
 @@ -6,4 +6,7 @@
@@ -494,12 +463,13 @@
      if(trails.w>0. && l<1.05 && glow)
 --- a/tv/Home.qml
 +++ b/tv/Home.qml
-@@ -1,3 +1,4 @@
+@@ -1,4 +1,4 @@
  import QtQuick
+-import QtQuick.Shapes
 +import QtCore
- import QtQuick.Shapes
  import Crux.Plasma 1.0
-@@ -16,18 +17,32 @@
+ import "Palettes.js" as Palette
+@@ -16,18 +16,39 @@
      readonly property var tokens: catalog.mood
      readonly property var sw: Palette.swatches[1]
 -    readonly property color ink: sw[10]
@@ -508,12 +478,19 @@
 -    readonly property color pane: sw[4]
 -    readonly property color soft: Qt.alpha(ink,.78)
 -    readonly property color glazed: Qt.alpha(mint,.13)
-+    // An accelerated morning for the study. Keep the normal preview in daylight.
++    // A predictable opening for side-by-side comparisons, with local time as an option.
 +    readonly property bool sunrise: Qt.application.arguments.indexOf("--sunrise") >= 0
-+    readonly property bool night: !sunrise && Qt.application.arguments.indexOf("--night") >= 0
++    readonly property var lighting: ["Night", "Daylight", "Local time"]
++    property int lightChoice: args.includes("--day") ? 1 : args.includes("--local-time") ? 2 : 0
++    readonly property bool night: !sunrise && lightChoice===0
++    property real lightLevel: lightChoice===2 ? daylight : lightChoice
++    Behavior on lightLevel {
++        enabled: !systemStill && !capture
++        NumberAnimation { duration: win.sky.layoutSeconds*1000; easing.type: Easing.InOutSine }
++    }
 +    readonly property var sky: Palette.daylight
 +    readonly property var icons: sky.icons
-+    readonly property real dawn: night ? 0 : sunrise && !systemStill ?
++    readonly property real dawn: !sunrise ? lightLevel : !systemStill ?
 +        Math.min(1,Math.max(0,(fieldTime-sky.firstLight)/(sky.fullSun-sky.firstLight))) : 1
 +    readonly property real glassLight: smooth((dawn-sky.tintMidpoint)/sky.tintSpan+.5)
 +    function material(low, high) { return low + (high-low)*glassLight }
@@ -541,7 +518,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,13 +52,139 @@
+@@ -37,13 +58,185 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers only the arrangement and content choice. Recordings and
@@ -565,7 +542,7 @@
 +    onCustomizingChanged: if(customizing) activeTab=0
 +    property int choiceRow: 0
 +    readonly property bool storeEnabled: !capture && !args.includes("--smoke-test") &&
-+        !args.includes("--check-device") && !television && !explicitLayout
++        !args.includes("--check-device") && !args.includes("--check-demo") && !television && !explicitLayout
 +    Settings {
 +        id: memory
 +        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation)+"/plasma-home-study.ini"
@@ -573,6 +550,8 @@
 +    Component.onCompleted: {
 +        loadTopics()
 +        if(args.includes("--focus")) focusReply=topic.turns[topic.turns.length-1] || ""
++        if(capture && args.includes("--sample") && startTab!==0)
++            openExample(startTab===1 ? 2 : 9)
 +        if(chatTour && !systemStill) updateTopic(topic.name,topic.turns.slice(0,-2))
 +        Qt.callLater(restorePosition)
 +        if(chatPreview || voicePreview || chatTour) {
@@ -590,6 +569,7 @@
 +    }
 +    function choose(row, value) {
 +        choiceRow=row
++        if(row===2) { lightChoice=value; return }
 +        if(row===0) arrangement=value
 +        else {
 +            choice=value
@@ -603,9 +583,17 @@
 +        }
 +    }
 +    function horizontal(step) {
-+        if (customizing) {
-+            const count=choiceRow===0 ? layouts.length : choices.length
-+            choose(choiceRow, ((choiceRow===0 ? arrangement : choice)+step+count)%count)
++        if (preview>=0) {
++            const start=activeTab===1 ? 0 : 4
++            const count=activeTab===1 ? 4 : 8
++            preview=start+(preview-start+step+count)%count
++            if(activeTab===2) appIndex=preview-4
++            else libraryIndex=preview
++        } else if (customizing) {
++            const count=choiceRow===0 ? layouts.length : choiceRow===1 ? choices.length : lighting.length
++            choose(choiceRow, ((choiceRow===0 ? arrangement : choiceRow===1 ? choice : lightChoice)+step+count)%count)
++        } else if(activeTab===1 && libraryIndex>0) {
++            libraryIndex=Math.max(1,Math.min(3,libraryIndex+step))
 +        } else if(activeTab===2 && appIndex>=0) {
 +            if(appIndex%4+step>=0 && appIndex%4+step<4) appIndex+=step
 +        } else activeTab=Math.max(0,Math.min(tabs.length-1,activeTab+step))
@@ -645,7 +633,7 @@
 +    }
 +    Shortcut { sequence: "C"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===0?1:0) }
 +    Shortcut { sequence: "S"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===2?1:2) }
-+    Shortcut { sequence: "U"; autoRepeat: false; enabled: !win.menuOpen && !win.engaged && !win.quiet; onActivated: win.customizing=!win.customizing }
++    Shortcut { sequence: "U"; autoRepeat: false; enabled: win.preview<0 && !win.menuOpen && !win.engaged && !win.quiet; onActivated: win.customizing=!win.customizing }
 +    readonly property var apps: [
 +        {role:"files",title:"Files"}, {role:"photos",title:"Photos"},
 +        {role:"music",title:"Music"}, {role:"films",title:"Films"},
@@ -654,15 +642,50 @@
 +    ]
 +    property int appIndex: appTour ? 1 : -1
 +    readonly property bool browsing: headerEnabled && activeTab===2
-+    onActiveTabChanged: if(activeTab!==2) appIndex=-1
++    property int libraryIndex: -1
++    property int preview: -1
++    readonly property var examples: [
++        ["Across the Stillwater", "A family film", "The lake at first light, seen from the old ferry landing.",5,3],
++        ["Tidal Forms", "Music", "A collection of field recordings from the water’s edge.",10,4],
++        ["The Far Shore", "Film", "Two travelers follow a river to the edge of the forest.",11,3],
++        ["The Glasshouse", "Book", "An abandoned greenhouse. A notebook full of impossible plants.",12,2],
++        ["Files", "Garden journal", "A place for sketches, planting notes and a map of the shade garden.",12,2],
++        ["Photos", "At the lake", "Choose a photograph to start a round of family stories.",5,1],
++        ["Music", "Kitchen radio", "Start the morning with a little piano and bossa nova.",10,4],
++        ["Films", "Summer together", "A collection of clips from the week we spent at the lake.",11,3],
++        ["Calendar", "Saturday, 7:30 PM", "Family game night. Six players, three teams, one screen.",5,1],
++        ["Games", "Who was there?", "Show a photo and tell two stories. Can the others spot the real one?",11,1],
++        ["Books", "The Glasshouse", "Read about a gardener who grows a forest beneath the city.",12,2],
++        ["Smart Home", "Understory", "Imagine bringing the light and sound of the forest into the room.",10,0]
++    ]
++    function openExample(index) {
++        if(!headerEnabled || activeTab===0 || index<0 || index>=examples.length) return
++        if(activeTab===2) appIndex=index-4
++        else libraryIndex=index
++        preview=index
++    }
++    function discuss() {
++        const n=examples[preview][4]
++        preview=-1
++        selectTopic(n)
++        changeView(true)
++        enter()
++    }
++    onActiveTabChanged: {
++        preview=-1
++        libraryIndex=-1
++        appIndex=-1
++    }
++    Shortcut { sequence: "D"; autoRepeat: false; enabled: win.headerEnabled || (win.customizing && !win.menuOpen); onActivated: win.lightChoice=win.lightChoice===1?0:1 }
 +    function vertical(step) {
-+        if(customizing) choiceRow=step<0?0:1
++        if(customizing) choiceRow=Math.max(0,Math.min(2,choiceRow+step))
++        else if(activeTab===1) libraryIndex=step<0 ? (libraryIndex>0 ? 0 : -1) : libraryIndex<0 ? 0 : Math.max(1,libraryIndex)
 +        else if(step<0) appIndex=Math.max(-1,appIndex-4)
 +        else if(appIndex<0) appIndex=0
 +        else if(appIndex<4) appIndex+=4
 +    }
-+    Shortcut { sequence: "Up"; enabled: win.customizing || win.browsing; onActivated: win.vertical(-1) }
-+    Shortcut { sequence: "Down"; enabled: win.customizing || win.browsing; onActivated: win.vertical(1) }
++    Shortcut { sequence: "Up"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(-1) }
++    Shortcut { sequence: "Down"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(1) }
 +    function nextPage() {
 +        pageTime=((page+1)%3)*pageDuration+sky.pageFade
 +    }
@@ -686,14 +709,14 @@
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -61,5 +202,5 @@
+@@ -61,5 +254,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
-+        } else if (customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
++        } else if (preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -103,9 +244,62 @@
+@@ -103,9 +296,62 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !weatherTour && !noWeather && !frozen && !weatherActive
@@ -757,9 +780,10 @@
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,25 +317,35 @@
+@@ -123,25 +369,44 @@
      }
      function toggleHome() {
++        if(preview>=0) { preview=-1; return }
 +        if (customizing) { customizing=false; return }
          returning = false
          if (engaged) leave()
@@ -775,32 +799,43 @@
      readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
      function activateHome() {
 -        if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
-+        if (customizing) customizing=false
-+        else if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
-         else if (engaged) leave()
--        else enter()
-+        else if(activeTab===2 && appIndex<0) appIndex=0
-+        else if(activeTab!==2) enter()
-     }
-     function backHome() {
--        if (menuOpen) deviceOverlay.item.cancel()
++        if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
++        else if(preview>=0) discuss()
++        else if(customizing) customizing=false
++        else if(engaged) {
++            if(historyOpen) selectTopic(historyCursor)
++            else composer.forceActiveFocus()
++        } else if(activeTab===2 && appIndex<0) appIndex=0
++        else if(activeTab===2) openExample(appIndex+4)
++        else if(activeTab===1) openExample(Math.max(0,libraryIndex))
++        else enter()
++    }
++    function backHome() {
++        if(menuOpen) { deviceOverlay.item.cancel(); return }
++        if(preview>=0) { preview=-1; return }
 +        if(engaged && editingText) { clearInput(); return }
 +        if(engaged && historyOpen) { showHistory(false); return }
 +        if(engaged && reading) { changeView(false); return }
 +        if (customizing) customizing=false
-+        else if (menuOpen) deviceOverlay.item.cancel()
++        else if(libraryIndex>=0 && !engaged) libraryIndex=-1
          else if (engaged) leave()
+-        else enter()
+-    }
+-    function backHome() {
+-        if (menuOpen) deviceOverlay.item.cancel()
+-        else if (engaged) leave()
 +        else if(appIndex>=0) appIndex=-1
 +        else if(activeTab!==0) activeTab=0
          else toggleHome()
      }
      function quitOrMenu() {
 -        if (television) deviceOverlay.item.openMenu()
-+        if (customizing) customizing=false
++        if(menuOpen) deviceOverlay.item.cancel()
++        else if (customizing) customizing=false
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,4 +355,181 @@
+@@ -151,4 +416,195 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
@@ -816,7 +851,7 @@
 +        clearInput()
 +    }
 +    readonly property bool rememberChats: args.includes("--remember-chats") && !capture &&
-+        !television && !args.includes("--smoke-test") && !chatTour && !chatPreview && !voicePreview
++        !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !chatTour && !chatPreview && !voicePreview
 +    property var topics: [
 +        {name:"The plasma forest", turns:[
 +            "What makes these flowers glow?",
@@ -845,10 +880,19 @@
 +    property bool historyOpen: args.includes("--history")
 +    property real historyTime: historyOpen ? 1 : 0
 +    readonly property real drawer: smooth(historyTime)
++    property int historyCursor: topicIndex
++    function moveHistory(step) {
++        historyCursor=Math.max(0,Math.min(topics.length-1,historyCursor+step))
++        historyList.positionViewAtIndex(historyCursor,ListView.Contain)
++    }
++    Shortcut { sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.historyOpen && !win.editingText; onActivated: win.moveHistory(-1) }
++    Shortcut { sequence: "Down"; enabled: !win.menuOpen && win.engaged && win.historyOpen && !win.editingText; onActivated: win.moveHistory(1) }
 +    function showHistory(show) {
++        historyCursor=topicIndex
++        if(show) Qt.callLater(()=>historyList.positionViewAtIndex(historyCursor,ListView.Contain))
 +        clearInput()
 +        historyOpen=show
-+        if(!show) finder.text=""
++        finder.text=""
 +    }
 +    property bool reading: chatPreview
 +    property real chatTime: chatPreview ? 1 : 0
@@ -937,8 +981,13 @@
 +        const line=composer.text.trim()
 +        if (!line) return
 +        const title=topic.name==="New conversation" ? line.slice(0,48) : topic.name
-+        focusReply=line==="Gyro, where are we?" ? "Deep in the Understory. Watch how the petals catch the light." :
-+            "Your note is here. This preview isn’t connected to an AI model."
++        // The demo only responds to local keywords. Never send or execute text.
++        const question=line.toLowerCase()
++        focusReply=/where are we|understory/.test(question) ? "Deep in the Understory. Watch how the petals catch the light." :
++            /flower|plasma|glow/.test(question) ? "Look at my rings. The flowers are made of the same light." :
++            /game|saturday/.test(question) ? "Let’s start with one photo, two stories and a vote. Which story really happened?" :
++            /daylight|night|light mode/.test(question) ? "Open Home settings and choose Night, Daylight or Local time." :
++            "This is a local demo. Ask me about the flowers or family game night."
 +        updateTopic(title,topic.turns.concat([line,focusReply]))
 +        composer.text=""
 +        logView.contentY=logView.endY
@@ -969,20 +1018,20 @@
 +        chatTime=systemStill?target:chatTime+Math.max(-dt/sky.chatSeconds,Math.min(dt/sky.chatSeconds,target-chatTime))
 +    }
 +    Shortcut {
-+        sequence: "Tab"; enabled: win.engaged && !win.editingText
++        sequence: "Tab"; enabled: !win.menuOpen && win.engaged && !win.editingText
 +        onActivated: win.changeView(!win.reading)
 +    }
 +    Shortcut {
-+        sequence: StandardKey.New; enabled: win.engaged && win.reading
++        sequence: StandardKey.New; enabled: !win.menuOpen && win.engaged && win.reading
 +        onActivated: win.newTopic()
 +    }
 +    Shortcut {
-+        sequence: "Ctrl+H"; enabled: win.engaged && win.reading && !win.editingText
++        sequence: "Ctrl+H"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText
 +        onActivated: win.showHistory(!win.historyOpen)
 +    }
      property real localTime: 0
      property real advance: 0
-@@ -158,12 +539,8 @@
+@@ -158,12 +614,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -995,41 +1044,41 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -174,5 +551,5 @@
+@@ -174,5 +626,5 @@
      readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
      readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
 -    readonly property real level: systemStill?0:rhythm(localTime)*shot
 +    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
      readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
      function smooth(p) {
-@@ -200,4 +577,6 @@
+@@ -200,4 +652,6 @@
      }
      function leave() {
 +        micPreview=false
 +        clearInput()
          if(!engaged)return
          engaged=false
-@@ -205,4 +584,5 @@
+@@ -205,4 +659,5 @@
      }
      function tick(dt) {
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -214,12 +594,21 @@
+@@ -214,12 +669,21 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
 -    readonly property real dockEdge: Math.min(navBar.y,player.y)
 +    readonly property real railInset: 60
 +    readonly property var tabs: ["Home","Library","Apps"]
-+    readonly property bool headerEnabled: !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
++    readonly property bool headerEnabled: preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
 +    property int activeTab: startTab
 +    property real highlightPosition: startTab
 +    readonly property real tabPitch: 79
 +    readonly property real railHeight: 38
 +    readonly property real railWidth: 74
-+    Shortcut { sequence: "Left"; enabled: win.headerEnabled || win.customizing; onActivated: win.horizontal(-1) }
-+    Shortcut { sequence: "Right"; enabled: win.headerEnabled || win.customizing; onActivated: win.horizontal(1) }
++    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
++    Shortcut { sequence: "Right"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(1) }
 +    readonly property real headerCenter: 43
      FrameAnimation { running: !controlled && !capture && win.visible; onTriggered: win.tick(frameTime) }
 -    Shortcut { sequence: "Space"; autoRepeat: false; onActivated: win.activateHome() }
@@ -1037,14 +1086,14 @@
 -    Shortcut { sequence: "Return"; autoRepeat: false; onActivated: win.activateHome() }
 -    Shortcut { sequence: "Enter"; autoRepeat: false; onActivated: win.activateHome() }
 -    Shortcut { sequence: "Q"; autoRepeat: false; onActivated: win.quitOrMenu() }
-+    Shortcut { sequence: "Space"; enabled: !win.editingText; autoRepeat: false; onActivated: win.browsing ? win.enter() : win.activateHome() }
++    Shortcut { sequence: "Space"; enabled: !win.editingText; autoRepeat: false; onActivated: win.headerEnabled && win.activeTab!==0 ? win.enter() : win.activateHome() }
 +    Shortcut { sequence: "Escape"; enabled: !win.editingText; autoRepeat: false; onActivated: win.backHome() }
 +    Shortcut { sequence: "Return"; enabled: !win.editingText; autoRepeat: false; onActivated: win.activateHome() }
 +    Shortcut { sequence: "Enter"; enabled: !win.editingText; autoRepeat: false; onActivated: win.activateHome() }
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +626,34 @@
+@@ -237,6 +701,34 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -1079,20 +1128,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +664,5 @@
+@@ -247,4 +739,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +683,5 @@
+@@ -265,5 +758,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,9 +699,72 @@
+@@ -281,11 +774,85 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -1105,35 +1154,45 @@
          property real presenceMix: win.presenceMix
          compact: false
          anchors.fill: parent
-+    }
+     }
 +    component Customize: Rectangle {
-+        implicitWidth: 574; implicitHeight: 98
-+        color: win.sky.surface; radius: win.sky.sheetRadius
++        implicitWidth: 574; implicitHeight: 174
++        color: win.fieldTint; radius: win.sky.sheetRadius
 +        border.color: win.sky.rule
 +        MouseArea { anchors.fill: parent }
++        Label {
++            x: 21; y: 140; color: win.quietInk
++            text: "D   Light      M   Sound      W   Rain      H   Explore"
++        }
++        Item {
++            visible: television
++            x: 432; y: 130; width: 124; height: 38
++            Label { anchors.centerIn: parent; text: "System   F12"; color: win.mint }
++            Tap { label: "System controls"; onClicked: deviceOverlay.item.openMenu() }
++        }
 +        Repeater {
-+            model: 2
++            model: 3
 +            delegate: Item {
 +                id: line
 +                required property int index
 +                readonly property bool current: win.choiceRow===index
-+                readonly property string title: index===0?"Layout":"Display"
++                readonly property string title: ["Layout","Display","Light"][index]
 +                x: 16; y: 12+index*40
 +                Label {
 +                    text: line.title; x: 5; height: 34
 +                    verticalAlignment: Text.AlignVCenter
-+                    color: line.current ? win.sw[5] : win.sw[10]
++                    color: line.current ? win.mint : win.ink
 +                }
 +                Row {
 +                    x: 88; spacing: 4
 +                    Repeater {
-+                        model: line.index===0 ? win.layouts : win.choices
++                        model: line.index===0 ? win.layouts : line.index===1 ? win.choices : win.lighting
 +                        delegate: Rectangle {
 +                            required property int index
 +                            required property string modelData
 +                            readonly property bool chosen: line.index===0 ? win.arrangement===index :
-+                                win.arrangement!==0 && win.choice===index
-+                            width: 456/(line.index===0?3:5)-4; height: 34; radius: height/2
++                                line.index===2 ? win.lightChoice===index : win.arrangement!==0 && win.choice===index
++                            width: 456/(line.index===1?5:3)-4; height: 34; radius: height/2
 +                            color: chosen ? (win.morning ? win.sky.selected : win.sky.nightSelection) : "transparent"
 +                            border.color: chosen && line.current ? (win.morning ? win.sw[10] : win.sky.nightSelectionLine) : "transparent"
 +                            Label {
@@ -1163,15 +1222,18 @@
 +        Accessible.role: Accessible.Button
 +        Accessible.name: label
 +        Accessible.onPressAction: clicked(null)
-     }
++    }
      component Label: Text {
-@@ -305,4 +786,5 @@
++        textFormat: Text.PlainText
+         color: win.ink
+         font.family: outfitFamily
+@@ -305,4 +872,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +798,10 @@
+@@ -316,7 +884,10 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1182,14 +1244,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +809,5 @@
+@@ -324,5 +895,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +815,9 @@
+@@ -330,7 +901,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -1202,14 +1264,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +831,5 @@
+@@ -344,5 +917,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +837,6 @@
+@@ -350,6 +923,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1218,7 +1280,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +847,6 @@
+@@ -360,6 +933,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1227,7 +1289,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +859,288 @@
+@@ -372,93 +945,288 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1256,7 +1318,7 @@
 +        }
 +        Row {
 +            id: utilities
-+            // Keep the settings center on the existing TV menu hit area.
++            // The settings button is shared by desktop and TV.
 +            anchors.right: parent.right
 +            anchors.rightMargin: 41.5
 +            height: 42
@@ -1599,15 +1661,91 @@
 +            }
          }
      }
-@@ -469,7 +1151,47 @@
+@@ -469,7 +1237,124 @@
          onClicked: win.toggleHome()
      }
-+    // The gallery is illustrative. A tile tap must not dismiss the header.
++    // Reserve the space between tiles so a miss never dismisses the header.
 +    MouseArea {
 +        enabled: win.headerEnabled && win.shownTab!==0
 +        x: win.railInset; y: 88; width: 840; height: 408
 +    }
-+    // Overlay input shares the gallery positions. Focus is illustrative.
++    Repeater {
++        model: 4
++        delegate: MouseArea {
++            id: media
++            required property int index
++            enabled: win.headerEnabled && win.activeTab===1 && win.shownTab===1 && win.shelfAlpha===1
++            visible: enabled
++            width: index===0 ? gallery.width : (gallery.width-36)/3
++            height: index===0 ? 217 : 172
++            x: gallery.x+(index===0 ? 0 : (index-1)*(width+18))
++            y: gallery.y+(index===0 ? 0 : gallery.height-height)
++            hoverEnabled: true
++            cursorShape: Qt.PointingHandCursor
++            onPositionChanged: win.libraryIndex=index
++            onClicked: win.openExample(index)
++            Accessible.name: win.examples[index][0]
++            Accessible.role: Accessible.Button
++            Accessible.onPressAction: win.openExample(index)
++            Rectangle {
++                anchors.fill: parent
++                visible: win.libraryIndex===media.index
++                radius: media.index===0 ? win.sky.displayRadius : win.sky.tileRadius
++                color: "transparent"; border.color: win.sw[5]; border.width: 2
++            }
++        }
++    }
++    Item {
++        z: 50
++        anchors.fill: parent
++        enabled: win.preview>=0 && !win.menuOpen
++        visible: opacity>0
++        opacity: win.preview>=0 ? 1 : 0
++        Behavior on opacity { enabled: !systemStill && !capture; NumberAnimation { duration: win.sky.tabFade*1000 } }
++        property int retained: 0
++        Connections {
++            target: win
++            function onPreviewChanged() { if(win.preview>=0) card.retained=win.preview }
++        }
++        id: card
++        readonly property var entry: win.examples[retained]
++        Rectangle { anchors.fill: parent; color: win.sky.surface }
++        Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
++        Item {
++            id: detail
++            x: 166; y: 85+win.sky.lift*(1-card.opacity); width: 628; height: 370
++            Silver {
++                origin: Qt.point(detail.x,detail.y)
++                artwork: -win.sky.panelOpacity
++                corner: win.sky.displayRadius; gauge: win.sky.railGauge
++            }
++            MouseArea { anchors.fill: parent }
++            Item {
++                x: 16; y: 16; width: 596; height: 166
++                Silver {
++                    origin: Qt.point(detail.x+16,detail.y+16)
++                    artwork: card.entry[3]; corner: win.sky.tileRadius
++                }
++            }
++            Label { x: 30; y: 201; text: card.entry[1]+"    ·    Preview"; color: win.mint }
++            Label { x: 28; y: 221; text: card.entry[0]; font.family: wordmarkFamily; font.pixelSize: win.sky.eventSize }
++            Label { x: 30; y: 265; width: 572; text: card.entry[2]; wrapMode: Text.WordWrap }
++            Item {
++                x: 17; y: 309; width: 100; height: 42
++                Icon { x: 5; y: 11; width: 19; pathData: win.icons.controls.back }
++                Label { x: 30; anchors.verticalCenter: parent.verticalCenter; text: "Back" }
++                Tap { label: "Back"; onClicked: win.preview=-1 }
++            }
++            Rectangle {
++                x: 400; y: 309; width: 204; height: 42; radius: height/2
++                color: win.morning ? win.sky.chatSelection : win.sky.nightSelection
++                border.color: win.mint
++                Label { anchors.centerIn: parent; text: "Open sample chat" }
++                Tap { label: "Open sample chat"; onClicked: win.discuss() }
++            }
++        }
++    }
++
 +    Repeater {
 +        model: win.apps
 +        delegate: MouseArea {
@@ -1619,11 +1757,12 @@
 +            enabled: win.browsing && win.shownTab===2 && win.shelfAlpha===1
 +            hoverEnabled: true
 +            onPositionChanged: win.appIndex=index
-+            onClicked: win.appIndex=index
++            cursorShape: Qt.PointingHandCursor
++            onClicked: win.openExample(index+4)
 +            Accessible.role: Accessible.ListItem
 +            Accessible.name: modelData.title
 +            Accessible.selected: win.appIndex===index
-+            Accessible.onPressAction: win.appIndex=index
++            Accessible.onPressAction: win.openExample(index+4)
 +        }
 +    }
 +    Repeater {
@@ -1648,15 +1787,17 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -480,5 +1202,6 @@
+@@ -479,6 +1364,7 @@
+
      MouseArea {
-         enabled: !win.engaged && !win.quiet
+-        enabled: !win.engaged && !win.quiet
 -        x: 559; y: 84; width: 276; height: 276
++        enabled: win.headerEnabled
 +        width: Math.max(48,376*win.homeScale); height: width
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1210,39 @@
+@@ -487,8 +1373,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1679,7 +1820,7 @@
 +        onClicked: win.nextPage()
 +    }
 +    MouseArea {
-+        enabled: !television && win.headerEnabled
++        enabled: win.headerEnabled
 +        x: utilities.x+search.x-width; y: utilities.y; width: 40; height: 42
 +        cursorShape: Qt.PointingHandCursor
 +        Accessible.role: Accessible.Button
@@ -1694,13 +1835,14 @@
 +    Loader {
 +        active: win.customizing
 +        anchors.horizontalCenter: parent.horizontalCenter
-+        y: 424
++        y: 348
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,20 +1250,299 @@
+@@ -496,20 +1413,306 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
++        enabled: win.engaged && !win.menuOpen
 +        // One title and one transcript survive both presentations.
          Item {
 -            x: 34-142*(1-win.returnTravel); y: 28; width: 92; height: 42
@@ -1817,6 +1959,11 @@
 +                        color: win.ink; verticalAlignment: TextInput.AlignVCenter
 +                        Accessible.name: "Search conversations"
 +                        Label { visible: !finder.text && !finder.activeFocus; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: win.mint }
++                        onAccepted: {
++                            const value=text.trim().toLowerCase()
++                            const hit=win.topics.findIndex(t=>(t.name+" "+t.turns.join(" ")).toLowerCase().includes(value))
++                            if(hit>=0) win.selectTopic(hit)
++                        }
 +                        Keys.onEscapePressed: { text=""; focus=false }
 +                    }
 +                }
@@ -1829,7 +1976,7 @@
 +                    delegate: Item {
 +                        required property var modelData
 +                        required property int index
-+                        readonly property bool chosen: win.topicIndex===index
++                        readonly property bool chosen: win.historyCursor===index
 +                        readonly property bool matches: (modelData.name+" "+modelData.turns.join(" ")).toLowerCase().includes(finder.text.trim().toLowerCase())
 +                        width: historyList.width; height: matches ? 54 : 0
 +                        visible: matches
@@ -1924,11 +2071,11 @@
 +                        text: "What’s on your mind?"
 +                    }
 +                    Shortcut {
-+                        sequence: "Up"; enabled: win.engaged && win.reading && !win.editingText && !win.historyOpen
++                        sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen
 +                        onActivated: logView.contentY=Math.max(0,logView.contentY-65)
 +                    }
 +                    Shortcut {
-+                        sequence: "Down"; enabled: win.engaged && win.reading && !win.editingText && !win.historyOpen
++                        sequence: "Down"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen
 +                        onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
 +                    }
 +                }
@@ -1942,7 +2089,7 @@
 +            width: 510-47*win.paper; height: 52
 +            opacity: 1-win.drawer
 +            visible: opacity>0
-+            enabled: win.engaged && !win.historyOpen
++            enabled: !win.menuOpen && win.engaged && !win.historyOpen
 +            Silver {
 +                origin: Qt.point(inputBar.x,inputBar.y)
 +                artwork: -win.sky.panelOpacity; corner: height/2; gauge: win.sky.railGauge
@@ -1956,6 +2103,7 @@
 +            }
 +            TextInput {
 +                id: composer
++                objectName: "composer"
 +                x: 22; width: parent.width-126; height: parent.height
 +                font.family: outfitFamily; font.pixelSize: win.sky.chatText
 +                clip: true; maximumLength: 2000
@@ -1964,7 +2112,7 @@
 +                Label {
 +                    visible: !composer.text && !composer.activeFocus
 +                    anchors.verticalCenter: parent.verticalCenter
-+                    text: "Message Gyro"; color: win.mint; font.pixelSize: win.sky.chatText
++                    text: "Message Gyro   ·   Demo"; color: win.mint; font.pixelSize: win.sky.chatText
 +                }
 +                onAccepted: win.submitTurn()
 +                Keys.onEscapePressed: focus=false
@@ -2009,7 +2157,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +1558,9 @@
+@@ -525,9 +1728,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2024,7 +2172,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +1575,7 @@
+@@ -542,7 +1745,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
@@ -2045,6 +2193,17 @@
 +   float artwork;
  };
  layout(binding=1) uniform sampler2D panorama;
+@@ -37,8 +40,8 @@
+ }
+ vec3 surround(vec3 ray,vec2 xy){
+-    return .40*env(ray,3.9)+1.25*texture(panorama,clamp(xy+ray.xy*.29,.01,.99)).rgb;
++    return .40*env(ray,3.9)+1.25*textureLod(panorama,clamp(xy+ray.xy*.29,.01,.99),0.).rgb;
+ }
+ // Circular metal core in a clear sleeve, seen in the same projection as the three hoops.
+-vec3 metal(vec3 d,vec2 outwards,vec2 xy,float x){
++vec3 rimMetal(vec3 d,vec2 outwards,vec2 xy,float x){
+     float a=clamp(x,-.999,.999);
+     vec3 tangent=vec3(-outwards.y,outwards.x,0.);
 @@ -61,5 +64,137 @@
      return color*.91+vec3(.044,.068,.075)+pearl.rgb*.16*pow(abs(a),6.);
  }
@@ -2224,6 +2383,13 @@
 +    c+=vec3(.58,.9,.61)*sheen*(.12*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
      float lip=1.-smoothstep(w-halfAA,w+halfAA,sd);
      if(lip>0.){
+@@ -97,5 +255,5 @@
+             float slope=dot(p*vec2(1.,-1.),tangent)/(sz.x*.5);
+             vec3 ray=normalize(view+vec3(tangent*(.18*slope),0.));
+-            alloy+=metal(ray,dir,xy,x)*(1.-abs(offset))/6.;
++            alloy+=rimMetal(ray,dir,xy,x)*(1.-abs(offset))/6.;
+         }
+         float facing=.5+.5*dot(normal,vec2(-.6,-.8));
 @@ -104,5 +262,6 @@
          alloy+=vec3(.84,.94,.99)*(.15*facing*line+.31*glint*line);
          alloy+=pearl.rgb*(.09+.25*pow(.5+.5*cos(xy.x*15.+xy.y*5.+camera.w*.51),22.));

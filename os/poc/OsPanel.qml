@@ -13,6 +13,8 @@ Item {
     readonly property bool software: /llvmpipe|softpipe|swiftshader/i.test(osControls.renderer)
 
     function openMenu() {
+        home.customizing = false
+        home.clearInput()
         confirmation = 0
         choice = 0
         opened = true
@@ -46,13 +48,6 @@ Item {
         textFormat: Text.PlainText
         font.family: outfitFamily
         font.pixelSize: 15
-    }
-
-    MouseArea {
-        visible: !panel.home.engaged && !panel.home.quiet && panel.home.shot === 0
-        x: parent.width - 121; y: 22; width: 39; height: 42
-        cursorShape: Qt.PointingHandCursor
-        onClicked: panel.openMenu()
     }
 
     Rectangle {
@@ -106,7 +101,7 @@ Item {
                         required property int index
                         required property string modelData
                         width: 108; height: 44; radius: 22
-                        color: panel.choice === index ? panel.home.glazed : panel.home.clear
+                        color: panel.choice === index ? (panel.home.morning ? panel.home.sky.chatSelection : panel.home.sky.nightSelection) : "transparent"
                         border.color: panel.choice === index ? panel.home.mint : panel.home.rule
                         Caption { anchors.centerIn: parent; text: parent.modelData }
                         MouseArea {

@@ -3,7 +3,7 @@
 set -euo pipefail
 arch=$1
 image=$2
-for probe in --check-scene --check-device; do
+for probe in --check-scene --check-demo --check-device; do
   echo "Checking $arch Home $probe"
   timeout 120 podman run --rm --arch "$arch" --network=none -w /usr/libexec/crux-home \
     -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \

@@ -22,6 +22,9 @@ function Test-HomeGraphics {
     $env:QT_FORCE_STDERR_LOGGING = '1'
     $log = Join-Path $frames 'graphics.log'
     try {
+        $demo = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
+            -ArgumentList '--check-demo' -PassThru -Wait
+        if ($demo.ExitCode -ne 0) { throw "Interactive Home check failed with $($demo.ExitCode)" }
         $app = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
             -ArgumentList '--smoke-test --screenshots --eco' -PassThru -RedirectStandardError $log
         if (!$app.WaitForExit(120000)) {
@@ -38,7 +41,7 @@ function Test-HomeGraphics {
     Add-Type -AssemblyName System.Drawing
     # A text-only render can pass a state transition. Check for the luminous
     # nucleus at its two different positions and for a dark surrounding field.
-    foreach ($pose in @(@('Home', 0.726, 0.411), @('Gyro', 0.50, 0.386))) {
+    foreach ($pose in @(@('Home', 0.50, 0.53), @('Gyro', 0.50, 0.43))) {
         $image = [System.Drawing.Bitmap]::new((Join-Path $frames "$($pose[0]).png"))
         try {
             $x = [int]($image.Width * $pose[1])

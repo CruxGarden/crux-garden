@@ -4,6 +4,7 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'experiments/plasma-daylight/scene.patch'
       - 'apps/home-desktop/**'
       - 'experiments/home-audit/*.py'
       - 'experiments/home-audit/sources/**'
@@ -107,9 +108,11 @@ jobs:
           app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/Crux Garden Home" --check-scene
+          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-demo
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
           grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt
+          grep -qx 'Contents/PlugIns/imageformats/libqsvg.dylib' dist/payload.txt
           if grep -E '/(libffmpegmediaplugin|libavcodec|libavutil|libavformat|libswscale|libswresample)\.' dist/payload.txt; then exit 1; fi
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
           test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"

@@ -4,6 +4,7 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'experiments/plasma-daylight/scene.patch'
       - 'apps/os-installer/**'
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'

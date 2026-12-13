@@ -4,6 +4,8 @@
 
 [Fedora 44 preview](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) · Native Qt helper for preparing [Crux Garden OS](../../docs/projects/os/preview.md) installation media. It uses the [Home source kit](../home-desktop/source-kit) for Gyro, the forest, fonts and shaders. The host computer can be different from the machine that will run Crux Garden.
 
+The evaluation build uses the [Plasma scene](../../experiments/plasma-daylight/README.md#try-the-demo) and includes Night, Daylight and motion controls. The release label comes from the authenticated OS feed. The helper cannot fetch an unsigned branch image. After publication, the same helper discovers the new signed OS automatically.
+
 ## Try the helper
 
 1. Choose the **target** computer. Pick Intel or AMD for most UEFI PCs. ARM64 requires compatible firmware and drivers. Use a VM on Apple Silicon. Direct installation on Macs is unsupported.

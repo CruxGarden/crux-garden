@@ -1,0 +1,42 @@
+#pragma once
+
+#include <QImageReader>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+
+// Exercise the packaged QML in a separate process. Only use synthetic topics.
+// No desktop input, user settings, audio, power actions or network access.
+static bool checkDemo(QQmlApplicationEngine &engine, QQuickWindow *window) {
+    if (!QImageReader::supportedImageFormats().contains("svg")) {
+        qCritical() << "Missing SVG support for Plasma icons";
+        return false;
+    }
+    auto view = engine.newQObject(window);
+    auto call = [&](const char *name, QJSValueList args = {}) {
+        const auto result = view.property(name).callWithInstance(view, args);
+        if (result.isError()) qCritical() << name << result.toString();
+        return !result.isError();
+    };
+    auto state = [&](const char *name) { return view.property(name).toInt(); };
+    if (state("storeEnabled") || state("rememberChats") || state("micPreview")) return false;
+    if (!call("choose", {2, 1}) || state("lightChoice") != 1 ||
+        !call("choose", {0, 2}) || state("arrangement") != 2) return false;
+    for (int index = 0; index < 12; ++index) {
+        view.setProperty("activeTab", index < 4 ? 1 : 2);
+        if (!call("openExample", {index}) || state("preview") != index ||
+            !call("backHome") || state("preview") != -1) return false;
+    }
+    if (!call("openExample", {9}) || !call("activateHome") || !state("engaged") ||
+        !state("reading") || state("topicIndex") != 1 || state("preview") != -1) return false;
+    auto input = window->findChild<QObject *>("composer");
+    if (!input || !input->setProperty("text", "flowers") || !call("submitTurn") ||
+        !view.property("focusReply").toString().contains("rings")) return false;
+    if (!input->setProperty("text", "draft") || !call("showHistory", {true}) ||
+        !state("historyOpen") || !call("selectTopic", {0}) || state("historyOpen") ||
+        !input->property("text").toString().isEmpty() || !call("selectTopic", {1}) ||
+        input->property("text").toString() != "draft") return false;
+    if (!call("backHome") || state("reading") || !state("engaged") ||
+        !call("backHome") || state("engaged") || state("micPreview")) return false;
+    qInfo() << "Plasma icons, lighting, layouts, 12 previews, sample chat, history and drafts verified";
+    return true;
+}

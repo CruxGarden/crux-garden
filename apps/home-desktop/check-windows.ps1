@@ -58,7 +58,7 @@ try {
     if (Select-String -Path dist/payload.txt -Pattern '\\(ffmpegmediaplugin|avcodec|avformat|avutil|swresample|swscale)(-\d+)?\.dll$' -Quiet) {
         throw 'Unexpected FFmpeg dependency in the Windows installation'
     }
-    foreach ($relative in 'bin/multimedia/windowsmediaplugin.dll', 'bin/platforms/qwindows.dll',
+    foreach ($relative in 'bin/multimedia/windowsmediaplugin.dll', 'bin/platforms/qwindows.dll', 'bin/imageformats/qsvg.dll',
                           'plasma/Crux/Plasma/plasmanative.dll', 'licenses/LICENSE', 'licenses/LGPL-3.0.txt') {
         if (!(Test-Path -LiteralPath "$target/$relative" -PathType Leaf)) { throw "Missing $relative" }
     }

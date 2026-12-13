@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Interactive Plasma evaluation](experiments/plasma-daylight/README.md#try-the-demo).** Daniel wants the same design across OS images, standalone Home and the Installer UI. Branch `codex/plasma-evaluation` uses the desktop draft as its base and includes the OS codec restriction from draft #4. Test Night, Daylight and Local time, Home arrangements, twelve Library and Apps previews, scripted conversations and history. The helper uses the same scene and still selects only signed releases. A merge into main starts OS publication and needs Daniel’s approval. No release or channel changes yet.
+
 **December 13 · [Conversation performance](experiments/plasma-daylight/README.md#conversation-frame-times).** The revised Focus and Chat study on M3 Pro averaged about 116 frames/s at 1080p and 4K with the default forest. About 3.5% of Qt render intervals exceeded 16.67 ms. Check presentation on an awake 60 Hz TV, especially on integrated graphics with inference or playback. This is a native study only. Released packages are unchanged.
 
 **December 13 · [Focus and Chat](experiments/plasma-daylight/README.md#conversations-with-gyro).** Daniel wants both views to support typing with voice off. In Focus use a smaller Gyro at 43% height above two lines of reply and the input. In Chat center the larger Gyro vertically beside a single right panel with named conversations, history, search and drafts. Keep dark selections quiet and preserve light mode. The native study uses scripted replies and opt-in local test storage. [Plasma icons](experiments/plasma-daylight/README.md#plasma-icons) belong to the Mood. Later try the same layout with [a person’s avatar or video](experiments/plasma-daylight/README.md#people-avatars-and-video). No calling, live AI or production Mood import is included.
@@ -125,6 +127,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Shared kit checks](experiments/plasma-daylight/README.md#try-the-demo).** A fresh OS kit matched all six patched inputs. Both native configurations passed --check-demo on M3 Pro. The device also passed idle, wake and cancelled restart. Installer passed its offline test and rendered the signed alpha.12 choice in both lighting modes. Rename the GLSL rim function to avoid the Metal namespace. Keep Qt SVG installed for Mood icons. Check package jobs and physical systems before promotion.
 
 **December 13 · [Focus spacing and timing](experiments/plasma-daylight/README.md#real-time-conversation).** Checked two-line wrapping and bottom clearance in the isolated Qt fixture. The revised patch reproduced seven inputs. Build from the patched kit’s apps/home-desktop directory so the C++ capture options are included. Use --benchmark --frame-times for 1,440 synchronous samples or --film --fps60 with a matching encoder rate for motion review. The first decorated 4K capture failed size validation. A frameless benchmark passed. Separate real-time runs reached the final conversation phase on the locked Mac. Display pacing, video and model workloads remain unverified.
 

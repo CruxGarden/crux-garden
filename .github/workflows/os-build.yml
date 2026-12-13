@@ -4,6 +4,7 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'experiments/plasma-daylight/scene.patch'
       - 'os/poc/**'
       - 'os/release/**'
       - 'experiments/home-studies/**'

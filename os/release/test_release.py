@@ -93,6 +93,15 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(commands[0][:4], ["gh", "release", "create", tag])
             self.assertIn("--prerelease", commands[0])
 
+    def test_codec_redistribution(self):
+        for arch in ("x86_64", "aarch64"):
+            suffix = "2.6.0-3.fc44"
+            for package in ("openh264", "gstreamer1-plugin-openh264", "mozilla-openh264"):
+                with self.assertRaisesRegex(ValueError, "Bundled OpenH264"):
+                    package_sources(f"{package}-{suffix}.{arch}\topenh264-{suffix}.src.rpm\tBSD-2-Clause")
+            stub = f"noopenh264-2.6.0-4.fc44.{arch}\tnoopenh264-2.6.0-4.fc44.src.rpm\tBSD-2-Clause"
+            self.assertIn("/noopenh264/", package_sources(stub))
+
     def test_koji_sources(self):
         raw = "qt6-qtbase-6.11.3-1.fc44.x86_64\tqt6-qtbase-6.11.3-1.fc44.src.rpm\tLGPL-3.0-only"
         self.assertIn("/qt6-qtbase/6.11.3/1.fc44/src/", package_sources(raw))

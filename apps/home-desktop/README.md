@@ -2,9 +2,7 @@
 
 For Fedora 44, see [verified RPM previews](../../docs/projects/linux.md).
 
-Run the scripted TV encounter directly as a Qt Quick application. It has no guest OS, guest disk, remote session, account or microphone. Use Space, Enter or click Gyro to start. Esc returns Home. Q quits. Pass `--fullscreen` for a TV. The layout scales to fit 16:9. The other Home controls are illustrative.
-
-The internal app opens on Home in the living [Plasma forest](../../experiments/plasma-garden/README.md). Gyro lights the flowers. Daylight follows local time. Press M or use the player to hear the forest and passing weather. Audio starts muted. Automatic exploration stays off unless enabled.
+Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#try-the-demo) directly in Qt Quick. Use `--fullscreen` for a TV. Home scales to fit 16:9 and opens at night with audio muted. Choose daylight or local time in settings. The encounters and media are examples. No account, model or microphone is needed.
 
 | Launch option | Behavior |
 | --- | --- |

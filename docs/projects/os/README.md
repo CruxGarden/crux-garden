@@ -10,6 +10,8 @@
 
 ### Shared native Home
 
+The [interactive evaluation guide](../../../experiments/plasma-daylight/README.md#try-the-demo) covers Home, Library, Apps, sample chats, lighting and testing on different screens. On this branch both OS image types and all standalone Home targets embed the same scene. The download assistant has the same visual treatment and keeps its separate trust checks. The public releases below predate these changes.
+
 Both the OS and standalone installers compile [Home](../../../apps/home-desktop/main.cpp) using one [source kit builder](../../../apps/home-desktop/source-kit). The device flag adds the fullscreen Cage session, system menu, power controls, frame timing and first-frame marker for rollback. Desktop packages omit the OS controls. Both display the living forest, Gyro and weather and open muted. The signed alpha.7 images below predate this integration.
 
 The [OS workflow](../../../.github/workflows/os-build.yml) prepares the kit once for both architectures. Shared renderer, scene and audio changes also trigger the [standalone workflow](../../../.github/workflows/home-desktop.yml). Each workflow keeps its own release version and signing policy. Only the main OS workflow advances the OS preview channel. A standalone app update never updates the OS.

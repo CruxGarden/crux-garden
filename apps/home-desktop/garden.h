@@ -20,15 +20,19 @@
 // of actual render speed. No screen recording or system audio is involved.
 static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     const int width = args.contains("--uhd") ? 3840 : args.contains("--hd") ? 1920 : 1280;
-    const int fps = 30;
+    const int fps = args.contains("--fps60") ? 60 : 30;
     const bool still = args.contains("--still");
     const bool bench = args.contains("--benchmark");
     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
-    const int count = still ? 1 : bench ? 240 : 24 * fps;
+    // Study only. Sample the full 24 s timeline at 60 steps/s, without pacing.
+    const bool trace = bench && !still && args.contains("--frame-times");
+    const int count = still ? 1 : trace ? 24 * 60 : bench ? 240 : 24 * fps;
     // Some offscreen backends silently omit shader layers. A fast blank
     // capture is not evidence of rendering performance.
     if (QGuiApplication::platformName() == "xcb")
         window->setFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
+    else if (trace && QGuiApplication::platformName()=="cocoa")
+        window->setFlags(Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
     QObject::connect(window, &QQuickWindow::beforeRendering, window, [] {
         if (auto gl = QOpenGLContext::currentContext())
             std::fprintf(stderr,"GPU: %s\n",gl->functions()->glGetString(GL_RENDERER));
@@ -69,6 +73,10 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
         if (video.write(reinterpret_cast<const char *>(rgba.constBits()),rgba.sizeInBytes())!=rgba.sizeInBytes()) return 12;
     }
     if (bench) {
+        if (trace) {
+            for (int i=0; i<times.size(); ++i)
+                std::fprintf(stderr,"sample %d %.4f\n",i,times[i]/1.e6);
+        }
         std::sort(times.begin(),times.end());
         std::fprintf(stderr,"%d frames %dx%d including readback, ms p50 %.3f p95 %.3f p99 %.3f\n",
                      count,width,width*9/16,times[count/2]/1.e6,
