@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Windows installer payload](experiments/home-audit/README.md).** Home selects OpenGL. The Windows packaging job excludes the optional DirectX shader compilers and QML debug plugins, follows runtime imports and records the installed Visual C++ DLLs. Verification pending on draft PR #2. Keep publication disabled.
+**December 13, 2026 · [Internal Home 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904).** All four packages, Windows graphics and assembly passed at `ee04d63`. Windows installed 38 binaries instead of 57. Its Actions archive shrank 23.2%. All five deployed Visual C++ DLLs matched the toolchain copies. The [notice audit](experiments/home-audit/sources/README.md#license-text-checks) checked 123 license texts per platform against pinned Qt source trees. Keep public distribution disabled.
 
 **December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.
 
@@ -74,7 +74,7 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 
 ### Standalone package and builder direction
 
-- December 13, 2026 · Inspected all 41 matching Windows 0.1.17 Qt SDK DLLs with objdump. Five MSVC DLL names appeared in their import lists. None imported the optional DirectX shader compilers. Windows CI now checks the full staged installation and records compiler runtime hashes and versions. The Omarchy SSH check timed out. No TV session attempted.
+- December 13, 2026 · [Windows 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904/job/151084045411) verified installed files against staging, restored the exact baseline executable and passed the [960×540 rendering check](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904/job/151084962975). Five runtime signatures were valid. Home remains internal. The Windows notice list remained at 44 candidates. All selected package license fields agreed with the source records. All 28 desktop tests, 18 audit tests and workflow lint passed locally. The SSH timeout prevented a TV check. Next verify a standalone rebuild using only the extracted source kit, including its licenses and assets. Keep the two vendor revisions, final notice review, platform signing and clean-machine recovery open.
 
 - December 13, 2026 · The [notice checker](experiments/home-audit/sources/README.md#third-party-notice-review) matched 148 reachable SDK packages on Mac and 96 on Windows. Both reports returned 3 with review still required. Mixing the Mac SDK and Windows source report failed before writing output. All 13 audit tests and 28 desktop tests passed. No packaging inputs changed. The Omarchy session was locked. Next capture file origins, versions and hashes for Windows runtime and graphics DLLs outside Qt's inventory, review the identifier-only matches and preserve the existing signing and hardware gates.
 

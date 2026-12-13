@@ -40,7 +40,7 @@ Each source set included 66 attribution entries under src and three under cmake 
 
 ## Git metadata follow-up
 
-Use fresh sparse checkouts alongside the JSON from the first pass. The [second check](verify_git.py) verifies the pinned module commits, applies Git's checkout filters per platform and compares only the remaining Git metadata. Run on a Unix host with Git supporting `--no-lazy-fetch`. Use the same platform, SDK and output directory as above.
+Use fresh sparse checkouts alongside the JSON from the first pass. The [second check](verify_git.py) verifies the pinned module commits, applies Git's checkout filters per platform and compares the remaining Git metadata. When the report contains license texts it also checks each file path and Git blob ID against that commit’s tree. The ZIP comparison converts CRLF to LF for this check. Run on a Unix host with Git supporting `--no-lazy-fetch`. Use the same platform, SDK and output directory as above.
 
 ```sh
 for module in qtbase qtdeclarative qtmultimedia qtsvg; do
@@ -69,7 +69,7 @@ python3 -B notices.py /path/to/qt-inventory.csv "$sdk/sbom" "$out/$platform.json
 
 `review.txt` collects candidate notices, dependency paths and license texts. `review.json` preserves the source records for inspection. An exit of **3** signals outstanding review even if all candidate texts were found. Invalid input or an unresolved package dependency stops the run.
 
-Starting with each matched binary, the tool finds its owning SDK package and follows SPDX `DEPENDS_ON` links across modules. It keeps one path to each reachable package, including build dependencies if the SDK lists them there. It matches an attribution by source path and identifier. Explicit references must resolve. For records with no file reference and a single license identifier, it flags a possible text from the same module's `LICENSES` directory for manual review.
+Starting with each matched binary, the tool finds its owning SDK package and follows SPDX `DEPENDS_ON` links across modules. It keeps one path to each reachable package, including build dependencies if the SDK lists them there. It matches an attribution by source path and identifier and stops if the attribution license identifier and SDK package’s `licenseConcluded` disagree. Explicit references must resolve. For records with no file reference and a single license identifier, it flags a possible text from the same module's `LICENSES` directory for manual review.
 
 ### December 13 evidence
 
@@ -77,9 +77,24 @@ Starting with each matched binary, the tool finds its owning SDK package and fol
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Local Mac 0.1.0 bundle | 89 of 91 | 148 | 45 | 38 | 7 |
 | Windows 0.1.17 setup file list | 41 of 57 | 96 | 44 | 36 | 8 |
+| Windows 0.1.18 setup file list | 30 of 38 | 84 | 44 | 36 | 8 |
 
-The Windows list came from the [candidate Inno compression log and installed uninstaller entry](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151010849846). The Mac sample is a local package. Repeat with the actual release inventories. Neither test establishes binary identity or distribution clearance.
+The Windows lists use the candidate Inno compression logs and installed uninstaller entries from [0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465/job/151010849846) and [0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904/job/151084045411). The smaller Windows package kept the same 44 candidate notices and 40 text files. The Mac sample is a local package. Repeat with the actual release inventories. Neither test establishes binary identity or distribution clearance.
 
-Both runs found three records previously missed by looking only under `src`. WebGradients supplies gradient presets to Qt GUI. The extra-cmake-modules and KWin records describe build scripts. The scanner now also reads `util` and `cmake`. No selected candidate lacked a text. Both runs returned **3**. The review rejected a Windows source report paired with the Mac SDK.
+Both platforms had three records previously missed by looking only under `src`. WebGradients supplies gradient presets to Qt GUI. The extra-cmake-modules and KWin records describe build scripts. The scanner now also reads `util` and `cmake`. No selected candidate lacked a text. All three notice checks returned **3**. The review rejected a Windows source report paired with the Mac SDK.
 
-Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, check the [outstanding Git evidence](#git-metadata-follow-up) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.
+### License text checks
+
+All 123 collected license files per platform matched the pinned Git trees. The source SPDX lists omitted 114 of those files. The check computes Git blob IDs from the bytes of the collected texts, including the Git header. It compares those IDs with `git ls-tree` at the pinned commits. A missing or changed text keeps the report open.
+
+The identifier-only records agreed with the package license fields in both SDKs. The five corresponding generic texts were identical between the archives after line-ending conversion. Keep the source copyright lines with each notice, including the separate Unicode data and CLDR dates.
+
+| Source attribution | Candidate text from qtbase/LICENSES |
+| --- | --- |
+| md4, md5, siphash | CC0-1.0.txt |
+| sha1 | LicenseRef-SHA1-Public-Domain.txt |
+| tika-mimetypes | Apache-2.0.txt |
+| unicode-character-database, unicode-cldr | Unicode-3.0.txt |
+| wintab (Windows) | LicenseRef-Lcs-Telegraphics.txt |
+
+These checks establish the provenance of the candidate texts. Final notice selection still needs review. Keep the raw reports outside Git. Review the identifier-only matches, verify build-only exclusions, check the [outstanding Git evidence](#git-metadata-follow-up) and account separately for system dependencies, unmatched binaries, fonts and the rest of the installed files. The [release gates](../../../docs/adr/0103-home-desktop-distribution.md#public-release-gates) still apply.

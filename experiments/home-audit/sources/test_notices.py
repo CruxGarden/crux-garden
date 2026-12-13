@@ -13,7 +13,7 @@ class NoticeTest(unittest.TestCase):
                            "SDK document": "mod-6.9.3.spdx.json", "SDK file": "./Q.dll",
                            "component": "Library", "version": "6.9.3"},
                           {"installed": "bin/other.exe", "status": "unmatched"}]
-        self.source = dict(SPDXID="qt-3rdparty-sources-demo", versionInfo="1",
+        self.source = dict(SPDXID="qt-3rdparty-sources-demo", versionInfo="1", licenseConcluded="MIT",
                            comment="/src_dir/base/util/sub/qt_attribution.json\n    Id: demo\n")
         self.docs = {
             "mod": dict(files=[dict(SPDXID="file", fileName="./Q.dll")],
@@ -45,6 +45,11 @@ class NoticeTest(unittest.TestCase):
         self.assertIn("License text", "\n".join(render(packet)))
         self.assertEqual(packet["source_review"], ["base"])
         self.assertFalse(packet["issues"])
+
+    def test_disputed_identifier_is_not_used_to_select_text(self):
+        self.source["licenseConcluded"] = "BSD-3-Clause"
+        with self.assertRaisesRegex(ValueError, "License mismatch"):
+            self.packet()
 
     def test_explicit_file_must_not_fall_back_to_generic_text(self):
         self.entry["licenses"] = ["util/sub/NOTICE"]

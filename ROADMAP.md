@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Windows installer payload](experiments/home-audit/README.md).** Home selects OpenGL. The Windows packaging job excludes the optional DirectX shader compilers and QML debug plugins, follows runtime imports and records the installed Visual C++ DLLs. Verification pending on draft PR #2. Keep publication disabled.
+**December 13, 2026 · [Internal Home 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904).** All four packages, Windows graphics and assembly passed at `ee04d63`. Windows installed 38 binaries instead of 57. Its Actions archive shrank 23.2%. All five deployed Visual C++ DLLs matched the toolchain copies. The [notice audit](experiments/home-audit/sources/README.md#license-text-checks) checked 123 license texts per platform against pinned Qt source trees. Keep public distribution disabled.
 
 **December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.
 
@@ -239,6 +239,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13, 2026 · [License text checks](experiments/home-audit/sources/README.md#license-text-checks).** Verified the 123 collected files per platform against the pinned Git trees, including 114 omitted by the SDK's source file lists. The five candidate texts selected by identifier agree across both archives after line-ending normalization. Review their use and final attribution language before release.
 
 **December 13, 2026 · [Third-party notices](experiments/home-audit/sources/README.md#third-party-notice-review).** Source collection includes Qt gradient presets and two build-script attributions. Recreate the review packets with release inventories before choosing final notices. Review non-Qt files and platform dependencies separately.
 

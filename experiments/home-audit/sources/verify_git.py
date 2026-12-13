@@ -17,6 +17,26 @@ COMMITS = {
 }
 
 
+def changed_licenses(tree, texts, windows):
+    """Verify even license files omitted from source SPDX, without fetching blobs."""
+    objects = {}
+    for entry in tree.split(b"\0"):
+        if entry:
+            metadata, name = entry.split(b"\t", 1)
+            mode, kind, oid = metadata.split()
+            if kind == b"blob" and mode.startswith(b"100"):
+                objects[name] = oid.decode("ascii")
+    changed = []
+    for name, text in texts.items():
+        if windows:
+            text = text.replace("\r\n", "\n")
+        data = text.encode("utf-8")
+        oid = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+        if objects.get(name.encode("utf-8")) != oid:
+            changed.append(name)
+    return sorted(changed)
+
+
 def check(module, repo, report, sbom, windows):
     def git(*args):
         # Apply Git's per-file attributes, including explicit LF exceptions on Windows.
@@ -45,7 +65,10 @@ def check(module, repo, report, sbom, windows):
         data = git("cat-file", "--filters", "HEAD:" + name)
         if hashlib.sha1(data).hexdigest() == expected[name]:
             matched.append(name)
+    texts = report.get("license_texts", {})
+    changed = changed_licenses(git("ls-tree", "-r", "-z", commit), texts, windows) if texts else []
     return dict(commit=commit, archive_id_kind=kind, archive_id=expanded,
+                license_matches=len(texts) - len(changed), license_mismatches=changed,
                 sdk_revision_matches_commit=report["sdk_revision"] == commit,
                 metadata_matches=len(matched), tag_template_matches=".tag" in matched,
                 unresolved=sorted(set(paths) - set(matched)))
@@ -64,7 +87,7 @@ def main():
         result[module] = check(module, args.clones / module, report, args.sbom,
                                report["archive"].endswith(".zip"))
     print(json.dumps(result, indent=2))
-    return 3 if any(item["unresolved"] or not item["sdk_revision_matches_commit"]
+    return 3 if any(item["unresolved"] or item["license_mismatches"] or not item["sdk_revision_matches_commit"]
                     for item in result.values()) else 0
 
 

@@ -34,6 +34,15 @@ class MetadataTest(unittest.TestCase):
         self.assertFalse(result["tag_template_matches"])
         self.assertEqual(result["unresolved"], [".tag", "src/main.cpp"])
 
+    def test_license_blobs_compare_contents_and_names(self):
+        # Git blob ID for hello followed by one LF.
+        tree = b"100644 blob ce013625030ba8dba906f756967f9e9ca394464a\tLICENSES/one.txt\0"
+        texts = {"LICENSES/one.txt": "hello\r\n", "extra.txt": "hello\n"}
+        self.assertEqual(verify_git.changed_licenses(tree, texts, True), ["extra.txt"])
+        self.assertEqual(verify_git.changed_licenses(tree, texts, False), sorted(texts))
+        texts["LICENSES/one.txt"] = "other\r\n"
+        self.assertEqual(verify_git.changed_licenses(tree, texts, True), sorted(texts))
+
     def test_wrong_archive_id(self):
         with self.assertRaisesRegex(ValueError, "Unexpected archive tree"):
             self.check(b"$Format:%T$", "wrong", None, b"")

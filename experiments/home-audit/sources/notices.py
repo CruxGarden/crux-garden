@@ -76,6 +76,11 @@ def review(inventory, documents, reports):
         info = entry["metadata"]
         if info.get("Version") and str(info["Version"]) != package.get("versionInfo"):
             issues.append(f"Version mismatch for {key}")
+        # Check every contributing package, even when an earlier path already
+        # added this notice. Never choose a generic text from disputed metadata.
+        license_id = info.get("LicenseId")
+        if not license_id or package.get("licenseConcluded") != license_id:
+            raise ValueError(f"License mismatch for {key}")
         label = f"{module}/{identifier}"
         if label in notices:
             if notices[label]["record"] != entry["record"]:
@@ -83,8 +88,8 @@ def review(inventory, documents, reports):
             notices[label]["paths"].append(path)
             continue
         refs = entry["licenses"]
-        if not refs and re.fullmatch(r"[a-zA-Z0-9.-]+", info.get("LicenseId", "")):
-            refs = [f"LICENSES/{info['LicenseId']}.txt"]
+        if not refs and re.fullmatch(r"[a-zA-Z0-9.-]+", license_id):
+            refs = [f"LICENSES/{license_id}.txt"]
         notice = notices[label] = dict(record=entry["record"], metadata=info, paths=[path],
                                        basis="explicit" if entry["licenses"] else "identifier", texts=[])
         if not refs:
