@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-**December 12, 2026 · [Understory](experiments/plasma-garden/README.md).** Standalone native Plasma Garden proof of concept. Gyro and the alien flowers share a translucent iridescent material. Gyro moves through a dense forest and lights it. The 24-second loop includes a synthesized stereo soundscape. This is an isolated experiment. Desktop installers and the OS keep their existing default Mood.
+**December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. The native study runs separately. The desktop installers and OS still ship the earlier scene.
 
 **December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
 
-**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). [3D places](ROADMAP.md#moods-as-3d-places) would bring scene events and ambient sound into a Mood. These are proposals.
+**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). Other [3D places](ROADMAP.md#moods-as-3d-places) remain proposals.
 
 **December 12, 2026 · [OS 0.2.0-alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) live.** [Install](docs/projects/os/preview.md) · [Evidence](docs/projects/os/README.md) · [Release workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) · [Trust](docs/adr/0102-os-preview-trust.md). Four signed downloads. The x86-64 KVM guest passed fresh disk boot, a live upgrade from the corrected alpha.5 installation and a manual rollback with data retained. Earlier tests covered both USB installers, both disk architectures and automatic recovery from a broken Home. Physical testing deferred. Continue with standalone Home builds.
 
@@ -44,7 +44,7 @@
 
 ## Moods as 3D places
 
-**Concept · December 12, 2026.** A Mood could put the room around you inside a place. Show a real-time 3D environment behind the interface, with a soundscape, lighting, environmental effects and occasional events. A person could leave the TV and speakers on just to spend time there. Botanical Plasma remains the default. Explore this as an optional extension without making it a launch dependency.
+**Concept · December 12, 2026.** A Mood could put the room around you inside a place. Show a real-time 3D environment behind the interface, with a soundscape, lighting, environmental effects and occasional events. A person could leave the TV and speakers on just to spend time there. Plasma takes its identity from the alien forest. These other settings are future ideas.
 
 | Place | What stays present | An event you might catch |
 | --- | --- | --- |
@@ -56,13 +56,13 @@
 
 **Keep Home usable.** Let the Mood own the environment. Keep text, input, focus and access rules in Home. Match panel refraction and Gyro reflections to the scene. Move the viewpoint sparingly during the transition to conversation and restore it on return. When Gyro or a person speaks, lower the ambience and hold distracting events. A Mood event must have no authority to use a microphone, open an app or act on private information.
 
-**[Understory experiment](experiments/plasma-garden/README.md) · December 12, 2026.** Daniel chose an intimate alien forest over a landscape with a distant horizon. Surround the viewer with strange curving growths, large dark gaps and green-black haze. Keep detail sparse on the nearest iridescent flowers. Gyro carries the light, changing what is visible as it approaches. The rings and growths should look like the same material. On entering Home, Gyro glides to its place first. The clock, greeting and search appear, then the bottom glass panels slide into position. The same movement plays in reverse when dismissed. The scene uses procedural perspective layers with a constrained camera. Keep music off. No movies, installer files or audio recordings belong in Git.
+**[Plasma design reference · Understory](experiments/plasma-garden/README.md) · December 12, 2026.** The Mood is called **Plasma**. Understory is the name of its native study. Surround the viewer with strange curving growths, deep pockets of darkness and green-black haze. Keep the horizon out of sight. Keep detail sparse on the nearest iridescent flowers. Gyro carries the light, changing what is visible as it approaches. The rings and growths should look like the same material. On entering Home, Gyro glides to its place first. The clock, greeting and search appear, then the bottom glass panels slide into position. The same movement plays in reverse when dismissed. The scene uses procedural perspective layers with a constrained camera. Keep music off. No movies, installer files or audio recordings belong in Git.
 
 **Future comparison.** Try the same café at three quality levels using a real scene, a lower-cost render with baked lighting and a still fallback. Measure frame times, GPU load and power while idle, navigating and talking to Gyro. Keep interface rendering responsive if the scene needs to render less often. Check the experience from the couch with speakers, with sound off and with reduced motion. Review asset rights, runtime licensing and Mood package size before committing to a renderer.
 
 ## Plasma Mood
 
-Use the [Botanical treatment](docs/projects/home/design/README.md) for the first Home implementation.
+Use [Understory](experiments/plasma-garden/README.md) for the environment, material, sound and movement. Use the [Home design guide](docs/projects/home/design/README.md) for layout and legibility.
 
 **Decision · December 12, 2026.** Plasma is the default Mood for Crux Garden. Use the [Gyro mark and motion](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) and [Pearl panel study](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/README.md#pearl-rim-study) as visual references. Preserve a recognizable identity from the smallest avatar to a full display.
 
@@ -74,7 +74,7 @@ Use the [Botanical treatment](docs/projects/home/design/README.md) for the first
 
 Use [the platform decision](docs/adr/0101-home-platform.md) for the device host and the [Home stories](docs/projects/home/README.md#mvp-stories-to-prove) for functional scope.
 
-Use [Home in Botanical Plasma](docs/projects/home/design/README.md) as the visual acceptance reference. Preserve the quiet botanical field, pearl glass, icon-only header and reversible transition to a centered Gyro. The [screen inventory](docs/projects/home/design/screens.md) groups the proposed surfaces and alternate states. [Motion and performance notes](docs/projects/home/design/motion.md) distinguish measured results from targets.
+Use the [Home mockups](docs/projects/home/design/README.md) for composition. Preserve the living forest beneath the pearl glass, icon-only header and reversible transition to a centered Gyro. The [screen inventory](docs/projects/home/design/screens.md) groups the proposed surfaces and alternate states. [Motion and performance notes](docs/projects/home/design/motion.md) distinguish measured results from targets.
 
 Start with the same Home layout with AI available and off. Check activation, interruption and return with reduced motion as well as full motion. Then verify dense content, TV focus, touch layouts and recovery states. Specific integrations, graphics backend and minimum hardware remain open.
 

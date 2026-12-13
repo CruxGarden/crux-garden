@@ -1,6 +1,6 @@
 # Understory · a Plasma Garden study
 
-An opt-in native Qt experiment. The camera sits inside a forest with no skyline or ground plane. A moving Gyro illuminates mist, curved stems and folded translucent flowers. The petals and hoops use the same iridescent color function. The first bloom peaks eight seconds into the loop. Home can enter the scene, start the scripted Gyro encounter and return.
+**Understory is the native reference for [Plasma](../../ROADMAP.md#plasma-mood), Crux Garden’s default Mood.** The study runs as a separate Qt experiment. The camera sits inside a forest with no skyline or ground plane. A moving Gyro illuminates mist, curved stems and folded translucent flowers. The petals and hoops use the same iridescent color function. The first bloom peaks eight seconds into the loop. Home can enter the scene, start the scripted Gyro encounter and return.
 
 This is a procedural scene with perspective depth layers, approximate normals, a moving point light, haze scattering and local occlusion. It does not support free walking or general scene import. The experiment overlays the [Home sources](../../apps/home-desktop/README.md) in a scratch directory so it can be evaluated separately from the OS and desktop release builds. No stock assets or music are needed. Keep renders and installers out of Git.
 

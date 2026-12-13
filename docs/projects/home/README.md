@@ -20,7 +20,7 @@ The [offline OS installer POC](../../../os/poc/README.md) boots a native Botanic
 - **Home** uses Qt Quick, QML and C++ on the built-in display and HDMI TV. Provide ordinary controls for touch, keyboard, remote and controller. Plan separate localhost and phone-friendly LAN browser clients against the same services. Keep the device UI independent of browser availability.
 - **Local services** own household identities, storage and permissions. Enforce private, shared and guest boundaries for each action regardless of client. A request from Gyro or an automation has the same limits as a manual action by that person. Keep credentials out of UI state.
 - **Gyro** is the persona for voice and text. Honor the physical mic mute. Make local inference optional, require opt-in for cloud use and enforce AI Off in the service layer. Preserve manual operation offline and on model failure. Never silently send a local request to the cloud.
-- **Plasma** is the default Mood. Keep appearance and motion in reusable Theme Tokens. One customizable Mood is the launch proposal. Follow the [design guide](design/README.md) for the icon-only header, botanical field, glass panels and Gyro states.
+- **Plasma** is the default Mood, a verdant alien landscape defined by the [Understory study](../../../experiments/plasma-garden/README.md). Keep appearance and motion in reusable Theme Tokens. One customizable Mood is the launch proposal. Follow the [design guide](design/README.md) for the icon-only header, botanical field, glass panels and Gyro states.
 
 ## MVP stories to prove
 

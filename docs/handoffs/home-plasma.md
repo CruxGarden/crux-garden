@@ -1,6 +1,8 @@
 # Home · Botanical Plasma design handoff
 
-**Complete · December 12, 2026 · MacBook · Design references only**
+**Current direction · December 12, 2026.** Use [Understory](../../experiments/plasma-garden/README.md) as the reference for Plasma’s verdant alien environment, Gyro lighting and soundscape. The earlier Botanical mockups below guide layout and hierarchy.
+
+**Earlier checkpoint · December 12, 2026 · MacBook · Design references only**
 
 Branch `codex/home-botanical-plasma` starts from `7c055b7bd228b9bc3e8b613de302406990e2f9b0`. Receiver unassigned. Daniel requested a durable reference for building Home. No app implementation or release is part of this checkpoint.
 

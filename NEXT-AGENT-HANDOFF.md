@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-**December 12, 2026 · [Understory](experiments/plasma-garden/README.md).** Standalone native Plasma Garden proof of concept. Gyro and the alien flowers share a translucent iridescent material. Gyro moves through a dense forest and lights it. The 24-second loop includes a synthesized stereo soundscape. This is an isolated experiment. Desktop installers and the OS keep their existing default Mood.
+**December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. The native study runs separately. The desktop installers and OS still ship the earlier scene.
 
 **December 12, 2026 · [Standalone Home draft PR #1](https://github.com/CruxGarden/crux-garden/pull/1).** [Candidate 0.1.10](https://github.com/CruxGarden/crux-garden/actions/runs/49064017625) passed all four installer jobs and assembly. Internal only. Both Fedora architectures passed installed graphical tests through upgrade and downgrade. The Windows installer fixture passed replacement and removal. Windows graphics remain unverified. A local Apple Silicon Developer ID build passed Home → Gyro → Home. Gatekeeper rejected the unnotarized image and the updater left the destination unchanged. Public signing, third-party sources, real release updates and unattended recovery remain open. Keep the OS channel independent.
 
-**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). [3D places](ROADMAP.md#moods-as-3d-places) would bring scene events and ambient sound into a Mood. These are proposals.
+**Product direction.** [Built-in activities](ROADMAP.md#doing-things-together) can open directly in Home. Future [app definitions](ROADMAP.md#portable-app-definitions) should be editable by hand and [with Gyro](ROADMAP.md#designing-with-gyro). Other [3D places](ROADMAP.md#moods-as-3d-places) remain proposals.
 
 **December 12, 2026 · [OS 0.2.0-alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) live.** [Install](docs/projects/os/preview.md) · [Evidence](docs/projects/os/README.md) · [Release workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) · [Trust](docs/adr/0102-os-preview-trust.md). Four signed downloads. The x86-64 KVM guest passed fresh disk boot, a live upgrade from the corrected alpha.5 installation and a manual rollback with data retained. Earlier tests covered both USB installers, both disk architectures and automatic recovery from a broken Home. Physical testing deferred. Continue with standalone Home builds.
 
@@ -49,6 +49,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 12, 2026 · Daniel confirmed the verdant alien forest as Plasma’s default design. Use Understory for the environment and lighting, and the earlier Home mockups for screen layout.
 
 - December 12, 2026 · Understory passed the Qt graphical interaction and silent audio playback checks on an Apple M3 Pro, including from a fresh copy of the Developer ID signed DMG. Apple notarization is pending. Copy the license into the bundle as a regular file. An external symlink fails strict signing. At 1280×720 the 180-frame synchronous readback test measured ambient p50/p95 of 10.8/12.4 ms and Home 12.0/13.4 ms. These are local capture timings. The 0 and 24 second ambient frames matched exactly. Both 24-second 1080p videos and smaller phone exports remain outside Git. No Windows, Linux or TV performance claim for this experiment.
 

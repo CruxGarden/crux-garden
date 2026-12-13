@@ -1,16 +1,20 @@
-# Home · Botanical Plasma
+# Home · Plasma
+
+**Plasma is a verdant alien landscape.** The [Understory native study](../../../../experiments/plasma-garden/README.md) defines the default Mood. The viewer stands among strange, translucent growths. Dense stems disappear into green-black haze. Deep pockets of darkness make each small change of light visible.
+
+Gyro carries the light. When it approaches a flower, the folds catch the same shifting colors as its rings. Let the forest continue moving as the glass panels arrive and recede. Keep the soundscape quiet enough to hear the change as a bloom opens. With sound or motion off, preserve the sense of depth and the contrast around the controls.
 
 [124-view inventory](screens.md) · [Gyro motion and transitions](motion.md) · [Transparent mark](gyro-mark.png) · [Build handoff](../../../handoffs/home-plasma.md)
 
 ![Home with a greeting and search on the left, Gyro on the right, and playback, navigation and Mood controls along the bottom](screens/home.jpg)
 
-**Use this composition as the visual target for Home.** The December 12, 2026 study brings the conversation choreography from Deep Space into the default Plasma Mood. Botanical describes this treatment of Plasma. It does not add a second launch Mood.
+**Use this earlier Botanical mockup for layout.** Follow Understory for the forest, lighting, materials and transition into Home. Plasma is the name shown to users.
 
 The 40 selected images are HTML/CSS design mockups using native Gyro artwork and illustrative content. They show the intended visual hierarchy. The [existing Qt prototype](../../../../apps/gyro/native/README.md) demonstrates the persona. Home and the pictured integrations still need implementation.
 
 ## Decisions to carry forward
 
-- **A quiet place.** Use a near-black green field, soft light at opposite edges and barely visible, out-of-focus botanical silhouettes. Leave the middle clear. Keep leaves off the rings. Omit clouds, rays, stars and obvious wallpaper patterns. Chrome, landscapes and orbital space are alternate studies.
+- **A quiet place.** Keep the camera close to the growths, with soft foreground shapes, a few sharply resolved petals and no visible horizon. Leave room for text and Gyro. Keep leaves off the rings. Omit clouds, rays and stars.
 - **One mark.** The upper right has the clock, settings and a small Gyro in the current Mood. No “Crux Garden” text in the shell header. Use the [symmetric still](gyro-mark.png) at rest in small slots. Reserve the Cormorant Garamond wordmark for brand lockups. Replacing the installed app icon is a separate decision.
 - **One focal point.** At Home, give the greeting and search the left side and the living Gyro the right. Keep an active player low left, a compact navigation strip low center and the current Mood low right. Preserve breathing room when a control is absent. Avoid filling it with status widgets.
 - **Subtle glass.** Dark translucent surfaces pick up the environment. Use a narrow pearl edge, a few moving highlights and restrained iridescence on selected, focused or prominent surfaces. Keep ordinary lists quiet. Anchor labels and controls to the glass as it moves. Maintain readable contrast over bright artwork.
@@ -31,7 +35,7 @@ For the remaining views, use the [screen inventory](screens.md). It includes fir
 
 ## Measurements for the first build
 
-These values describe the 1280 × 800 reference. Use them to calibrate editable semantic Mood tokens. Adapt layout to content, input method, safe areas and text scale. Use the shared [font assets](../../../../packages/garden-ui/fonts) and verify any new token through save, export and import.
+These values describe the earlier 1280 × 800 layout study. Its field colors are starting values for the forest. Use them to calibrate editable semantic Mood tokens. Adapt layout to content, input method, safe areas and text scale. Use the shared [font assets](../../../../packages/garden-ui/fonts) and verify any new token through save, export and import.
 
 | Element | Reference treatment |
 | --- | --- |
