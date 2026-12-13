@@ -50,6 +50,8 @@ The demo has no vendor lock on rebuilding. To test an interface-compatible Qt re
 
 ## Signed previews from main
 
+The [disposable Fedora builder](build-guest) tries Fedora's registry for the exact pinned bootc digests before Quay. Quay can expire an old manifest when its daily tag moves. If neither registry serves the reviewed digest, stop and review new architecture pins together. Never fall back to a floating base tag. For a manual build in a fresh Fedora 44 VM, run `os/release/build-guest x86_64` or `os/release/build-guest arm64` as root from the extracted device source kit. This installs builder dependencies and writes configuration inside the VM.
+
 For version 0.2 use [the main workflow](../../.github/workflows/os-build.yml), [installation instructions](../../docs/projects/os/preview.md) and [ADR 0102](../../docs/adr/0102-os-preview-trust.md). The manual 0.1 procedure above is historical. Do not use it to update the signed channel. Branch pushes build candidates, and relevant pushes to main or a manual main dispatch build and publish. Keep both architectures together.
 
 - Run `os/poc/check`, `python3 -B os/release/test_release.py` and `python3 -B os/release/test_preview.py`. The release runner also needs AWS CLI v2, GitHub CLI, OpenSSL and bsdtar. The pinned Fedora VM builds produce both ISOs and the compressed x86-64 disk. A separate native ARM64 runner verifies the ARM64 ISO checksum, imports its OCI payload and builds the second compressed disk. User-mode emulation cannot enter the mount namespace required by bootc.

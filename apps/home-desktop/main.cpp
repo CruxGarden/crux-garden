@@ -11,6 +11,12 @@
 #include <QScreen>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include "garden.h"
+#include "idle.h"
+
+#ifdef HOME_DEVICE
+#include "OsControls.h"
+#endif
 
 #ifdef Q_OS_MACOS
 bool reducedMotion();
@@ -22,6 +28,20 @@ int main(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
         std::puts(HOME_VERSION);
         return 0;
+    }
+    // Installed packages can verify their embedded payload without a display.
+    // The graphical smoke test separately exercises the driver and Qt plugin.
+    if (argc == 2 && std::strcmp(argv[1], "--check-scene") == 0) {
+        for (const auto path : {":/Home.qml", ":/Garden.qml", ":/garden.frag.qsb",
+                                ":/gyro.frag.qsb", ":/silver.frag.qsb",
+                                ":/understory.wav", ":/storm.wav"}) {
+            QFile asset(path);
+            if (!asset.open(QFile::ReadOnly) || !asset.size()) return 14;
+            if (asset.fileName().endsWith(".wav") && asset.read(4) != "RIFF") return 14;
+        }
+        QFile weather(":/weather.json");
+        if (!weather.open(QFile::ReadOnly)) return 14;
+        return QJsonDocument::fromJson(weather.readAll()).toVariant().toList().size() == 720 ? 0 : 14;
     }
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
@@ -36,9 +56,14 @@ int main(int argc, char **argv) {
     app.setApplicationVersion(HOME_VERSION);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
+#ifdef HOME_DEVICE
+    OsControls controls;
+#endif
     QQmlApplicationEngine engine;
     const auto bin = app.applicationDirPath();
-#ifdef Q_OS_MACOS
+#if defined(HOME_DEVICE) && !defined(Q_OS_MACOS)
+    engine.addImportPath(bin + "/plasma");
+#elif defined(Q_OS_MACOS)
     engine.addImportPath(bin + "/../Resources/plasma");
 #elif defined(Q_OS_WIN)
     engine.addImportPath(bin + "/../plasma");
@@ -60,15 +85,106 @@ int main(int argc, char **argv) {
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
     context->setContextProperty("systemStill", reducedMotion());
-    for (const auto key : {"television", "controlled", "exerciseInteraction", "unframed",
+#ifdef HOME_DEVICE
+    context->setContextProperty("television", true);
+    context->setContextProperty("osControls", &controls);
+#else
+    context->setContextProperty("television", false);
+#endif
+    for (const auto key : {"controlled", "exerciseInteraction", "unframed",
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
+    const auto args = app.arguments();
+    const bool capture = args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
+    const bool idleTour = args.contains("--idle-tour");
+    if (args.contains("--smoke-test") && capture) return 15;
+    const int option = args.indexOf("--idle-seconds");
+    bool valid = true;
+#ifdef HOME_DEVICE
+    constexpr int defaultIdleSeconds = 90;
+#else
+    constexpr int defaultIdleSeconds = 0;
+#endif
+    const int timeout = option < 0 ? (idleTour ? 3 : defaultIdleSeconds) : args.value(option+1).toInt(&valid);
+    if (!valid || timeout < 0) {
+        qWarning() << "Expected a nonnegative whole number for --idle-seconds";
+        return 15;
+    }
+    context->setContextProperty("idleSeconds",timeout);
+    context->setContextProperty("idleTour",idleTour);
+    context->setContextProperty("capture",capture);
+    context->setContextProperty("noLamp",args.contains("--unlit"));
+    context->setContextProperty("noGyro",args.contains("--forest"));
+    QFile profile(":/weather.json");
+    if (!profile.open(QFile::ReadOnly)) return 14;
+    const auto samples = QJsonDocument::fromJson(profile.readAll()).toVariant().toList();
+    if (samples.size()!=24*30) return 14;
+    context->setContextProperty("weatherProfile",samples);
+    context->setContextProperty("weatherTour",args.contains("--weather-tour"));
+    context->setContextProperty("noWeather",args.contains("--calm"));
+    context->setContextProperty("tour",args.contains("--tour"));
+    // Desktop opens on Home with sound off. The design study starts in the forest.
+#ifdef HOME_STUDY
+    const bool openHome = false;
+    const bool muteByDefault = false;
+#else
+    const bool openHome = !args.contains("--ambient") && !args.contains("--forest")
+        && !args.contains("--tour") && !args.contains("--weather-tour");
+    const bool muteByDefault = !args.contains("--sound");
+#endif
+    context->setContextProperty("startHome",openHome || timeout>0 || args.contains("--home")
+                                || args.contains("--smoke-test"));
+    context->setContextProperty("silent",muteByDefault || args.contains("--silent")
+                                || args.contains("--smoke-test"));
+    const int textureWidth = args.contains("--eco") ? 800 : args.contains("--hd") ? 1920 : 1280;
+    context->setContextProperty("maxGardenWidth", textureWidth);
     engine.load(QUrl("qrc:/Home.qml"));
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
     window->setMinimumSize({480, 270});
-    if (app.arguments().contains("--fullscreen")) window->showFullScreen();
+#ifdef HOME_DEVICE
+    auto panel = window->findChild<QObject *>("devicePanel");
+    if (!panel) {
+        qCritical() << "Missing device controls";
+        return 16;
+    }
+    controls.attach(window);
+    if (args.contains("--check-device")) {
+        // Test the same shortcuts as the console without dispatching a power action.
+        if (!QMetaObject::invokeMethod(window, "quitOrMenu") || !panel->property("opened").toBool()
+            || !QMetaObject::invokeMethod(panel, "select", Q_ARG(QVariant, QVariant(2)))
+            || panel->property("confirmation").toInt() != 2
+            || !QMetaObject::invokeMethod(window, "backHome") || panel->property("confirmation").toInt()
+            || !QMetaObject::invokeMethod(window, "activateHome") || panel->property("opened").toBool()
+            || window->property("engaged").toBool()) return 16;
+        // The installed image check uses an offscreen display. Advance the idle
+        // clock explicitly so the check also covers the actual OS default.
+        if (QGuiApplication::platformName() == "offscreen") {
+            window->show();
+            GardenActivity activity(window);
+            const auto tick = [window](double seconds) {
+                return QMetaObject::invokeMethod(window, "idleTick", Q_ARG(QVariant, QVariant(seconds)));
+            };
+            if (timeout != 90 || !QMetaObject::invokeMethod(window, "quitOrMenu")
+                || !tick(91) || window->property("exploring").toBool()
+                || !QMetaObject::invokeMethod(window, "backHome")
+                || !tick(89) || window->property("exploring").toBool()
+                || !tick(1) || !window->property("exploring").toBool()
+                || !window->property("quiet").toBool()) return 17;
+            QKeyEvent wake(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &wake);
+            if (window->property("exploring").toBool() || window->property("quiet").toBool()
+                || window->property("engaged").toBool()) return 18;
+            qInfo() << "Device idle, menu inhibition and wake verified";
+        }
+        qInfo() << "Device controls and restart cancellation verified";
+        return 0;
+    }
+    window->showFullScreen();
+#else
+    if (args.contains("--fullscreen")) window->showFullScreen();
+#endif
     if (app.arguments().contains("--smoke-test")) {
         // Exercise the installed plugin, shaders and scene with a real graphics context.
         QTimer::singleShot(1500, window, [&] {
@@ -108,6 +224,19 @@ int main(int argc, char **argv) {
             });
             poll->start(100);
         });
+    }
+    if (capture) return gardenCapture(window,args);
+    if (timeout>0 && !idleTour) new GardenActivity(window);
+    if (!args.contains("--smoke-test")) {
+        auto sounds = soundscape(window);
+        if (args.contains("--audio-check")) {
+            QTimer::singleShot(2500, window, [window,sounds] {
+                const bool ok = sounds.first->isPlaying() && sounds.second->status()==QSoundEffect::Ready
+                    && (!window->property("weatherActive").toBool() || sounds.second->isPlaying());
+                qInfo() << "Forest audio and storm ready" << ok;
+                QCoreApplication::exit(ok ? 0 : 13);
+            });
+        }
     }
     return app.exec();
 }

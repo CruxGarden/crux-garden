@@ -1,0 +1,17 @@
+**Fedora 44 only.** Run `uname -m` and choose the matching **x86_64** or **aarch64** RPM under Assets.
+
+- **Home** opens the scripted living Plasma Garden with Gyro. Press **M** for audio or launch `crux-home --idle-seconds 90` for automatic exploration.
+- **Installer** downloads and verifies [Crux Garden OS](https://github.com/CruxGarden/crux-garden/releases?q=os-v) for a separate drive or VM. Fedora installs GNOME Disks for writing media. **Writing an image erases the selected drive.** Check the destination carefully.
+
+### Verify and install
+
+Use a current authenticated GitHub CLI. Replace `FILE.rpm` with the downloaded filename. Stop if verification fails.
+
+```sh
+gh attestation verify FILE.rpm --repo CruxGarden/crux-garden --source-ref refs/heads/main --signer-workflow CruxGarden/crux-garden/.github/workflows/fedora-preview.yml --deny-self-hosted-runners
+sudo dnf install ./FILE.rpm
+```
+
+GitHub signs build provenance for these files. There is no embedded RPM signature or automatic desktop update repository. Keep a verified previous package for `sudo dnf downgrade ./PREVIOUS.rpm`. Tested in Fedora containers with virtual displays. Physical media and graphics hardware still need testing.
+
+The tag includes both applications' source code. The scene archives contain their prepared Qt and Plasma inputs. Fedora supplies the runtime libraries.

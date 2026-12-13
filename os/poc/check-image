@@ -1,0 +1,16 @@
+#!/bin/bash
+# Run the actual image's Home binary directly, with the deadline on the host.
+set -euo pipefail
+arch=$1
+image=$2
+for probe in --check-scene --check-device; do
+  echo "Checking $arch Home $probe"
+  timeout 120 podman run --rm --arch "$arch" --network=none -w /usr/libexec/crux-home \
+    -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
+    -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
+    --entrypoint /usr/libexec/crux-home/gyro "$image" "$probe" || {
+      status=$?
+      echo "Home $probe failed on $arch (exit $status)" >&2
+      exit "$status"
+    }
+done

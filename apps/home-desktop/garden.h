@@ -5,27 +5,47 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QDebug>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QGuiApplication>
+#include <cstdio>
+#include <utility>
+#ifdef Q_OS_WIN
+#include <io.h>
+#include <fcntl.h>
+#endif
 #include <algorithm>
 
 // Recording walks the exact same QML timeline at a fixed step, independent
 // of actual render speed. No screen recording or system audio is involved.
 static int gardenCapture(QQuickWindow *window, const QStringList &args) {
-    const int width = args.contains("--hd") ? 1920 : 1280;
+    const int width = args.contains("--uhd") ? 3840 : args.contains("--hd") ? 1920 : 1280;
     const int fps = 30;
     const bool still = args.contains("--still");
     const bool bench = args.contains("--benchmark");
     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
-    const int count = still ? 1 : bench ? 180 : 24 * fps;
+    const int count = still ? 1 : bench ? 240 : 24 * fps;
+    // Some offscreen backends silently omit shader layers. A fast blank
+    // capture is not evidence of rendering performance.
+    if (QGuiApplication::platformName() == "xcb")
+        window->setFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
+    QObject::connect(window, &QQuickWindow::beforeRendering, window, [] {
+        if (auto gl = QOpenGLContext::currentContext())
+            std::fprintf(stderr,"GPU: %s\n",gl->functions()->glGetString(GL_RENDERER));
+    }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
     window->resize(qRound(width/window->devicePixelRatio()), qRound((width*9./16)/window->devicePixelRatio()));
     QFile video;
+#ifdef Q_OS_WIN
+    if (!still && !bench) _setmode(_fileno(stdout),_O_BINARY);
+#endif
     if (!still && !bench && !video.open(stdout,QIODevice::WriteOnly)) return 8;
     auto step = [window](double dt) {
         return QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(dt)));
     };
     QElapsedTimer time;
     QVector<qint64> times;
-    for(int i=-3;i<count;++i) {
-        if(!step(i<0?0.:i==0?start:1./fps)) return 9;
+    for(int i=bench?-12:-3;i<count;++i) {
+        if(!step(i<0?0.:i==0?start:bench?24./count:1./fps)) return 9;
         QCoreApplication::processEvents();
         auto frame = window->grabWindow();
         if (frame.isNull() || !window->property("issue").toString().isEmpty()) {
@@ -33,6 +53,14 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
             return 10;
         }
         if (i<0) { time.start(); continue; }
+        if (i==0 && !window->property("rendering").toBool()) {
+            std::fprintf(stderr,"Plasma renderer is unavailable\n");
+            return 10;
+        }
+        if (bench && frame.size() != QSize(width,width*9/16)) {
+            std::fprintf(stderr,"Expected width %d, received %dx%d\n",width,frame.width(),frame.height());
+            return 10;
+        }
         if (bench) { times.append(time.nsecsElapsed()); time.restart(); continue; }
         if (frame.width()!=width || frame.height()!=width*9/16)
             frame=frame.scaled(width,width*9/16,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
@@ -42,7 +70,9 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     }
     if (bench) {
         std::sort(times.begin(),times.end());
-        qInfo() << "Frame including grab in ms p50" << times[count/2]/1.e6 << "p95" << times[count*95/100]/1.e6;
+        std::fprintf(stderr,"%d frames %dx%d including readback, ms p50 %.3f p95 %.3f p99 %.3f\n",
+                     count,width,width*9/16,times[count/2]/1.e6,
+                     times[count*95/100]/1.e6,times[count*99/100]/1.e6);
     } else qInfo() << count << "frames in" << time.elapsed() << "ms";
     return 0;
 }

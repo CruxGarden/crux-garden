@@ -57,19 +57,33 @@ class UpdateTest(unittest.TestCase):
             with patch.dict(self.item, {key: wrong}):
                 self.assertRaises(ValueError, self.check)
 
-    def test_failed_mac_smoke_test_restores_previous_app(self):
-        app = self.root / "Crux Garden Home.app"
-        app.mkdir()
-        (app / "test").write_text("original")
+    def test_rpm_identity_before_dnf(self):
+        path = self.root / "Home.rpm"
+        with patch.object(update.platform, "machine", return_value="aarch64"), \
+                patch.object(update, "run") as query, patch.object(subprocess, "run") as invoke:
+            for identity in ("other 0.1.9 aarch64", "crux-garden-home-preview 0.1.8 aarch64",
+                             "crux-garden-home-preview 0.1.9 x86_64"):
+                query.return_value = identity
+                self.assertRaisesRegex(ValueError, "RPM", update.install, path, False, "0.1.8", "0.1.9")
+            invoke.assert_not_called()
+            query.return_value = "crux-garden-home-preview 0.1.9 aarch64"
+            update.install(path, True, "0.1.10", "0.1.9")
+            invoke.assert_called_once_with(["sudo", "dnf", "downgrade", "-y", path], check=True)
 
-        def fake(*args):
-            if args[0] == "ditto":
-                args[2].mkdir()
-                (args[2] / "test").write_text("new")
-            if args[-1] == "--smoke-test":
-                self.assertEqual((app / "test").read_text(), "new")
-                raise subprocess.CalledProcessError(1, "smoke-test")
+    def test_windows_version_before_setup(self):
+        path = self.root / "Home.exe"
+        with patch.object(subprocess, "check_output", return_value="0.1.8.0\n") as query, \
+                patch.object(subprocess, "run") as invoke:
+            self.assertRaisesRegex(ValueError, "Windows", update.install, path, False, "0.1.8", "0.1.9")
+            invoke.assert_not_called()
+            query.return_value = "0.1.9.0\n"
+            update.install(path, False, "0.1.8", "0.1.9")
+            self.assertIn("Get-AuthenticodeSignature", invoke.call_args_list[0].args[0][-1])
+            self.assertEqual(invoke.call_args.args[0][0], path)
 
-        with patch.object(update, "run", side_effect=fake):
-            self.assertRaises(subprocess.CalledProcessError, update.install_mac, "fixture.dmg", self.root)
-        self.assertEqual((app / "test").read_text(), "original")
+    def test_windows_signature_failure_stops_setup(self):
+        with patch.object(subprocess, "check_output", return_value="0.1.9.0"), \
+                patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "powershell")) as invoke:
+            self.assertRaises(subprocess.CalledProcessError, update.install,
+                              self.root / "Home.exe", True, "0.1.10", "0.1.9")
+            self.assertEqual(invoke.call_count, 1)

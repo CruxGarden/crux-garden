@@ -1,24 +1,42 @@
 # Crux Garden Home desktop preview
 
+For Fedora 44, see [verified RPM previews](../../docs/projects/linux.md).
+
 Run the scripted TV encounter directly as a Qt Quick application. It has no guest OS, guest disk, remote session, account or microphone. Use Space, Enter or click Gyro to start. Esc returns Home. Q quits. Pass `--fullscreen` for a TV. The layout scales to fit 16:9. The other Home controls are illustrative.
+
+The internal app opens on Home in the living [Plasma forest](../../experiments/plasma-garden/README.md). Gyro lights the flowers. Daylight follows local time. Press M or use the player to hear the forest and passing weather. Audio starts muted. Automatic exploration stays off unless enabled.
+
+| Launch option | Behavior |
+| --- | --- |
+| `--sound` | Start with audio enabled. |
+| `--idle-seconds 90` | After 90 seconds of inactivity in Home, ease the panels away and let Gyro explore. Input brings Home back. |
+| `--ambient` | Begin in the forest with the panels hidden. |
+| `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
+| `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
+
+## Shared device build
+
+[Crux Garden OS](../../docs/projects/os/README.md#shared-native-home) compiles this same CMake target from the [device source archive](../../os/poc/README.md#rebuild-the-source-kit) with `HOME_DEVICE=ON`. Shared scene changes belong here or in [Plasma Garden](../../experiments/plasma-garden/README.md). Keep system power and session hooks in the device build. Its executable retains the name `gyro` for the update health service.
 
 ## Build
 
-Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the same prepared Home scene, mark, shaders and catalog as [the OS](../../os/poc/README.md).
+Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the [OS](../../os/poc/README.md) source kit as a base. Desktop assembly adds the forest and synthesizes both sound layers once for all platforms. Use Python 3.11 or 3.12 for the kit.
 
 ```sh
 npm ci
 out=$(mktemp -d)
-os/release/source-kit "$out/kit"
+python3 -m venv "$out/tools"
+"$out/tools/bin/pip" install numpy==2.2.6
+PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit"
 cmake -G Ninja -S apps/home-desktop -B "$out/build" -DKIT="$out/kit/src" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out/build" --target crux-home --parallel 4
 ```
 
 - **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. For a local development build copy Crux Garden Home into a scratch directory. The local build is ad hoc signed.
 - **Fedora 44** · Install rpm-build, then run `(cd "$out/build" && cpack -G RPM)`. Install the RPM with DNF. The package uses system Qt. Launch Crux Garden Home from the desktop menu or run `crux-home`.
-- **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. Verify on Windows with OpenGL 3.3 support before sharing.
+- **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. It installs the x64 Visual C++ release runtime DLLs [alongside the executable](https://learn.microsoft.com/en-us/cpp/windows/choosing-a-deployment-method). Rebuild and redistribute Home to update these private DLLs. Include them in the dependency review. Verify on Windows with OpenGL 3.3 support before sharing.
 
-On an installed build run the executable with `--smoke-test` to exercise Home, conversation and return on a real graphics context. Add `--screenshots` in a writable scratch directory to save Home.png and Gyro.png. An exit code of zero means the interaction and Plasma checks passed. The test needs a display and working graphics drivers.
+Use `--check-scene` to check embedded resources without a display. On an installed build run the executable with `--smoke-test` to exercise Home, conversation and return on a real graphics context. Add `--screenshots` in a writable scratch directory to save Home.png and Gyro.png. An exit code of zero means the interaction and Plasma checks passed. The test needs a display and working graphics drivers.
 
 These are internal test packages. Public desktop distribution still needs signing, platform testing and a [dependency and source review](../../ROADMAP.md#qt-distribution-review).
 
@@ -29,9 +47,13 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
-| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. This does not test the graphics driver. |
+| Home-preview-windows-2025 | Windows x64 setup. Build 0.1.0 and the candidate from the same revision with different executable versions. Install, upgrade, roll back and uninstall. Each install must match its setup version, registry entry and compiled executable hash, then pass the scene check. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
+
+Windows setup uses the [imported x64 runtime DLLs](../../experiments/home-audit/windows_runtime.py) from Visual Studio. The package job checks every staged file against its installed copy. It records the runtime source, file version, size, SHA-256, signature status and signer in `windows-runtime.csv`. The OpenGL preview excludes DirectX compiler DLLs and Qt QML debugger plugins. Verify audio and graphics on a clean PC without development tools before releasing.
+
+The platform artifacts include `payload.txt` for dependency review. It lists files in the mounted Mac bundle, the upgraded Windows installation or the Fedora RPM. Fedora also records the RPM requirements in `requires.txt`. Mac and Windows use Qt’s native platform plugins for the two synthesized WAV files and exclude the FFmpeg plugin and libraries. Each job produces `qt-inventory.csv` from its own [Qt SDK records](../../experiments/home-audit/README.md). These lists do not establish licensing or source completeness.
 
 Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
 
@@ -56,7 +78,21 @@ python3 apps/home-desktop/home_update.py update
 python3 apps/home-desktop/home_update.py rollback
 ```
 
-Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. On Mac it restores the previous app if the new one fails the launch test. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
+Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. Before running Setup, the Windows utility checks its embedded version and Authenticode status. It also compares the installed program version with the registry. Fedora checks the RPM name, version and architecture before invoking DNF. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
+
+### Interrupted Mac update
+
+Close Home before using the operator utility. It verifies the previous and requested versions and both apps’ signatures and Gatekeeper assessments. It then exchanges the two directory names atomically under `~/Applications`. The previous copy stays available until the launch test and installed version check pass. If either fails, the tool attempts to put the previous copy back. Unsupported filesystems fail without moving the working app.
+
+If an interruption leaves `.crux-home-pending`, close Home and run this command from the trusted checkout.
+
+```sh
+python3 apps/home-desktop/home_update.py recover
+```
+
+This command checks the original bundle, restores it if the exchange happened and prints the location of the interrupted files retained for inspection. It does not download or install another version. It only applies to an unfinished exchange in this utility. If either directory was replaced or the trust check fails, keep both copies for review. Use `rollback` to select an earlier published release after a completed update.
+
+The macOS workflow exercises the filesystem exchange and an abrupt child-process exit in temporary folders. Bundle fixtures simulate trust checks and app launch. Signed and notarized release-to-release recovery still needs testing on a separate Mac.
 
 ## Enabling publication
 

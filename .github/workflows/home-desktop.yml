@@ -5,9 +5,13 @@ on:
     branches: ['codex/**', main]
     paths:
       - 'apps/home-desktop/**'
+      - 'experiments/home-audit/*.py'
+      - 'experiments/plasma-garden/**'
+      - '!experiments/plasma-garden/brand/**'
+      - '!experiments/plasma-garden/README.md'
       - '.github/workflows/home-desktop.yml'
-      - 'os/release/source-kit'
-      - 'os/poc/**'
+      - 'os/poc/prepare'
+      - 'os/poc/*.patch'
       - 'experiments/home-studies/**'
       - 'apps/gyro/native/motion.mm'
       - 'packages/garden-ui/fonts/**'
@@ -29,10 +33,11 @@ jobs:
           node-version-file: .nvmrc
       - run: |
           python3 -B -m unittest discover -s apps/home-desktop
+          python3 -B -m unittest discover -s experiments/home-audit
           npm ci
-          os/release/source-kit "$RUNNER_TEMP/kit"
-          tar czf "$RUNNER_TEMP/kit/Home-sources.tar.gz" -C "$RUNNER_TEMP/kit/src" tv fonts plasma-src LICENSE \
-            -C "$PWD" apps/home-desktop apps/gyro/native/motion.mm
+          python3 -m venv "$RUNNER_TEMP/synthesis"
+          "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
+          PATH="$RUNNER_TEMP/synthesis/bin:$PATH" apps/home-desktop/source-kit "$RUNNER_TEMP/kit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: source-kit
@@ -66,6 +71,8 @@ jobs:
       - name: macOS disk image
         if: runner.os == 'macOS'
         run: |
+          # Exercise the real Darwin directory exchange, including process death.
+          python3 -B -m unittest discover -s apps/home-desktop -p test_mac_recovery.py
           command -v magick || brew install imagemagick
           python3 -m venv sdk
           sdk/bin/pip install aqtinstall==3.3.0
@@ -92,8 +99,11 @@ jobs:
           trap 'hdiutil detach "$RUNNER_TEMP/check-dmg"' EXIT
           app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
           codesign --verify --deep --strict "$app"
-          test -x "$app/Contents/MacOS/Crux Garden Home"
+          "$app/Contents/MacOS/Crux Garden Home" --check-scene
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
+          (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
+          grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt
+          if grep -E '/(libffmpegmediaplugin|libavcodec|libavutil|libavformat|libswscale|libswresample)\.' dist/payload.txt; then exit 1; fi
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
           test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"
           if [[ "$HOME_CHANNEL" = preview ]]; then spctl --assess --type execute "$app"; fi
@@ -112,11 +122,34 @@ jobs:
           python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -O "$env:RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           $env:CMAKE_PREFIX_PATH = "$env:RUNNER_TEMP/Qt/6.9.3/msvc2022_64"
           $env:Path = "$env:CMAKE_PREFIX_PATH/bin;$env:Path"
-          cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" -DHOME_BUILD=0 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target crux-home --parallel 3
+          cmake --install build --prefix baseline-app
+          cmake -S apps/home-desktop -B build "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER"
           cmake --build build --target crux-home --parallel 3
           cmake --install build --prefix stage
-          windeployqt --release --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
+          # Home selects OpenGL before loading QML. Exclude optional DirectX shader
+          # compilers and Qt's debugger/profiler plugins from the end-user payload.
+          windeployqt --release --no-compiler-runtime --no-ffmpeg --no-opengl-sw `
+            --no-system-d3d-compiler --no-system-dxc-compiler --skip-plugin-types qmltooling `
+            --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
+          # Setup is per user. Deploy the release CRT next to Home instead
+          # of copying a second installer that would need elevation.
+          $crt = @(Get-ChildItem -Directory -Path "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT")
+          if ($crt.Count -ne 1) { throw 'Expected one x64 MSVC runtime directory' }
+          python -B experiments/home-audit/windows_runtime.py deploy stage ($crt[0].FullName)
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            if (!(Test-Path "stage/bin/$dll")) { throw "MSVC runtime missing $dll" }
+          }
+          if (Test-Path 'stage/bin/vc_redist*.exe') { throw 'Unexpected nested CRT installer' }
           if (!(Test-Path 'stage/bin/platforms/qwindows.dll')) { throw 'Missing Windows backend' }
+          # WAV sound effects use the Windows backend. Some Qt releases
+          # still copy the optional plugin when its codecs are excluded.
+          if (Test-Path 'stage/bin/multimedia/ffmpegmediaplugin.dll') {
+            Move-Item stage/bin/multimedia/ffmpegmediaplugin.dll "$env:RUNNER_TEMP/"
+          }
+          if (!(Test-Path 'stage/bin/multimedia/windowsmediaplugin.dll')) { throw 'Missing native audio backend' }
+          if (Test-Path 'stage/bin/opengl32sw.dll') { throw 'Incompatible legacy OpenGL driver' }
       - name: Test Windows setup, replacement, rollback and removal
         if: runner.os == 'Windows'
         shell: pwsh
@@ -127,6 +160,16 @@ jobs:
       - name: Fedora installation, upgrade and rollback
         if: runner.os == 'Linux'
         run: docker run --rm -e GITHUB_RUN_NUMBER --volume "$PWD:/work" -w /work fedora:44 apps/home-desktop/check-fedora
+      - name: Match each deployed binary to the build SDK
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python experiments/home-audit/qt_inventory.py --report dist/payload.txt "$RUNNER_TEMP/Qt/6.9.3/msvc2022_64/sbom" > dist/qt-inventory.csv
+            python -B experiments/home-audit/windows_runtime.py check dist/qt-inventory.csv dist/windows-runtime.csv
+          else
+            python3 experiments/home-audit/qt_inventory.py --report dist/payload.txt "$RUNNER_TEMP/Qt/6.9.3/macos/sbom" > dist/qt-inventory.csv
+          fi
       - name: Record package checksum and source revision
         shell: bash
         run: |
@@ -151,8 +194,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  assemble:
+  windows-graphics:
+    # Keep the test-only driver off the packaging and signing runners.
     needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Home-preview-windows-2025
+          path: dist
+      - name: Render both installed scenes with software OpenGL
+        shell: pwsh
+        run: ./apps/home-desktop/check-graphics.ps1
+
+  assemble:
+    needs: [package, windows-graphics]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

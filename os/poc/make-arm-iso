@@ -15,10 +15,7 @@ done
 tag=localhost/crux-garden/home:arm64
 podman build --arch arm64 --pull=never -t "$tag" -f Containerfile .
 test "$(podman image inspect "$tag" --format '{{.Architecture}}')" = arm64
-podman run --rm --arch arm64 --network=none -w /usr/libexec/crux-home \
-  -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
-  -e TV_OUTPUT=auto -e PHOTO=mark -e SAMPLES=1 "$tag" \
-  bash -c 'timeout 12 ./gyro --logo-stacked --large-wordmark; test "$?" = 124'
+"$here/check-image" arm64 "$tag"
 podman run --rm --arch arm64 "$tag" rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > packages-arm64.txt
 if grep -q x86_64 packages-arm64.txt; then exit 1; fi
 mkdir tree

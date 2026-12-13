@@ -1,0 +1,38 @@
+# Crux Garden Installer
+
+[Linux compatibility and downloads](../../docs/projects/linux.md)
+
+Internal native Qt preview for preparing [Crux Garden OS](../../docs/projects/os/preview.md) installation media. It uses the [Home source kit](../home-desktop/source-kit) for Gyro, the forest, fonts and shaders. The host computer can be different from the machine that will run Crux Garden.
+
+## Try the helper
+
+1. Choose the **target** computer. Pick Intel or AMD for most UEFI PCs. ARM64 requires compatible firmware and drivers. Use a VM on Apple Silicon. Direct installation on Macs is unsupported.
+2. Choose **USB installer** to download an ISO, or **External drive** for a preinstalled disk. Choose a folder on your computer, away from the drive you plan to erase. Allow 24 GB of local free space for a disk image.
+3. Wait for verification. A matching ISO filename already in the folder is checked in place. A different checksum stops the operation. An existing raw disk file blocks expansion. Nothing is overwritten. Pause and resume work while this window stays open.
+4. On Fedora 44, choose **Open in Disks**. Select the destination in the Restore Disk Image dialog. On Mac or Windows, choose **Open in Etcher** or [get Etcher](https://etcher.io/) separately and select the verified file manually. For a VM, use the ISO directly. No writer is needed.
+5. **Flashing erases the selected drive.** Check the model and capacity. Use a spare 8 GB USB stick for the ISO or a dedicated external SSD of at least 32 GB for the raw file. Wait for the writer to finish and check the result. Follow the [boot and recovery guide](../../docs/projects/os/preview.md). The ISO opens an interactive installer. The disk image boots an installed system.
+
+The Fedora RPM requires [GNOME Disks](https://packages.fedoraproject.org/pkgs/gnome-disk-utility/gnome-disk-utility/fedora-44.html). DNF installs it if needed. The helper passes only [the image path to the restore dialog](https://manpages.debian.org/trixie/gnome-disk-utility/gnome-disks.1.en.html). It never supplies a destination. On systems without Disks the helper passes one local source path to an installed [balenaEtcher](https://github.com/balena-io/etcher/blob/v2.1.9/lib/gui/etcher.ts). It has no device writer, elevation path, automatic drive selection or unattended install. Portable Etcher builds may need manual file selection. Etcher is a separate application and is not bundled. Recheck the source before flashing. The handoff checks size and modification time, and cannot control another program replacing the file.
+
+## Trust and scope
+
+The app embeds the OS preview public key. OpenSSL verifies the signed channel and SHA256SUMS. The signed tag must match the sequence and channel. The built-in minimum is alpha.7. A local setting records the highest authenticated sequence. The four eligible filenames derive from that sequence. Downloads must stay on the fixed HTTPS origin. The app checks byte ranges on resume and hashes the saved file before revealing it. For the disk, libzstd expands authenticated input into a second temporary file with an exact 20 GiB output bound. An incompatible layout requires an installer update.
+
+The installer cannot establish freshness on a new machine or after its local settings are removed. Key rotation, interrupted-process cleanup, package signing, independent machine tests and physical drive tests remain open. The helper authenticates OS images. Use a Developer ID signature and Apple notarization before public Mac distribution. A local build defaults to an ad hoc signature. The [Fedora release procedure](../../docs/projects/distribution.md#promote-tested-fedora-rpms) handles the two Linux packages.
+
+## Build and test
+
+For the internal Fedora 44 RPM, use the [two-container check](check-fedora) on x86_64 or aarch64 as shown in [CI](../../.github/workflows/os-installer.yml). The build uses CPack, system Qt, OpenSSL and Zstandard. A fresh container installs the RPM, opens the installed app as an ordinary user under Xvfb and checks GNOME Disks detection and signed OS metadata after install, upgrade and downgrade. Removal must preserve the test profile. The workflow retains the candidate, checksum, source revision, dependency list and screenshots for seven days. The checksum detects corruption only. The Ubuntu job checks source compatibility.
+
+Use the [existing Home build recipe](../home-desktop/README.md#build) through source kit creation. The following assumes the kit is in $out/kit/src. Install Qt 6.8+ with Quick, Quick Controls, Shader Tools and Network, CMake, Ninja, OpenSSL 3 and Zstandard development files. See [CI](../../.github/workflows/os-installer.yml) for platform configuration.
+
+```sh
+cmake -S apps/os-installer -B "$out/installer" -G Ninja -DKIT="$out/kit/src" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$out/installer" --parallel 3
+ctest --test-dir "$out/installer" --output-on-failure
+"$out/installer/check-installer" os/poc/preview.pem --live
+```
+
+The offline tests use signed [alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) metadata in fixtures. The live check reads only the channel and signed manifests. For a full scratch download add three arguments after --live, for example `arm64 disk "$out/empty"` or `x86_64 iso "$out/empty"`. Use a new empty directory. This test pauses, resumes, verifies and checks the GPT or ISO header. It never launches Etcher.
+
+On Mac use Homebrew openssl@3, zstd and ImageMagick. Configure with `-DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DOPENSSL_USE_STATIC_LIBS=TRUE` and make Qt's bin directory available. Run `apps/os-installer/package-mac "$out/installer" "$out/dmg"` for local testing. To use a temporary Developer ID keychain instead, pass `--installer`, the certificate path, the build folder and a new output folder to [with-developer-id](../home-desktop/with-developer-id). Supply the password through MAC_CERT_PASSWORD. Pass --screenshot to the app from an empty scratch folder to save Installer.png after signature verification. Add --verify-local to exercise an existing, correctly named x86 ISO in that folder.

@@ -65,5 +65,5 @@ if not all(key in s for key in ("poolWeight", "float shade=.18;", "float solid=m
 p = d / "CMakeLists.txt"
 s = p.read_text()
 if "# Apply scaling" in s:
-    s = s[: s.index("# Apply scaling")] + s[s.index("configure_file(Garden.qml") :]
+    s = s[: s.index("# Apply scaling")] + s[s.index('configure_file("${KIT}/apps/home-desktop/Garden.qml"') :]
     p.write_text(s)

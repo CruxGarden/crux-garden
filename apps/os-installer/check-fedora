@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Run each phase in a fresh Fedora 44 container. Never expose drives or host profiles.
+set -euo pipefail
+name=crux-garden-installer-preview
+arch=$(uname -m)
+build=${GITHUB_RUN_NUMBER:?missing build number}
+case "$arch" in x86_64|aarch64) ;; *) exit 1 ;; esac
+[[ "$build" =~ ^[1-9][0-9]*$ ]]
+
+package() {
+  cmake -S apps/os-installer -B /tmp/build -G Ninja -DKIT=/work/kit \
+    -DINSTALLER_BUILD="$1" -DCMAKE_BUILD_TYPE=Release
+  cmake --build /tmp/build --parallel 3
+  ctest --test-dir /tmp/build --output-on-failure
+  (cd /tmp/build && cpack -G RPM -B "/work/$2")
+  test "$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$2"/*.rpm)" = "$name 0.1.$1 $arch"
+}
+
+check_installed() {
+  test "$(rpm -q --qf '%{VERSION} %{ARCH}' "$name")" = "0.1.$1 $arch"
+  desktop-file-validate /usr/share/applications/crux-installer.desktop
+  test -x /usr/bin/gnome-disks
+  test -s /usr/share/pixmaps/crux-installer.png
+  test -s "/usr/share/licenses/$name/LGPL-3.0.txt"
+  grep -qx retained /home/tester/.config/marker
+  # Exit success requires the installed UI to authenticate current OS metadata.
+  (cd /home/tester && runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+    timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" crux-installer --screenshot --expect-disks)
+  test -s /home/tester/Installer.png
+  mv /home/tester/Installer.png "dist/$2.png"
+}
+
+case "${1:?choose build or test}" in
+  build)
+    dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
+      qt6-qtshadertools-devel openssl-devel libzstd-devel gcc-c++ cmake ninja-build rpm-build
+    package 0 baseline
+    package "$build" dist
+    /tmp/build/check-installer os/poc/preview.pem --live
+    rpm -qpl dist/*.rpm > dist/payload.txt
+    rpm -qp --requires dist/*.rpm > dist/requires.txt
+    grep -q '^libzstd\.so' dist/requires.txt
+    grep -q '^libcrypto\.so' dist/requires.txt
+    ;;
+  test)
+    dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xorg-x11-xauth \
+      mesa-dri-drivers desktop-file-utils shadow-utils util-linux
+    useradd --create-home tester
+    install -d -o tester -g tester /home/tester/.config
+    echo retained > /home/tester/.config/marker
+    dnf install -y /work/baseline/*.rpm
+    check_installed 0 Install
+    dnf upgrade -y /work/dist/*.rpm
+    check_installed "$build" Upgrade
+    dnf downgrade -y /work/baseline/*.rpm
+    check_installed 0 Rollback
+    dnf remove -y "$name"
+    test ! -e /usr/bin/crux-installer
+    grep -qx retained /home/tester/.config/marker
+    ;;
+  *) exit 1 ;;
+esac

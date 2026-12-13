@@ -1,6 +1,9 @@
 #ifndef HomeVersion
 #define HomeVersion "0.1.0"
 #endif
+#ifndef HomeStage
+#define HomeStage "stage"
+#endif
 [Setup]
 AppId=garden.crux.Home
 AppName=Crux Garden Home
@@ -21,7 +24,7 @@ Compression=lzma2
 UninstallDisplayIcon={app}\bin\crux-home.exe
 
 [Files]
-Source: "..\..\stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "..\..\{#HomeStage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\Crux Garden Home"; Filename: "{app}\bin\crux-home.exe"

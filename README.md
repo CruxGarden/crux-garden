@@ -1,12 +1,16 @@
 # Crux Garden
 
+[Linux compatibility and downloads](docs/projects/linux.md) · [From a code change to a download](docs/projects/distribution.md)
+
 **New to this checkout?** Read the [agent guide](AGENTS.md), [Home architecture](docs/projects/home/README.md) and [Crux Garden OS plan](docs/projects/os/README.md). The device direction is Qt Quick on an image-based Linux system. Fedora bootc is the first candidate to validate.
 
 ## Try Crux Garden OS
 
-[Signed preview downloads, disk installation and updates](docs/projects/os/preview.md) · [Signed preview guide (PDF)](docs/projects/os/Crux-Garden-OS-Signed-Preview.pdf) · [Release trust](docs/adr/0102-os-preview-trust.md)
+1. Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and find the newest **Crux Garden OS** preview.
+2. In the release description, choose **x86_64.iso** for an Intel or AMD PC or **arm64.iso** for a compatible ARM UEFI system. The links download from `iso.crux.garden`.
+3. Under **Assets**, download `SHA256SUMS` and `SHA256SUMS.sig` for that release. [Verify the image and install from USB or a VM](docs/projects/os/preview.md). Use a blank target disk.
 
-[Download the x86-64 and ARM64 installer ISOs](https://github.com/CruxGarden/crux-garden/releases) from the links in the tagged release notes. For the original alpha, use the [USB and VM quick start](docs/projects/os/install.md) or [download the two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf). The preview boots into a scripted Botanical Plasma Home session. [First install on a spare PC](docs/projects/os/first-install.md) · [Release process and sources](os/release/README.md) · [Direct Qt desktop preview](apps/home-desktop/README.md)
+[Installation PDF](docs/projects/os/Crux-Garden-OS-Signed-Preview.pdf) · [First physical test](docs/projects/os/first-install.md) · [Release process](os/release/README.md#signed-previews-from-main) · [Trust and recovery](docs/adr/0102-os-preview-trust.md) · [Standalone Home](apps/home-desktop/README.md)
 
 ## Gyro and Plasma
 

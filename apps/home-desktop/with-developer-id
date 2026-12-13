@@ -15,6 +15,10 @@ def security(*args):
 
 
 def run():
+    package = Path(__file__).resolve().with_name("package-mac")
+    if sys.argv[1:2] == ["--installer"]:
+        package = package.parents[1] / "os-installer/package-mac"
+        del sys.argv[1]
     cert = Path(sys.argv[1]).resolve(strict=True)
     password = os.environ.pop("MAC_CERT_PASSWORD")
     original = shlex.split(security("list-keychains", "-d", "user"))
@@ -32,7 +36,7 @@ def run():
                      "-s", "-k", unlock, key)
             identity, = re.findall(r'([A-F0-9]{40}) "Developer ID Application:',
                                    security("find-identity", "-v", "-p", "codesigning", key))
-            subprocess.run([str(Path(__file__).with_name("package-mac")), *sys.argv[2:]],
+            subprocess.run([str(package), *sys.argv[2:]],
                            env=dict(os.environ, HOME_SIGN_ID=identity, HOME_KEYCHAIN=key),
                            check=True)
         finally:

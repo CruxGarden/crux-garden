@@ -1,0 +1,14 @@
+# Shared by the Home and Installer DMG scripts. The temporary keychain
+# and identity come from with-developer-id. Default builds are ad hoc.
+sign() {
+  codesign --force --timestamp --options runtime --keychain "$HOME_KEYCHAIN" --sign "$HOME_SIGN_ID" "$1"
+}
+if [[ -n ${HOME_SIGN_ID:-} ]]; then
+  while IFS= read -r -d '' item; do
+    sign "$item"
+  done < <(find "$app" -depth \
+    \( -type f -name '*.dylib' -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.bundle' \) \) -print0)
+else
+  codesign --force --deep -s - "$app"
+fi
+codesign --verify --deep --strict "$app"

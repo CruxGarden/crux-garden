@@ -1,0 +1,46 @@
+name: Verify public OS downloads
+on:
+  workflow_run:
+    workflows: ['Build OS candidates']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  push:
+    branches: ['codex/**']
+    paths:
+      - 'os/verify_public.py'
+      - 'os/test_verify_public.py'
+      - '.github/workflows/public-preview.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: >-
+      github.repository == 'CruxGarden/crux-garden' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Use the trusted default branch for workflow_run. No upstream artifacts or credentials.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -B os/test_verify_public.py
+      - name: Compare the live preview to the published build
+        env:
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+          SEQUENCE: ${{ github.event.workflow_run.run_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$SEQUENCE" =~ ^[1-9][0-9]*$ ]]
+            args+=(--expect-commit "$EXPECTED" --expect-run "$SEQUENCE")
+          fi
+          python3 -B os/verify_public.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

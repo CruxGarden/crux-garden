@@ -3,7 +3,7 @@ FROM quay.io/fedora/fedora-bootc@sha256:5382399ba1bceda449481a86231553088c67947d
 RUN set -eu; \
     extra=""; \
     if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then extra=mesa-vulkan-drivers; fi; \
-    dnf -y install --setopt=install_weak_deps=False cage greetd qt6-qtdeclarative qt6-qtwayland qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
+    dnf -y install --setopt=install_weak_deps=False cage greetd pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
     dnf clean all; \
     if [ -n "$extra" ]; then \
       test -s /usr/lib64/dri/radeonsi_dri.so; \

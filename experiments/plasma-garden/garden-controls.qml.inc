@@ -11,8 +11,8 @@
         return Qt.vector2d(x+(.726-.226*shot-x)*showUI,
                            y+(.411-.025*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
     }
-    Shortcut { sequence: "L"; onActivated: win.lit=!win.lit }
-    Shortcut { sequence: "G"; onActivated: win.hidden=!win.hidden }
+    Shortcut { enabled: !win.menuOpen; sequence: "L"; onActivated: win.lit=!win.lit }
+    Shortcut { enabled: !win.menuOpen; sequence: "G"; onActivated: win.hidden=!win.hidden }
     // Only automatic idle consumes the wake gesture. A deliberate H or
     // background click still leaves the manual ambient controls available.
     property bool exploring: false
@@ -28,7 +28,7 @@
     function idleTick(dt) {
         if (idleTour && cycle >= 19.5) {
             activity()
-        } else if (engaged || advance > 0 || quiet || visibilityMix < 1 ||
+        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                    frozen || systemStill || !visible) {
             inactive = 0
         } else {
@@ -70,7 +70,7 @@
     readonly property vector4d weather: Qt.vector4d(daylight,conditions[0],conditions[1],conditions[2]*(1-shot))
     Shortcut {
         sequence: "W"
-        enabled: !weatherTour && !noWeather && !frozen && !weatherActive
+        enabled: !win.menuOpen && !weatherTour && !noWeather && !frozen && !weatherActive
         onActivated: win.nextShower=win.fieldTime
     }
     function sceneTick(dt) {
@@ -94,6 +94,22 @@
         if (engaged) leave()
         quiet = !quiet
     }
-    Shortcut { sequence: "H"; onActivated: win.toggleHome() }
-    Shortcut { sequence: "M"; onActivated: win.muted = !win.muted }
-    Shortcut { sequence: "R"; onActivated: win.frozen = !win.frozen }
+    Shortcut { enabled: !win.menuOpen; sequence: "H"; onActivated: win.toggleHome() }
+    Shortcut { enabled: !win.menuOpen; sequence: "M"; onActivated: win.muted = !win.muted }
+    Shortcut { enabled: !win.menuOpen; sequence: "R"; onActivated: win.frozen = !win.frozen }
+
+    readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
+    function activateHome() {
+        if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
+        else if (engaged) leave()
+        else enter()
+    }
+    function backHome() {
+        if (menuOpen) deviceOverlay.item.cancel()
+        else if (engaged) leave()
+        else toggleHome()
+    }
+    function quitOrMenu() {
+        if (television) deviceOverlay.item.openMenu()
+        else Qt.quit()
+    }

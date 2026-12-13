@@ -1,15 +1,23 @@
-"""Generate an isolated native Home experiment from an existing prepared source kit."""
+"""Prepare the same native Plasma scene for Home installers and isolated studies."""
 from pathlib import Path
+import argparse
 import shutil
 import subprocess
 import sys
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
-kit, out = [Path(p).resolve() for p in sys.argv[1:]]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("kit", type=Path)
+parser.add_argument("out", type=Path)
+parser.add_argument("--desktop", action="store_true", help="Assemble a portable Home kit")
+args = parser.parse_args()
+kit, out = args.kit.resolve(), args.out.resolve()
 if not (kit / "tv/Home.qml").is_file() or root in out.parents or out == root:
     raise SystemExit("Pass a prepared kit and a scratch output folder outside the repository")
-if out in kit.parents or out == kit or (out.exists() and not (out/".understory").exists() and any(out.iterdir())):
+if out in kit.parents or kit in out.parents or out == kit or (
+    out.exists() and any(out.iterdir()) and (args.desktop or not (out/".understory").exists())
+):
     raise SystemExit("Choose an empty scratch folder for the experiment")
 out.mkdir(exist_ok=True, parents=True)
 (out/".understory").touch()
@@ -27,12 +35,15 @@ if license_file.is_symlink():
     license_file.unlink()
 shutil.copyfile(kit/"LICENSE", license_file)
 for name in ["plasma-src","fonts"]:
+    if args.desktop:
+        shutil.copytree(kit/name, out/name, dirs_exist_ok=True)
+        continue
     link = out / name
     if not link.exists():
         link.symlink_to(kit/name)
     if link.resolve() != (kit/name).resolve():
         raise ValueError("Build folder already references a different source kit")
-for name in ("Garden.qml","garden.frag","garden.h","idle.h"):
+for name in ("Garden.qml","garden.frag"):
     shutil.copy(here/name,desktop)
 
 def edit(path, pairs):
@@ -43,68 +54,22 @@ def edit(path, pairs):
         text = text.replace(before,after)
     path.write_text(text)
 
-edit(desktop/"package-mac",[
-    ('Crux Garden Home', 'Crux Garden Understory'),
-    ('Crux-Garden-Home.dmg','Crux-Garden-Understory.dmg')
-])
-edit(desktop/"CMakeLists.txt",[
-    ('Crux Garden Home','Crux Garden Understory'),
-    ('QuickControls2)', 'QuickControls2 Qt6::Multimedia)'),
-    ('garden.crux.Home','garden.crux.PlasmaGarden'),
-    ('file(GLOB assets', '''configure_file(Garden.qml "${scene}/Garden.qml" COPYONLY)
-configure_file(garden.frag "${scene}/garden.frag" COPYONLY)
-foreach(weather IN ITEMS understory.wav storm.wav weather.json)
-  configure_file("${KIT}/${weather}" "${scene}/${weather}" COPYONLY)
-endforeach()
-file(GLOB assets'''),
-    ('"${scene}/*.png"', '"${scene}/*.png" "${scene}/*.wav"'),
-    ('FILES "${scene}/gyro.frag"','FILES "${scene}/garden.frag" "${scene}/gyro.frag"')
-])
-edit(desktop/"main.cpp",[
-    ('app.setApplicationName("Crux Garden Home")','app.setApplicationName("Crux Garden Understory")'),
-    ('#include <QTimer>', '#include <QTimer>\n#include "garden.h"\n#include "idle.h"'),
-    ('engine.load(QUrl', '''const auto args = app.arguments();
-    const bool capture = args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
-    const bool idleTour = args.contains("--idle-tour");
-    const int option = args.indexOf("--idle-seconds");
-    bool valid = true;
-    const int timeout = option < 0 ? (idleTour ? 3 : 0) : args.value(option+1).toInt(&valid);
-    if (!valid || timeout < 0) {
-        qWarning() << "Expected a nonnegative whole number for --idle-seconds";
-        return 15;
-    }
-    context->setContextProperty("idleSeconds",timeout);
-    context->setContextProperty("idleTour",idleTour);
-    context->setContextProperty("capture",capture);
-    context->setContextProperty("noLamp",args.contains("--unlit"));
-    context->setContextProperty("noGyro",args.contains("--forest"));
-    QFile profile(":/weather.json");
-    if (!profile.open(QFile::ReadOnly)) return 14;
-    const auto samples = QJsonDocument::fromJson(profile.readAll()).toVariant().toList();
-    if (samples.size()!=24*30) return 14;
-    context->setContextProperty("weatherProfile",samples);
-    context->setContextProperty("weatherTour",args.contains("--weather-tour"));
-    context->setContextProperty("noWeather",args.contains("--calm"));
-    context->setContextProperty("tour",args.contains("--tour"));
-    context->setContextProperty("startHome",timeout>0 || args.contains("--home") || args.contains("--smoke-test"));
-    context->setContextProperty("silent",args.contains("--silent") || args.contains("--smoke-test"));
-    context->setContextProperty("maxGardenWidth",args.contains("--eco")?800:args.contains("--hd")?1920:1280);
-    engine.load(QUrl'''),
-    ('    return app.exec();','''    if (capture) return gardenCapture(window,args);
-    if (timeout>0 && !idleTour) new GardenActivity(window);
-    if (!args.contains("--smoke-test")) {
-        auto sounds = soundscape(window);
-        if (args.contains("--audio-check")) {
-            QTimer::singleShot(2500, window, [window,sounds] {
-                const bool ok = sounds.first->isPlaying() && sounds.second->status()==QSoundEffect::Ready
-                    && (!window->property("weatherActive").toBool() || sounds.second->isPlaying());
-                qInfo() << "Forest audio and storm ready" << ok;
-                QCoreApplication::exit(ok ? 0 : 13);
-            });
-        }
-    }
-    return app.exec();''')
-])
+# Installer identity and launch behavior belong to the real desktop app.
+# Only the standalone design study uses a separate name and bundle ID.
+if not args.desktop:
+    edit(desktop/"package-mac",[
+        ('Crux Garden Home', 'Crux Garden Understory'),
+        ('Crux-Garden-Home.dmg','Crux-Garden-Understory.dmg')
+    ])
+    edit(desktop/"CMakeLists.txt",[
+        ('Crux Garden Home','Crux Garden Understory'),
+        ('garden.crux.Home','garden.crux.PlasmaGarden'),
+        ('PRIVATE HOME_VERSION=', 'PRIVATE HOME_STUDY=1 HOME_VERSION=')
+    ])
+    edit(desktop/"main.cpp",[
+        ('app.setApplicationName("Crux Garden Home")','app.setApplicationName("Crux Garden Understory")')
+    ])
+
 home = (tv/"Home.qml").read_text()
 icon = home[home.index("        Shape {"):home.index("    }\n    component Silver:")]
 # Keep the original entrance into conversation. The outer Home reveal
@@ -119,16 +84,18 @@ for item, start, span in [
     line, = [line.strip() for line in home.splitlines() if key in line]
     entrance.append((line, key + f"Math.max({line[len(key):]}, arriving({start},{span}))"))
 edit(tv/"Home.qml",entrance+[
+    ("readonly property string issue: board.renderError", """readonly property string issue: board.renderError
+        || (understory.status === ShaderEffect.Error ? understory.log || "Forest shader failed" : "")
+        || (vista.status === ShaderEffect.Error ? vista.log || "Gyro shader failed" : "")"""),
     (icon,(here/"icons.qml.inc").read_text()),
     ('opacity: win.phrase(modelData[0],modelData[1])','opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])'),
     ('parent.width*.34','parent.width*win.cycle/24'),
     ('"M7 4 L20 12 L7 20 Z"', 'win.muted ? "M7 4 L20 12 L7 20 Z" : "M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z"'),
-    ('title: "Crux Garden Home"', 'title: "Crux Garden · Understory"'),
+    ('title: "Crux Garden Home"', 'title: "Crux Garden Home"' if args.desktop else 'title: "Crux Garden · Understory"'),
     ('property bool muted: true',(here/"garden-controls.qml.inc").read_text()),
     ('    Orb {',(here/"garden-view.qml.inc").read_text()+'    Orb {'),
     ('center: Qt.vector2d(.726-.226*win.shot,.411-.025*win.shot)','center: win.lampPosition'),
-    ('iconScale: .733+.179*win.shot','iconScale: (.233+.043*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI'),
-    ('iconScale: (.233+.043','iconScale: (.267+.033'),
+    ('iconScale: .733+.179*win.shot','iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI'),
     ('soul.sync(elapsed)','soul.sync(elapsed*4/3)'),
     ('property variant panorama: mark','''property variant panorama: gardenBuffer
         property real showUI: win.showUI
@@ -142,7 +109,9 @@ edit(tv/"Home.qml",entrance+[
     ('opacity: win.overlay','opacity: win.overlay*win.showUI'),
     ('enabled: !win.engaged','enabled: !win.engaged && !win.quiet'),
     ('// One gesture enters from Home. The same path reverses at any point.', (here/"garden-hit.qml.inc").read_text()),
-    ('sequence: "Escape"; onActivated: win.leave()', 'sequence: "Escape"; onActivated: win.engaged ? win.leave() : win.toggleHome()'),
+    ('onActivated: win.engaged ? win.leave() : win.enter()', 'autoRepeat: false; onActivated: win.activateHome()'),
+    ('sequence: "Escape"; onActivated: win.leave()', 'sequence: "Escape"; autoRepeat: false; onActivated: win.backHome()'),
+    ('sequence: "Q"; onActivated: Qt.quit()', 'sequence: "Q"; autoRepeat: false; onActivated: win.quitOrMenu()'),
     ('"Afterglow"', '"Understory"'), ('"Mira Vale"', '"Garden sounds"'),
     ('"Gyro, what’s playing?"','"Gyro, where are we?"'),
     ('"Afterglow, by Mira Vale."','"Deep in the Understory."'),

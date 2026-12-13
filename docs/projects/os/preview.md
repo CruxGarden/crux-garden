@@ -12,7 +12,9 @@ Start with a virtual machine (VM) or a spare drive. This 0.2 preview opens a scr
 
 ### Pick an image
 
-Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and choose the newest Crux Garden OS 0.2 preview. Download one image plus **SHA256SUMS** and **SHA256SUMS.sig** from that release.
+Use the architecture of the computer that will boot the image. You can prepare it on a different computer. [Linux compatibility and desktop packages](../linux.md).
+
+Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and choose the newest Crux Garden OS 0.2 preview. Select an image link in the release description. Your browser downloads the full file from `iso.crux.garden`. Expand **Assets** on that same release to download **SHA256SUMS** and **SHA256SUMS.sig**.
 
 **x86_64** for Intel or AMD UEFI computers and VMs. **arm64** for compatible 64-bit ARM UEFI machines and VMs. Individual boards require suitable firmware and drivers. Physical hardware, Secure Boot and direct Mac installation remain unverified.
 
@@ -38,9 +40,11 @@ Check the first result against the trusted key fingerprint below. Require **Veri
 
 > **Writing an image erases the selected drive.** Check its model and capacity. Disconnect other storage first. Choose one path below.
 
+On Fedora 44 you can use [GNOME Disks](https://packages.fedoraproject.org/pkgs/gnome-disk-utility/gnome-disk-utility/fedora-44.html) for either drive option. Select the spare drive, choose **Restore Disk Image**, then select the verified ISO or expanded raw file. Double-check the destination before confirming.
+
 ### USB installer or VM
 
-1. **USB** · In [balenaEtcher](https://etcher.io/) select the ISO, choose an empty USB stick (8 GB suggested) and flash. Wait for verification. Decline any prompt to format it. Boot the target machine from the USB’s UEFI entry.
+1. **USB** · Write the ISO to an empty USB stick (8 GB suggested) with Disks or [balenaEtcher](https://etcher.io/). Wait for the write to finish and verify it. Decline any prompt to format it. Boot the target machine from the USB’s UEFI entry.
 2. **Or VM** · Create a UEFI Linux VM with 4 virtual CPUs, 8 GiB of RAM and a blank 40 GiB disk. Attach the ISO as a DVD. For Apple Silicon with Parallels, choose ARM64, VirtIO graphics and turn off 3D acceleration.
 3. Choose the media test and install entry. If an ARM VM displays a blank screen, check its serial console for the installer menu. Wait for the text menu. Type an option number and press **Enter**. Use **c** and Enter to continue.
 4. Open **Installation Destination**. Select just the blank disk, then **Use Free Space** and **Standard Partition**. If you see unexpected disks or a request to reclaim space, quit with **q** from the main menu.
@@ -49,12 +53,14 @@ Check the first result against the trusted key fingerprint below. Require **Veri
 ### Direct disk
 
 1. Install [Zstandard](https://github.com/facebook/zstd) and run `zstd -d IMAGE.raw.zst` with your actual filename. Allow 20 GiB for the expanded file.
-2. Select the **.raw** file in an imaging tool such as Etcher. Write it to a dedicated external SSD of at least 32 GB. Verify the write. The initial layout uses 20 GiB. Use the ISO to allocate more space.
+2. Select the **.raw** file in Disks or Etcher. Write it to a dedicated external SSD of at least 32 GB. Verify the write. The initial layout uses 20 GiB. Use the ISO to allocate more space.
 3. Boot that drive in UEFI mode. Choose a local password for the administrator **owner**. No characters appear as you type.
 
 ## Home and recovery
 
 **Space** opens the Gyro conversation. **Esc** returns. **F8** shows graphics timing. **F12** opens the system menu for restart and shutdown.
+
+In the living Plasma Garden, Gyro lights the flowers and the sky changes with local time. Leave Home idle for 90 seconds to let Gyro explore. A key press brings the panels back. The timer pauses in conversation and in the system menu. Sound starts muted. Press **M** to hear the garden or mute it again. The alpha.7 images have the earlier scene.
 
 ### Connect and update
 

@@ -14,6 +14,13 @@ mkdir "$out/excluded"
 for extra in "$app/Contents/PlugIns/sqldrivers" "$app/Contents/Frameworks/"{libiodbc.2,libpq.5}.dylib; do
   if [[ -e "$extra" ]]; then mv "$extra" "$out/excluded/"; fi
 done
+# Home uses PCM sound effects. Retain Qt's Darwin backend and leave the
+# alternate FFmpeg plugin and its codecs out of this Mac package.
+test -s "$app/Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib"
+for extra in "$app/Contents/PlugIns/multimedia/libffmpegmediaplugin.dylib" \
+  "$app/Contents/Frameworks/"{libavcodec,libavdevice,libavfilter,libavformat,libavutil,libpostproc,libswresample,libswscale}.*.dylib; do
+  if [[ -e "$extra" ]]; then mv "$extra" "$out/excluded/"; fi
+done
 mkdir "$out/Gyro.iconset"
 magick -size 1024x1024 xc:none -fill '#071b17' -draw 'roundrectangle 48,48 976,976 205,205' \
   \( "$build/scene/mark.png" -resize 732x732 \) -gravity center -compose over -composite "$out/icon.png"
@@ -23,18 +30,7 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$resources/Gyro.icns" "$out/Gyro.iconset"
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"
-sign() {
-  codesign --force --timestamp --options runtime --keychain "$HOME_KEYCHAIN" --sign "$HOME_SIGN_ID" "$1"
-}
-if [[ -n ${HOME_SIGN_ID:-} ]]; then
-  while IFS= read -r -d '' item; do
-    sign "$item"
-  done < <(find "$app" -depth \
-    \( -type f -name '*.dylib' -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.bundle' \) \) -print0)
-else
-  codesign --force --deep -s - "$app"
-fi
-codesign --verify --deep --strict "$app"
+source "$(dirname "$0")/sign-bundle"
 ln -s /Applications "$out/stage/Applications"
 hdiutil create -fs HFS+ -format UDZO -volname "Crux Garden Home" \
   -srcfolder "$out/stage" "$out/Crux-Garden-Home.dmg"

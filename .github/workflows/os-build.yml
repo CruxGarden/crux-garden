@@ -7,6 +7,15 @@ on:
       - 'os/poc/**'
       - 'os/release/**'
       - 'experiments/home-studies/**'
+      - 'experiments/plasma-garden/*.py'
+      - 'experiments/plasma-garden/*.qml'
+      - 'experiments/plasma-garden/*.qml.inc'
+      - 'experiments/plasma-garden/*.frag'
+      - 'apps/home-desktop/*.cpp'
+      - 'apps/home-desktop/*.h'
+      - 'apps/home-desktop/CMakeLists.txt'
+      - 'apps/home-desktop/source-kit'
+      - 'apps/home-desktop/licenses/**'
       - 'apps/gyro/native/**'
       - 'packages/garden-ui/fonts/**'
       - '.github/workflows/os-build.yml'
@@ -14,13 +23,8 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  source:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x86_64, arm64]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -32,7 +36,31 @@ jobs:
         run: |
           npm ci
           printf '%s\n' "$GITHUB_RUN_NUMBER" > os/poc/sequence
-          os/release/source-kit "$RUNNER_TEMP/kit"
+          python3 -m venv "$RUNNER_TEMP/synthesis"
+          "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
+          PATH="$RUNNER_TEMP/synthesis/bin:$PATH" os/release/source-kit "$RUNNER_TEMP/kit"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: os-source
+          path: ${{ runner.temp }}/kit/Home-sources.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: os-source
+          path: ${{ runner.temp }}/kit
       - name: Build and check the offline installer
         run: |
           sudo apt-get update -q
