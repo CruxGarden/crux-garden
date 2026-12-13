@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Sunrise](experiments/plasma-daylight/README.md#sunrise).** The native daylight study now offers a 24-second dark-to-light preview. Warm light filters through the canopy, then settles into jade. Daniel wants the depth preserved with a quieter distant forest. A separate lens pass softens the far field while keeping the nearby flowers and Gyro sharp. No change to the released Mood.
+
 **December 13 · [Plasma daylight study](experiments/plasma-daylight/README.md).** Preserve depth and mystery as daylight comes through a dense green canopy. Gyro and the flowers share iridescent highlights. Daniel prefers muted sage panels that blend into the scene. The artificial fern border is gone. The released dark Mood stays unchanged.
 
 **December 13 · [Dependency review](docs/projects/dependency-review.md).** No packaging blocker found in the four Fedora preview RPMs. Mac and Windows need Qt source evidence and platform-specific review. OS alpha.12 includes OpenH264 on both architectures. [Draft #4](https://github.com/CruxGarden/crux-garden/pull/4) isolates the OS fix from [desktop draft #3](https://github.com/CruxGarden/crux-garden/pull/3). Both candidate runtimes passed with the compatibility stub. Merging #4 into main triggers publication. Keep both drafts unmerged pending Daniel's decision.

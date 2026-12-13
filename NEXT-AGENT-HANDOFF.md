@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Sunrise](experiments/plasma-daylight/README.md#sunrise).** The native daylight study now offers a 24-second dark-to-light preview. Warm light filters through the canopy, then settles into jade. Daniel wants the depth preserved with a quieter distant forest. A separate lens pass softens the far field while keeping the nearby flowers and Gyro sharp. No change to the released Mood.
+
 **December 13 · [Plasma daylight study](experiments/plasma-daylight/README.md).** Preserve depth and mystery as daylight comes through a dense green canopy. Gyro and the flowers share iridescent highlights. Daniel prefers muted sage panels that blend into the scene. The artificial fern border is gone. The released dark Mood stays unchanged.
 
 **December 13 · [Dependency review](docs/projects/dependency-review.md).** No packaging blocker found in the four Fedora preview RPMs. Mac and Windows need Qt source evidence and platform-specific review. OS alpha.12 includes OpenH264 on both architectures. [Draft #4](https://github.com/CruxGarden/crux-garden/pull/4) isolates the OS fix from [desktop draft #3](https://github.com/CruxGarden/crux-garden/pull/3). Both candidate runtimes passed with the compatibility stub. Merging #4 into main triggers publication. Keep both drafts unmerged pending Daniel's decision.
@@ -111,6 +113,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Sunrise verification](experiments/plasma-daylight/README.md#sunrise).** The patch reproduced all six source inputs byte for byte. Scene and Home → Gyro → Home checks passed on Apple M3 Pro. Captured `--film --sunrise --calm --hd --silent` with and without `--idle-tour`. Both local MP4s decoded to 720 frames each. Verify the glass contrast during the ink change on a real TV and profile the new rear pass on modest hardware before integration.
 
 **December 13 · [Daylight](experiments/plasma-daylight/README.md).** Applied the patch to a clean Fedora preview 1 source kit outside Git. A fresh Qt 6.9.3 Apple M3 Pro build passed scene verification and Home → Gyro → Home. Decoded both silent HD previews to 720 frames each and inspected the idle transitions. Keep the MP4s local. This optional study needs TV and performance checks before integration.
 

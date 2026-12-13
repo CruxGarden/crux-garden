@@ -10,6 +10,12 @@ Gyro and the flowers share the same iridescent film. Preserve narrow gold and vi
 
 Use muted, translucent sage for the panels, deep green for their text and pearl for labels seen directly against the forest. Keep the brightest highlights on Gyro and the petals. Adjust the study's named glass values in the generated `tv/Palettes.js` under `daylight`. Before integration expose them through the Mood editor and verify contrast during weather changes and across the full animation.
 
+## Sunrise
+
+Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The camera stays in the daylight study’s framing so the transition never swaps scenes. Reduced motion starts in daylight. The default study without this flag still opens in daylight. The capture uses a fixed morning time. This is a preview of the lighting change only, with no new scheduling or settings behavior.
+
+Render the far stems and flowers at one quarter of the width and height. Gather 36 samples over a circular aperture in the foreground pass before drawing the nearer stems, flowers, Gyro and glass. Check for fine detail surviving on the closest petals while the background recedes. The panel tint changes continuously. The text and icons switch polarity together around 13 seconds to avoid fading through the glass color. Check contrast on a TV before integration.
+
 ## Reproduce on Apple Silicon
 
 Use the [native prerequisites](../plasma-garden/README.md#run-on-apple-silicon). From the checkout root, prepare a fresh desktop kit in a scratch directory outside Git. Alternatively use the verified `home-scene-sources.tar.gz` from [Fedora preview 1](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) and extract it into the empty `kit` directory below, skipping the source-kit command.
@@ -31,15 +37,17 @@ app="$work/build/Crux Garden Home.app/Contents/MacOS/Crux Garden Home"
 cd "$work"
 "$app" --check-scene
 "$app" --smoke-test --screenshots --silent
-"$app" --idle-tour --hd --silent
+"$app" --sunrise --idle-tour --hd --silent
 ```
 
 The [patch](scene.patch) applies only to the prepared scene. If the baseline changes, review the differences in both opal functions before refreshing it. Keep video outside Git. To export a silent 24-second demonstration with the native fixed-step capture, use a local FFmpeg with libx264.
 
 ```sh
-"$app" --film --idle-tour --hd --silent | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 30 -i - \
+"$app" --film --sunrise --calm --idle-tour --hd --silent | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 30 -i - \
   -vf 'scale=out_color_matrix=bt709,format=yuv420p' -colorspace bt709 -c:v libx264 \
-  -crf 17 -maxrate 2900k -bufsize 4750k -preset fast -an -movflags +faststart Daylight.mp4
+  -crf 16 -maxrate 2850k -bufsize 3800k -preset fast -an -movflags +faststart Sunrise.mp4
 ```
+
+Remove `--idle-tour` and change the output name to `Sunrise-Home.mp4` for the same morning with the panels in view. Both recordings decoded to 720 frames at 1080p and 30 fps.
 
 Tested December 13 on an Apple M3 Pro with Qt 6.9.3. The embedded scene and Home → Gyro → Home checks passed. The preview uses the existing accelerated idle tour. It does not change the device timeout or add a runtime theme switch. Check real TV readability and low-end GPU cost before adopting the additional shader work.
