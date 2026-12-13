@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Home installer checks](apps/home-desktop/README.md).** Windows now builds two executables to test upgrade and rollback. The operator checks embedded Windows versions and the Fedora RPM identity before installation. Platform verification is pending on draft PR #2. Keep public release disabled.
+
 **December 13, 2026 · [Interrupted Mac updates](apps/home-desktop/README.md#interrupted-mac-update).** [Internal Home 0.1.16](https://github.com/CruxGarden/crux-garden/actions/runs/49081432113) passed all four package jobs, Windows rendering and assembly at `7ee7bb4`. The standalone operator updater now rejects an unexpected bundle version before replacement, swaps directory names atomically, and keeps both copies recoverable through the final launch and version checks. Explicit `recover` restores an interrupted exchange. Public updates and unattended recovery remain gated.
 
 **December 13, 2026 · [Standalone Home 0.1.15](https://github.com/CruxGarden/crux-garden/actions/runs/49076052576).** All four internal packages, Windows software rendering and assembly passed at `b24176e` in [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). On the [M3 Pro at 1080p](experiments/home-profile/README.md#mac-gpu-follow-up), eco, default and detail all averaged about 118–119 fps with 54%, 70% and 99% whole-device GPU activity. Keep 1280 as the default forest width. Test eco on lower-power hardware. The visualizer stays a roadmap idea.
@@ -67,6 +69,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · The earlier Windows rollback fixture changed a marker and registry entry while reinstalling the same executable. The replacement builds 0.1.0 and the candidate from one revision and checks the installed binary against each build. Reproduced mismatched installer metadata reaching the mocked installer paths on Windows and Fedora. All 28 desktop and six audit tests passed locally after adding preflight checks. Real signed release pairs and clean machines remain separate gates.
 
 - December 13, 2026 · Reproduced a version mismatch that discarded the Mac backup before the operator checked the installed version. 25 local desktop tests passed, including an interrupted process on the actual Mac filesystem. The disposable fixtures mock trust and launch. A separate signed but unnotarized internal image failed Gatekeeper and left its disposable destination untouched. All 13 recovery cases also [passed on the GitHub Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/49081432113/job/150977247927). The TV session was locked. Keep publication disabled and verify real paired updates only after the release gates are met.
 

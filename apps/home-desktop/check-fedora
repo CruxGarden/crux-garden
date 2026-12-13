@@ -3,15 +3,15 @@
 set -euo pipefail
 dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
   qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
-  nodejs22 gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
+  python3 nodejs22 gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
 
 package() {
   cmake -S apps/home-desktop -B build -G Ninja -DKIT=/work/kit \
     -DHOME_BUILD="$1" -DCMAKE_BUILD_TYPE=Release
   cmake --build build --target crux-home --parallel 3
   (cd build && cpack -G RPM -B "$2")
-  test "$(rpm -qp --qf '%{ARCH}' "$2"/*.rpm)" = "$(uname -m)"
-  test "$(rpm -qp --qf '%{VERSION}' "$2"/*.rpm)" = "0.1.$1"
+  PYTHONPATH=apps/home-desktop python3 -B -c \
+    'import home_update, sys; home_update.check_rpm(*sys.argv[1:])' "$2"/*.rpm "0.1.$1"
 }
 
 check() {

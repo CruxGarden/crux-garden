@@ -198,6 +198,24 @@ def install_mac(image, destination, previous, expected):
         pending.rename(slot)
 
 
+def check_windows_version(path, expected):
+    # Read the fixed numeric fields without executing a downloaded or installed file.
+    command = ("$ErrorActionPreference = 'Stop'; "
+               "$v = (Get-Item -LiteralPath $env:HOME_FILE).VersionInfo; "
+               "($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart) -join '.'")
+    version = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+        env=dict(os.environ, HOME_FILE=str(path)), text=True, timeout=30).strip()
+    if version != expected + ".0":
+        raise ValueError(f"Windows file version {version} does not match Home {expected}")
+
+
+def check_rpm(path, expected):
+    identity = run("rpm", "-qp", "--qf", "%{NAME} %{VERSION} %{ARCH}", path)
+    if identity != f"crux-garden-home-preview {expected} {platform.machine()}":
+        raise ValueError("Unexpected Home RPM name, version or architecture")
+
+
 def installed(suffix):
     if suffix == "dmg":
         return mac_version(Path.home() / "Applications" / MAC_APP)
@@ -205,7 +223,10 @@ def installed(suffix):
         import winreg
         key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\garden.crux.Home_is1"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as item:
-            return winreg.QueryValueEx(item, "DisplayVersion")[0]
+            version = winreg.QueryValueEx(item, "DisplayVersion")[0]
+            location = Path(winreg.QueryValueEx(item, "InstallLocation")[0])
+        check_windows_version(location / "bin" / "crux-home.exe", version)
+        return version
     return run("rpm", "-q", "--qf", "%{VERSION}", "crux-garden-home-preview")
 
 
@@ -213,11 +234,13 @@ def install(path, rollback, previous, expected):
     if path.suffix == ".dmg":
         install_mac(path, Path.home() / "Applications", previous, expected)
     elif path.suffix == ".exe":
+        check_windows_version(path, expected)
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                         "if ((Get-AuthenticodeSignature -LiteralPath $env:HOME_SETUP).Status -ne 'Valid') {exit 1}"],
                        env=dict(os.environ, HOME_SETUP=str(path)), check=True)
         subprocess.run([path, "/VERYSILENT", "/NORESTART", "/NOCLOSEAPPLICATIONS"], check=True)
     elif path.suffix == ".rpm":
+        check_rpm(path, expected)
         subprocess.run(["sudo", "dnf", "downgrade" if rollback else "install", "-y", path],
                        check=True)
     else:

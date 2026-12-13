@@ -122,7 +122,10 @@ jobs:
           python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -O "$env:RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           $env:CMAKE_PREFIX_PATH = "$env:RUNNER_TEMP/Qt/6.9.3/msvc2022_64"
           $env:Path = "$env:CMAKE_PREFIX_PATH/bin;$env:Path"
-          cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" -DHOME_BUILD=0 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target crux-home --parallel 3
+          cmake --install build --prefix baseline-app
+          cmake -S apps/home-desktop -B build "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER"
           cmake --build build --target crux-home --parallel 3
           cmake --install build --prefix stage
           windeployqt --release --no-compiler-runtime --no-ffmpeg --no-opengl-sw --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll

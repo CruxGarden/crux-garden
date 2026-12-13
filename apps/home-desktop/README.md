@@ -41,7 +41,7 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
-| Home-preview-windows-2025 | Windows x64 setup. Install an earlier setup fixture, upgrade, compare installed file hashes, roll back the fixture and uninstall. Both setups use the current executable. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
+| Home-preview-windows-2025 | Windows x64 setup. Build 0.1.0 and the candidate from the same revision with different executable versions. Install, upgrade, roll back and uninstall. Each install must match its setup version, registry entry and compiled executable hash, then pass the scene check. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
 
@@ -70,7 +70,7 @@ python3 apps/home-desktop/home_update.py update
 python3 apps/home-desktop/home_update.py rollback
 ```
 
-Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
+Choose one operation. Download writes the newest verified installer to the current directory for an initial installation. Check reports whether a later release exists. Update installs the newest release above the installed version. Rollback selects the nearest earlier published release. Both require network access. The utility verifies the manifest and installer against the designated main workflow, release commit, target, size and SHA-256. Before running Setup, the Windows utility checks its embedded version and Authenticode status. It also compares the installed program version with the registry. Fedora checks the RPM name, version and architecture before invoking DNF. A system-wide Mac installation must be updated manually. Automatic background updates and rollback after a later crash are still open work.
 
 ### Interrupted Mac update
 
