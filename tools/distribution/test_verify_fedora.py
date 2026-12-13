@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -45,7 +47,8 @@ class PublicTests(unittest.TestCase):
     def verify(self, command=None, expected=SHA):
         with patch.object(public.subprocess, "run", side_effect=command or self.command), \
                 patch.object(public.subprocess, "check_output", side_effect=[json.dumps(self.release), SHA]):
-            public.verify(TAG, expected, self.out)
+            with contextlib.redirect_stdout(io.StringIO()):
+                public.verify(TAG, expected, self.out)
 
     def test_selects_only_numbered_fedora_releases(self):
         self.assertEqual(public.latest(["fedora-preview-9", "home-v0.1.40", TAG,
