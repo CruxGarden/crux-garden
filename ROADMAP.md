@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · [Standalone distribution](apps/home-desktop/README.md).** Developer ID signed Mac image verified locally through Home → Gyro → Home. Notarization, Windows publisher verification and public distribution remain gated. The desktop pipeline now tests package replacement and assembles versioned candidates. See [native social apps](ROADMAP.md#doing-things-together) and [App Builder destinations](ROADMAP.md#app-builder-destinations) for the new product direction.
+
 **December 12, 2026 · Standalone preview builds.** [Four packages passed](https://github.com/CruxGarden/crux-garden/actions/runs/49061724955) on `codex/home-installer-checks`. The Mac DMG passed mounted signature and architecture checks. A local Apple Silicon build passed Home → Gyro → Home after copying out of the DMG. Windows x64 passed silent installation, installed file hashes and uninstallation. Its graphical session is unverified. Fedora 44 x86-64 and ARM64 passed installed graphical tests. These seven-day artifacts are internal. Public desktop signing, release tags, upgrades and rollback remain open. Physical OS testing is deferred. The 3D persona creator is a deferred proposal only.
 
 **December 12, 2026 · [OS 0.2.0-alpha.7](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7) live.** [Install](docs/projects/os/preview.md) · [Evidence](docs/projects/os/README.md) · [Release workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) · [Trust](docs/adr/0102-os-preview-trust.md). Four signed downloads. The x86-64 KVM guest passed fresh disk boot, a live upgrade from the corrected alpha.5 installation and a manual rollback with data retained. Earlier tests covered both USB installers, both disk architectures and automatic recovery from a broken Home. Physical testing deferred. Continue with standalone Home builds.
@@ -61,6 +63,36 @@ Start with the same Home layout with AI available and off. Check activation, int
 December 11 · Native visual prototype implemented. Shared appearance values, optional sound, local state and speech-level input, display and small avatar views. Review on a target screen and measure power and frame pacing before choosing deployment hardware.
 
 **Earlier web study · November 28.** `apps/gyro` is a registered workspace with `npm run gyro`, typecheck/build in the verification gate, and shared Mood JSON editing/export/import. The web study uses three simple rings; the earlier core, lattice, engravings and particles were explicitly removed. Glow, Metal, Flat and Cartoon styles share seven editable states: blue Idle, green Listening, purple Thinking, gold Speaking, whole-ring color-cycling Delighted, amber Uncertain and red Error/danger. Each state owns color, speed, size, glow strength/spread, electrical flow, pulse, color cycling and RGB split; the rings use deeper/base/lighter shades. Optional local Web Audio includes crossfading state pads with Warm/Airy/Analog/Deep choices, transition cues and button sounds with independent toggles. All styles use head-on framing with centered, mirrored axis motion. Every state uses the same head-on concentric starting pose. State changes ease back to it, then restart animation phase. Rapid changes retarget the current pose. Reset view restores the shared pose and phase. Per-state angles were reverted; the proposed tilted resting pose was rejected. Each ring uses one solid color that fades over time; the spatial rainbow material was rejected. Introductory hero copy and the invented brand icon were removed while preserving state controls. Three development presentation contexts remain available. WebGL 2 is the renderer, with no real model or microphone connection. Demo version 4 is published publicly through Sites from monorepo source `9b7da63`; the isolated static publishing source is `29060191af578c42c30d44995c84af524a7a71ea`. Sidebar labels are State, Soundscape, Playback, Style, Settings, Effects and Mood. Final production integration and device qualification are open. See [project](docs/projects/gyro/README.md) and [validation handoff](docs/handoffs/gyro-poc.md).
+
+## App Builder destinations
+
+**Product direction · December 12, 2026.** Make the intended destination explicit when creating a Crux. Ask “Where will this run?” early enough to guide the tools, preview and delivery steps.
+
+| Destination | What the builder should make clear |
+| --- | --- |
+| Inside Crux Garden | Which Garden services and permissions the app needs. Preview it in Home with the intended controls and session participants. |
+| Standalone app | Which platforms to support, what works without Garden, and how people will install and update it. |
+| Website | What runs in a browser, who can visit and what publishing will expose. |
+
+For example, a quiz inside Garden could invite household members into a TV session. A web version would need an explicit way to join and a decision about where the answers go. Keep the destination visible as the project evolves. Explore adding a second destination after reviewing missing capabilities, without promising automatic conversion or carrying private data into a public build. This is separate from packaging the Home preview itself.
+
+## Doing things together
+
+**Product direction · December 12, 2026.** Crux Garden is a place to do things on a computer with friends, family and colleagues. The Crux Garden team would build Family Game Night, Show and Tell and quiz games as first-party native apps inside Crux Garden. Playing together is a reason to open Crux Garden in its own right. People can go straight from Home into a shared activity without creating a Crux, prompting an AI, writing code or publishing anything. Keep this path distinct from using the App Builder to make things, even when a creator targets Garden. The shared activity gives people a reason to be there together. A friend could join a music listening session, a family could play a game around the TV, or colleagues could open a project and make something together.
+
+For each social app, ask what people can do together, how someone joins, who can see or change what, and what remains when the session ends. Explore both sharing a screen in the same room and joining from separate devices. [Family Game Night](#family-game-night) is one example. These are ideas to explore, with no change to the current release scope.
+
+## Quiz games
+
+**Idea · December 12, 2026.** Play a quiz with friends, family or colleagues. A possible [Family Game Night](#family-game-night) round shows a question on the TV, lets players or teams lock in answers, then reveals the result together. Explore letting the host write questions about the group. No format or release is committed.
+
+## Show and Tell
+
+**Idea · December 12, 2026.** A [social app](#doing-things-together) where people take turns sharing something they made, found or care about. Picture someone showing a song, a photo or a Crux on the shared screen, telling its story and passing the floor to the next person. Explore a way to share just the chosen item with the people present without publishing it. Format and controls are open.
+
+## Family Game Night
+
+**Idea · December 12, 2026.** A Crux Garden app for playing together around the TV. One possible first game is a team guessing game where a player gets a private clue on their phone and everyone else sees the timer and score on the TV. Explore a shared remote option for households without phones. The game and controls are open questions. No release is scheduled.
 
 ## 3D AI persona creator
 

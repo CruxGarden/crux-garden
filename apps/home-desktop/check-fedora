@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Run inside a disposable native Fedora container with /work as cwd.
+set -euo pipefail
+dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
+  qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
+  nodejs22 gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
+
+package() {
+  cmake -S apps/home-desktop -B build -G Ninja -DKIT=/work/kit \
+    -DHOME_BUILD="$1" -DCMAKE_BUILD_TYPE=Release
+  cmake --build build --target crux-home --parallel 3
+  (cd build && cpack -G RPM -B "$2")
+  test "$(rpm -qp --qf '%{ARCH}' "$2"/*.rpm)" = "$(uname -m)"
+  test "$(rpm -qp --qf '%{VERSION}' "$2"/*.rpm)" = "0.1.$1"
+}
+
+check() {
+  test "$(rpm -q --qf '%{VERSION}' crux-garden-home-preview)" = "0.1.$1"
+  test "$(QT_QPA_PLATFORM=offscreen crux-home --version 2>&1 | tail -1)" = "0.1.$1"
+  test -s /usr/lib/crux-home/licenses/LGPL-3.0.txt
+  grep -qx retained "$HOME/.config/home-test/marker"
+  timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" crux-home --smoke-test
+}
+
+package 0 /tmp/baseline
+package "$GITHUB_RUN_NUMBER" /work/dist
+mkdir -p "$HOME/.config/home-test"
+echo retained > "$HOME/.config/home-test/marker"
+dnf install -y /tmp/baseline/*.rpm
+check 0
+dnf upgrade -y /work/dist/*.rpm
+check "$GITHUB_RUN_NUMBER"
+dnf downgrade -y /tmp/baseline/*.rpm
+check 0

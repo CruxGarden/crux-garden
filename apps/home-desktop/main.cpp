@@ -27,6 +27,11 @@ int main(int argc, char **argv) {
     QSurfaceFormat::setDefaultFormat(format);
     QGuiApplication app(argc, argv);
     app.setApplicationName("Crux Garden Home");
+    app.setApplicationVersion(HOME_VERSION);
+    if (app.arguments().contains("--version")) {
+        qInfo().noquote() << app.applicationVersion();
+        return 0;
+    }
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
     QQmlApplicationEngine engine;

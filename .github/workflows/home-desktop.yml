@@ -7,9 +7,16 @@ on:
       - 'apps/home-desktop/**'
       - '.github/workflows/home-desktop.yml'
       - 'os/release/source-kit'
-      - 'os/poc/*.patch'
+      - 'os/poc/**'
+      - 'experiments/home-studies/**'
+      - 'apps/gyro/native/motion.mm'
+      - 'packages/garden-ui/fonts/**'
+      - 'LICENSE'
 permissions:
   contents: read
+env:
+  HOME_CHANNEL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'CruxGarden/crux-garden' && vars.HOME_RELEASE_ENABLED == 'true' && 'preview' || 'internal' }}
+  HOME_VERSION: 0.1.${{ github.run_number }}
 jobs:
   source:
     runs-on: ubuntu-24.04
@@ -21,8 +28,11 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: |
+          python3 -B -m unittest discover -s apps/home-desktop
           npm ci
           os/release/source-kit "$RUNNER_TEMP/kit"
+          tar czf "$RUNNER_TEMP/kit/Home-sources.tar.gz" -C "$RUNNER_TEMP/kit/src" tv fonts plasma-src LICENSE \
+            -C "$PWD" apps/home-desktop apps/gyro/native/motion.mm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: source-kit
@@ -30,6 +40,7 @@ jobs:
           retention-days: 7
   package:
     needs: source
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HOME_RELEASE_ENABLED == 'true' && 'home-release' || 'home-testing' }}
     strategy:
       fail-fast: false
       matrix:
@@ -61,9 +72,21 @@ jobs:
           sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
-          cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
-          apps/home-desktop/package-mac build installer
+          if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
+      - name: Sign and notarize
+        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'preview'
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: apps/home-desktop/sign-mac
+      - name: Check mounted app
+        if: runner.os == 'macOS'
+        run: |
           mkdir "$RUNNER_TEMP/check-dmg"
           hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/check-dmg" installer/*.dmg
           trap 'hdiutil detach "$RUNNER_TEMP/check-dmg"' EXIT
@@ -71,6 +94,9 @@ jobs:
           codesign --verify --deep --strict "$app"
           test -x "$app/Contents/MacOS/Crux Garden Home"
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
+          test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"
+          if [[ "$HOME_CHANNEL" = preview ]]; then spctl --assess --type execute "$app"; fi
           arch=$(uname -m)
           lipo "$app/Contents/MacOS/Crux Garden Home" -verify_arch "$arch"
           cp installer/*.dmg "dist/Crux-Garden-Home-macOS-$arch.dmg"
@@ -86,47 +112,31 @@ jobs:
           python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -O "$env:RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           $env:CMAKE_PREFIX_PATH = "$env:RUNNER_TEMP/Qt/6.9.3/msvc2022_64"
           $env:Path = "$env:CMAKE_PREFIX_PATH/bin;$env:Path"
-          cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" -DCMAKE_BUILD_TYPE=Release
+          cmake -S apps/home-desktop -B build -G Ninja "-DKIT=$pwd/kit" "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           cmake --install build --prefix stage
           windeployqt --release --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
           if (!(Test-Path 'stage/bin/platforms/qwindows.dll')) { throw 'Missing Windows backend' }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" apps/home-desktop/installer.iss
-          $installer = (Resolve-Path 'dist/*.exe').Path
-          $target = Join-Path $env:RUNNER_TEMP 'Home test install'
-          $result = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw "Installer failed with $($result.ExitCode)" }
-          foreach ($relative in 'bin/crux-home.exe','bin/platforms/qwindows.dll','plasma/Crux/Plasma/plasmanative.dll','licenses/LICENSE') {
-            if ((Get-FileHash "stage/$relative").Hash -ne (Get-FileHash "$target/$relative").Hash) {
-              throw "Installed file mismatch: $relative"
-            }
-          }
-          $result = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($result.ExitCode -ne 0 -or (Test-Path "$target/bin/crux-home.exe")) { throw 'Uninstall failed' }
-      - name: Fedora package and installed graphical test
+      - name: Test Windows setup, replacement, rollback and removal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          HOME_WINDOWS_PFX: ${{ env.HOME_CHANNEL == 'preview' && secrets.HOME_WINDOWS_PFX || '' }}
+          HOME_WINDOWS_PASSWORD: ${{ env.HOME_CHANNEL == 'preview' && secrets.HOME_WINDOWS_PASSWORD || '' }}
+        run: ./apps/home-desktop/check-windows.ps1
+      - name: Fedora installation, upgrade and rollback
         if: runner.os == 'Linux'
-        run: |
-          docker run --rm --volume "$PWD:/work" -w /work fedora:44 bash -euc '
-            dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
-              qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
-              nodejs22 gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
-            cmake -S apps/home-desktop -B build -G Ninja -DKIT=/work/kit -DCMAKE_BUILD_TYPE=Release
-            cmake --build build --target crux-home --parallel 3
-            cd build
-            cpack -G RPM
-            test "$(rpm -qp --qf "%{ARCH}" ./*.rpm)" = "$(uname -m)"
-            dnf install -y ./*.rpm
-            timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" crux-home --smoke-test
-            cp ./*.rpm ../dist/
-          '
+        run: docker run --rm -e GITHUB_RUN_NUMBER --volume "$PWD:/work" -w /work fedora:44 apps/home-desktop/check-fedora
       - name: Record package checksum and source revision
         shell: bash
         run: |
+          cp build/VERSION dist/VERSION
+          printf '%s\n' "$HOME_CHANNEL" >dist/CHANNEL
           cd dist
           python3 - <<'PYTHON'
           import hashlib, os
           from pathlib import Path
-          package, = Path(".").iterdir()
+          package, = [p for p in Path(".").iterdir() if p.suffix in (".dmg", ".exe", ".rpm")]
           with package.open("rb") as stream:
               digest = hashlib.sha256()
               for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -140,3 +150,56 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 7
+
+  assemble:
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: inputs
+      - run: |
+          python3 apps/home-desktop/release.py inputs release "$GITHUB_SHA" "$HOME_VERSION" "$HOME_CHANNEL"
+          cd release && sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Home-release-${{ env.HOME_VERSION }}
+          path: release/*
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: assemble
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'CruxGarden/crux-garden' && vars.HOME_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: home-release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Home-release-${{ env.HOME_VERSION }}
+          path: release
+      - run: |
+          cd release
+          sha256sum --check SHA256SUMS
+          jq -e --arg rev "$GITHUB_SHA" --arg tag "home-v$HOME_VERSION" \
+            '.commit == $rev and .tag == $tag and .channel == "preview"' Home.json
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: release/*
+      - name: Publish a separate, versioned Home prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="home-v$HOME_VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+          gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Crux Garden Home $HOME_VERSION" --prerelease --latest=false \
+            --notes "Standalone scripted Home preview. [Installation and verification](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/apps/home-desktop/README.md)."

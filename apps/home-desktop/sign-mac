@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Only for the protected desktop release job.
+set -euo pipefail
+umask 077
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/cert.p12"; rmdir "$scratch"' EXIT
+printf '%s' "$MAC_CERT_P12" | base64 -D > "$scratch/cert.p12"
+unset MAC_CERT_P12
+env -u APPLE_APP_SPECIFIC_PASSWORD -u APPLE_ID -u APPLE_TEAM_ID \
+  apps/home-desktop/with-developer-id "$scratch/cert.p12" build installer
+unset MAC_CERT_PASSWORD
+image=installer/Crux-Garden-Home.dmg
+xcrun notarytool submit "$image" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+  --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait --timeout 20m
+xcrun stapler staple "$image"
+xcrun stapler validate "$image"
+spctl --assess --type open --context context:primary-signature "$image"

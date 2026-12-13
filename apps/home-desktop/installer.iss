@@ -1,7 +1,15 @@
+#ifndef HomeVersion
+#define HomeVersion "0.1.0"
+#endif
 [Setup]
 AppId=garden.crux.Home
 AppName=Crux Garden Home
-AppVersion=0.1.0
+AppVersion={#HomeVersion}
+VersionInfoVersion={#HomeVersion}
+#ifdef SignedBuild
+SignTool=home
+SignedUninstaller=yes
+#endif
 DefaultDirName={localappdata}\Programs\Crux Garden Home
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
