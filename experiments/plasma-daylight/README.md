@@ -25,12 +25,18 @@ Try three destinations on TV. These labels are a proposal. The old Files, Media 
 | Tab | What the viewer wants | Study example |
 | --- | --- | --- |
 | Home | Spend time with Gyro or glance at a chosen display | A quiet center, one panel or a carousel |
-| Library | Find something saved or pick up where they left off | A film with its playback position |
-| Apps | Open a tool or start an activity | Files, Photos, Music, Calendar, Games and Smart Home |
+| Library | Find something saved or pick up where they left off | A wide film with its playback position, then three covers |
+| Apps | Open a tool or start an activity | A two-row grid of eight tools and activities |
 
 A family video belongs in Library. Opening Files to rename the original or Photos to make an album starts in Apps. Keep the existing offline reading collection available within Library. Later, test pinning frequently used destinations without expanding the default row. Validate the wording with people trying to find a video, resume a book and schedule an event from the couch.
 
-Keep the header and camera steady between two occupied views. Fade and lower the outgoing panel before raising the next. Follow the latest selection, even on a quick reversal. Only move Gyro when the space it needs changes. Back returns to the chosen Home composition. Reduced motion switches directly and stops automatic paging.
+### Gyro in the header
+
+Give Library and Apps the full width between the side margins. Move the same Gyro to the center of the top row, between the tabs and player. Preserve the ring phases, live light source and conversation target. Keep a minimum stroke and a trace of pearl light in the glass so the small rings remain visible.
+
+From Home the move takes 1.22 seconds. Start the shelves after the outer ring clears their top edge. Switching between Library and Apps keeps Gyro in place. Fade and lower the outgoing panels before bringing the next set in. Follow the most recent selection, including a quick reversal. Clear the shelves before the descent. Back restores the previous Home layout and carousel position. Reduced motion switches directly and stops automatic paging.
+
+The study uses the same animated landscape for the feature and Home picture. Three original shader illustrations represent music, film and reading. In Apps, the frost and fine line icons adapt to daylight. Test whether the small rotating mark is legible from a couch and whether it distracts from browsing.
 
 ### Try it in the desktop study
 
@@ -43,7 +49,8 @@ Click the settings icon or press U. Use Up and Down to choose a row and Left and
 | Carousel | `--carousel` cycles through artwork, daily tasks and weather every 12 seconds. Click the panel or press N to advance. |
 | Sample event | `--event` shows Family game night. Add `--swap` to start with content at right. |
 | Layout chooser | `--customize` opens a temporary preview with the chooser visible. |
-| Tabs | Press Left or Right, or click a tab. Escape from Library or Apps returns Home. |
+| Tabs | Press Left or Right, or click a tab. Escape from Library or Apps returns Home. Use `--library` or `--apps` to start there. |
+| Return to a panel | `--tab-tour --tasks --swap` starts and ends with Today on the right. |
 | Film | Use one of `--layout-tour`, `--carousel-tour` or `--tab-tour` at a time. The carousel film shortens each page to 6.3 seconds. |
 
 All panel content is illustrative. The lake is drawn procedurally. The study reads no personal photos, calendar, weather or playback history. The app tiles and playback card demonstrate transitions only. Search opens the scripted Gyro interaction. The player toggles the soundscape. Typed search independent of AI, actual destinations, a Mood picker and pinning still need design and implementation.

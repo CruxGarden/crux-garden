@@ -425,7 +425,15 @@
 +        bg*=1.-.64*focusTravel*smoothstep(.61,.9,h.y);
          bg+=c*.028*exp(-1.8*l*l);
          if(paletteStyle>1.5)bg-=vec3(.13,.093,.052)*exp(-2.8*l*l);
-@@ -776,9 +791,12 @@
+@@ -492,5 +507,6 @@
+     if(form.y<1.5)radii.y=4.;
+     wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
+-    if(fixedLogo)wire=solo>=0?.049:.037;
++    // At header size hold a minimum stroke without switching materials.
++    if(fixedLogo)wire=solo>=0?.049:mix(.046,.037,smoothstep(19.,45.,unit));
+     else wire*=1.-.14*alignment;
+     if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
+@@ -776,9 +792,12 @@
  float lip=exp(-sq((abs(u)-.82)*7.5));
  float openingLight=mix(.62,1.08,opening);
 -vec3 membrane=bg*.60+petal*(.22+.28*opening+.25*ridge+.17*ribs);
@@ -440,6 +448,13 @@
 +membrane+=highlight.rgb*.28*lip*sunlit;
  ringColor=mix(membrane,mat,.16);
 
+@@ -904,4 +923,6 @@
+     }
+     if(paletteStyle>1.5)ringColor=ringColor*.70+vec3(.04,.035,.02)*clamp(p.z,0.,1.);
++    // Let the glass catch a little more pearl light at TV header size.
++    if(fixedLogo) ringColor=mix(ringColor,tint.rgb,.28*(1.-smoothstep(19.,45.,unit)));
+     rgb=mix(rgb,ringColor,coverage);
+     if(trails.w>0. && l<1.05 && glow)
 --- a/tv/Home.qml
 +++ b/tv/Home.qml
 @@ -1,3 +1,4 @@
@@ -486,7 +501,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,10 +49,95 @@
+@@ -37,10 +49,106 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers only the arrangement and content choice. Recordings and
@@ -500,9 +515,10 @@
 +    readonly property bool example: args.includes("--event")
 +    readonly property int sample: args.includes("--greeting") ? 4 : args.includes("--weather") ? 3 :
 +        args.includes("--tasks") ? 2 : args.includes("--picture") ? 1 : 0
-+    readonly property bool explicitLayout: example || sample!==0 || args.includes("--carousel") ||
++    readonly property int startTab: args.includes("--library") ? 1 : args.includes("--apps") ? 2 : 0
++    readonly property bool explicitLayout: startTab!==0 || example || sample!==0 || args.includes("--carousel") ||
 +        args.includes("--swap") || args.includes("--customize") || layoutTour || tabTour || carouselTour
-+    property int arrangement: args.includes("--swap") ? 2 : (explicitLayout && !layoutTour && !tabTour && !carouselTour) ? 1 : 0
++    property int arrangement: args.includes("--swap") ? 2 : (explicitLayout && startTab===0 && !layoutTour && !tabTour && !carouselTour) ? 1 : 0
 +    property int choice: sample
 +    property bool customizing: args.includes("--customize")
 +    onCustomizingChanged: if(customizing) activeTab=0
@@ -542,38 +558,48 @@
 +            choose(choiceRow, ((choiceRow===0 ? arrangement : choice)+step+count)%count)
 +        } else activeTab=Math.max(0,Math.min(tabs.length-1,activeTab+step))
 +    }
-+    property int shownTab: 0
++    property int shownTab: startTab
 +    property real tabVisibility: 1
 +    property real pageTime: 0
 +    readonly property bool carousel: shownTab===0 && !example && choice===0 && !layoutTour
 +    readonly property real pageDuration: carouselTour ? 6.3 : sky.pageSeconds
 +    readonly property int page: Math.floor(pageTime/pageDuration)%3
-+    readonly property int view: shownTab>0 ? shownTab+4 : (example || layoutTour) ? 8 : carousel ? page+1 : choice
++    readonly property int view: (example || layoutTour) ? 8 : carousel ? page+1 : choice
 +    // A stable frame for the carousel. Only the content changes.
 +    readonly property real fade: !carousel || systemStill || frozen || customizing ? 1 :
 +        smooth(Math.min(pageTime%pageDuration, pageDuration-pageTime%pageDuration)/sky.pageFade)
-+    readonly property bool populated: arrangement!==0 || activeTab!==0
++    readonly property bool populated: arrangement!==0
 +    readonly property real layoutTarget: populated ? (arrangement===2 ? -1 : 1) : 0
 +    property real layoutTime: layoutTarget
 +    readonly property real split: smooth(Math.abs(layoutTime))
 +    readonly property real direction: layoutTime < 0 ? -1 : 1
-+    readonly property real side: split*direction
++    readonly property real side: split*direction*(1-dock)
 +    readonly property real columnOffset: 224
 +    readonly property real contentWidth: 380
 +    readonly property real contentX: (960-contentWidth)/2-direction*columnOffset
 +    readonly property real reveal: smooth((Math.abs(layoutTime)-.45)/.55)
++    // One live Gyro. The handoff changes the projection, never its spin.
++    property real flight: startTab===0 ? 0 : 1
++    readonly property real dock: smooth(flight)
 +    readonly property real homeX: .5+side*columnOffset/960
-+    readonly property real homeY: .53
-+    readonly property real homeScale: .68
-+    Shortcut { sequence: "C"; autoRepeat: false; enabled: win.headerEnabled; onActivated: win.choose(0,win.arrangement===0?1:0) }
-+    Shortcut { sequence: "S"; autoRepeat: false; enabled: win.headerEnabled; onActivated: win.choose(0,win.arrangement===2?1:2) }
++    readonly property real homeY: .53+(headerCenter/540-.53)*dock
++    readonly property real homeScale: .68+(sky.headerScale-.68)*dock
++    readonly property real tabAlpha: smooth(tabVisibility)
++    readonly property real shelfAlpha: shownTab===0 ? 0 : tabAlpha
++    function shelfEntry(order) {
++        if (systemStill) return shelfAlpha
++        const stagger=order*sky.shelfDelay
++        return smooth((shelfAlpha-stagger)/(1-stagger))
++    }
++    Shortcut { sequence: "C"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===0?1:0) }
++    Shortcut { sequence: "S"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===2?1:2) }
 +    Shortcut { sequence: "U"; autoRepeat: false; enabled: !win.menuOpen && !win.engaged && !win.quiet; onActivated: win.customizing=!win.customizing }
 +    Shortcut { sequence: "Up"; enabled: win.customizing; onActivated: win.choiceRow=0 }
 +    Shortcut { sequence: "Down"; enabled: win.customizing; onActivated: win.choiceRow=1 }
 +    function nextPage() {
 +        pageTime=((page+1)%3)*pageDuration+sky.pageFade
 +    }
-+    Shortcut { sequence: "N"; enabled: win.headerEnabled && win.carousel && win.populated; onActivated: win.nextPage() }
++    Shortcut { sequence: "N"; enabled: win.headerEnabled && win.activeTab===0 && win.carousel && win.populated; onActivated: win.nextPage() }
      readonly property real angle: fieldTime * Math.PI / 12
      readonly property vector2d lampPosition: {
          const x=.535+.148*Math.cos(angle+.94)
@@ -584,34 +610,42 @@
 +                           y+(homeY+(.386-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
      }
      Shortcut { enabled: !win.menuOpen; sequence: "L"; onActivated: win.lit=!win.lit }
-@@ -61,5 +158,5 @@
+@@ -61,5 +169,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -108,4 +205,38 @@
+@@ -108,4 +216,46 @@
      function sceneTick(dt) {
          if (!frozen) fieldTime += dt
 +        if (tabTour && !systemStill) {
-+            const step=Math.floor(fieldTime/5)
-+            activeTab=[0,1,2,1,0][Math.min(4,step)]
++            activeTab=fieldTime<3 || fieldTime>=20 ? 0 : fieldTime<9 || fieldTime>=15 ? 1 : 2
 +        }
 +        if (carouselTour && !systemStill) arrangement=fieldTime>=1.7 && fieldTime<20.1 ? 1 : 0
 +        const step=dt/sky.tabFade
++        const target=activeTab===0 ? 0 : 1
 +        if(systemStill) {
++            flight=target
 +            shownTab=activeTab
 +            tabVisibility=1
-+        } else if (shownTab!==activeTab) {
-+            tabVisibility=Math.max(0,tabVisibility-step)
-+            if (tabVisibility===0 || reveal===0) {
-+                shownTab=activeTab
-+                pageTime=0
-+                tabVisibility=0
++        } else {
++            // Withdrawing the shelf first leaves a clear path down to Home.
++            if(target===1 || shownTab===0) {
++                const speed=dt/sky.flightSeconds
++                flight+=Math.max(-speed,Math.min(speed,target-flight))
 +            }
-+        } else if (populated || layoutTime===0 || tabVisibility>0) {
-+            tabVisibility=Math.min(1,tabVisibility+step)
++            if(shownTab!==activeTab) {
++                tabVisibility=Math.max(0,tabVisibility-step)
++                if(tabVisibility===0 || (shownTab===0 ? reveal===0 : shelfAlpha===0)) {
++                    shownTab=activeTab
++                    tabVisibility=0
++                }
++            } else if(shownTab===0 || flight>=sky.shelfStart) {
++                // At this point the entire outer ring clears the shelf.
++                tabVisibility=Math.min(1,tabVisibility+step)
++            }
 +        }
 +        if(!frozen && !systemStill && !customizing && !quiet && !engaged && carousel && populated)
 +            pageTime+=dt
@@ -630,13 +664,13 @@
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,4 +254,5 @@
+@@ -123,4 +273,5 @@
      }
      function toggleHome() {
 +        if (customizing) { customizing=false; return }
          returning = false
          if (engaged) leave()
-@@ -133,15 +265,19 @@
+@@ -133,15 +284,19 @@
      readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
      function activateHome() {
 -        if (menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
@@ -659,7 +693,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -158,12 +294,8 @@
+@@ -158,12 +313,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -672,7 +706,7 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -214,6 +346,15 @@
+@@ -214,6 +365,15 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -680,8 +714,8 @@
 +    readonly property real railInset: 60
 +    readonly property var tabs: ["Home","Library","Apps"]
 +    readonly property bool headerEnabled: !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
-+    property int activeTab: 0
-+    property real highlightPosition: 0
++    property int activeTab: startTab
++    property real highlightPosition: startTab
 +    readonly property real tabPitch: 79
 +    readonly property real railHeight: 38
 +    readonly property real railWidth: 74
@@ -690,7 +724,7 @@
 +    readonly property real headerCenter: 43
      FrameAnimation { running: !controlled && !capture && win.visible; onTriggered: win.tick(frameTime) }
      Shortcut { sequence: "Space"; autoRepeat: false; onActivated: win.activateHome() }
-@@ -237,6 +378,34 @@
+@@ -237,6 +397,34 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -725,20 +759,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +416,5 @@
+@@ -247,4 +435,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +435,5 @@
+@@ -265,5 +454,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(.912-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,9 +451,62 @@
+@@ -281,9 +470,62 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -801,16 +835,17 @@
 +        }
      }
      component Label: Text {
-@@ -305,4 +528,5 @@
+@@ -305,4 +547,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +540,10 @@
+@@ -316,7 +559,11 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
++        property real tileOpacity: 0
          property vector4d region: Qt.vector4d(origin.x, origin.y, width, height)
          property vector4d camera: Qt.vector4d(vista.width,vista.height,vista.scene,win.elapsed)
          property variant panorama: vista.panorama
@@ -818,14 +853,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +551,5 @@
+@@ -324,5 +571,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +557,9 @@
+@@ -330,7 +577,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -838,14 +873,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +573,5 @@
+@@ -344,5 +593,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +579,6 @@
+@@ -350,6 +599,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -854,7 +889,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +589,6 @@
+@@ -360,6 +609,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -863,7 +898,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +601,192 @@
+@@ -372,93 +621,272 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -922,8 +957,8 @@
 +            id: content
 +            width: win.contentWidth; height: 235
 +            x: win.contentX-win.direction*(win.sky.entryOffset*(1-win.reveal)+480*win.greetingTravel)
-+            y: win.homeY*parent.height-height/2+win.sky.lift*(1-win.smooth(win.tabVisibility))
-+            opacity: win.reveal*win.smooth(win.tabVisibility)*(1-win.smooth(win.greetingTravel/.64))
++            y: .53*parent.height-height/2+win.sky.lift*(1-win.tabAlpha)
++            opacity: win.shownTab===0 ? win.reveal*win.tabAlpha*(1-win.dock)*(1-win.smooth(win.greetingTravel/.64)) : 0
 +            visible: opacity>0
 +            Label {
 +                visible: win.view===4
@@ -950,7 +985,7 @@
 +                Silver {
 +                    origin: Qt.point(content.x,content.y)
 +                    corner: win.sky.displayRadius; gauge: win.sky.railGauge
-+                    artwork: win.view===2 || win.view===6 ? -win.sky.panelOpacity : win.view
++                    artwork: win.view===2 ? -win.sky.panelOpacity : win.view
 +                }
 +                Item {
 +                    visible: win.view===2
@@ -980,41 +1015,16 @@
 +                    Label { x: 26; y: 181; text: "High 68°     Low 49°"; color: win.sw[10] }
 +                }
 +                Item {
-+                    visible: win.view===5 || win.view===8
++                    visible: win.view===8
 +                    Label {
 +                        x: 25; y: 158; color: win.sw[5]
-+                        text: win.view===5 ? "CONTINUE WATCHING   ·   18 MIN LEFT" : "TONIGHT   ·   7:30 PM"
++                        text: "TONIGHT   ·   7:30 PM"
 +                        font.pixelSize: win.sky.eventTimeSize; font.letterSpacing: win.sky.eventTracking
 +                    }
 +                    Label {
 +                        x: 23; y: 174; color: win.sw[10]
-+                        text: win.view===5 ? "Across the Stillwater" : "Family game night"
++                        text: "Family game night"
 +                        font.family: wordmarkFamily; font.pixelSize: win.sky.eventSize
-+                    }
-+                    Rectangle {
-+                        visible: win.view===5
-+                        x: 25; y: 218; width: 330; height: 2; color: win.sky.separator
-+                        Rectangle { width: parent.width*.62; height: parent.height; color: win.sw[5] }
-+                    }
-+                }
-+                Grid {
-+                    x: 16; y: 21; columns: 3
-+                    visible: win.view===6
-+                    Repeater {
-+                        model: [
-+                            ["Files","M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22"],
-+                            ["Photos","M12 11 C-1 -4 25 -4 12 11 M13 12 C28 -1 28 25 13 12 M12 13 C25 28 -1 28 12 13 M11 12 C-4 25 -4 -1 11 12"],
-+                            ["Music","M9 17 V5 L21 2 V14 M9 9 L21 6 M9 17 A3.5 3 0 1 1 2 17 A3.5 3 0 1 1 9 17 M21 14 A3.5 3 0 1 1 14 14 A3.5 3 0 1 1 21 14"],
-+                            ["Calendar","M4 5 H20 Q22 5 22 7 V19 Q22 21 20 21 H4 Q2 21 2 19 V7 Q2 5 4 5 M7 3 V7 M17 3 V7 M2 10 H22 M7 15 H11"],
-+                            ["Games","M5 6 C1 6 0 21 3 20 L8 16 H16 L21 20 C24 21 23 6 19 6 Z M5 11 H10 M7.5 8.5 V13.5 M16 12 H16.5 M18 10 H18.5"],
-+                            ["Smart Home","M2 11 L12 2 L22 11 M5 9 V21 H19 V9 M9 21 V14 H15 V21"]
-+                        ]
-+                        delegate: Item {
-+                            required property var modelData
-+                            width: 116; height: 96
-+                            Icon { anchors.horizontalCenter: parent.horizontalCenter; y: 14; width: 29; weight: 1.35; pathData: parent.modelData[1]; inkColor: win.mint }
-+                            Label { anchors.horizontalCenter: parent.horizontalCenter; y: 53; text: parent.modelData[0] }
-+                        }
 +                    }
 +                }
 +            }
@@ -1066,6 +1076,111 @@
 -        Pane {
 -            id: searchPanel
 -            x: 64-440*win.searchTravel; y: 293; width: 326; height: 54; radius: 27
++        // The header is shared. Both destinations get the entire usable stage.
++        Item {
++            id: gallery
++            x: win.railInset
++            y: 88+win.sky.lift*win.greetingTravel
++            width: parent.width-2*x; height: 407
++            opacity: 1-win.smooth(win.greetingTravel/.57)
++            visible: win.shelfAlpha>0 && opacity>0
++            Item {
++                id: feature
++                width: gallery.width; height: 217
++                visible: win.shownTab===1
++                opacity: win.shelfEntry(0)
++                y: win.sky.lift*(1-opacity)
++                Silver {
++                    origin: Qt.point(gallery.x,gallery.y+feature.y)
++                    corner: win.sky.displayRadius; gauge: win.sky.railGauge
++                    artwork: 5
++                }
++                Label {
++                    x: 34; y: 47
++                    text: "CONTINUE WATCHING"
++                    color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
++                    font.letterSpacing: win.sky.featureTracking
++                }
++                Label {
++                    x: 31; y: 69; text: "Across the Stillwater"
++                    color: win.sw[10]; font.family: wordmarkFamily; font.pixelSize: win.sky.featureSize
++                }
++                Icon {
++                    x: 31; y: 142; width: 20; inkColor: win.sw[10]; solid: true
++                    pathData: "M7 4 L20 12 L7 20 Z"
++                }
++                Rectangle {
++                    x: 61; y: 151; width: 130; height: 3; radius: 1.5; color: win.sky.separator
++                    Rectangle { width: parent.width*.62; height: parent.height; radius: parent.radius; color: win.sw[5] }
++                }
++                Label { x: 206; y: 142; text: "18 min left"; color: win.sw[10] }
++            }
++            Repeater {
++                model: win.shownTab===1 ? [["MUSIC","Tidal Forms"],["FILM","The Far Shore"],["BOOK","The Glasshouse"]] : []
++                delegate: Item {
++                    id: cover
++                    required property int index
++                    required property var modelData
++                    width: (gallery.width-36)/3; height: 172
++                    opacity: win.shelfEntry(index+1)
++                    x: index*(width+18); y: gallery.height-height+win.sky.lift*(1-opacity)
++                    Silver {
++                        origin: Qt.point(gallery.x+cover.x,gallery.y+cover.y)
++                        artwork: 10+cover.index
++                        corner: win.sky.tileRadius; gauge: win.sky.railGauge
++                    }
++                    Label {
++                        x: 20; y: 107; text: cover.modelData[0]
++                        color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
++                        font.letterSpacing: win.sky.coverTracking
++                    }
++                    Label {
++                        x: 19; y: 123; text: cover.modelData[1]
++                        color: win.sw[10]; font.family: wordmarkFamily; font.pixelSize: win.sky.coverSize
++                    }
++                }
++            }
++            Item {
++                visible: win.shownTab===2
++                Repeater {
++                    model: [
++                        ["Files","M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22"],
++                        ["Photos","M12 11 C-1 -4 25 -4 12 11 M13 12 C28 -1 28 25 13 12 M12 13 C25 28 -1 28 12 13 M11 12 C-4 25 -4 -1 11 12"],
++                        ["Music","M9 17 V5 L21 2 V14 M9 9 L21 6 M9 17 A3.5 3 0 1 1 2 17 A3.5 3 0 1 1 9 17 M21 14 A3.5 3 0 1 1 14 14 A3.5 3 0 1 1 21 14"],
++                        ["Films","M4 4 H20 Q22 4 22 6 V18 Q22 20 20 20 H4 Q2 20 2 18 V6 Q2 4 4 4 M10 9 L15 12 L10 15 Z"],
++                        ["Calendar","M4 5 H20 Q22 5 22 7 V19 Q22 21 20 21 H4 Q2 21 2 19 V7 Q2 5 4 5 M7 3 V7 M17 3 V7 M2 10 H22 M7 15 H11"],
++                        ["Games","M5 6 C1 6 0 21 3 20 L8 16 H16 L21 20 C24 21 23 6 19 6 Z M5 11 H10 M7.5 8.5 V13.5 M16 12 H16.5 M18 10 H18.5"],
++                        ["Books","M12 6 Q7 3 2 5 V19 Q7 17 12 20 Q17 17 22 19 V5 Q17 3 12 6 V20"],
++                        ["Smart Home","M2 11 L12 2 L22 11 M5 9 V21 H19 V9 M9 21 V14 H15 V21"]
++                    ]
++                    delegate: Item {
++                        id: appTile
++                        required property int index
++                        required property var modelData
++                        readonly property int row: Math.floor(index/4)
++                        width: (gallery.width-54)/4; height: (gallery.height-18)/2
++                        opacity: win.shelfEntry(row*2+.5*(index%4))
++                        x: (index%4)*(width+18)
++                        y: row*(height+18)+win.sky.lift*(1-opacity)
++                        Silver {
++                            origin: Qt.point(gallery.x+appTile.x,gallery.y+appTile.y)
++                            corner: win.sky.displayRadius; gauge: win.sky.railGauge
++                            tileOpacity: win.sky.tileOpacity
++                        }
++                        Icon {
++                            anchors.horizontalCenter: parent.horizontalCenter
++                            y: 51; width: win.sky.appIconSize; weight: win.sky.appStroke
++                            pathData: appTile.modelData[1]; inkColor: win.mint
++                        }
++                        Label {
++                            anchors.horizontalCenter: parent.horizontalCenter
++                            y: 116; text: appTile.modelData[0]
++                            font.pixelSize: win.sky.appLabelSize
++                        }
++                    }
++                }
++            }
++        }
 +        Item {
 +            id: player
 +            anchors.right: utilities.left
@@ -1135,9 +1250,14 @@
 +            }
          }
      }
-@@ -469,7 +797,23 @@
+@@ -469,7 +897,28 @@
          onClicked: win.toggleHome()
      }
++    // The gallery is illustrative. A tile tap must not dismiss the header.
++    MouseArea {
++        enabled: win.headerEnabled && win.shownTab!==0
++        x: win.railInset; y: 88; width: 840; height: 408
++    }
 +    Repeater {
 +        model: win.tabs
 +        delegate: MouseArea {
@@ -1160,15 +1280,15 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -480,5 +824,6 @@
+@@ -480,5 +929,6 @@
      MouseArea {
          enabled: !win.engaged && !win.quiet
 -        x: 559; y: 84; width: 276; height: 276
-+        width: 376*win.homeScale; height: width
++        width: Math.max(48,376*win.homeScale); height: width
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +832,39 @@
+@@ -487,8 +937,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1182,7 +1302,7 @@
          onClicked: win.enter()
 +    }
 +    MouseArea {
-+        enabled: win.headerEnabled && win.carousel && win.populated
++        enabled: win.headerEnabled && win.activeTab===0 && win.carousel && win.populated
 +        x: content.x; y: content.y; width: content.width; height: content.height
 +        cursorShape: Qt.PointingHandCursor
 +        Accessible.role: Accessible.Button
@@ -1210,7 +1330,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -525,9 +901,9 @@
+@@ -525,9 +1006,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -1222,7 +1342,7 @@
 +            Label { text: win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -543,5 +919,5 @@
+@@ -543,5 +1024,5 @@
                  font.pixelSize: 31
                  opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
 -                text: modelData[2]
@@ -1231,15 +1351,16 @@
              }
 --- a/tv/silver.frag
 +++ b/tv/silver.frag
-@@ -11,4 +11,7 @@
+@@ -11,4 +11,8 @@
     vec4 pearl;
     vec4 dark;
 +   float edgeMix;
 +   float sheen;
 +   float artwork;
++   float tileOpacity;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -61,4 +64,55 @@
+@@ -61,4 +65,117 @@
      return color*.91+vec3(.044,.068,.075)+pearl.rgb*.16*pow(abs(a),6.);
  }
 +// Sample event artwork. The ridgelines and their reflection share one profile.
@@ -1293,14 +1414,84 @@
 +    return sky+.021*(grain-.5);
 +}
 +
++// Original studies for the sample library, rendered at display resolution.
++vec3 coverArt(vec2 uv, float kind){
++    vec2 p=(uv-vec2(.59,.37))*vec2(region.z/region.w,1.);
++    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
++    vec3 col=vec3(.025,.062,.09);
++    if(kind==10.){
++        // A stack of fine ocean swells.
++        for(int i=0;i<6;i++){
++            float n=float(i);
++            float h=p.y+.13-.077*n+.11*sin(5.*p.x+n*.72)+.08*sin(p.x*7.-n*.45);
++            float phase=h*123.+5.*n;
++            vec3 dye=mix(vec3(.06,.68,.62),vec3(.47,.44,.94),.5+.5*cos(n+3.*p.x));
++            col+=dye*(.08+.19*pow(.5+.5*cos(phase),3.))*exp(-abs(h)*12.);
++            col+=dye*.34*exp(-abs(h)*129.);
++        }
++    }else if(kind==11.){
++        // A crescent over a ridgeline.
++        vec2 s=p-vec2(.04,-.026);
++        float r=length(s);
++        float d=r-.222;
++        float sun=exp(-length(s-vec2(-.145,-.165))*6.);
++        col+=vec3(.56,.221,.08)*exp(-abs(d)*4.)+vec3(.26,.14,.16)*sun;
++        float mask=smoothstep(-.004,.004,d);
++        col=mix(vec3(.08,.055,.09),col,mask);
++        col+=vec3(1.,.72,.41)*(.15+1.8*sun)*exp(-abs(d)*118.);
++        col+=mask*vec3(.95,.69,.34)*sun*.62;
++        vec2 cell=p*44.;
++        vec2 id=floor(cell);
++        float star=seed(dot(id,vec2(73.,17.)));
++        float offset=length(fract(cell)-vec2(seed(star*12.),seed(star*19.)));
++        col+=mask*.68*smoothstep(.84,1.,star)*exp(-sq(offset*7.));
++        for(int i=0;i<4;i++){
++            float k=float(i);
++            float x=uv.x+3.*k;
++            float edge=.55+k*.067+.073*softNoise(x*6.)+.019*softNoise(x*30.)-.34*abs(uv.x-.57);
++            col=mix(col,vec3(.22,.13,.16)*(1.-.25*k),smoothstep(edge-.004,edge+.004,uv.y));
++        }
++    }else{
++        // Translucent overlapping seed pods in a jade field.
++        col+=vec3(.037,.16,.072)*exp(-length(p)*2.);
++        for(int i=0;i<13;i++){
++            float k=float(i);
++            float a=k*2.4;
++            vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*p;
++            float size=.46-.024*k;
++            float d=length((q-vec2(size*.71,0.))*vec2(1.,2.25))/size-.87;
++            vec3 leaf=mix(vec3(.16,.8,.62),vec3(.91,.88,.45),.5+.5*cos(a+q.y*12.));
++            col=mix(col,leaf*(.3+.2*cos(17.*q.y)),.38*(1.-smoothstep(-.2,.02,d)));
++            col+=leaf*(.4*exp(-abs(d)*57.)+.14*exp(-abs(d)*10.));
++        }
++    }
++    float shade=smoothstep(.18,.8,uv.y)*(.98-.32*uv.x);
++    return mix(col,vec3(.013,.05,.06),shade)+.038*grain;
++}
++
++vec3 tile(vec2 uv,vec3 base){
++    float phase=region.x*.007+region.y*.013;
++    float edge=length((uv-vec2(.5+.34*sin(phase),-.59))*vec2(.82,1.));
++    vec3 sheen=.5+.5*cos(vec3(1.,0.,-1.)+vec3(phase+edge*3.));
++    return base+sheen*(.075*exp(-sq((edge-.71)*9.))+.035*exp(-sq((edge-.77)*44.)));
++}
++
  void main(){
      vec2 sz=region.zw;
-@@ -76,4 +130,18 @@
+@@ -76,4 +193,26 @@
      float halfAA=.76*aa;
      float cover=smoothstep(-halfAA,halfAA,sd);
 +    if(artwork>.5){
 +        vec2 at=qt_TexCoord0;
-+        vec3 illustration=lake(at);
++        vec3 illustration;
++        if(artwork>=10.) illustration=coverArt(at,artwork);
++        else {
++            illustration=lake(at);
++            if(artwork==5.) {
++                illustration*=.16+.84*smoothstep(.11,.67,at.x);
++                illustration+=vec3(.015,.038,.04);
++            }
++        }
 +        if(artwork==3.){
 +            // Amber haze behind the sample forecast.
 +            illustration=lake(at*.76+vec2(.083,.015));
@@ -1314,7 +1505,7 @@
 +    }
      float inset=max(0.,sd-w);
      float gl=exp(-sq((inset-1.)/1.8));
-@@ -81,8 +149,9 @@
+@@ -81,8 +220,10 @@
      float top=1.-qt_TexCoord0.y;
      float light=.28+.72*top;
 -    float alpha=.21+.10*top+.22*gl;
@@ -1322,13 +1513,14 @@
 -    c+=pearl.rgb*.23*pow(top,7.);
 -    c+=pearl.rgb*(.28*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
 +    // Keep fine labels legible as darker leaves move under the pane.
-+    float alpha=artwork<0. ? -artwork : .19+.19*top+.14*gl;
++    float alpha=tileOpacity>0. ? tileOpacity : (artwork<0. ? -artwork : .19+.19*top+.14*gl);
 +    vec3 c=mix(dark.rgb,front*vec3(.74,.91,1.),light*.11*sheen);
 +    c+=vec3(.71,.91,.64)*.062*sheen*pow(top,7.);
 +    c+=vec3(.58,.9,.61)*sheen*(.12*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
++    if(tileOpacity>0.) c=tile(qt_TexCoord0,c);
      float lip=1.-smoothstep(w-halfAA,w+halfAA,sd);
      if(lip>0.){
-@@ -104,5 +173,6 @@
+@@ -104,5 +245,6 @@
          alloy+=vec3(.84,.94,.99)*(.15*facing*line+.31*glint*line);
          alloy+=pearl.rgb*(.09+.25*pow(.5+.5*cos(xy.x*15.+xy.y*5.+camera.w*.51),22.));
 -        c=mix(c*alpha,alloy,lip);
@@ -1338,7 +1530,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,54 @@
+@@ -5,2 +5,67 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -1363,7 +1555,20 @@
 +    separator: "#59dcf0e5",
 +    pageSeconds: 12,
 +    pageFade: .43,
-+    tabFade: .33,
++    tabFade: .38,
++    headerScale: .112,
++    flightSeconds: 1.22,
++    shelfStart: .80,
++    shelfDelay: .075,
++    featureSize: 43,
++    coverSize: 24,
++    appLabelSize: 18,
++    appStroke: 1.2,
++    appIconSize: 46,
++    tileRadius: 20,
++    tileOpacity: .84,
++    featureTracking: 2,
++    coverTracking: 1.55,
 +    lift: 22,
 +    surface: "#f01b3833",
 +    rule: "#467fc5b2",

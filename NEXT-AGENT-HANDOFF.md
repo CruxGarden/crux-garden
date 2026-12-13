@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Gyro in the header](experiments/plasma-daylight/README.md#gyro-in-the-header).** Daniel suggested giving Library and Apps the entire content area. In the native study the live Gyro moves to the center of the top row. Both tabs use the available width, and returning Home restores the chosen layout. Try the small rotating mark from the couch before deciding. This is a design experiment with sample content. The public builds are unchanged.
+
 **December 13 · [Home navigation and display](experiments/plasma-daylight/README.md#home-layout).** Daniel wants an open header with frost only on the active tab, a customizable Home and animated panel changes. Center Gyro when Home is empty. Offer either side for a single display or a carousel. The study moves playback to the top and softens nearby flowers until idle. Try Home, Library and Apps to reduce overlap. The labels and optional pinned shortcuts are proposals. Validate finding a film, resuming a book and scheduling an event on TV. Integrations and public builds remain unchanged.
 
 **December 13 · [Frosted Plasma panels](experiments/plasma-daylight/README.md#frosted-panels).** Daniel wants a quieter, unified surface so Gyro and the forest lead. The native study uses deep eucalyptus at night, muted sage by day and less reflected light on night rims. Use `--night` to hold the dark treatment or `--sunrise` to compare the two. The released Mood is unchanged.
@@ -117,6 +119,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+**December 13 · [Header transition verification](experiments/plasma-daylight/README.md#gyro-in-the-header).** On M3 Pro with Qt 6.9.3, checked all six inputs against a fresh patch application, the embedded scene and a conversation round trip from both `--library --night` and `--apps`. An isolated QML fixture caught early shelf entry. Delaying it until 80% of the 1.22-second ascent kept the panel clear of the rings at simulated 24, 30, 60 and 120 Hz. Tested rapid reversal, reduced motion and returning to a saved side. The centered `--tab-tour` and `--tab-tour --tasks --swap` films each decoded to 720 frames at 1080p30. Media stays outside Git.
 
 **December 13 · [Home navigation verification](experiments/plasma-daylight/README.md#home-layout).** Rebuilt the opt-in Qt 6.9.3 scene on M3 Pro. All six patched inputs matched after applying the patch to the original kit. Checked the embedded scene and Home → Gyro → Home on centered night and reversed event layouts. An isolated QML fixture verified preference round-trip, temporary preview isolation, outgoing-before-incoming order, manual paging with reduced motion and return to center. Decoded 720 frames each for the tab, carousel and layout tours at 1080p30. Keep videos outside Git. Press U in the study for the chooser. Use explicit layout flags for captures. The sample data and destinations are illustrative. Check contrast during sunrise on a physical TV before integration.
 
