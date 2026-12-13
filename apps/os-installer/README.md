@@ -1,5 +1,7 @@
 # Crux Garden Installer
 
+[Linux compatibility and downloads](../../docs/projects/linux.md)
+
 Internal native Qt preview for preparing [Crux Garden OS](../../docs/projects/os/preview.md) installation media. It uses the [Home source kit](../home-desktop/source-kit) for Gyro, the forest, fonts and shaders. The host computer can be different from the machine that will run Crux Garden.
 
 ## Try the helper
@@ -19,6 +21,8 @@ The app embeds the OS preview public key. OpenSSL verifies the signed channel an
 The installer cannot establish freshness on a new machine or after its local settings are removed. Key rotation, interrupted-process cleanup, package signing, independent machine tests and physical drive tests remain open. The helper authenticates OS images. Its own internal Mac build uses an ad hoc signature and has no Apple notarization. Keep it private.
 
 ## Build and test
+
+For the internal Fedora 44 RPM, use the [two-container check](check-fedora) on x86_64 or aarch64 as shown in [CI](../../.github/workflows/os-installer.yml). The build uses CPack, system Qt, OpenSSL and Zstandard. A fresh container installs the RPM, opens the installed app as an ordinary user under Xvfb and checks signed OS metadata after install, upgrade and downgrade. Removal must preserve the test profile. The workflow retains the candidate, checksum, source revision, dependency list and screenshots for seven days. The checksum detects corruption only. The Ubuntu job checks source compatibility.
 
 Use the [existing Home build recipe](../home-desktop/README.md#build) through source kit creation. The following assumes the kit is in $out/kit/src. Install Qt 6.8+ with Quick, Quick Controls, Shader Tools and Network, CMake, Ninja, OpenSSL 3 and Zstandard development files. See [CI](../../.github/workflows/os-installer.yml) for platform configuration.
 

@@ -1,5 +1,7 @@
 # Crux Garden
 
+[Linux compatibility and downloads](docs/projects/linux.md)
+
 **New to this checkout?** Read the [agent guide](AGENTS.md), [Home architecture](docs/projects/home/README.md) and [Crux Garden OS plan](docs/projects/os/README.md). The device direction is Qt Quick on an image-based Linux system. Fedora bootc is the first candidate to validate.
 
 ## Try Crux Garden OS

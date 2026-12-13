@@ -1,5 +1,7 @@
 # Crux Garden Home
 
+[Linux compatibility and downloads](../linux.md)
+
 Home is the interface people use on a household Garden. The first goal is a useful local computer that works without a cloud account, including when AI is off.
 
 The [standalone Qt preview](../../../apps/home-desktop/README.md) integrates the [living Plasma forest](../../../experiments/plasma-garden/README.md). The current OS image retains the earlier backdrop.

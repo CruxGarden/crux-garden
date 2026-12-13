@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Linux compatibility](docs/projects/linux.md).** Start Home and Installer together on Fedora 44 with native x86_64 and aarch64 RPMs. Both remain internal. The signed OS preview targets x86_64 and ARM64 UEFI independently of the host distro.
+
 **December 13, 2026 · [Home Qt source review](experiments/home-audit/sources/README.md#reconstructing-the-sdk-revisions).** Changing only Git committer timestamps reproduced the Qt Declarative SDK revision and the Qt Multimedia tag hashes for Mac and Windows. Each four-module audit now accounts for 46,964 file hashes, including one inferred metadata file. Both checks still require review. Keep public Home distribution disabled.
 
 **December 13, 2026 · [Crux Garden Installer](apps/os-installer/README.md).** Native preview in [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Builds and tests passed on [Mac](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800891), [Windows](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800897) and [Ubuntu](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800911). The internal Apple Silicon DMG verified the live alpha.7 ISO. The helper delegates drive selection and flashing to balenaEtcher. Keep it private pending signing, notice review and physical media testing. No change to OS publishing.
@@ -79,6 +81,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · Added [Installer RPM checks](apps/os-installer/check-fedora) for both Home architectures. Local Mac CTest and live alpha.7 authentication passed. Check both Fedora jobs before treating the RPMs as tested. No signing or publication changes.
 
 - December 13, 2026 · Rechecked eight pinned Qt archives. Git independently reproduced both candidate IDs. Each SDK accounted for 46,963 direct records plus the Qt Multimedia tag and 123 license texts. Mixed-platform input was rejected. Both Git reports exited 3 because the exact vendor inputs remain open. Passed 22 audit and 28 Home tests. No package rebuild, release change or TV access. Next compare actual deployed package inventories and notices with the audited SDKs and verify the vendor build inputs. Keep signing and recovery gates intact.
 

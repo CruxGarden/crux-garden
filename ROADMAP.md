@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Linux compatibility](docs/projects/linux.md).** Start Home and Installer together on Fedora 44 with native x86_64 and aarch64 RPMs. Both remain internal. The signed OS preview targets x86_64 and ARM64 UEFI independently of the host distro.
+
 **December 13, 2026 · [Home Qt source review](experiments/home-audit/sources/README.md#reconstructing-the-sdk-revisions).** Changing only Git committer timestamps reproduced the Qt Declarative SDK revision and the Qt Multimedia tag hashes for Mac and Windows. Each four-module audit now accounts for 46,964 file hashes, including one inferred metadata file. Both checks still require review. Keep public Home distribution disabled.
 
 **December 13, 2026 · [Crux Garden Installer](apps/os-installer/README.md).** Native preview in [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Builds and tests passed on [Mac](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800891), [Windows](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800897) and [Ubuntu](https://github.com/CruxGarden/crux-garden/actions/runs/49127820254/job/151123800911). The internal Apple Silicon DMG verified the live alpha.7 ISO. The helper delegates drive selection and flashing to balenaEtcher. Keep it private pending signing, notice review and physical media testing. No change to OS publishing.
@@ -173,6 +175,8 @@ December 11 · Native visual prototype implemented. Shared appearance values, op
 - For OS distribution, review Fedora branding, redistribution, source retention and installer notices. Establish scheduled security rebuilds with reviewed base updates, vulnerability monitoring, and automatic VM install, update and rollback tests before promotion. Rehearse key replacement, Secure Boot, recovery and hardware qualification before opening a stable channel. The helper's weekly check only tests the installer and preview metadata.
 
 ## Standalone Home distribution
+
+Use [one Linux support list](docs/projects/linux.md) for both desktop apps. Defer AppImage, Flatpak and other distro packages until both programs can be tested and maintained together. Keep direct OS downloads available independently.
 
 **Internal preview · [ADR 0103](docs/adr/0103-home-desktop-distribution.md) · [Build and install](apps/home-desktop/README.md).** Target macOS Apple Silicon, Windows x64 and Fedora 44 x86-64 and ARM64 using the same prepared Home scene. The [workflow](.github/workflows/home-desktop.yml) assembles tested packages and the corresponding app source. Keep signing, provenance, release tags, updates and recovery independent of [the OS](docs/adr/0102-os-preview-trust.md).
 

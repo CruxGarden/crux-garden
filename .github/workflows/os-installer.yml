@@ -93,3 +93,42 @@ jobs:
           cmake --build build --parallel 3
           ctest --test-dir build --output-on-failure
           build/check-installer os/poc/preview.pem --live
+  fedora:
+    needs: kit
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    name: Fedora 44 installer (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: installer-input
+      - name: Package and exercise the installed RPM in separate Fedora containers
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          mkdir kit baseline dist
+          tar xzf Home-sources.tar.gz -C kit
+          for phase in build test; do
+            docker run --rm -e GITHUB_RUN_NUMBER -v "$PWD:/work" -w /work \
+              fedora:44 apps/os-installer/check-fedora "$phase"
+          done
+          cd dist
+          printf '%s\n' "$GITHUB_SHA" > SOURCE
+          sha256sum ./*.rpm > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Installer-preview-fedora-44-${{ matrix.arch }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
