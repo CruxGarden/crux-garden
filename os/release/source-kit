@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Run at the repository root after npm ci.
+set -euo pipefail
+out=$1
+pin=09ecfb73c589634b108802287496139591a5b886
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+os/poc/check
+git init -q "$out/upstream"
+git -C "$out/upstream" fetch --depth 1 https://github.com/CruxGarden/plasma-ui.git "$pin"
+git -C "$out/upstream" archive "$pin" -- plasma-native src package.json LICENSE |
+  gzip -1 > "$out/plasma.tar.gz"
+os/poc/prepare "$out/src" "$out/plasma.tar.gz"
+COPYFILE_DISABLE=1 tar czf "$out/Home-sources.tar.gz" -C "$out/src" tv fonts plasma-src LICENSE \
+  -C "$PWD" os/poc os/release/build-guest

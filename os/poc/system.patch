@@ -1,0 +1,58 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -1,3 +1,4 @@
++#include "OsControls.h"
+ #include "capture.h"
+ #include "check.h"
+ #include "host.h"
+@@ -50,4 +51,6 @@
++  OsControls controls;
+   QQmlApplicationEngine engine;
++  engine.rootContext()->setContextProperty("osControls", &controls);
+   engine.addImportPath(QDir::current().absoluteFilePath("plasma"));
+   engine.rootContext()->setContextProperty("scenePath",QUrl::fromLocalFile(QDir::currentPath()+"/").toString());
+   engine.rootContext()->setContextProperty("quietMode",qEnvironmentVariableIsSet("QUIET"));
+@@ -174,6 +177,7 @@
+     return 2;
+   auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+   if (television) {
++    controls.attach(window);
+     QScreen *target=output=="auto" ? app.primaryScreen() : nullptr;
+     for (auto screen : app.screens()) {
+       qInfo() << "Available output" << screen->name() << screen->geometry();
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3,7 +3,7 @@
+ set(CMAKE_CXX_STANDARD 17)
+ find_package(Qt6 6.7 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools Multimedia Test)
+ qt_standard_project_setup()
+-qt_add_executable(gyro main.cpp host.h)
++qt_add_executable(gyro main.cpp host.h OsControls.h)
+ target_link_libraries(gyro PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test)
+ if(APPLE)
+   enable_language(OBJCXX)
+--- a/Home.qml
++++ b/Home.qml
+@@ -97,11 +97,17 @@
+     readonly property real searchEdge: searchPanel.x+searchPanel.width
+     readonly property real dockEdge: Math.min(navBar.y,player.y)
+     FrameAnimation { running: !controlled && win.visible; onTriggered: win.tick(Math.min(frameTime,.05)) }
+-    Shortcut { sequence: "Space"; onActivated: win.engaged ? win.leave() : win.enter() }
+-    Shortcut { sequence: "Escape"; onActivated: win.leave() }
+-    Shortcut { sequence: "Return"; onActivated: win.engaged ? win.leave() : win.enter() }
+-    Shortcut { sequence: "Enter"; onActivated: win.engaged ? win.leave() : win.enter() }
+-    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
++    Shortcut { sequence: "Space"; autoRepeat: false; onActivated: systemPanel.opened ? systemPanel.select(systemPanel.choice) : win.engaged ? win.leave() : win.enter() }
++    Shortcut { sequence: "Escape"; autoRepeat: false; onActivated: systemPanel.opened ? systemPanel.cancel() : win.leave() }
++    Shortcut { sequence: "Return"; autoRepeat: false; onActivated: systemPanel.opened ? systemPanel.select(systemPanel.choice) : win.engaged ? win.leave() : win.enter() }
++    Shortcut { sequence: "Enter"; autoRepeat: false; onActivated: systemPanel.opened ? systemPanel.select(systemPanel.choice) : win.engaged ? win.leave() : win.enter() }
++    Shortcut { sequence: "Q"; autoRepeat: false; onActivated: systemPanel.openMenu() }
++    OsPanel {
++        id: systemPanel
++        home: win
++        width: 960; height: 540; anchors.centerIn: parent
++        z: 100
++    }
+     Presence { id: soul; mood: win.tokens; manual: true }
+     // Preserve the TV composition on other aspect ratios.
+     Item {

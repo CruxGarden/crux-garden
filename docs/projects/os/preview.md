@@ -1,0 +1,75 @@
+# Crux Garden OS · Signed previews
+
+[Download the guide as a PDF](Crux-Garden-OS-Signed-Preview.pdf)
+
+## Download and verify
+
+Start with a virtual machine (VM) or a spare drive. This 0.2 preview opens a scripted Home and Gyro demo. Back up your files before installing. **0.1.0-alpha.1** has no updater and needs a fresh install.
+
+### Pick an image
+
+Open [GitHub Releases](https://github.com/CruxGarden/crux-garden/releases) and choose the newest Crux Garden OS 0.2 preview. Download one image plus **SHA256SUMS** and **SHA256SUMS.sig** from that release.
+
+**x86_64** for Intel or AMD UEFI computers and VMs. **arm64** for compatible 64-bit ARM UEFI machines and VMs. Individual boards require suitable firmware and drivers. Physical hardware, Secure Boot and direct Mac installation remain unverified.
+
+**.iso** for a USB installer or virtual DVD. **.raw.zst** for a preinstalled system you write directly to a dedicated disk.
+
+### Check the signature and file
+
+Get [preview.pem](../../../os/poc/preview.pem) from a trusted checkout. In the download folder, run these commands using OpenSSL on Linux, macOS or Windows with WSL. Replace IMAGE with your exact downloaded filename.
+
+`openssl pkey -pubin -in preview.pem -outform DER | openssl dgst -sha256`
+
+`openssl dgst -sha256 -verify preview.pem -signature SHA256SUMS.sig SHA256SUMS`
+
+`openssl dgst -sha256 IMAGE`
+
+Check the first result against the trusted key fingerprint below. Require **Verified OK** from the second command. Compare the last hash with the matching file in SHA256SUMS.
+
+`bd9d1b74d94e68a4331f21062252cf33779804a324aaf287367ee443d84a6ed0`
+
+> **Stop on any mismatch.** The download signature is independent of firmware Secure Boot.
+
+## Install on a blank drive
+
+> **Writing an image erases the selected drive.** Check its model and capacity. Disconnect other storage first. Choose one path below.
+
+### USB installer or VM
+
+1. **USB** · In [balenaEtcher](https://etcher.io/) select the ISO, choose an empty USB stick (8 GB suggested) and flash. Wait for verification. Decline any prompt to format it. Boot the target machine from the USB’s UEFI entry.
+2. **Or VM** · Create a UEFI Linux VM with 4 virtual CPUs, 8 GiB of RAM and a blank 40 GiB disk. Attach the ISO as a DVD. For Apple Silicon with Parallels, choose ARM64, VirtIO graphics and turn off 3D acceleration.
+3. Choose the media test and install entry. Wait for the text menu. Type an option number and press **Enter**. Use **c** and Enter to continue.
+4. Open **Installation Destination**. Select just the blank disk, then **Use Free Space** and **Standard Partition**. If you see unexpected disks or a request to reclaim space, quit with **q** from the main menu.
+5. In **User creation**, choose a username and password. Keep **Administrator** enabled. Check the disk again and press **b** and Enter to install. Eject the USB or DVD when finished and reboot.
+
+### Direct disk
+
+1. Install [Zstandard](https://github.com/facebook/zstd) and run `zstd -d IMAGE.raw.zst` with your actual filename. Allow 20 GiB for the expanded file.
+2. Select the **.raw** file in an imaging tool such as Etcher. Write it to a dedicated external SSD of at least 32 GB. Verify the write. The initial layout uses 20 GiB. Use the ISO to allocate more space.
+3. Boot that drive in UEFI mode. Choose a local password for the administrator **owner**. No characters appear as you type.
+
+## Home and recovery
+
+**Space** opens the Gyro conversation. **Esc** returns. **F8** shows graphics timing. **F12** opens the system menu for restart and shutdown.
+
+### Connect and update
+
+Connect Ethernet, or press **Ctrl+Alt+F2** and sign in with your administrator account. Run `sudo nmtui` and choose **Activate a connection** for supported Wi-Fi. Log out and press **Ctrl+Alt+F1** to return to Home.
+
+With internet access, signed previews download and stage automatically. The first check starts about 10–20 minutes after boot, then roughly every 12 hours. Keep at least 6 GiB free. **Restart to apply** the staged update.
+
+### Administrator commands
+
+**Inspect** · `sudo crux-update status`
+
+**Check now** · `sudo crux-update check`
+
+**Stage now** · `sudo crux-update stage`
+
+**Roll back** · `sudo crux-update rollback` and restart. This returns to the previous available OS and preserves current user data. Keep separate backups.
+
+To pause scheduled checks, create `/etc/crux-updates-paused` with `sudo touch /etc/crux-updates-paused`. Remove that file to resume.
+
+### If Home fails after an update
+
+If the first boot reaches the health service but Home fails to start within three minutes, the system can restart into the recorded prior deployment. If the kernel cannot start, select the previous deployment in the boot menu. Keep recovery media nearby.

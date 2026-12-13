@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Fail the build if the interactive installer starts specifying storage
+# or introduces a pre-created account, a network source or a destructive hook.
+set -euo pipefail
+cd "$(dirname "$0")"
+for file in update/install update/owner make-disk prepare compile make-iso build-arm make-arm-iso make-runner try-windows/build try-mac/build session check; do bash -n "$file"; done
+python3 - <<'PY'
+from pathlib import Path
+ks = [line.strip() for line in Path("home.ks").read_text().splitlines()
+      if line.strip() and not line.startswith("#")]
+expected = [
+    "text", "lang en_US.UTF-8", "keyboard us", "timezone Etc/UTC --utc",
+    "rootpw --lock",
+    "ostreecontainer --transport=oci --url=/run/install/repo/crux.oci --no-signature-verification",
+    "%post --erroronfail", "systemctl enable greetd.service",
+    "systemctl set-default graphical.target", "%end",
+]
+if ks != expected:
+    raise SystemExit("Review the installer changes against the interactive offline contract.")
+PY
+if [[ $# -gt 0 ]]; then
+  dest="$1/payload/usr/libexec/crux-home"
+  test -x "$dest/gyro"
+  for f in OsPanel.qml Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Palettes.js mark.png plasma/Crux/Plasma/{qmldir,libplasmanative.so}; do
+    test -s "$dest/$f" || { echo "Missing $f" >&2; exit 1; }
+  done
+  if find "$dest" -type l | grep .; then echo "External reference in payload" >&2; exit 1; fi
+fi

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Build an immutable USB image in a disposable Fedora builder. No physical disks.
+set -euo pipefail
+image=$1
+media=$(realpath "$2")
+output=$(realpath -m "$3")
+test ! -e "$output"
+case $(podman image inspect "$image" --format '{{.Architecture}}') in
+  amd64) arch=x86_64; boot=BOOTX64.EFI ;;
+  arm64) arch=aarch64; boot=BOOTAA64.EFI ;;
+  *) exit 1 ;;
+esac
+test -s "$media/EFI/BOOT/$boot"
+work=$(mktemp -d /var/tmp/runner.XXXXXX)
+cd "$work"
+id=$(podman create --arch "$(podman image inspect "$image" --format '{{.Architecture}}')" "$image")
+trap 'podman rm -f "$id" >/dev/null' EXIT
+source=$(podman mount "$id")
+mkdir root
+cp -a "$source/." root/
+if [[ -d root/sysroot/ostree ]]; then mv root/sysroot/ostree unused-ostree; fi
+test -x root/usr/libexec/crux-home/gyro
+test ! -s root/etc/machine-id
+# This guest uses a temporary overlay. Never enroll, automount or update a host disk.
+systemctl --root="$PWD/root" mask NetworkManager.service NetworkManager-wait-online.service sshd.service sshd.socket systemd-repart.service
+touch root/etc/fstab
+mkdir -p root/var/lib/greetd
+setfiles -F -c "$PWD"/root/etc/selinux/targeted/policy/policy.* -r "$PWD/root" "$PWD/root/etc/selinux/targeted/contexts/files/file_contexts" "$PWD/root"
+kernel=(root/usr/lib/modules/*.$arch)
+test "${#kernel[@]}" = 1
+test -s "$kernel/initramfs.img"
+uuid=$(cat /proc/sys/kernel/random/uuid)
+mkdir -p EFI
+cp -r "$media/EFI/BOOT" EFI/
+args="root=PARTUUID=$uuid rootfstype=squashfs ro systemd.volatile=overlay rd.luks=0 rd.md=0 rd.lvm=0 systemd.gpt_auto=0 rd.systemd.gpt_auto=0 quiet loglevel=3"
+cat > EFI/BOOT/grub.cfg <<CFG
+set timeout=0
+set default=0
+menuentry 'Try Crux Garden' {
+  linux /vmlinuz $args
+  initrd /initrd.img
+}
+CFG
+if [[ -f EFI/BOOT/BOOT.conf ]]; then cp EFI/BOOT/grub.cfg EFI/BOOT/BOOT.conf; fi
+truncate -s 224M esp.img
+mkfs.vfat -F 32 -n CRUXEFI esp.img
+mcopy -i esp.img -s EFI ::/
+mcopy -i esp.img "$kernel/vmlinuz" ::/vmlinuz
+mcopy -i esp.img "$kernel/initramfs.img" ::/initrd.img
+mksquashfs root root.squashfs -noappend -no-progress -comp zstd -Xcompression-level 4
+size=$(( ( $(stat -c%s root.squashfs) + 1048575 ) / 1048576 + 226 ))
+truncate -s "${size}M" runner.img
+sfdisk runner.img <<PARTS
+label: gpt
+size=224MiB, type=uefi
+type=linux, uuid=$uuid
+PARTS
+dd if=esp.img of=runner.img bs=1M seek=1 conv=notrunc status=none
+dd if=root.squashfs of=runner.img bs=1M seek=225 conv=notrunc status=none
+sfdisk --verify runner.img
+mv runner.img "$output"
+echo "Image at $output. Temporary files in $work"

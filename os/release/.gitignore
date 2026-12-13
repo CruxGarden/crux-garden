@@ -1,0 +1,4 @@
+__pycache__/
+*.iso
+*.qcow2
+*.tar.gz

@@ -1,0 +1,231 @@
+#!/usr/bin/python3 -I
+"""Verify the preview channel, stage bootc deployments and evaluate first boot."""
+import argparse
+import base64
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path("/usr/share/crux-os")
+STATE = Path("/var/lib/crux-os")
+SOURCE = Path("/run/install/repo/crux.oci")
+URL = "https://iso.crux.garden"
+ARCH = {"x86_64": "x86_64", "aarch64": "arm64"}.get(platform.machine())
+LIMIT = 1024 * 1024
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def atomic(path, data):
+    tmp = path.with_suffix(".part")
+    with tmp.open("wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    tmp.replace(path)
+    fd = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def verify(envelope, key, arch):
+    require(len(envelope) <= LIMIT, "Oversized feed")
+    wrapper = json.loads(envelope)
+    raw = base64.b64decode(wrapper["data"], validate=True)
+    sig = base64.b64decode(wrapper["signature"], validate=True)
+    with tempfile.NamedTemporaryFile() as signature:
+        signature.write(sig)
+        signature.flush()
+        subprocess.run(["openssl", "dgst", "-sha256", "-verify", key,
+                        "-signature", signature.name], input=raw, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    release = json.loads(raw)
+    require(release["channel"] == "crux-os-preview-v1", "Wrong channel")
+    seq = release["sequence"]
+    require(type(seq) is int and 0 < seq < 2**63, "Bad sequence")
+    require(release["tag"] == f"os-v0.2.0-alpha.{seq}", "Bad tag")
+    require(type(release["issued"]) is int and release["issued"] <= time.time() + 3600,
+            "Invalid signing time")
+    require(arch in ("x86_64", "arm64"), "Unsupported architecture")
+    ref = release["images"][arch]
+    descriptor(ref, LIMIT)
+    return seq, ref
+
+
+def descriptor(ref, maximum=4 * 1024**3):
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", ref["digest"]), "Invalid digest")
+    require(type(ref["size"]) is int and 0 < ref["size"] <= maximum, "Invalid size")
+    return ref["digest"][7:]
+
+
+def download(url, path, size):
+    subprocess.run(["curl", "-q", "--fail", "--silent", "--show-error", "--proto", "=https",
+                    "--retry", "2", "--connect-timeout", "15", "--max-time", "1200",
+                    "--max-filesize", str(size), "--output", path, url], check=True)
+
+
+def matches(path, ref):
+    if not path.is_file() or path.stat().st_size != ref["size"]:
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == descriptor(ref)
+
+
+def materialize(root, manifest, arch):
+    blobs = root / "blobs/sha256"
+    blobs.mkdir(parents=True, exist_ok=True)
+    wanted = set()
+
+    def fetch(ref):
+        digest = descriptor(ref)
+        wanted.add(digest)
+        dest = blobs / digest
+        if not matches(dest, ref):
+            tmp = dest.with_suffix(".part")
+            download(f"{URL}/os-vpool/sha256/{digest}", tmp, ref["size"])
+            require(matches(tmp, ref), "Downloaded layer failed verification")
+            tmp.replace(dest)
+        return dest
+
+    descriptor(manifest, LIMIT)
+    image = json.loads(fetch(manifest).read_bytes())
+    descriptor(image["config"], LIMIT * 8)
+    config = json.loads(fetch(image["config"]).read_bytes())
+    require(config["os"] == "linux" and config["architecture"] ==
+            {"x86_64": "amd64", "arm64": "arm64"}[arch], "Wrong image architecture")
+    layers = image["layers"]
+    require(0 < len(layers) <= 512, "Unexpected layer count")
+    for layer in layers:
+        descriptor(layer)
+    require(sum(layer["size"] for layer in layers) < 8 * 1024**3, "Image too large")
+    for layer in layers:
+        fetch(layer)
+    atomic(root / "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
+    atomic(root / "index.json", json.dumps({"schemaVersion": 2, "manifests": [manifest]}).encode())
+    for path in blobs.iterdir():
+        if re.fullmatch("[a-f0-9]{64}", path.name) and path.name not in wanted:
+            path.unlink()
+
+
+def status():
+    return json.loads(subprocess.check_output(["bootc", "status", "--json"]))["status"]
+
+
+def digest(st, slot):
+    return ((st.get(slot) or {}).get("image") or {}).get("imageDigest")
+
+
+def decide(st, history, floor, seq, target):
+    require(digest(st, "booted"), "No bootc deployment")
+    if st.get("staged") or st.get("rollbackQueued") or history.get("pending"):
+        return "A deployment is already pending"
+    if seq <= max(floor, history.get("sequence", 0)):
+        return "No newer signed release"
+    if digest(st, "booted") == target:
+        return "Already running this image"
+    return None
+
+
+def stage(history, check):
+    with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+        feed = Path(tmp) / "channel.json"
+        download(URL + "/os-vpreview/channel.json", feed, LIMIT)
+        seq, ref = verify(feed.read_bytes(), ROOT / "preview.pem", ARCH)
+    st = status()
+    reason = decide(st, history, int((ROOT / "sequence").read_text()), seq, ref["digest"])
+    if reason or check:
+        print(reason or f"Verified preview {seq} is available")
+        return
+    require(not SOURCE.exists() and not SOURCE.is_symlink(), "Installer source already mounted")
+    require(shutil.disk_usage(STATE).free >= 6 * 1024**3, "Need at least 6 GiB free")
+    cache = STATE / "oci"
+    materialize(cache, ref, ARCH)
+    SOURCE.parent.mkdir(parents=True, exist_ok=True)
+    SOURCE.symlink_to(cache, target_is_directory=True)
+    try:
+        # Record intent first. A power cut cannot silently bypass the health check.
+        pending = {"before": digest(st, "booted"), "target": ref["digest"],
+                   "boot": BOOT_ID.read_text().strip()}
+        atomic(STATE / "state.json", json.dumps({"sequence": seq, "pending": pending}).encode())
+        try:
+            subprocess.run(["bootc", "upgrade"], check=True)
+            require(digest(status(), "staged") == ref["digest"], "Unexpected staged deployment")
+        except Exception:
+            if not status().get("staged"):
+                atomic(STATE / "state.json", json.dumps(history).encode())
+            raise
+    finally:
+        SOURCE.unlink()
+    print(f"Staged preview {seq} for the next reboot")
+
+
+def confirm(history):
+    pending = history.get("pending")
+    if not pending or pending["boot"] == BOOT_ID.read_text().strip():
+        return
+    st = status()
+    current = digest(st, "booted")
+    require(current in (pending["before"], pending["target"]), "Unrecognized deployment")
+    if current == pending["target"]:
+        for _ in range(90):
+            if Path("/run/crux-os/ready").is_file() and subprocess.run(
+                    ["pgrep", "-x", "-u", "greetd", "gyro"], stdout=subprocess.DEVNULL).returncode == 0:
+                break
+            time.sleep(2)
+        else:
+            require(digest(st, "rollback") == pending["before"], "Previous deployment unavailable")
+            subprocess.run(["bootc", "rollback"], check=True)
+            atomic(STATE / "state.json", json.dumps({"sequence": history["sequence"],
+                                                      "failed": current}).encode())
+            subprocess.run(["systemctl", "reboot"], check=True)
+            return
+    # Retain the high water mark even if the owner chose the older boot entry.
+    atomic(STATE / "state.json", json.dumps({"sequence": history["sequence"]}).encode())
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["check", "stage", "confirm", "rollback", "status"])
+    action = parser.parse_args().action
+    os.umask(0o077)
+    STATE.mkdir(exist_ok=True, mode=0o700)
+    with (STATE / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path = STATE / "state.json"
+        history = json.loads(path.read_text()) if path.exists() else {}
+        if action == "status":
+            print(json.dumps(history, indent=2), flush=True)
+            subprocess.run(["bootc", "status"], check=True)
+        elif action == "confirm":
+            confirm(history)
+        elif action == "rollback":
+            st = status()
+            require(digest(st, "rollback") and not st.get("staged") and not st.get("rollbackQueued"),
+                    "No available rollback or an operation is pending")
+            require(digest(st, "rollback") != history.get("failed"), "Refusing a known failed deployment")
+            subprocess.run(["bootc", "rollback"], check=True)
+            print("Restart to use the previous OS. Data is unchanged.")
+        else:
+            stage(history, action == "check")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"OS update stopped: {error}")

@@ -1,0 +1,47 @@
+#!/bin/bash
+# Inside the disposable Fedora VM. No host mounts, secrets or AWS credentials.
+set -euo pipefail
+[[ $EUID == 0 && $(uname -m) == x86_64 ]]
+arch=$1
+case "$arch" in
+  x86_64) fedora=x86_64 ;;
+  arm64) fedora=aarch64 ;;
+  *) exit 2 ;;
+esac
+w=$PWD
+base=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything
+curl --retry 4 -fLsS "$base/$fedora/iso/Fedora-Everything-netinst-$fedora-44-1.7.iso" -o everything.iso
+if [[ $arch == arm64 ]]; then
+  os/poc/build-arm "$w" "$w/everything.iso"
+  cd arm-image
+  tag=localhost/crux-garden/home:arm64
+else
+  dnf install -y podman skopeo lorax
+  dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
+    qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
+    woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
+  os/poc/compile "$w"
+  os/poc/check "$w"
+  mkdir deps image
+  cp os/poc/Containerfile.deps deps/Containerfile
+  podman pull "$(awk '/^FROM / {print $2}' deps/Containerfile)"
+  podman build --network=host --pull=never -t localhost/crux-deps:44 deps
+  cp -a payload os/poc/{Containerfile,session,greetd.toml,home.ks} image/
+  os/poc/make-iso "$w/image" "$w/everything.iso"
+  cd image
+  tag=localhost/crux-garden/home:poc
+fi
+mkdir "$w/result"
+if [[ $arch == x86_64 ]]; then
+  dnf install -y zstd util-linux
+  "$w/os/poc/make-disk" "$arch"
+  mv "Crux-Garden-OS-$arch.raw.zst" "$w/result/"
+fi
+mv "Crux-Garden-OS-$arch.iso" "$w/result/"
+cd "$w/result"
+podman run --rm --network=none "$tag" rpm -qa \
+  --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\n' |
+  LC_ALL=C sort > "packages-$arch.tsv"
+if [[ $arch == x86_64 ]]; then sha256sum *.raw.zst > "DISK-SHA256SUMS-$arch"; fi
+sha256sum *.iso > "SHA256SUMS-$arch"
+chmod 644 ./*

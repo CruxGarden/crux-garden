@@ -1,0 +1,45 @@
+#!/bin/bash
+# Run on Apple Silicon with the Command Line Tools and ImageMagick.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+disk=$1
+mark=$2
+out=$3
+test -s "$disk" && test -s "$mark"
+mkdir -p "$out"
+tmp=$(mktemp -d "$out/build.XXXXXX")
+app="$tmp/Try Crux Garden.app"
+resources="$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$resources" "$tmp/Gyro.iconset"
+xcrun swiftc -swift-version 6 -target arm64-apple-macos14 -O "$here"/*.swift -o "$app/Contents/MacOS/TryCruxGarden"
+cp "$disk" "$resources/Crux-Garden-USB-arm64.img"
+cp "$here"/LICENSE-Try-Omarchy "$resources/"
+magick -size 1024x1024 xc:none -fill '#071b17' -draw 'roundrectangle 48,48 976,976 205,205' \
+  \( "$mark" -resize 732x732 \) -gravity center -compose over -composite "$tmp/icon.png"
+for n in 16 32 128 256 512; do
+  magick "$tmp/icon.png" -resize "$n" "$tmp/Gyro.iconset/icon_${n}x${n}.png"
+  magick "$tmp/icon.png" -resize "$((2*n))" "$tmp/Gyro.iconset/icon_${n}x${n}@2x.png"
+done
+iconutil -c icns -o "$resources/Gyro.icns" "$tmp/Gyro.iconset"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>TryCruxGarden</string>
+<key>CFBundleIdentifier</key><string>garden.crux.TryCruxGarden</string>
+<key>CFBundleName</key><string>Try Crux Garden</string>
+<key>CFBundleIconFile</key><string>Gyro</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+codesign --force -s - --entitlements "$here/entitlements.plist" "$app"
+codesign --verify --strict "$app"
+mkdir "$tmp/stage"
+mv "$app" "$tmp/stage/"
+ln -s /Applications "$tmp/stage/Applications"
+hdiutil create -fs HFS+ -format UDZO -volname "Try Crux Garden" -srcfolder "$tmp/stage" "$out/Try-Crux-Garden.dmg"
+hdiutil verify "$out/Try-Crux-Garden.dmg"

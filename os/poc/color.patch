@@ -1,0 +1,64 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -24,6 +24,10 @@
+ int main(int argc, char **argv) {
+   QSurfaceFormat format;
+   format.setRenderableType(QSurfaceFormat::OpenGL);
++  // EGL can otherwise select RGB565 even on an XRGB8888 output.
++  format.setRedBufferSize(8);
++  format.setGreenBufferSize(8);
++  format.setBlueBufferSize(8);
+   format.setVersion(3,3);
+   format.setProfile(QSurfaceFormat::CoreProfile);
+   QSurfaceFormat::setDefaultFormat(format);
+--- a/gyro.frag
++++ b/gyro.frag
+@@ -917,7 +917,11 @@
+         fragColor=vec4(clamp(rgb,0.,1.)*alpha,alpha)*qt_Opacity;
+         return;
+     }
+-    rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*(.006+heart.z*.16);
++    // Dither at physical pixel resolution. A stable pattern avoids temporal
++    // shimmer and leaves the separately adjustable Mood grain unchanged.
++    float dither=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
++    rgb+=(dither-.5)/255.;
++    rgb+=(hash(floor(qt_TexCoord0*viewport.xy))-.5)*heart.z*.16;
+     float cut=solo>=0?1.-smoothstep(1.325,1.45,l):1.;
+     fragColor=vec4(rgb,1.)*(qt_Opacity*cut);
+ }
+--- a/silver.frag
++++ b/silver.frag
+@@ -72,7 +72,9 @@
+     vec3 view=normalize(vec3(uv.x,uv.y,-6.6));
+     float aa=max(length(vec2(dFdx(sd),dFdy(sd))),.15);
+     float w=gauge;
+-    float cover=smoothstep(-aa*.45,aa*.55,sd);
++    // Approximate the projected pixel footprint on both sides of the rim.
++    float halfAA=.76*aa;
++    float cover=smoothstep(-halfAA,halfAA,sd);
+     float inset=max(0.,sd-w);
+     float gl=exp(-sq((inset-1.)/1.8));
+     vec3 front=env(reflect(view,normalize(vec3(.07*(qt_TexCoord0.x-.5),.14*(.5-qt_TexCoord0.y),1.))),5.25);
+@@ -82,17 +84,19 @@
+     vec3 c=mix(dark.rgb,front*vec3(.74,.91,1.),light*.74);
+     c+=pearl.rgb*.23*pow(top,7.);
+     c+=pearl.rgb*(.28*exp(-sq((inset-1.8)/.64))*light+.12*pow(top,4.));
+-    float lip=1.-smoothstep(w-aa*.52,w+aa*.52,sd);
++    float lip=1.-smoothstep(w-halfAA,w+halfAA,sd);
+     if(lip>0.){
+         vec3 alloy=vec3(0.);
+         for(int i=0;i<12;i++){
+-            float x=1.-2.*(sd+(float(i)-5.5)*aa/12.)/w;
++            // Integrate the narrow highlights with a tent kernel.
++            float offset=(float(i)-5.5)/6.;
++            float x=1.-2.*(sd+offset*aa)/w;
+             vec2 dir=normal*vec2(1.,-1.);
+             // A small crown in the long edge turns the reflected sky around the pane.
+             vec2 tangent=vec2(-dir.y,dir.x);
+             float slope=dot(p*vec2(1.,-1.),tangent)/(sz.x*.5);
+             vec3 ray=normalize(view+vec3(tangent*(.18*slope),0.));
+-            alloy+=metal(ray,dir,xy,x)/12.;
++            alloy+=metal(ray,dir,xy,x)*(1.-abs(offset))/6.;
+         }
+         float facing=.5+.5*dot(normal,vec2(-.6,-.8));
+         float glint=pow(max(0.,dot(normal,vec2(.707,-.707))),22.)+pow(max(0.,dot(normal,vec2(-.8,.6))),26.);

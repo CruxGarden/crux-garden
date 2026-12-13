@@ -1,0 +1,12 @@
+#!/bin/bash
+# Only the blank direct-write image carries the crux.owner kernel argument.
+set -euo pipefail
+umask 077
+install -d -m 700 /var/lib/crux-os
+if ! id owner >/dev/null 2>&1; then
+    useradd -m -G wheel owner
+fi
+clear || true
+printf '\n  Crux Garden OS\n\n  Choose a local password for the administrator named owner.\n  Type it twice. The screen stays blank while you type.\n\n'
+until passwd owner; do sleep 1; done
+touch /var/lib/crux-os/owner-created

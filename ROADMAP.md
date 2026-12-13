@@ -2,6 +2,28 @@
 
 ## TL;DR
 
+**December 12, 2026 · Signed previews.** [0102 · Release trust](docs/adr/0102-os-preview-trust.md) · [Install and update](docs/projects/os/preview.md) · [Operations](os/release/README.md). Provisioned the signing stack. Verified the x86-64 disk's owner setup and a signed local update followed by recovery from a broken Home. The original ISO does not acquire an updater. Check the actual main workflow and release before reporting promotion.
+
+**December 12, 2026 · OS first.** Complete signed x86-64 and ARM64 installation, main-branch delivery, automatic updates and recovery before resuming standalone packaging. The [device controls](docs/projects/os/README.md#device-candidate) passed an x86-64 USB install and power cycle in KVM. Physical GPU tests remain open.
+
+**December 12, 2026 · OS quick start.** Share the [general installation guide](docs/projects/os/install.md) or [two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf) for alpha.1. The public ISO boots an installer. The temporary USB runner and other previews are separate private builds. Both download URLs and the checksum manifest were checked. Physical USB boot remains unverified.
+
+**December 12, 2026 · Graphics readiness.** Start the [physical trial](docs/projects/os/first-install.md#graphics-and-motion) with integrated Radeon graphics. Before RTX testing, build an x86-64 candidate with Fedora mesa-vulkan-drivers, check NVK and its manifest in the image and log the actual GL renderer and frame intervals on hardware. Keep the original release immutable.
+
+**December 12, 2026 · OS-13.** [Offline update and rollback](os/tests/bootc/README.md) passed on the x86-64 VM with a test layer and persistent synthetic files and SQLite data. OS-13 is partial. Next test [bare metal on a spare disk](docs/projects/os/first-install.md), recovery from failed boot, a signed update source and data compatibility across application versions.
+
+**December 12, 2026 · OS 0.1.0-alpha.1.** [Release procedure](os/release/README.md) · [Install guide](os/poc/INSTALL.md) · [Checksums](os/release/os-v0.1.0-alpha.1/SHA256SUMS). The VM-tested full images are live in a [tagged GitHub prerelease](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.1.0-alpha.1) with single-file downloads from iso.crux.garden. Keep anonymous S3 access blocked. New builds are separate candidates. Preserve historical URLs and digests. The first release has no automatic updates, signing, physical hardware certification or real assistant services.
+
+**Verified December 12, 2026.** The annotated tag points to `83bb2c2`. [Publication](https://github.com/CruxGarden/crux-garden/actions/runs/49043356061), [both independent ISO builds](https://github.com/CruxGarden/crux-garden/actions/runs/49041953722) and [all three desktop packages](https://github.com/CruxGarden/crux-garden/actions/runs/49042992771) passed. Both CDN downloads matched the tested originals. The seven GitHub assets matched the recorded hashes. Desktop packages are short-lived test artifacts. On slow software rendering, wait for both transition endpoints instead of sampling after a fixed delay.
+
+**December 12, 2026 · [Direct Home preview](apps/home-desktop/README.md).** Prefer a native install for demonstrating the TV scene. The [desktop builds](.github/workflows/home-desktop.yml) reuse the OS renderer. Local macOS arm64 and Fedora x86-64 installed builds passed Home → Gyro → Home. Test Windows separately. Keep the VM preview for OS evaluation.
+
+**December 12, 2026 · OS release candidates.** [GitHub Actions](.github/workflows/os-build.yml) builds the two full offline ISOs in disposable Fedora builders. Keep release hosting separate from Git and short-lived CI artifacts. Use a tagged GitHub prerelease linking full downloads on iso.crux.garden. See the [distribution stack](os/release/downloads.yml). Test each candidate before promotion.
+
+**December 12, 2026 · Try Crux Garden.** [Preview guide](os/poc/TRY.md) · [Build and test record](os/poc/README.md#arm64-and-try-crux-garden). Offline x86-64 and ARM64 installers, two read-only runners, an Apple Silicon app, a Windows x64 launcher and a private desktop browser VM demo are available as private proofs. Mac, Parallels with 3D off, x86 KVM and Chromium reached Home. Verify Windows WHPX, physical USB, NVIDIA support and clean shutdown before wider trials. OS-13 update and rollback remain open.
+
+**OS-13 · December 12, 2026 · Partial.** The [Home POC installer](os/poc/README.md) passed an offline UEFI VM install, owner console access, scripted Gyro interaction and reboot to Home. Next, test image updates and rollback with synthetic data. Physical TV hardware and distribution remain unqualified.
+
 **Distribution · December 12, 2026.** [Qt review and release checks](#qt-distribution-review) cover commercial hardware and MIT source publication.
 
 **December 12, 2026 · Experiment preservation.** [Home studies](experiments/home-studies/README.md) retains the source and measurements behind the Home designs. Compare the archived studies before porting the chosen behavior into the device UI. The integration and Linux hardware tests remain open.

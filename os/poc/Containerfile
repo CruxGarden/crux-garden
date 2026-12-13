@@ -1,0 +1,13 @@
+FROM localhost/crux-deps:44
+COPY payload/ /
+COPY session /usr/libexec/crux-home/session
+COPY greetd.toml /etc/greetd/config.toml
+RUN set -eu; \
+  chmod +x /usr/libexec/crux-home/session; \
+  printf '%s\n' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
+  systemctl mask sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
+  systemctl enable greetd.service crux-update.timer crux-owner.service crux-health.service; \
+  systemctl set-default graphical.target; \
+  sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \
+  test -x /usr/libexec/crux-home/gyro; \
+  ! ldd /usr/libexec/crux-home/gyro | grep 'not found'

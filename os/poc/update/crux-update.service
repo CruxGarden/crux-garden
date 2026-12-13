@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify and stage a Crux Garden OS preview
+After=network-online.target crux-health.service
+Wants=network-online.target
+ConditionPathExists=/usr/share/crux-os/sequence
+ConditionPathExists=!/etc/crux-updates-paused
+ConditionKernelCommandLine=!systemd.volatile=overlay
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/crux-update stage
+UMask=0077
+TimeoutStartSec=90min
+Nice=10

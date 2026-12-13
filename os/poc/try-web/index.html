@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Try Crux Garden</title><link rel="icon" href="/mark.png">
+<style>
+@font-face{font-family:Outfit;src:url(/outfit.woff2)}@font-face{font-family:Garamond;src:url(/garamond.woff2)}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 17% -10%,#16443b66,transparent 50%),radial-gradient(ellipse at 93% 105%,#13524888,transparent 42%);background-color:#05110f;color:#f2f6ed;font:16px Outfit,sans-serif}
+main{height:100dvh;display:grid;place-items:center;grid-template-rows:1fr auto;text-align:center}
+section{grid-row:1;grid-column:1;max-width:94vw}img{width:min(34vh,50vw);filter:drop-shadow(0 0 40px #51ebd538)}h1{font:clamp(40px,6vw,84px)/1.08 Garamond,serif;margin:20px 0 12px}p{color:#acd1c7;margin:0 auto 28px;line-height:1.6}
+button{background:linear-gradient(#102722,#0a1d19) padding-box,linear-gradient(120deg,#c8dcab,#69d9c5,#aba1dd) border-box;border:1px solid transparent;padding:13px 26px;font:inherit;color:#edfff9;border-radius:40px;cursor:pointer}
+button:hover,button:focus-visible{box-shadow:0 0 22px #77dbbf44;outline:1px solid #abe9d3}
+small{display:block;margin-top:20px;color:#91b4ac;letter-spacing:.04em}#screen{grid-row:1;grid-column:1;width:100%;height:100%;min-height:0;visibility:hidden;background:#040b09}
+nav{display:none;gap:10px;padding:12px;align-items:center}nav button{font-size:14px;padding:9px 16px}.running section{display:none}.running nav{display:flex}.running #screen{visibility:visible}
+</style>
+<main><div id="screen"></div><section><img src="/mark.png" alt=""><h1>Try Crux Garden</h1>
+<p id="message">Explore Botanical Plasma and meet Gyro.<br>Start a private, 20-minute session in your browser.</p>
+<button id="launch">Enter Garden</button><small>Live OS preview &nbsp;·&nbsp; Scripted conversation &nbsp;·&nbsp; No changes saved</small></section>
+<nav><button id="focus">Toggle Gyro</button><button id="full">Full screen</button><button id="stop">End session</button></nav></main>
+<script type="module" src="/client.js"></script></html>

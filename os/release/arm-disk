@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Run on a fresh arm64 runner without deployment permissions. bootc needs
+# real mount namespaces. qemu-user can build the ISO but cannot run setns.
+set -euo pipefail
+[[ $(uname -m) == aarch64 && $EUID == 0 ]]
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+if [[ -d result ]]; then cd result; fi
+sha256sum -c SHA256SUMS-arm64
+bsdtar -xf Crux-Garden-OS-arm64.iso crux.oci
+tag=localhost/crux-garden/home:arm64
+skopeo copy oci:crux.oci "containers-storage:$tag"
+"$here/../poc/make-disk" arm64
+sha256sum Crux-Garden-OS-arm64.raw.zst > DISK-SHA256SUMS-arm64
+chmod 644 Crux-Garden-OS-arm64.raw.zst DISK-SHA256SUMS-arm64

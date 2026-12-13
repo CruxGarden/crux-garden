@@ -1,0 +1,121 @@
+name: Build OS candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**', main]
+    paths:
+      - 'os/poc/**'
+      - 'os/release/**'
+      - 'experiments/home-studies/**'
+      - 'apps/gyro/native/**'
+      - 'packages/garden-ui/fonts/**'
+      - '.github/workflows/os-build.yml'
+    tags: ['os-build-*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Assemble the pinned native renderer
+        run: |
+          npm ci
+          printf '%s\n' "$GITHUB_RUN_NUMBER" > os/poc/sequence
+          os/release/source-kit "$RUNNER_TEMP/kit"
+      - name: Build and check the offline installer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils seabios acl genisoimage
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          os/release/build-host "${{ matrix.arch }}" "$RUNNER_TEMP/kit/Home-sources.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: installer-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/kit/result/*
+            ${{ runner.temp }}/kit/Home-sources.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  arm-disk:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: installer-arm64
+          path: ${{ runner.temp }}/arm
+      - name: Install the exact ARM64 payload to a persistent disk
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends podman skopeo libarchive-tools fdisk zstd
+          sudo os/release/arm-disk "$RUNNER_TEMP/arm"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: disk-arm64
+          path: |
+            ${{ runner.temp }}/arm/**/Crux-Garden-OS-arm64.raw.zst
+            ${{ runner.temp }}/arm/**/DISK-SHA256SUMS-arm64
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check updater, trust and installer contracts
+        run: |
+          os/poc/check
+          python3 -B os/release/test_release.py
+          python3 -B os/release/test_preview.py
+  publish:
+    needs: [build, arm-disk, validate]
+    if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: os-signed-preview
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Load the main-branch role and prepare disk space
+        id: deployment
+        run: |
+          echo "role=$(jq -er .role os/release/preview.json)" >> "$GITHUB_OUTPUT"
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libarchive-tools
+          df -h "$RUNNER_TEMP"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/downloads
+      - uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d # v6
+        with:
+          role-to-assume: ${{ steps.deployment.outputs.role }}
+          aws-region: us-east-1
+          role-duration-seconds: 5400
+      - name: Verify, sign, publish immutable assets and advance the channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B os/release/preview.py "$RUNNER_TEMP/downloads"

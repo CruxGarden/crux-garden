@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: OS preview signing and deployment from the Crux Garden main branch
+Parameters:
+  Bucket:
+    Type: String
+    AllowedPattern: crux-garden-iso-images-[a-z0-9]+
+Resources:
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  SigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Crux Garden OS preview manifests and checksums
+      KeySpec: RSA_3072
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: kms:*
+            Resource: '*'
+  Publisher:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHub
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub:
+                  - repo:CruxGarden/crux-garden:ref:refs/heads/main
+                  - repo:CruxGarden@197685536/crux-garden@1453271046:ref:refs/heads/main
+      Policies:
+        - PolicyName: OsPreview
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: kms:Sign
+                Resource: !GetAtt SigningKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:SigningAlgorithm: RSASSA_PKCS1_V1_5_SHA_256
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-v0.2.0-alpha.*/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-vpool/sha256/*'
+                Condition:
+                  StringEquals:
+                    s3:if-none-match: '*'
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-v0.2.0-alpha.*/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-vpool/sha256/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-vpreview/channel.json'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/os-vpreview/channel.json'
+Outputs:
+  Key:
+    Value: !Ref SigningKey
+  Role:
+    Value: !GetAtt Publisher.Arn

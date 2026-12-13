@@ -1,6 +1,8 @@
 # Crux Garden OS
 
-**Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. Start with a disposable VM. This checkout contains the plan and design references. No OS image has been built or qualified here.
+[Signed previews and recovery](preview.md) · [Signed preview guide (PDF)](Crux-Garden-OS-Signed-Preview.pdf) · [Original alpha USB and VM guide](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
+
+**Plan · December 12, 2026.** Build an open-source Linux distribution for [Home](../home/README.md) on official devices, qualified community computers and VMs. The [Home installer POC](../../../os/poc/README.md) passed offline installation on x86-64 and ARM64 UEFI VMs. [Try Crux Garden](../../../os/poc/TRY.md) covers the desktop apps, browser and USB runners. The [OS-13 test](../../../os/tests/bootc/README.md) passed offline staging, reboot and manual rollback with synthetic data on x86-64 KVM. The 0.2 preview adds signed updates and health-based rollback. [Physical trials](first-install.md) remain open.
 
 ## Foundation to evaluate
 
@@ -48,3 +50,11 @@ Follow the step numbers. The issue IDs are stable references to the [OS backlog]
 | A | [OS-10](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/d38399f0-c01d-439d-b940-3b8b6bd76822) | Sign releases and verify Secure Boot, key rotation and recovery. |
 | B | [OS-11](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/28cf8abb-9834-452c-bc7e-afb39623b2ad) | Establish upstream tracking, patch cadence, licensing, redistribution and end-of-support policy. |
 | C | [OS-12](https://app.plane.so/cruxgarden/projects/b53083cc-0d8f-44a2-a4d2-11ed65a45941/issues/943fe8eb-0d4e-4c11-924a-fb6fbfda709a) | After A and B, validate repeatable factory provisioning with unique device identity and a clean first boot. |
+
+## Device candidate
+
+The December 12 x86-64 test image (SHA-256 `be37190d152751a450c0b6917fbdf6ff266ba2a8024fbc021e4df32e952b230b`) passed media verification, emulated USB installation, Home, Gyro, confirmed restart, second boot, confirmed shutdown and disk check in KVM. The build checks for RadeonSI, Zink and the NVK library and driver manifest. Real hardware and proprietary NVIDIA drivers remain untested.
+
+Press **F8** to toggle renderer, pixel dimensions, Qt frame swaps per second and the 95th percentile of swap intervals in the last two-second window. These are app timings, not measured display presentation. The panel identified llvmpipe at 1280 × 720 on the unaccelerated guest. Press **F12** or click the sliders by the clock. Choose with arrows and Enter, or click. Restart and power off require a second choice defaulting to Cancel. Escape backs out. Requests use the local session's standard permissions.
+
+These controls apply to the device candidate. The desktop kit and alpha.1 remain unchanged. Finish the OS install, trust and update work first. Desktop distribution should reuse release verification, versioning, update and recovery patterns where applicable.

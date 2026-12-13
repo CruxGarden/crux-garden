@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Use only on an ephemeral Linux runner with KVM and a fresh workspace.
+set -euo pipefail
+arch=$1
+[[ $arch == x86_64 || $arch == arm64 ]]
+kit=$(realpath "$2")
+cd "$(dirname "$kit")"
+mkdir -m700 vm
+cd vm
+curl -fsSL --retry 4 -o base.qcow2 \
+  https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2
+echo '28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f  base.qcow2' | sha256sum -c -
+qemu-img create -q -f qcow2 -F qcow2 -b base.qcow2 builder.qcow2 80G
+ssh-keygen -q -t ed25519 -N '' -f builder-key
+cat > user-data <<EOF
+#cloud-config
+users:
+  - name: builder
+    ssh_authorized_keys:
+      - $(cat builder-key.pub)
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+ssh_pwauth: false
+EOF
+cloud-localds seed.img user-data
+qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 9216 -nodefaults \
+  -display none -serial file:serial.log -device virtio-rng-pci \
+  -drive file=builder.qcow2,if=virtio,format=qcow2,discard=unmap \
+  -drive file=seed.img,if=virtio,format=raw,readonly=on \
+  -netdev user,id=net,hostfwd=tcp:127.0.0.1:32741-:22 -device virtio-net-pci,netdev=net \
+  -pidfile builder.pid -daemonize
+pid=$(cat builder.pid)
+trap 'kill "$pid" || true' EXIT
+opts=(-F /dev/null -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new
+      -o UserKnownHostsFile="$PWD/known_hosts" -i builder-key)
+guest=(ssh "${opts[@]}" -p 32741 builder@127.0.0.1)
+for i in {1..60}; do
+  if "${guest[@]}" true 2>/dev/null; then break; fi
+  sleep 2
+done
+scp "${opts[@]}" -P 32741 "$kit" builder@127.0.0.1:src.tar.gz
+"${guest[@]}" "sudo -n tar xzf src.tar.gz && sudo -n os/release/build-guest $arch"
+scp "${opts[@]}" -P 32741 -r builder@127.0.0.1:result ../result
+cd ../result
+sha256sum -c "SHA256SUMS-$arch"
+if [[ $arch == x86_64 ]]; then sha256sum -c "DISK-SHA256SUMS-$arch"; fi
