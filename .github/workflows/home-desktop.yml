@@ -72,7 +72,7 @@ jobs:
           test -x "$app/Contents/MacOS/Crux Garden Home"
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           arch=$(uname -m)
-          lipo -verify_arch "$arch" "$app/Contents/MacOS/Crux Garden Home"
+          lipo "$app/Contents/MacOS/Crux Garden Home" -verify_arch "$arch"
           cp installer/*.dmg "dist/Crux-Garden-Home-macOS-$arch.dmg"
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
