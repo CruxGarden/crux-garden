@@ -1,0 +1,95 @@
+name: Check OS installer
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**', main]
+    paths:
+      - 'apps/os-installer/**'
+      - '!apps/os-installer/README.md'
+      - 'apps/home-desktop/source-kit'
+      - 'os/poc/preview.pem'
+      - 'experiments/plasma-garden/prepare.py'
+      - '.github/workflows/os-installer.yml'
+  schedule:
+    - cron: '23 9 * * 2'
+permissions:
+  contents: read
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare the Home assets
+        run: |
+          npm ci
+          python3 -m venv "$RUNNER_TEMP/synthesis"
+          "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
+          PATH="$RUNNER_TEMP/synthesis/bin:$PATH" apps/home-desktop/source-kit "$RUNNER_TEMP/kit"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: installer-input
+          path: ${{ runner.temp }}/kit/Home-sources.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+  check:
+    needs: kit
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: installer-input
+      - shell: bash
+        run: |
+          mkdir kit
+          tar xzf Home-sources.tar.gz -C kit
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+      - name: Build and test on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -O "$env:RUNNER_TEMP/Qt" -m qtshadertools
+          vcpkg install openssl:x64-windows zstd:x64-windows
+          $env:CMAKE_PREFIX_PATH = "$env:RUNNER_TEMP/Qt/6.9.3/msvc2022_64"
+          $env:Path = "$env:CMAKE_PREFIX_PATH/bin;$env:Path"
+          cmake -S apps/os-installer -B build -G Ninja "-DKIT=$pwd/kit" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 3
+          ctest --test-dir build --output-on-failure
+          build/check-installer.exe os/poc/preview.pem --live
+      - name: Build and test on Mac or Linux
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m venv sdk
+          sdk/bin/pip install aqtinstall==3.3.0
+          if [[ $RUNNER_OS == macOS ]]; then
+            brew install openssl@3 zstd
+            export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+            sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
+            export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
+          else
+            sudo apt-get update -q
+            sudo apt-get install -y libgl-dev libssl-dev libzstd-dev ninja-build libxkbcommon-dev
+            sdk/bin/aqt install-qt linux desktop 6.9.3 linux_gcc_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
+            export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/gcc_64"
+          fi
+          export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
+          cmake -S apps/os-installer -B build -G Ninja -DKIT="$PWD/kit" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 3
+          ctest --test-dir build --output-on-failure
+          build/check-installer os/poc/preview.pem --live

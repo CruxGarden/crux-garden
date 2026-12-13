@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Crux Garden Installer](apps/os-installer/README.md).** Native media helper on draft PR #2. Verified live alpha.7 x86-64 ISO and ARM64 disk downloads with pause and resume. The helper hands a source path to Etcher. No actual drive write, release change or hardware qualification. Platform CI pending.
+
 **December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** [OS candidates](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [internal Home 0.1.20](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed at `15bd0d8` on [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Both ISOs, both disk images and all four standalone packages use the living Plasma forest. Only the OS adds system controls and the recovery signal. Daniel owns the merge. The signed public preview remains alpha.7 with the earlier Home.
 
 **December 13, 2026 · [Internal Home 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904).** All four packages, Windows graphics and assembly passed at `ee04d63`. Windows installed 38 binaries instead of 57. Its Actions archive shrank 23.2%. All five deployed Visual C++ DLLs matched the toolchain copies. The [notice audit](experiments/home-audit/sources/README.md#license-text-checks) checked 123 license texts per platform against pinned Qt source trees. Keep public distribution disabled.
@@ -75,6 +77,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · New [installer tests](apps/os-installer/check.cpp) use alpha.7 metadata. Both signed package inventories still list fedora-release. Four sampled upstream source URLs returned RPM headers. Review the modified distribution and installer against [Fedora's trademark guidance](https://docs.fedoraproject.org/en-US/legal/trademarks/) and check source retention before broad distribution. Keep release settings unchanged.
 
 - December 13, 2026 · After the registry fix, the shell command inside both images exited with code 125. Moved the deadline to the host and invoked each installed check directly. [x86-64](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047/job/151106847800) and [ARM64](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047/job/151106847824) passed both checks. The native [ARM disk job](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047/job/151113539825) used the checked ARM installer payload. [Desktop](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed packaging, Windows software rendering and assembly. Locally passed 28 desktop tests, 18 dependency audit tests, 13 OS tests, the installer contract, both workflow lint checks and `npm run verify`. No physical trial or fresh installed-system boot for this revision. Next, test boot, sound and update recovery on the new scene. Keep the standalone distribution gates in place.
 
