@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**[Story mode](#story-mode) · deferred.** Daniel’s notes on the legend, Gyro, plasma life, restoring a Garden through creation and inviting others are preserved in the monorepo. Keep story mode optional and separate from the current Plasma Mood work.
+**[Story mode](#story-mode) · deferred.** The living plasma flowers represent the energy of creation. Players use them to make things. Keep story mode optional and separate from the current Plasma Mood work.
 
 **December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
 
@@ -76,7 +76,9 @@ You are looking for the legendary Crux Garden. On an alien planet, deep in a for
 
 Gyro tells you what happened. An inventor built the ultimate tool for creation. Evil corrupted the tool, and the civilization crumbled. Gyro remembers the world before the fall. Daniel cited the Lorax as a reference for the role Gyro plays in the telling. He witnessed what was lost and can tell you about it as you explore.
 
-**The flowers are alive.** They grow out of the ruins. Gyro and the flowers are made of the same substance, called **plasma**. The iridescence shared by the petals and his rings can let the player notice the connection before Gyro ever explains it. The significance of that connection is still open.
+**The flowers are alive.** They grow out of the ruins. Gyro and the flowers are made of the same substance, called **plasma**. The iridescence shared by the petals and his rings can let the player notice the connection before Gyro ever explains it.
+
+**The energy of creation.** You make things with the flowers. They represent the energy of creation, growing from the ruins of the civilization that lost its greatest creative tool. How you draw on a flower’s energy and what happens to the flower afterward remain open questions.
 
 **Gyro’s personality is open curiosity.** He can be fascinated by a flower in a place he has known for ages. In the optional idle study, Home recedes and he drifts toward the flowers, illuminating their folds and the haze around them. That small behavior can carry his character even outside story mode.
 

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**[Story mode](ROADMAP.md#story-mode) · deferred.** Daniel’s notes on the legend, Gyro, plasma life, restoring a Garden through creation and inviting others are preserved in the monorepo. Keep story mode optional and separate from the current Plasma Mood work.
+**[Story mode](ROADMAP.md#story-mode) · deferred.** The living plasma flowers represent the energy of creation. Players use them to make things. Keep story mode optional and separate from the current Plasma Mood work.
 
 **December 12, 2026 · Plasma is a verdant alien landscape.** Daniel selected [Understory](experiments/plasma-garden/README.md) as the reference for the default Plasma Mood. Place the viewer inside a dense, horizonless forest. Gyro lights the haze and the translucent growths around it. Its rings share their iridescence. Home overlays the living forest. The separate Qt study now includes local-time daylight and occasional wind, rain and distant thunder. Gyro exploring the flowers after inactivity is an opt-in experiment. The desktop installers and OS still ship the earlier scene.
 
@@ -51,6 +51,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 12, 2026 · Daniel established that players create with the plasma flowers. The flowers represent the energy of creation. The interaction is still undecided.
 
 - December 12, 2026 · Daniel asked to preserve the complete [story mode notes](ROADMAP.md#story-mode) in GitHub. The roadmap distinguishes the established premise from possible lessons, social activities, the hidden ARG and unresolved questions. The optional game remains deferred.
 
