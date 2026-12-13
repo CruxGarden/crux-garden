@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Public Fedora checks](https://github.com/CruxGarden/crux-garden/actions/runs/49145760836) passed on x86_64 and aarch64.** Both installed the published Home 0.1.23 and Installer 0.1.6, rendered all three scenes and removed both apps. [Windows Installer 0.1.9](https://github.com/CruxGarden/crux-garden/actions/runs/49144988654/job/151178653497) restored the missing garden and Gyro. [Home 0.1.24](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983) passed all package and assembly checks. [PR #3](https://github.com/CruxGarden/crux-garden/pull/3) remains a draft. No OS or Fedora release changed.
+
 **December 13, 2026 · [Windows graphics](apps/os-installer/README.md#direct3d-rendering).** The Installer test accepted a screenshot despite HLSL errors X3500 and X3511. The next Windows build checks the shader log and rendered pixels. The prepared HLSL no longer has the two indexed writes.
 
 **December 13, 2026 · [Fedora public checks](docs/projects/distribution.md#verify-a-published-fedora-preview).** Added a verified download command and separate post-publication test for both architectures. Check the branch run against the existing release. No promotion or rebuild is needed.
@@ -283,6 +285,8 @@ That calls for reusable components, typed state and collections, events, conditi
 **Deferred proposal · December 12, 2026.** Ship Gyro as the default Crux Garden persona. Let people create a 3D persona of their own with controls for its form, materials, movement, voice and personality. Each persona should be able to do everything Gyro can do under the same owner permissions. A change of persona must not silently change access to tools or data. The creator is outside the current build scope. No implementation or launch commitment.
 
 ## Qt distribution review
+
+**December 13 · Public preview presentation.** Fedora preview 1 and OS alpha.12 share the scripted greeting for Daniel. Consider a neutral time-of-day greeting until the household selects a profile. This is a suggestion for the next UI pass. See the [desktop package evidence](experiments/home-audit/README.md#installer-variants).
 
 **December 13, 2026 · [SDK revision evidence](experiments/home-audit/sources/README.md#reconstructing-the-sdk-revisions).** Both remaining discrepancies are consistent with the tagged source trees. The audit retains the distinction between direct matches and reconstructed metadata. Verify vendor inputs or build from controlled sources before closing this review.
 

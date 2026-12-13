@@ -30,6 +30,12 @@ The dynamic load commands of all 183 binaries referenced only system paths and l
 
 [Home 0.1.24](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983) installed Windows baseline 0.1.0, upgraded and restored the original executable hash. The installed Qt file inventory matched 30 of 38 names, with five Microsoft runtime libraries, the app, Plasma and the uninstaller separately accounted for. Windows selected 44 notices and 41 text files. The [graphics check](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983/job/151175820752) rendered Home and the Gyro conversation, then returned Home. The [assembly check](https://github.com/CruxGarden/crux-garden/actions/runs/49143662983/job/151176105050) verified both notice files and all eight upstream archive digests. This was a branch build.
 
+### Installer variants
+
+The [Mac CI build](https://github.com/CruxGarden/crux-garden/actions/runs/49143662761/job/151174342967) bundled a dynamic libcrypto. The developer recipe explicitly links a static archive. A second local 0.1.8 package reproduced CI's dynamic layout. The signed image passed 93 binary checks across 184 architecture slices, with unchanged third-party notice bytes. The executable loaded libcrypto from the bundle's Frameworks directory. The mounted Installer authenticated alpha.12. Record the actual linkage in the release review.
+
+[Windows Installer 0.1.8](https://github.com/CruxGarden/crux-garden/actions/runs/49143662761/job/151174342977) packaged 45 attributions and 42 texts. Review its five Visual C++ runtime DLLs, D3DCompiler, DXCompiler, DXIL, OpenSSL, Zstandard and Inno Setup separately. The first screenshot was missing Gyro and the garden. See [the Direct3D test](../../apps/os-installer/README.md#direct3d-rendering).
+
 ### Windows packages
 
 The [earlier Windows 0.1.15 package job](https://github.com/CruxGarden/crux-garden/actions/runs/49076052576/job/150960367974) matched 41 of 57 installed binary names. The other 16 included ten app-local Microsoft runtime libraries, d3dcompiler_47.dll, dxcompiler.dll, dxil.dll, the Home executable, Plasma Native and the Inno uninstaller. The previous vc_redist.x64.exe was present but never invoked.

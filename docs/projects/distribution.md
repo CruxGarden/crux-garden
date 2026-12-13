@@ -38,6 +38,8 @@ The default selects the highest numbered public Fedora preview. Add `--tag fedor
 
 The [public check](../../.github/workflows/public-fedora.yml) repeats this after a successful promotion. It uses the exact release number and commit. Each native runner gives a disposable Fedora 44 container read-only access to the downloads. The [install test](../../tools/distribution/check-fedora-installed) exercises Home, Gyro and Installer as an ordinary user under a virtual display. No drives, signing keys or host profiles enter the container. Check the three screenshots per architecture in the workflow artifacts within seven days.
 
+[First public test](https://github.com/CruxGarden/crux-garden/actions/runs/49145760836) · Both native runners verified all eight public assets for `fedora-preview-1` at `f3d42ab`. Home 0.1.23 and Installer 0.1.6 installed together, rendered all three screens and uninstalled on each architecture. The first ARM attempt stalled while fetching Fedora metadata. The check now retries metadata separately before starting any installation transaction.
+
 ## Check the live version
 
 From a trusted checkout with macOS or Linux, Python 3.11+, curl and OpenSSL, run the following commands. No release credentials are needed.
