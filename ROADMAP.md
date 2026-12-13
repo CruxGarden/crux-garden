@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [All four installers and assembly](https://github.com/CruxGarden/crux-garden/actions/runs/49072946412) passed at `be03337`. The follow-up trims Mac codecs and records per-platform payloads for review. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [Internal candidate 0.1.12](https://github.com/CruxGarden/crux-garden/actions/runs/49073483271) at `0bbb2b7` passed all four installer jobs and assembly with the smaller Mac package and per-platform file lists. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+
+**December 13 · [Render comparison](experiments/home-profile/README.md) and [Mac payload review](experiments/home-audit/README.md).** Home rendered at about 60 fps in a 4K Xwayland window on the RTX 5080. Frame intervals at p95 were about 23 ms. Repeat with the TV awake and on integrated graphics. The Mac inventory matched 89 binary names to Qt records. Public signing, source and notice review, paired updates and recovery are still open.
 
 **December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
 

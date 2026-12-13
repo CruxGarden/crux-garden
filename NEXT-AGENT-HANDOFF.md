@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [All four installers and assembly](https://github.com/CruxGarden/crux-garden/actions/runs/49072946412) passed at `be03337`. The follow-up trims Mac codecs and records per-platform payloads for review. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+**December 13, 2026 · Living Plasma in [standalone Home](apps/home-desktop/README.md).** [PR #1](https://github.com/CruxGarden/crux-garden/pull/1) landed as `c04e7e3` with the story notes, logo exporter and initial installers. [PR #2](https://github.com/CruxGarden/crux-garden/pull/2) opens the desktop app over the forest. [Internal candidate 0.1.12](https://github.com/CruxGarden/crux-garden/actions/runs/49073483271) at `0bbb2b7` passed all four installer jobs and assembly with the smaller Mac package and per-platform file lists. Sound and idle exploration are opt-in. The OS keeps its previous scene. These builds remain internal.
+
+**December 13 · [Render comparison](experiments/home-profile/README.md) and [Mac payload review](experiments/home-audit/README.md).** Home rendered at about 60 fps in a 4K Xwayland window on the RTX 5080. Frame intervals at p95 were about 23 ms. Repeat with the TV awake and on integrated graphics. The Mac inventory matched 89 binary names to Qt records. Public signing, source and notice review, paired updates and recovery are still open.
 
 **December 13, 2026 · [Plasma wordmark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark).** Six static PNGs and the [native exporter](experiments/plasma-garden/README.md#export-the-plasma-wordmark) are tracked. Keep animation files local.
 
@@ -56,7 +58,10 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 
 ### Standalone package and builder direction
 
-- December 13, 2026 · After the squash merge, switched desktop packaging to a [shared scene kit](apps/home-desktop/source-kit) and added installed resource checks. The local Mac build passed Home → Gyro → Home and muted audio checks. Check the follow-up packaging run before handing off. The mounted Mac app and Omarchy rendered the forest. Linux had no detected audio device with HDMI asleep. Both effects started on an isolated PipeWire sink, including when it appeared after launch. Keep videos out of Git and public release disabled.
+- December 13, 2026 · `codex/living-plasma-home` / [draft #2](https://github.com/CruxGarden/crux-garden/pull/2). Local 62 MiB ad hoc DMG passed signature, resources, interaction and two-layer audio checks when mounted. Omarchy passed installed Home → Gyro → Home and late audio-device arrival using an isolated PipeWire sink. A scratch Qt input test confirmed Return wakes idle exploration without engaging Gyro. Once HDMI returned, the installed app passed a muted two-layer audio check with the HDMI sink running. The Omarchy session was locked. Visible TV presentation and audible output remain unverified. The ordinary installed binary is staged at `~/.local/share/crux-garden/understory-1213/installed/bin/crux-home` on the lab machine. Use `--fullscreen --idle-seconds 90` in its graphical session. M toggles audio. The OS image and startup settings are unchanged.
+- December 13, 2026 · Verification included `npm run verify`, 13 package tests, two inventory tests, workflow lint, six byte-identical logo exports, seven comparison scenarios and a check of links. Keep the Mac/Windows inventory CSV outside Git. Review the next Windows payload against its own SDK.
+
+- December 13, 2026 · After the squash merge, switched desktop packaging to a [shared scene kit](apps/home-desktop/source-kit) and added installed resource checks. The local Mac build passed Home → Gyro → Home and muted audio checks. The mounted Mac app and Omarchy rendered the forest. Linux had no detected audio device with HDMI asleep. Both effects started on an isolated PipeWire sink, including when it appeared after launch. Keep videos out of Git and public release disabled.
 
 - December 13, 2026 · Rebuilt the logo from a fresh source kit on Mac. All six PNGs matched the originals byte for byte. Native Gyro CTest, the 13 desktop packaging tests and Home workflow lint passed.
 

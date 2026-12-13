@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Linux with X11 or Xwayland. Build disposable copies of a desktop kit.
+set -euo pipefail
+: "${DISPLAY:?Use a live graphical session}"
+kit=${1:?Pass the directory produced by apps/home-desktop/source-kit}
+out=${2:?Pass a new scratch directory}
+mkdir "$out"
+out=$(cd "$out" && pwd)
+python3 - "$kit" "$out" "$(dirname "$0")/profile.h" <<'PY'
+from pathlib import Path
+import shutil
+import sys
+
+kit, out, header = map(Path, sys.argv[1:])
+if kit.resolve() in out.resolve().parents:
+    raise SystemExit("Put the build outside the kit")
+for label in ["control", "living"]:
+    root = out / label
+    shutil.copytree(kit / "src", root)
+    if label == "control":
+        for asset in ["Home.qml", "gyro.frag", "silver.frag"]:
+            shutil.copyfile(kit / "base/src/tv" / asset, root / "tv" / asset)
+    main = root / "apps/home-desktop/main.cpp"
+    shutil.copyfile(header, main.with_name("profile.h"))
+    text = main.read_text()
+    marker = "    if (capture) return gardenCapture"
+    if text.count(marker) != 1:
+        raise SystemExit("Review the Home capture entry point")
+    text = text.replace(marker, "    return profileHome(window, args);\n" + marker)
+    main.write_text(text.replace('#include "idle.h"', '#include "idle.h"\n#include "profile.h"'))
+PY
+cd "$out"
+for label in control living; do
+  cmake -G Ninja -S "$label/apps/home-desktop" -B "$label-build" -DKIT="$out/$label" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$label-build" --target crux-home --parallel 4
+done
+export QSG_RENDER_LOOP=basic QT_QPA_PLATFORM=xcb
+sample() {
+  local label=$1 pid
+  shift
+  echo "Testing $label $*"
+  export QML_IMPORT_PATH="$out/$label-build/plasma/qml"
+  "$label-build/crux-home" --silent --home "$@" &
+  pid=$!
+  if command -v nvidia-smi >/dev/null; then
+    sleep 2
+    nvidia-smi pmon -s u -c 10 | awk -v pid="$pid" '
+      $2==pid && $4~/^[0-9]+$/ {samples++; sm+=$4}
+      END {if (samples) print "GPU samples",samples,"mean SM %",sm/samples}
+    ' || echo "GPU counters unavailable"
+  fi
+  wait "$pid"
+}
+sample control --uhd
+sample living --uhd
+sample living --uhd --weather-tour
+sample living --uhd --eco
+sample living --uhd --hd
+sample control
+sample living
