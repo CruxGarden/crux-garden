@@ -12,6 +12,10 @@ Both the OS and standalone installers compile [Home](../../../apps/home-desktop/
 
 The [OS workflow](../../../.github/workflows/os-build.yml) prepares the kit once for both architectures. Shared renderer, scene and audio changes also trigger the [standalone workflow](../../../.github/workflows/home-desktop.yml). Each workflow keeps its own release version and signing policy. Only the main OS workflow advances the OS preview channel. A standalone app update never updates the OS.
 
+For a local rebuild, [assemble the source kit](../../../os/poc/README.md#rebuild-the-source-kit) and use the [same guest script as CI](../../../os/release/README.md#signed-previews-from-main) in a fresh Fedora VM. It can fetch the pinned Fedora base from Fedora's own registry if Quay drops the manifest.
+
+At `15bd0d8`, [both installer and disk builds](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [all four standalone packages](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed. The installed application in each OS image checked its embedded assets and cancelled a simulated restart. The x86 builder also rendered Home, entered Gyro, returned and checked the first-frame marker. A boot from these new images and testing on physical hardware remain open.
+
 ### 0.2.0-alpha.7 verification
 
 [Download the corrected preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7). [Candidate checks](https://github.com/CruxGarden/crux-garden/actions/runs/49056210191) and the [main build and publication](https://github.com/CruxGarden/crux-garden/actions/runs/49058948752) passed. The tag, signed feed and commit `e2d1485` matched. Verified both signed OCI manifest digests, all nine supporting assets and public byte ranges on all four images. The publisher checked each full download. Independently downloaded and verified both raw disk files.

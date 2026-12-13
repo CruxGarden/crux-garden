@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** OS and standalone builds now compile the same living Plasma scene, renderer and soundscape. OS controls remain device-only. Both architectures consume one prepared OS kit. The first candidate passed the x86 render test, then Quay returned 404 for the pinned Fedora base. The builder now also uses Fedora’s own registry with the same digests. Candidate checks pending on draft PR #2. Signed alpha.7 retains its earlier Home.
+**December 13, 2026 · [Shared native Home](docs/projects/os/README.md#shared-native-home).** [OS candidates](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047) and [internal Home 0.1.20](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed at `15bd0d8` on [draft PR #2](https://github.com/CruxGarden/crux-garden/pull/2). Both ISOs, both disk images and all four standalone packages use the living Plasma forest. Only the OS adds system controls and the recovery signal. Daniel owns the merge. The signed public preview remains alpha.7 with the earlier Home.
 
 **December 13, 2026 · [Internal Home 0.1.18](https://github.com/CruxGarden/crux-garden/actions/runs/49115227904).** All four packages, Windows graphics and assembly passed at `ee04d63`. Windows installed 38 binaries instead of 57. Its Actions archive shrank 23.2%. All five deployed Visual C++ DLLs matched the toolchain copies. The [notice audit](experiments/home-audit/sources/README.md#license-text-checks) checked 123 license texts per platform against pinned Qt source trees. Keep public distribution disabled.
 
@@ -75,6 +75,10 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · After the registry fix, the shell command inside both images exited with code 125. Moved the deadline to the host and invoked each installed check directly. [x86-64](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047/job/151106847800) and [ARM64](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047/job/151106847824) passed both checks. The native [ARM disk job](https://github.com/CruxGarden/crux-garden/actions/runs/49122481047/job/151113539825) used the checked ARM installer payload. [Desktop](https://github.com/CruxGarden/crux-garden/actions/runs/49122481092) passed packaging, Windows software rendering and assembly. Locally passed 28 desktop tests, 18 dependency audit tests, 13 OS tests, the installer contract, both workflow lint checks and `npm run verify`. No physical trial or fresh installed-system boot for this revision. Next, test boot, sound and update recovery on the new scene. Keep the standalone distribution gates in place.
+
+- December 13, 2026 · Checked anonymous access to the [public alpha.7 release](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.7). Both ISO header ranges contained the ISO9660 identifier. Verified the signed checksums, live channel signature and both referenced OCI manifest digests. Sequence 7 matched tag `e2d1485`. No full ISO transfer in this check.
 
 - December 13, 2026 · [Initial device build](https://github.com/CruxGarden/crux-garden/actions/runs/49120991935/job/151102192441) passed the graphics and readiness checks before failing at the base pull. Fedora's registry served both original 44.20261212.0 manifests and both configuration blobs with matching digests. All 65 layers per architecture returned HTTP 200 to HEAD requests. Added a digest-only mirror within the disposable builder. The [desktop workflow](https://github.com/CruxGarden/crux-garden/actions/runs/49120991928) uses the same app sources.
 

@@ -56,6 +56,8 @@ Check the first result against the trusted key fingerprint below. Require **Veri
 
 **Space** opens the Gyro conversation. **Esc** returns. **F8** shows graphics timing. **F12** opens the system menu for restart and shutdown.
 
+On builds with the living Plasma forest, sound starts muted. Press **M** to hear the garden or mute it again. The alpha.7 installer includes the earlier Home scene.
+
 ### Connect and update
 
 Connect Ethernet, or press **Ctrl+Alt+F2** and sign in with your administrator account. Run `sudo nmtui` and choose **Activate a connection** for supported Wi-Fi. Log out and press **Ctrl+Alt+F1** to return to Home.
