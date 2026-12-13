@@ -6,6 +6,7 @@ if [[ "$1" != app ]]; then
   exec /usr/bin/cage -s -m last -- "$PWD/session" app
 fi
 export QT_QPA_PLATFORM=wayland QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export CRUX_OS_SESSION=1
 export PHOTO=mark SAMPLES=1 TV_OUTPUT=auto
 scale=$(./gyro --screen-scale)
 [[ $scale =~ ^[0-9]+[.][0-9]+$ ]]

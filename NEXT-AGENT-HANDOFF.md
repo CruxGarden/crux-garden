@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 12, 2026 · OS first.** Complete signed x86-64 and ARM64 installation, main-branch delivery, automatic updates and recovery before resuming standalone packaging. The [device controls](docs/projects/os/README.md#device-candidate) passed an x86-64 USB install and power cycle in KVM. Physical GPU tests remain open.
+
 **December 12, 2026 · OS quick start.** Share the [general installation guide](docs/projects/os/install.md) or [two-page PDF](docs/projects/os/Crux-Garden-OS-Installation-Guide.pdf) for alpha.1. The public ISO boots an installer. The temporary USB runner and other previews are separate private builds. Both download URLs and the checksum manifest were checked. Physical USB boot remains unverified.
 
 **December 12, 2026 · Graphics readiness.** Checked the x86-64 alpha.1 OCI files, RPM database and published inventory. RadeonSI and AMDGPU are present. RTX lacks the NVK userspace driver. See the [graphics check](docs/projects/os/first-install.md#graphics-and-motion). On the separate Omarchy TV build, Qt logged 3,600 swaps in 30.024 s at 3840 × 2160 with a proprietary RTX 5080 driver. Do not extrapolate that result to the ISO.
