@@ -31,15 +31,17 @@ else
   cd image
   tag=localhost/crux-garden/home:poc
 fi
-dnf install -y zstd util-linux
-"$w/os/poc/make-disk" "$arch"
 mkdir "$w/result"
-mv "Crux-Garden-OS-$arch.raw.zst" "$w/result/"
+if [[ $arch == x86_64 ]]; then
+  dnf install -y zstd util-linux
+  "$w/os/poc/make-disk" "$arch"
+  mv "Crux-Garden-OS-$arch.raw.zst" "$w/result/"
+fi
 mv "Crux-Garden-OS-$arch.iso" "$w/result/"
 cd "$w/result"
 podman run --rm --network=none "$tag" rpm -qa \
   --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\n' |
   LC_ALL=C sort > "packages-$arch.tsv"
-sha256sum *.raw.zst > "DISK-SHA256SUMS-$arch"
+if [[ $arch == x86_64 ]]; then sha256sum *.raw.zst > "DISK-SHA256SUMS-$arch"; fi
 sha256sum *.iso > "SHA256SUMS-$arch"
 chmod 644 ./*

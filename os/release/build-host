@@ -43,4 +43,4 @@ scp "${opts[@]}" -P 32741 "$kit" builder@127.0.0.1:src.tar.gz
 scp "${opts[@]}" -P 32741 -r builder@127.0.0.1:result ../result
 cd ../result
 sha256sum -c "SHA256SUMS-$arch"
-sha256sum -c "DISK-SHA256SUMS-$arch"
+if [[ $arch == x86_64 ]]; then sha256sum -c "DISK-SHA256SUMS-$arch"; fi

@@ -129,10 +129,15 @@ def main():
             directory = directory / "result"
         for ext, prefix in (("iso", ""), ("raw.zst", "DISK-")):
             original = f"Crux-Garden-OS-{arch}.{ext}"
-            expected = manifest(directory / f"{prefix}SHA256SUMS-{arch}", [original])
-            verify(directory / original, expected[original])
+            source = directory
+            if arch == "arm64" and ext == "raw.zst":
+                source = inputs / "disk-arm64"
+                if (source / "result").is_dir():
+                    source = source / "result"
+            expected = manifest(source / f"{prefix}SHA256SUMS-{arch}", [original])
+            verify(source / original, expected[original])
             name = f"Crux-Garden-OS-{tag[4:]}-{arch}.{ext}"
-            (directory / original).rename(out / name)
+            (source / original).rename(out / name)
             large.append(name)
             if ext == "iso":
                 subprocess.run(["bsdtar", "-xf", out / name, "-C", directory, "crux.oci"], check=True)

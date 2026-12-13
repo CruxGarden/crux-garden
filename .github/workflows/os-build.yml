@@ -48,6 +48,32 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+  arm-disk:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: installer-arm64
+          path: ${{ runner.temp }}/arm
+      - name: Install the exact ARM64 payload to a persistent disk
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends podman skopeo libarchive-tools fdisk zstd
+          sudo os/release/arm-disk "$RUNNER_TEMP/arm"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: disk-arm64
+          path: |
+            ${{ runner.temp }}/arm/**/Crux-Garden-OS-arm64.raw.zst
+            ${{ runner.temp }}/arm/**/DISK-SHA256SUMS-arm64
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
   validate:
     runs-on: ubuntu-24.04
     steps:
@@ -60,7 +86,7 @@ jobs:
           python3 -B os/release/test_release.py
           python3 -B os/release/test_preview.py
   publish:
-    needs: [build, validate]
+    needs: [build, arm-disk, validate]
     if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main'
     concurrency:
       group: os-signed-preview
@@ -83,7 +109,6 @@ jobs:
           df -h "$RUNNER_TEMP"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: installer-*
           path: ${{ runner.temp }}/downloads
       - uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d # v6
         with:
