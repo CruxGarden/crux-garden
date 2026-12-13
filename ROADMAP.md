@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Voice and Chat](experiments/plasma-daylight/README.md#conversations-with-gyro) and [Plasma icons](experiments/plasma-daylight/README.md#plasma-icons).** Daniel wants named conversations with scrolling history and one topic shared across both views. The Qt study supports search, new topics, renaming, typed notes and optional local saving. Voice and replies are scripted. Moods own artwork by role and the focus treatment. Plasma is the first set. Integrate with profile privacy, provider sessions and Mood Builder before release.
+**December 13 · [Focus and Chat](experiments/plasma-daylight/README.md#conversations-with-gyro).** Daniel wants both views to support typing with voice off. Center Gyro vertically and slide it left at constant size beside a single right panel with named conversations, history, search and drafts. Keep dark selections quiet and preserve light mode. The native study uses scripted replies and opt-in local test storage. [Plasma icons](experiments/plasma-daylight/README.md#plasma-icons) belong to the Mood. Later try the same layout with [a person’s avatar or video](experiments/plasma-daylight/README.md#people-avatars-and-video). No calling, live AI or production Mood import is included.
 
 **December 13 · [Apps in the garden](experiments/plasma-daylight/README.md#apps-in-the-garden).** Daniel prefers the more open Apps study. Eight illustrated icons sit directly on the garden. Focus lifts an icon and puts frost behind its label. Try muted colors that strengthen on focus and compare full color with `--prism`. These are native visual studies. The icons do not launch apps. Review focus and contrast on TV before shipping.
 

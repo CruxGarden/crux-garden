@@ -48,17 +48,26 @@ In Apps, press Down or Return to move from the tabs into the grid, then use the 
 
 ### Plasma icons
 
-Daniel wants icons to belong to each Mood. In the prepared study, `tv/Palettes.js` builds `daylight.icons` as serializable data. The eight apps request roles like `photos` or `smartHome`. An unknown role uses the generic mark. The same Mood supplies twelve control paths, including Voice, Chat and Send, plus the app focus treatment. Changing label text or reordering a list must leave its artwork intact. Use this contract in the Mood Builder when integrating. Preserve accessible names, focus and reduced motion across Moods. The study has no external pack importer.
+Daniel wants icons to belong to each Mood. In the prepared study, `tv/Palettes.js` builds `daylight.icons` as serializable data. The eight apps request roles like `photos` or `smartHome`. An unknown role uses the generic mark. The same Mood supplies sixteen control paths, including Focus, Chat, microphone and Send, plus the app focus treatment. Changing label text or reordering a list must leave its artwork intact. Use this contract in the Mood Builder when integrating. Preserve accessible names, focus and reduced motion across Moods. The study has no external pack importer.
 
 ### Conversations with Gyro
 
-Voice and Chat are two views of one topic. Open Gyro and choose Chat, or use Tab outside an input. The live rings move beside the topic title. Choose Voice to bring Gyro back to center. The first conversation illustrates the spoken captions as text. No audio is recorded or sent. Replies and voice states are scripted.
+**Focus and Chat are layouts.** Both use the same text field and an independent voice preview, off by default. Switching views keeps the input mode, topic, draft, ring phases, scale and vertical center. Do not activate audio capture on entry. The prototype records nothing, contacts no provider and uses scripted replies.
 
-- Search titles or messages, select an earlier conversation, use + for a new one, and select the pencil to rename it. Press Return to commit a name or send text. A first message can supply an untitled conversation’s name.
-- Scroll with a wheel, a drag or Up and Down outside an input. During this session each topic remembers its draft and reading position. Escape leaves the field, then Chat, then the conversation.
-- Use `--voice` or `--chat` to start in a particular view. Use `--film --conversation-tour --sunrise --calm --silent --hd` for the sample walkthrough. The camera stays inside the garden.
+In Focus, center Gyro at half the screen height with the latest reply and input underneath. In Chat, move it horizontally to 23% of the screen width. Leave space around the outer ring. Place the title, transcript, history and input within a single frosted panel opposite. Keep the panel and Gyro in place while browsing history. In dark mode use a muted green fill and a fine outline for selections. Preserve the light palette.
+
+- Open Gyro and select Chat, or press Tab outside an input. Type in either view and press Return. The microphone button toggles a labeled demonstration. Changing layout never starts it.
+- Open History to search titles and messages or select an earlier conversation. Use + to start a topic and the pencil to rename it. Return commits a name. The first message can supply an untitled topic’s name.
+- Scroll by wheel, drag or Up and Down outside a field. Each topic keeps its draft and reading position for this session. Escape steps out of the field, History, Chat and the conversation in turn.
+- Start directly with `--focus`, `--chat` or `--history`. Use `--voice` only for the scripted microphone state. Record with `--film --conversation-tour --night --calm --silent --hd` or replace `--night` with `--sunrise`.
 
 History is temporary by default. A normal desktop study launch with `--remember-chats` stores names, text and the active topic in **unencrypted** `plasma-chat-study.ini` under Qt's application configuration directory. Use invented data. Drafts and scroll positions stay in memory. Captures, conversation previews, device sessions and smoke tests ignore the saved notebook. The test notebook is separate from real project history. Before product use, define profile ownership, privacy on a shared screen, deletion, export and the relationship to a Crux. Connect real voice and text to the same authorized session.
+
+### People, avatars and video
+
+Daniel's future direction is to use this same space for a conversation with another person. Keep their chosen avatar or live video in the place occupied by Gyro. In Focus, typing should work even with both camera and microphone off. In Chat, keep the person visible while reading the transcript. Preserve their framing and aspect ratio. Give camera-off and connection loss distinct states and fall back to the chosen avatar.
+
+Identify the participant, distinguish a person from an AI, and show clearly when camera or microphone input is live. Switching layouts must never grant permissions, transmit history, start recording or bring Gyro into a private conversation. Decide how shared-screen privacy, invitations, captions, consent and retention work before enabling calls. This is a design note. There is no calling or streaming implementation.
 
 ### Try it in the desktop study
 

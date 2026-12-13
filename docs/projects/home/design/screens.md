@@ -33,7 +33,7 @@ Keep the conversation in the same environment. Make the destination of a request
 - 013 · [Listening](screens/listen.jpg)
 - 014 · [Thinking](screens/think.jpg)
 - 015 · [Speaking](screens/speak.jpg)
-- 016 · [Text conversation](screens/chat.jpg) · [Voice, Chat and named history study](../../../../experiments/plasma-daylight/README.md#conversations-with-gyro)
+- 016 · [Text conversation](screens/chat.jpg) · [Focus, Chat and named history study](../../../../experiments/plasma-daylight/README.md#conversations-with-gyro)
 - 017 · [One-time action approval](screens/allow.jpg)
 - 018 · Declined action
 - 019 · [Physical mute](screens/mute.jpg)

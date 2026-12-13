@@ -383,7 +383,7 @@
      required property real bloom
 --- a/tv/gyro.frag
 +++ b/tv/gyro.frag
-@@ -46,6 +46,10 @@
+@@ -46,6 +46,11 @@
      float plasmaReturn;
      float showUI;
 +    float framing;
@@ -392,9 +392,10 @@
      float presenceMix;
 +    float dawn;
 +    float appShade;
++    float readingShade;
  };
  layout(binding=1) uniform sampler2D panorama;
-@@ -398,6 +402,9 @@
+@@ -398,6 +403,9 @@
  }
  vec3 opal(float t){
 -    vec3 color=.545+.455*cos(vec3(2.53,.91,-.065)+t);
@@ -406,7 +407,7 @@
 +    return mix(night,film*vec3(1.02,.98,1.11)+vec3(.084,.102,.13),smoothstep(.11,.84,dawn));
  }
 
-@@ -450,7 +457,18 @@
+@@ -450,7 +458,20 @@
      if(!flatLook&&!toon&&!compact&&!cutout){
          vec2 frame=(qt_TexCoord0-.5)*vec2(3.06,-3.06);
 -        float shade=1.-smoothstep(.1,.72,qt_TexCoord0.x);
@@ -424,11 +425,13 @@
 +        // Diffuse shade from the canopy keeps bare labels readable at sunrise.
 +        // Make a quiet field behind the unframed launcher labels.
 +        bg*=1.-appShade*smoothstep(.08,.31,h.y)*(.32+.68*daylight);
++        // Keep the speaker lit and quiet only the space behind the transcript.
++        bg*=1.-readingShade*smoothstep(.28,.59,h.x)*(.35+.65*daylight);
 +        bg*=1.-headerShade*(1.-smoothstep(.03,.245,h.y));
 +        bg*=1.-.64*focusTravel*smoothstep(.61,.9,h.y);
          bg+=c*.028*exp(-1.8*l*l);
          if(paletteStyle>1.5)bg-=vec3(.13,.093,.052)*exp(-2.8*l*l);
-@@ -492,5 +510,6 @@
+@@ -492,5 +513,6 @@
      if(form.y<1.5)radii.y=4.;
      wire=compact?clamp(1.05/unit,.042,.092):ringGeometry.w;
 -    if(fixedLogo)wire=solo>=0?.049:.037;
@@ -436,7 +439,7 @@
 +    if(fixedLogo)wire=solo>=0?.049:mix(.046,.037,smoothstep(19.,45.,unit));
      else wire*=1.-.14*alignment;
      if(compact)wire=mix(wire,clamp(.73/unit,.036,.067),activity.x);
-@@ -776,9 +795,12 @@
+@@ -776,9 +798,12 @@
  float lip=exp(-sq((abs(u)-.82)*7.5));
  float openingLight=mix(.62,1.08,opening);
 -vec3 membrane=bg*.60+petal*(.22+.28*opening+.25*ridge+.17*ribs);
@@ -451,7 +454,7 @@
 +membrane+=highlight.rgb*.28*lip*sunlit;
  ringColor=mix(membrane,mat,.16);
 
-@@ -904,4 +926,6 @@
+@@ -904,4 +929,6 @@
      }
      if(paletteStyle>1.5)ringColor=ringColor*.70+vec3(.04,.035,.02)*clamp(p.z,0.,1.);
 +    // Let the glass catch a little more pearl light at TV header size.
@@ -465,7 +468,7 @@
 +import QtCore
  import QtQuick.Shapes
  import Crux.Plasma 1.0
-@@ -16,18 +17,30 @@
+@@ -16,18 +17,32 @@
      readonly property var tokens: catalog.mood
      readonly property var sw: Palette.swatches[1]
 -    readonly property color ink: sw[10]
@@ -487,6 +490,8 @@
 +    readonly property color nightTint: sky.nightTint
 +    readonly property color dayTint: sky.tint
 +    readonly property color ink: morning ? sky.ink : sky.nightInk
++    readonly property color selectedInk: morning ? sky.ink : sky.nightSelectedInk
++    readonly property color quietInk: morning ? sw[10] : sky.nightQuietInk
 +    readonly property color mint: morning ? sky.accent : sky.nightAccent
 +    readonly property color fieldTint: Qt.rgba(
 +        material(nightTint.r, dayTint.r),
@@ -505,7 +510,7 @@
 +    Timer { interval: 1000; running: !controlled && !capture; repeat: true; onTriggered: win.now=new Date() }
      property real elapsed: 0
          property bool lit: !noLamp
-@@ -37,13 +50,134 @@
+@@ -37,13 +52,135 @@
      Behavior on intensity { NumberAnimation { duration: 850 } }
      Behavior on presenceMix { NumberAnimation { duration: 950 } }
 +    // Home remembers only the arrangement and content choice. Recordings and
@@ -536,6 +541,7 @@
 +    }
 +    Component.onCompleted: {
 +        loadTopics()
++        if(chatTour && !systemStill) updateTopic(topic.name,topic.turns.slice(0,-2))
 +        Qt.callLater(restorePosition)
 +        if(chatPreview || voicePreview || chatTour) {
 +            enter()
@@ -638,21 +644,21 @@
 -    }
 -    Shortcut { enabled: !win.menuOpen; sequence: "L"; onActivated: win.lit=!win.lit }
 -    Shortcut { enabled: !win.menuOpen; sequence: "G"; onActivated: win.hidden=!win.hidden }
-+        return Qt.vector2d(x+(homeX+(.5-.157*paper-homeX)*shot-x)*showUI,
-+                           y+(homeY+(.386-.307*paper-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
++        return Qt.vector2d(x+(homeX+(.5-.270*paper-homeX)*shot-x)*showUI,
++                           y+(homeY+(.5-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
 +    }
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "L"; onActivated: win.lit=!win.lit }
 +    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -61,5 +195,5 @@
+@@ -61,5 +198,5 @@
          if (idleTour && cycle >= 19.5) {
              activity()
 -        } else if (menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
 +        } else if (customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -103,9 +237,62 @@
+@@ -103,9 +240,62 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !weatherTour && !noWeather && !frozen && !weatherActive
@@ -716,7 +722,7 @@
 +                highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
-@@ -123,25 +310,34 @@
+@@ -123,25 +313,35 @@
      }
      function toggleHome() {
 +        if (customizing) { customizing=false; return }
@@ -744,6 +750,7 @@
      function backHome() {
 -        if (menuOpen) deviceOverlay.item.cancel()
 +        if(engaged && editingText) { clearInput(); return }
++        if(engaged && historyOpen) { showHistory(false); return }
 +        if(engaged && reading) { changeView(false); return }
 +        if (customizing) customizing=false
 +        else if (menuOpen) deviceOverlay.item.cancel()
@@ -758,14 +765,21 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,4 +347,148 @@
+@@ -151,4 +351,181 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
 +    // smoke tests always start with the built-in topics.
 +    readonly property bool chatTour: args.includes("--conversation-tour")
-+    readonly property bool chatPreview: args.includes("--chat")
-+    readonly property bool voicePreview: args.includes("--voice")
++    readonly property bool chatPreview: args.includes("--chat") || args.includes("--history")
++    readonly property bool voicePreview: args.includes("--focus") || args.includes("--voice")
++    property bool micPreview: args.includes("--voice")
++    property string focusReply: ""
++    function toggleMic() {
++        micPreview=!micPreview
++        localTime=0
++        clearInput()
++    }
 +    readonly property bool rememberChats: args.includes("--remember-chats") && !capture &&
 +        !television && !args.includes("--smoke-test") && !chatTour && !chatPreview && !voicePreview
 +    property var topics: [
@@ -793,6 +807,14 @@
 +    ]
 +    property int topicIndex: 0
 +    readonly property var topic: topics[topicIndex]
++    property bool historyOpen: args.includes("--history")
++    property real historyTime: historyOpen ? 1 : 0
++    readonly property real drawer: smooth(historyTime)
++    function showHistory(show) {
++        clearInput()
++        historyOpen=show
++        if(!show) finder.text=""
++    }
 +    property bool reading: chatPreview
 +    property real chatTime: chatPreview ? 1 : 0
 +    readonly property real paper: smooth(chatTime)
@@ -830,14 +852,17 @@
 +    }
 +    function changeView(chat) {
 +        clearInput()
++        showHistory(false)
 +        reading=chat
 +    }
 +    function selectTopic(n) {
++        showHistory(false)
 +        if(n<0 || n>=topics.length || n===topicIndex) return
 +        clearInput()
 +        drafts[topicIndex]=composer.text
 +        positions[topicIndex]=logView.contentY
 +        topicIndex=n
++        focusReply=topic.turns.length ? topic.turns[topic.turns.length-1] : ""
 +        composer.text=drafts[n] || ""
 +        historyList.positionViewAtIndex(n,ListView.Contain)
 +        restorePosition()
@@ -877,22 +902,33 @@
 +        const line=composer.text.trim()
 +        if (!line) return
 +        const title=topic.name==="New conversation" ? line.slice(0,48) : topic.name
-+        updateTopic(title,topic.turns.concat([line,"This is a preview. I can keep your note here, but I’m not connected to an AI model."]))
++        focusReply=line==="Gyro, where are we?" ? "Deep in the Understory. Watch how the petals catch the light." :
++            "Your note is here. This preview isn’t connected to an AI model."
++        updateTopic(title,topic.turns.concat([line,focusReply]))
 +        composer.text=""
 +        logView.contentY=logView.endY
 +        Qt.callLater(()=>logView.contentY=logView.endY)
 +    }
 +    function chatTick(dt) {
++        const targetHistory=historyOpen ? 1 : 0
++        historyTime=systemStill ? targetHistory : historyTime+Math.max(-dt/sky.tabFade,Math.min(dt/sky.tabFade,targetHistory-historyTime))
 +        if(chatTour && !systemStill) {
-+            const phase=elapsed<5?0:elapsed<10?1:elapsed<15?2:elapsed<19?3:4
++            const phase=elapsed<5.2?0:elapsed<11.7?1:elapsed<14.6?2:elapsed<20?3:4
++            if(phase===0 && !focusReply.length) {
++                const question="Gyro, where are we?"
++                composer.text=question.slice(0,Math.max(0,Math.floor((elapsed-.4)*10)))
++                if(elapsed>=2.65) submitTurn()
++            }
 +            if(phase!==sceneStep) {
 +                sceneStep=phase
-+                changeView(phase>0 && phase<4)
-+                if(phase===2) selectTopic(1)
-+                if(phase===3) selectTopic(0)
++                if(phase===0 || phase===4) changeView(false)
++                if(phase===1) changeView(true)
++                if(phase===2) showHistory(true)
++                if(phase===3) selectTopic(1)
++                if(phase===4) focusReply="Let the kids pick the first photo."
 +            }
-+            if(phase===1) logView.contentY=logView.endY*(1-smooth((elapsed-6.5)/2.6))
-+            if(phase===3) logView.contentY=logView.endY*smooth((elapsed-15.3)/2.5)
++            if(phase===1) logView.contentY=logView.endY*(1-smooth((elapsed-7.5)/2.8))
++            if(phase===3) logView.contentY=logView.endY*smooth((elapsed-15.6)/2.65)
 +        }
 +        const target=reading ? 1 : 0
 +        chatTime=systemStill?target:chatTime+Math.max(-dt/sky.chatSeconds,Math.min(dt/sky.chatSeconds,target-chatTime))
@@ -905,9 +941,13 @@
 +        sequence: StandardKey.New; enabled: win.engaged && win.reading
 +        onActivated: win.newTopic()
 +    }
++    Shortcut {
++        sequence: "Ctrl+H"; enabled: win.engaged && win.reading && !win.editingText
++        onActivated: win.showHistory(!win.historyOpen)
++    }
      property real localTime: 0
      property real advance: 0
-@@ -158,12 +498,8 @@
+@@ -158,12 +535,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -920,19 +960,27 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -200,4 +536,5 @@
+@@ -174,5 +547,5 @@
+     readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
+     readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
+-    readonly property real level: systemStill?0:rhythm(localTime)*shot
++    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
+     readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
+     function smooth(p) {
+@@ -200,4 +573,6 @@
      }
      function leave() {
++        micPreview=false
 +        clearInput()
          if(!engaged)return
          engaged=false
-@@ -205,4 +542,5 @@
+@@ -205,4 +580,5 @@
      }
      function tick(dt) {
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -214,12 +552,21 @@
+@@ -214,12 +590,21 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -961,7 +1009,7 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +584,34 @@
+@@ -237,6 +622,34 @@
          }
      }
 +    // The aperture only sees the distant plane. Flowers close to Gyro and the UI
@@ -996,20 +1044,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +622,5 @@
+@@ -247,4 +660,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +641,5 @@
+@@ -265,5 +679,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
-+        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(.912-.808*win.paper-win.homeScale)*win.shot)*win.showUI
++        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.sky.speakerScale-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,9 +657,71 @@
+@@ -281,9 +695,72 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property real dawn: win.dawn
@@ -1018,6 +1066,7 @@
 +        property real appShade: win.shownTab===2 ? win.sky.appShade*win.shelfAlpha*win.panelReveal*win.homeLevel : 0
 +        property real headerShade: win.sky.headerShade*win.panelReveal*win.homeLevel
          property real focusTravel: win.shot
++        property real readingShade: win.shot*win.paper*win.sky.readingShade
          property real presenceMix: win.presenceMix
          compact: false
          anchors.fill: parent
@@ -1050,12 +1099,12 @@
 +                            readonly property bool chosen: line.index===0 ? win.arrangement===index :
 +                                win.arrangement!==0 && win.choice===index
 +                            width: 456/(line.index===0?3:5)-4; height: 34; radius: height/2
-+                            color: chosen ? win.sky.selected : "transparent"
-+                            border.color: chosen && line.current ? win.sw[10] : "transparent"
++                            color: chosen ? (win.morning ? win.sky.selected : win.sky.nightSelection) : "transparent"
++                            border.color: chosen && line.current ? (win.morning ? win.sw[10] : win.sky.nightSelectionLine) : "transparent"
 +                            Label {
 +                                anchors.centerIn: parent
 +                                text: parent.modelData
-+                                color: parent.chosen ? win.sky.ink : win.sw[10]
++                                color: parent.chosen ? win.selectedInk : win.quietInk
 +                            }
 +                            MouseArea {
 +                                anchors.fill: parent
@@ -1081,13 +1130,13 @@
 +        Accessible.onPressAction: clicked(null)
      }
      component Label: Text {
-@@ -305,4 +743,5 @@
+@@ -305,4 +782,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,7 +755,10 @@
+@@ -316,7 +794,10 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1098,14 +1147,14 @@
 +        property real sheen: win.material(win.sky.nightSheen, win.sky.daySheen)
          property color pearl: win.mint
          property color dark: win.fieldTint
-@@ -324,5 +766,5 @@
+@@ -324,5 +805,5 @@
          fragmentShader: "qrc:/silver.frag.qsb"
      }
 -    component Pane: Plasma {
 +    component Rail: Plasma {
          id: panel
          Silver {
-@@ -330,7 +772,9 @@
+@@ -330,7 +811,9 @@
              corner: panel.radius
              origin: Qt.point(panel.x,panel.y)
 -            gauge: panel.height>70 ? 1.15 : 1.28
@@ -1118,14 +1167,14 @@
 +        radius: height/2
          fuse: false
          lean: 0
-@@ -344,5 +788,5 @@
+@@ -344,5 +827,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +794,6 @@
+@@ -350,6 +833,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1134,7 +1183,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +804,6 @@
+@@ -360,6 +843,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1143,7 +1192,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,93 +816,288 @@
+@@ -372,93 +855,288 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -1515,7 +1564,7 @@
 +            }
          }
      }
-@@ -469,7 +1108,47 @@
+@@ -469,7 +1147,47 @@
          onClicked: win.toggleHome()
      }
 +    // The gallery is illustrative. A tile tap must not dismiss the header.
@@ -1564,7 +1613,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -480,5 +1159,6 @@
+@@ -480,5 +1198,6 @@
      MouseArea {
          enabled: !win.engaged && !win.quiet
 -        x: 559; y: 84; width: 276; height: 276
@@ -1572,7 +1621,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,8 +1167,39 @@
+@@ -487,8 +1206,39 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -1614,7 +1663,7 @@
 +        sourceComponent: Customize {}
      }
      Item {
-@@ -496,18 +1207,237 @@
+@@ -496,20 +1246,298 @@
          visible: opacity>0
          opacity: win.overlay*win.showUI
 +        // One title and one transcript survive both presentations.
@@ -1623,11 +1672,6 @@
 -            Icon { x: 4; y: 11; width: 19; pathData: "M15 5 L8 12 L15 19" }
 -            Label { x: 30; y: 11; text: "Home"; font.pixelSize: 15 }
 -            MouseArea {
--                anchors.fill: parent
--                cursorShape: Qt.PointingHandCursor
--                onClicked: win.leave()
--                Accessible.role: Accessible.Button
--                Accessible.name: "Return Home"
 +            x: 40; y: 22; width: 118; height: 42
 +            Icon { x: 0; y: 11; width: 19; inkColor: win.sw[10]; pathData: win.icons.controls.back }
 +            Label { x: 24; y: 10; text: win.tabs[win.activeTab]; color: win.sw[10] }
@@ -1636,7 +1680,7 @@
 +        Item {
 +            x: 728; y: 23; width: 192; height: 40
 +            Repeater {
-+                model: ["Voice","Chat"]
++                model: ["Focus","Chat"]
 +                delegate: Item {
 +                    required property int index
 +                    required property string modelData
@@ -1648,79 +1692,92 @@
 +                        artwork: -win.sky.panelOpacity
 +                    }
 +                    Icon {
-+                        x: 14; y: 11; width: 18; pathData: index===0 ? win.icons.controls.voice : win.icons.controls.chat
-+                        inkColor: parent.chosen ? win.ink : win.sw[10]
++                        x: 14; y: 11; width: 18; pathData: index===0 ? win.icons.controls.focus : win.icons.controls.chat
++                        inkColor: parent.chosen ? win.ink : win.quietInk
 +                    }
-+                    Label { x: 40; y: 10; text: parent.modelData; color: parent.chosen ? win.ink : win.sw[10] }
++                    Label { x: 40; y: 10; text: parent.modelData; color: parent.chosen ? win.ink : win.quietInk }
 +                    Tap { label: parent.modelData; Accessible.selected: parent.chosen; onClicked: win.changeView(parent.index===1) }
 +                }
 +            }
 +        }
 +        Item {
-+            id: titleBar
-+            width: Math.min(320,titleText.implicitWidth+42)
-+            height: 42
-+            x: 366
-+            opacity: win.smooth((win.paper-.77)/.23)
-+            visible: opacity>0
-+            y: 22
-+            Label {
-+                id: titleText
-+                visible: !win.renaming
-+                anchors.verticalCenter: parent.verticalCenter
-+                width: parent.width-42
-+                text: win.topic.name
-+                textFormat: Text.PlainText
-+                elide: Text.ElideRight
-+                font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
-+                color: win.sw[10]
-+            }
-+            Icon {
-+                x: parent.width-30; y: 13; width: 16; visible: !win.renaming
-+                inkColor: win.sw[5]; pathData: win.icons.controls.rename
-+            }
-+            Tap { visible: !win.renaming; label: "Rename conversation"; onClicked: win.renameTopic() }
-+            TextInput {
-+                id: titleField
-+                width: 318; height: parent.height
-+                visible: win.renaming; maximumLength: 48; clip: true
-+                color: win.sw[10]; font.family: outfitFamily; font.pixelSize: win.sky.chatText
-+                verticalAlignment: TextInput.AlignVCenter
-+                Accessible.name: "Conversation name"
-+                onAccepted: win.commitName()
-+                Keys.onEscapePressed: win.clearInput()
-+                onActiveFocusChanged: if(!activeFocus && win.renaming) win.commitName()
-+            }
-+        }
-+        Item {
 +            id: chatBody
-+            x: 40; y: 87+win.sky.lift*(1-opacity); width: 880; height: 418
-+            opacity: win.smooth((win.paper-.52)/.48)
++            x: 425+win.sky.entryOffset*(1-opacity); y: 81; width: 495; height: 430
++            opacity: win.smooth((win.paper-.69)/.31)
 +            visible: opacity>0
 +            enabled: win.reading && win.engaged
++            Silver {
++                origin: Qt.point(chatBody.x,chatBody.y)
++                corner: win.sky.displayRadius; gauge: win.sky.railGauge
++                artwork: -win.sky.conversationFrost
++            }
++            Rectangle { x: 22; y: 60; width: parent.width-44; height: 1; color: win.sky.panelLine }
++            Item {
++                x: 382; y: 10; width: 118; height: 42
++                opacity: win.smooth((win.paper-.54)/.46)
++                visible: opacity>0
++                Icon { x: 6; y: 11; width: 20; inkColor: win.mint; pathData: win.icons.controls.history }
++                Label { x: 35; y: 10; text: win.historyOpen?"Close":"History"; color: win.ink }
++                Tap { label: win.historyOpen?"Close history":"Open history"; onClicked: win.showHistory(!win.historyOpen) }
++            }
++            Item {
++                id: titleBar
++                width: Math.min(314,titleText.implicitWidth+42)
++                height: 42
++                x: 22
++                opacity: win.smooth((win.paper-.77)/.23)*(1-win.drawer)
++                visible: opacity>0
++                y: 10
++                Label {
++                    id: titleText
++                    visible: !win.renaming
++                    anchors.verticalCenter: parent.verticalCenter
++                    width: parent.width-42
++                    text: win.topic.name
++                    textFormat: Text.PlainText
++                    elide: Text.ElideRight
++                    font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
++                    color: win.ink
++                }
++                Icon {
++                    x: parent.width-30; y: 13; width: 16; visible: !win.renaming
++                    inkColor: win.mint; pathData: win.icons.controls.rename
++                }
++                Tap { visible: !win.renaming; label: "Rename conversation"; onClicked: win.renameTopic() }
++                TextInput {
++                    id: titleField
++                    width: 330; height: parent.height
++                    visible: win.renaming; maximumLength: 48; clip: true
++                    color: win.ink; font.family: outfitFamily; font.pixelSize: win.sky.chatText
++                    verticalAlignment: TextInput.AlignVCenter
++                    Accessible.name: "Conversation name"
++                    onAccepted: win.commitName()
++                    Keys.onEscapePressed: win.clearInput()
++                    onActiveFocusChanged: if(!activeFocus && win.renaming) win.commitName()
++                }
++            }
 +            Item {
 +                id: sidebar
-+                width: 245; height: parent.height
-+                Silver {
-+                    origin: Qt.point(chatBody.x,chatBody.y); corner: win.sky.displayRadius
-+                    artwork: -win.sky.panelOpacity; gauge: win.sky.railGauge
-+                }
++                width: parent.width; height: parent.height
++                opacity: win.smooth((win.drawer-.4)/.6)
++                y: win.sky.lift*(1-opacity)
++                visible: opacity>0; enabled: win.historyOpen
 +                Label {
-+                    x: 20; y: 20; text: "Conversations"
++                    x: 22; y: 14; text: "Conversations"
 +                    font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
 +                }
 +                Item {
-+                    x: 192; y: 12; width: 44; height: 44
++                    x: 319; y: 10; width: 44; height: 44
 +                    Icon { anchors.centerIn: parent; width: 22; pathData: win.icons.controls.add }
 +                    Tap { label: "New conversation"; onClicked: win.newTopic() }
 +                }
 +                Rectangle {
-+                    x: 14; y: 67; width: 217; height: 38; radius: 19
++                    x: 16; y: 77; width: parent.width-32; height: 38; radius: 19
 +                    color: win.sky.chatInset
 +                    Icon { x: 12; y: 10; width: 18; pathData: win.icons.controls.search }
 +                    TextInput {
 +                        id: finder
-+                        x: 38; width: 170; height: parent.height
++                        x: 38; width: 414; height: parent.height
 +                        font.family: outfitFamily; font.pixelSize: win.sky.railLabelSize; clip: true
 +                        color: win.ink; verticalAlignment: TextInput.AlignVCenter
 +                        Accessible.name: "Search conversations"
@@ -1730,7 +1787,7 @@
 +                }
 +                ListView {
 +                    id: historyList
-+                    x: 12; y: 120; width: 221; height: 282; clip: true
++                    x: 16; y: 128; width: parent.width-32; height: 284; clip: true
 +                    boundsBehavior: Flickable.StopAtBounds
 +                    currentIndex: win.topicIndex
 +                    model: win.topics
@@ -1743,12 +1800,14 @@
 +                        visible: matches
 +                        Rectangle {
 +                            width: parent.width; height: 48; radius: win.sky.chatRadius
-+                            visible: parent.chosen; color: win.sky.chatSelection
++                            visible: parent.chosen
++                            color: win.morning ? win.sky.chatSelection : win.sky.nightSelection
++                            border.color: win.morning ? "transparent" : win.sky.nightSelectionLine
 +                        }
 +                        Label {
-+                            x: 13; y: 13; width: 197; elide: Text.ElideRight
++                            x: 13; y: 13; width: 446; elide: Text.ElideRight
 +                            text: parent.modelData.name; textFormat: Text.PlainText
-+                            color: parent.chosen ? win.sky.ink : win.ink
++                            color: parent.chosen ? win.selectedInk : win.ink
 +                            font.pixelSize: win.sky.chatText
 +                        }
 +                        Tap {
@@ -1762,106 +1821,159 @@
 +                    anchors.centerIn: parent; text: "No conversations found"
 +                }
 +            }
-+            Flickable {
-+                id: logView
-+                x: 275; width: 605; height: 339
-+                clip: true; boundsBehavior: Flickable.StopAtBounds
-+                contentHeight: transcript.height; contentWidth: width
-+                readonly property real endY: Math.max(0,contentHeight-height)
-+                Column {
-+                    id: transcript
-+                    width: logView.width
-+                    Repeater {
-+                        model: win.topic.turns
-+                        delegate: Item {
-+                            required property string modelData
-+                            required property int index
-+                            readonly property bool mine: index%2===0
-+                            // Ease out the last fragment when it leaves the viewport.
-+                            opacity: height>logView.height ? 1 : win.smooth((y+height-logView.contentY-32)/42)
-+                            width: transcript.width; height: message.height+55
-+                            Rectangle {
-+                                visible: parent.mine
-+                                anchors.fill: message
-+                                anchors.leftMargin: -17; anchors.rightMargin: -17
-+                                anchors.topMargin: -11; anchors.bottomMargin: -11
-+                                radius: win.sky.chatRadius
-+                                color: win.sky.chatSelection
-+                            }
-+                            Label {
-+                                visible: !parent.mine
-+                                x: 12; y: 1; text: "Gyro"; color: win.sw[5]
-+                                font.pixelSize: win.sky.railLabelSize
-+                            }
-+                            Label {
-+                                id: message
-+                                text: parent.modelData; textFormat: Text.PlainText
-+                                x: parent.mine ? parent.width-width-36 : 12
-+                                y: parent.mine ? 12 : 24
-+                                width: Math.min(implicitWidth,parent.mine ? 436 : 550)
-+                                wrapMode: Text.Wrap
-+                                font.pixelSize: win.sky.chatText
-+                                color: parent.mine ? win.sky.ink : win.sw[10]
++            Item {
++                id: readingPane
+                 anchors.fill: parent
+-                cursorShape: Qt.PointingHandCursor
+-                onClicked: win.leave()
+-                Accessible.role: Accessible.Button
+-                Accessible.name: "Return Home"
+-            }
++                opacity: 1-win.smooth(win.drawer/.58)
++                visible: opacity>0; enabled: !win.historyOpen
++                Flickable {
++                    id: logView
++                    x: 12; y: 74; width: parent.width-24; height: 281
++                    clip: true; boundsBehavior: Flickable.StopAtBounds
++                    contentHeight: transcript.height; contentWidth: width
++                    readonly property real endY: Math.max(0,contentHeight-height)
++                    Column {
++                        id: transcript
++                        width: logView.width
++                        Repeater {
++                            model: win.topic.turns
++                            delegate: Item {
++                                required property string modelData
++                                required property int index
++                                readonly property bool mine: index%2===0
++                                // Ease out the last fragment when it leaves the viewport.
++                                opacity: height>logView.height ? 1 : win.smooth((y+height-logView.contentY-32)/42)
++                                width: transcript.width; height: message.height+45
++                                Rectangle {
++                                    visible: parent.mine
++                                    anchors.fill: message
++                                    anchors.leftMargin: -17; anchors.rightMargin: -17
++                                    anchors.topMargin: -11; anchors.bottomMargin: -11
++                                    radius: win.sky.chatRadius
++                                    color: win.morning ? win.sky.messageFrost : win.sky.messageAccent
++                                }
++                                Label {
++                                    visible: !parent.mine
++                                    x: 12; y: 1; text: "Gyro"; color: win.mint
++                                    font.pixelSize: win.sky.railLabelSize
++                                }
++                                Label {
++                                    id: message
++                                    text: parent.modelData; textFormat: Text.PlainText
++                                    x: parent.mine ? parent.width-width-36 : 12
++                                    y: parent.mine ? 12 : 24
++                                    width: Math.min(implicitWidth,parent.mine ? 366 : 430)
++                                    wrapMode: Text.Wrap
++                                    font.pixelSize: win.sky.chatText
++                                    color: win.ink
++                                }
 +                            }
 +                        }
 +                    }
++                    Rectangle {
++                        visible: logView.endY>0
++                        parent: logView
++                        width: 3; height: Math.max(20,logView.height*logView.visibleArea.heightRatio)
++                        x: logView.width-3; y: logView.visibleArea.yPosition*logView.height
++                        color: win.morning ? win.mint : win.sky.nightScroll; radius: 2
++                    }
++                    Label {
++                        visible: !win.topic.turns.length
++                        x: 12; y: 115; color: win.ink
++                        font.family: wordmarkFamily; font.pixelSize: win.sky.titleSize
++                        text: "What’s on your mind?"
++                    }
++                    Shortcut {
++                        sequence: "Up"; enabled: win.engaged && win.reading && !win.editingText && !win.historyOpen
++                        onActivated: logView.contentY=Math.max(0,logView.contentY-65)
++                    }
++                    Shortcut {
++                        sequence: "Down"; enabled: win.engaged && win.reading && !win.editingText && !win.historyOpen
++                        onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
++                    }
 +                }
-+                Rectangle {
-+                    visible: logView.endY>0
-+                    parent: logView
-+                    width: 3; height: Math.max(20,logView.height*logView.visibleArea.heightRatio)
-+                    x: logView.width-3; y: logView.visibleArea.yPosition*logView.height
-+                    color: win.sky.separator; radius: 2
-+                }
++            }
++        }
++        // One input follows the selected layout, preserving text and selection.
++        Item {
++            id: inputBar
++            x: (parent.width-width)/2*(1-win.paper)+441*win.paper
++            y: 463-20*win.paper+193*(1-win.cueTravel)
++            width: 510-47*win.paper; height: 52
++            opacity: 1-win.drawer
++            visible: opacity>0
++            enabled: win.engaged && !win.historyOpen
++            Silver {
++                origin: Qt.point(inputBar.x,inputBar.y)
++                artwork: -win.sky.panelOpacity; corner: height/2; gauge: win.sky.railGauge
++                opacity: 1-win.smooth((win.paper-.8)/.2)
++                visible: opacity>0
++            }
++            Rectangle {
++                anchors.fill: parent; radius: height/2
++                color: win.sky.chatInset; border.color: win.sky.panelLine
++                opacity: win.smooth((win.paper-.8)/.2)
++            }
++            TextInput {
++                id: composer
++                x: 22; width: parent.width-126; height: parent.height
++                font.family: outfitFamily; font.pixelSize: win.sky.chatText
++                clip: true; maximumLength: 2000
++                verticalAlignment: TextInput.AlignVCenter; color: win.ink
++                Accessible.name: "Message Gyro"
 +                Label {
-+                    visible: !win.topic.turns.length
-+                    x: 12; y: 135; color: win.sw[10]
-+                    font.family: wordmarkFamily; font.pixelSize: win.sky.titleSize
-+                    text: "What’s on your mind?"
++                    visible: !composer.text && !composer.activeFocus
++                    anchors.verticalCenter: parent.verticalCenter
++                    text: "Message Gyro"; color: win.mint; font.pixelSize: win.sky.chatText
 +                }
-+                Shortcut {
-+                    sequence: "Up"; enabled: win.engaged && win.reading && !win.editingText
-+                    onActivated: logView.contentY=Math.max(0,logView.contentY-65)
++                onAccepted: win.submitTurn()
++                Keys.onEscapePressed: focus=false
++            }
++            Item {
++                x: parent.width-98; y: 4; width: 44; height: 44
++                Icon {
++                    anchors.centerIn: parent; width: 21
++                    pathData: win.micPreview ? win.icons.controls.stop : win.icons.controls.mic
++                    inkColor: win.mint
 +                }
-+                Shortcut {
-+                    sequence: "Down"; enabled: win.engaged && win.reading && !win.editingText
-+                    onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
++                Tap {
++                    label: win.micPreview?"End voice preview":"Preview voice input"
++                    onClicked: win.toggleMic()
 +                }
 +            }
 +            Item {
-+                x: 274; y: 358; width: 606; height: 60
-+                Silver {
-+                    origin: Qt.point(chatBody.x+parent.x,chatBody.y+parent.y)
-+                    artwork: -win.sky.panelOpacity; corner: height/2; gauge: win.sky.railGauge
-+                }
-+                TextInput {
-+                    id: composer
-+                    x: 24; width: 520; height: parent.height
-+                    font.family: outfitFamily; font.pixelSize: win.sky.chatText
-+                    clip: true; maximumLength: 2000
-+                    verticalAlignment: TextInput.AlignVCenter; color: win.ink
-+                    Accessible.name: "Message Gyro"
-+                    Label {
-+                        visible: !composer.text && !composer.activeFocus
-+                        anchors.verticalCenter: parent.verticalCenter
-+                        text: "Message Gyro"; color: win.mint; font.pixelSize: win.sky.chatText
-+                    }
-+                    onAccepted: win.submitTurn()
-+                    Keys.onEscapePressed: focus=false
-+                }
-+                Item {
-+                    x: 552; y: 8; width: 44; height: 44
-+                    Icon { anchors.centerIn: parent; width: 23; pathData: win.icons.controls.send }
-+                    Tap { label: "Send message"; enabled: composer.text.trim().length>0; onClicked: win.submitTurn() }
-+                }
-             }
++                x: parent.width-51; y: 4; width: 44; height: 44
++                Icon { anchors.centerIn: parent; width: 23; pathData: win.icons.controls.send }
++                Tap { label: "Send message"; enabled: composer.text.trim().length>0; onClicked: win.submitTurn() }
++            }
++        }
++        Label {
++            anchors.horizontalCenter: parent.horizontalCenter
++            width: 780; y: 421; height: 34
++            horizontalAlignment: Text.AlignHCenter
++            verticalAlignment: Text.AlignVCenter
++            font.family: wordmarkFamily; font.pixelSize: win.sky.replySize
++            color: win.sw[10]
++            text: win.focusReply
++            textFormat: Text.PlainText; wrapMode: Text.Wrap
++            maximumLineCount: 1; elide: Text.ElideRight
++            opacity: win.micPreview ? 0 : 1-win.smooth(win.paper/.32)
          }
          Row {
              id: cue
-+            opacity: 1-win.smooth(win.paper/.4)
-             anchors.horizontalCenter: parent.horizontalCenter
-             y: 404+193*(1-win.cueTravel); spacing: 12
-@@ -525,9 +1455,9 @@
+-            anchors.horizontalCenter: parent.horizontalCenter
+-            y: 404+193*(1-win.cueTravel); spacing: 12
++            visible: win.micPreview
++            x: parent.width*(.5-.270*win.paper)-width/2
++            y: 66+193*(1-win.cueTravel); spacing: 12
+             Row {
+                 spacing: 3; height: 24
+@@ -525,9 +1553,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -1873,18 +1985,20 @@
 +                    }
 +                }
 +            }
-+            Label { text: win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
++            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,6 +1472,6 @@
+@@ -542,7 +1570,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
 -                text: modelData[2]
-+                opacity: tour || win.topicIndex!==0 ? 0 : (1-win.smooth(win.paper/.4))*win.phrase(modelData[0],modelData[1])
+-                y: 445+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
++                opacity: !win.micPreview || tour || win.topicIndex!==0 ? 0 : (1-win.smooth(win.paper/.4))*win.phrase(modelData[0],modelData[1])
 +                text: modelData[2]; color: win.sw[10]
-                 y: 445+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
++                y: 419+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
              }
+         }
 --- a/tv/silver.frag
 +++ b/tv/silver.frag
 @@ -11,4 +11,7 @@
@@ -2084,7 +2198,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,195 @@
+@@ -5,2 +5,211 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -2092,6 +2206,13 @@
 +var daylight = {
 +    theme: "light",
 +    chatSeconds: 1.08,
++    readingShade: .12,
++    conversationFrost: .87,
++    replySize: 22,
++    speakerScale: .765,
++    messageFrost: "#59b1dfcd",
++    messageAccent: "#bf345e54",
++    panelLine: "#447bb5a0",
 +    chatRadius: 15,
 +    chatText: 17,
 +    topicTitle: 25,
@@ -2106,6 +2227,11 @@
 +    nightTint: "#223d37",
 +    nightInk: "#d1e1d9",
 +    nightAccent: "#a3cdb9",
++    nightSelectedInk: "#e1ede5",
++    nightQuietInk: "#bfd3ca",
++    nightSelection: "#35534a",
++    nightSelectionLine: "#68897e",
++    nightScroll: "#70988b",
 +    entryOffset: 42,
 +    displayRadius: 23,
 +    greetingSize: 56,
@@ -2258,6 +2384,10 @@
 +daylight.icons = {
 +    name: "Plasma",
 +    controls: {
++        "focus": "M8 3 H5 Q3 3 3 5 V8 M16 3 H19 Q21 3 21 5 V8 M3 16 V19 Q3 21 5 21 H8 M21 16 V19 Q21 21 19 21 H16 M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12",
++        "mic": "M8 6 A4 4 0 0 1 16 6 V12 A4 4 0 0 1 8 12 Z M5 11 V12 A7 7 0 0 0 19 12 V11 M12 19 V22",
++        "stop": "M6 6 H18 V18 H6 Z",
++        "history": "M3 5 V10 H8 M3 10 A9 9 0 1 1 4 17 M12 7 V12 L15 14",
 +        "back": "M15 5 L8 12 L15 19",
 +        "add": "M12 4 V20 M4 12 H20",
 +        "chat": "M5 4 H19 Q22 4 22 7 V15 Q22 18 19 18 H11 L5 22 V18 Q2 18 2 15 V7 Q2 4 5 4 Z M7 9 H17 M7 13 H14",
