@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Windows installer payload](experiments/home-audit/README.md).** Home selects OpenGL. The Windows packaging job excludes the optional DirectX shader compilers and QML debug plugins, follows runtime imports and records the installed Visual C++ DLLs. Verification pending on draft PR #2. Keep publication disabled.
+
 **December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.
 
 **December 13, 2026 · [Internal Home 0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465).** All four desktop packages, Windows rendering and assembly passed at `c302c4c`. Windows restored the original executable byte for byte after upgrading to a distinct build. The operator checks the Windows file version and Fedora RPM identity before installation. [Qt source review](experiments/home-audit/sources/README.md#git-metadata-follow-up) accounts for 46,963 of 46,964 SDK file hashes per platform. Keep publication disabled.

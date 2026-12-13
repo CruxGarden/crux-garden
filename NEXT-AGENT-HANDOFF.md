@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13, 2026 · [Windows installer payload](experiments/home-audit/README.md).** Home selects OpenGL. The Windows packaging job excludes the optional DirectX shader compilers and QML debug plugins, follows runtime imports and records the installed Visual C++ DLLs. Verification pending on draft PR #2. Keep publication disabled.
+
 **December 13, 2026 · [Standalone Home notice review](experiments/home-audit/sources/README.md#third-party-notice-review).** Following the Qt dependency graph found three additional attribution records, including WebGradients. Collected 45 notice candidates for a local Mac bundle and 44 for the Windows 0.1.17 setup. Seven Mac and eight Windows candidates rely on license identifiers alone. Keep publication disabled.
 
 **December 13, 2026 · [Internal Home 0.1.17](https://github.com/CruxGarden/crux-garden/actions/runs/49092087465).** All four desktop packages, Windows rendering and assembly passed at `c302c4c`. Windows restored the original executable byte for byte after upgrading to a distinct build. The operator checks the Windows file version and Fedora RPM identity before installation. [Qt source review](experiments/home-audit/sources/README.md#git-metadata-follow-up) accounts for 46,963 of 46,964 SDK file hashes per platform. Keep publication disabled.
@@ -71,6 +73,8 @@ On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm
 ## Home
 
 ### Standalone package and builder direction
+
+- December 13, 2026 · Inspected all 41 matching Windows 0.1.17 Qt SDK DLLs with objdump. Five MSVC DLL names appeared in their import lists. None imported the optional DirectX shader compilers. Windows CI now checks the full staged installation and records compiler runtime hashes and versions. The Omarchy SSH check timed out. No TV session attempted.
 
 - December 13, 2026 · The [notice checker](experiments/home-audit/sources/README.md#third-party-notice-review) matched 148 reachable SDK packages on Mac and 96 on Windows. Both reports returned 3 with review still required. Mixing the Mac SDK and Windows source report failed before writing output. All 13 audit tests and 28 desktop tests passed. No packaging inputs changed. The Omarchy session was locked. Next capture file origins, versions and hashes for Windows runtime and graphics DLLs outside Qt's inventory, review the identifier-only matches and preserve the existing signing and hardware gates.
 

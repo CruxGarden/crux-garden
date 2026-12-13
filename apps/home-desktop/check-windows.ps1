@@ -58,17 +58,42 @@ try {
     if (Select-String -Path dist/payload.txt -Pattern '\\(ffmpegmediaplugin|avcodec|avformat|avutil|swresample|swscale)(-\d+)?\.dll$' -Quiet) {
         throw 'Unexpected FFmpeg dependency in the Windows installation'
     }
-    $required = @(
-        'bin/msvcp140.dll', 'bin/vcruntime140.dll', 'bin/vcruntime140_1.dll',
-        'bin/multimedia/windowsmediaplugin.dll', 'bin/crux-home.exe',
-        'bin/platforms/qwindows.dll', 'plasma/Crux/Plasma/plasmanative.dll',
-        'licenses/LICENSE', 'licenses/LGPL-3.0.txt'
-    )
-    foreach ($relative in $required) {
-        if ((Get-FileHash "stage/$relative").Hash -ne (Get-FileHash "$target/$relative").Hash) {
+    foreach ($relative in 'bin/multimedia/windowsmediaplugin.dll', 'bin/platforms/qwindows.dll',
+                          'plasma/Crux/Plasma/plasmanative.dll', 'licenses/LICENSE', 'licenses/LGPL-3.0.txt') {
+        if (!(Test-Path -LiteralPath "$target/$relative" -PathType Leaf)) { throw "Missing $relative" }
+    }
+    $stage = (Resolve-Path stage).Path
+    foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
+        $relative = [IO.Path]::GetRelativePath($stage, $file.FullName)
+        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath "$target/$relative").Hash) {
             throw "Installed file mismatch: $relative"
         }
     }
+    # Match installed runtime bytes to the redistributable source, independently
+    # of the staging comparison. Keep host-specific paths out of the artifact.
+    $crt = @(Get-ChildItem -Directory -Path "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT")
+    if ($crt.Count -ne 1) { throw 'Expected one x64 MSVC runtime directory' }
+    $runtime = foreach ($source in Get-ChildItem -LiteralPath ($crt[0].FullName) -File -Filter '*.dll') {
+        $relative = 'bin/' + $source.Name
+        if (!(Test-Path -LiteralPath "$target/$relative")) { continue }
+        $file = Get-Item -LiteralPath "$target/$relative"
+        $hash = (Get-FileHash -LiteralPath $file.FullName).Hash
+        if ($hash -ne (Get-FileHash -LiteralPath $source.FullName).Hash) { throw "Wrong CRT file: $relative" }
+        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+        $version = $file.VersionInfo.FileVersion
+        if (!$version) { throw "Missing CRT version: $relative" }
+        Write-Host "Installed CRT $relative $version $($signature.Status) SHA256 $hash"
+        [pscustomobject]@{
+            installed = $relative
+            origin = "x64/$($crt[0].Name)/$($source.Name)"
+            version = $version
+            bytes = $file.Length
+            sha256 = $hash
+            signature = $signature.Status
+            signer = $signature.SignerCertificate.Subject
+        }
+    }
+    $runtime | Sort-Object installed | Export-Csv dist/windows-runtime.csv -NoTypeInformation -Encoding utf8
     Install-HomeTest $baseline '0.1.0' 'baseline-stage'
     $result = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
     if ($result.ExitCode -ne 0 -or (Test-Path "$target/bin/crux-home.exe")) { throw 'Uninstall failed' }

@@ -128,13 +128,16 @@ jobs:
           cmake -S apps/home-desktop -B build "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER"
           cmake --build build --target crux-home --parallel 3
           cmake --install build --prefix stage
-          windeployqt --release --no-compiler-runtime --no-ffmpeg --no-opengl-sw --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
+          # Home selects OpenGL before loading QML. Exclude optional DirectX shader
+          # compilers and Qt's debugger/profiler plugins from the end-user payload.
+          windeployqt --release --no-compiler-runtime --no-ffmpeg --no-opengl-sw `
+            --no-system-d3d-compiler --no-system-dxc-compiler --skip-plugin-types qmltooling `
+            --qmldir build/scene --dir stage/bin stage/bin/crux-home.exe stage/plasma/Crux/Plasma/plasmanative.dll
           # Setup is per user. Deploy the release CRT next to Home instead
           # of copying a second installer that would need elevation.
           $crt = @(Get-ChildItem -Directory -Path "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT")
           if ($crt.Count -ne 1) { throw 'Expected one x64 MSVC runtime directory' }
-          Get-ChildItem -LiteralPath $crt[0].FullName -Filter '*.dll' -File |
-            Copy-Item -Destination stage/bin
+          python -B experiments/home-audit/windows_runtime.py deploy stage ($crt[0].FullName)
           foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
             if (!(Test-Path "stage/bin/$dll")) { throw "MSVC runtime missing $dll" }
           }
@@ -163,6 +166,7 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
             python experiments/home-audit/qt_inventory.py --report dist/payload.txt "$RUNNER_TEMP/Qt/6.9.3/msvc2022_64/sbom" > dist/qt-inventory.csv
+            python -B experiments/home-audit/windows_runtime.py check dist/qt-inventory.csv dist/windows-runtime.csv
           else
             python3 experiments/home-audit/qt_inventory.py --report dist/payload.txt "$RUNNER_TEMP/Qt/6.9.3/macos/sbom" > dist/qt-inventory.csv
           fi
