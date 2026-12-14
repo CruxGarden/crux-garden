@@ -8,6 +8,7 @@
 #include <QRandomGenerator>
 #include <QTimer>
 #include <QVector2D>
+#include <QVector3D>
 #include <QVector4D>
 #include <atomic>
 #include <cstring>
@@ -35,12 +36,14 @@ inline Scene listen(const QQuickWindow *window) {
     scene.lightning = weather.w();
     scene.snow = window->property("snowfall").toFloat();
     scene.presence = 1 - .58f * window->property("shot").toFloat();
-    if (window->property("audibleGyro").toBool())
+    if (window->property("audibleGyro").toBool()) {
         scene.balance = window->property("soloGyro").toBool() ? Balance::Solo : Balance::Gyro;
-    scene.pulseRate = window->property("pulseRate").toFloat();
-    scene.binaural = window->property("binaural").toBool();
-    if (scene.pulseRate > 0)
+        scene.binaural = window->property("binaural").toBool();
+        scene.phased = window->property("phaseSweep").toBool();
         scene.pan = 2 * window->property("lampPosition").value<QVector2D>().x() - 1;
+        const auto a = window->property("ringAngles").value<QVector3D>();
+        scene.crossings(a.x(), a.y(), a.z());
+    }
     auto wind = [&](const char *name) {
         auto value = window->property(name);
         if (!value.isValid())

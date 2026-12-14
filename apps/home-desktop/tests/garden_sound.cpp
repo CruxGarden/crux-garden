@@ -48,49 +48,56 @@ static void checkPulse(int rate) {
     for (bool headphones : {false, true}) {
         GyroPulse pulse;
         Scene scene;
+        scene.balance = Balance::Solo;
         scene.binaural = headphones;
+        scene.phased = headphones;
         Stereo prev;
-        for (float hz : {1.f, 3.f, 0.f}) {
-            scene.pulseRate = hz;
-            int left = 0, right = 0, peaks = 0;
-            float peak = 0;
-            bool high = false;
-            for (int i = 0; i < rate * 4; ++i) {
-                auto v = pulse.next(dt, scene);
-                require(std::abs(v.l - prev.l) < .001f && std::abs(v.r - prev.r) < .001f,
-                        "continuous phase through speed changes");
-                if (!headphones)
-                    require(v.l == v.r, "shared speaker pulse at center");
-                if (i >= 2 * rate) {
-                    left += prev.l < 0 && v.l >= 0;
-                    right += prev.r < 0 && v.r >= 0;
-                }
-                // Ten milliseconds span at least one carrier cycle. Establish
-                // the envelope during warmup before counting rising edges.
-                peak = std::max(peak, std::abs(v.l));
-                if ((i + 1) % (rate / 100) == 0) {
-                    if (i >= 2 * rate && !high && peak > .008f)
-                        ++peaks;
-                    if (peak > .008f || peak < .006f)
-                        high = peak > .008f;
-                    peak = 0;
-                }
-                prev = v;
+        // Accelerate through one turn, checking all three pairs of passes.
+        // No pulse clock or speed is supplied to the synth.
+        int hits = 0;
+        bool high = false;
+        double energy = 0, sides = 0;
+        const int block = rate / 100;
+        for (int i = 0; i < 12 * rate; ++i) {
+            if (i % block == 0) {
+                const float time = i / (12.f * rate);
+                const float angle = tau * time * (.5f + .5f * time);
+                scene.crossings(-1.104f - angle, -1.104f + angle, -angle);
             }
-            if (hz == 0)
-                require(std::abs(prev.l) + std::abs(prev.r) < .0001f, "stopped rings fade out");
-            else if (headphones)
-                require(right - left == 2 * hz && right + left == 740, "stable pitch, split follows rings");
-            else
-                require(peaks == 2 * hz, "speaker envelope follows rings");
+            auto v = pulse.next(dt, scene);
+            require(std::abs(v.l - prev.l) < .001f && std::abs(v.r - prev.r) < .001f,
+                    "continuous waveform through speed changes");
+            sides += (v.l - v.r) * (v.l - v.r);
+            energy += v.l * v.l;
+            if ((i + 1) % block == 0) {
+                float rms = std::sqrt(energy / block);
+                if (!high && rms > .006f) {
+                    ++hits;
+                    high = true;
+                }
+                if (rms < .004f)
+                    high = false;
+                if (scene.crossing > .98f)
+                    require(high, "sound rises when a ring crosses the orb");
+                if (scene.crossing < .03f)
+                    require(!high, "no extra beat between crossings");
+                energy = 0;
+            }
+            prev = v;
         }
+        require(hits == 6, "one swell per crossing");
+        require(headphones ? sides > 0 : sides == 0, "stereo phase only in headphone mode");
+        scene.balance = Balance::Garden;
+        for (int i = 0; i < rate * 4; ++i)
+            prev = pulse.next(dt, scene);
+        require(!pulse.audible(), "disabled pulse fades out");
     }
 }
 
 static void checkBalance(int rate) {
-    Sound rain(rate, 1, Texture::Hum), clear(rate, 2), garden(rate, 1, Texture::Hum);
+    Sound rain(rate, 1, Texture::Hum), clear(rate, 2), garden(rate, 1, Texture::Hum), forest(rate, 1);
     Scene scene;
-    scene.pulseRate = 2;
+    scene.crossings(0, 0, tau / 4);
     scene.balance = Balance::Solo;
     std::vector<float> solo(rate * 2), dry(rate * 2), mix(rate * 2);
     for (int i = 0; i < 3; ++i) {
@@ -101,6 +108,8 @@ static void checkBalance(int rate) {
         require(solo == dry, "solo excludes weather and hum");
         wet.balance = Balance::Gyro;
         garden.render(mix.data(), rate, wet);
+        forest.render(dry.data(), rate, wet);
+        require(mix == dry, "Vesper stays out of the Gyro mix");
     }
     double pulse = 0, background = 0;
     for (size_t i = 0; i < solo.size(); ++i) {

@@ -29,7 +29,7 @@ For a listening comparison, start with `--ambient --midnight --rain --sound`. Th
 
 Use the same flags with `--soundtrack` for a repeatable comparison. The base weather and the granular effect use separate random streams. All three listening studies are off by default.
 
-**Gyro’s pulse.** Start with `--ambient --midnight --rain --hum --pulse-tour --sound --gyro-pulse --gyro-solo`. On stereo headphones substitute `--gyro-binaural` for `--gyro-pulse`. Remove `--gyro-solo` to bring the forest and Vesper back quietly at the same Gyro level. Remove both Gyro options to hear the ordinary garden mix.
+**Gyro’s pulse.** Start with `--home --midnight --calm --pulse-tour --sound --gyro-solo`. The pure tone swells as each ring passes over the pearl. Add `--gyro-phase` to hear the upper harmonics sweep through the crossing. On stereo headphones, add `--gyro-binaural` for a small phase difference between ears. To hear the quieter garden too, replace `--gyro-solo` with `--gyro-pulse`. The Gyro studies leave Vesper out even if `--hum` is set. Remove the Gyro options to audition Vesper separately.
 
 The tour eases the rings from half speed to 3.5 times their usual speed at 12 seconds and back over the next 12. Omit `--pulse-tour` for the normal steady turn. The weather keeps its own pace.
 

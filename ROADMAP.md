@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape).** The full garden masked Gyro. Use `--gyro-solo` to hear it alone. With either pulse option the forest and Vesper now sit 14 and 18 dB lower respectively. Ordinary garden audio and the [idle shadow fix](experiments/plasma-daylight/README.md#art-direction) are unchanged. Feature branch only.
+**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape).** Six audible swells per revolution follow the three rings across the orb. Compare pure and gently phased versions. Daniel wanted the drone out for this study. Vesper remains separate. Feature branch only.
 
 **December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has flatter, softer leaf rain and an optional ambient hum called Vesper. The default has no drone. Pending listening review. No public release.
 
@@ -222,7 +222,7 @@ Daniel also imagines an alternate reality game (ARG) hidden in the experience, b
 
 ## Plasma Mood
 
-**Gyro’s voice · listening study.** The speed of the rings controls a pulse with a steady center pitch. Try a shared envelope on TV speakers and a split sine pair on headphones. Decide whether Gyro should use it during particular interactions after listening. The forest and weather continue independently.
+**Gyro’s voice · listening study.** Tie the sound to visible ring crossings. Hold a steady pitch and audition a subtle phase sweep that follows the direction of travel. Evaluate the separate headphone treatment and the quieter forest without Vesper before choosing when Gyro should speak this way.
 
 **Wind direction · December 13.** Make the garden feel like a place by showing one event affecting its surroundings. Wind strength follows the weather automatically. Leave lulls between gusts. Let moving mist lead, then let petals, stems and the canopy respond at different speeds while keeping the roots planted. Preserve clear separation between slowly drifting snow and vertical rain with elongated glints. Keep the viewpoint and controls stable.
 

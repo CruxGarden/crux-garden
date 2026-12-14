@@ -17,8 +17,24 @@ struct Scene {
     float daylight = 0, rain = 0, snow = 0, lightning = 0;
     float wind[2] = {};
     float presence = 1;
-    float pulseRate = 0, pan = 0;
-    bool binaural = false;
+    float pan = 0, crossing = 0, sweep = 0;
+    bool binaural = false, phased = false;
+
+    // A ring is edge-on when its normal has zero depth. Sample the
+    // projection once per scene update, never run a second rotation clock.
+    void crossings(float inner, float middle, float outer) {
+        crossing = sweep = 0;
+        for (float angle : {inner, middle, outer}) {
+            float side = std::sin(angle);
+            float extent = side * side;
+            float arc = extent * extent;
+            arc *= arc;
+            arc *= arc;
+            crossing += arc * arc;
+            sweep += 2 * side * std::cos(angle) * arc;
+        }
+        crossing = std::min(crossing, 1.f);
+    }
 };
 
 struct Stereo {
@@ -486,35 +502,34 @@ public:
     }
 };
 
-// Gyro has its own voice, independent of the weather and Vesper. Use a
-// quiet F#3 between Vesper's D and A. Only the separation follows motion.
+// Vary loudness at the actual crossings. Smooth the frame samples just
+// enough to suppress steps. Phase steering reverses with the middle ring.
 class GyroPulse {
-    double carrier = 0, beat = 0;
-    Pole speed, gain, position;
+    double carrier = 0;
+    Pole gain, position, crossing, sweep;
 
 public:
     bool audible() const { return gain.value > 1.e-7f; }
     Stereo next(float dt, const Scene &target) {
-        const float rate = speed.next(std::clamp(target.pulseRate, 0.f, 4.f), dt * 10);
-        const float level = gain.next(target.pulseRate > 0 ? .010f : 0.f, dt * 1.4f);
-        const float pan = position.next(std::clamp(target.pan, -1.f, 1.f), dt * 5);
+        const float level = gain.next(target.balance == Balance::Garden ? 0.f : .010f, dt * 3);
+        const float pan = position.next(std::clamp(target.pan, -1.f, 1.f), dt * 12);
+        const float pass = crossing.next(target.crossing, dt * 140);
+        const float turn = sweep.next(target.sweep, dt * 140);
         carrier += 185.0 * dt;
         carrier -= int(carrier);
-        // Two beat periods keep both half-offset phases continuous at wrap.
-        beat += rate * dt;
-        if (beat >= 2)
-            beat -= 2;
-        const float phase = float(carrier), offset = float(beat * .5);
-        Stereo voice;
-        if (target.binaural) {
-            voice = {wave(phase - offset), wave(phase + offset)};
-        } else {
-            // Common envelope survives downmixing or listening off-axis.
-            float tone = wave(phase) * (.96f + .37f * wave(float(beat) + .25f));
-            voice = {tone, tone};
+        const float phase = float(carrier);
+        const float offset = target.binaural ? .28f * turn : 0.f;
+        Stereo voice = {wave(phase - offset), wave(phase + offset)};
+        if (target.phased) {
+            // Sweep a second copy of the octave through the first. Leave
+            // the fundamental centered so the voice keeps its weight in mono.
+            float color = .18f * (wave(2 * phase) + wave(2 * phase + 1.28f * turn))
+                          + .085f * wave(3 * phase - .63f * turn);
+            voice = voice + Stereo{color, color};
         }
         auto balance = Stereo::pan(.72f * pan);
-        return {level * balance.l * voice.l, level * balance.r * voice.r};
+        float volume = level * (.36f + 1.18f * pass);
+        return {volume * balance.l * voice.l, volume * balance.r * voice.r};
     }
 };
 
@@ -678,12 +693,11 @@ public:
     }
 
     void render(float *stereo, int frames, const Scene &target) {
-        // Keep Gyro at one level across auditions. Trim the garden after the
-        // reflections so turning down the rain never changes Vesper's timbre.
+        // Vesper remains a separate garden study. Leave the pulse room
+        // in the low register, even when auditioning it in the rain.
         const bool solo = target.balance == Balance::Solo;
         const bool garden = target.balance == Balance::Garden;
         const float forestGain = solo ? 0.f : garden ? 1.f : .20f;
-        const float humGain = solo ? 0.f : garden ? 1.f : .125f;
         for (int j = 0; j < frames; ++j, ++samples) {
             if (samples % 64 == 0) {
                 weather(target);
@@ -710,9 +724,9 @@ public:
             Stereo space = canopy.step(halo * .95f + voice * 1.5f + taps * .31f + patter * .19f + bed * .32f,
                                        drift, .84f - .05f * scene.snow);
             Stereo mix = (bed + halo + voice * .43f + taps * .69f + patter + space) * (scene.presence * forestGain);
-            if (hum)
-                mix = mix + hum->next(bed) * (scene.presence * humGain);
-            if (target.pulseRate > 0 || pulse.audible())
+            if (hum && garden)
+                mix = mix + hum->next(bed) * scene.presence;
+            if (target.balance != Balance::Garden || pulse.audible())
                 mix = mix + pulse.next(dt, target) * scene.presence;
             *stereo++ = output(0, mix.l);
             *stereo++ = output(1, mix.r);
