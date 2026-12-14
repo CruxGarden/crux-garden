@@ -15,7 +15,17 @@ Window {
     readonly property var sky: Palettes.daylight
     property bool daylight: Qt.application.arguments.includes("--day")
     property real light: daylight ? 1 : 0
-    Behavior on light { enabled: win.motion; NumberAnimation { duration: win.sky.layoutSeconds * 1000; easing.type: Easing.InOutSine } }
+    property real fadeStart: 0
+    property real fadeTime: 1
+    onDaylightChanged: {
+        fadeStart = light
+        fadeTime = displayClock && motion ? 0 : 1
+        if (fadeTime === 1) light = daylight ? 1 : 0
+    }
+    onMotionChanged: if (!motion) {
+        fadeTime = 1
+        light = daylight ? 1 : 0
+    }
     readonly property bool bright: light >= sky.inkThreshold
     readonly property color mint: bright ? sky.accent : sky.nightAccent
     readonly property color ink: bright ? sky.ink : sky.nightInk
@@ -25,6 +35,15 @@ Window {
     property bool disk: false
     property bool arm: false
     property bool motion: !still
+    property bool displayClock: false
+    readonly property bool clockPaused: !motion
+    function tick(dt) {
+        soul.advance(dt)
+        if (fadeTime < 1) {
+            fadeTime = Math.min(1, fadeTime + dt / sky.layoutSeconds)
+            light = fadeStart + ((daylight ? 1 : 0) - fadeStart) * (1 - Math.cos(Math.PI * fadeTime)) / 2
+        }
+    }
     FolderDialog {
         id: destination
         title: "Save the image on this computer"
@@ -127,6 +146,7 @@ Window {
         Presence {
             id: soul
             mood: catalog.mood
+            manual: win.displayClock
             reduced: !win.motion
             paused: !win.visible || win.visibility === Window.Minimized || !win.motion
         }
@@ -206,6 +226,7 @@ Window {
             property variant panorama: forestBuffer
             property real framing: forest.framing
             property real dawn: win.light
+            property vector4d weatherLight: Qt.vector4d(0,0,0,0)
             property real headerShade: win.sky.headerShade
             property real appShade: 0
             property real readingShade: 0
@@ -266,9 +287,14 @@ Window {
                 property real edgeMix: win.sky.nightRim + win.light * (win.sky.dayRim - win.sky.nightRim)
                 property real sheen: win.sky.nightSheen + win.light * (win.sky.daySheen - win.sky.nightSheen)
                 property color pearl: win.mint
-                property color dark: win.daylight ? win.sky.tint : win.sky.nightTint
-                Behavior on dark { enabled: win.motion; ColorAnimation { duration: win.sky.layoutSeconds * 1000; easing.type: Easing.InOutSine } }
+                readonly property color dayTint: win.sky.tint
+                readonly property color nightTint: win.sky.nightTint
+                property color dark: Qt.rgba(nightTint.r + win.light * (dayTint.r - nightTint.r),
+                                             nightTint.g + win.light * (dayTint.g - nightTint.g),
+                                             nightTint.b + win.light * (dayTint.b - nightTint.b),
+                                             nightTint.a + win.light * (dayTint.a - nightTint.a))
                 property real artwork: -win.sky.panelOpacity
+                property vector4d weatherLight: Qt.vector4d(0,0,0,0)
                 fragmentShader: "qrc:/silver.frag.qsb"
             }
             Item {

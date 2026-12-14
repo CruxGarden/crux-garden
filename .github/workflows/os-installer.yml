@@ -11,6 +11,7 @@ on:
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'
       - 'apps/home-desktop/ControlFrost.qml'
+      - 'apps/home-desktop/DisplayClock.h'
       - 'experiments/home-audit/windows_runtime.py'
       - 'experiments/home-audit/qt_inventory.py'
       - 'experiments/home-audit/sources/**'

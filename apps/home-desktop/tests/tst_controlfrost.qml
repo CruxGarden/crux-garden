@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "Palettes.js" as Palette
 
 // Run beside the generated scene's ControlFrost.qml and Palettes.js.
 TestCase {
@@ -26,6 +27,67 @@ TestCase {
         const x = luminance(a)
         const y = luminance(b)
         return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+    }
+
+    function test_civilClock() {
+        const dawn = Palette.solar(5.75)
+        const dusk = Palette.solar(19.25)
+        compare(dawn.level, dusk.level)
+        verify(dawn.bearing < 0 && dusk.bearing > 0)
+        compare(Palette.lightHours.slice(1), [5.75, 12.5, 19.25, 22, 0])
+        compare(Palette.solar(0), Palette.solar(24))
+        compare(Palette.solar(-1), Palette.solar(23))
+        compare(Palette.solar(12.5).level, 1)
+        compare(Palette.solar(0).midnight, 1)
+        const midnight = Palette.surfaces(Palette.solar(0), 0, 0, 0)
+        const night = Palette.surfaces(Palette.solar(22), 0, 0, 0)
+        verify(luminance(midnight.panel) < luminance(night.panel))
+        for (const entry of Palette.solarPath) {
+            const before = Palette.solar(entry[0] - .0001)
+            const after = Palette.solar(entry[0] + .0001)
+            fuzzyCompare(before.level, after.level, .00001)
+            fuzzyCompare(before.midnight, after.midnight, .00001)
+            const a = Palette.surfaces(before, 0, 0, 0)
+            const b = Palette.surfaces(after, 0, 0, 0)
+            compare(a.panel, b.panel)
+            compare(a.nightSelectedInk, b.nightSelectedInk)
+        }
+    }
+
+    function test_windResponse() {
+        const wind = Palette.atmosphere.wind
+        verify(0 < wind.snow && wind.snow < wind.rain && wind.rain < wind.storm)
+        const gust = Palette.windSample(9)
+        // The pulse reaches the left edge earlier, and petals move before stems.
+        verify(gust.x > Palette.windSample(9 - wind.crossing).x)
+        verify(gust.x > gust.y && gust.y > gust.z && gust.z > gust.w)
+        const easing = Palette.windSample(14)
+        verify(easing.x < easing.y && easing.y < easing.z && easing.z < easing.w)
+        compare(Palette.windSample(-wind.crossing), Palette.windSample(24 - wind.crossing))
+        compare(Palette.windSample(24), Palette.windSample(0))
+        let previous = Palette.windSample(0)
+        for (let frame = 1; frame <= 1440; ++frame) {
+            const current = Palette.windSample(frame / 60)
+            verify(current.minus(previous).length() < .025)
+            previous = current
+        }
+    }
+
+    function test_weatherContrast() {
+        const cases = [[0,0,0], [1,0,0], [0,1,0], [0,0,1], [.5,.5,0], [0,.5,.5]]
+        for (let i = 0; i < 288; ++i) {
+            const sun = Palette.solar(i / 12)
+            for (const [rain, storm, snow] of cases) {
+                const m = Palette.surfaces(sun, rain, storm, snow)
+                for (const fill of [m.panel, m.inset, m.nightSelection, m.controlNightRest,
+                                     m.controlNightHover, m.controlNightFocus]) {
+                    const ratio = contrast(m.nightSelectedInk, fill)
+                    verify(ratio >= 4.5, "Text at " + i/12 + "h on " + fill + " ratio " + ratio)
+                    verify(contrast(m.nightAccent, fill) >= 3, "Focus on " + fill)
+                }
+                verify(contrast(m.nightAccent, m.panel) >= 4.5)
+            }
+        }
     }
 
     function test_focusCue_data() {

@@ -1,5 +1,6 @@
 #include "release.h"
 #include "writer.h"
+#include "DisplayClock.h"
 #include <QtConcurrent>
 #include <QDesktopServices>
 #include <QElapsedTimer>
@@ -233,6 +234,10 @@ int main(int argc, char **argv) {
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window)
         return 4;
+    if (!capture && !args.contains("--still")) {
+        QObject::connect(window, SIGNAL(clockPausedChanged()), window, SLOT(update()));
+        followDisplay(window);
+    }
     if (capture) {
         window->setFlags(Qt::Tool | Qt::WindowDoesNotAcceptFocus | Qt::FramelessWindowHint);
         window->setOpacity(0);

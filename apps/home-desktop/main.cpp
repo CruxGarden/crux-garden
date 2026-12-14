@@ -14,6 +14,7 @@
 #include "garden.h"
 #include "idle.h"
 #include "FrameStats.h"
+#include "DisplayClock.h"
 #include "demo-check.h"
 
 #ifdef HOME_DEVICE
@@ -150,6 +151,7 @@ int main(int argc, char **argv) {
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
     window->setMinimumSize({480, 270});
     controls.attach(window);
+    if (!capture) followDisplay(window);
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");
     if (!panel) {

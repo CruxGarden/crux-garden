@@ -1,7 +1,7 @@
 import QtQuick
 import "Palettes.js" as Palette
 
-// Keep text and its backing on the same side of the sunrise switch.
+// Home supplies continuously tinted pairs. The Installer uses the default pairs.
 // Only the keyboard or remote target gets an outline. Selection can persist without it.
 Rectangle {
     required property bool bright
@@ -10,7 +10,7 @@ Rectangle {
     property bool pressed: false
     property bool keyboard: false
     property bool resting: false
-    readonly property var mood: Palette.daylight
+    property var mood: Palette.daylight
     readonly property color ink: bright ? mood.ink : mood.nightSelectedInk
     radius: height / 2
     border.width: keyboard ? mood.focusStroke : 0
