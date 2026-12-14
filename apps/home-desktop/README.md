@@ -15,13 +15,26 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## Garden audio
+
+Press **M** or use the player to listen. Try `--ambient --midnight --rain --sound` for steady rain. The [Plasma soundscape](../../experiments/plasma-daylight/README.md#soundscape) uses the same renderer for OS and desktop Home. It needs a stereo output supporting 48 or 44.1 kHz signed 16-bit PCM. Home releases the stream after fading out on mute or minimize. The silent device probe `--audio-check --silent` checks Qt playback progress with zeroed samples.
+
+Run the synthesizer checks from the repository root without a display or audio device.
+
+```sh
+c++ -std=c++17 -O2 apps/home-desktop/tests/garden_sound.cpp -o /tmp/garden-sound
+/tmp/garden-sound
+```
+
+For a film, repeat the same timeline flags and frame rate with `--soundtrack` in place of `--film`. It writes stereo 48 kHz float PCM to stdout with a fixed seed for comparison. Live playback chooses a fresh seed. Both paths read the scene as it changes. [Capture example](../../experiments/plasma-garden/README.md#verify-and-capture).
+
 ## Shared device build
 
 [Crux Garden OS](../../docs/projects/os/README.md#shared-native-home) compiles this same CMake target from the [device source archive](../../os/poc/README.md#rebuild-the-source-kit) with `HOME_DEVICE=ON`. Shared scene changes belong here or in [Plasma Garden](../../experiments/plasma-garden/README.md). Keep system power and session hooks in the device build. Its executable retains the name `gyro` for the update health service.
 
 ## Build
 
-Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the [OS](../../os/poc/README.md) source kit as a base. Desktop assembly adds the forest and synthesizes both sound layers once for all platforms. Use Python 3.11 or 3.12 for the kit.
+Start in the repository root with Node from .nvmrc, Python 3, Git, Bash, tar and patch. Use a clean scratch directory and Qt 6.8 or later with Quick Controls, OpenGL, Multimedia and Shader Tools. The build uses the pinned Plasma Native module and the [OS](../../os/poc/README.md) source kit as a base. Assembly adds the forest and a 30 Hz weather profile. Home synthesizes the stereo field during playback. Use Python 3.11 or 3.12 for the kit.
 
 ```sh
 npm ci
@@ -56,7 +69,7 @@ The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared s
 
 Windows setup uses the [imported x64 runtime DLLs](../../experiments/home-audit/windows_runtime.py) from Visual Studio. The package job checks every staged file against its installed copy. It records the runtime source, file version, size, SHA-256, signature status and signer in `windows-runtime.csv`. The OpenGL preview excludes DirectX compiler DLLs and Qt QML debugger plugins. Verify audio and graphics on a clean PC without development tools before releasing.
 
-The platform artifacts include `payload.txt` for dependency review. It lists files in the mounted Mac bundle, the upgraded Windows installation or the Fedora RPM. Fedora also records the RPM requirements in `requires.txt`. Mac and Windows use Qt’s native platform plugins for the two synthesized WAV files and exclude the FFmpeg plugin and libraries. Each job produces `qt-inventory.csv` from its own [Qt SDK records](../../experiments/home-audit/README.md). These lists do not establish licensing or source completeness.
+The platform artifacts include `payload.txt` for dependency review. It lists files in the mounted Mac bundle, the upgraded Windows installation or the Fedora RPM. Fedora also records the RPM requirements in `requires.txt`. Mac and Windows use Qt’s native platform plugins for PCM playback and exclude the FFmpeg plugin and libraries. Each job produces `qt-inventory.csv` from its own [Qt SDK records](../../experiments/home-audit/README.md). These lists do not establish licensing or source completeness.
 
 Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
 

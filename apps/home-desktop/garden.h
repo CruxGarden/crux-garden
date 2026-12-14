@@ -1,7 +1,7 @@
 #pragma once
 #include <QElapsedTimer>
 #include <QFile>
-#include <QSoundEffect>
+#include "GardenAudio.h"
 #include <QQuickWindow>
 #include <QTimer>
 #include <QDebug>
@@ -9,7 +9,6 @@
 #include <QOpenGLFunctions>
 #include <QGuiApplication>
 #include <cstdio>
-#include <utility>
 #ifdef Q_OS_WIN
 #include <io.h>
 #include <fcntl.h>
@@ -30,6 +29,23 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
                           || args.contains("--conditions-tour");
     const int duration = args.contains("--showcase") || slowTour ? 48 : 24;
     const int count = still ? 1 : trace ? duration * 60 : bench ? duration * 10 : duration * fps;
+    if (args.contains("--soundtrack")) {
+        if (still || bench || args.contains("--film")) return 15;
+#ifdef Q_OS_WIN
+        _setmode(_fileno(stdout),_O_BINARY);
+#endif
+        QFile pcm;
+        if (!pcm.open(stdout,QIODevice::WriteOnly)) return 8;
+        garden::Sound sound;
+        std::vector<float> block(2*48000/fps);
+        for (int i=0;i<count;++i) {
+            if (!QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(i ? 1./fps : 0.)))) return 9;
+            sound.render(block.data(),48000/fps,garden::listen(window));
+            const qint64 size=block.size()*sizeof(float);
+            if (pcm.write(reinterpret_cast<const char *>(block.data()),size)!=size) return 12;
+        }
+        return pcm.flush() ? 0 : 12;
+    }
     // Some offscreen backends silently omit shader layers. A fast blank
     // capture is not evidence of rendering performance.
     if (QGuiApplication::platformName() == "xcb")
@@ -86,35 +102,4 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
                      times[count*95/100]/1.e6,times[count*99/100]/1.e6);
     } else qInfo() << count << "frames in" << time.elapsed() << "ms";
     return 0;
-}
-
-static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window) {
-    auto effect = new QSoundEffect(window);
-    effect->setLoopCount(QSoundEffect::Infinite);
-    effect->setVolume(0);
-    effect->setSource(QUrl("qrc:/understory.wav"));
-    auto storm = new QSoundEffect(window);
-    storm->setVolume(0);
-    storm->setSource(QUrl("qrc:/storm.wav"));
-    auto update = new QTimer(effect);
-    QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.]() mutable {
-        if (effect->status()!=QSoundEffect::Ready) return;
-        const float volume = window->property("muted").toBool() || !window->isVisible()
-                            ? 0 : .68f-.38f*window->property("shot").toFloat();
-        if (!effect->isPlaying()) {
-            const auto stamp = window->property("fieldTime");
-            if (stamp.toDouble()<1.) window->setProperty("fieldTime",0.);
-            effect->play();
-        }
-        const double second = window->property("weatherTime").toDouble();
-        if (storm->status()==QSoundEffect::Ready) {
-            if (second<previous && second<1.) storm->play();
-            if (second>=24. && storm->isPlaying()) storm->stop();
-            previous=second;
-        }
-        storm->setVolume(storm->volume() + (.80f/.68f*volume-storm->volume())*.14f);
-        effect->setVolume(effect->volume() + (volume-effect->volume())*.14f);
-    });
-    update->start(32);
-    return {effect,storm};
 }

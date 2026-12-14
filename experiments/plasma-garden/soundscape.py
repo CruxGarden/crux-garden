@@ -13,7 +13,7 @@ tau = 2 * np.pi
 t = np.arange(n) / rate
 w = t * tau / length
 f = np.fft.rfftfreq(n, 1 / rate)
-mix = np.zeros((2,n))
+
 
 
 def band(lo, hi):
@@ -39,6 +39,27 @@ def grain(seconds):
 def soft(z):
     return np.exp(-z*z)
 
+
+# Wind, rain and the diffuse glow of sheet lightning share the exact same
+# timeline as the shader. Only the preview accelerates daylight.
+folder = Path(sys.argv[1]).parent
+def ease(start, end):
+    u = np.clip((t-start)/(end-start),0,1)
+    return u*u*(3-2*u)
+
+gust = (ease(3,8)-ease(15,22))*(.49+.51*soft((t-7.3)/1.24)
+        +.45*soft((t-11.8)/1.44)+.36*soft((t-16.1)/1.04))
+rain = (ease(7.1,11.3)-ease(15.7,21))*(.9+.10*np.sin(t*2.24))
+light = .89*soft((t-11.8)/.41)+.56*soft((t-15.47)/.59)
+profile = np.stack([gust,rain,light],axis=1)[::rate//30]
+(folder/"weather.json").write_text(json.dumps(profile.round(6).tolist()))
+
+# Native Home only needs the shader cues. Keep the old loop renderer
+# available for comparison with the original standalone experiment.
+if "--weather-only" in sys.argv:
+    sys.exit(0)
+
+mix = np.zeros((2,n))
 
 # Low air under the valley, passing winds in reeds and fine spray close by.
 breath = soft((t-7.7)/1.55)+.78*soft((t-18.75)/1.7)
@@ -131,20 +152,6 @@ mix = np.tanh(mix * (.083/np.sqrt(np.mean(mix**2)))) * .9
 with wave.open(sys.argv[1],"wb") as file:
     file.setparams((2,2,rate,n,"NONE","PCM"))
     file.writeframes((32767*mix.T).astype("<i2").tobytes())
-
-# Wind, rain and the diffuse glow of sheet lightning share the exact same
-# timeline as the shader. Only the preview accelerates daylight.
-folder = Path(sys.argv[1]).parent
-def ease(start, end):
-    u = np.clip((t-start)/(end-start),0,1)
-    return u*u*(3-2*u)
-
-gust = (ease(3,8)-ease(15,22))*(.49+.51*soft((t-7.3)/1.24)
-        +.45*soft((t-11.8)/1.44)+.36*soft((t-16.1)/1.04))
-rain = (ease(7.1,11.3)-ease(15.7,21))*(.9+.10*np.sin(t*2.24))
-light = .89*soft((t-11.8)/.41)+.56*soft((t-15.47)/.59)
-profile = np.stack([gust,rain,light],axis=1)[::rate//30]
-(folder/"weather.json").write_text(json.dumps(profile.round(6).tolist()))
 
 base = mix.copy()
 mix.fill(0)

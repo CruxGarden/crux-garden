@@ -35,11 +35,9 @@ int main(int argc, char **argv) {
     // The graphical smoke test separately exercises the driver and Qt plugin.
     if (argc == 2 && std::strcmp(argv[1], "--check-scene") == 0) {
         for (const auto path : {":/Home.qml", ":/Garden.qml", ":/garden.frag.qsb",
-                                ":/gyro.frag.qsb", ":/silver.frag.qsb",
-                                ":/understory.wav", ":/storm.wav"}) {
+                                ":/gyro.frag.qsb", ":/silver.frag.qsb"}) {
             QFile asset(path);
             if (!asset.open(QFile::ReadOnly) || !asset.size()) return 14;
-            if (asset.fileName().endsWith(".wav") && asset.read(4) != "RIFF") return 14;
         }
         QFile weather(":/weather.json");
         if (!weather.open(QFile::ReadOnly)) return 14;
@@ -100,7 +98,7 @@ int main(int argc, char **argv) {
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
     const auto args = app.arguments();
-    const bool capture = args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
+    const bool capture = args.contains("--soundtrack") || args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
     const bool idleTour = args.contains("--idle-tour");
     if (args.contains("--smoke-test") && capture) return 15;
     const int option = args.indexOf("--idle-seconds");
@@ -234,12 +232,11 @@ int main(int argc, char **argv) {
     if (capture) return gardenCapture(window,args);
     if (!idleTour) new GardenActivity(window);
     if (!args.contains("--smoke-test")) {
-        auto sounds = soundscape(window);
+        auto sounds = new garden::Playback(window,args.contains("--audio-check"));
         if (args.contains("--audio-check")) {
-            QTimer::singleShot(2500, window, [window,sounds] {
-                const bool ok = sounds.first->isPlaying() && sounds.second->status()==QSoundEffect::Ready
-                    && (!window->property("weatherActive").toBool() || sounds.second->isPlaying());
-                qInfo() << "Forest audio and storm ready" << ok;
+            QTimer::singleShot(2500, window, [sounds] {
+                const bool ok = sounds->working();
+                qInfo() << "Garden audio streaming (silent test)" << ok;
                 QCoreApplication::exit(ok ? 0 : 13);
             });
         }

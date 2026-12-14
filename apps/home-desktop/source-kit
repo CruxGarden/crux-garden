@@ -28,4 +28,4 @@ else
 fi
 COPYFILE_DISABLE=1 tar czf "$dest/Home-sources.tar.gz" -C "$dest/src" \
   tv fonts plasma-src LICENSE apps/home-desktop apps/gyro/native/motion.mm \
-  understory.wav storm.wav weather.json "$@"
+  weather.json "$@"

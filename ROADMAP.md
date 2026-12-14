@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home now generates a live stereo field for desktop and OS. The feature branch is ready for listening tests. No public release.
+
 **December 13 · [Wind and rain](experiments/plasma-daylight/README.md#weather).** Home now demonstrates weather-driven gusts, delayed plant motion and vertical rain at four depths. Feature branch only.
 
 **December 13 · [Plasma lighting and weather](#plasma-mood).** Native Home now demonstrates gradual local lighting and an independent weather choice. Pending hardware review and release.
@@ -222,7 +224,7 @@ Daniel also imagines an alternate reality game (ARG) hidden in the experience, b
 
 **December 13 · [Light and weather](experiments/plasma-daylight/README.md#weather).** Keep time of day readable through every intermediate state. Local time moves through rose dawn, green day, amber twilight, eucalyptus night and a darker blue midnight. Let the same diffuse light reach Gyro and the rest of the space. Rain is cool blue, storm muted dark gray and snow soft gray. Keep rain vertical, motion slow, controls legible and effects subtle. Use tint and desaturation to suggest cold or wetness without buildup. The settings apply to this session of Home.
 
-**Sound direction to explore.** Evolve the existing Understory bed into ambient nature soundscapes that follow the same weather fades. Leave space for conversation. The current fixed weather choices have no new sound layers.
+**Sound direction · December 13.** Make space to dream. Start with original synthesis, familiar forest sounds, the patter of rain on leaves and a faint alien resonance. Give the listener a sense of being inside the Garden. Match its underwater sway and allow minutes of stillness. Weather and voices should have room to be heard. [Native prototype and listening notes](experiments/plasma-daylight/README.md#soundscape). Evaluate on TV speakers and headphones before considering recorded layers.
 
 **Light mode direction · December 13.** [Study](experiments/plasma-daylight/README.md) daylight as part of Plasma. Keep nearby flowers sharp, let the next layers fade into green mist and reveal them with camera movement. Reserve high contrast for the shared plasma material. Use quiet sage glass, dark panel text and pale type against the forest. Avoid white panels and a repeated leaf vignette. Evaluate the same depth cues on the target TV.
 

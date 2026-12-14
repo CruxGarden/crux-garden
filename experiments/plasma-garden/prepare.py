@@ -21,7 +21,7 @@ if out in kit.parents or kit in out.parents or out == kit or (
     raise SystemExit("Choose an empty scratch folder for the experiment")
 out.mkdir(exist_ok=True, parents=True)
 (out/".understory").touch()
-subprocess.run([sys.executable, str(here/"soundscape.py"), str(out/"understory.wav")], check=True)
+subprocess.run([sys.executable, str(here/"soundscape.py"), str(out/"weather.json"), "--weather-only"], check=True)
 desktop = out / "apps/home-desktop"
 tv = out / "tv"
 shutil.copytree(root / "apps/home-desktop",desktop,dirs_exist_ok=True)

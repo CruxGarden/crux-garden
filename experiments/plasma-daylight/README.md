@@ -125,9 +125,17 @@ Home follows the local civil clock by default. In **Settings → Light**, choose
 
 The panel surface, selection, focus and ink follow the same light as the forest. Keep pale text throughout the cycle to avoid a mid-fade reversal. The clock wraps smoothly through midnight. A manual change follows the shorter arc over eight seconds. Selecting again starts from the intermediate light. Reduced motion skips manual fades.
 
+### Soundscape
+
+Let the listener settle into a place. Keep it mostly familiar with a hint of something strange under the water. Leave time to daydream. Listen to the irregular patter on individual leaves above the diffuse rain. Leave the distant thunder soft, even in Storm. Keep the natural motion of a drop or a gust while the larger changes unfold over minutes.
+
+[GardenSound.h](../../apps/home-desktop/GardenSound.h) synthesizes the entire stereo mix. Five nearby leaves catch small groups of drops. Wind crosses the two banks with the moving canopy. Snow absorbs the high end. A dim, steady resonance remains beneath the space. A slow swell, distant calls or water can emerge one at a time, separated by two to four minutes of quiet. The eight reflection paths keep their tails across changes. Conversation lowers the whole field. No samples, song, microphone or online service are involved.
+
+In [native Home](../../apps/home-desktop/README.md#garden-audio), try **M** with **Settings → Weather → Rain** and leave it for several minutes. Check on headphones, small speakers and a TV. A short capture only demonstrates how the weather changes. The evolving ambience should never restart at the 24-second visual seam.
+
 ### Weather
 
-**Settings → Weather** offers Passing showers, Clear, Rain, Storm and Snow. Passing showers uses the original timed event and sound. The three fixed effects are visual and independent of the sample forecast card. They transition over seven seconds. The same light reaches Gyro, the flowers, the forest, the panels and the app icons. Preserve readable text and focus contrast.
+**Settings → Weather** offers Passing showers, Clear, Rain, Storm and Snow. Passing showers schedules a six-minute weather event. W and the weather tour keep a 24-second audition. The three fixed effects transition over seven seconds when chosen manually. All are independent of the sample forecast card. The same light reaches Gyro, the flowers, the forest, the panels and the app icons. Preserve readable text and focus contrast.
 
 | Condition | Light and motion |
 | --- | --- |

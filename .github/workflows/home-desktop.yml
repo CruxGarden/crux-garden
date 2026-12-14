@@ -90,6 +90,11 @@ jobs:
           cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
+      - name: Check stereo synthesis without an audio device
+        if: runner.os == 'macOS'
+        run: |
+          c++ -std=c++17 -O2 apps/home-desktop/tests/garden_sound.cpp -o "$RUNNER_TEMP/garden-sound"
+          "$RUNNER_TEMP/garden-sound"
       - name: Check shared button contrast and keyboard focus
         if: runner.os == 'macOS'
         run: |

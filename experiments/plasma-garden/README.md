@@ -30,13 +30,13 @@ Start with `--idle-seconds 90` to try a 90-second wait on Home. Omit the flag or
 
 On inactivity, the panels drift away over 3.6 seconds. Gyro follows the same continuous path through the flowers, carrying the light. The first key, mouse movement, click, scroll or touch restores Home over 1.45 seconds. To check for accidental activation, wake over Gyro with a click or press Return. Home should appear without entering the conversation. Once Home settles, repeat to talk to Gyro.
 
-For a 24-second recording add `--idle-tour` to the film command below. The preview uses a three-second wait and simulates a wake at 19.5 seconds. Use `-af volume=0.68` to match the interactive ambience level.
+For a 24-second recording add `--idle-tour` to the film command below. The preview uses a three-second wait and simulates a wake at 19.5 seconds.
 
 ## Daylight and weather
 
-The live forest follows the local clock with a fixed dawn from 03:00 to 08:00 and dusk from 17:00 to 22:00. Weather is simulated offline. The first shower starts after 150 seconds, then recurs after quiet intervals of 280 to 540 seconds. Press **W** to call a shower early. Start with `--calm` to disable storms. **M** mutes both sound layers. Reduced motion suppresses storms.
+The live forest follows the local clock with a fixed dawn from 03:00 to 08:00 and dusk from 17:00 to 22:00. Weather is simulated offline. The first shower starts after 150 seconds, then recurs after quiet intervals of 280 to 540 seconds. Press **W** to call a shower early. Start with `--calm` to disable storms. **M** mutes the soundscape. Reduced motion suppresses storms.
 
-Use `--weather-tour` to compress the daylight cycle into 24 seconds. Home arrives at 8.25 seconds and starts to recede at 19.75 seconds. The clock in Home still shows local time. Add `--home` to leave the controls in place. To capture this tour, add `--weather-tour` to the film command below and replace `understory.wav` with `preview.wav`. The live app uses separate ambience and storm tracks. The same generator produces the stereo preview mix and 30 Hz wind, rain and light cues for the shader.
+Use `--weather-tour` to compress the daylight cycle into 24 seconds. Home arrives at 8.25 seconds and starts to recede at 19.75 seconds. The clock in Home still shows local time. Add `--home` to leave the controls in place. To capture this tour, add `--weather-tour` to both capture commands below. The standalone study keeps its short shower. [Home](../plasma-daylight/README.md#soundscape) stretches scheduled weather over six minutes. Both use the live stereo synthesizer.
 
 ## Transition timing
 
@@ -44,15 +44,16 @@ The 24-second tour starts in the forest. At 4.75 seconds Gyro moves toward the H
 
 ## Verify and capture
 
-- Run `"$app" --smoke-test` to exercise Home → Gyro → Home. Run `"$app" --weather-tour --audio-check --silent` to verify the Qt audio loop starts without changing system volume.
+- Run `"$app" --smoke-test` to exercise Home → Gyro → Home. Run `"$app" --weather-tour --audio-check --silent` to verify that Qt consumes a silent stream without changing system volume.
 - From a scratch directory, `"$app" --still 8 --hd` writes garden.png. Compare with `--unlit` at the same time. Compare 0 and 24 seconds to check the ambient loop boundary.
 - `"$app" --benchmark` measures 240 frames including synchronous window readback. Repeat with `--home`. Add `--hd` for 1080p or `--uhd` for 4K. This is a local diagnostic, not a TV refresh or GPU-only measurement.
-- With FFmpeg on PATH, capture a fixed-step 24-second 1080p sequence and mux the original synthesized stereo track. Add `--tour` to the app invocation for the interface transition. Live audio fades down during conversation. The example below uses the full ambient track.
+- With FFmpeg on PATH, capture a fixed-step 24-second 1080p sequence and its stereo sound. Add `--tour` to both app invocations for the interface transition. The audio fades down during conversation.
 
 ```sh
+"$app" --soundtrack --hd > "$out/garden.f32"
 "$app" --film --hd | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 30 -i - \
-  -i "$out/src/understory.wav" -c:v libx264 -pix_fmt yuv420p -crf 17 \
-  -c:a aac -b:a 192k -movflags +faststart "$out/Understory.mp4"
+  -f f32le -ar 48000 -ac 2 -i "$out/garden.f32" -c:v libx264 -pix_fmt yuv420p -crf 17 \
+  -af afade=t=out:st=22:d=2 -c:a aac -b:a 192k -movflags +faststart "$out/Understory.mp4"
 ```
 
 For a local Mac disk image use `"$out/src/apps/home-desktop/package-mac" "$out/build" "$out/installer"` with the desktop packaging prerequisites. This experiment has its own bundle identifier and no update channel. Distribution trust is tracked separately in [ADR 0103](../../docs/adr/0103-home-desktop-distribution.md).
