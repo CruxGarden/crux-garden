@@ -4,6 +4,23 @@
 
 **New to this checkout?** Read the [agent guide](AGENTS.md), [Home architecture](docs/projects/home/README.md) and [Crux Garden OS plan](docs/projects/os/README.md). The device direction is Qt Quick on an image-based Linux system. Fedora bootc is the first candidate to validate.
 
+## Try the standalone app
+
+**For the team demo, download App.** It runs directly on your computer. You don't need a virtual machine, USB drive or OS installation. The separate **Installer** prepares a drive for Crux Garden OS.
+
+| Test computer | App · Crux Garden Home 0.1.50 | OS Installer 0.1.37 |
+| --- | --- | --- |
+| macOS · Apple silicon | [Mac app](https://github.com/CruxGarden/crux-garden/actions/runs/49226895912/artifacts/16722983078) | [Mac installer](https://github.com/CruxGarden/crux-garden/actions/runs/49226895939/artifacts/16723830774) |
+| Windows · Intel or AMD 64-bit | [Windows app](https://github.com/CruxGarden/crux-garden/actions/runs/49226895912/artifacts/16724075707) | [Windows installer](https://github.com/CruxGarden/crux-garden/actions/runs/49226895939/artifacts/16723074083) |
+
+**Test builds only.** Sign in to GitHub with repository read access and download before **December 21, 2026**. These packages lack public signing or notarization. Use a test computer. If your system blocks launch, stop and report the message. Keep security protections enabled.
+
+1. Extract the ZIP. Check that `SOURCE` matches [919c8d9](https://github.com/CruxGarden/crux-garden/commit/919c8d9191e0397f7c959fedfcbad4b29749fee2). In the folder containing `SHA256SUMS`, run `shasum -a 256 -c SHA256SUMS` on macOS or compare `Get-FileHash *.exe -Algorithm SHA256` with that file in Windows PowerShell. Stop if anything differs.
+2. On Mac, open the DMG and copy **Crux Garden Home** to Applications. On Windows, run **Crux-Garden-Home-Setup-x64.exe**. Open **Crux Garden Home**.
+3. Choose **Settings → Play demo** for the 48-second tour. Press **Esc** to explore or **F8** to see frame timing.
+
+After the links expire, ask a maintainer for a fresh pair of successful [App](https://github.com/CruxGarden/crux-garden/actions/workflows/home-desktop.yml) and [Installer](https://github.com/CruxGarden/crux-garden/actions/workflows/os-installer.yml) runs from the same revision.
+
 **Already running Fedora 44?** [Download Home or Installer for x86_64 or aarch64](https://github.com/CruxGarden/crux-garden/releases?q=fedora-preview). Home runs the Plasma Garden on your desktop. Installer prepares Crux Garden OS media. [Check the package before installing](tools/distribution/fedora-notes.md).
 
 ## Try Crux Garden OS
