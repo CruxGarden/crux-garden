@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has softer leaf impacts and a drone-free default. Separate opt-in granular studies use the wind or the rain. Pending listening review. No public release.
+**December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has flatter, softer leaf rain and an optional ambient hum called Vesper. The default has no drone. Pending listening review. No public release.
 
 **December 13 · [Wind and rain](experiments/plasma-daylight/README.md#weather).** Home now demonstrates weather-driven gusts, delayed plant motion and vertical rain at four depths. Feature branch only.
 
@@ -224,7 +224,7 @@ Daniel also imagines an alternate reality game (ARG) hidden in the experience, b
 
 **December 13 · [Light and weather](experiments/plasma-daylight/README.md#weather).** Keep time of day readable through every intermediate state. Local time moves through rose dawn, green day, amber twilight, eucalyptus night and a darker blue midnight. Let the same diffuse light reach Gyro and the rest of the space. Rain is cool blue, storm muted dark gray and snow soft gray. Keep rain vertical, motion slow, controls legible and effects subtle. Use tint and desaturation to suggest cold or wetness without buildup. The settings apply to this session of Home.
 
-**Sound direction · December 13.** Make space to dream. Start with original synthesis, familiar forest sounds and the patter of rain on leaves. Defer the old drone. Explore an alien hum made from grains of the wind first, then listen separately to a weather treatment built from leaf impacts. Give the listener a sense of being inside the Garden. Match its underwater sway and allow minutes of stillness. Weather and voices should have room to be heard. [Native prototype and listening notes](experiments/plasma-daylight/README.md#soundscape). Evaluate on TV speakers and headphones before considering recorded layers.
+**Sound direction · December 13.** Make space to dream. Start with original synthesis, familiar forest sounds and the patter of rain on leaves. Defer the old drone. Aim for peaceful anticipation, mystery and a sense of ancient life. The current Vesper study uses a suspended harmony and slowly moving echoes. The earlier granular wind and rain studies remain available for comparison. Give the listener a sense of being inside the Garden. Match its underwater sway and allow minutes of stillness. Weather and voices should have room to be heard. [Native prototype and listening notes](experiments/plasma-daylight/README.md#soundscape). Evaluate on TV speakers and headphones before considering recorded layers.
 
 **Light mode direction · December 13.** [Study](experiments/plasma-daylight/README.md) daylight as part of Plasma. Keep nearby flowers sharp, let the next layers fade into green mist and reveal them with camera movement. Reserve high contrast for the shared plasma material. Use quiet sage glass, dark panel text and pale type against the forest. Avoid white panels and a repeated leaf vignette. Evaluate the same depth cues on the target TV.
 

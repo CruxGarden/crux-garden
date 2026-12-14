@@ -15,6 +15,8 @@
 namespace garden {
 
 inline Texture textureFor(const QStringList &args) {
+    if (args.contains("--hum"))
+        return Texture::Hum;
     if (args.contains("--grain-air"))
         return Texture::Air;
     if (args.contains("--grain-rain"))

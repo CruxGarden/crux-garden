@@ -98,8 +98,8 @@ int main(int argc, char **argv) {
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
     const auto args = app.arguments();
-    if (args.contains("--grain-air") && args.contains("--grain-rain")) {
-        qWarning() << "Choose one granular study at a time";
+    if (args.contains("--hum") + args.contains("--grain-air") + args.contains("--grain-rain") > 1) {
+        qWarning() << "Choose one sound study at a time";
         return 15;
     }
     const bool capture = args.contains("--soundtrack") || args.contains("--film") || args.contains("--still") || args.contains("--benchmark");

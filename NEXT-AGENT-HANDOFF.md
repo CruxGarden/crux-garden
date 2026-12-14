@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 13 · [Vesper and softer rain](experiments/plasma-daylight/README.md#soundscape).** For the new listening candidate use `--ambient --midnight --hum --rain --sound` in native Home. The earlier drones felt dull to Daniel. He wants a sense of ancient life and a calm, uplifting mystery. The new hum holds a single open harmony with slow stereo reflections. The default has no tonal bed. Nine quieter, slower leaf sounds replace the low thump in the patter. Compare with `--calm` or omit `--hum` to isolate the rain. Review the sound before revisiting the provisional timings. No release.
+
+**Checks.** Desktop and device sources matched. macOS Release scene, demo, storm smoke, silent Qt audio, repeatable PCM capture, 19 QML checks and sanitized synthesis tests passed. Heard excerpts and measured the renders. TV, headphones, Windows and Fedora playback still need evaluation. Keep listening files outside Git.
+
 **December 13 · [Leaf rain and granular studies](experiments/plasma-daylight/README.md#soundscape).** Native Home drops the previous drone and replaces fixed-pitch impacts with a damped leaf flex and rustle. The default stays natural. For the alien hum experiment use `--grain-air`. For a separate weather experiment use `--grain-rain`. [Listening instructions](apps/home-desktop/README.md#garden-audio). Both are opt-in. Let Daniel judge quality before changing timing. No release.
 
 **Checks.** The fresh desktop and device Home sources matched. macOS Release build, scene, demo, smoke, silent audio stream, 19 QML checks and sanitized synthesis tests at both rates passed. Repeated air captures matched. Verified the exports and reviewed excerpts. Headphone and TV listening and other platforms remain open.

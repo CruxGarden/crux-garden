@@ -23,10 +23,11 @@ For a listening comparison, start with `--ambient --midnight --rain --sound`. Th
 
 | Option | What to listen for |
 | --- | --- |
+| `--hum` | Vesper, a suspended harmony with a stable bass and slow stereo movement. Try `--ambient --midnight --calm --hum --sound`, then replace `--calm` with `--rain`. |
 | `--grain-air` | Tiny fragments of the wind stretched into an evolving hum. Also try it with `--calm`. |
 | `--grain-rain` | Fleeting trails after some leaf impacts. Needs rain or a passing shower. |
 
-Use the same flags with `--soundtrack` for a repeatable comparison. The base weather and the granular effect use separate random streams. The two options are listening studies and are off by default.
+Use the same flags with `--soundtrack` for a repeatable comparison. The base weather and the granular effect use separate random streams. All three listening studies are off by default.
 
 Run the synthesizer checks from the repository root without a display or audio device.
 

@@ -43,8 +43,30 @@ static Meter check(Scene scene, int rate) {
     return levels;
 }
 
-// Rain grains need an actual strike. Air grains need no precipitation.
-// Both must leave the dry field identical before the first cloud.
+static void checkHum(int rate) {
+    Sound a(rate, 1, Texture::Hum), b(rate, 1, Texture::Hum), dry(rate, 1);
+    Scene scene;
+    std::vector<float> ref(rate * 2), whole(rate * 2), split(rate * 2);
+    Meter m;
+    for (int i = 0; i < 7; ++i) {
+        if (i == 3)
+            scene.rain = .52f;
+        if (i == 6)
+            scene.presence = 0;
+        a.render(whole.data(), rate, scene);
+        for (int j = 0; j < rate; j += 253)
+            b.render(split.data() + 2 * j, std::min(253, rate - j), scene);
+        dry.render(ref.data(), rate, scene);
+        require(whole == split, "hum is independent of block size");
+        if (i == 0)
+            require(std::equal(whole.begin(), whole.begin() + rate, ref.begin()), "gentle entrance");
+        if (i == 2 || i == 5)
+            require(whole != ref, "hum in clear and wet weather");
+        m.measure(whole);
+    }
+    require(std::abs(whole.back()) < .00001f, "hum respects mute");
+}
+
 static void checkTextures(int rate) {
     Sound dry(rate), air(rate, Sound::previewSeed, Texture::Air),
         rain(rate, Sound::previewSeed, Texture::Rain);
@@ -85,6 +107,7 @@ int main() {
     storm.rain = storm.lightning = storm.wind[0] = storm.wind[1] = 1;
     for (int rate : {44100, 48000}) {
         checkTextures(rate);
+        checkHum(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);
         auto cold = check(snow, rate);

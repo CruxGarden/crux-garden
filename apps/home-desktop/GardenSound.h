@@ -96,9 +96,9 @@ struct Drop {
         phase = 0;
         step = pool ? rng.between(640, 2070) / rate : 0;
         rise = pool ? rng.between(1.00006f, 1.00022f) : 0;
-        decay = std::exp(-(pool ? rng.between(52, 112) : 80 + 215 * size) / rate);
+        decay = std::exp(-(pool ? rng.between(52, 112) : 62 + 150 * size) / rate);
         env = level;
-        splash = pool ? 1.7f : 2.8f;
+        splash = pool ? 1.7f : 2.27f;
         position = Stereo::pan(.96f * rng.white());
         attack.value = skin.value = 0;
     }
@@ -111,19 +111,18 @@ struct Drop {
         }
         splash *= .998f;
         env *= decay;
-        return position * (tap * env * attack.next(1, .014f));
+        return position * (tap * env * attack.next(1, step > 0 ? .014f : .007f));
     }
 };
 
-// A flexible blade takes the weight of a drop, then sheds it. The brief
-// splash gives way to slower, darker movement in the surrounding foliage.
-// Filter noise throughout so repeated hits never ring at a fixed pitch.
+// Several fronds share each splash. Keep the near patter low and broad:
+// a little filtered spray blends into a longer, darker swish underneath.
 struct Leaf {
     float pan, width, wait;
     int remaining = 0;
     Stereo position{};
     Pole surface{}, blade{}, air{};
-    float gain = 0, phase = 0, slope = 0, wet = 0, bend = 0, contact = 0, release = 0, fall = 0, cutoff = 0;
+    float gain = 0, wet = 0, bend = 0, contact = 0, release = 0, fall = 0, cutoff = 0;
 
     void hit(Noise &rng, float dt, float rain) {
         if (!remaining)
@@ -131,14 +130,12 @@ struct Leaf {
         wait = --remaining ? rng.between(.062f, .212f) : rng.between(.22f, 1.25f) / (.46f + rain);
         float load = width * rng.between(.66f, 1.36f);
         position = Stereo::pan(pan + .12f * rng.white());
-        gain = rng.between(.025f, .058f) * std::min(1.f, 2 * rain);
-        phase = 0;
-        slope = dt * rng.between(130, 370) / load;
+        gain = rng.between(.022f, .034f) * std::min(1.f, 2 * rain);
         wet = bend = 1;
         contact = 0;
-        release = std::exp(-dt * rng.between(98, 195) / load);
-        fall = std::exp(-dt * rng.between(28, 54) / load);
-        cutoff = 1 - std::exp(-dt * tau * 2350 / load);
+        release = std::exp(-dt * rng.between(55, 102) / load);
+        fall = std::exp(-dt * rng.between(19, 35) / load);
+        cutoff = 1 - std::exp(-dt * tau * 1870 / load);
     }
 
     Stereo next(Noise &rng, float dt, float rain, bool &strike) {
@@ -148,18 +145,14 @@ struct Leaf {
         }
         if (bend < .0008f)
             return {};
-        // The blade deflects once and returns under tension. Larger
-        // leaves move farther, absorbing more of the bright splash.
-        phase += slope;
         float water = surface.next(rng.white(), cutoff);
         float flex = blade.next(water, cutoff * .32f);
         float brush = air.next(rng.white(), cutoff * .75f);
-        contact += (1 - contact) * (dt * 825);
+        contact += (1 - contact) * (dt * 345);
         wet *= release;
         bend *= fall;
-        float thup = phase < 1 ? wave(phase) * wave(.5f * phase) : 0;
-        float tap = wet * (1.25f * water + 1.1f * flex + .50f * thup);
-        float rustle = (bend - wet) * (.66f * brush + .94f * flex);
+        float tap = wet * (water + .22f * flex);
+        float rustle = (bend - wet) * (.8f * brush + .45f * flex);
         return position * (gain * contact * (tap + rustle));
     }
 };
@@ -232,11 +225,11 @@ struct Phrasing {
     float amount(Gesture type) const { return gesture == type ? level : 0; }
 };
 
-// Opt-in sound studies. Each cloud captures a little of its own environment,
+enum class Texture { Natural, Air, Rain, Hum };
+
+// Opt-in granular studies. Each cloud captures a little of its own environment,
 // then reads it slowly through overlapping, moving Hann windows. The interval
 // between windows creates the perceived pitch. No recorded or oscillator input.
-enum class Texture { Natural, Air, Rain };
-
 struct GrainCloud {
     struct Grain {
         float index = 0, speed = 0, age = 1, step = 0;
@@ -355,12 +348,146 @@ public:
     }
 };
 
+// A sustained open harmony carried on the wind. The short vowel grains
+// overlap across slightly detuned voices. Long independent reflections
+// shift the bright edge of the sound around a stable, low centre.
+class Hum {
+    struct Voice {
+        float phase = 0, pitch = 0, level = 0, formant = 0, breath = 0, edge = 0;
+        Stereo pan;
+        float next(float dt, float noise) {
+            phase += pitch * dt;
+            phase -= int(phase);
+            float window = wave(.5f * phase);
+            float vowel = window * window * wave(formant * phase);
+            float air = noise * window;
+            return level * (wave(phase) + edge * wave(2 * phase - .05f) + breath * vowel + .56f * air);
+        }
+    };
+    // The delay taps share the same source but travel at different rates.
+    struct Current {
+        std::vector<float> memory;
+        int head = 0;
+        float offset = 0, speed = 0, brightness = 0;
+        Stereo position;
+        Pole shade;
+        Stereo next(float input) {
+            memory[head] = input;
+            offset += speed;
+            float pos = head - offset;
+            if (pos < 0)
+                pos += memory.size();
+            // Adding the buffer length to a small negative fraction can
+            // round up to the end of the buffer at the wrap point.
+            if (pos >= float(memory.size()))
+                pos = 0;
+            int i = int(pos);
+            float value = memory[i] + (pos - i) * (memory[(i + 1) % memory.size()] - memory[i]);
+            if (++head == int(memory.size()))
+                head = 0;
+            return position * shade.next(value, brightness);
+        }
+    };
+    std::array<Voice, 27> voices;
+    std::array<Current, 4> currents;
+    Canopy hall;
+    float dt;
+    float shine = 0;
+    float arc[4] = {}, glint[4] = {}, energy[4] = {};
+    uint64_t sample = 0;
+    float rotation = 0;
+    Pole breeze[2];
+    static float open(float phase) { return .5f - .5f * wave(phase + .25f); }
+    void conduct(float t) {
+        const float partials[] = {587.33f, 659.26f, 880, 1174.66f};
+        for (int i = 0; i < 4; i++) {
+            float w = open(t * (.039f + .0063f * i) + .37f * i);
+            float turn = wave(t * (.105f - .007f * i) + .36f * i);
+            glint[i] = dt * partials[i] * (1 + .0036f * turn + .005f * (w - 1));
+            energy[i] = .0055f * w * w / (1 + .20f * i) * open(t * .022f + .13f * i);
+        }
+
+        float wake = std::clamp((t - .6f) / 5.f, 0.f, 1.f);
+        shine = wake * wake * (3 - 2 * wake);
+        float rise = open(t / 51 + .05f);
+        float answer = open(t / 77 + .89f);
+        float warmth = open(t / 102 + .19f);
+        float shimmer = open(t / 38 + .94f);
+        float tide = open(t / 89 + .09f);
+        rotation = wave(t / 19) + .57f * wave(t / 27 + .11f);
+        // Root, open fifths and a suspended ninth. Upper partials are
+        // allowed to surface at different times without changing key.
+        constexpr float hz[] = {73.42f, 110, 146.83f, 220, 293.66f, 329.63f, 369.99f, 554.37f, 880};
+        const float level[] = {.016f + .012f * warmth, .010f + .012f * rise,    .015f + .008f * tide,
+                               .011f + .011f * warmth, .009f + .009f * shimmer, .003f + .014f * rise,
+                               .001f + .012f * answer, .006f * shimmer,         .005f * rise};
+        for (int n = 0; n < int(voices.size()); ++n) {
+            auto &v = voices[n];
+            int group = n / 3;
+            float d = float(n % 3) - 1;
+            float slip = wave(t * (.036f + n * .0013f) + .13f * n);
+            float pulse = wave(t * (.06f + n * .0017f) + .48f * n);
+            float movement = wave(t * (.024f + n * .0008f) + .221f * n);
+            v.pitch = hz[group] * (1 + d * (.0018f + .0005f * slip) + .0015f * slip + .00071f * pulse);
+            float lift = .42f + .25f * rise + .21f * movement + .09f * pulse;
+            v.level = shine * level[group] *
+                      (group < 3    ? .70f
+                       : group == 3 ? .85f
+                                    : 1.25f) *
+                      (.29f + .085f * slip + .065f * pulse);
+            v.formant = std::max(1.3f, (280 + 690 * lift) / hz[group]);
+            v.breath = (.16f + .95f * lift) * (group < 2 ? .22f : .84f);
+            v.edge = (.055f + .17f * lift) * (group > 3 ? .51f : 1);
+            v.pan = Stereo::pan((d * .49f + .38f * movement) * (group < 2 ? .3f : 1.f));
+        }
+        for (int i = 0; i < 4; ++i) {
+            auto &c = currents[i];
+            float orbit = wave(t * (.046f + .009f * i) + .25f * i);
+            float target = (.041f + i * .053f + .006f * orbit + .0015f * wave(t * .20f + i * .43f)) / dt;
+            if (!sample)
+                c.offset = target;
+            c.speed = (target - c.offset) / 64;
+            c.brightness = .080f + .063f * wave(t * .063f + i * .22f);
+            c.position = Stereo::pan(.91f * orbit);
+        }
+    }
+
+public:
+    explicit Hum(int rate) : hall(rate), dt(1.f / rate) {
+        for (int i = 0; i < int(voices.size()); ++i)
+            voices[i].phase = std::fmod(i * .714f, 1.f);
+        for (auto &c : currents)
+            c.memory.resize(rate / 4);
+    }
+    Stereo next(Stereo bed) {
+        if (sample % 64 == 0)
+            conduct(float(sample * double(dt)));
+        ++sample;
+        float air[] = {breeze[0].next(bed.l * 32, .17f), breeze[1].next(bed.r * 32, .17f)};
+        Stereo dry, halo;
+        for (int i = 0; i < int(voices.size()); ++i) {
+            auto &v = voices[i];
+            dry = dry + v.pan * v.next(dt, air[i % 2]);
+        }
+        for (int i = 0; i < 4; i++) {
+            arc[i] += glint[i];
+            arc[i] -= int(arc[i]);
+            dry = dry + currents[i].position * (shine * energy[i] * wave(arc[i]));
+        }
+        for (int i = 0; i < 4; ++i)
+            halo = halo + currents[i].next(i % 2 ? dry.l : dry.r);
+        Stereo cloud = dry * .58f + halo * .30f;
+        return cloud + hall.step(cloud, rotation, .946f) * .76f;
+    }
+};
+
 class Sound {
     const int rate;
     const float dt;
     Noise rng;
     Phrasing phrase;
     Canopy canopy;
+    std::optional<Hum> hum;
     std::optional<Granular> grains;
     Scene scene;
     uint64_t samples = 0;
@@ -371,11 +498,15 @@ class Sound {
     int notes = 0, callIndex = 0;
     bool reply = false, flashed = false;
     float pitch = 0, side = 0, nextCall = 2.3f, nextDrop = .84f, nextTap = 0;
-    std::array<Leaf, 5> leaves{{{-.78f, 1.2f, .17f},
+    std::array<Leaf, 9> leaves{{{-.78f, 1.2f, .17f},
                                 {.35f, .88f, .06f},
                                 {-.23f, .72f, .37f},
                                 {.77f, 1.4f, .23f},
-                                {.05f, .62f, .52f}}};
+                                {.05f, .62f, .52f},
+                                {-.57f, .74f, .29f},
+                                {.56f, 1.16f, .46f},
+                                {-.39f, .94f, .09f},
+                                {.19f, 1.3f, .33f}}};
     float thunderWait = 0;
     float rollTime = 20, rollSide = 0, rollLevel = 0, rumble = 0;
     Pole distant, deep;
@@ -455,7 +586,7 @@ class Sound {
             nextTap = -std::log(.0001f + .9999f * rng.unit()) / (14 + 390 * scene.rain);
         float size = rng.unit();
         float gain = pool ? (.005f + .012f * size) * (1 - .92f * scene.snow) * water
-                          : (.001f + .023f * size * size * size) * std::min(1.f, 4 * scene.rain);
+                          : (.002f + .015f * size * size) * std::min(1.f, 4 * scene.rain);
         for (auto &drop : drops) {
             if (drop.env < .000012f) {
                 drop.strike(rng, float(rate), gain, pool);
@@ -480,7 +611,7 @@ class Sound {
         chorus *= (1 - .72f * scene.daylight) * (1 - .87f * scene.snow);
         float body = earth * (.144f * rustle + .23f * wind) + air * (.038f * rustle + .081f * wind) +
                      foliage * (.0065f * rustle + .024f * wind * wind);
-        float shower = rain * (.88f + .15f * wind) * (.060f * mist + .013f * spray);
+        float shower = rain * (.88f + .15f * wind) * (.064f * mist + .014f * spray);
         float cloud = b.cloud.next(rng.white(), .025f);
         float roll = b.thunder.next(cloud, .021f);
         float thunder = (farThunder + .89f * roll) * (1 + rollSide * (i ? 1 : -1));
@@ -501,7 +632,9 @@ public:
         : rate(sampleRate), dt(1.f / rate), rng{seed ? seed : 1}, canopy(rate) {
         reeds[0].coefficient = 1.982f * std::cos(tau * 2540 * dt);
         reeds[1].coefficient = 1.982f * std::cos(tau * 3320 * dt);
-        if (texture != Texture::Natural)
+        if (texture == Texture::Hum)
+            hum.emplace(rate);
+        else if (texture != Texture::Natural)
             grains.emplace(rate, seed, texture);
         scene.presence = 0;
     }
@@ -533,6 +666,8 @@ public:
             Stereo space = canopy.step(halo * .95f + voice * 1.5f + taps * .31f + patter * .19f + bed * .32f,
                                        drift, .84f - .05f * scene.snow);
             Stereo mix = (bed + halo + voice * .43f + taps * .69f + patter + space) * scene.presence;
+            if (hum)
+                mix = mix + hum->next(bed) * scene.presence;
             *stereo++ = output(0, mix.l);
             *stereo++ = output(1, mix.r);
         }
