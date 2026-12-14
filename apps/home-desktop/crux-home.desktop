@@ -2,7 +2,16 @@
 Type=Application
 Name=Crux Garden Home
 Comment=Explore the Botanical Plasma Home preview
-Exec=crux-home
+Exec=/usr/bin/python3 -B /usr/libexec/crux-home-updates/desktop.py home open
 Icon=crux-home
 Categories=Graphics;
 Terminal=false
+Actions=Updates;SystemCopy;
+
+[Desktop Action Updates]
+Name=Updates and recovery
+Exec=/usr/bin/python3 -B /usr/libexec/crux-home-updates/desktop.py home manage
+
+[Desktop Action SystemCopy]
+Name=Open system copy
+Exec=/usr/bin/crux-home

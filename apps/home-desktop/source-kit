@@ -22,7 +22,9 @@ if [[ ${2:-} == --device ]]; then
   cp os/release/build-guest "$dest/src/os/release/"
   set -- os
 else
-  set --
+  mkdir -p "$dest/src/tools/distribution"
+  cp tools/distribution/{desktop,verify_fedora,fedora}.py "$dest/src/tools/distribution/"
+  set -- tools/distribution
 fi
 COPYFILE_DISABLE=1 tar czf "$dest/Home-sources.tar.gz" -C "$dest/src" \
   tv fonts plasma-src LICENSE apps/home-desktop apps/gyro/native/motion.mm \

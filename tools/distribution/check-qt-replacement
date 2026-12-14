@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run under Xvfb as an ordinary user in a disposable Fedora test container.
+set -euo pipefail
+test -f /run/.containerenv || test -f /.dockerenv
+test "$UID" != 0
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+core=libQt6Core.so.6
+cp -L "/usr/lib64/$core" .
+chmod u+w "$core"
+patchelf --set-rpath '$ORIGIN' "$core"
+! cmp -s "$core" "/usr/lib64/$core" || exit 1
+check() {
+    LD_DEBUG=libs LD_DEBUG_OUTPUT="$scratch/$1" LD_LIBRARY_PATH="$scratch" "$@"
+    grep -hF "calling init: $scratch/$core" "$1".* | head -1
+    if grep -hE 'calling init: .*libQt6Quick(3D|Timeline)' "$1".*; then
+        echo "Review additional loaded Qt modules" >&2
+        exit 1
+    fi
+}
+check crux-home --smoke-test
+check crux-installer --screenshot
+echo "Both applications loaded modified QtCore on $(uname -m)"

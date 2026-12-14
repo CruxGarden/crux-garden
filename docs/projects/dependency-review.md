@@ -2,6 +2,27 @@
 
 **December 13, 2026 · Engineering assessment for [ADR 0103](../adr/0103-home-desktop-distribution.md).** Keep Crux Garden's own code under [MIT](../../LICENSE). Commercial use is compatible with that license and the LGPL option identified in these desktop Qt modules, subject to the obligations below. Dependencies retain their own licenses. This review does not certify patent coverage, trademark rights, legal compliance or release readiness.
 
+## Current public builds · December 13
+
+The [Fedora 44 preview 3](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-3) and [OS alpha.23](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.23) share [revision 4c08b5e](https://github.com/CruxGarden/crux-garden/tree/4c08b5e8eef0f7b7352bda6b6edb30f388710c4a). Separate the older reviews below from these findings.
+
+### Home 0.1.35 and Installer 0.1.23
+
+- Checked the [release hashes](https://github.com/CruxGarden/crux-garden/releases/download/fedora-preview-3/SHA256SUMS) including both prepared source archives. Verified the four published RPMs with GitHub CLI 2.97.0 against the main commit, repository, Fedora promotion workflow and hosted runner policy. Recheck with [the public verifier](../../tools/distribution/verify_fedora.py).
+- Each RPM reports MIT AND OFL-1.1 and requires system QtCore. The payloads contain no Qt library, Microsoft DLL or Windows executable. No Windows runtime redistribution right is needed for these Linux payloads. This finding gives no clearance for a Windows candidate.
+- Extract the complete RPM with rpm2cpio and cpio to preserve hard links. Compare the eight files in `/usr/lib/crux-home/licenses` or `/usr/share/licenses/crux-garden-installer-preview`. All 32 comparisons matched byte for byte. Compare GPL and LGPL texts with [Home licenses](../../apps/home-desktop/licenses/), NOTICE with the respective project, and MIT texts with LICENSE, plasma-src/LICENSE and plasma-src/plasma-native/LICENSE in the scene kit. Both OFL texts come from plasma-src/plasma-native/qml/fonts. Top-level fonts have a trailing space difference.
+- On Fedora 44 aarch64 and emulated x86_64, a regular user ran both published programs with a private copy of QtCore 6.11.3 modified by patchelf. The [replacement check](../../tools/distribution/check-qt-replacement) confirmed the changed bytes and the dynamic loader path while Home entered and left conversation and Installer rendered. No Quick 3D or Quick Timeline initialization appeared on those paths. This exercises replacement of a compatible library. It does not establish every possible plugin path or booted appliance behavior.
+
+### Signed OS payload
+
+[ARM64 inventory](https://iso.crux.garden/os-v0.2.0-alpha.23/packages-arm64.tsv) and [x86_64 inventory](https://iso.crux.garden/os-v0.2.0-alpha.23/packages-x86_64.tsv) each contain twelve Qt entries from the same ten Fedora source packages. Both use noopenh264. Verified the release signature, both inventory hashes, the two license texts and [Home source](https://iso.crux.garden/os-v0.2.0-alpha.23/Home-sources.tar.gz). Fetched all ten Fedora source RPMs twice, checked their internal digests and recorded [SHA-256 pins](../../tools/distribution/qt-alpha23.sha256). The source pins record observed bytes. The signed OS list authenticates source names and URLs.
+
+From a trusted checkout with Python 3.11+, curl and OpenSSL, run `python3 tools/distribution/qt_sources.py /path/to/new-folder`. This collects the above materials including Fedora recipes and patches. Check the source RPMs on Fedora with `rpm -K /path/to/new-folder/*.src.rpm`. See the [rebuild procedure](../../os/release/README.md#source-delivery).
+
+**Open for OS distribution.** Retain and serve the collected sources alongside the download for as long as required. Audit the separate Fedora installer environment and test a rebuilt device image with changed Qt. Review the GPL-only filesystem and Quick Timeline entries and the Quick 3D package, whose spec declares an LGPL alternative but installs GPL texts. Keep the inventory separate from evidence of actual linkage. See [Qt's licensing guidance](https://www.qt.io/development/open-source-lgpl-obligations) and the shipped [LGPL](../../apps/home-desktop/licenses/LGPL-3.0.txt) and [GPL](../../apps/home-desktop/licenses/GPL-3.0.txt). Do not infer commercial device clearance from these desktop tests.
+
+## Earlier reviews
+
 | Distribution | Finding | Decision |
 | --- | --- | --- |
 | [Fedora 44 preview 1](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-1) | All four RPMs provide the expected notices and use system libraries | No dependency packaging blocker found for these RPMs |

@@ -15,3 +15,9 @@ sudo dnf install ./FILE.rpm
 GitHub signs build provenance for these files. There is no embedded RPM signature or automatic desktop update repository. Keep a verified previous package for `sudo dnf downgrade ./PREVIOUS.rpm`. Tested in Fedora containers with virtual displays. Physical media and graphics hardware still need testing.
 
 The tag includes both applications' source code. The scene archives contain their prepared Qt and Plasma inputs. Fedora supplies the runtime libraries.
+
+### Desktop updates and recovery
+
+If your app menu includes **Updates and recovery**, open Home or Installer and choose whether to enable automatic updates. Each app checks when opened, once a day after a successful check. The next launch opens a verified update after 12 seconds. Choose **Later** to defer.
+
+Right-click the app icon to check now, pause updates, or restore the previous version offline. **Open system copy** bypasses updates. If the desktop hides these actions, run `/usr/bin/crux-home` or `/usr/bin/crux-installer` to open that copy. Existing previews through preview 3 need a one-time verified RPM upgrade to get the launcher. Keep using Fedora updates for system libraries.

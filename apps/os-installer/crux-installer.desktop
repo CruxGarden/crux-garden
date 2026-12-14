@@ -2,7 +2,16 @@
 Type=Application
 Name=Crux Garden Installer
 Comment=Download and verify Crux Garden OS images
-Exec=crux-installer
+Exec=/usr/bin/python3 -B /usr/libexec/crux-installer-updates/desktop.py installer open
 Icon=crux-installer
 Categories=System;
 Terminal=false
+Actions=Updates;SystemCopy;
+
+[Desktop Action Updates]
+Name=Updates and recovery
+Exec=/usr/bin/python3 -B /usr/libexec/crux-installer-updates/desktop.py installer manage
+
+[Desktop Action SystemCopy]
+Name=Open system copy
+Exec=/usr/bin/crux-installer

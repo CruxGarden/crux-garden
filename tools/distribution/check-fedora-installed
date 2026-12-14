@@ -15,7 +15,7 @@ for attempt in 1 2 3; do
     if [[ $attempt == 3 ]]; then exit 1; fi
 done
 dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xorg-x11-xauth \
-    mesa-dri-drivers desktop-file-utils shadow-utils util-linux
+    mesa-dri-drivers desktop-file-utils shadow-utils util-linux patchelf
 useradd --create-home tester
 cd /home/tester
 echo retained > marker
@@ -41,6 +41,7 @@ render() {
 render crux-home --smoke-test --screenshots
 render crux-installer --screenshot --expect-disks
 for image in Home Gyro Installer; do test -s "$image.png"; done
+render bash /tools/check-qt-replacement
 dnf remove -y crux-garden-home-preview crux-garden-installer-preview
 test ! -e /usr/bin/crux-home
 test ! -e /usr/bin/crux-installer

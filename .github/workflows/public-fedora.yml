@@ -8,6 +8,10 @@ on:
   push:
     branches: ['codex/**']
     paths:
+      - 'tools/distribution/desktop.py'
+      - 'tools/distribution/test_desktop.py'
+      - 'tools/distribution/check-qt-replacement'
+      - 'tools/distribution/check-desktop-recovery.py'
       - 'tools/distribution/verify_fedora.py'
       - 'tools/distribution/test_verify_fedora.py'
       - 'tools/distribution/check-fedora-installed'
@@ -29,12 +33,13 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: python3 -B tools/distribution/test_verify_fedora.py
+      - run: python3 -B tools/distribution/test_desktop.py
       - name: Fetch public assets and check the release identity
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,7 +56,7 @@ jobs:
       - name: Install and launch both released applications as a household user
         run: |
           set -euo pipefail
-          box=$(docker create -i -v "$RUNNER_TEMP/public:/verified:ro" fedora:44 bash -s)
+          box=$(docker create -i -v "$RUNNER_TEMP/public:/verified:ro" -v "$PWD/tools/distribution:/tools:ro" fedora:44 bash -s)
           trap 'docker rm -f "$box" >/dev/null' EXIT
           docker start -ai "$box" < tools/distribution/check-fedora-installed
           test "$(docker inspect -f '{{.State.ExitCode}}' "$box")" = 0
@@ -59,6 +64,18 @@ jobs:
           for scene in Home Gyro Installer; do
             docker cp "$box:/home/tester/$scene.png" proof/
           done
+      - name: Replay preview 2 to 3 with a damaged update
+        if: github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/distribution/verify_fedora.py "$RUNNER_TEMP/baseline" --tag fedora-preview-2 --expect-commit 215527e8d35ae7d63099bcc207072528931a2fd0
+          docker run --rm -v "$RUNNER_TEMP/baseline:/baseline:ro" -v "$PWD/tools/distribution:/tools:ro" fedora:44 bash -ec '
+            dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers python3 gh cpio util-linux shadow-utils /baseline/*-"$(uname -m)".rpm
+            useradd -m tester
+            cd /home/tester
+            runuser -u tester -- env LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1280x720x24" python3 -B /tools/check-desktop-recovery.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Public-Fedora-${{ matrix.runner }}

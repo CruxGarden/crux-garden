@@ -4,6 +4,9 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'tools/distribution/desktop.py'
+      - 'tools/distribution/verify_fedora.py'
+      - 'tools/distribution/fedora.py'
       - 'experiments/plasma-daylight/scene.patch'
       - 'apps/os-installer/**'
       - 'tools/distribution/installer_candidate.py'
