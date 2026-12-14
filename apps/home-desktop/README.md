@@ -2,13 +2,16 @@
 
 For Fedora 44, see [verified RPM previews](../../docs/projects/linux.md).
 
-Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#try-the-demo) directly in Qt Quick. Use `--fullscreen` for a TV. Home scales to fit 16:9 and opens at night with audio muted. Choose daylight or local time in settings. The encounters and media are examples. No account, model or microphone is needed.
+Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#try-the-demo) directly in Qt Quick. Use `--fullscreen` for a TV. Home scales to fit 16:9 and opens with local light and audio muted. Settings lets you choose the time of day and weather separately. The encounters and media are examples. No account, model or microphone is needed.
 
 | Launch option | Behavior |
 | --- | --- |
 | `--sound` | Start with audio enabled. |
 | `--idle-seconds 90` | After 90 seconds of inactivity in Home, ease the panels away and let Gyro explore. Input brings Home back. |
 | `--ambient` | Begin in the forest with the panels hidden. |
+| `--dawn`, `--day`, `--twilight`, `--night`, `--midnight` | Hold the light at one point in the day. Use `--local-time` for the local clock. |
+| `--rain`, `--storm`, `--snow` | Set a weather layer. Use `--calm` to suppress weather. The separate `--weather` option displays an illustrative forecast. |
+| `--light-tour`, `--season-tour`, `--conditions-tour` | Compare a 48-second day, the same day with weather, or weather alone at a fixed hour. Try `--day --conditions-tour`. |
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 

@@ -39,7 +39,7 @@ Keep the viewer **inside** the forest. Leave the horizon hidden. Let yellow-gree
 
 Gyro and the flowers share the same iridescent film. Preserve narrow gold and violet edges against the greener light. A gentle camera move follows the transition between Home and exploration. The upper flowers, near bloom and background move at different rates. Keep that depth when simplifying the shader.
 
-Use muted, translucent sage for the panels, deep green for their text and pearl for labels seen directly against the forest. Keep the brightest highlights on Gyro and the petals. Adjust the study's named glass values in the generated `tv/Palettes.js` under `daylight`. Before integration expose them through the Mood editor and verify contrast during weather changes and across the full animation.
+Use muted, translucent sage for the daylight panels and pale lettering throughout the cycle. Keep the brightest highlights on Gyro and the petals. Adjust the study's named glass values in the generated `tv/Palettes.js` under `daylight`. Before integration expose them through the Mood editor and verify contrast during weather changes and across the full animation.
 
 ## Home layout
 
@@ -121,17 +121,37 @@ All panel content is illustrative. The lake is drawn procedurally. The study rea
 
 ## Frosted panels
 
-Preview night with `"$app" --night --calm --silent`. For a matched capture, use `--still 0 --hd --night --calm --silent`. The same frame starts the sunrise. Without either flag the study still opens in daylight. If both flags are present sunrise takes priority.
+Home follows the local civil clock by default. In **Settings → Light**, choose Local time or hold Dawn, Daylight, Twilight, Night or Midnight. All choices are session settings. The fixed schedule uses no location data. Rose enters from the left, the brightest opening travels across the green canopy, and amber recedes to the right. Night is deep eucalyptus. Midnight is a darker muted blue.
 
-Use the same frosted surface and tint opacity in both lighting conditions. At night the tint deepens from sage to eucalyptus, refraction recedes, and the rims pick up just a trace of the pearl. Keep the brightest iridescence on Gyro and the flowers. The active label uses soft ink at night. Keep the other labels and optional greeting independent of the selection palette.
+The panel surface, selection, focus and ink follow the same light as the forest. Keep pale text throughout the cycle to avoid a mid-fade reversal. The clock wraps smoothly through midnight. A manual change follows the shorter arc over eight seconds. Selecting again starts from the intermediate light. Reduced motion skips manual fades.
+
+### Weather
+
+**Settings → Weather** offers Passing showers, Clear, Rain, Storm and Snow. Passing showers uses the original timed event and sound. The three fixed effects are visual and independent of the sample forecast card. They transition over seven seconds. The same light reaches Gyro, the flowers, the forest, the panels and the app icons. Preserve readable text and focus contrast.
+
+| Condition | Light and motion |
+| --- | --- |
+| Rain | Cool blue, slightly desaturated. Fine vertical streaks pass at two depths. |
+| Storm | Muted dark gray. Stronger vertical rain and a slow response in the foliage. |
+| Snow | Soft gray. Flakes drift between the flowers and the viewer. |
+
+Use light to suggest cold and wetness. Leave the surfaces free of simulated ice, snow accumulation or water. The native study draws the weather behind Gyro, then grades the combined image in the existing Gyro pass. The Installer retains its own light switch and receives a neutral weather transform.
+
+For matched comparisons use `--day --tasks --still 1.17` with one of `--calm`, `--rain`, `--storm` or `--snow`. Use `--film --fps60` with one of the following options to write a silent 48-second sequence of raw RGBA frames to stdout. Each tour runs at normal Gyro speed.
+
+- `--light-tour --tasks` runs the clock at two seconds per hour.
+- `--season-tour --tasks` repeats that clock with rain, storm and snow.
+- `--day --conditions-tour` holds the time of day while the weather changes.
+
+The accelerated clock is for comparison. Normal use spreads changes across hours. Reproduce the native tests from the [Home workflow](../../.github/workflows/home-desktop.yml). The controls test samples six weather combinations at five-minute intervals and checks every time boundary.
 
 The first night trial used a lighter green that gave the panels too much visual weight. In matched 1080p snapshots of the original glass and the deeper frost, the brightest pixel along the central search rim fell from 0.327 to 0.068 in relative luminance. The previous search label had about 8:1 contrast in that frame, estimated from peak label and median panel luminance. These measurements predate the compact search icon. This is a visual study. Check other frames and the change of text color on a real TV before adopting it.
 
 ## Sunrise
 
-Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a warm opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The lighting changes within the same scene. Reduced motion starts in daylight. Home starts at night. Use `--day` for daylight or `--local-time` for the clock. The capture uses a fixed morning time. The sunrise recording overrides the light setting.
+Pass `--sunrise` to start in the dark and reach daylight once. After 1.5 seconds a rose opening rises through the mist, the tips of the flowers catch the sun, then the light settles into green by 21 seconds. Gyro keeps moving throughout. The lighting changes within the same scene. Reduced motion starts in daylight. Use `--night` for a matched night view. Capture uses Night unless another light is requested. The sunrise recording overrides the light setting.
 
-Render the far stems and flowers at one quarter of the width and height. Gather 36 samples over a circular aperture in the foreground pass before drawing the nearer stems, flowers, Gyro and glass. Check for fine detail surviving on the closest petals while the background recedes. The panel tint changes continuously. The text and icons switch polarity together around 13 seconds to avoid fading through the glass color. Check contrast on a TV before integration.
+Render the far stems and flowers at one quarter of the width and height. Gather 36 samples over a circular aperture in the foreground pass before drawing the nearer stems, flowers, Gyro and glass. Check for fine detail surviving on the closest petals while the background recedes. The panel tint changes continuously. Text and icons keep their polarity. Check contrast on a TV before integration.
 
 ## Reproduce on Apple Silicon
 

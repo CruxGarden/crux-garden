@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Plasma lighting and weather](#plasma-mood).** Native Home now demonstrates gradual local lighting and an independent weather choice. Pending hardware review and release.
+
 **December 13 · Public preview delivery.** The live pair is [OS alpha.23](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.23) and [Fedora preview 3](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-3) at `4c08b5e`. The [Fedora launcher](docs/adr/0103-home-desktop-distribution.md#december-13--fedora-desktop-launcher) is a candidate on `codex/desktop-delivery`. Public preview 3 lacks it. First adoption needs a verified DNF upgrade. Leave the separate OS updater alone. The [current dependency review](docs/projects/dependency-review.md#current-public-builds--december-13) records the real RPM tests and exact Qt source pins. Preserve and host the source collection and finish the separate ISO environment and device checks before commercial clearance. Mac and Windows were outside this review.
 
 **Checks and next steps.** Replayed preview 2 → 3 on Fedora 44 ARM64 and emulated x86-64 in disposable containers with software rendering. Both apps launched with a modified QtCore, recovered offline and rejected damaged updates. Built and installed local launcher RPMs on each architecture and checked the desktop entries, update discovery and rendering. Run the [public Fedora checks](.github/workflows/public-fedora.yml) on independent native runners and check menu actions on a real Fedora desktop. A merge touching Home CMake and source-kit triggers an OS build and publication. Fedora promotion remains manual. CruxGarden/app branch `codex/plasma-downloads` adds `/#downloads` with reviewed release pins. Update the pins in `src/components/landing/plasma/targets.ts` and test after promotion.
@@ -213,6 +215,10 @@ These are examples from brainstorming. The quest sequence, rewards and ending ar
 Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
 
 ## Plasma Mood
+
+**December 13 · [Light and weather](experiments/plasma-daylight/README.md#weather).** Keep time of day readable through every intermediate state. Local time moves through rose dawn, green day, amber twilight, eucalyptus night and a darker blue midnight. Let the same diffuse light reach Gyro and the rest of the space. Rain is cool blue, storm muted dark gray and snow soft gray. Keep rain vertical, motion slow, controls legible and effects subtle. Use tint and desaturation to suggest cold or wetness without buildup. The settings apply to this session of Home.
+
+**Sound direction to explore.** Evolve the existing Understory bed into ambient nature soundscapes that follow the same weather fades. Leave space for conversation. The current fixed weather choices have no new sound layers.
 
 **Light mode direction · December 13.** [Study](experiments/plasma-daylight/README.md) daylight as part of Plasma. Keep nearby flowers sharp, let the next layers fade into green mist and reveal them with camera movement. Reserve high contrast for the shared plasma material. Use quiet sage glass, dark panel text and pale type against the forest. Avoid white panels and a repeated leaf vignette. Evaluate the same depth cues on the target TV.
 

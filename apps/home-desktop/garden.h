@@ -26,7 +26,9 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     const double start = still ? args.value(args.indexOf("--still")+1).toDouble() : 0.;
     // Study only. Sample the full timeline at 60 steps/s, without pacing.
     const bool trace = bench && !still && args.contains("--frame-times");
-    const int duration = args.contains("--showcase") ? 48 : 24;
+    const bool slowTour = args.contains("--light-tour") || args.contains("--season-tour")
+                          || args.contains("--conditions-tour");
+    const int duration = args.contains("--showcase") || slowTour ? 48 : 24;
     const int count = still ? 1 : trace ? duration * 60 : bench ? duration * 10 : duration * fps;
     // Some offscreen backends silently omit shader layers. A fast blank
     // capture is not evidence of rendering performance.

@@ -206,6 +206,7 @@ Window {
             property variant panorama: forestBuffer
             property real framing: forest.framing
             property real dawn: win.light
+            property vector4d weatherLight: Qt.vector4d(0,0,0,0)
             property real headerShade: win.sky.headerShade
             property real appShade: 0
             property real readingShade: 0
@@ -269,6 +270,7 @@ Window {
                 property color dark: win.daylight ? win.sky.tint : win.sky.nightTint
                 Behavior on dark { enabled: win.motion; ColorAnimation { duration: win.sky.layoutSeconds * 1000; easing.type: Easing.InOutSine } }
                 property real artwork: -win.sky.panelOpacity
+                property vector4d weatherLight: Qt.vector4d(0,0,0,0)
                 fragmentShader: "qrc:/silver.frag.qsb"
             }
             Item {
