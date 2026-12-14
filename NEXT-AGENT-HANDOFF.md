@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 14 · [Standalone team downloads](README.md#try-the-standalone-app).** Home 0.1.50 and OS Installer 0.1.37 for Apple silicon and Windows x64 are test builds from `919c8d9`. GitHub ZIP digests, embedded package hashes and SOURCE matched across all four downloads. Links expire December 21, 2026. Refresh the table with matching successful workflow runs before the next team test. Public desktop downloads remain [Fedora 44](docs/projects/linux.md). Public signing, dependency review, Mac notarization and hardware checks remain open.
+
 **December 14 · [Responsive Home](apps/home-desktop/README.md).** Home, OS and Installer follow the render cadence. Manual light and weather choices apply directly, including after a Clear launch. Local time and scheduled showers still progress naturally. Keep the experimental voices and desktop updater out of this release. Run `--check-demo --calm` and the live smoke test. Verify the signed OS feed and Fedora promotion against the merged revision before updating public links. The preceding quiet Garden shipped in OS alpha.23 and Fedora preview 3.
 
 **December 13 · [Interactive Plasma preview](https://github.com/CruxGarden/crux-garden/pull/5).** Merged at `215527e`. The [signed OS preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.21) and [Fedora 44 Home and Installer](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-2) shipped for both architectures. Mac and Windows public distribution still requires platform signing and dependency review. Use Settings → Play demo or F9, Esc to take over and F8 for frame timing.
