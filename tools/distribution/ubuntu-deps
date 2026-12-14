@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Hosted runners include unrelated third-party feeds. Build dependencies
+# here all come from Ubuntu, so a vendor outage must not block an OS build.
+set -euo pipefail
+sources=$(mktemp -d)
+trap 'rm -f "$sources"/ubuntu.{sources,list}; rmdir "$sources"' EXIT
+for file in /etc/apt/sources.list.d/ubuntu.{sources,list}; do
+    if [[ -s "$file" ]]; then cp "$file" "$sources/"; fi
+done
+if [[ ! -s /etc/apt/sources.list && ! -s "$sources/ubuntu.sources" && ! -s "$sources/ubuntu.list" ]]; then
+    echo "Missing Ubuntu package sources on this runner" >&2
+    exit 1
+fi
+# Keep the main sources.list and the runner's Ubuntu mirror configuration.
+apt=(sudo apt-get -o "Dir::Etc::sourceparts=$sources" -o Acquire::Retries=3)
+"${apt[@]}" update -q
+"${apt[@]}" install -y "$@"
