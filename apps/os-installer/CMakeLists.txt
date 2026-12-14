@@ -30,6 +30,7 @@ else()
   target_link_libraries(release PUBLIC zstd::libzstd_shared)
 endif()
 qt_add_executable(installer WIN32 MACOSX_BUNDLE main.cpp)
+target_include_directories(installer PRIVATE "${KIT}/apps/home-desktop")
 target_link_libraries(installer PRIVATE release Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent)
 if(APPLE)
   set_target_properties(installer PROPERTIES OUTPUT_NAME "Crux Garden Installer"

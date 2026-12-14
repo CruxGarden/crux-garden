@@ -4,6 +4,7 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'tools/distribution/ubuntu-deps'
       - 'experiments/plasma-daylight/scene.patch'
       - 'os/poc/**'
       - 'os/release/**'
@@ -65,8 +66,7 @@ jobs:
           path: ${{ runner.temp }}/kit
       - name: Build and check the offline installer
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils seabios acl genisoimage
+          tools/distribution/ubuntu-deps --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils seabios acl genisoimage
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           os/release/build-host "${{ matrix.arch }}" "$RUNNER_TEMP/kit/Home-sources.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -92,8 +92,7 @@ jobs:
           path: ${{ runner.temp }}/arm
       - name: Install the exact ARM64 payload to a persistent disk
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends podman skopeo libarchive-tools fdisk zstd
+          tools/distribution/ubuntu-deps --no-install-recommends podman skopeo libarchive-tools fdisk zstd
           sudo os/release/arm-disk "$RUNNER_TEMP/arm"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -134,8 +133,7 @@ jobs:
         id: deployment
         run: |
           echo "role=$(jq -er .role os/release/preview.json)" >> "$GITHUB_OUTPUT"
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends libarchive-tools
+          tools/distribution/ubuntu-deps --no-install-recommends libarchive-tools
           df -h "$RUNNER_TEMP"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:

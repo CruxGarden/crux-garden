@@ -102,7 +102,8 @@ Item {
                         required property int index
                         required property string modelData
                         width: 108; height: 44; radius: 22
-                        bright: panel.home.morning
+                        bright: false
+                        mood: panel.home.finishColors
                         chosen: panel.choice === index
                         keyboard: chosen
                         hovered: hit.containsMouse

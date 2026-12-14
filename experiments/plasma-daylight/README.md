@@ -65,7 +65,7 @@ A family video belongs in Library. Opening Files to rename the original or Photo
 
 Give Library and Apps the full width between the side margins. Move the same Gyro to the center of the top row, between the tabs and player. Preserve the ring phases, live light source and conversation target. Keep a minimum stroke and a trace of pearl light in the glass so the small rings remain visible.
 
-From Home the move takes 1.22 seconds. Start the shelves after the outer ring clears their top edge. Switching between Library and Apps keeps Gyro in place. Fade and lower the outgoing panels before bringing the next set in. Follow the most recent selection, including a quick reversal. Clear the shelves before the descent. Back restores the previous Home layout and carousel position. Reduced motion switches directly and stops automatic paging.
+From Home the move takes 420 ms. Start the shelves after the outer ring clears their top edge. Switching between Library and Apps keeps Gyro in place. Fade and lower the outgoing panels before bringing the next set in. Follow the most recent selection, including a quick reversal. Clear the shelves before the descent. Back restores the previous Home layout and carousel position. Reduced motion switches directly and stops automatic paging.
 
 The study uses the same animated landscape for the feature and Home picture. Three original shader illustrations represent music, film and reading. Test whether the small rotating mark is legible from a couch and whether it distracts from browsing.
 

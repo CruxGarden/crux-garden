@@ -4,6 +4,7 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'tools/distribution/ubuntu-deps'
       - 'experiments/plasma-daylight/scene.patch'
       - 'apps/os-installer/**'
       - 'tools/distribution/installer_candidate.py'
@@ -11,6 +12,7 @@ on:
       - '!apps/os-installer/README.md'
       - 'apps/home-desktop/source-kit'
       - 'apps/home-desktop/ControlFrost.qml'
+      - 'apps/home-desktop/DisplayClock.h'
       - 'experiments/home-audit/windows_runtime.py'
       - 'experiments/home-audit/qt_inventory.py'
       - 'experiments/home-audit/sources/**'
@@ -101,8 +103,7 @@ jobs:
             sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           else
-            sudo apt-get update -q
-            sudo apt-get install -y libgl-dev libegl1 libssl-dev libzstd-dev ninja-build libxkbcommon-dev
+            tools/distribution/ubuntu-deps libgl-dev libegl1 libssl-dev libzstd-dev ninja-build libxkbcommon-dev
             sdk/bin/aqt install-qt linux desktop 6.9.3 linux_gcc_64 -O "$RUNNER_TEMP/Qt" -m qtshadertools
             export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/gcc_64"
           fi

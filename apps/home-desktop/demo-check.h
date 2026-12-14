@@ -20,7 +20,16 @@ static bool checkDemo(QQmlApplicationEngine &engine, QQuickWindow *window) {
     };
     auto state = [&](const char *name) { return view.property(name).toInt(); };
     if (state("storeEnabled") || state("rememberChats") || state("micPreview")) return false;
-    if (!call("choose", {2, 1}) || state("lightChoice") != 1 ||
+    // Check the rendered inputs immediately, even when started with --calm.
+    // A changed checkmark alone does not establish a visible weather change.
+    if (!call("choose", {2, 2}) || view.property("skyHour").toNumber() != 12.5 ||
+        !call("choose", {4, 2}) || state("drizzle") != 1 ||
+        !call("choose", {2, 5}) || state("climateChoice") != 2 ||
+        view.property("skyHour").toNumber() != 0 ||
+        !call("choose", {4, 3}) || state("squall") != 1 || state("drizzle") ||
+        !call("choose", {4, 4}) || state("snowfall") != 1 || state("squall") ||
+        !call("choose", {4, 1}) || state("weatherActive") || state("snowfall") ||
+        !call("choose", {4, 0}) || !call("choose", {2, 0}) ||
         !call("choose", {0, 2}) || state("arrangement") != 2) return false;
     view.setProperty("activeTab", 2);
     view.setProperty("customizing", true);
