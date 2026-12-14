@@ -131,9 +131,13 @@ The panel surface, selection, focus and ink follow the same light as the forest.
 
 | Condition | Light and motion |
 | --- | --- |
-| Rain | Cool blue, slightly desaturated. Fine vertical streaks pass at two depths. |
+| Rain | Cool blue, slightly desaturated. Vertical drops fall through four depths, with the clearest rain just behind the nearby blooms. |
 | Storm | Muted dark gray. Stronger vertical rain and a slow response in the foliage. |
 | Snow | Soft gray. Flakes drift between the flowers and the viewer. |
+
+For Rain and Storm, place the drops in the same space as the plants. Distant rain softens behind the stems. Drops in the middle distance pick up the light through the canopy and disappear behind the nearest petals. Two closer layers spread their glints into softer streaks as they cross in front. Keep the paths vertical and let camera movement produce parallax. Each layer repeats after 24 seconds.
+
+To check depth, run `--day --rain` and watch the left bloom. Try `--twilight --storm`, then hide Home with **H** and follow the change in perspective. Keep the drops quiet around the pearl and keep text clear.
 
 Use light to suggest cold and wetness. Leave the surfaces free of simulated ice, snow accumulation or water. The native study draws the weather behind Gyro, then grades the combined image in the existing Gyro pass. The Installer retains its own light switch and receives a neutral weather transform.
 

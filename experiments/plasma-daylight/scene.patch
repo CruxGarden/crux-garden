@@ -97,27 +97,47 @@
 +    float bending=wind*(.92+.08*cos(seed+phase*4.));
      p.x+=sway-.14*bending*smoothstep(-1.45,.26,p.y);
      lean+=.18*bending;
-@@ -163,16 +193,47 @@
+@@ -162,15 +192,59 @@
+     return base;
  }
- // Individual shafts of rain, falling through two different focal planes.
+-// Individual shafts of rain, falling through two different focal planes.
 -// Shearing the whole layer along gravity keeps each streak on its path.
-+// Keep each vertical lane fixed, even when wind moves the foliage.
- float shower(vec2 q,float scale,float speed,float blur){
+-float shower(vec2 q,float scale,float speed,float blur){
 -    vec2 p=vec2(q.x+.22*q.y,q.y)*scale;
-+    vec2 p=q*scale;
-     float lane=floor(p.x);
+-    float lane=floor(p.x);
 -    p.y=p.y*.055+clockTime*speed*(.82+.31*hash(vec2(lane,scale)));
 -    float key=hash(vec2(lane,floor(p.y)));
-+    float count=floor(24.*speed*(.82+.31*hash(vec2(lane,scale))));
-+    p.y=p.y*.055+phase/turn*count;
-+    float key=hash(vec2(lane,mod(floor(p.y),count)));
-     float x=fract(p.x)-.2-.6*key;
-     float y=fract(p.y)-.5;
-     float width=blur+scale*.54/resolution.y;
+-    float x=fract(p.x)-.2-.6*key;
+-    float y=fract(p.y)-.5;
+-    float width=blur+scale*.54/resolution.y;
 -    return smoothstep(.42,.96,key)*gauss(x/width)*gauss(y*(9.+4.*key))*.067/width;
-+    return smoothstep(.42,.96,key)*gauss(x/width)*gauss(y*(13.+5.*key))*.043/width;
- }
-
++// Intersect the same camera ray as the plants. One drop per cell falls in
++// world space, so near drops travel farther across the image per frame.
++// The exposure produces a narrow tail and a softer bead at the leading end.
++float shower(vec3 eye,vec2 ray,float z,float spacing,float aperture){
++    float depth=z-eye.z;
++    vec2 point=eye.xy+ray*depth;
++    vec2 grid=point/vec2(spacing,.82);
++    float lane=floor(grid.x);
++    float count=floor(38.+19.*hash(vec2(lane,z)));
++    // Randomize the start of each lane and close the loop after 24 seconds.
++    grid.y+=hash(vec2(z,lane+2.7))+phase/turn*count;
++    vec2 cell=vec2(lane,mod(floor(grid.y),count))+z;
++    float size=hash(cell);
++    float strength=smoothstep(.46,.96,hash(cell+17.3));
++    float jitter=mix(.56,.28,smoothstep(.006,.03,aperture));
++    float x=fract(grid.x)-.5-jitter*(hash(cell+5.4)-.5);
++    float y=fract(grid.y)-.5;
++    float blur=aperture*(.58+.51*size);
++    float pixel=depth/resolution.y;
++    float width=length(vec3(.0024+.002*size,.68*pixel,blur));
++    float trail=count*(.00077+.00050*size);
++    float d=x*spacing/width;
++    float bead=gauss((y+.5*trail)/(.35*trail+blur/.82));
++    float tail=gauss(y/(trail+blur/.82));
++    return strength*gauss(d)*(.52*tail+.72*bead)*(.54+.46*size);
++}
++
 +// Loop each layer after a whole number of cells. Flakes rock slowly
 +// within their lanes, catching Gyro's light as they drift past.
 +float flurry(vec2 q,float scale,float turns,float radius){
@@ -146,11 +166,9 @@
 +        spoke=mat2(-.737369,.675490,-.675490,-.737369)*spoke;
 +    }
 +    return sqrt(sum/36.);
-+}
-+
- void main(){
-     phase=turn*clockTime/24.;
-@@ -181,9 +242,24 @@
+ }
+
+@@ -181,9 +255,24 @@
      stillness=smoothstep(.0,1.,lamp.w);
      vec2 q=(qt_TexCoord0-.5)*vec2(resolution.x/resolution.y,-1.);
 -    sun=weather.x*(1.-.87*weather.z);
@@ -178,7 +196,7 @@
 +    eye.x-=.12*framing;
      vec2 ray=q-vec2(.023*orbit.x,-.011*travel);
      vec2 drift=mix(vec2(cos(phase),sin(phase)),vec2(1.,0.),.65*stillness);
-@@ -211,74 +287,173 @@
+@@ -211,73 +300,183 @@
      fog+=vec3(.064,.132,.18)*weather.z*(.28+high)*veilFog;
      fog+=vec3(.26,.39,.52)*weather.w*hazeTop*(.33+.57*mist);
 -    vec3 c=fog;
@@ -364,6 +382,16 @@
 +    // Keep the mobile tips outside it and fall back to the unlit haze
 +    // near the silhouette as Home moves. Release the reserve in idle.
 +    float reserve=lamp.w*(1.-smoothstep(.263,.362,length(q-lightQ)));
++    // Distant rain catches the opening in the canopy. Let the stems and
++    // petals cover it as each successive plane is drawn.
++    vec3 rainLight=vec3(0.);
++    if(weather.z>0.){
++        float pearl=lamp.z*gauss(length(q-lightQ)*2.4);
++        vec3 sky=vec3(.21,.30,.35)+canopy*.26+gold*halo*blush*.30;
++        rainLight=weather.z*(1.-.80*reserve)*(sky*(.55+.68*sift)+.49*jade*pearl);
++        float farRain=shower(eye,ray,7.6,.172,.021);
++        c+=rainLight*farRain*(.23+.31*clearing);
++    }
 +    vec3 clearingColor=c;
 +    c=spire(c,mid-vec2(2.18+.39*(lamp.w-split),-1.38),.27,1.41,.31,.035,-.35);
      c=spire(c,mid-vec2(-3.23,-1.49),.66,.93,.20,.057,.21);
@@ -396,12 +424,6 @@
 +        c+=vec3(1.,.98,.49)*glow*(gauss(d/r)+.17*gauss(d/(r*4.)))*(.86-.13*k);
 +    }
 +    c*=1.-.53*gauss(length((q-vec2(.23*framing,.04))*vec2(2.4,2.19)));
-     if(weather.z>0.){
--        float fall=shower(q,101.,5.4,.09)+shower(q+12.7,68.,4.7,.05);
--        c+=weather.z*fall*(vec3(.24,.38,.41)+canopy*.36);
-+        float fall=shower(q,101.,2.35,.09)+shower(q+12.7,68.,1.92,.05);
-+        c+=weather.z*fall*(1.-.69*reserve)*(vec3(.24,.38,.41)+canopy*.36);
-     }
 +    if(snowfall>0.){
 +        float farSnow=flurry(q,21.,13.,.035)+flurry(q+4.2,14.,10.,.034);
 +        c+=snowfall*farSnow*(1.-.76*reserve)*(vec3(.30,.35,.40)+.18*blush*gold);
@@ -412,16 +434,22 @@
 +    c=spire(c,vec2(3.89,3.61)-crown,2.82,1.31,.23*day,.105,.44);
 +    c=spire(c,vec2(4.66,3.44)-crown,3.41,.83,.18*day,.117,.37);
 +    c=spire(c,crown-vec2(.52,-3.35),3.09,1.8,.134*day,.101,-.25);
++    // A few fine, backlit drops pass just behind the nearest flowers.
+     if(weather.z>0.){
+-        float fall=shower(q,101.,5.4,.09)+shower(q+12.7,68.,4.7,.05);
+-        c+=weather.z*fall*(vec3(.24,.38,.41)+canopy*.36);
++        float focusRain=shower(eye,ray,4.1,.067,.002);
++        c+=rainLight*focusRain*(.43+.39*veilFog);
+     }
      vec2 nearPoint=eye.xy+ray*(3.3-eye.z);
-     float aa=(3.3-eye.z)/resolution.y;
-@@ -295,5 +470,5 @@
+@@ -295,5 +494,5 @@
          if(z>3.3){
              vec2 intersection=mix(emitter.xy,point,(3.3-zLight)/(z-zLight));
 -            float branch=intersection.x+1.51+.18*sin(2.1*intersection.y);
 +            float branch=intersection.x+.15*(lamp.w-split)+1.51+.18*sin(2.1*intersection.y);
              opacity*=1.-.82*gauss(branch*8.)*smoothstep(.0,.24,-intersection.y-.47);
          }
-@@ -301,19 +476,37 @@
+@@ -301,19 +500,38 @@
      }
      float scatter=mistLight*.017*lamp.z;
 -    c+=jade*scatter*(.69+.36*mist+.32*veilFog);
@@ -441,10 +469,12 @@
 +    c=mix(c,understory,reserve);
      if(weather.z>0.){
 -        float drops=shower(q-3.12,38.,4.25,.056);
-+        float drops=shower(q-3.12,38.,1.58,.056);
-         float radiance=lamp.z*gauss(length(q-lightQ)*3.4);
+-        float radiance=lamp.z*gauss(length(q-lightQ)*3.4);
 -        c+=weather.z*drops*(1.-.39*lamp.w)*(vec3(.14,.25,.29)+jade*radiance*.38+canopy*.25);
-+        c+=weather.z*drops*(1.-.69*reserve)*(1.-.39*lamp.w)*(vec3(.14,.25,.29)+jade*radiance*.38+canopy*.25);
++        // Larger circles of confusion spread the glint over a softer streak.
++        float nearRain=shower(eye,ray,2.72,.132,.014);
++        float closeRain=shower(eye,ray,2.08,.244,.030);
++        c+=rainLight*(.53*nearRain+.37*closeRain);
      }
 +    if(snowfall>0.){
 +        float flakes=.62*flurry(q+2.,9.,9.,.028)+.16*flurry(q-1.,5.,7.,.049);

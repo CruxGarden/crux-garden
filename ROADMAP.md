@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Rain depth](experiments/plasma-daylight/README.md#weather).** Home places rain among the flowers at four depths. Keep the drops vertical and let distance, focus, light and occlusion convey depth. Feature branch only.
+
 **December 13 · [Plasma lighting and weather](#plasma-mood).** Native Home now demonstrates gradual local lighting and an independent weather choice. Pending hardware review and release.
 
 **December 13 · Public preview delivery.** The live pair is [OS alpha.23](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.23) and [Fedora preview 3](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-3) at `4c08b5e`. The [Fedora launcher](docs/adr/0103-home-desktop-distribution.md#december-13--fedora-desktop-launcher) is a candidate on `codex/desktop-delivery`. Public preview 3 lacks it. First adoption needs a verified DNF upgrade. Leave the separate OS updater alone. The [current dependency review](docs/projects/dependency-review.md#current-public-builds--december-13) records the real RPM tests and exact Qt source pins. Preserve and host the source collection and finish the separate ISO environment and device checks before commercial clearance. Mac and Windows were outside this review.
