@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 13 · [Leaf rain and granular studies](experiments/plasma-daylight/README.md#soundscape).** Native Home drops the previous drone and replaces fixed-pitch impacts with a damped leaf flex and rustle. The default stays natural. For the alien hum experiment use `--grain-air`. For a separate weather experiment use `--grain-rain`. [Listening instructions](apps/home-desktop/README.md#garden-audio). Both are opt-in. Let Daniel judge quality before changing timing. No release.
+
+**Checks.** The fresh desktop and device Home sources matched. macOS Release build, scene, demo, smoke, silent audio stream, 19 QML checks and sanitized synthesis tests at both rates passed. Repeated air captures matched. Verified the exports and reviewed excerpts. Headphone and TV listening and other platforms remain open.
+
 **December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Desktop and OS Home share a sample-free stereo synthesizer. Listen first for the patter on individual leaves and a sense of enclosure. Daniel wants sound quality reviewed before tuning the pacing. The multi-minute phrases, pauses and six-minute scheduled shower are provisional. Press M or start with `--ambient --midnight --rain --sound`. The default remains muted. W still auditions a short shower. See [capture and audio checks](apps/home-desktop/README.md#garden-audio).
 
 **Verification.** Fresh desktop and OS source kits matched for Home and the shader weather profile was unchanged. On macOS the Release desktop build, scene check, demo, storm smoke, silent Qt streaming probe and 19 controls tests passed. Checked both sample rates with AddressSanitizer and UBSan. Fixed-step soundtrack renders matched byte for byte with the same flags. Reviewed stereo levels and excerpts from offline renders. TV and headphone listening, device switching, Windows and Fedora playback still need evaluation. No release. Keep renders outside Git.

@@ -6,11 +6,12 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <optional>
 
 namespace garden {
 
 struct Scene {
-    float daylight = 0, bloom = 0, rain = 0, snow = 0, lightning = 0;
+    float daylight = 0, rain = 0, snow = 0, lightning = 0;
     float wind[2] = {};
     float presence = 1;
 };
@@ -45,7 +46,7 @@ inline float wave(float cycles) {
 }
 
 // Eight paths of different lengths. The reflection matrix preserves energy
-// before absorption. Slightly flexing the paths diffuses sustained notes.
+// before absorption. Slightly flexing the paths diffuses the echoes.
 class Canopy {
     struct Path {
         std::vector<float> buffer;
@@ -84,36 +85,82 @@ public:
     }
 };
 
-// Damped membranes excited by drops. Tiny noisy impacts outnumber the
-// occasional hollow, rising bubble. Each strike has its own position.
+// Fine rain loses its high end under the canopy. Only drops that reach
+// open water have an audible pitch.
 struct Drop {
     Stereo position;
     float env = 0, decay = 0, phase = 0, step = 0, rise = 0, splash = 0;
     Pole skin, attack;
-    float tone = 1;
     void strike(Noise &rng, float rate, float level, bool pool) {
         float size = rng.unit();
-        float hz = pool ? rng.between(640, 2070) : 360 + 4800 * size * size;
         phase = 0;
-        step = hz / rate;
-        rise = pool ? rng.between(1.00006f, 1.00022f) : .99997f;
-        decay = std::exp(-(pool ? rng.between(52, 112) : 105 + 280 * size) / rate);
+        step = pool ? rng.between(640, 2070) / rate : 0;
+        rise = pool ? rng.between(1.00006f, 1.00022f) : 0;
+        decay = std::exp(-(pool ? rng.between(52, 112) : 80 + 215 * size) / rate);
         env = level;
-        tone = pool ? 1.f : .78f;
-        splash = pool ? 1.7f : 2.6f;
+        splash = pool ? 1.7f : 2.8f;
         position = Stereo::pan(.96f * rng.white());
         attack.value = skin.value = 0;
     }
     Stereo next(float noise) {
-        if (env < .000012f)
-            return {};
-        phase += step;
-        step *= rise;
-        float tap = tone * wave(phase) + splash * skin.next(noise, .41f);
-        splash *= .9978f;
+        float tap = splash * skin.next(noise, .32f);
+        if (step > 0) {
+            phase += step;
+            step *= rise;
+            tap += wave(phase);
+        }
+        splash *= .998f;
         env *= decay;
-        // Round the leading edge as if heard through a second layer of leaves.
-        return position * (tap * env * attack.next(1, .019f));
+        return position * (tap * env * attack.next(1, .014f));
+    }
+};
+
+// A flexible blade takes the weight of a drop, then sheds it. The brief
+// splash gives way to slower, darker movement in the surrounding foliage.
+// Filter noise throughout so repeated hits never ring at a fixed pitch.
+struct Leaf {
+    float pan, width, wait;
+    int remaining = 0;
+    Stereo position{};
+    Pole surface{}, blade{}, air{};
+    float gain = 0, phase = 0, slope = 0, wet = 0, bend = 0, contact = 0, release = 0, fall = 0, cutoff = 0;
+
+    void hit(Noise &rng, float dt, float rain) {
+        if (!remaining)
+            remaining = 1 + int(rng.unit() * 3);
+        wait = --remaining ? rng.between(.062f, .212f) : rng.between(.22f, 1.25f) / (.46f + rain);
+        float load = width * rng.between(.66f, 1.36f);
+        position = Stereo::pan(pan + .12f * rng.white());
+        gain = rng.between(.025f, .058f) * std::min(1.f, 2 * rain);
+        phase = 0;
+        slope = dt * rng.between(130, 370) / load;
+        wet = bend = 1;
+        contact = 0;
+        release = std::exp(-dt * rng.between(98, 195) / load);
+        fall = std::exp(-dt * rng.between(28, 54) / load);
+        cutoff = 1 - std::exp(-dt * tau * 2350 / load);
+    }
+
+    Stereo next(Noise &rng, float dt, float rain, bool &strike) {
+        if (rain > .002f && (wait -= dt) <= 0) {
+            hit(rng, dt, rain);
+            strike = true;
+        }
+        if (bend < .0008f)
+            return {};
+        // The blade deflects once and returns under tension. Larger
+        // leaves move farther, absorbing more of the bright splash.
+        phase += slope;
+        float water = surface.next(rng.white(), cutoff);
+        float flex = blade.next(water, cutoff * .32f);
+        float brush = air.next(rng.white(), cutoff * .75f);
+        contact += (1 - contact) * (dt * 825);
+        wet *= release;
+        bend *= fall;
+        float thup = phase < 1 ? wave(phase) * wave(.5f * phase) : 0;
+        float tap = wet * (1.25f * water + 1.1f * flex + .50f * thup);
+        float rustle = (bend - wet) * (.66f * brush + .94f * flex);
+        return position * (gain * contact * (tap + rustle));
     }
 };
 
@@ -151,36 +198,6 @@ struct Call {
     }
 };
 
-// Overlapping swells. A quiet breath of filtered air roughens the
-// harmonic edges, with two drifting lobes arriving from different sides.
-struct Current {
-    float phase = 0, second = 0, pitch = 0, u = 1, speed = 0, amplitude = 0, pan = 0;
-    Pole breath;
-    Stereo next(Noise &rng, float dt) {
-        if (u >= 1) {
-            const float partials[] = {164.81f, 220, 293.66f, 329.63f, 440, 493.88f, 659.25f};
-            pitch = partials[int(rng.unit() * 7)];
-            speed = rng.between(.0042f, .0078f);
-            amplitude = rng.between(.005f, .009f) * std::sqrt(260 / pitch);
-            pan = .9f * rng.white();
-            u = 0;
-        }
-        u += dt * speed;
-        float swell = wave(u * .5f);
-        float air = breath.next(rng.white(), .018f);
-        float hz = pitch * (.988f + .012f * std::min(1.f, u * 4) + .0018f * wave(2 * u) + .006f * air);
-        phase += dt * hz;
-        second += dt * (hz + .37f + .55f * pan);
-        phase -= int(phase);
-        second -= int(second);
-        float tone = wave(phase) + .25f * wave(phase * 2 + .1f * wave(second));
-        float a = amplitude * swell * swell;
-        float place = pan * wave(u * .5f + .21f);
-        return {a * ((.67f - place * .33f) * tone + (.32f + .2f * place) * wave(second) + air),
-                a * ((.67f + place * .33f) * wave(second) + (.32f - .2f * place) * tone + air)};
-    }
-};
-
 // A few narrow bands of wind through hollow stems. Very low-level,
 // staggered pulses supply the texture of a chorus somewhere behind us.
 struct Reed {
@@ -197,16 +214,16 @@ struct Reed {
 };
 
 // Only one foreground gesture at a time. Long, uneven rests belong to
-// the space itself. Wind, weather and the lowest resonance stay continuous.
+// the space itself. Wind and weather stay continuous.
 struct Phrasing {
-    enum Gesture { Bloom, Bank, Water } gesture = Bloom;
+    enum Gesture { Foliage, Bank, Water } gesture = Foliage;
     double elapsed = 44, span = 192;
     float level = 0;
     void advance(float seconds, Noise &rng) {
         elapsed += seconds;
         if (elapsed >= span) {
             elapsed = -rng.between(120, 240);
-            gesture = gesture == Bloom ? (rng.unit() < .6f ? Bank : Water) : Bloom;
+            gesture = gesture == Foliage ? (rng.unit() < .6f ? Bank : Water) : Foliage;
             span = rng.between(140, 255);
         }
         float arc = wave(.5f * std::max(0., elapsed) / span);
@@ -215,58 +232,150 @@ struct Phrasing {
     float amount(Gesture type) const { return gesture == type ? level : 0; }
 };
 
+// Opt-in sound studies. Each cloud captures a little of its own environment,
+// then reads it slowly through overlapping, moving Hann windows. The interval
+// between windows creates the perceived pitch. No recorded or oscillator input.
+enum class Texture { Natural, Air, Rain };
+
+struct GrainCloud {
+    struct Grain {
+        float index = 0, speed = 0, age = 1, step = 0;
+        Stereo pan;
+    };
+    std::array<Grain, 6> grains{};
+    std::vector<float> source;
+    Pole filter, dc;
+    int filled = 0;
+    float until = 0, elapsed = 0, duration = 0, frequency = 0, pan = 0;
+    float amplitude = 0, sweep = 0;
+    bool water = false;
+
+    void start(Noise &rng, bool rain, float hz, float side, float seconds) {
+        water = rain;
+        frequency = hz;
+        duration = seconds;
+        pan = side;
+        sweep = rng.between(-1, 1);
+        elapsed = until = 0;
+        filter.value = dc.value = 0;
+        filled = 0;
+        amplitude = 0;
+        grains = {};
+    }
+
+    Stereo play(float in, float dt, Noise &rng) {
+        if (filled < int(source.size())) {
+            // Remove rumble and soften the upper partials before stretching.
+            float x = filter.next(in, water ? .137f : .068f);
+            x -= dc.next(x, water ? .062f : .015f);
+            source[filled++] = x;
+            amplitude += x * x;
+            if (filled == int(source.size())) {
+                float rms = std::sqrt(amplitude / filled);
+                amplitude = (water ? .0031f : .00375f) / std::max(water ? .0038f : .0017f, rms);
+            }
+            return {};
+        }
+        if (elapsed >= duration)
+            return {};
+        elapsed += dt;
+        float u = elapsed / duration;
+        float arc = wave(.5f * u);
+        until -= dt;
+        if (until <= 0) {
+            float change = water ? (1 + .025f * sweep * arc) : (1 + .012f * sweep * arc + .006f * wave(u));
+            float spacing = 1 / (frequency * change);
+            until += spacing * (1 + rng.white() * (water ? .021f : .014f));
+            for (auto &g : grains) {
+                if (g.age < 1)
+                    continue;
+                g.age = 0;
+                g.step = dt / (spacing * 4);
+                g.speed = (water ? .91f : .92f) + .08f * sweep * arc + .025f * rng.white();
+                float pos = water ? .01f + .052f * u : .035f + .41f * u;
+                g.index = (pos + (water ? .001f : .002f) * rng.white()) * source.size();
+                g.pan = Stereo::pan(.66f * pan + .24f * wave(u + .1f * sweep) + .08f * rng.white());
+                break;
+            }
+        }
+        Stereo sum;
+        for (auto &g : grains) {
+            if (g.age >= 1)
+                continue;
+            int i = int(g.index);
+            if (i < 0 || i + 1 >= int(source.size())) {
+                g.age = 1;
+                continue;
+            }
+            float x = source[i] + (source[i + 1] - source[i]) * (g.index - i);
+            float w = wave(.5f * g.age);
+            sum = sum + g.pan * (w * w * x);
+            g.age += g.step;
+            g.index += g.speed;
+        }
+        return sum * (amplitude * arc * arc);
+    }
+};
+
+class Granular {
+    // The optional treatment never changes the underlying weather sequence.
+    Noise rng;
+    GrainCloud clouds[3];
+    float wait = .7f;
+    int rate;
+    Texture texture;
+
+public:
+    Granular(int sr, uint32_t seed, Texture mode) : rng{seed | 1u}, rate(sr), texture(mode) {
+        for (auto &cloud : clouds)
+            cloud.source.resize(sr / 8);
+    }
+
+    Stereo next(Stereo bed, Stereo leaves, bool strike) {
+        float dt = 1.f / rate;
+        bool water = texture == Texture::Rain;
+        if (wait > 0)
+            wait -= dt;
+        Stereo sum;
+        for (int i = 0; i < 3; i++) {
+            auto &c = clouds[i];
+            if (c.elapsed >= c.duration) {
+                if (wait > 0 || (water && !strike))
+                    continue;
+                const float airHz[] = {110, 293.66f, 440};
+                float hz = water ? rng.between(760, 1420) : airHz[i] * rng.between(.991f, 1.009f);
+                c.start(rng, water, hz, water ? rng.white() : i * .8f - .8f,
+                        water ? rng.between(.85f, 2.1f) : rng.between(20, 38));
+                wait = water ? rng.between(1.5f, 4.8f) : rng.between(6, 11);
+            }
+            Stereo signal = water ? leaves : bed;
+            sum = sum + c.play(signal.l + signal.r * (i % 2 ? -.45f : .75f), dt, rng);
+        }
+        return sum;
+    }
+};
+
 class Sound {
     const int rate;
     const float dt;
     Noise rng;
     Phrasing phrase;
     Canopy canopy;
+    std::optional<Granular> grains;
     Scene scene;
     uint64_t samples = 0;
     float swell = 0, shimmer = 0, drift = 0, tide = 0;
-    float haloPhase = 0, haloPitch = 0, depth = 0;
-    std::array<float, 9> phase{}, amp{}, increment{};
-    std::array<Stereo, 9> spread{};
     std::array<Drop, 48> drops{};
     std::array<Call, 4> calls{};
-    Current currents[3];
     Reed reeds[2];
     int notes = 0, callIndex = 0;
     bool reply = false, flashed = false;
     float pitch = 0, side = 0, nextCall = 2.3f, nextDrop = .84f, nextTap = 0;
-    // A few nearby leaves retain their pitch and place. Runoff lands on
-    // the same leaf in small, irregular groups above the diffuse rain.
-    struct Leaf {
-        float pan, hz, wait;
-        int remaining = 0;
-    };
-    Leaf leaves[5] = {
-        {-.78f, 720, .17f}, {.35f, 1090, .06f}, {-.23f, 1610, .37f}, {.77f, 520, .23f}, {.05f, 2130, .52f}};
-
-    void patter() {
-        if (scene.rain < .002f)
-            return;
-        for (auto &leaf : leaves) {
-            if ((leaf.wait -= dt) > 0)
-                continue;
-            if (!leaf.remaining)
-                leaf.remaining = 1 + int(rng.unit() * 3);
-            leaf.wait =
-                --leaf.remaining ? rng.between(.062f, .212f) : rng.between(.22f, 1.25f) / (.46f + scene.rain);
-            for (auto &drop : drops) {
-                if (drop.env >= .000012f)
-                    continue;
-                float weight = rng.between(.019f, .053f) * std::min(1.f, 2 * scene.rain);
-                drop.strike(rng, float(rate), weight, false);
-                drop.position = Stereo::pan(leaf.pan + .085f * rng.white());
-                drop.step = leaf.hz * rng.between(.88f, 1.12f) * dt;
-                drop.decay = std::exp(-dt * rng.between(85, 174));
-                drop.splash = 3.05f;
-                drop.tone = .52f;
-                break;
-            }
-        }
-    }
+    std::array<Leaf, 5> leaves{{{-.78f, 1.2f, .17f},
+                                {.35f, .88f, .06f},
+                                {-.23f, .72f, .37f},
+                                {.77f, 1.4f, .23f},
+                                {.05f, .62f, .52f}}};
     float thunderWait = 0;
     float rollTime = 20, rollSide = 0, rollLevel = 0, rumble = 0;
     Pole distant, deep;
@@ -280,8 +389,6 @@ class Sound {
         const float a = 1 - std::exp(-64 * dt / .14f);
         auto follow = [a](float &v, float x) { v += a * (std::clamp(x, 0.f, 1.f) - v); };
         follow(scene.daylight, target.daylight);
-        // Only the most distant overtones track an individual flower.
-        scene.bloom += (target.bloom - scene.bloom) * (64 * dt / 8);
         follow(scene.snow, target.snow);
         follow(scene.rain, target.rain);
         for (int i = 0; i < 2; ++i)
@@ -307,50 +414,12 @@ class Sound {
                  (.78f + .13f * wave(.87f * t) + .09f * wave(1.64f * t));
     }
 
-    void resonance(float t) {
-        // Slowly moving, imperfect partials of a single deep resonance.
-        // The upper reflections open as the luminous flowers breathe.
+    void airMotion(float t) {
         t *= .1f;
         swell = .5f + .5f * wave(.055f * t + .09f * wave(.038f * t));
         shimmer = .5f + .5f * wave(.082f * t + .18f);
         tide = .5f + .5f * wave(.031f * t + .4f);
         drift = wave(.118f * t) + .46f * wave(.069f * t);
-        // The deep resonance falls away between irregular swells.
-        depth = .34f + .53f * tide + .11f * swell;
-        haloPitch = dt * (874 + 6 * scene.bloom + 1.4f * drift);
-        const float hz[] = {73.416f, 110.01f, 146.69f, 147.03f, 220.07f, 329.8f, 440.33f, 552.2f, 660.32f};
-        float bloom = phrase.amount(Phrasing::Bloom);
-        float light = .16f + .48f * scene.bloom + .28f * shimmer + .15f * scene.daylight;
-        const float gains[] = {.023f + .011f * swell, .012f + .009f * tide, .010f,         .010f,
-                               .009f + .005f * swell, .013f * light,        .008f * light, .0034f * light,
-                               .0038f * light};
-        for (int i = 0; i < 9; ++i) {
-            float mod = wave(t * (.019f + i * .0043f) + i * .37f);
-            increment[i] = dt * hz[i] * (1 + .00085f * mod + .00032f * drift);
-            amp[i] =
-                gains[i] * (.78f + .22f * wave(t * (.037f + i * .006f) + i * .24f)) * (i < 4 ? depth : .74f);
-            // Keep a dim, steady fundamental in the spaces between phrases.
-            const float quiet[] = {.009f, .004f, .0025f, 0, .0015f, 0, 0, 0, 0};
-            amp[i] = quiet[i] + bloom * (amp[i] - quiet[i]);
-            float pan = i < 2 ? .08f * mod : ((i % 2 ? .61f : -.61f) + .24f * mod);
-            spread[i] = Stereo::pan(pan);
-        }
-    }
-
-    Stereo plasma() {
-        Stereo glow;
-        for (int i = 0; i < 9; ++i) {
-            phase[i] += increment[i];
-            if (phase[i] >= 1)
-                phase[i] -= 1;
-            float bend = i < 4 ? 0 : (.06f + .045f * swell) * wave(phase[0]);
-            glow = glow + spread[i] * (amp[i] * wave(phase[i] + bend));
-        }
-        haloPhase += haloPitch;
-        haloPhase -= int(haloPhase);
-        float open = .0024f * phrase.amount(Phrasing::Bloom) * scene.bloom * scene.bloom;
-        float light = wave(haloPhase + .12f * wave(phase[5]));
-        return glow * (1 - .28f * scene.rain) + Stereo{light, wave(haloPhase - .1f * wave(phase[4]))} * open;
     }
 
     void wildlife() {
@@ -401,7 +470,7 @@ class Sound {
         float wind = scene.wind[i], rain = scene.rain;
         float earth = b.earth.next(n, .011f);
         float air = b.air.next(n, .052f) - earth;
-        float leaves = b.leaf.next(n, .22f) - air - earth;
+        float foliage = b.leaf.next(n, .22f) - air - earth;
         float mist = b.mist.next(patter, .085f);
         float spray = b.spray.next(patter, .62f) - mist;
         float rustle =
@@ -410,7 +479,7 @@ class Sound {
         float chorus = phrase.amount(Phrasing::Bank) * reed * (i ? shimmer * tide : (1 - shimmer) * swell);
         chorus *= (1 - .72f * scene.daylight) * (1 - .87f * scene.snow);
         float body = earth * (.144f * rustle + .23f * wind) + air * (.038f * rustle + .081f * wind) +
-                     leaves * (.0065f * rustle + .024f * wind * wind);
+                     foliage * (.0065f * rustle + .024f * wind * wind);
         float shower = rain * (.88f + .15f * wind) * (.060f * mist + .013f * spray);
         float cloud = b.cloud.next(rng.white(), .025f);
         float roll = b.thunder.next(cloud, .021f);
@@ -427,15 +496,14 @@ class Sound {
     }
 
 public:
-    explicit Sound(int sampleRate = 48000, uint32_t seed = 0x781cdabu)
+    static constexpr uint32_t previewSeed = 0x781cdabu;
+    explicit Sound(int sampleRate = 48000, uint32_t seed = previewSeed, Texture texture = Texture::Natural)
         : rate(sampleRate), dt(1.f / rate), rng{seed ? seed : 1}, canopy(rate) {
         reeds[0].coefficient = 1.982f * std::cos(tau * 2540 * dt);
         reeds[1].coefficient = 1.982f * std::cos(tau * 3320 * dt);
+        if (texture != Texture::Natural)
+            grains.emplace(rate, seed, texture);
         scene.presence = 0;
-        for (int i = 0; i < 3; ++i) {
-            currents[i].next(rng, dt);
-            currents[i].u = i * .28f;
-        }
     }
 
     void render(float *stereo, int frames, const Scene &target) {
@@ -444,11 +512,15 @@ public:
                 weather(target);
                 phrase.advance(64 * dt, rng);
                 // All slow modulations share a 100,000 s period. Keep float phases small.
-                resonance(float(double(samples % (uint64_t(rate) * 100000)) / rate));
+                airMotion(float(double(samples % (uint64_t(rate) * 100000)) / rate));
             }
             scene.presence += (target.presence - scene.presence) * dt * (target.presence == 0 ? 19 : 6);
             wildlife();
-            patter();
+            bool strike = false;
+            Stereo patter;
+            for (auto &leaf : leaves) {
+                patter = patter + leaf.next(rng, dt, scene.rain, strike);
+            }
             Stereo voice, taps;
             for (auto &call : calls)
                 voice = voice + call.next(dt) * phrase.amount(Phrasing::Bank);
@@ -457,15 +529,10 @@ public:
                     taps = taps + drop.next(rng.white());
             float far = deep.next(distant.next(rng.white(), .019f), .014f);
             Stereo bed = {forest(0, far), forest(1, far)};
-            Stereo hum = plasma();
-            Stereo choir;
-            for (auto &current : currents)
-                choir = choir + current.next(rng, dt);
-            choir = choir * phrase.amount(Phrasing::Bloom) * (.68f + .12f * scene.bloom + .15f * scene.snow);
-            hum = hum + choir;
-            Stereo space = canopy.step(voice * 1.5f + taps * .63f + hum * .94f + bed * .40f, drift,
-                                       .926f - .05f * scene.snow);
-            Stereo mix = (bed + hum * .83f + voice * .43f + taps * .66f + space) * scene.presence;
+            Stereo halo = grains ? grains->next(bed, patter, strike) : Stereo{};
+            Stereo space = canopy.step(halo * .95f + voice * 1.5f + taps * .31f + patter * .19f + bed * .32f,
+                                       drift, .84f - .05f * scene.snow);
+            Stereo mix = (bed + halo + voice * .43f + taps * .69f + patter + space) * scene.presence;
             *stereo++ = output(0, mix.l);
             *stereo++ = output(1, mix.r);
         }

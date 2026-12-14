@@ -14,6 +14,14 @@
 
 namespace garden {
 
+inline Texture textureFor(const QStringList &args) {
+    if (args.contains("--grain-air"))
+        return Texture::Air;
+    if (args.contains("--grain-rain"))
+        return Texture::Rain;
+    return Texture::Natural;
+}
+
 // Read on the GUI thread. Both film and playback use the shader's weather,
 // including partial values while moving between two conditions.
 inline Scene listen(const QQuickWindow *window) {
@@ -23,7 +31,6 @@ inline Scene listen(const QQuickWindow *window) {
     scene.rain = weather.z();
     scene.lightning = weather.w();
     scene.snow = window->property("snowfall").toFloat();
-    scene.bloom = window->property("flowering").toFloat();
     scene.presence = 1 - .58f * window->property("shot").toFloat();
     auto wind = [&](const char *name) {
         auto value = window->property(name);
@@ -47,7 +54,8 @@ class Stream final : public QIODevice {
     std::atomic<bool> rendered{false};
 
 public:
-    Stream(int rate, bool quiet) : synth(rate, QRandomGenerator::global()->generate()), silent(quiet) {
+    Stream(int rate, bool quiet, Texture mode)
+        : synth(rate, QRandomGenerator::global()->generate(), mode), silent(quiet) {
         open(ReadOnly | Unbuffered);
     }
     bool isSequential() const override { return true; }
@@ -86,6 +94,7 @@ private:
 class Playback final : public QObject {
     QQuickWindow *window;
     bool check;
+    Texture texture;
     QMediaDevices devices;
     QTimer poll;
     QElapsedTimer fade;
@@ -142,7 +151,7 @@ class Playback final : public QObject {
             unavailable = true;
             return;
         }
-        stream = std::make_unique<Stream>(format.sampleRate(), check);
+        stream = std::make_unique<Stream>(format.sampleRate(), check, texture);
         stream->update(scene);
         sink = std::make_unique<QAudioSink>(device, format);
         sink->setBufferSize(format.bytesForDuration(85000));
@@ -150,7 +159,8 @@ class Playback final : public QObject {
     }
 
 public:
-    Playback(QQuickWindow *view, bool test) : QObject(view), window(view), check(test) {
+    Playback(QQuickWindow *view, bool test, Texture mode)
+        : QObject(view), window(view), check(test), texture(mode) {
         connect(&devices, &QMediaDevices::audioOutputsChanged, this, [this] {
             release();
             unavailable = false;

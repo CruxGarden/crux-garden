@@ -98,6 +98,10 @@ int main(int argc, char **argv) {
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
     const auto args = app.arguments();
+    if (args.contains("--grain-air") && args.contains("--grain-rain")) {
+        qWarning() << "Choose one granular study at a time";
+        return 15;
+    }
     const bool capture = args.contains("--soundtrack") || args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
     const bool idleTour = args.contains("--idle-tour");
     if (args.contains("--smoke-test") && capture) return 15;
@@ -232,7 +236,7 @@ int main(int argc, char **argv) {
     if (capture) return gardenCapture(window,args);
     if (!idleTour) new GardenActivity(window);
     if (!args.contains("--smoke-test")) {
-        auto sounds = new garden::Playback(window,args.contains("--audio-check"));
+        auto sounds = new garden::Playback(window,args.contains("--audio-check"),garden::textureFor(args));
         if (args.contains("--audio-check")) {
             QTimer::singleShot(2500, window, [sounds] {
                 const bool ok = sounds->working();

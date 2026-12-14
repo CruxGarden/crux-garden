@@ -19,6 +19,15 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 Press **M** or use the player to listen. Try `--ambient --midnight --rain --sound` for steady rain. The [Plasma soundscape](../../experiments/plasma-daylight/README.md#soundscape) uses the same renderer for OS and desktop Home. It needs a stereo output supporting 48 or 44.1 kHz signed 16-bit PCM. Home releases the stream after fading out on mute or minimize. The silent device probe `--audio-check --silent` checks Qt playback progress with zeroed samples.
 
+For a listening comparison, start with `--ambient --midnight --rain --sound`. The default has no background drone. Try **one** of the following options per run.
+
+| Option | What to listen for |
+| --- | --- |
+| `--grain-air` | Tiny fragments of the wind stretched into an evolving hum. Also try it with `--calm`. |
+| `--grain-rain` | Fleeting trails after some leaf impacts. Needs rain or a passing shower. |
+
+Use the same flags with `--soundtrack` for a repeatable comparison. The base weather and the granular effect use separate random streams. The two options are listening studies and are off by default.
+
 Run the synthesizer checks from the repository root without a display or audio device.
 
 ```sh

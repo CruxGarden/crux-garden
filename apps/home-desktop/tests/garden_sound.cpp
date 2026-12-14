@@ -43,6 +43,34 @@ static Meter check(Scene scene, int rate) {
     return levels;
 }
 
+// Rain grains need an actual strike. Air grains need no precipitation.
+// Both must leave the dry field identical before the first cloud.
+static void checkTextures(int rate) {
+    Sound dry(rate), air(rate, Sound::previewSeed, Texture::Air),
+        rain(rate, Sound::previewSeed, Texture::Rain);
+    Scene scene;
+    std::vector<float> ref(rate * 2), a(rate * 2), b(rate * 2);
+    Meter wet, sky;
+    for (int i = 0; i < 12; ++i) {
+        if (i == 5)
+            scene.rain = .52f;
+        dry.render(ref.data(), rate, scene);
+        air.render(a.data(), rate, scene);
+        rain.render(b.data(), rate, scene);
+        sky.measure(a);
+        wet.measure(b);
+        if (i < 5)
+            require(b == ref, "no grains without raindrops");
+        if (i == 0)
+            require(std::equal(ref.begin(), ref.begin() + rate, a.begin()), "unmodified initial air");
+        if (i == 4)
+            require(a != ref, "air grains audible in clear weather");
+        if (i == 6)
+            require(b != ref, "rain grains follow leaf impacts");
+    }
+    require(wet.sides > 0 && sky.sides > 0, "stereo texture");
+}
+
 int main() {
     Phrasing phrase;
     Noise rng{123};
@@ -56,6 +84,7 @@ int main() {
     snow.snow = 1;
     storm.rain = storm.lightning = storm.wind[0] = storm.wind[1] = 1;
     for (int rate : {44100, 48000}) {
+        checkTextures(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);
         auto cold = check(snow, rate);

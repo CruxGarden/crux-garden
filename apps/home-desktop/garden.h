@@ -36,7 +36,7 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
 #endif
         QFile pcm;
         if (!pcm.open(stdout,QIODevice::WriteOnly)) return 8;
-        garden::Sound sound;
+        garden::Sound sound(48000, garden::Sound::previewSeed, garden::textureFor(args));
         std::vector<float> block(2*48000/fps);
         for (int i=0;i<count;++i) {
             if (!QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(i ? 1./fps : 0.)))) return 9;
