@@ -19,6 +19,7 @@ struct Scene {
     float presence = 1;
     float pan = 0, crossing = 0, sweep = 0, size = .68f;
     bool binaural = false, phased = false, low = false;
+    bool resonant = false;
     float earPhase = 0;
 
     // A ring is edge-on when its normal has zero depth. Sample the
@@ -517,6 +518,7 @@ public:
 // while distance and visibility control the level of the whole voice.
 class GyroPulse {
     double carrier = 0;
+    double anchor = 0, color = 0;
     Pole gain, position, crossing, sweep, distance, breath, air;
     Noise breeze{0x9827a3b};
     float ear = 0;
@@ -528,7 +530,9 @@ public:
         const float pan = position.next(std::clamp(target.pan, -1.f, 1.f), dt * 12);
         const float pass = crossing.next(target.crossing, dt * 140);
         const float turn = sweep.next(target.sweep, dt * 140);
-        carrier += (target.low ? 146.832384 : 185.0) * dt;
+        const double hz = target.resonant ? (target.low ? 123.471 : 184.997)
+                                          : (target.low ? 146.832384 : 185.0);
+        carrier += hz * dt;
         carrier -= int(carrier);
         const float phase = float(carrier);
         // Track the nearest equivalent phase rather than jumping at wrap.
@@ -548,7 +552,20 @@ public:
                     + (.065f + .09f * pass) * wave(3 * p - .61f * turn)
                     + .09f * mist * wave(2 * p);
             };
-            voice = voice + Stereo{timbre(phase - ear), timbre(phase + ear)};
+            const float amount = target.resonant ? .42f : 1.f;
+            voice = voice + Stereo{timbre(phase - ear), timbre(phase + ear)} * amount;
+        }
+        if (target.resonant) {
+            // Open Warp Core's F#, A# and B over a low B. Give only
+            // the leading pair a beat. The two shared notes keep a floor
+            // between crossings even when the channels are summed.
+            anchor += (target.low ? 184.997 : 123.471) * dt;
+            anchor -= int(anchor);
+            color += 233.082 * dt;
+            color -= int(color);
+            const float body = .48f * wave(float(anchor) + .18f)
+                             + .16f * wave(float(color) + .33f);
+            voice = (voice + Stereo{body, body}) * .89f;
         }
         auto balance = Stereo::pan(.72f * pan);
         // On speakers, keep a small shared pulse so the crossing survives

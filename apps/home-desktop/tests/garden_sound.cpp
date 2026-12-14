@@ -1,5 +1,6 @@
 // No audio device, Qt or recordings required.
 #include "../GardenSound.h"
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 
@@ -109,6 +110,42 @@ static void checkPulse(int rate) {
     }
 }
 
+// Measure the leading pair in isolation. Counting zero crossings of a
+// chord would also count the quieter Warp Core partials.
+static void checkResonance(int rate) {
+    using Complex = std::complex<double>;
+    for (bool low : {false, true}) {
+        Scene scene;
+        scene.balance = Balance::Solo;
+        scene.resonant = scene.binaural = scene.phased = true;
+        scene.low = low;
+        GyroPulse pulse;
+        const double hz = low ? 123.471 : 184.997;
+        const double foundation = low ? 184.997 : 123.471;
+        for (float offset : {0.f, .25f}) {
+            scene.earPhase = offset;
+            for (int i = 0; i < rate; ++i)
+                pulse.next(1.f / rate, scene);
+            Complex l, r, base, color;
+            for (int i = 0; i < rate; ++i) {
+                auto v = pulse.next(1.f / rate, scene);
+                const double t = double(tau) * i / rate;
+                const double window = (1 - std::cos(t)) / rate;
+                auto basis = std::polar(window, -hz * t);
+                l += double(v.l) * basis;
+                r += double(v.r) * basis;
+                base += double(v.l) * std::polar(window, -foundation * t);
+                color += double(v.r) * std::polar(window, -233.082 * t);
+            }
+            require(std::abs(l) > .002 && std::abs(r) > .002, "steady leading pair");
+            require(std::abs(offset == 0 ? l - r : l + r) < .00002, "carrier follows ring phase");
+            require(std::abs(base) > .001 && std::abs(color) > .0003, "quieter resonances present");
+            require(std::abs(base) < .6 * std::abs(l) && std::abs(color) < .25 * std::abs(r),
+                    "resonances leave space for crossing beat");
+        }
+    }
+}
+
 static void checkBalance(int rate) {
     Sound rain(rate, 1, Texture::Hum), clear(rate, 2), garden(rate, 1, Texture::Hum), forest(rate, 1);
     Scene scene;
@@ -200,6 +237,7 @@ int main() {
         checkTextures(rate);
         checkHum(rate);
         checkPulse(rate);
+        checkResonance(rate);
         checkBalance(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);

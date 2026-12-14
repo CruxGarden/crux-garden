@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [One crossing beat](experiments/plasma-daylight/README.md#soundscape).** Quiet Core and Deep Core are optional native studies. Compare the two Warp Core adaptations at a constant 24 seconds per turn. No change to defaults or releases.
+
 **December 13 · [Gyro’s voice](experiments/plasma-daylight/README.md#soundscape).** Keep the drone continuous and the binaural beat locked to the six crossings. Compare two pitches and two textures. Vesper stays separate. Optional native study on the feature branch.
 
 **December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has flatter, softer leaf rain and an optional ambient hum called Vesper. The default has no drone. Pending listening review. No public release.
@@ -221,6 +223,8 @@ These are examples from brainstorming. The quest sequence, rewards and ending ar
 Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
 
 ## Plasma Mood
+
+**Warp Core study · December 13.** Keep one slow ring-driven beat over the three notes Daniel liked in Resonance. Compare Quiet Core and Deep Core in isolation before choosing a voice. Defer granular treatment of nature recordings until the voice works on its own. Confirm individual recording permissions before considering distribution.
 
 **Gyro’s voice · listening study.** Daniel wants a steady, organic and futuristic sound that recedes with Gyro. Retire the isolated calls. Keep the headphone beat tied to the ring crossings. Compare D3 and F♯3 as pure sine waves and with breath and moving overtones. Pitch and timbre remain open.
 

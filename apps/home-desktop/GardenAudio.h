@@ -38,6 +38,7 @@ inline Scene listen(const QQuickWindow *window) {
     scene.presence = 1 - .58f * window->property("shot").toFloat();
     if (window->property("audibleGyro").toBool()) {
         scene.balance = window->property("soloGyro").toBool() ? Balance::Solo : Balance::Gyro;
+        scene.resonant = window->property("resonantVoice").toBool();
         scene.low = window->property("lowVoice").toBool();
         scene.binaural = window->property("binaural").toBool();
         scene.phased = window->property("phaseSweep").toBool();

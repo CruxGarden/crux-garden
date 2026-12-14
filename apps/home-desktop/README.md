@@ -29,6 +29,8 @@ For a listening comparison, start with `--ambient --midnight --rain --sound`. Th
 
 Use the same flags with `--soundtrack` for a repeatable comparison. The base weather and the granular effect use separate random streams. All three listening studies are off by default.
 
+**Warp Core study.** Listen on stereo headphones with `--home --midnight --calm --sound --gyro-solo --gyro-binaural --gyro-phase --gyro-resonance`. Quiet Core puts the crossing beat on F♯3. Add `--gyro-low` for Deep Core, which moves it to B2. Both use two quiet, steady notes underneath the moving pair. Leave out `--pulse-tour` to hear one turn every 24 seconds without acceleration. These voices are optional.
+
 **Gyro’s sustained voice.** On stereo headphones try `--home --midnight --calm --pulse-tour --sound --gyro-solo --gyro-binaural`. Both ears receive a continuous tone. The relative phase follows the rings through six crossings per turn. Add `--gyro-low` for D3 (146.83 Hz) instead of F♯3 (185 Hz). Independently add `--gyro-phase` for soft, breathy upper harmonics. Use `--idle-tour` in place of `--home` to judge distance.
 
 For speakers omit `--gyro-binaural`. This keeps a gentle shared pulse, since mixing the headphone channels together can cause cancellation. Replace `--gyro-solo` with `--gyro-pulse` to hear a quieter forest around Gyro. Vesper remains a separate study. Omit all Gyro flags to audition it with `--hum`.

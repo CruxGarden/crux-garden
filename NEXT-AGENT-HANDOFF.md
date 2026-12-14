@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 13 · [One crossing beat](experiments/plasma-daylight/README.md#soundscape).** Quiet Core and Deep Core are optional native studies. Compare the two Warp Core adaptations at a constant 24 seconds per turn. No change to defaults or releases.
+
+Use `--home --midnight --calm --sound --gyro-solo --gyro-binaural --gyro-phase --gyro-resonance` and add `--gyro-low` for Deep Core. Skip the accelerated tour. The lead pair in both exported stereo clips aligned within one frame of all six crossings at 60 fps. Each ear varied by less than 0.4 dB in 100 ms windows outside fades. macOS Release, desktop and device source parity, scene, demo, smoke, silent playback, old audio comparisons and sanitized 44.1 and 48 kHz tests passed. Evaluate headphone comfort and live device latency separately. Keep the private Resonance archive and listening media outside Git.
+
 **December 13 · [Gyro’s voice](experiments/plasma-daylight/README.md#soundscape).** Keep the drone continuous and the binaural beat locked to the six crossings. Compare two pitches and two textures. Vesper stays separate. Optional native study on the feature branch.
 
 Compare `--home --midnight --calm --pulse-tour --sound --gyro-solo --gyro-binaural` with `--gyro-low` and `--gyro-phase` independently. For speakers omit the binaural flag. [Native controls](apps/home-desktop/README.md#garden-audio). In the four centered clips each ear stayed within 1 dB after startup and relative phase aligned within two frames of all twelve passes. Mac Release scene, demo, smoke, silent playback, sanitized synthesis tests at 44.1 and 48 kHz, device and desktop source parity and repeatable capture passed. Evaluate live latency and headphone comfort before choosing a voice. Keep previews outside Git.
