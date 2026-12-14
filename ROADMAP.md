@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 13 · [Interactive Plasma preview](https://github.com/CruxGarden/crux-garden/pull/5).** Daniel authorized the squash merge and preview deployment for team testing. Check the signed OS feed and Fedora releases against the main commit. Promote Fedora 44 Home and Installer together after both main runs pass. Mac and Windows public distribution still requires platform signing and dependency review. Use Settings → Play demo or F9, Esc to take over and F8 for frame timing. Earlier alpha.12 and Fedora preview 1 lack the tour.
+**December 13 · [Garden motion](docs/projects/home/design/motion.md).** On `codex/open-plasma-garden`, the OS, desktop Home and Installer share a steady view while content is visible. Petals and mist move gently, like a current underwater. When Home recedes, Gyro can explore with full camera movement. Keep the near flower and crossing stems out of the right side. This change is pending release.
+
+**December 13 · [Interactive Plasma preview](https://github.com/CruxGarden/crux-garden/pull/5).** Merged at `215527e`. The [signed OS preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.21) and [Fedora 44 Home and Installer](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-2) shipped for both architectures. Mac and Windows public distribution still requires platform signing and dependency review. Use Settings → Play demo or F9, Esc to take over and F8 for frame timing.
 
 **Plasma design.** Keep the equal 0.116 radial steps, the outer silhouette and pearl, muted controls, checkmarks for saved choices, and outlines for keyboard or remote focus. Preserve Library focus on artwork. Keep “OS Preview” together. Use a pipe only between distinct shortcut groups or levels. A matching homepage with Gyro, the wordmark, newsletter and system lighting is a separate design study. Leave the live site unchanged.
 
