@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape) and [idle shadows](experiments/plasma-daylight/README.md#art-direction).** Native Home preserves the vignette while revealing rain and mist beside the left bloom. Compare the optional speaker and headphone pulses with the same Vesper bed. Normal rotation and default sound are unchanged. Feature branch only.
+**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape).** The full garden masked Gyro. Use `--gyro-solo` to hear it alone. With either pulse option the forest and Vesper now sit 14 and 18 dB lower respectively. Ordinary garden audio and the [idle shadow fix](experiments/plasma-daylight/README.md#art-direction) are unchanged. Feature branch only.
 
 **December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has flatter, softer leaf rain and an optional ambient hum called Vesper. The default has no drone. Pending listening review. No public release.
 

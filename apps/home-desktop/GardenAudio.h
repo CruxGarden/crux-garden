@@ -35,6 +35,8 @@ inline Scene listen(const QQuickWindow *window) {
     scene.lightning = weather.w();
     scene.snow = window->property("snowfall").toFloat();
     scene.presence = 1 - .58f * window->property("shot").toFloat();
+    if (window->property("audibleGyro").toBool())
+        scene.balance = window->property("soloGyro").toBool() ? Balance::Solo : Balance::Gyro;
     scene.pulseRate = window->property("pulseRate").toFloat();
     scene.binaural = window->property("binaural").toBool();
     if (scene.pulseRate > 0)

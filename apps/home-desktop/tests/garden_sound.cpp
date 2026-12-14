@@ -87,6 +87,29 @@ static void checkPulse(int rate) {
     }
 }
 
+static void checkBalance(int rate) {
+    Sound rain(rate, 1, Texture::Hum), clear(rate, 2), garden(rate, 1, Texture::Hum);
+    Scene scene;
+    scene.pulseRate = 2;
+    scene.balance = Balance::Solo;
+    std::vector<float> solo(rate * 2), dry(rate * 2), mix(rate * 2);
+    for (int i = 0; i < 3; ++i) {
+        clear.render(dry.data(), rate, scene);
+        Scene wet = scene;
+        wet.rain = .52f;
+        rain.render(solo.data(), rate, wet);
+        require(solo == dry, "solo excludes weather and hum");
+        wet.balance = Balance::Gyro;
+        garden.render(mix.data(), rate, wet);
+    }
+    double pulse = 0, background = 0;
+    for (size_t i = 0; i < solo.size(); ++i) {
+        pulse += solo[i] * solo[i];
+        background += (mix[i] - solo[i]) * (mix[i] - solo[i]);
+    }
+    require(background > 0 && pulse > background, "Gyro leads the audible garden");
+}
+
 static void checkHum(int rate) {
     Sound a(rate, 1, Texture::Hum), b(rate, 1, Texture::Hum), dry(rate, 1);
     Scene scene;
@@ -153,6 +176,7 @@ int main() {
         checkTextures(rate);
         checkHum(rate);
         checkPulse(rate);
+        checkBalance(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);
         auto cold = check(snow, rate);

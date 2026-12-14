@@ -10,7 +10,10 @@
 
 namespace garden {
 
+enum class Balance { Garden, Gyro, Solo };
+
 struct Scene {
+    Balance balance = Balance::Garden;
     float daylight = 0, rain = 0, snow = 0, lightning = 0;
     float wind[2] = {};
     float presence = 1;
@@ -675,6 +678,12 @@ public:
     }
 
     void render(float *stereo, int frames, const Scene &target) {
+        // Keep Gyro at one level across auditions. Trim the garden after the
+        // reflections so turning down the rain never changes Vesper's timbre.
+        const bool solo = target.balance == Balance::Solo;
+        const bool garden = target.balance == Balance::Garden;
+        const float forestGain = solo ? 0.f : garden ? 1.f : .20f;
+        const float humGain = solo ? 0.f : garden ? 1.f : .125f;
         for (int j = 0; j < frames; ++j, ++samples) {
             if (samples % 64 == 0) {
                 weather(target);
@@ -700,9 +709,9 @@ public:
             Stereo halo = grains ? grains->next(bed, patter, strike) : Stereo{};
             Stereo space = canopy.step(halo * .95f + voice * 1.5f + taps * .31f + patter * .19f + bed * .32f,
                                        drift, .84f - .05f * scene.snow);
-            Stereo mix = (bed + halo + voice * .43f + taps * .69f + patter + space) * scene.presence;
+            Stereo mix = (bed + halo + voice * .43f + taps * .69f + patter + space) * (scene.presence * forestGain);
             if (hum)
-                mix = mix + hum->next(bed) * scene.presence;
+                mix = mix + hum->next(bed) * (scene.presence * humGain);
             if (target.pulseRate > 0 || pulse.audible())
                 mix = mix + pulse.next(dt, target) * scene.presence;
             *stereo++ = output(0, mix.l);
