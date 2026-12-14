@@ -129,6 +129,8 @@ The panel surface, selection, focus and ink follow the same light as the forest.
 
 ### Soundscape
 
+**Chirps and distance.** Daniel liked the connection between sound and each crossing. Compare a warm call with a shorter, airier chirp. Give each ring its own pitch, with the lowest note on the largest ring and a reversed inflection on the middle one. Leave space between calls. Only Gyro’s voice follows its visible size and position. Use the projected scale relative to Home, with a smooth gain change and a ceiling. A hidden Gyro falls silent. During the idle tour the most distant calls are about 9 dB quieter. The forest stays in place. Conversation retains its separate volume reduction. See the [listening controls](../../apps/home-desktop/README.md#garden-audio).
+
 **Gyro’s pulse · optional listening study.** Daniel heard a disconnect between the ring motion and the sound. Scaling a regular beat by speed produced 24 pulses per revolution. There are six visible crossings, unevenly spaced. Home now sends the actual shaft angles to the synthesizer. Keep the two inner offsets in sync with the `fixedLogo` branch of `gyro.frag`. Each edge-on pass swells around a steady F♯3. The optional octave shimmer follows the direction of the passing ring. The headphone option steers the phase in opposite directions between ears. See the [native comparison](../../apps/home-desktop/README.md#garden-audio).
 
 Start with the isolated voice. The first garden mix masked it, so leave Vesper out and lower the forest about 14 dB for the weather comparison. Vesper remains available alone. Verify the first diagonal, vertical and opposite diagonal passes around 2.82, 5.87 and 7.70 seconds in the 24-second tour. Check timing on a TV and headphones before choosing a default.

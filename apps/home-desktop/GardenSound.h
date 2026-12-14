@@ -11,6 +11,7 @@
 namespace garden {
 
 enum class Balance { Garden, Gyro, Solo };
+enum class Chirp { Off, Warm, Air };
 
 struct Scene {
     Balance balance = Balance::Garden;
@@ -19,11 +20,36 @@ struct Scene {
     float presence = 1;
     float pan = 0, crossing = 0, sweep = 0;
     bool binaural = false, phased = false;
+    Chirp chirp = Chirp::Off;
+    float size = .68f, pitch = 0;
 
     // A ring is edge-on when its normal has zero depth. Sample the
     // projection once per scene update, never run a second rotation clock.
-    void crossings(float inner, float middle, float outer) {
+    void crossings(float inner, float middle, float outer, float speed = 1) {
         crossing = sweep = 0;
+        if (chirp != Chirp::Off) {
+            // Keep a short call centered on the nearest pass even in a slow turn.
+            // The larger rings have a slightly lower voice. The middle ring
+            // turns the other way, so its inflection naturally answers the first.
+            constexpr float notes[] = {329.63f, 293.66f, 246.94f};
+            const float angles[] = {inner, middle, outer};
+            const bool airy = chirp == Chirp::Air;
+            const float width = (airy ? .037f : .055f) * std::clamp(speed, .5f, 1.7f);
+            float nearest = 2;
+            for (int i = 0; i < 3; ++i) {
+                float face = std::cos(angles[i]);
+                if (std::abs(face) >= nearest)
+                    continue;
+                nearest = std::abs(face);
+                float x = face * std::copysign(1.f, std::sin(angles[i])) / width;
+                float bend = std::tanh(x);
+                crossing = std::exp(-.5f * x * x);
+                sweep = .25f * bend * crossing;
+                const float curve = (airy ? .062f : .032f) * bend - .041f * bend * bend;
+                pitch = notes[i] * (airy ? 1.56f : 1.f) * (1 + curve);
+            }
+            return;
+        }
         for (float angle : {inner, middle, outer}) {
             float side = std::sin(angle);
             float extent = side * side;
@@ -506,7 +532,8 @@ public:
 // enough to suppress steps. Phase steering reverses with the middle ring.
 class GyroPulse {
     double carrier = 0;
-    Pole gain, position, crossing, sweep;
+    Pole gain, position, crossing, sweep, distance, pitch, breath, air;
+    Noise wind{0x9827a3b};
 
 public:
     bool audible() const { return gain.value > 1.e-7f; }
@@ -515,12 +542,26 @@ public:
         const float pan = position.next(std::clamp(target.pan, -1.f, 1.f), dt * 12);
         const float pass = crossing.next(target.crossing, dt * 140);
         const float turn = sweep.next(target.sweep, dt * 140);
-        carrier += 185.0 * dt;
+        // Normalize against Home, with a short glide through layout changes.
+        const float nearGain = distance.next(std::clamp(target.size / .68f, 0.f, 1.12f), dt * 14);
+        const bool singing = target.chirp != Chirp::Off;
+        const float hz = singing ? pitch.next(target.pitch, dt * 80) : 185.f;
+        carrier += hz * dt;
         carrier -= int(carrier);
         const float phase = float(carrier);
         const float offset = target.binaural ? .28f * turn : 0.f;
         Stereo voice = {wave(phase - offset), wave(phase + offset)};
-        if (target.phased) {
+        if (singing) {
+            // A little filtered air on the upper partials. The independent
+            // generator leaves rain, wind and the visual clock untouched.
+            const float flutter = breath.next(wind.white(), 240 * dt);
+            const float mist = air.next(wind.white(), 3100 * dt);
+            const float lift = target.chirp == Chirp::Air ? 1.f : .48f;
+            float color = (.16f + .95f * flutter) * wave(2 * phase + turn)
+                        + .055f * wave(3 * phase - turn)
+                        + .64f * mist * wave(phase);
+            voice = voice + Stereo{color * lift, color * lift};
+        } else if (target.phased) {
             // Sweep a second copy of the octave through the first. Leave
             // the fundamental centered so the voice keeps its weight in mono.
             float color = .18f * (wave(2 * phase) + wave(2 * phase + 1.28f * turn))
@@ -528,7 +569,9 @@ public:
             voice = voice + Stereo{color, color};
         }
         auto balance = Stereo::pan(.72f * pan);
-        float volume = level * (.36f + 1.18f * pass);
+        const float contour = singing ? (target.chirp == Chirp::Air ? .96f : 1.10f) * pass
+                                      : .36f + 1.18f * pass;
+        float volume = level * contour * nearGain;
         return {volume * balance.l * voice.l, volume * balance.r * voice.r};
     }
 };

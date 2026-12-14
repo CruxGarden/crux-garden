@@ -1411,7 +1411,7 @@
 +    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
      readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
      function smooth(p) {
-@@ -200,26 +776,138 @@
+@@ -200,26 +776,141 @@
      }
      function leave() {
 +        micPreview=false
@@ -1513,7 +1513,10 @@
 +    readonly property bool binaural: args.includes("--gyro-binaural")
 +    readonly property bool soloGyro: args.includes("--gyro-solo")
 +    readonly property bool phaseSweep: args.includes("--gyro-phase")
-+    readonly property bool audibleGyro: !systemStill && (soloGyro || binaural || phaseSweep || args.includes("--gyro-pulse"))
++    readonly property bool chirp: args.includes("--gyro-chirp")
++    readonly property bool airyChirp: args.includes("--gyro-air")
++    readonly property bool audibleGyro: !systemStill && (soloGyro || binaural || phaseSweep || chirp || airyChirp || args.includes("--gyro-pulse"))
++    readonly property real gyroSize: vista.iconScale * presenceMix
 +    readonly property real ringSpeed: systemStill ? 0 : pulseTour ? 2-1.5*Math.cos(elapsed*Math.PI/12) : 1
 +    readonly property vector3d ringAngles: Qt.vector3d(-1.104-soul.phases.x, -1.104-soul.phases.y, -soul.phases.z)
 +    property real ringTime: 0
@@ -1558,7 +1561,7 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +925,66 @@
+@@ -237,6 +926,66 @@
          }
      }
 +    Rectangle {
@@ -1625,20 +1628,20 @@
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +995,5 @@
+@@ -247,4 +996,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +1014,5 @@
+@@ -265,5 +1015,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +1030,178 @@
+@@ -281,11 +1031,178 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property vector4d weatherLight: win.finishColors.light
@@ -1817,13 +1820,13 @@
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +1221,5 @@
+@@ -305,4 +1222,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,25 +1233,22 @@
+@@ -316,25 +1234,22 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1859,14 +1862,14 @@
 -    }
      PlasmaProvider {
          id: board
-@@ -344,5 +1258,5 @@
+@@ -344,5 +1259,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1264,6 @@
+@@ -350,6 +1265,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1875,7 +1878,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1274,6 @@
+@@ -360,6 +1275,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1884,7 +1887,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,94 +1286,298 @@
+@@ -372,94 +1287,298 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -2259,7 +2262,7 @@
 +        }
      }
      }
-@@ -469,7 +1587,126 @@
+@@ -469,7 +1588,126 @@
          onClicked: win.toggleHome()
      }
 +    // Reserve the space between tiles so a miss never dismisses the header.
@@ -2387,7 +2390,7 @@
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1716,7 @@
+@@ -479,6 +1717,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -2397,7 +2400,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,29 +1725,348 @@
+@@ -487,29 +1726,348 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -2759,7 +2762,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +2082,9 @@
+@@ -525,9 +2083,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2771,7 +2774,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +2099,7 @@
+@@ -542,7 +2100,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])

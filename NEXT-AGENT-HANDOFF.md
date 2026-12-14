@@ -2,9 +2,9 @@
 
 ## TL;DR
 
-**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape).** Six audible swells per revolution follow the three rings across the orb. Compare pure and gently phased versions. Daniel wanted the drone out for this study. Vesper remains separate. Feature branch only.
+**December 13 · [Gyro’s voice](experiments/plasma-daylight/README.md#soundscape).** Two softer chirps follow the same six ring crossings per turn. Gyro sounds quieter when it moves into the garden. Keep Vesper separate. Optional listening studies on the feature branch.
 
-Try `--home --midnight --calm --pulse-tour --sound --gyro-solo` and add `--gyro-phase`, then `--gyro-binaural`. [Native controls](apps/home-desktop/README.md#garden-audio). The previous speed multiplier produced four times as many beats as visible crossings. The centered 60 fps captures now have 12 swells in two turns. Measured peaks fell within two frames of the projected crossings. Mac Release scene, demo, smoke, silent playback, sanitized 44.1 and 48 kHz checks, desktop and device source parity and repeatable audio passed. Test live output latency on headphones and TV. Keep media outside Git.
+Try `--idle-tour --midnight --calm --pulse-tour --sound --gyro-solo --gyro-chirp` and substitute `--gyro-air`. [Native controls](apps/home-desktop/README.md#garden-audio). In four decoded 60 fps captures all 12 peaks stayed within one frame of their crossings. The farthest calls fell about 9 dB below Home. The size cue comes from the actual projected icon and visibility. Mac Release scene, demo, smoke, silent playback and sanitized tests at both rates passed. Desktop and device sources matched. Evaluate live on a TV and headphones. Keep renders outside Git.
 
 **December 13 · [Vesper and softer rain](experiments/plasma-daylight/README.md#soundscape).** For the new listening candidate use `--ambient --midnight --hum --rain --sound` in native Home. The earlier drones felt dull to Daniel. He wants a sense of ancient life and a calm, uplifting mystery. The new hum holds a single open harmony with slow stereo reflections. The default has no tonal bed. Nine quieter, slower leaf sounds replace the low thump in the patter. Compare with `--calm` or omit `--hum` to isolate the rain. Review the sound before revisiting the provisional timings. No release.
 

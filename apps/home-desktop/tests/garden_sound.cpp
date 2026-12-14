@@ -94,6 +94,45 @@ static void checkPulse(int rate) {
     }
 }
 
+static void checkChirps(int rate) {
+    for (auto mode : {Chirp::Warm, Chirp::Air}) {
+        Scene scene;
+        scene.balance = Balance::Solo;
+        scene.chirp = mode;
+        scene.crossings(0, 0, 0);
+        require(scene.crossing < .0001f, "no call on face-on rings");
+        GyroPulse home, distant, hidden;
+        int hits = 0;
+        bool high = false;
+        double power = 0;
+        const int block = rate / 60;
+        for (int frame = 0; frame < 480; ++frame) {
+            const float angle = tau * frame / 480;
+            scene.crossings(-1.104f - angle, -1.104f + angle, -angle, 3);
+            if (scene.crossing > .9f && !high)
+                ++hits;
+            high = scene.crossing > .9f;
+            double energy = 0;
+            for (int i = 0; i < block; ++i) {
+                scene.size = .68f;
+                float a = home.next(1.f / rate, scene).l;
+                scene.size = .34f;
+                float b = distant.next(1.f / rate, scene).l;
+                scene.size = 0;
+                require(hidden.next(1.f / rate, scene).l == 0, "hidden Gyro is silent");
+                require(std::abs(a - 2 * b) < 1.e-6f, "distance scales only the voice");
+                energy += a * a;
+            }
+            if (high)
+                require(energy > .001, "audible at the crossing");
+            if (scene.crossing < .00001f)
+                require(energy < .00001, "rest between chirps");
+            power += energy;
+        }
+        require(hits == 6 && power > 0, "six calls per turn");
+    }
+}
+
 static void checkBalance(int rate) {
     Sound rain(rate, 1, Texture::Hum), clear(rate, 2), garden(rate, 1, Texture::Hum), forest(rate, 1);
     Scene scene;
@@ -186,6 +225,7 @@ int main() {
         checkHum(rate);
         checkPulse(rate);
         checkBalance(rate);
+        checkChirps(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);
         auto cold = check(snow, rate);
