@@ -56,6 +56,25 @@ TestCase {
         }
     }
 
+    function test_windResponse() {
+        const wind = Palette.atmosphere.wind
+        verify(0 < wind.snow && wind.snow < wind.rain && wind.rain < wind.storm)
+        const gust = Palette.windSample(9)
+        // The pulse reaches the left edge earlier, and petals move before stems.
+        verify(gust.x > Palette.windSample(9 - wind.crossing).x)
+        verify(gust.x > gust.y && gust.y > gust.z && gust.z > gust.w)
+        const easing = Palette.windSample(14)
+        verify(easing.x < easing.y && easing.y < easing.z && easing.z < easing.w)
+        compare(Palette.windSample(-wind.crossing), Palette.windSample(24 - wind.crossing))
+        compare(Palette.windSample(24), Palette.windSample(0))
+        let previous = Palette.windSample(0)
+        for (let frame = 1; frame <= 1440; ++frame) {
+            const current = Palette.windSample(frame / 60)
+            verify(current.minus(previous).length() < .025)
+            previous = current
+        }
+    }
+
     function test_weatherContrast() {
         const cases = [[0,0,0], [1,0,0], [0,1,0], [0,0,1], [.5,.5,0], [0,.5,.5]]
         for (let i = 0; i < 288; ++i) {

@@ -8,7 +8,7 @@
 +    float framing; // signed amount of room made for the content column
      float bloom;
      float travel;
-@@ -11,6 +14,15 @@
+@@ -11,6 +14,17 @@
      vec4 weather; // daylight, gust, rain, distant sky illumination
      vec4 lamp; // screen position of Gyro, luminous flux, Home visibility
 +    float morning;
@@ -16,6 +16,8 @@
 +    float snowfall;
 +    float squall;
 +    float bearing;
++    vec4 windLeft; // air, petal, stem and canopy response at each edge
++    vec4 windRight;
  };
 
 +layout(binding=1) uniform sampler2D farField;
@@ -24,22 +26,23 @@
 +
  // A forest of chiral membranes, growing in a green-black void.
  const float turn=6.28318530718;
-@@ -18,4 +30,7 @@
+@@ -18,10 +32,13 @@
  float stillness;
  float sun;
+-float wind;
 +float sift;
 +float day;
 +float gold;
- float wind;
++vec4 air;
  vec3 canopy;
-@@ -23,5 +38,5 @@
+ vec3 toLamp;
  vec3 emitter;
  float incident;
 -const vec3 jade=vec3(.42,.96,.84);
 +vec3 jade;
  void illuminate(vec2 position,float z){
      vec3 delta=emitter-vec3(position,z);
-@@ -58,6 +73,9 @@
+@@ -58,6 +75,9 @@
 
  vec3 opal(float t){
 -    vec3 color=.545+.455*cos(vec3(2.53,.91,-.065)+t);
@@ -51,7 +54,7 @@
 +    return mix(night,film*vec3(1.02,.98,1.11)+vec3(.084,.102,.13),smoothstep(.11,.84,dawn));
  }
 
-@@ -72,13 +90,17 @@
+@@ -72,13 +92,17 @@
      float edge=gauss(h/(blur+.18*r));
      float side=smoothstep(-r,r,x);
 -    vec3 shadow=vec3(.008,.020,.019)*(.8+.42*side);
@@ -72,7 +75,7 @@
 +    lit+=day*vec3(.012,.034,.021)*smoothstep(.06,.29,strength)*sin(side*26.+.4*sin(seed+t));
      return mix(base,lit,mask);
  }
-@@ -135,7 +157,15 @@
+@@ -135,16 +159,26 @@
      body+=a*incident*(oil*.28*scatter+mix(oil,jade,.48)*(.71*rim+.18*gill+.33*glint))*smoothstep(.0,.6,y);
      // Folded petal tips transmit the skylight. Wet ridges catch the pearl.
 -    body+=canopy*a*(.27+.68*rim+.21*gill)*(.32+.68*y);
@@ -90,14 +93,28 @@
 +    return mix(base,lamina,coverage);
  }
 
-@@ -144,5 +174,5 @@
+ vec3 spire(vec3 base,vec2 p,float seed,float size,float strength,float blur,float lean){
+-    p/=size; blur/=size;
++    p/=size; blur/=abs(size);
      // With content visible, keep roots planted and let the tips move.
      float sway=.14*mix(sin(seed+phase),sin(seed),stillness);
 -    float bending=wind*(.88+.12*cos(seed+clockTime*3.1));
-+    float bending=wind*(.92+.08*cos(seed+phase*4.));
-     p.x+=sway-.14*bending*smoothstep(-1.45,.26,p.y);
-     lean+=.18*bending;
-@@ -162,15 +192,59 @@
+-    p.x+=sway-.14*bending*smoothstep(-1.45,.26,p.y);
+-    lean+=.18*bending;
++    // Keep roots anchored. Tips turn ahead of the socket and recover sooner.
++    // Hanging flowers use inverted local coordinates.
++    float flex=sign(size)*(.84+.16*sin(seed*5.))*(1.-.32*stillness);
++    float bend=flex*mix(air.z,air.w,.18+.14*cos(seed*3.));
++    p.x+=sway-.17*bend*smoothstep(-1.45,.26,p.y);
+     base=stalk(base,p-vec2(-.009*lean,.009),seed,.056,lean,blur,strength);
+     base+=vec3(.017,.049,.045)*gauss(length(p)*14.)*strength;
+@@ -153,4 +187,5 @@
+     base+=vec3(.065,.157,.127)*gauss(outer*1.31)*strength*(.58+bloom);
+     float arc=.12*sin(seed*.36)+.086*mix(sin(phase+seed*.34),sin(seed*.34),.81*stillness);
++    arc-=flex*(.074*air.y+.041*air.z);
+     float spread=.043+.13*bloom*(1.-.72*stillness);
+     base=veil(base,p,seed,.33,1.22,lean-.12+arc,blur,strength*.68);
+@@ -162,17 +197,62 @@
      return base;
  }
 -// Individual shafts of rain, falling through two different focal planes.
@@ -131,17 +148,18 @@
 +    float blur=aperture*(.58+.51*size);
 +    float pixel=depth/resolution.y;
 +    float width=length(vec3(.0024+.002*size,.68*pixel,blur));
-+    float trail=count*(.00077+.00050*size);
++    float trail=count*(.00108+.00061*size);
 +    float d=x*spacing/width;
-+    float bead=gauss((y+.5*trail)/(.35*trail+blur/.82));
++    float bead=gauss((y+.5*trail)/(.49*trail+blur/.82));
 +    float tail=gauss(y/(trail+blur/.82));
-+    return strength*gauss(d)*(.52*tail+.72*bead)*(.54+.46*size);
-+}
-+
++    return strength*gauss(d)*(.63*tail+.34*bead)*(.54+.46*size);
+ }
+
 +// Loop each layer after a whole number of cells. Flakes rock slowly
 +// within their lanes, catching Gyro's light as they drift past.
 +float flurry(vec2 q,float scale,float turns,float radius){
 +    vec2 grid=q*scale;
++    grid.x-=scale*.083*mix(air.x,air.z,.3);
 +    grid.x+=.33*sin(phase+q.y*3.)+.13*cos(phase*2.+q.y*6.);
 +    float lane=floor(grid.x);
 +    float count=turns+floor(hash(vec2(lane,scale))*4.);
@@ -166,9 +184,11 @@
 +        spoke=mat2(-.737369,.675490,-.675490,-.737369)*spoke;
 +    }
 +    return sqrt(sum/36.);
- }
-
-@@ -181,9 +255,24 @@
++}
++
+ void main(){
+     phase=turn*clockTime/24.;
+@@ -181,14 +261,40 @@
      stillness=smoothstep(.0,1.,lamp.w);
      vec2 q=(qt_TexCoord0-.5)*vec2(resolution.x/resolution.y,-1.);
 -    sun=weather.x*(1.-.87*weather.z);
@@ -183,7 +203,7 @@
 +    eveningSky=mix(eveningSky,vec3(1.,.81,.51),smoothstep(.48,.76,dawn));
 +    blush=mix(eveningSky,pearlSky,morning);
 +    sun=day*(.91+.09*weather.x)*(1.-.49*weather.z);
-+    wind=weather.y*(.90+.10*sin(phase*3.));
++    air=weather.y*mix(windLeft,windRight,smoothstep(-.79,.79,q.x));
 +    canopy=vec3(.78,1.,.36)*sun+gold*blush*vec3(.51,.42,.52)+vec3(.45,.59,.75)*weather.w;
      vec2 orbit=mix(vec2(sin(phase),cos(phase)),vec2(0.,1.),stillness);
      vec3 eye=vec3(.24*orbit.x,.035*orbit.y,.221*orbit.y+.37*travel);
@@ -196,7 +216,24 @@
 +    eye.x-=.12*framing;
      vec2 ray=q-vec2(.023*orbit.x,-.011*travel);
      vec2 drift=mix(vec2(cos(phase),sin(phase)),vec2(1.,0.),.65*stillness);
-@@ -211,73 +300,183 @@
+-    drift.x-=.92*wind;
++    // Vary the light through the canopy as the heavier growth settles.
++    drift.x-=.54*air.w;
+     float mist=haze(q*vec2(2.2,2.8)+.17*drift+vec2(11.4,7.3));
+     float veilFog=haze(q*vec2(4.9,1.67)+.23*drift+mist);
++    if(weather.y>0.){
++        // Carry a softer layer of mist across the clearing. Crossfade a
++        // second parcel half a cycle away so the air never slides backwards.
++        vec2 cloudUV=q*vec2(2.4,4.8)+mist;
++        float age=phase/turn;
++        float a=noise(cloudUV-vec2(4.*age,0.));
++        float b=noise(cloudUV-vec2(4.*fract(age+.5),0.));
++        float passing=mix(b,a,.5-.5*cos(phase));
++        veilFog=mix(veilFog,passing,.32*air.x);
++    }
+     float hazeTop=gauss(length((q-vec2(.23,.30))*vec2(1.6,1.87)));
+     float hazeLow=gauss(length((q-vec2(-.51,-.04))*vec2(2.56,3.29)));
+@@ -211,73 +317,187 @@
      fog+=vec3(.064,.132,.18)*weather.z*(.28+high)*veilFog;
      fog+=vec3(.26,.39,.52)*weather.w*hazeTop*(.33+.57*mist);
 -    vec3 c=fog;
@@ -294,6 +331,7 @@
 +            float layer=float(i);
 +            float z=26.-2.72*layer;
 +            vec2 p=eye.xy+ray*(z-eye.z);
++            p.x-=air.w*(.09+.037*layer)*smoothstep(-.5,.42,p.y/z);
 +            float x=p.x/(2.12+.16*layer)+layer*.4;
 +            float id=floor(x);
 +            float r=hash(vec2(id,layer+28.));
@@ -323,6 +361,8 @@
 +                float lean=.23*sin(9.*seed);
 +                float signY=mod(n+k,3.)==0.?-1.:1.;
 +                vec2 loc=vec2(stemPlane.x-x0,signY*stemPlane.y-8.);
++                float reach=smoothstep(-6.5,3.,loc.y);
++                loc.x-=reach*(.21+.24*id)*mix(air.w,air.z,.38*id);
 +                float center=loc.x+.21*sin(.85*loc.y+seed+.11*sin(phase+seed))
 +                    +.82*cos(.39*loc.y+seed)+lean*loc.y;
 +                float r=waist*(1.+.38*sin(1.5*loc.y+seed)+.2*cos(3.*loc.y+seed));
@@ -400,6 +440,7 @@
 -    c=stalk(c,mid-vec2(-.21,3.4),1.,.067,.168,.108,.31);
 -    c=stalk(c,mid-vec2(-2.05,3.7),1.72,.073,-.11,.044,.21);
 +    c=mix(c,clearingColor,reserve);
++    mid.x-=.16*mix(air.w,air.z,.32)*smoothstep(-2.8,2.4,mid.y);
 +    c=stalk(c,mid-vec2(-3.37,3.6),5.,.48,.06,.12,.22);
 +    c=stalk(c,mid-vec2(1.12,3.6),6.,.096,.29,.201,.18);
 +    c=stalk(c,mid-vec2(-.21,3.4),1.,.067,.168,.186,.31);
@@ -431,8 +472,8 @@
 +    // A second family of folded flowers hangs into the clearing, beyond focus.
 +    vec2 crown=eye.xy+ray*(6.45-eye.z);
 +    illuminate(crown,6.45);
-+    c=spire(c,vec2(3.89,3.61)-crown,2.82,1.31,.23*day,.105,.44);
-+    c=spire(c,vec2(4.66,3.44)-crown,3.41,.83,.18*day,.117,.37);
++    c=spire(c,crown-vec2(3.89,3.61),2.82,-1.31,.23*day,.105,.44);
++    c=spire(c,crown-vec2(4.66,3.44),3.41,-.83,.18*day,.117,.37);
 +    c=spire(c,crown-vec2(.52,-3.35),3.09,1.8,.134*day,.101,-.25);
 +    // A few fine, backlit drops pass just behind the nearest flowers.
      if(weather.z>0.){
@@ -442,14 +483,14 @@
 +        c+=rainLight*focusRain*(.43+.39*veilFog);
      }
      vec2 nearPoint=eye.xy+ray*(3.3-eye.z);
-@@ -295,5 +494,5 @@
+@@ -295,5 +515,5 @@
          if(z>3.3){
              vec2 intersection=mix(emitter.xy,point,(3.3-zLight)/(z-zLight));
 -            float branch=intersection.x+1.51+.18*sin(2.1*intersection.y);
 +            float branch=intersection.x+.15*(lamp.w-split)+1.51+.18*sin(2.1*intersection.y);
              opacity*=1.-.82*gauss(branch*8.)*smoothstep(.0,.24,-intersection.y-.47);
          }
-@@ -301,19 +500,38 @@
+@@ -301,19 +521,38 @@
      }
      float scatter=mistLight*.017*lamp.z;
 -    c+=jade*scatter*(.69+.36*mist+.32*veilFog);
@@ -499,7 +540,7 @@
      fragColor=vec4(c,1.)*qt_Opacity;
 --- a/apps/home-desktop/Garden.qml
 +++ b/apps/home-desktop/Garden.qml
-@@ -2,4 +2,13 @@
+@@ -2,4 +2,15 @@
 
  ShaderEffect {
 +    required property real framing
@@ -509,6 +550,8 @@
 +    property real bearing: 0
 +    property real snowfall: 0
 +    property real squall: 0
++    property vector4d windLeft: Qt.vector4d(0,0,0,0)
++    property vector4d windRight: Qt.vector4d(0,0,0,0)
 +    property real rear: 0
 +    property variant farField: null
      required property real clockTime
@@ -964,7 +1007,7 @@
 +        } else if (preview>=0 || customizing || menuOpen || engaged || advance > 0 || quiet || visibilityMix < 1 ||
                     frozen || systemStill || !visible) {
              inactive = 0
-@@ -88,26 +366,104 @@
+@@ -88,26 +366,107 @@
          return smooth((cycle-t+2.5)/2.5) * (1-smooth((cycle-t)/3.6))
      }
 -    // Real use follows local civil time. A 24 s lighting study is opt-in.
@@ -1007,9 +1050,12 @@
 +    WeatherFade on drizzle {}
 +    WeatherFade on squall {}
 +    WeatherFade on snowfall {}
-+    readonly property real gust: .32+.14*Math.sin(angle)+.06*Math.sin(3*angle)
++    readonly property var air: Palette.atmosphere.wind
++    readonly property real windStrength: Math.min(1,conditions[0]+air.rain*drizzle+air.storm*squall+air.snow*snowfall)
++    readonly property vector4d windLeft: windStrength>0 ? Palette.windSample(cycle) : Qt.vector4d(0,0,0,0)
++    readonly property vector4d windRight: windStrength>0 ? Palette.windSample(cycle-air.crossing) : windLeft
 +    readonly property vector4d weather: Qt.vector4d(dawn,
-+        conditions[0]+.085*drizzle+squall*gust+.035*snowfall,
++        windStrength,
 +        conditions[1]+.52*drizzle+squall,
 +        (conditions[2]+.10*squall*Math.pow(.5+.5*Math.cos(2*angle+.7),6))*(1-shot))
      Shortcut {
@@ -1078,7 +1124,7 @@
 +        if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
              quiet = cycle<8.25 || cycle>=19.75
-@@ -123,25 +479,45 @@
+@@ -123,25 +482,45 @@
      }
      function toggleHome() {
 +        if(preview>=0) { preview=-1; return }
@@ -1131,7 +1177,7 @@
 +        else if (television) deviceOverlay.item.openMenu()
          else Qt.quit()
      }
-@@ -151,4 +527,196 @@
+@@ -151,4 +530,196 @@
      property bool engaged: false
      readonly property bool demoPath: controlled && !exerciseInteraction
 +    // The study never records audio or contacts a provider. Captures and
@@ -1328,7 +1374,7 @@
 +    }
      property real localTime: 0
      property real advance: 0
-@@ -158,12 +726,8 @@
+@@ -158,12 +729,8 @@
      // Let panels physically cross the frame before hiding the native field.
      function travel(start,span) { return systemStill ? 0 : smooth((advance-start)/span) }
 -    readonly property real topTravel: travel(.033,.388)
@@ -1341,14 +1387,14 @@
 -    readonly property real placeTravel: Math.max(travel(.014,.402), arriving(0.47,0.49))
      readonly property real homeLevel: systemStill ? 1-smooth(advance/.48) : 1-travel(.59,.06)
      readonly property real overlay: systemStill ? smooth((advance-.52)/.48) : smooth((advance-.61)/.29)
-@@ -174,5 +738,5 @@
+@@ -174,5 +741,5 @@
      readonly property real speak: smooth((localTime-6.95)/.46)*(1-smooth((localTime-13.35)/.6))*shot
      readonly property real wake: !systemStill && engaged ? smooth(localTime/.19)*(1-smooth((localTime-.19)/.88)) : 0
 -    readonly property real level: systemStill?0:rhythm(localTime)*shot
 +    readonly property real level: systemStill || !micPreview ? 0 :rhythm(localTime)*shot
      readonly property string stateText: localTime<5.6 || localTime>=13.67 ? "Listening" : localTime<7.2 ? "Thinking" : "Speaking"
      function smooth(p) {
-@@ -200,9 +764,100 @@
+@@ -200,9 +767,100 @@
      }
      function leave() {
 +        micPreview=false
@@ -1449,7 +1495,7 @@
 +        chatTick(dt)
          sceneTick(dt)
          elapsed += dt
-@@ -214,12 +869,21 @@
+@@ -214,12 +872,21 @@
          board.snapshot(dt)
      }
 -    readonly property real searchEdge: searchPanel.x+searchPanel.width
@@ -1478,7 +1524,7 @@
 +    Shortcut { sequence: "Q"; enabled: !win.editingText; autoRepeat: false; onActivated: win.quitOrMenu() }
      Presence { id: soul; mood: win.tokens; manual: true }
      // Preserve the TV composition on other aspect ratios.
-@@ -237,6 +901,62 @@
+@@ -237,6 +904,66 @@
          }
      }
 +    Rectangle {
@@ -1511,6 +1557,8 @@
 +        midnight: win.sunlight.midnight
 +        snowfall: win.snowfall
 +        squall: win.squall
++        windLeft: win.windLeft
++        windRight: win.windRight
 +        clockTime: understory.clockTime
 +        weather: understory.weather
 +        bloom: understory.bloom
@@ -1538,23 +1586,25 @@
 +        midnight: win.sunlight.midnight
 +        snowfall: win.snowfall
 +        squall: win.squall
++        windLeft: win.windLeft
++        windRight: win.windRight
 +        farField: distant
          anchors.fill: parent
          clockTime: win.cycle
-@@ -247,4 +967,5 @@
+@@ -247,4 +974,5 @@
                            win.intensity*win.presenceMix*(.83+.12*Math.sin(3*win.angle)+.33*win.flowering+.32*win.level),
                            win.showUI)
 +        framing: win.side*win.showUI
          resolution: Qt.vector2d(gardenBuffer.textureSize.width, gardenBuffer.textureSize.height)
      }
-@@ -265,5 +986,5 @@
+@@ -265,5 +993,5 @@
          emblem: Qt.vector2d(1,0)
          center: win.lampPosition
 -        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (.733+.179*win.shot)*win.showUI
 +        iconScale: (.267+.033*Math.cos(win.angle))*(1-win.showUI) + (win.homeScale+(win.speakerSize-win.homeScale)*win.shot)*win.showUI
          ground: win.sw[1]
          canopy: win.sw[2]
-@@ -281,11 +1002,178 @@
+@@ -281,11 +1009,178 @@
          property int scene: 2
          property variant panorama: gardenBuffer
 +        property vector4d weatherLight: win.finishColors.light
@@ -1567,8 +1617,8 @@
 +        property real readingShade: win.shot*win.paper*win.sky.readingShade
          property real presenceMix: win.presenceMix
          compact: false
-         anchors.fill: parent
-     }
++        anchors.fill: parent
++    }
 +    component Customize: Rectangle {
 +        id: sheet
 +        implicitWidth: 308
@@ -1723,23 +1773,23 @@
 +    component Tap: MouseArea {
 +        required property string label
 +        hoverEnabled: true
-+        anchors.fill: parent
+         anchors.fill: parent
 +        cursorShape: Qt.PointingHandCursor
 +        Accessible.role: Accessible.Button
 +        Accessible.name: label
 +        Accessible.onPressAction: clicked(null)
-+    }
+     }
      component Label: Text {
 +        textFormat: Text.PlainText
          color: win.ink
          font.family: outfitFamily
-@@ -305,4 +1193,5 @@
+@@ -305,4 +1200,5 @@
              anchors.fill: parent
              sourceSize: Qt.size(96,96)
 +            retainWhileLoading: true
              mipmap: true
              source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-@@ -316,25 +1205,22 @@
+@@ -316,25 +1212,22 @@
          required property point origin
          property real gauge: 3.25
 +        property real artwork: 0
@@ -1775,14 +1825,14 @@
 -    }
      PlasmaProvider {
          id: board
-@@ -344,5 +1230,5 @@
+@@ -344,5 +1237,5 @@
          ground: "clear"
          fieldZ: -1
 -        theme: "dark"
 +        theme: win.sky.theme
          paused: true
          stretch: 0
-@@ -350,6 +1236,6 @@
+@@ -350,6 +1243,6 @@
          formIn: false
          tint: win.fieldTint
 -        tintOpacity: .56
@@ -1791,7 +1841,7 @@
 +        frost: win.material(win.sky.nightFrost, win.sky.frost)
          elevation: .045
          wash: 0
-@@ -360,6 +1246,6 @@
+@@ -360,6 +1253,6 @@
          pointerPull: false
          pointerDrop: false
 -        refraction: 1.63
@@ -1800,7 +1850,7 @@
 +        dispersion: win.material(win.sky.nightDispersion, win.sky.dispersion)
          pearlTint: win.mint
          pearlescence: .06
-@@ -372,94 +1258,298 @@
+@@ -372,94 +1265,298 @@
          anchors.fill: parent
          visible: !unframed
 -        Pane {
@@ -2175,12 +2225,11 @@
 +        }
      }
      }
-@@ -468,8 +1558,127 @@
-         enabled: !win.engaged
+@@ -469,7 +1566,126 @@
          onClicked: win.toggleHome()
-+    }
+     }
 +    // Reserve the space between tiles so a miss never dismisses the header.
-+    MouseArea {
+     MouseArea {
 +        enabled: win.headerEnabled && win.shownTab!==0
 +        x: win.railInset; y: 88; width: 840; height: 408
 +    }
@@ -2261,7 +2310,7 @@
 +                Tap { id: discussTap; label: "Open sample chat"; onClicked: win.discuss() }
 +            }
 +        }
-     }
++    }
 +
 +    Repeater {
 +        model: win.apps
@@ -2298,13 +2347,13 @@
 +            onClicked: win.activeTab=index
 +        }
 +    }
-     MouseArea {
++    MouseArea {
          x: player.x; y:player.y; width:player.width; height:player.height
 -        enabled: !win.engaged && !win.quiet
 +        enabled: win.headerEnabled
          cursorShape: Qt.PointingHandCursor
          onClicked: win.muted=!win.muted
-@@ -479,6 +1688,7 @@
+@@ -479,6 +1695,7 @@
 
      MouseArea {
 -        enabled: !win.engaged && !win.quiet
@@ -2314,7 +2363,7 @@
 +        x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
          onClicked: win.enter()
-@@ -487,29 +1697,348 @@
+@@ -487,29 +1704,348 @@
      }
      MouseArea {
 -        enabled: !win.engaged && !win.quiet && win.homeLevel>.8
@@ -2676,7 +2725,7 @@
 +            y: 66+193*(1-win.cueTravel); spacing: 12
              Row {
                  spacing: 3; height: 24
-@@ -525,9 +2054,9 @@
+@@ -525,9 +2061,9 @@
                          readonly property real wave: .5+.5*Math.cos(win.localTime*5-index*1.05)
                          height: systemStill ? 4+env*10 : 3+win.reflectTime*10*wave+(1-win.reflectTime)*env*(3+wave*3+phraseLevel*(11+6*wave))
 -                        color: win.mint
@@ -2688,7 +2737,7 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +2071,7 @@
+@@ -542,7 +2078,7 @@
                  font.family: wordmarkFamily
                  font.pixelSize: 31
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
@@ -2920,7 +2969,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,288 @@
+@@ -5,2 +5,327 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -3155,6 +3204,10 @@
 +]
 +var atmosphere = {
 +    lightSeconds: 8, weatherSeconds: 7,
++    // Pressure, then natural angular frequency and damping for the petal,
++    // supporting stem and high canopy. The front takes 1.6 s to pass.
++    wind: { snow:.16, rain:.38, storm:.92, crossing:1.6,
++            parts:[[5.2,.66],[2.8,.58],[1.65,.74]] },
 +    // RGB describes the diffuse return at neutral luminance. W is how
 +    // much direct colour the cloud replaces. Zero is the clear sky.
 +    rainLight:  [.72,.94,1.17,.38],
@@ -3208,4 +3261,39 @@
 +            controlNightHover:Qt.tint(choice,Qt.alpha(ink,.045)),
 +            controlNightRest:Qt.tint(panel,Qt.alpha(choice,.52)),
 +            controlNightFocus:Qt.tint(choice,Qt.alpha(ink,.065))}
++}
++
++// One pressure front travels across the clearing. Solve the response of
++// each plant part to the same gusts once, independent of display frame rate.
++// x'' + 2*damping*frequency*x' = frequency^2 * (pressure - x).
++var airCycle
++function windCycle() {
++    if (airCycle) return airCycle
++    const steps=720
++    const response=[0,0,0], velocity=[0,0,0]
++    const parts=atmosphere.wind.parts
++    const samples=[]
++    // Warm up for a complete cycle so bending and velocity meet at the seam.
++    for (let i=-steps; i<steps; ++i) {
++        const t=2*Math.PI*i/steps
++        const gust=(center,width)=>Math.exp((Math.cos(t-center)-1)*width)
++        const pressure=.08+.40*gust(.64,8)+.19*gust(1.16,24)+.91*gust(2.73,6)
++            +.38*gust(3.24,28)+.53*gust(4.86,13)+.21*gust(5.61,22)
++        for (let j=0; j<parts.length; ++j) {
++            const [frequency,damping]=parts[j]
++            const force=frequency*frequency*(pressure-response[j])-2*damping*frequency*velocity[j]
++            velocity[j]+=force/30
++            response[j]+=velocity[j]/30
++        }
++        if(i>=0) samples.push([pressure,...response])
++    }
++    airCycle=samples
++    return samples
++}
++function windSample(seconds) {
++    const samples=windCycle()
++    const pos=(((seconds%24)+24)%24)*30
++    const i=Math.floor(pos)
++    const a=samples[i], b=samples[(i+1)%samples.length]
++    return Qt.vector4d(...a.map((v,j)=>v+(pos-i)*(b[j]-v)))
 +}

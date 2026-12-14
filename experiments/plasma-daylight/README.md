@@ -135,7 +135,11 @@ The panel surface, selection, focus and ink follow the same light as the forest.
 | Storm | Muted dark gray. Stronger vertical rain and a slow response in the foliage. |
 | Snow | Soft gray. Flakes drift between the flowers and the viewer. |
 
-For Rain and Storm, place the drops in the same space as the plants. Distant rain softens behind the stems. Drops in the middle distance pick up the light through the canopy and disappear behind the nearest petals. Two closer layers spread their glints into softer streaks as they cross in front. Keep the paths vertical and let camera movement produce parallax. Each layer repeats after 24 seconds.
+Wind follows the weather automatically. Clear keeps the quiet baseline. Snow brings a light drift, rain a breeze and storms the strongest gusts. One pressure front crosses from left to right over 1.6 seconds. The mist moves first. Petals turn, stems bend above their roots and the heavier canopy takes longer to settle. The camera, Gyro and controls stay steady. Snow drifts with the air. Rain remains vertical for readability.
+
+The shared `tv/Palettes.js` in the generated kit stores the wind strengths, crossing time and spring parameters in `atmosphere.wind`. It solves damped motion for the three plant responses once, then interpolates samples on the 24-second clock. Check the strongest gust around seconds 9–15 of `--storm --day`. Use `--day --conditions-tour` for the calmer transitions. System reduced motion skips the wind.
+
+For Rain and Storm, place the drops in the same space as the plants. Distant rain softens behind the stems. Drops in the middle distance pick up the light through the canopy and disappear behind the nearest petals. Two closer layers spread their glints into softer streaks as they cross in front. Even the blurred drops have elongated tails to distinguish them from flakes. Keep the paths vertical and let camera movement produce parallax. Each layer repeats after 24 seconds.
 
 To check depth, run `--day --rain` and watch the left bloom. Try `--twilight --storm`, then hide Home with **H** and follow the change in perspective. Keep the drops quiet around the pearl and keep text clear.
 

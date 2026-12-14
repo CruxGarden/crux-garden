@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Rain depth](experiments/plasma-daylight/README.md#weather).** Home places rain among the flowers at four depths. Keep the drops vertical and let distance, focus, light and occlusion convey depth. Feature branch only.
+**December 13 · [Wind and rain](experiments/plasma-daylight/README.md#weather).** Home now demonstrates weather-driven gusts, delayed plant motion and vertical rain at four depths. Feature branch only.
 
 **December 13 · [Plasma lighting and weather](#plasma-mood).** Native Home now demonstrates gradual local lighting and an independent weather choice. Pending hardware review and release.
 
@@ -217,6 +217,8 @@ These are examples from brainstorming. The quest sequence, rewards and ending ar
 Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
 
 ## Plasma Mood
+
+**Wind direction · December 13.** Make the garden feel like a place by showing one event affecting its surroundings. Wind strength follows the weather automatically. Leave lulls between gusts. Let moving mist lead, then let petals, stems and the canopy respond at different speeds while keeping the roots planted. Preserve clear separation between slowly drifting snow and vertical rain with elongated glints. Keep the viewpoint and controls stable.
 
 **December 13 · [Light and weather](experiments/plasma-daylight/README.md#weather).** Keep time of day readable through every intermediate state. Local time moves through rose dawn, green day, amber twilight, eucalyptus night and a darker blue midnight. Let the same diffuse light reach Gyro and the rest of the space. Rain is cool blue, storm muted dark gray and snow soft gray. Keep rain vertical, motion slow, controls legible and effects subtle. Use tint and desaturation to suggest cold or wetness without buildup. The settings apply to this session of Home.
 
