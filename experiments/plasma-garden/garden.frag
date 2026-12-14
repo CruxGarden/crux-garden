@@ -15,6 +15,7 @@ layout(std140,binding=0) uniform buf {
 // A forest of chiral membranes, growing in a green-black void.
 const float turn=6.28318530718;
 float phase;
+float stillness;
 float sun;
 float wind;
 vec3 canopy;
@@ -66,7 +67,7 @@ vec3 stalk(vec3 base,vec2 p,float seed,float radius,float lean,float blur,float 
     float t=-p.y;
     float k=1.+.52*sin(seed*3.);
     float r=radius*(.29+k*.67*sqrt(max(.0,t))+.09*cos(2.1*t));
-    float x=p.x+(.81-1.6*gauss(6.*t))*lean*t+(.145*k*sin(t*1.8)+.043*sin(phase+seed)*t)*smoothstep(0.,.62,t);
+    float x=p.x+(.81-1.6*gauss(6.*t))*lean*t+(.145*k*sin(t*1.8)+.043*mix(sin(phase+seed),sin(seed),.87*stillness)*t)*smoothstep(0.,.62,t);
     float h=abs(x)-r;
     float edge=gauss(h/(blur+.18*r));
     float side=smoothstep(-r,r,x);
@@ -89,7 +90,7 @@ vec3 veil(vec3 base,vec2 p,float seed,float opening,float height,float tilt,floa
     float t=q.y/height;
     if(t<-.24||t>1.52)return base;
     float y=clamp(t,0.,1.32);
-    float curl=.34*sin(seed+phase)+.16*sin(seed*.42);
+    float curl=.34*mix(sin(seed+phase),sin(seed),.80*stillness)+.16*sin(seed*.42);
     float x=q.x-curl*y*y-.079*y*sin(y*4.3+seed);
     float span=opening*(.031+.21*y+.85*y*y);
     if(abs(x)>span+.29)return base;
@@ -140,7 +141,8 @@ vec3 veil(vec3 base,vec2 p,float seed,float opening,float height,float tilt,floa
 
 vec3 spire(vec3 base,vec2 p,float seed,float size,float strength,float blur,float lean){
     p/=size; blur/=size;
-    float sway=.14*sin(seed+phase);
+    // With content visible, keep roots planted and let the tips move.
+    float sway=.14*mix(sin(seed+phase),sin(seed),stillness);
     float bending=wind*(.88+.12*cos(seed+clockTime*3.1));
     p.x+=sway-.14*bending*smoothstep(-1.45,.26,p.y);
     lean+=.18*bending;
@@ -149,8 +151,8 @@ vec3 spire(vec3 base,vec2 p,float seed,float size,float strength,float blur,floa
     float outer=length(p-vec2(.34*lean,.57));
     if(outer>2.12)return base;
     base+=vec3(.065,.157,.127)*gauss(outer*1.31)*strength*(.58+bloom);
-    float arc=.12*sin(seed*.36)+.086*sin(phase+seed*.34);
-    float spread=.043+.13*bloom;
+    float arc=.12*sin(seed*.36)+.086*mix(sin(phase+seed*.34),sin(seed*.34),.81*stillness);
+    float spread=.043+.13*bloom*(1.-.72*stillness);
     base=veil(base,p,seed,.33,1.22,lean-.12+arc,blur,strength*.68);
     base=veil(base,p,seed+1.,.43,.935,lean+.36+arc+spread,blur,strength*.83);
     base=veil(base,p,seed+1.65,.36,.88,lean-.38+arc-spread,blur,strength*.68);
@@ -174,13 +176,17 @@ float shower(vec2 q,float scale,float speed,float blur){
 
 void main(){
     phase=turn*clockTime/24.;
+    // Keep the opening steady behind controls. Ease back into full
+    // parallax as the UI recedes for idle exploration.
+    stillness=smoothstep(.0,1.,lamp.w);
     vec2 q=(qt_TexCoord0-.5)*vec2(resolution.x/resolution.y,-1.);
     sun=weather.x*(1.-.87*weather.z);
     wind=weather.y*(.84+.16*sin(clockTime*2.7));
     canopy=vec3(.44,.55,.29)*sun+vec3(.45,.59,.75)*weather.w;
-    vec3 eye=vec3(.24*sin(phase),.035*cos(phase),.221*cos(phase)+.37*travel);
-    vec2 ray=q-vec2(.023*sin(phase),-.011*travel);
-    vec2 drift=vec2(cos(phase),sin(phase));
+    vec2 orbit=mix(vec2(sin(phase),cos(phase)),vec2(0.,1.),stillness);
+    vec3 eye=vec3(.24*orbit.x,.035*orbit.y,.221*orbit.y+.37*travel);
+    vec2 ray=q-vec2(.023*orbit.x,-.011*travel);
+    vec2 drift=mix(vec2(cos(phase),sin(phase)),vec2(1.,0.),.65*stillness);
     drift.x-=.92*wind;
     float mist=haze(q*vec2(2.2,2.8)+.17*drift+vec2(11.4,7.3));
     float veilFog=haze(q*vec2(4.9,1.67)+.23*drift+mist);
@@ -262,9 +268,8 @@ void main(){
     c=mix(c,fog,veilFog*.25);
     vec2 mid=eye.xy+ray*(5.-eye.z);
     illuminate(mid,5.);
-    c=spire(c,mid-vec2(2.02,-1.38),.27,1.41,.31,.035,-.35);
+    c=spire(c,mid-vec2(2.18,-1.38),.27,1.41,.31,.035,-.35);
     c=spire(c,mid-vec2(-3.23,-1.49),.66,.93,.20,.057,.21);
-    c=stalk(c,mid-vec2(3.73,4.1),11.,.26,-.19,.072,.22);
     c=stalk(c,mid-vec2(-3.37,3.6),5.,.48,.06,.064,.22);
     c=stalk(c,mid-vec2(1.12,3.6),6.,.096,.29,.128,.18);
     c=stalk(c,mid-vec2(-.21,3.4),1.,.067,.168,.108,.31);
@@ -289,7 +294,7 @@ void main(){
         float opacity=1.;
         if(z>3.3){
             vec2 intersection=mix(emitter.xy,point,(3.3-zLight)/(z-zLight));
-            float branch=intersection.x+1.34+.18*sin(2.1*intersection.y);
+            float branch=intersection.x+1.51+.18*sin(2.1*intersection.y);
             opacity*=1.-.82*gauss(branch*8.)*smoothstep(.0,.24,-intersection.y-.47);
         }
         mistLight+=density*light*opacity;
@@ -297,7 +302,7 @@ void main(){
     float scatter=mistLight*.017*lamp.z;
     c+=jade*scatter*(.69+.36*mist+.32*veilFog);
     illuminate(nearPoint,3.3);
-    c=spire(c,nearPoint-vec2(-1.36,-.60),.91,1.105,.92,aa*1.48,.14);
+    c=spire(c,nearPoint-vec2(-1.53,-.60),.91,1.105,.92,aa*1.48,.14);
     c=spire(c,nearPoint-vec2(-.86,-1.08),2.75,.56,.56,aa*1.68,.11);
     if(weather.z>0.){
         float drops=shower(q-3.12,38.,4.25,.056);
@@ -307,8 +312,6 @@ void main(){
     vec2 foreground=eye.xy+ray*(1.91-eye.z);
     illuminate(foreground,1.91);
     c=stalk(c,foreground-vec2(-1.95,2.23),7.,.14,-.11,.066,.06);
-    c=stalk(c,foreground-vec2(1.82,2.17),16.,.141,.16,.074,.06);
-    c=spire(c,foreground-vec2(1.79,-.77),6.24,1.64,.135,.103,-.35);
     float humidity=mist*.37+.43*veilFog;
     c+=vec3(.012,.058,.048)*humidity*(.11+.72*hazeTop);
     c*=1.-.64*smoothstep(.31,1.15,length(q*vec2(.91,1.45)));

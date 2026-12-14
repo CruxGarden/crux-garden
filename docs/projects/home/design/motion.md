@@ -2,6 +2,12 @@
 
 [Visual guide](README.md) · [Screen inventory](screens.md) · [Native Gyro prototype](../../../../apps/gyro/native/README.md)
 
+## Motion behind content
+
+Keep attention on Gyro and the current task. Anchor the camera and flower roots when controls are visible. Let petal tips flex and light drift through the mist like a gentle underwater current. Keep the right flower visible through its whole arc, with no closer stem or flower crossing it. Preserve deliberate moves between layouts.
+
+Home eases into the full camera movement as the interface recedes for idle exploration. The Installer and homepage keep the quiet composition. Check a whole turn in daylight and at night, including the return from idle. Reduced motion still takes precedence.
+
 ## Recognition and depth
 
 ![Idle beside Delighted, with the same white pearl and a more colorful glass edge](screens/joy.jpg)

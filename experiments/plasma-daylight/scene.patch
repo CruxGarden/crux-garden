@@ -8,28 +8,29 @@
 +    float framing; // signed amount of room made for the content column
      float bloom;
      float travel;
-@@ -13,8 +16,13 @@
+@@ -13,4 +16,6 @@
  };
 
 +layout(binding=1) uniform sampler2D farField;
 +
  // A forest of chiral membranes, growing in a green-black void.
  const float turn=6.28318530718;
- float phase;
+@@ -18,4 +23,7 @@
+ float stillness;
  float sun;
 +float sift;
 +float day;
 +float gold;
  float wind;
  vec3 canopy;
-@@ -22,5 +30,5 @@
+@@ -23,5 +31,5 @@
  vec3 emitter;
  float incident;
 -const vec3 jade=vec3(.42,.96,.84);
 +vec3 jade;
  void illuminate(vec2 position,float z){
      vec3 delta=emitter-vec3(position,z);
-@@ -57,6 +65,9 @@
+@@ -58,6 +66,9 @@
 
  vec3 opal(float t){
 -    vec3 color=.545+.455*cos(vec3(2.53,.91,-.065)+t);
@@ -41,7 +42,7 @@
 +    return mix(night,film*vec3(1.02,.98,1.11)+vec3(.084,.102,.13),smoothstep(.11,.84,dawn));
  }
 
-@@ -71,13 +82,17 @@
+@@ -72,13 +83,17 @@
      float edge=gauss(h/(blur+.18*r));
      float side=smoothstep(-r,r,x);
 -    vec3 shadow=vec3(.008,.020,.019)*(.8+.42*side);
@@ -62,7 +63,7 @@
 +    lit+=day*vec3(.012,.034,.021)*smoothstep(.06,.29,strength)*sin(side*26.+.4*sin(seed+t));
      return mix(base,lit,mask);
  }
-@@ -134,7 +149,15 @@
+@@ -135,7 +150,15 @@
      body+=a*incident*(oil*.28*scatter+mix(oil,jade,.48)*(.71*rim+.18*gill+.33*glint))*smoothstep(.0,.6,y);
      // Folded petal tips transmit the skylight. Wet ridges catch the pearl.
 -    body+=canopy*a*(.27+.68*rim+.21*gill)*(.32+.68*y);
@@ -80,7 +81,7 @@
 +    return mix(base,lamina,coverage);
  }
 
-@@ -173,11 +196,36 @@
+@@ -175,4 +198,19 @@
  }
 
 +// Gather a circular pupil in linear light. Sample the low resolution rear
@@ -100,6 +101,8 @@
 +
  void main(){
      phase=turn*clockTime/24.;
+@@ -181,9 +219,19 @@
+     stillness=smoothstep(.0,1.,lamp.w);
      vec2 q=(qt_TexCoord0-.5)*vec2(resolution.x/resolution.y,-1.);
 -    sun=weather.x*(1.-.87*weather.z);
 +    day=smoothstep(.17,.99,dawn);
@@ -109,7 +112,8 @@
      wind=weather.y*(.84+.16*sin(clockTime*2.7));
 -    canopy=vec3(.44,.55,.29)*sun+vec3(.45,.59,.75)*weather.w;
 +    canopy=vec3(.78,1.,.36)*sun+gold*vec3(.48,.21,.056)+vec3(.45,.59,.75)*weather.w;
-     vec3 eye=vec3(.24*sin(phase),.035*cos(phase),.221*cos(phase)+.37*travel);
+     vec2 orbit=mix(vec2(sin(phase),cos(phase)),vec2(0.,1.),stillness);
+     vec3 eye=vec3(.24*orbit.x,.035*orbit.y,.221*orbit.y+.37*travel);
 +    // Dolly from the flower to the Home composition. All layers and the light
 +    // share the same world-space displacement and keep perspective parallax.
 +    // The near bloom frames the left edge in open Home. For a split view
@@ -117,9 +121,9 @@
 +    float split=abs(framing);
 +    eye.xy+=vec2(.53,.22)*lamp.w+vec2(-1.67,.73)*split;
 +    eye.x-=.12*framing;
-     vec2 ray=q-vec2(.023*sin(phase),-.011*travel);
-     vec2 drift=vec2(cos(phase),sin(phase));
-@@ -205,75 +253,149 @@
+     vec2 ray=q-vec2(.023*orbit.x,-.011*travel);
+     vec2 drift=mix(vec2(cos(phase),sin(phase)),vec2(1.,0.),.65*stillness);
+@@ -211,74 +259,148 @@
      fog+=vec3(.064,.132,.18)*weather.z*(.28+high)*veilFog;
      fog+=vec3(.26,.39,.52)*weather.w*hazeTop*(.33+.57*mist);
 -    vec3 c=fog;
@@ -143,6 +147,28 @@
 -    }
 -    c=mix(c,fog,veilFog*.52);
 -    // Mature, taller specimens interlace far above the focal plane.
+-    for(int i=0;i<3;++i){
+-        float k=float(i);
+-        float z=11.7-1.37*k;
+-        vec2 stemPlane=eye.xy+ray*(z-eye.z);
+-        for(int j=0;j<7;++j){
+-            float n=float(j);
+-            float id=hash(vec2(n+3.,k+3.2));
+-            float seed=id*31.+k;
+-            float waist=.04+.38*id*id;
+-            float x0=(n-3.)*2.71+2.6*id;
+-            float lean=.23*sin(9.*seed);
+-            float signY=mod(n+k,3.)==0.?-1.:1.;
+-            vec2 loc=vec2(stemPlane.x-x0,signY*stemPlane.y-8.);
+-            float center=loc.x+.21*sin(.85*loc.y+seed+.11*sin(phase+seed))
+-                +.82*cos(.39*loc.y+seed)+lean*loc.y;
+-            float r=waist*(1.+.38*sin(1.5*loc.y+seed)+.2*cos(3.*loc.y+seed));
+-            float dist=abs(center)-r;
+-            float soft=.085+.18*id;
+-            float rim=gauss((dist-.23*soft)/soft);
+-            vec3 trunk=vec3(.004,.018,.018)+vec3(.025,.068,.063)*rim*(.33+id);
+-            trunk+=canopy*rim*.11*high;
+-            c=mix(c,trunk,(.34+.34*id)*inside(dist,soft));
 +    // The light comes through leaves above and behind the observer.
 +    vec2 vault=vec2(q.x-.43*q.y,q.y);
 +    float fold=haze(vault*vec2(8.,3.)+.18*drift+mist*.85);
@@ -186,7 +212,8 @@
 +            float d=abs(p.x)-radius-.32*flare;
 +            float silhouette=inside(d,z*.019)*inside(p.y-.63,z*.018)*inside(abs(fract(x)-.5)-.38,.12);
 +            c=mix(c,mix(vec3(.005,.024,.023),vec3(.024,.164,.098),day),silhouette*(.16+.10*layer));
-+        }
+         }
+-        c=mix(c,fog,.09+.12*veilFog);
 +        c=mix(c,fog,veilFog*.52);
 +        // Mature, taller specimens interlace far above the focal plane.
 +        for(int i=0;i<3;++i){
@@ -230,7 +257,17 @@
 +        c+=honey*(.19*halo+.38*core)*(.61+.39*sift);
 +        fragColor=vec4(c,1.)*qt_Opacity;
 +        return;
-+    }
+     }
+-    vec2 back=eye.xy+ray*(8.4-eye.z);
+-    illuminate(back,8.4);
+-    c=spire(c,back-vec2(-3.46,-1.34),.7,1.21,.11,.14,-.22);
+-    c=spire(c,back-vec2(2.65,-1.09),1.,1.4,.11,.16,.18);
+-    c=spire(c,back-vec2(-5.43,1.49),2.,1.11,.12,.16,-.13);
+-    c=spire(c,back-vec2(5.53,1.45),.16,1.21,.18,.13,-.18);
+-    c=spire(c,back-vec2(1.18,1.36),5.17,1.7,.052,.18,.16);
+-    c=spire(c,back-vec2(-1.35,-2.48),8.62,1.44,.063,.16,.29);
+-    c=spire(c,back-vec2(4.41,-2.55),13.4,1.51,.081,.15,-.21);
+-    c=mix(c,fog,veilFog*.25);
 +    vec3 c=lens(qt_TexCoord0);
 +    // Unresolved glints in the high canopy form faint circles of confusion.
 +    for(int i=0;i<2;i++){
@@ -244,74 +281,35 @@
 +        float glint=smoothstep(.44,.88,r)*(.68+.32*cos(phase+r*51.));
 +        c+=disc*glint*(gold*halo*vec3(.19,.127,.057)+day*high*vec3(.119,.147,.052));
 +    }
-+    vec2 mid=eye.xy+ray*(5.-eye.z);
-+    illuminate(mid,5.);
+     vec2 mid=eye.xy+ray*(5.-eye.z);
+     illuminate(mid,5.);
+-    c=spire(c,mid-vec2(2.18,-1.38),.27,1.41,.31,.035,-.35);
 +    // The outer hoop reaches about .24 frame heights from the pearl.
 +    // Keep the mobile tips outside it and fall back to the unlit haze
 +    // near the silhouette as Home moves. Release the reserve in idle.
 +    float reserve=lamp.w*(1.-smoothstep(.263,.362,length(q-lightQ)));
 +    vec3 clearingColor=c;
-+    c=spire(c,mid-vec2(2.02+.39*(lamp.w-split),-1.38),.27,1.41,.31,.035,-.35);
-+    c=spire(c,mid-vec2(-3.23,-1.49),.66,.93,.20,.057,.21);
++    c=spire(c,mid-vec2(2.18+.39*(lamp.w-split),-1.38),.27,1.41,.31,.035,-.35);
+     c=spire(c,mid-vec2(-3.23,-1.49),.66,.93,.20,.057,.21);
+-    c=stalk(c,mid-vec2(-3.37,3.6),5.,.48,.06,.064,.22);
+-    c=stalk(c,mid-vec2(1.12,3.6),6.,.096,.29,.128,.18);
+-    c=stalk(c,mid-vec2(-.21,3.4),1.,.067,.168,.108,.31);
+-    c=stalk(c,mid-vec2(-2.05,3.7),1.72,.073,-.11,.044,.21);
 +    c=mix(c,clearingColor,reserve);
-+    c=stalk(c,mid-vec2(3.73,4.1),11.,.26,-.19,.124,.22);
 +    c=stalk(c,mid-vec2(-3.37,3.6),5.,.48,.06,.12,.22);
 +    c=stalk(c,mid-vec2(1.12,3.6),6.,.096,.29,.201,.18);
 +    c=stalk(c,mid-vec2(-.21,3.4),1.,.067,.168,.186,.31);
 +    c=stalk(c,mid-vec2(-2.05,3.7),1.72,.073,-.11,.161,.21);
-+    c=mix(c,fog,veilFog*.18);
+     c=mix(c,fog,veilFog*.18);
+-    c*=1.-.53*gauss(length((q-vec2(.23,.04))*vec2(2.4,2.19)));
 +    c+=vec3(.39,.36,.12)*key*pool*(.26+.54*clearing)*(.54+.46*fleck);
 +    c+=honey*(.076+.26*core)*halo*(.39+.65*fold);
 +    c*=1.-day*.58*gauss(length(q-lightQ)*3.8)*min(1.,lamp.z);
 +    c*=1.-day*.33*gauss(length((q-vec2(.19*framing,.03))*vec2(3.9,4.)));
 +    c+=day*vec3(.022,.16,.114)*gauss(length((q-vec2(-.53,.015))*vec2(3.,3.)));
 +    // Seeds at different depths. Slow closed paths keep the 24-second drift seamless.
-     for(int i=0;i<3;++i){
-         float k=float(i);
--        float z=11.7-1.37*k;
--        vec2 stemPlane=eye.xy+ray*(z-eye.z);
--        for(int j=0;j<7;++j){
--            float n=float(j);
--            float id=hash(vec2(n+3.,k+3.2));
--            float seed=id*31.+k;
--            float waist=.04+.38*id*id;
--            float x0=(n-3.)*2.71+2.6*id;
--            float lean=.23*sin(9.*seed);
--            float signY=mod(n+k,3.)==0.?-1.:1.;
--            vec2 loc=vec2(stemPlane.x-x0,signY*stemPlane.y-8.);
--            float center=loc.x+.21*sin(.85*loc.y+seed+.11*sin(phase+seed))
--                +.82*cos(.39*loc.y+seed)+lean*loc.y;
--            float r=waist*(1.+.38*sin(1.5*loc.y+seed)+.2*cos(3.*loc.y+seed));
--            float dist=abs(center)-r;
--            float soft=.085+.18*id;
--            float rim=gauss((dist-.23*soft)/soft);
--            vec3 trunk=vec3(.004,.018,.018)+vec3(.025,.068,.063)*rim*(.33+id);
--            trunk+=canopy*rim*.11*high;
--            c=mix(c,trunk,(.34+.34*id)*inside(dist,soft));
--        }
--        c=mix(c,fog,.09+.12*veilFog);
--    }
--    vec2 back=eye.xy+ray*(8.4-eye.z);
--    illuminate(back,8.4);
--    c=spire(c,back-vec2(-3.46,-1.34),.7,1.21,.11,.14,-.22);
--    c=spire(c,back-vec2(2.65,-1.09),1.,1.4,.11,.16,.18);
--    c=spire(c,back-vec2(-5.43,1.49),2.,1.11,.12,.16,-.13);
--    c=spire(c,back-vec2(5.53,1.45),.16,1.21,.18,.13,-.18);
--    c=spire(c,back-vec2(1.18,1.36),5.17,1.7,.052,.18,.16);
--    c=spire(c,back-vec2(-1.35,-2.48),8.62,1.44,.063,.16,.29);
--    c=spire(c,back-vec2(4.41,-2.55),13.4,1.51,.081,.15,-.21);
--    c=mix(c,fog,veilFog*.25);
--    vec2 mid=eye.xy+ray*(5.-eye.z);
--    illuminate(mid,5.);
--    c=spire(c,mid-vec2(2.02,-1.38),.27,1.41,.31,.035,-.35);
--    c=spire(c,mid-vec2(-3.23,-1.49),.66,.93,.20,.057,.21);
--    c=stalk(c,mid-vec2(3.73,4.1),11.,.26,-.19,.072,.22);
--    c=stalk(c,mid-vec2(-3.37,3.6),5.,.48,.06,.064,.22);
--    c=stalk(c,mid-vec2(1.12,3.6),6.,.096,.29,.128,.18);
--    c=stalk(c,mid-vec2(-.21,3.4),1.,.067,.168,.108,.31);
--    c=stalk(c,mid-vec2(-2.05,3.7),1.72,.073,-.11,.044,.21);
--    c=mix(c,fog,veilFog*.18);
--    c*=1.-.53*gauss(length((q-vec2(.23,.04))*vec2(2.4,2.19)));
++    for(int i=0;i<3;++i){
++        float k=float(i);
 +        vec2 grid=(q+eye.xy*.052*(k+1.))*vec2(15.-3.*k,11.-2.*k)+drift*.18+35.7*k;
 +        vec2 cell=floor(grid);
 +        float rnd=hash(cell+13.);
@@ -334,22 +332,22 @@
 +    c=spire(c,crown-vec2(.52,-3.35),3.09,1.8,.134*day,.101,-.25);
      vec2 nearPoint=eye.xy+ray*(3.3-eye.z);
      float aa=(3.3-eye.z)/resolution.y;
-@@ -290,5 +412,5 @@
+@@ -295,5 +417,5 @@
          if(z>3.3){
              vec2 intersection=mix(emitter.xy,point,(3.3-zLight)/(z-zLight));
--            float branch=intersection.x+1.34+.18*sin(2.1*intersection.y);
-+            float branch=intersection.x+.15*(lamp.w-split)+1.34+.18*sin(2.1*intersection.y);
+-            float branch=intersection.x+1.51+.18*sin(2.1*intersection.y);
++            float branch=intersection.x+.15*(lamp.w-split)+1.51+.18*sin(2.1*intersection.y);
              opacity*=1.-.82*gauss(branch*8.)*smoothstep(.0,.24,-intersection.y-.47);
          }
-@@ -298,6 +420,13 @@
+@@ -303,6 +425,13 @@
      c+=jade*scatter*(.69+.36*mist+.32*veilFog);
      illuminate(nearPoint,3.3);
--    c=spire(c,nearPoint-vec2(-1.36,-.60),.91,1.105,.92,aa*1.48,.14);
+-    c=spire(c,nearPoint-vec2(-1.53,-.60),.91,1.105,.92,aa*1.48,.14);
 -    c=spire(c,nearPoint-vec2(-.86,-1.08),2.75,.56,.56,aa*1.68,.11);
 +    vec3 understory=c;
 +    float softness=lamp.w*.010;
 +    vec2 bed=nearPoint+vec2(.15*(lamp.w-split),0.);
-+    c=spire(c,bed-vec2(-1.36,-.60),.91,1.105-.18*lamp.w-.115*split,.92,aa*1.48+softness,.14);
++    c=spire(c,bed-vec2(-1.53,-.60),.91,1.105-.18*lamp.w-.115*split,.92,aa*1.48+softness,.14);
 +    c=spire(c,bed-vec2(-.86,-1.08),2.75,.56,.56,aa*1.68+softness,.11);
 +    // Keep cuts in the silhouette but soften the reflective ridges at Home.
 +    vec3 reflected=max(c-understory,vec3(0.));
@@ -357,13 +355,11 @@
 +    c=mix(c,understory,reserve);
      if(weather.z>0.){
          float drops=shower(q-3.12,38.,4.25,.056);
-@@ -307,10 +436,10 @@
+@@ -312,8 +441,8 @@
      vec2 foreground=eye.xy+ray*(1.91-eye.z);
      illuminate(foreground,1.91);
 -    c=stalk(c,foreground-vec2(-1.95,2.23),7.,.14,-.11,.066,.06);
 +    c=stalk(c,foreground-vec2(-1.95-lamp.w,2.23),7.,.14,-.11,.066,.06);
-     c=stalk(c,foreground-vec2(1.82,2.17),16.,.141,.16,.074,.06);
-     c=spire(c,foreground-vec2(1.79,-.77),6.24,1.64,.135,.103,-.35);
      float humidity=mist*.37+.43*veilFog;
      c+=vec3(.012,.058,.048)*humidity*(.11+.72*hazeTop);
 -    c*=1.-.64*smoothstep(.31,1.15,length(q*vec2(.91,1.45)));
