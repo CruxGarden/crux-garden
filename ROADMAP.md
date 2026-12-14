@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape) and [idle shadows](experiments/plasma-daylight/README.md#art-direction).** Native Home preserves the vignette while revealing rain and mist beside the left bloom. Compare the optional speaker and headphone pulses with the same Vesper bed. Normal rotation and default sound are unchanged. Feature branch only.
+
 **December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has flatter, softer leaf rain and an optional ambient hum called Vesper. The default has no drone. Pending listening review. No public release.
 
 **December 13 · [Wind and rain](experiments/plasma-daylight/README.md#weather).** Home now demonstrates weather-driven gusts, delayed plant motion and vertical rain at four depths. Feature branch only.
@@ -219,6 +221,8 @@ These are examples from brainstorming. The quest sequence, rewards and ending ar
 Daniel also imagines an alternate reality game (ARG) hidden in the experience, built around the search for the legendary Crux Garden. Keep the clues and their relationship to the optional story open for him to develop. One possible ending raised in conversation is that you grow the very Garden you set out to find. That remains a possibility. What corrupted the tool, what became of the inventor, why Gyro survived, and what the new life growing from the ruins means are all unanswered.
 
 ## Plasma Mood
+
+**Gyro’s voice · listening study.** The speed of the rings controls a pulse with a steady center pitch. Try a shared envelope on TV speakers and a split sine pair on headphones. Decide whether Gyro should use it during particular interactions after listening. The forest and weather continue independently.
 
 **Wind direction · December 13.** Make the garden feel like a place by showing one event affecting its surroundings. Wind strength follows the weather automatically. Leave lulls between gusts. Let moving mist lead, then let petals, stems and the canopy respond at different speeds while keeping the roots planted. Preserve clear separation between slowly drifting snow and vertical rain with elongated glints. Keep the viewpoint and controls stable.
 

@@ -35,6 +35,8 @@ These consecutive runs include synchronous readback. A separate trial with the e
 
 ## Art direction
 
+**Idle shadows.** Keep the intimate vignette. At `--ambient --midnight --rain --still 17.25`, look for rain and layers of mist to the left of the large flower. A close stalk used to block even the nearest rain as the camera moved. The remaining bank recedes gently as the panels fade. Check the full trip into and out of the flowers with `--idle-tour`.
+
 Keep the viewer **inside** the forest. Leave the horizon hidden. Let yellow-green light penetrate the upper mist, hold deep jade between the stems and allow the more distant flowers to disappear into haze. A few suspended particles give the eye a depth reference. The earlier regular fern shapes at the frame edges looked artificial and were removed.
 
 Gyro and the flowers share the same iridescent film. Preserve narrow gold and violet edges against the greener light. A gentle camera move follows the transition between Home and exploration. The upper flowers, near bloom and background move at different rates. Keep that depth when simplifying the shader.
@@ -126,6 +128,8 @@ Home follows the local civil clock by default. In **Settings → Light**, choose
 The panel surface, selection, focus and ink follow the same light as the forest. Keep pale text throughout the cycle to avoid a mid-fade reversal. The clock wraps smoothly through midnight. A manual change follows the shorter arc over eight seconds. Selecting again starts from the intermediate light. Reduced motion skips manual fades.
 
 ### Soundscape
+
+**Gyro’s pulse · optional listening study.** Daniel suggested giving Gyro a voice tied to its rotation. Vesper belongs to the garden. Gyro carries a quiet F♯3 with a slight stereo shift as it moves. At normal speed one turn takes 24 seconds and the sound pulses once per second. With `--gyro-binaural` the two ears receive pitches equally spaced around 185 Hz. With `--gyro-pulse` both speakers carry the same gently modulated tone, so the pulse survives a mono mix. Use the [comparison in Home](../../apps/home-desktop/README.md#garden-audio) to hear speed changes. Keep it optional pending listening in a room and on headphones.
 
 Let the listener settle into a place. Keep it mostly familiar with a hint of something strange under the water. Leave time to daydream. Listen to the irregular patter on individual leaves above the diffuse rain. Leave the distant thunder soft, even in Storm. Keep the natural motion of a drop or a gust while the larger changes unfold over minutes.
 

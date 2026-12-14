@@ -7,6 +7,7 @@
 #include <QQuickWindow>
 #include <QRandomGenerator>
 #include <QTimer>
+#include <QVector2D>
 #include <QVector4D>
 #include <atomic>
 #include <cstring>
@@ -34,6 +35,10 @@ inline Scene listen(const QQuickWindow *window) {
     scene.lightning = weather.w();
     scene.snow = window->property("snowfall").toFloat();
     scene.presence = 1 - .58f * window->property("shot").toFloat();
+    scene.pulseRate = window->property("pulseRate").toFloat();
+    scene.binaural = window->property("binaural").toBool();
+    if (scene.pulseRate > 0)
+        scene.pan = 2 * window->property("lampPosition").value<QVector2D>().x() - 1;
     auto wind = [&](const char *name) {
         auto value = window->property(name);
         if (!value.isValid())

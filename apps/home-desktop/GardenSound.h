@@ -14,6 +14,8 @@ struct Scene {
     float daylight = 0, rain = 0, snow = 0, lightning = 0;
     float wind[2] = {};
     float presence = 1;
+    float pulseRate = 0, pan = 0;
+    bool binaural = false;
 };
 
 struct Stereo {
@@ -481,12 +483,45 @@ public:
     }
 };
 
+// Gyro has its own voice, independent of the weather and Vesper. Use a
+// quiet F#3 between Vesper's D and A. Only the separation follows motion.
+class GyroPulse {
+    double carrier = 0, beat = 0;
+    Pole speed, gain, position;
+
+public:
+    bool audible() const { return gain.value > 1.e-7f; }
+    Stereo next(float dt, const Scene &target) {
+        const float rate = speed.next(std::clamp(target.pulseRate, 0.f, 4.f), dt * 10);
+        const float level = gain.next(target.pulseRate > 0 ? .010f : 0.f, dt * 1.4f);
+        const float pan = position.next(std::clamp(target.pan, -1.f, 1.f), dt * 5);
+        carrier += 185.0 * dt;
+        carrier -= int(carrier);
+        // Two beat periods keep both half-offset phases continuous at wrap.
+        beat += rate * dt;
+        if (beat >= 2)
+            beat -= 2;
+        const float phase = float(carrier), offset = float(beat * .5);
+        Stereo voice;
+        if (target.binaural) {
+            voice = {wave(phase - offset), wave(phase + offset)};
+        } else {
+            // Common envelope survives downmixing or listening off-axis.
+            float tone = wave(phase) * (.96f + .37f * wave(float(beat) + .25f));
+            voice = {tone, tone};
+        }
+        auto balance = Stereo::pan(.72f * pan);
+        return {level * balance.l * voice.l, level * balance.r * voice.r};
+    }
+};
+
 class Sound {
     const int rate;
     const float dt;
     Noise rng;
     Phrasing phrase;
     Canopy canopy;
+    GyroPulse pulse;
     std::optional<Hum> hum;
     std::optional<Granular> grains;
     Scene scene;
@@ -668,6 +703,8 @@ public:
             Stereo mix = (bed + halo + voice * .43f + taps * .69f + patter + space) * scene.presence;
             if (hum)
                 mix = mix + hum->next(bed) * scene.presence;
+            if (target.pulseRate > 0 || pulse.audible())
+                mix = mix + pulse.next(dt, target) * scene.presence;
             *stereo++ = output(0, mix.l);
             *stereo++ = output(1, mix.r);
         }

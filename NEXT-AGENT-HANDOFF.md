@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 13 · [Gyro’s pulse](experiments/plasma-daylight/README.md#soundscape) and [idle shadows](experiments/plasma-daylight/README.md#art-direction).** Native Home preserves the vignette while revealing rain and mist beside the left bloom. Compare the optional speaker and headphone pulses with the same Vesper bed. Normal rotation and default sound are unchanged. Feature branch only.
+
+Try `--ambient --midnight --rain --hum --pulse-tour --sound` with `--gyro-pulse`, `--gyro-binaural` or neither. See the [native controls](apps/home-desktop/README.md#garden-audio). Review on headphones and TV before setting defaults. Desktop and device sources matched. Verified macOS Release scene, demo, smoke, silent audio stream, 19 QML tests, sanitized synthesis tests at 44.1 and 48 kHz, matched stills, the idle transition, repeatable PCM and decoded 60 fps exports. Physical TV and headphone listening, Windows and Fedora remain open. Keep previews outside Git.
+
 **December 13 · [Vesper and softer rain](experiments/plasma-daylight/README.md#soundscape).** For the new listening candidate use `--ambient --midnight --hum --rain --sound` in native Home. The earlier drones felt dull to Daniel. He wants a sense of ancient life and a calm, uplifting mystery. The new hum holds a single open harmony with slow stereo reflections. The default has no tonal bed. Nine quieter, slower leaf sounds replace the low thump in the patter. Compare with `--calm` or omit `--hum` to isolate the rain. Review the sound before revisiting the provisional timings. No release.
 
 **Checks.** Desktop and device sources matched. macOS Release scene, demo, storm smoke, silent Qt audio, repeatable PCM capture, 19 QML checks and sanitized synthesis tests passed. Heard excerpts and measured the renders. TV, headphones, Windows and Fedora playback still need evaluation. Keep listening files outside Git.

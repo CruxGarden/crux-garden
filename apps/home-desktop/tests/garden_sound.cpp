@@ -43,6 +43,50 @@ static Meter check(Scene scene, int rate) {
     return levels;
 }
 
+static void checkPulse(int rate) {
+    const float dt = 1.f / rate;
+    for (bool headphones : {false, true}) {
+        GyroPulse pulse;
+        Scene scene;
+        scene.binaural = headphones;
+        Stereo prev;
+        for (float hz : {1.f, 3.f, 0.f}) {
+            scene.pulseRate = hz;
+            int left = 0, right = 0, peaks = 0;
+            float peak = 0;
+            bool high = false;
+            for (int i = 0; i < rate * 4; ++i) {
+                auto v = pulse.next(dt, scene);
+                require(std::abs(v.l - prev.l) < .001f && std::abs(v.r - prev.r) < .001f,
+                        "continuous phase through speed changes");
+                if (!headphones)
+                    require(v.l == v.r, "shared speaker pulse at center");
+                if (i >= 2 * rate) {
+                    left += prev.l < 0 && v.l >= 0;
+                    right += prev.r < 0 && v.r >= 0;
+                }
+                // Ten milliseconds span at least one carrier cycle. Establish
+                // the envelope during warmup before counting rising edges.
+                peak = std::max(peak, std::abs(v.l));
+                if ((i + 1) % (rate / 100) == 0) {
+                    if (i >= 2 * rate && !high && peak > .008f)
+                        ++peaks;
+                    if (peak > .008f || peak < .006f)
+                        high = peak > .008f;
+                    peak = 0;
+                }
+                prev = v;
+            }
+            if (hz == 0)
+                require(std::abs(prev.l) + std::abs(prev.r) < .0001f, "stopped rings fade out");
+            else if (headphones)
+                require(right - left == 2 * hz && right + left == 740, "stable pitch, split follows rings");
+            else
+                require(peaks == 2 * hz, "speaker envelope follows rings");
+        }
+    }
+}
+
 static void checkHum(int rate) {
     Sound a(rate, 1, Texture::Hum), b(rate, 1, Texture::Hum), dry(rate, 1);
     Scene scene;
@@ -108,6 +152,7 @@ int main() {
     for (int rate : {44100, 48000}) {
         checkTextures(rate);
         checkHum(rate);
+        checkPulse(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);
         auto cold = check(snow, rate);
