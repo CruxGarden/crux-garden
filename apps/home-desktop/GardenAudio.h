@@ -38,16 +38,13 @@ inline Scene listen(const QQuickWindow *window) {
     scene.presence = 1 - .58f * window->property("shot").toFloat();
     if (window->property("audibleGyro").toBool()) {
         scene.balance = window->property("soloGyro").toBool() ? Balance::Solo : Balance::Gyro;
+        scene.low = window->property("lowVoice").toBool();
         scene.binaural = window->property("binaural").toBool();
         scene.phased = window->property("phaseSweep").toBool();
         scene.pan = 2 * window->property("lampPosition").value<QVector2D>().x() - 1;
         const auto a = window->property("ringAngles").value<QVector3D>();
         scene.size = window->property("gyroSize").toFloat();
-        if (window->property("airyChirp").toBool())
-            scene.chirp = Chirp::Air;
-        else if (window->property("chirp").toBool())
-            scene.chirp = Chirp::Warm;
-        scene.crossings(a.x(), a.y(), a.z(), window->property("ringSpeed").toFloat());
+        scene.crossings(a.x(), a.y(), a.z());
     }
     auto wind = [&](const char *name) {
         auto value = window->property(name);

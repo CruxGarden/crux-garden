@@ -46,90 +46,66 @@ static Meter check(Scene scene, int rate) {
 static void checkPulse(int rate) {
     const float dt = 1.f / rate;
     for (bool headphones : {false, true}) {
-        GyroPulse pulse;
-        Scene scene;
-        scene.balance = Balance::Solo;
-        scene.binaural = headphones;
-        scene.phased = headphones;
-        Stereo prev;
-        // Accelerate through one turn, checking all three pairs of passes.
-        // No pulse clock or speed is supplied to the synth.
-        int hits = 0;
-        bool high = false;
-        double energy = 0, sides = 0;
-        const int block = rate / 100;
-        for (int i = 0; i < 12 * rate; ++i) {
-            if (i % block == 0) {
-                const float time = i / (12.f * rate);
-                const float angle = tau * time * (.5f + .5f * time);
-                scene.crossings(-1.104f - angle, -1.104f + angle, -angle);
-            }
-            auto v = pulse.next(dt, scene);
-            require(std::abs(v.l - prev.l) < .001f && std::abs(v.r - prev.r) < .001f,
-                    "continuous waveform through speed changes");
-            sides += (v.l - v.r) * (v.l - v.r);
-            energy += v.l * v.l;
-            if ((i + 1) % block == 0) {
-                float rms = std::sqrt(energy / block);
-                if (!high && rms > .006f) {
+        for (bool low : {false, true}) {
+            GyroPulse pulse, distant, hidden;
+            Scene scene;
+            scene.balance = Balance::Solo;
+            scene.binaural = headphones;
+            scene.low = low;
+            scene.phased = low;
+            Stereo prev;
+            double left = 0, right = 0, sides = 0;
+            int hits = 0, leftCycles = 0, rightCycles = 0;
+            bool aligned = false;
+            // Two full revolutions, including the wrap through the logo.
+            for (int frame = 0; frame < 1440; ++frame) {
+                const float a = tau * (frame % 720) / 720;
+                scene.crossings(-1.104f - a, -1.104f + a, -a);
+                const float relative = 2 * scene.earPhase;
+                const bool inPhase = std::abs(relative - std::round(relative)) < .01f;
+                if (headphones && inPhase && !aligned) {
+                    require(scene.crossing > .99f, "beat aligned with visible crossing");
                     ++hits;
-                    high = true;
                 }
-                if (rms < .004f)
-                    high = false;
-                if (scene.crossing > .98f)
-                    require(high, "sound rises when a ring crosses the orb");
-                if (scene.crossing < .03f)
-                    require(!high, "no extra beat between crossings");
-                energy = 0;
+                aligned = inPhase;
+                for (int j = 0; j < rate / 60; ++j) {
+                    scene.size = .68f;
+                    auto v = pulse.next(dt, scene);
+                    scene.size = .34f;
+                    auto far = distant.next(dt, scene);
+                    scene.size = 0;
+                    require(hidden.next(dt, scene).l == 0, "hidden Gyro is silent");
+                    require(std::abs(v.l - 2 * far.l) < 1.e-6f, "gain follows distance");
+                    require(std::abs(v.l - prev.l) < .001f && std::abs(v.r - prev.r) < .001f,
+                            "continuous phase across visual seam");
+                    sides += (v.l - v.r) * (v.l - v.r);
+                    left += v.l * v.l;
+                    right += v.r * v.r;
+                    leftCycles += prev.l < 0 && v.l >= 0;
+                    rightCycles += prev.r < 0 && v.r >= 0;
+                    prev = v;
+                }
+                // Neither ear should drop away between passes after startup.
+                if (frame % 6 == 5) {
+                    if (frame > 90) {
+                        for (double power : {left, right}) {
+                            const double rms = std::sqrt(power * 10 / rate);
+                            require(rms > .0032 && rms < .0052, "sustained drone in both ears");
+                        }
+                    }
+                    left = right = 0;
+                }
             }
-            prev = v;
+            require(headphones ? sides > 0 && hits == 12 : sides == 0, "six stereo beats per turn");
+            require(std::abs((rightCycles - leftCycles) - (headphones ? 12 : 0)) <= 1,
+                    "carrier separation follows rotation");
+            require(std::abs((leftCycles + rightCycles) / 48. - (low ? 146.83 : 185.)) < .1,
+                    "stable center pitch");
+            scene.balance = Balance::Garden;
+            for (int i = 0; i < rate * 4; ++i)
+                pulse.next(dt, scene);
+            require(!pulse.audible(), "disabled voice fades out");
         }
-        require(hits == 6, "one swell per crossing");
-        require(headphones ? sides > 0 : sides == 0, "stereo phase only in headphone mode");
-        scene.balance = Balance::Garden;
-        for (int i = 0; i < rate * 4; ++i)
-            prev = pulse.next(dt, scene);
-        require(!pulse.audible(), "disabled pulse fades out");
-    }
-}
-
-static void checkChirps(int rate) {
-    for (auto mode : {Chirp::Warm, Chirp::Air}) {
-        Scene scene;
-        scene.balance = Balance::Solo;
-        scene.chirp = mode;
-        scene.crossings(0, 0, 0);
-        require(scene.crossing < .0001f, "no call on face-on rings");
-        GyroPulse home, distant, hidden;
-        int hits = 0;
-        bool high = false;
-        double power = 0;
-        const int block = rate / 60;
-        for (int frame = 0; frame < 480; ++frame) {
-            const float angle = tau * frame / 480;
-            scene.crossings(-1.104f - angle, -1.104f + angle, -angle, 3);
-            if (scene.crossing > .9f && !high)
-                ++hits;
-            high = scene.crossing > .9f;
-            double energy = 0;
-            for (int i = 0; i < block; ++i) {
-                scene.size = .68f;
-                float a = home.next(1.f / rate, scene).l;
-                scene.size = .34f;
-                float b = distant.next(1.f / rate, scene).l;
-                scene.size = 0;
-                require(hidden.next(1.f / rate, scene).l == 0, "hidden Gyro is silent");
-                require(std::abs(a - 2 * b) < 1.e-6f, "distance scales only the voice");
-                energy += a * a;
-            }
-            if (high)
-                require(energy > .001, "audible at the crossing");
-            if (scene.crossing < .00001f)
-                require(energy < .00001, "rest between chirps");
-            power += energy;
-        }
-        require(hits == 6 && power > 0, "six calls per turn");
     }
 }
 
@@ -225,7 +201,6 @@ int main() {
         checkHum(rate);
         checkPulse(rate);
         checkBalance(rate);
-        checkChirps(rate);
         auto clear = check({}, rate);
         auto wet = check(rain, rate);
         auto cold = check(snow, rate);

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 13 · [Gyro’s voice](experiments/plasma-daylight/README.md#soundscape).** Two softer chirps follow the same six ring crossings per turn. Gyro sounds quieter when it moves into the garden. Keep Vesper separate. Optional listening studies on the feature branch.
+**December 13 · [Gyro’s voice](experiments/plasma-daylight/README.md#soundscape).** Keep the drone continuous and the binaural beat locked to the six crossings. Compare two pitches and two textures. Vesper stays separate. Optional native study on the feature branch.
 
 **December 13 · [Plasma soundscape](experiments/plasma-daylight/README.md#soundscape).** Native Home has flatter, softer leaf rain and an optional ambient hum called Vesper. The default has no drone. Pending listening review. No public release.
 
@@ -222,7 +222,7 @@ Daniel also imagines an alternate reality game (ARG) hidden in the experience, b
 
 ## Plasma Mood
 
-**Gyro’s voice · listening study.** Keep the six unevenly spaced crossings. Daniel wants a softer chirping voice that recedes with Gyro. Compare the lower, rounded call and higher, shorter chirp at Home and in the garden. Keep the plain and phased sines for comparison. No default voice selected.
+**Gyro’s voice · listening study.** Daniel wants a steady, organic and futuristic sound that recedes with Gyro. Retire the isolated calls. Keep the headphone beat tied to the ring crossings. Compare D3 and F♯3 as pure sine waves and with breath and moving overtones. Pitch and timbre remain open.
 
 **Wind direction · December 13.** Make the garden feel like a place by showing one event affecting its surroundings. Wind strength follows the weather automatically. Leave lulls between gusts. Let moving mist lead, then let petals, stems and the canopy respond at different speeds while keeping the roots planted. Preserve clear separation between slowly drifting snow and vertical rain with elongated glints. Keep the viewpoint and controls stable.
 

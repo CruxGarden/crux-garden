@@ -29,9 +29,9 @@ For a listening comparison, start with `--ambient --midnight --rain --sound`. Th
 
 Use the same flags with `--soundtrack` for a repeatable comparison. The base weather and the granular effect use separate random streams. All three listening studies are off by default.
 
-**Gyro’s chirps.** For a low, rounded call, use `--home --midnight --calm --pulse-tour --sound --gyro-solo --gyro-chirp`. Substitute `--gyro-air` for `--gyro-chirp` for a shorter, higher call. Replace `--home` with `--idle-tour` to hear Gyro drift away and return. Omit `--gyro-solo` to hear the forest too. Both studies exclude Vesper.
+**Gyro’s sustained voice.** On stereo headphones try `--home --midnight --calm --pulse-tour --sound --gyro-solo --gyro-binaural`. Both ears receive a continuous tone. The relative phase follows the rings through six crossings per turn. Add `--gyro-low` for D3 (146.83 Hz) instead of F♯3 (185 Hz). Independently add `--gyro-phase` for soft, breathy upper harmonics. Use `--idle-tour` in place of `--home` to judge distance.
 
-**Gyro’s pulse.** Start with `--home --midnight --calm --pulse-tour --sound --gyro-solo`. The pure tone swells as each ring passes over the pearl. Add `--gyro-phase` to hear the upper harmonics sweep through the crossing. On stereo headphones, add `--gyro-binaural` for a small phase difference between ears. To hear the quieter garden too, replace `--gyro-solo` with `--gyro-pulse`. The Gyro studies leave Vesper out even if `--hum` is set. Remove the Gyro options to audition Vesper separately.
+For speakers omit `--gyro-binaural`. This keeps a gentle shared pulse, since mixing the headphone channels together can cause cancellation. Replace `--gyro-solo` with `--gyro-pulse` to hear a quieter forest around Gyro. Vesper remains a separate study. Omit all Gyro flags to audition it with `--hum`.
 
 The tour eases the rings from half speed to 3.5 times their usual speed at 12 seconds and back over the next 12. Omit `--pulse-tour` for the normal steady turn. The weather keeps its own pace.
 
