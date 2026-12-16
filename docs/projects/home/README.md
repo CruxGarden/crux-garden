@@ -35,7 +35,7 @@ The [offline OS installer POC](../../../os/poc/README.md) boots a native Botanic
 | Media | Play and resume local music, podcasts, movies and shows. Launch a supported game, use a controller, retain saves after restart and return to Home. |
 | Smart Home | Run an evening lighting scene through Home Assistant and identify any lights that failed. |
 | Library | Search and read an offline collection. Kiwix is a candidate. Ebook formats and providers remain open. |
-| Garden Network | Share selected files or services between two authenticated Gardens over LAN and internet, then revoke access. Allow encrypted relay through a consenting peer without requiring a central broker. |
+| [Garden Network](garden-network.md) | Share selected files or services between two authenticated Gardens over LAN and internet, then revoke access. Allow encrypted relay through a consenting peer without requiring a central broker. |
 | Events & Automation | Set a trigger, optional condition and permitted action. Inspect history, handle missed events and prevent duplicate actions. |
 
 These stories guide scope. Confirm specific media formats, devices, models, providers and performance targets before promising support.
