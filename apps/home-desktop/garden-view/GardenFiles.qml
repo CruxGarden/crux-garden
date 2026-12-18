@@ -16,7 +16,11 @@ Item {
     readonly property bool small:host.compactView
     readonly property int gap:small?10:20
     readonly property string mode:trash?"List":rows[folder].layout || "Grid"
-    readonly property bool editing:sheet.opened || find.activeFocus || review.opened
+    readonly property bool dialogVisible: sheet.visible || review.visible
+    // A dismissed sheet can still be fading. It no longer owns the draft
+    // or blocks a new request, but Qt still routes pointer input to it.
+    readonly property bool editing: find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+                                    (review.visible && !review.exit.running)
     readonly property var items: {
         let ids=Lib.members(rows,folder,find.text,trash,collection?.role || "",favorites)
         if (sortByName) ids.sort((a,b)=>rows[a].title.localeCompare(rows[b].title))
@@ -166,7 +170,7 @@ Item {
     function selected() {
         finishSelection()
         keys=false; find.clear(); trash=false; favorites=false; collection=null
-        if (!fixedClock && !systemStill) reveal.restart()
+        shelfMotion.replay()
         shelf.positionViewAtBeginning()
         shelf.forceActiveFocus()
     }
@@ -469,11 +473,21 @@ Item {
     }
     Rectangle {
         id:pane
-        visible:ui.paneShown
+        visible: opacity>0
+        enabled: ui.paneShown
+        opacity: host.paneReveal
+        readonly property real fullWidth: ui.width-2*ui.gap
+        readonly property real expansion: ui.small ? 1 : 1-host.graphReveal
+        transform: Translate {
+            x: ui.small ? 0 : (2*host.paneSide-1)*host.routeOffset
+            y: ui.small ? host.routeOffset+(1-host.paneReveal)*height : 0
+        }
         color:ui.theme.panel; radius:ui.theme.radius; border.color:ui.theme.rule
         y:ui.gap; height:parent.height-y*2
-        width:host.layoutMode===0?parent.width-2*ui.gap:host.paneWidth
-        x:host.reversed?parent.width-width-ui.gap:ui.gap
+        // Animate mode changes only. The resize handle tracks the pointer exactly.
+        width: host.paneWidth+(fullWidth-host.paneWidth)*expansion
+        x: ui.gap+(fullWidth-width)*host.paneSide+
+           (ui.small ? 0 : (2*host.paneSide-1)*(width+ui.gap)*(1-host.paneReveal))
         readonly property int margin:width<430?14:23
         MouseArea { anchors.fill:parent; onWheel:e=>e.accepted=true }
         Row {
@@ -547,9 +561,13 @@ Item {
         }
         Rectangle {
             id:cover
-            visible:ui.showCover
+            RouteMotion { id: coverMotion; presented: ui.showCover; instant: host.immediate }
+            visible: opacity>0
+            enabled: ui.showCover
+            opacity: coverMotion.progress
+            transform: Translate { y: -coverMotion.offset }
             x:pane.margin; width:parent.width-x*2; y:searchBar.y+searchBar.height+15
-            height:visible?Math.max(107,Math.min(154,pane.height*.24)):0; radius:18; color:ui.theme.well
+            height:Math.max(107,Math.min(154,pane.height*.24)); radius:18; color:ui.theme.well
             Art { anchors.fill:parent; corner:18; which:ui.chosen }
             Rectangle { anchors.fill:parent; radius:18; color:ui.theme.well; opacity:.4 }
             Ink {
@@ -568,7 +586,7 @@ Item {
         GridView {
             id:shelf
             x:pane.margin-5; width:parent.width-2*x
-            y:cover.y+cover.height+(cover.visible?12:0); height:Math.max(1,parent.height-y-12)
+            y:cover.y+(cover.height+12)*coverMotion.progress; height:Math.max(1,parent.height-y-12)
             clip:true; boundsBehavior:Flickable.StopAtBounds; model:ui.items
             readonly property int columns:ui.mode==="List"?1:Math.max(ui.mode==="Grid"?2:1,Math.floor(width/(ui.mode==="Grid"?193:325)))
             cellWidth:Math.floor(width/columns)
@@ -586,11 +604,9 @@ Item {
                 ui.keys=true
                 if(event.key===Qt.Key_Menu && currentIndex>=0){ui.menu("Crux",ui.items[currentIndex]);event.accepted=true}
             }
-            ParallelAnimation {
-                id:reveal
-                NumberAnimation { target:shelf;property:"opacity";from:0.4;to:1;duration:ui.theme.fade }
-                NumberAnimation { target:shelf;property:"scale";from:.97;to:1;duration:ui.theme.fade;easing.type:Easing.OutCubic }
-            }
+            RouteMotion { id: shelfMotion; kind: RouteMotion.Page; instant: host.immediate }
+            transform: Translate { y: shelfMotion.offset }
+            opacity: shelfMotion.progress
             delegate:Item {
                 id:tile
                 required property int modelData
@@ -711,15 +727,24 @@ Item {
     }
     property bool keys:false
     Row {
-        visible:ui.mapShown
-        x:host.reversed?ui.gap:ui.width-width-ui.gap; y:ui.gap; spacing:6
+        z: -1
+        visible: opacity>0
+        enabled: ui.mapShown
+        opacity: host.graphReveal
+        x: ui.gap+(ui.width-width-2*ui.gap)*(1-host.paneSide)
+        y: ui.gap-host.routeOffset
+        spacing:6
         Btn { text:"Browse"; visible:!ui.paneShown; onClicked:ui.setMode(ui.small?0:1) }
         Btn { text:host.paused?"Play":"Pause"; onClicked:host.paused=!host.paused }
         Btn { text:"Orbit"; visible:ui.stageWidth>420;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
         Btn { text:"Reset"; hint:"Reset view"; onClicked:host.resetCamera() }
     }
     Rectangle {
-        visible:ui.mapShown
+        z: -1
+        visible: opacity>0
+        enabled: ui.mapShown
+        opacity: host.graphReveal
+        transform: Translate { y: host.routeOffset }
         color:ui.theme.panel; radius:26
         width:mapBar.width+12; height:56; x:host.centerX-width/2; y:parent.height-height-ui.gap
         Row {
@@ -736,6 +761,8 @@ Item {
         Ink { anchors.centerIn:parent;width:150;text:ui.rows[ui.dragId]?.title||"" }
     }
     C.Popup {
+        enter: RouteTransition { entering: true; instant: host.immediate }
+        exit: RouteTransition { entering: false; instant: host.immediate }
         id:sheet; modal:true; focus:true
         onAboutToHide:{
             if (ui.draftToken) {
@@ -833,6 +860,8 @@ Item {
         }
     }
     C.Popup {
+        enter: RouteTransition { entering: true; instant: host.immediate }
+        exit: RouteTransition { entering: false; instant: host.immediate }
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}

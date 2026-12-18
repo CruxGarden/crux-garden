@@ -115,7 +115,8 @@ int main(int argc, char **argv) {
                                     names.first());
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
-    context->setContextProperty("systemStill", reducedMotion());
+    const auto args = app.arguments();
+    context->setContextProperty("systemStill", reducedMotion() || args.contains("--reduce-motion"));
 #ifdef HOME_DEVICE
     context->setContextProperty("television", true);
     context->setContextProperty("osControls", &controls);
@@ -125,7 +126,6 @@ int main(int argc, char **argv) {
     for (const auto key : {"controlled", "exerciseInteraction", "unframed",
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
-    const auto args = app.arguments();
 #ifdef HOME_NAVIGATION
     const int demoIndex = args.indexOf("--garden-demo");
     const bool recording = args.contains("--navigation-tour");

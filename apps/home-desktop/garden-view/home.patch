@@ -175,11 +175,11 @@
 +        active: false
 +        enabled: win.filesOpen
 +        visible: opacity>0
-+        opacity: win.filesOpen ? 1 : 0
-+        Behavior on opacity { NumberAnimation { duration: systemStill ? 0 : 220 } }
++        RouteMotion { id: filesMotion; presented: win.filesOpen }
++        opacity: filesMotion.progress
 +        sourceComponent: Component {
 +            GardenView {
-+                homeScene: win
++                homeScene: win; routeProgress: filesMotion.progress
 +                onDismissed: win.filesOpen=false
 +            }
 +        }

@@ -5,21 +5,32 @@
 +import QtQuick.Controls as Controls
  import QtCore
  import Crux.Plasma 1.0
-@@ -113,5 +114,5 @@
+@@ -88,6 +89,8 @@
+     property int detailIndex: 0
+     onCustomizingChanged: {
+-        settingsDetail=false
+-        if(customizing) choiceRow=activeTab===2 ? 3 : 0
++        if(customizing) {
++            settingsDetail=false
++            choiceRow=activeTab===2 ? 3 : 0
++        }
+     }
+     function openSetting(index) {
+@@ -113,5 +116,5 @@
      }
      property int choiceRow: 0
 -    readonly property bool storeEnabled: !capture && !args.includes("--smoke-test") &&
 +    readonly property bool storeEnabled: !gardenNav && !capture && !args.includes("--smoke-test") &&
          !args.includes("--check-device") && !args.includes("--check-demo") && !television && !explicitLayout
      Settings {
-@@ -160,5 +161,5 @@
+@@ -160,5 +163,5 @@
          if(row===4) { climateChoice=value; return }
          if(row===2) { lightChoice=value; return }
 -        activeTab=0
 +        showSection(0)
          if(row===0) arrangement=value
          else {
-@@ -188,10 +189,56 @@
+@@ -188,11 +191,58 @@
              const count=settingsRows[choiceRow].length
              choose(choiceRow,(settingsValues[choiceRow]+step+count)%count)
 +        } else if(linked && activeTab===1 && libraryIndex>=0) {
@@ -65,7 +76,7 @@
 +        changingGarden=true
 +        activeTab=stagedTab
 +        stagedTab=-1
-+        if(activeTab===0 && shownTab===0) applyGarden()
++        if(activeTab===0 && shownTab===0 && reveal===0) applyGarden()
 +    }
 +    onShowingDemoChanged: if(linked && stagedTab>=0) startGardenTransition()
 +    Shortcut { sequence: "Alt+Left"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.back() }
@@ -77,8 +88,10 @@
 +    Shortcut { sequence: "F6"; enabled: win.linked && win.headerEnabled; autoRepeat: false; onActivated: win.newGarden() }
 +    Shortcut { sequence: "F7"; enabled: win.linked && win.headerEnabled; autoRepeat: false; onActivated: gardenNav.change(true,"") }
      property int shownTab: startTab
++    RouteMotion { id: pageMotion; kind: RouteMotion.Page }
      property real tabVisibility: 1
-@@ -281,4 +328,10 @@
+     property real pageTime: 0
+@@ -281,4 +331,10 @@
              }
          }
 +        else if(linked && activeTab===1) {
@@ -89,25 +102,31 @@
 +        else if(linked && activeTab===0 && step>0) gardenNav.contents()
          else if(activeTab===1) libraryIndex=step<0 ? (libraryIndex>0 ? 0 : -1) : libraryIndex<0 ? 0 : Math.max(1,libraryIndex)
          else if(step<0) appIndex=Math.max(-1,appIndex-4)
-@@ -287,5 +340,5 @@
+@@ -287,5 +343,5 @@
      }
      Shortcut { sequence: "Up"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(-1) }
 -    Shortcut { sequence: "Down"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(1) }
 +    Shortcut { sequence: "Down"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && (win.linked || win.activeTab!==0))); onActivated: win.vertical(1) }
      function nextPage() {
          pageTime=((page+1)%3)*pageDuration+sky.pageFade
-@@ -408,4 +461,5 @@
+@@ -403,9 +459,9 @@
+         }
+         if (carouselTour && !systemStill) arrangement=fieldTime>=1.7 && fieldTime<20.1 ? 1 : 0
+-        const step=dt/sky.tabFade
+         const target=activeTab===0 ? 0 : 1
+         if(systemStill) {
              flight=target
              shownTab=activeTab
 +            applyGarden()
              tabVisibility=1
          } else {
-@@ -415,9 +469,10 @@
+@@ -415,13 +471,14 @@
                  flight+=Math.max(-speed,Math.min(speed,target-flight))
              }
 -            if(shownTab!==activeTab) {
+-                tabVisibility=Math.max(0,tabVisibility-step)
 +            if(shownTab!==activeTab || changingGarden) {
-                 tabVisibility=Math.max(0,tabVisibility-step)
++                tabVisibility=pageMotion.advance(tabVisibility,false,dt)
                  if(tabVisibility===0 || (shownTab===0 ? reveal===0 : shelfAlpha===0)) {
 +                    tabVisibility=0
 +                    applyGarden()
@@ -115,7 +134,12 @@
 -                    tabVisibility=0
                  }
              } else if(shownTab===0 || flight>=sky.shelfStart) {
-@@ -437,7 +492,7 @@
+                 // At this point the entire outer ring clears the shelf.
+-                tabVisibility=Math.min(1,tabVisibility+step)
++                tabVisibility=pageMotion.advance(tabVisibility,true,dt)
+             }
+         }
+@@ -437,7 +494,7 @@
              layoutTime+=Math.max(-speed,Math.min(speed,layoutTarget-layoutTime))
          }
 -        const distance=activeTab-highlightPosition
@@ -125,7 +149,7 @@
 +            highlightPosition=systemStill || Math.abs(distance)<.0001 ? highlightPosition+distance :
                  highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
          if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
-@@ -466,7 +521,8 @@
+@@ -466,7 +523,8 @@
      Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "R"; onActivated: win.frozen = !win.frozen }
 
 -    readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
@@ -136,7 +160,7 @@
 +        else if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
          else if(preview>=0) discuss()
          else if(customizing) openSetting(settingsDetail ? detailIndex : choiceRow)
-@@ -476,8 +532,14 @@
+@@ -476,8 +534,14 @@
          } else if(activeTab===2 && appIndex<0) appIndex=0
          else if(activeTab===2) openExample(appIndex+4)
 +        else if(linked && gardenNav.error) gardenNav.retry()
@@ -151,13 +175,13 @@
 +        if(naming.visible) { naming.close(); return }
          if(menuOpen) { deviceOverlay.item.cancel(); return }
          if(preview>=0) { preview=-1; return }
-@@ -487,4 +549,5 @@
+@@ -487,4 +551,5 @@
          if (customizing && settingsDetail) settingsDetail=false
          else if (customizing) customizing=false
 +        else if(linked && !engaged && !quiet && (gardenNav.busy || gardenNav.canBack)) gardenNav.back()
          else if(libraryIndex>=0 && !engaged) libraryIndex=-1
          else if (engaged) leave()
-@@ -494,5 +557,6 @@
+@@ -494,5 +559,6 @@
      }
      function quitOrMenu() {
 -        if(menuOpen) deviceOverlay.item.cancel()
@@ -165,42 +189,52 @@
 +        else if(menuOpen) deviceOverlay.item.cancel()
          else if (customizing) customizing=false
          else if (television) deviceOverlay.item.openMenu()
-@@ -516,5 +580,5 @@
+@@ -516,5 +582,5 @@
          clearInput()
      }
 -    readonly property bool rememberChats: args.includes("--remember-chats") && !capture &&
 +    readonly property bool rememberChats: !gardenNav && args.includes("--remember-chats") && !capture &&
          !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !chatTour && !chatPreview && !voicePreview
      property var topics: sampleTopics
-@@ -564,5 +628,5 @@
+@@ -564,5 +630,5 @@
      property real chatTime: chatPreview ? 1 : 0
      readonly property real paper: ease(chatTime)
 -    readonly property bool editingText: composer.activeFocus || titleField.activeFocus || finder.activeFocus
 +    readonly property bool editingText: naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
      property bool renaming: false
      property var positions: ({})
-@@ -755,5 +819,5 @@
+@@ -755,5 +821,5 @@
      readonly property real demoDay: smooth((demoTime-2)/12)*(1-smooth((demoTime-29)/12))
      function playDemo() {
 -        if(showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
 +        if((linked && gardenNav.busy) || showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
             frozen || tour || weatherTour || layoutTour || appTour || tabTour || chatTour || carouselTour) return
          customizing=false
-@@ -1394,5 +1458,5 @@
+@@ -1000,4 +1066,9 @@
+         id: sheet
+         implicitWidth: 308
++        clip: true
++        Behavior on implicitHeight {
++            enabled: !settingsMotion.instant
++            NumberAnimation { duration: settingsMotion.enterSeconds*1000; easing.type: settingsMotion.enterCurve }
++        }
+         implicitHeight: win.settingsDetail ? 100+win.settingsRows[win.choiceRow].length*54 : 138+sheet.names.length*54
+         color: win.fieldTint; radius: win.sky.sheetRadius
+@@ -1394,5 +1465,5 @@
                  id: feature
                  width: gallery.width; height: 217
 -                visible: win.shownTab===1
 +                visible: !win.linked && win.shownTab===1
                  opacity: win.shelfEntry(0)
                  y: win.sky.lift*(1-opacity)
-@@ -1423,5 +1487,5 @@
+@@ -1423,5 +1494,5 @@
              }
              Repeater {
 -                model: win.shownTab===1 ? [["MUSIC","Tidal Forms"],["FILM","The Far Shore"],["BOOK","The Glasshouse"]] : []
 +                model: !win.linked && win.shownTab===1 ? [["MUSIC","Tidal Forms"],["FILM","The Far Shore"],["BOOK","The Glasshouse"]] : []
                  delegate: Item {
                      id: cover
-@@ -1542,4 +1606,171 @@
+@@ -1542,4 +1613,167 @@
          onClicked: win.toggleHome()
      }
 +    Controls.Popup {
@@ -211,12 +245,8 @@
 +        modal: true; focus: true; dim: false
 +        onOpened: { nameInput.text=""; nameInput.forceActiveFocus() }
 +        background: Rectangle { radius: win.sky.sheetRadius; color: win.fieldTint }
-+        enter: Transition {
-+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: systemStill ? 0 : win.sky.tabFade*1000 }
-+        }
-+        exit: Transition {
-+            NumberAnimation { property: "opacity"; to: 0; duration: systemStill ? 0 : win.sky.tabFade*1000 }
-+        }
++        enter: RouteTransition { entering: true }
++        exit: RouteTransition { entering: false }
 +        function submit() {
 +            if(!nameInput.text.trim()) return
 +            gardenNav.change(false,nameInput.text)
@@ -372,14 +402,23 @@
 +    }
      // Reserve the space between tiles so a miss never dismisses the header.
      MouseArea {
-@@ -1552,5 +1783,5 @@
+@@ -1552,5 +1786,5 @@
              id: media
              required property int index
 -            enabled: win.headerEnabled && win.activeTab===1 && win.shownTab===1 && win.shelfAlpha===1
 +            enabled: !win.linked && win.headerEnabled && win.activeTab===1 && win.shownTab===1 && win.shelfAlpha===1
              visible: enabled
              width: index===0 ? gallery.width : (gallery.width-36)/3
-@@ -1656,7 +1887,7 @@
+@@ -1578,6 +1812,6 @@
+         enabled: win.preview>=0 && !win.menuOpen
+         visible: opacity>0
+-        opacity: win.preview>=0 ? 1 : 0
+-        Behavior on opacity { enabled: !systemStill && !capture; NumberAnimation { duration: win.sky.tabFade*1000 } }
++        RouteMotion { id: previewMotion; presented: win.preview>=0; instant: systemStill || capture }
++        opacity: previewMotion.progress
+         property int retained: 0
+         Connections {
+@@ -1656,7 +1890,7 @@
              Accessible.role: Accessible.PageTab
              Accessible.name: modelData
 -            Accessible.selected: win.activeTab===index
@@ -390,7 +429,7 @@
 +            onClicked: win.showSection(index)
          }
      }
-@@ -1707,9 +1938,9 @@
+@@ -1707,9 +1941,14 @@
      }
      MouseArea {
 -        enabled: win.customizing; anchors.fill: parent
@@ -399,6 +438,11 @@
      }
      Loader {
 -        active: win.customizing
-+        z: 6; active: win.customizing
++        z: 6; objectName: "settingsRoute"
++        RouteMotion { id: settingsMotion; presented: win.customizing; instant: systemStill || capture }
++        active: win.customizing || opacity>0
++        enabled: win.customizing
++        opacity: settingsMotion.progress
++        transform: Translate { y: -settingsMotion.offset }
          x: win.activeTab===0 && win.arrangement===1 ? 28 : parent.width-width-28
          y: 80

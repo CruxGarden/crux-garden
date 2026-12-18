@@ -30,7 +30,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             if (!nav.busy() && ready()) return true;
             QThread::msleep(5);
         }
-        qWarning() << "Navigation check failed" << nav.error() << nav.route();
+        qWarning() << "Navigation check failed" << nav.error() << nav.route()
+                   << "busy" << nav.busy() << "shown" << window->property("shownTab")
+                   << "target" << window->property("activeTab") << "visibility" << window->property("tabVisibility")
+                   << "flight" << window->property("flight") << "staged" << window->property("stagedTab");
         return false;
     };
     const auto capture=[&](const QString &name, int frames=60) {
@@ -44,7 +47,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                    view.property("tabVisibility").toNumber()==1;
         });
     };
-    if (!settled(0) || !call("showSection",{1}) || !settled(1) || nav.count()) return 51;
+    if (!settled(0)) return 51;
+    auto *settings=window->findChild<QQuickItem *>("settingsRoute");
+    if (!settings || !window->setProperty("customizing",true) ||
+        !wait([&]{return settings->opacity()==1 && settings->height()>0;})) return 105;
+    const auto settingsHeight=settings->height();
+    if (!call("openSetting",{0}) || !wait([&]{return settings->height()<settingsHeight;})) return 106;
+    capture("Settings.png");
+    if (!call("backHome") || !call("backHome") ||
+        !wait([&]{return settings->opacity()==0 && !settings->isEnabled();})) return 107;
+    if (!call("showSection",{1}) || !settled(1) || nav.count()) return 51;
     nav.change(false,"Observatory");
     if (!settled(1) || !nav.page()["breadcrumb"].toString().endsWith("Observatory")) return 52;
     const auto garden = nav.page()["garden"].toMap()["id"].toString();
@@ -61,6 +73,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!settled(1) || nav.page()["cruxId"].toString()!=note || !call("openMap")) return 56;
     auto *atlas=window->findChild<QObject *>("homeMap");
     if (!atlas || !wait([&]{return atlas->property("currentId").toString()==note;})) return 58;
+    const bool immediate=atlas->property("immediate").toBool();
+    const auto revealed=[&](QObject *scene) {return scene->property("routeProgress").toReal();};
+    if (!wait([&]{return revealed(atlas)==1;})) return 96;
     auto map=engine.newQObject(atlas);
     const auto choose=[&](const QString &id) {
         map.property("browse").callWithInstance(map,{id});
@@ -90,7 +105,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         auto *area=qobject_cast<QQuickItem *>(graph);
         // A closing modal reader can still own wheel events during the fade.
         if (!area || !wait([&]{return area->isVisible() && area->isEnabled() &&
-               area->parentItem()->opacity()==1;})) return false;
+               area->parentItem()->opacity()==1 && !graph->property("modalVisible").toBool();})) return false;
         const auto zoom=[&]{return graph->property("zoom").toReal();};
         const auto offset=[&]{return QPointF(graph->property("panX").toReal(),graph->property("panY").toReal());};
         const QPointF center(graph->property("centerX").toReal(),graph->property("centerY").toReal());
@@ -165,7 +180,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     members.sort();
     if (!choose(ids["apps"].toString())) return 60;
     map.property("openSelection").callWithInstance(map);
-    if (!settled(2)) return 62;
+    if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;
     const auto section=nav.page()["role"].toString();
     if (!call("backHome") || !settled(1) ||
         nav.page()["cruxId"].toString()!=note || !call("openDestination")) return 61;
@@ -308,6 +323,53 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     })) return 93;
     capture("Files.png");
     if (!checkMap(pane)) return 95;
+    // Exercise both ends of the layout transition and interrupt a live
+    // expansion. Direct manipulation must never reset the selected Crux.
+    const auto mode=[&](int index) {
+        ui.property("setMode").callWithInstance(ui,{index});
+    };
+    const auto layout=[&](int index) {
+        return pane->property("layoutMode").toInt()==index &&
+               pane->property("graphReveal").toReal()==(index==0 ? 0 : 1) &&
+               pane->property("paneReveal").toReal()==(index==2 ? 0 : 1);
+    };
+    const auto complete=[&](int index) {
+        mode(index);
+        if (immediate) return layout(index);
+        return wait([&]{return layout(index);});
+    };
+    const auto selection=pane->property("currentId");
+    auto *browser=pane->property("sidePanel").value<QQuickItem *>();
+    if (!browser || !complete(1)) return 97;
+    const auto splitWidth=browser->width();
+    mode(0);
+    if (!immediate) {
+        if (!wait([&]{return browser->width()>splitWidth;})) return 98;
+        const auto partial=browser->width();
+        if (partial>=browser->property("fullWidth").toReal()) return 108;
+        capture("Expanding.png",0);
+        mode(1);
+        if (browser->width()!=partial || !wait([&]{return layout(1);})) return 99;
+    }
+    if (!complete(0) || browser->width()<=splitWidth) return 100;
+    capture("Expanded.png",0);
+    if (!complete(1) || browser->width()!=splitWidth) return 101;
+    pane->setProperty("reversed",true);
+    if (!wait([&]{return pane->property("paneSide").toReal()==1 && browser->x()>splitWidth;})) return 102;
+    capture("Swapped.png",0);
+    pane->setProperty("reversed",false);
+    if (!complete(2) || browser->isEnabled() || browser->isVisible()) return 103;
+    capture("MapOnly.png");
+    if (!complete(1) || !browser->isEnabled() || !browser->isVisible() ||
+        pane->property("currentId")!=selection) return 104;
+    if (window->visibility()!=QWindow::FullScreen && window->minimumWidth()<800) {
+        const auto original=window->size();
+        window->resize(680,original.height());
+        if (!wait([&]{return layout(0);}) || !complete(2) || browser->isVisible() || !complete(0)) return 109;
+        window->resize(original);
+        if (!wait([&]{return layout(1);})) return 110;
+    }
+    observed.insert("route-motion",QJsonArray{revealed(atlas),revealed(pane),browser->width()==splitWidth});
     observed.insert("map-controls",checks);
     observed.insert("map-pan",panning);
     filesView.property("dismissed").callWithInstance(filesView);

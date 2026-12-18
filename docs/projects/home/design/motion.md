@@ -8,6 +8,22 @@ Keep attention on Gyro and the current task. Anchor the camera and flower roots 
 
 Home eases into the full camera movement as the interface recedes for idle exploration. The Installer and homepage keep the quiet composition. Check a whole turn in daylight and at night, including the return from idle. Reduced motion still takes precedence.
 
+## Route motion
+
+Give each navigation change a departure and an arrival. Respond to input on the next available frame. Keep the place the person came from recognizable as the new view arrives. Leave the background steady. Direct gestures, dividers, focus and typing should track input immediately.
+
+Use [RouteMotion](../../../../apps/home-desktop/navigation/RouteMotion.qml) in Qt Home. Choose the kind by what stays on screen. Durations, curves and lift are defined together using the Plasma palette. These are implementation choices that can change without changing API routes or navigation history.
+
+| Kind | Use | Handoff |
+| --- | --- | --- |
+| Page | Home, Library, Apps, a different Crux on the same shelf | Use the Home frame clock. Withdraw the outgoing content, accept the staged API result at zero visibility, then enter once Gyro clears the shelf. Keep the existing stagger and flight. |
+| Overlay | Garden Map, Files, settings, previews and dialogs | Present immediately, let the outgoing controls recede and keep the outgoing view alive through its exit. Disable it for input as soon as it leaves. Use [RouteTransition](../../../../apps/home-desktop/navigation/RouteTransition.qml) for Qt Popup hooks. |
+| Pane | Expand, split, swap sides and map-only layouts | Animate the split, side and graph visibility from their current values. Use the same progress for the graph center, lighting and controls. Keep the selected Crux and camera independent of layout. |
+
+For a new set of neighbors inside a persistent sidebar, replay only the contents. Keep the search field stable. Refreshing the current data in place should leave the current route alone. The conversation camera, idle exploration and background lighting retain their own continuous motion.
+
+Run `--check-home-navigation` on a Home service build, then repeat with `--reduce-motion`. The [installed journey](../../../../apps/home-desktop/navigation/HomeJourney.h) uses temporary data and exercises settings, back and forward, map entry and exit, expansion reversal, swapped sides, map-only and compact navigation. Add `--screenshots` in a scratch directory to review the composition.
+
 ## Recognition and depth
 
 ![Idle beside Delighted, with the same white pearl and a more colorful glass edge](screens/joy.jpg)

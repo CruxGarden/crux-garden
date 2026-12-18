@@ -11,6 +11,16 @@ Rectangle {
     readonly property string currentId: rows[current]?.id || ""
     property var homeScene: null
     readonly property bool embedded: !!homeScene
+    property real routeProgress: 1
+    readonly property real routeOffset: (1-routeProgress)*Palette.daylight.lift
+    readonly property bool immediate: systemStill || fixedClock
+    component PaneMotion: RouteMotion { kind: RouteMotion.Pane; instant: win.immediate }
+    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 }
+    PaneMotion { id: browserMotion; presented: win.layoutMode!==2 }
+    PaneMotion { id: sideMotion; presented: win.reversed }
+    readonly property real graphReveal: graphMotion.progress
+    readonly property real paneReveal: browserMotion.progress
+    readonly property real paneSide: sideMotion.progress
     function goBack() { files.up() }
     function checkShortcut() {
         if (files.busy) return "waiting"
@@ -47,6 +57,7 @@ Rectangle {
     property int current: 0
     readonly property bool previewing:!!rows[current].type
     property bool expanded:false
+    readonly property bool modalVisible: reader.visible || files.dialogVisible || help.visible
     function showCrux(value) {
         if (value && !previewing) return
         expanded=value
@@ -124,10 +135,10 @@ Rectangle {
     property real panX: 0
     property real panY: 0
     property var screenPoints: []
-    property real split: 1
+    readonly property real split: paneReveal
     readonly property real paneWidth:fileMode?Math.min(width*.55,Math.max(370,fileWidth || width*.39)):Math.min(preferred,width*.41)
     readonly property real gutter: navigator ? (width>=800 ? Math.min(360,width*.35) : 0) : fileMode && compactView?0:split*(paneWidth+26)
-    readonly property real centerX: width/2+(reversed?-1:1)*gutter/2
+    readonly property real centerX: width/2+(1-2*paneSide)*gutter/2
     readonly property real centerY: (navigator && width<800 ? height*.35 : height*.475)-(previewing && (!fileMode || layoutMode===2)?66:0)
     readonly property real fit: navigator ? Math.min((width-gutter)/650,(height-(width<800?220:80))/580) : Math.min((width-gutter)/850,(height-120)/715)
     function tone(i) {
@@ -193,11 +204,9 @@ Rectangle {
     function tick(delta) {
         const a=systemStill || delta===0?1:1-Math.exp(-delta/mood.speed)
         if (!paused) seconds+=delta
-        if (fileMode && layoutMode===0) { split=0; return }
+        if (fileMode && graphReveal===0) return
         if (fileMode && !mapIds.includes(current)) return
         if (!paused && orbit && !expanded) yaw+=delta*.13
-        split+=((layoutMode===1?1:0)-split)*a
-        if (Math.abs(split-Math.round(split))<.001) split=Math.round(split)
         const projected=Graph.project(points,yaw,pitch,fit*zoom,centerX+panX,centerY+panY,
                                       seconds,current,current===0?0:.78,mapIds)
         // Keep both endpoints in the reading area when following a reference.
@@ -376,8 +385,9 @@ Rectangle {
 
     // Same forest and lighting palette as Home. The camera moves in
     // graph space while the understory stays quiet behind it.
-    readonly property var rootPoint: fileMode && layoutMode===0?({x:width*.5,y:height*.46}):screenPoints[0] || ({x:centerX,y:centerY})
-    readonly property vector2d origin: Qt.vector2d(rootPoint.x/width,rootPoint.y/height)
+    readonly property var rootPoint: screenPoints[0] || ({x:centerX,y:centerY})
+    readonly property vector2d origin: Qt.vector2d(.5+(rootPoint.x/width-.5)*graphReveal,
+                                                  .46+(rootPoint.y/height-.46)*graphReveal)
     component Forest: Garden {
         anchors.fill: parent
         framing: 0
@@ -438,7 +448,10 @@ Rectangle {
     Item {
         id: mapArea
         anchors.fill: parent
-        visible: win.layoutMode!==0
+        visible: opacity>0
+        enabled: graphMotion.presented
+        opacity: win.graphReveal
+        transform: Translate { y: win.routeOffset+graphMotion.offset }
         function overPanel(x,y) {
             const panel=win.sidePanel
             return panel && panel.visible && panel.contains(panel.mapFromItem(mapArea,x,y))
@@ -783,7 +796,15 @@ Rectangle {
         id:preview
         readonly property bool hasLinks:win.links && win.relations.length>0
         readonly property bool compact:width<575
-        visible:!win.navigator && win.previewing && !win.expanded && (!fileMode || win.layoutMode===2)
+        RouteMotion {
+            id: previewMotion
+            instant: win.immediate
+            presented: !win.navigator && win.previewing && !win.expanded && (!fileMode || win.layoutMode===2)
+        }
+        enabled: previewMotion.presented
+        visible: opacity>0
+        opacity: previewMotion.progress
+        transform: Translate { y: previewMotion.offset }
         readonly property real room:win.layoutMode===0?win.width:win.width-win.gutter
         width:Math.min(640,room-30); height:hasLinks?124:103
         x:win.centerX-width/2; y:win.height-91-height
@@ -828,13 +849,13 @@ Rectangle {
         }
     }
     C.Popup {
+        enter: RouteTransition { entering: true; instant: win.immediate }
+        exit: RouteTransition { entering: false; instant: win.immediate }
         id:reader
         width:win.width; height:win.height; padding:0
         modal:true; focus:true
         closePolicy:C.Popup.NoAutoClose
         background:Rectangle { color:win.sw[1] }
-        enter:Transition { NumberAnimation { property:"opacity"; from:0; to:1; duration:systemStill || fixedClock?0:win.mood.fade } }
-        exit:Transition { NumberAnimation { property:"opacity"; from:1; to:0; duration:systemStill || fixedClock?0:win.mood.fade } }
         contentItem:Item {
             Artwork { anchors.fill:parent; corner:0 }
             Rectangle {
@@ -911,6 +932,8 @@ Rectangle {
         field:backdrop
     }
     C.Popup {
+        enter: RouteTransition { entering: true; instant: win.immediate }
+        exit: RouteTransition { entering: false; instant: win.immediate }
         id:help
         anchors.centerIn:parent; modal:true; focus:true; padding:28
         background:Panel {}

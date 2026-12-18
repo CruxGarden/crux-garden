@@ -116,7 +116,12 @@ GardenView {
             request({op:"version",revision,cruxId:selected.parentId,snapshotId:selected.id})
         else opened(selected.id,!!selected.garden)
     }
-    onCurrentChanged: { list.positionViewAtBeginning(); feedback="" }
+    onCurrentChanged: {
+        list.positionViewAtBeginning()
+        feedback=""
+        if (routeProgress===1) neighborsMotion.replay()
+    }
+    RouteMotion { id: neighborsMotion; kind: RouteMotion.Page; instant: atlas.immediate }
     Connections {
         target:atlas.navigation
         function onMapResult(data) {
@@ -161,6 +166,7 @@ GardenView {
     }
     Row {
         z:4
+        transform: Translate { y: -atlas.routeOffset }
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { id:exitMap; text:"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
         Action { text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
@@ -169,6 +175,10 @@ GardenView {
     Rectangle {
         id:rail
         z:3
+        transform: Translate {
+            x: atlas.narrow ? 0 : -atlas.routeOffset
+            y: atlas.narrow ? atlas.routeOffset : 0
+        }
         x:14; y:atlas.narrow ? parent.height-height-14 : 14
         width:atlas.narrow ? parent.width-28 : atlas.gutter-20
         height:atlas.narrow ? Math.min(270,parent.height*.44) : parent.height-28
@@ -200,6 +210,8 @@ GardenView {
         }
         ListView {
             id:list
+            opacity: neighborsMotion.progress
+            transform: Translate { y: neighborsMotion.offset }
             x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-60)
             clip:true; model:atlas.results
             Keys.onReturnPressed:if(currentItem)atlas.inspect(currentItem.modelData.index)
@@ -258,6 +270,8 @@ GardenView {
         }
     }
     C.Popup {
+        enter: RouteTransition { entering: true; instant: atlas.immediate }
+        exit: RouteTransition { entering: false; instant: atlas.immediate }
         id:mark
         property string noteId
         property string base
@@ -294,6 +308,8 @@ GardenView {
         }
     }
     C.Popup {
+        enter: RouteTransition { entering: true; instant: atlas.immediate }
+        exit: RouteTransition { entering: false; instant: atlas.immediate }
         id:version
         property bool current:false
         property bool confirming:false

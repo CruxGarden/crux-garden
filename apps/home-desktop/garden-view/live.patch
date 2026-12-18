@@ -1,6 +1,6 @@
 --- a/Home.qml
 +++ b/Home.qml
-@@ -110,10 +110,10 @@
+@@ -112,10 +112,10 @@
      Shortcut {
          sequence: "C"; autoRepeat: false
 -        enabled: win.headerEnabled && win.activeTab===2
@@ -14,7 +14,7 @@
 +        !args.includes("--check-device") && !args.includes("--check-demo") && !args.includes("--check-home-navigation") && !television && !explicitLayout
      Settings {
          id: memory
-@@ -176,4 +176,9 @@
+@@ -178,4 +178,9 @@
      function horizontal(step) {
          if (preview>=0) {
 +            if(linked) {
@@ -24,7 +24,7 @@
 +            }
              const start=activeTab===1 ? 0 : 4
              const count=activeTab===1 ? 4 : 8
-@@ -200,4 +205,28 @@
+@@ -202,4 +207,28 @@
      property bool changingGarden: false
      property int stagedTab: -1
 +    function launch(role,command="") {
@@ -53,14 +53,14 @@
 +    }
      function showSection(index) {
          if (linked) { gardenNav.remember(libraryIndex); gardenNav.header(index) }
-@@ -205,5 +234,5 @@
+@@ -207,5 +236,5 @@
      }
      function newGarden() {
 -        if(!linked || gardenNav.busy || gardenNav.page.status!=="ready" || gardenNav.page.cruxId || activeTab!==1) return
 +        if(!linked || gardenNav.busy || !gardenNav.page.canCreate || gardenNav.page.cruxId || activeTab!==1) return
          naming.open()
      }
-@@ -215,7 +244,14 @@
+@@ -217,7 +246,14 @@
      Connections {
          target: gardenNav
 +        function onLaunchView(role,filesIntent) { win.launch(role,filesIntent) }
@@ -75,7 +75,7 @@
 +            }
              win.startGardenTransition()
          }
-@@ -236,9 +272,7 @@
+@@ -238,9 +274,7 @@
      Shortcut { sequence: "Alt+Right"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.forward() }
      Shortcut { sequence: "Alt+Up"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.up() }
 -    Shortcut { sequence: "Backspace"; enabled: win.linked && !win.editingText; onActivated: win.backHome() }
@@ -86,8 +86,8 @@
      Shortcut { sequence: "F6"; enabled: win.linked && win.headerEnabled; autoRepeat: false; onActivated: win.newGarden() }
 -    Shortcut { sequence: "F7"; enabled: win.linked && win.headerEnabled; autoRepeat: false; onActivated: gardenNav.change(true,"") }
      property int shownTab: startTab
-     property real tabVisibility: 1
-@@ -274,8 +308,8 @@
+     RouteMotion { id: pageMotion; kind: RouteMotion.Page }
+@@ -277,8 +311,8 @@
          return smooth((shelfAlpha-stagger)/(1-stagger))
      }
 -    Shortcut { sequence: "C"; autoRepeat: false; enabled: win.headerEnabled && win.activeTab===0; onActivated: win.choose(0,win.arrangement===0?1:0) }
@@ -100,34 +100,34 @@
 +    readonly property var apps: linked && gardenNav.destinations.apps ? gardenNav.destinations.apps : [
          {role:"files",title:"Files"}, {role:"photos",title:"Photos"},
          {role:"music",title:"Music"}, {role:"films",title:"Films"},
-@@ -303,4 +337,6 @@
+@@ -306,4 +340,6 @@
      function openExample(index) {
          if(!headerEnabled || activeTab===0 || index<0 || index>=examples.length) return
 +        if(linked && index>=4) { visitView(apps[index-4].role); return }
 +        if(index===4 && !showingDemo && !capture && !args.includes("--check-demo")) { openFiles(""); return }
          if(activeTab===2) appIndex=index-4
          else libraryIndex=index
-@@ -308,4 +344,5 @@
+@@ -311,4 +347,5 @@
      }
      function discuss() {
 +        if(linked) { visitView("gyro"); return }
          const n=examples[preview][4]
          preview=-1
-@@ -319,5 +356,5 @@
+@@ -322,5 +359,5 @@
          appIndex=-1
      }
 -    Shortcut { sequence: "D"; autoRepeat: false; enabled: win.headerEnabled || (win.customizing && !win.menuOpen); onActivated: win.lightChoice=win.dawn>.5 ? 4 : 2 }
 +    Shortcut { sequence: "D"; autoRepeat: false; enabled: !win.filesOpen && !win.mapOpen && (win.headerEnabled || (win.customizing && !win.menuOpen)); onActivated: win.lightChoice=win.dawn>.5 ? 4 : 2 }
      function vertical(step) {
          if(customizing) {
-@@ -333,5 +370,5 @@
+@@ -336,5 +373,5 @@
              else libraryIndex=Math.max(-1,Math.min(gardenNav.count-1,libraryIndex+step))
          }
 -        else if(linked && activeTab===0 && step>0) gardenNav.contents()
 +        else if(linked && activeTab===0 && step>0) openMap()
          else if(activeTab===1) libraryIndex=step<0 ? (libraryIndex>0 ? 0 : -1) : libraryIndex<0 ? 0 : Math.max(1,libraryIndex)
          else if(step<0) appIndex=Math.max(-1,appIndex-4)
-@@ -339,10 +376,10 @@
+@@ -342,10 +379,10 @@
          else if(appIndex<4) appIndex+=4
      }
 -    Shortcut { sequence: "Up"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(-1) }
@@ -141,7 +141,7 @@
 +    Shortcut { sequence: "N"; enabled: !win.filesOpen && !win.mapOpen && (win.headerEnabled && win.activeTab===0 && win.carousel && win.populated); onActivated: win.nextPage() }
      readonly property real angle: fieldTime * Math.PI / 12
      // Reserve the lower third for two lines and the composer in Focus.
-@@ -355,6 +392,6 @@
+@@ -358,6 +395,6 @@
                             y+(homeY+(speakerY-homeY)*shot-y)*showUI-.056*Math.sin(Math.PI*showUI))
      }
 -    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "L"; onActivated: win.lit=!win.lit }
@@ -150,14 +150,14 @@
 +    Shortcut { enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && !win.engaged); sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -436,5 +473,5 @@
+@@ -439,5 +476,5 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !win.engaged && !weatherTour && !frozen && climateChoice===0 && !weatherActive
 +        enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && !win.engaged && !weatherTour && !frozen && climateChoice===0 && !weatherActive)
          onActivated: win.nextShower=win.fieldTime
      }
-@@ -517,7 +554,7 @@
+@@ -519,7 +556,7 @@
          quiet = !quiet
      }
 -    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "H"; onActivated: win.toggleHome() }
@@ -168,7 +168,7 @@
 +    Shortcut { enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && !win.engaged); sequence: "R"; onActivated: win.frozen = !win.frozen }
 
      readonly property bool menuOpen: naming.visible || (deviceOverlay.item !== null && deviceOverlay.item.opened)
-@@ -535,8 +572,8 @@
+@@ -537,8 +574,8 @@
          else if(linked && activeTab===1) {
              if(gardenNav.count) gardenNav.select(Math.max(0,libraryIndex))
 -            else gardenNav.up()
@@ -179,14 +179,14 @@
 +        else visitView("gyro")
      }
      function backHome() {
-@@ -553,5 +590,5 @@
+@@ -555,5 +592,5 @@
          else if (engaged) leave()
          else if(appIndex>=0) appIndex=-1
 -        else if(activeTab!==0) activeTab=0
 +        else if(activeTab!==0) showSection(0)
          else toggleHome()
      }
-@@ -580,6 +617,6 @@
+@@ -582,6 +619,6 @@
          clearInput()
      }
 -    readonly property bool rememberChats: !gardenNav && args.includes("--remember-chats") && !capture &&
@@ -195,7 +195,7 @@
 +        !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !args.includes("--check-home-navigation") && !chatTour && !chatPreview && !voicePreview
      property var topics: sampleTopics
      readonly property var sampleTopics: [
-@@ -616,6 +653,6 @@
+@@ -618,6 +655,6 @@
          historyList.positionViewAtIndex(historyCursor,ListView.Contain)
      }
 -    Shortcut { sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.historyOpen && !win.editingText; onActivated: win.moveHistory(-1) }
@@ -204,7 +204,7 @@
 +    Shortcut { sequence: "Down"; enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && win.engaged && win.historyOpen && !win.editingText); onActivated: win.moveHistory(1) }
      function showHistory(show) {
          historyCursor=topicIndex
-@@ -711,4 +748,11 @@
+@@ -713,4 +750,11 @@
          const line=composer.text.trim()
          if (!line) return
 +        if (!showingDemo && !capture && /^(open files|(find|create note|create garden) .+)$/i.test(line)) {
@@ -216,7 +216,7 @@
 +        }
          const title=topic.name==="New conversation" ? line.slice(0,48) : topic.name
          // The demo only responds to local keywords. Never send or execute text.
-@@ -749,13 +793,13 @@
+@@ -751,13 +795,13 @@
      }
      Shortcut {
 -        sequence: "Tab"; enabled: !win.menuOpen && win.engaged && !win.editingText
@@ -233,7 +233,7 @@
 +        sequence: "Ctrl+H"; enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && win.engaged && win.reading && !win.editingText)
          onActivated: win.showHistory(!win.historyOpen)
      }
-@@ -885,10 +929,10 @@
+@@ -887,10 +931,10 @@
      Shortcut {
          sequence: "F9"; autoRepeat: false
 -        enabled: !win.engaged && !win.menuOpen && !win.quiet
@@ -246,7 +246,7 @@
 +        enabled: !win.filesOpen && !win.mapOpen && (!television)
          onActivated: win.visibility===Window.FullScreen ? win.showNormal() : win.showFullScreen()
      }
-@@ -896,8 +940,16 @@
+@@ -898,8 +942,16 @@
      onMeasuringChanged: if(!television) frameStats.measure(measuring)
      Shortcut {
 -        sequence: "F8"; autoRepeat: false; enabled: !television
@@ -264,7 +264,7 @@
 +        }
          if(showingDemo) demoTick(dt)
          chatTick(dt)
-@@ -912,6 +964,6 @@
+@@ -914,6 +966,6 @@
      }
      readonly property real railInset: 60
 -    readonly property var tabs: ["Home","Library","Apps"]
@@ -273,7 +273,7 @@
 +    readonly property bool headerEnabled: !filesOpen && !mapOpen && preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
      property int activeTab: startTab
      property real highlightPosition: startTab
-@@ -919,17 +971,108 @@
+@@ -921,17 +973,112 @@
      readonly property real railHeight: 38
      readonly property real railWidth: 74
 -    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
@@ -296,6 +296,8 @@
      Presence { id: soul; mood: win.tokens; manual: true }
 +    property bool filesOpen: false
 +    property bool mapOpen: false
++    // Move the outgoing controls as a group. Leave the forest fixed.
++    readonly property real cover: Math.max(atlasMotion.progress,filesPaneMotion.progress)
 +    Shortcut {
 +        sequences:[StandardKey.Find]
 +        enabled:win.linked && win.headerEnabled
@@ -311,11 +313,12 @@
 +        id: atlas
 +        anchors.fill:parent; z:201
 +        active:false; enabled:win.mapOpen; visible:opacity>0
-+        opacity:win.mapOpen?1:0
-+        Behavior on opacity { NumberAnimation { duration:systemStill?0:win.sky.tabFade*1000 } }
++        RouteMotion { id: atlasMotion; presented: win.mapOpen }
++        opacity: atlasMotion.progress
 +        sourceComponent: Component {
 +            HomeMap {
 +                navigation:gardenNav
++                routeProgress: atlasMotion.progress
 +                homeScene:win
 +                onDismissed:win.mapOpen=false
 +                onOpened:(identity,garden)=>{
@@ -348,10 +351,11 @@
 +        active: false
 +        enabled: win.filesOpen && !win.mapOpen
 +        visible: opacity>0
-+        opacity: enabled ? 1 : 0
-+        Behavior on opacity { NumberAnimation { duration: systemStill ? 0 : 220 } }
++        RouteMotion { id: filesPaneMotion; presented: win.filesOpen && !win.mapOpen }
++        opacity: filesPaneMotion.progress
 +        sourceComponent: Component {
 +            GardenView {
++                routeProgress: filesPaneMotion.progress
 +                homeScene: win
 +                onDismissed: win.filesOpen=false
 +                onRevealRequested:(identity,garden)=>{
@@ -386,24 +390,36 @@
      // Preserve the TV composition on other aspect ratios.
      Item {
 +        enabled: !win.filesOpen && !win.mapOpen
-+        visible: filesPane.opacity<1
++        visible: filesPane.opacity<1 && atlas.opacity<1
          width: 960; height: 540
          anchors.centerIn: parent
-@@ -1653,6 +1796,4 @@
+@@ -1279,5 +1426,6 @@
+     PlasmaProvider {
+         id: board
+-        opacity: win.homeLevel*win.panelReveal
++        opacity: win.homeLevel*win.panelReveal*(1-win.cover)
++        transform: Translate { y: -win.sky.lift*win.cover }
+         anchors.fill: parent
+         sourceItem: vista
+@@ -1655,8 +1803,7 @@
          readonly property var page: win.linked ? gardenNav.page : ({})
          readonly property bool detail: !!page.cruxId
 -        readonly property int sampleIndex: page.item?.sample ?? -1
 -        readonly property var example: detail && sampleIndex>=0 ? win.examples[sampleIndex] : null
          visible: win.linked && win.shownTab===1 && opacity>0
-         opacity: win.homeLevel*win.panelReveal*gallery.opacity
-@@ -1668,5 +1809,5 @@
+-        opacity: win.homeLevel*win.panelReveal*gallery.opacity
++        opacity: win.homeLevel*win.panelReveal*gallery.opacity*(1-win.cover)
++        transform: Translate { y: -win.sky.lift*win.cover }
+         enabled: win.headerEnabled && !win.changingGarden && win.activeTab===1 && win.shelfAlpha===1
+         Item {
+@@ -1670,5 +1817,5 @@
              Label {
                  x: 96; width: actions.x-x-12; anchors.verticalCenter: parent.verticalCenter
 -                text: destinations.page.breadcrumb || ""; elide: Text.ElideLeft
 +                textFormat: Text.PlainText; text: destinations.page.breadcrumb || ""; elide: Text.ElideLeft
                  font.pixelSize: win.sky.railLabelSize
              }
-@@ -1674,5 +1815,7 @@
+@@ -1676,5 +1823,7 @@
                  id: actions
                  anchors.right: parent.right; spacing: 8
 -                NavAction { text: "New Garden"; visible: !destinations.detail && destinations.page.status==="ready"; onTriggered: win.newGarden() }
@@ -412,28 +428,28 @@
 +                NavAction { text: "New Garden"; visible: !!destinations.page.canCreate; onTriggered: win.newGarden() }
                  NavAction { text: "Up"; visible: !!destinations.page.up || !!destinations.page.chooseUp; onTriggered: gardenNav.up() }
                  NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
-@@ -1693,5 +1836,5 @@
+@@ -1695,5 +1844,5 @@
                  Silver {
                      origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
 -                    artwork: tile.card.sample>=0 ? win.examples[tile.card.sample][3] : tile.card.lake ? 5 : 0
 +                    artwork: tile.card.kind==="garden" ? 5 : 12
                      corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
                      gauge: win.sky.railGauge
-@@ -1699,5 +1842,5 @@
+@@ -1701,5 +1850,5 @@
                  Label {
                      x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
 -                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "GARDEN" : "CRUX"
 +                    text: tile.card.kind==="garden" ? "GARDEN" : "CRUX"
                      color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
                      font.letterSpacing: win.sky.coverTracking
-@@ -1706,5 +1849,5 @@
+@@ -1708,5 +1857,5 @@
                      x: tile.index===0 ? 31 : 19; y: tile.index===0 ? 76 : 88
                      width: parent.width-2*x; elide: Text.ElideRight
 -                    text: tile.card.title || "Untitled"
 +                    textFormat: Text.PlainText; text: tile.card.title || "Untitled"
                      font.family: wordmarkFamily; font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
-@@ -1729,19 +1872,20 @@
+@@ -1731,19 +1880,20 @@
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
                  corner: win.sky.displayRadius; gauge: win.sky.railGauge
 -                artwork: destinations.example ? destinations.example[3] : 0
@@ -458,8 +474,15 @@
 +                text: destinations.detail ? destinations.page.teaser || "" : "New Gardens and creations will appear here."
              }
          }
-@@ -1762,6 +1906,6 @@
-         opacity: win.tabAlpha
+@@ -1761,9 +1911,11 @@
+     NavAction {
+         anchors.horizontalCenter: parent.horizontalCenter
+-        visible: win.linked && win.headerEnabled && !gardenNav.error && win.shownTab!==1 && opacity>0
+-        opacity: win.tabAlpha
++        visible: win.linked && !gardenNav.error && win.shownTab!==1 && opacity>0
++        enabled: win.headerEnabled
++        RouteMotion { id: mapActionMotion; presented: win.headerEnabled }
++        opacity: win.tabAlpha*mapActionMotion.progress
          y: 492+win.sky.lift*(1-opacity)
 -        text: "Browse"
 -        onTriggered: gardenNav.contents()
@@ -467,7 +490,7 @@
 +        onTriggered: win.openMap()
      }
      NavAction {
-@@ -1818,5 +1962,6 @@
+@@ -1820,5 +1972,6 @@
          }
          id: card
 -        readonly property var entry: win.examples[retained]
@@ -475,7 +498,7 @@
 +            [win.apps[retained-4]?.title || "", "App", "This app is still in development.", 12] : win.examples[retained]
          Rectangle { anchors.fill: parent; color: win.sky.surface }
          Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
-@@ -1852,6 +1997,6 @@
+@@ -1854,6 +2007,6 @@
                  hovered: discussTap.containsMouse
                  pressed: discussTap.pressed
 -                Label { anchors.centerIn: parent; text: "Open sample chat"; color: parent.ink }
@@ -484,21 +507,21 @@
 +                Tap { id: discussTap; label: win.linked?"Ask Gyro":"Open sample chat"; onClicked: win.discuss() }
              }
          }
-@@ -1907,5 +2052,5 @@
+@@ -1909,5 +2062,5 @@
          x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
 -        onClicked: win.enter()
 +        onClicked: win.visitView("gyro")
          Accessible.role: Accessible.Button
          Accessible.name: "Talk to Gyro"
-@@ -1918,5 +2063,5 @@
+@@ -1920,5 +2073,5 @@
          Accessible.name: "Ask Gyro or search"
          cursorShape: Qt.PointingHandCursor
 -        onClicked: win.enter()
 +        onClicked: win.visitView("gyro")
      }
      MouseArea {
-@@ -1935,6 +2080,6 @@
+@@ -1937,6 +2090,6 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Customize Home"
 -        Accessible.onPressAction: win.customizing=true
@@ -507,7 +530,7 @@
 +        onClicked: win.visitView("settings")
      }
      MouseArea {
-@@ -2172,9 +2317,9 @@
+@@ -2179,9 +2332,9 @@
                      }
                      Shortcut {
 -                        sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen

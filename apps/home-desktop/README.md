@@ -7,6 +7,7 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | Launch option | Behavior |
 | --- | --- |
 | `--sound` | Start with audio enabled. |
+| `--reduce-motion` | Skip route and pane animation. Home also follows the macOS Reduce Motion setting at startup. |
 | `--idle-seconds 90` | After 90 seconds of inactivity in Home, ease the panels away and let Gyro explore. Input brings Home back. |
 | `--ambient` | Begin in the forest with the panels hidden. |
 | `--dawn`, `--day`, `--twilight`, `--night`, `--midnight` | Hold the light at one point in the day. Use `--local-time` for the local clock. |
@@ -20,6 +21,8 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
 
 In Garden Map and Files, slide two fingers over the graph to pan, pinch to zoom around the pointer and twist to orbit. A mouse wheel zooms. Drag empty space to orbit or hold Shift while dragging to pan. Direct manipulation pauses automatic orbit. Double-click empty space to reset the camera around the current Crux. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
+
+Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch direction during a move to reverse it. On a narrow window, **Map** and **Browse** switch between full-width views. See [route motion](../../docs/projects/home/design/motion.md#route-motion) for the shared timing and verification steps.
 
 - **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
 - **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.

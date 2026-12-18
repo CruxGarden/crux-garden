@@ -67,6 +67,14 @@
       "test": "map-pan",
       "expect": "Pan both graphs with two fingers and momentum at constant scale, pinch from there, rotate, wheel zoom and reset without changing the selection.",
       "expected": [[42, -22, 100], [42, -22, 100]]
+    },
+    {
+      "id": "AC-home-navigation-7",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "route-motion",
+      "expect": "Close Garden Map, expand and reverse Files, swap sides and return from map only to the same split and Crux.",
+      "expected": [0, 1, true]
     }
   ]
 }
