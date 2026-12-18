@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Graph focus.** [GardenView](apps/home-desktop/garden-view/GardenView.qml) uses placement parentage for both graphs. Keep cross-links distinct. The selected pearl and child threads light up together, with hover and query exceptions. [Map.js](apps/home-desktop/garden-view/Map.js) reserves space for the visible pearls before placing names in screen coordinates. [The installed check](apps/home-desktop/navigation/HomeJourney.h) exercises Home, Apps, hover, search and a leaf note in Files. Use `--check-home-navigation --screenshots --dawn` to compare Map, AppsFocus and Versions in a disposable profile.
+
 **December 18 · Plasma sound.** [The listening note](docs/projects/home/design/README.md#plasma-ambience) identifies the choral pad Daniel chose for the Garden. It is a live stream, so the link may play a different passage. No audio is bundled.
 
 **December 18 · Route transitions.** See the [motion guide](docs/projects/home/design/motion.md#route-motion) and [RouteMotion.qml](apps/home-desktop/navigation/RouteMotion.qml). The Qt scene is assembled by applying `navigation/scene.patch` and then `garden-view/live.patch` to the prepared Home scene. Keep transitions separate from route identity and storage. Leave API refreshes in place, accept visible page changes at zero visibility, and retain closing loaders until the exit finishes.

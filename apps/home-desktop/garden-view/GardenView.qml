@@ -44,6 +44,11 @@ Rectangle {
         focus:finishColors.nightAccent, link:"#fae3ad",
         rule:embedded ? homeScene.rule : Qt.alpha(finishColors.nightSelectedInk,.22),
         radius:Palette.daylight.sheetRadius,
+        graph: {
+            selected:1, child:.86, context:.22,
+            branch:.77, thread:.17, reference:.44,
+            depthFloor:.72, focusScale:1.3, seconds:Palette.daylight.chatSeconds
+        },
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
         family:outfitFamily, display:wordmarkFamily, speed:.145, fade:220
     })
@@ -146,9 +151,18 @@ Rectangle {
         const root=Graph.path(rows,i)[1]
         return mood.colors[1+Math.floor((root-1)/5)%5]
     }
-    function related(i) {
-        return route.includes(i) || rows[i].parent===current ||
-            (links && relations.some(e=>e.from===i || e.to===i))
+    // The parent field represents placement. A cross-link or a breadcrumb
+    // never makes its destination a child. Null means no active query.
+    property var searchMatches: fileMode ? files.searchMatches :
+        search.text.trim() ? tree.matches : null
+    function directChild(i) { return rows[i]?.parent===current }
+    function illuminated(i) {
+        return i===current || i===hot ||
+            (searchMatches!==null ? searchMatches.includes(i) : directChild(i))
+    }
+    component LightChange: NumberAnimation {
+        duration: win.immediate ? 0 : win.mood.graph.seconds*1000
+        easing.type: Easing.InOutSine
     }
     function choose(i, remember=true) {
         if (i<0 || i>=rows.length || Library.hidden(rows,i)) return
@@ -519,9 +533,14 @@ Rectangle {
                 readonly property var edge:win.edges[index] || ({from:0,to:0,link:false})
                 readonly property var p:win.screenPoints[edge.from] || win.screenPoints[0]
                 readonly property var q:win.screenPoints[edge.to] || win.screenPoints[0]
-                readonly property bool bright:win.current===edge.from || win.current===edge.to
+                readonly property bool branch: !edge.link && win.current===edge.from && win.illuminated(edge.to)
+                readonly property bool reference: edge.link && win.links &&
+                    (win.current===edge.from || win.current===edge.to)
+                property real light: edge.link ? (reference ? win.mood.graph.reference : 0) :
+                    branch ? win.mood.graph.branch : win.mood.graph.thread
+                Behavior on light { LightChange {} }
                 readonly property real dist:Math.hypot(p.x-q.x,p.y-q.y)
-                visible:width>0 && (!edge.link || (win.links && bright))
+                visible:width>0 && light>0
                 x:p.x; y:p.y-height/2
                 width:dist
                 height:span
@@ -530,10 +549,18 @@ Rectangle {
                 property real linked:edge.link?1:0
                 property real span:6
                 property color tint:edge.link?win.mood.link:win.tone(edge.to)
-                opacity:edge.link?1:(bright?.69:win.current===0?.5:.28)*
-                    Math.max(.42,Math.min(1,.85+(p.z+q.z)*.0012))
+                opacity: light*Math.max(win.mood.graph.depthFloor,Math.min(1,.85+(p.z+q.z)*.0012))
                 fragmentShader:"qrc:/thread.frag.qsb"
             }
+        }
+        readonly property var slotsById: {
+            const nodes=[]
+            for (let j=0;j<pearls.count;j++) {
+                const n=pearls.itemAt(j)
+                if (!n || !n.lit || !win.screenPoints[n.index]) continue
+                nodes.push({id:n.index,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height})
+            }
+            return Graph.labelSlots(nodes,win.current,win.hot,width,height)
         }
         Repeater {
             id:pearls
@@ -548,49 +575,36 @@ Rectangle {
                 readonly property bool focusNode:index===win.current
                 readonly property bool over:index===win.hot
                 readonly property bool group:!!dataRow.garden
-                readonly property bool nearby:win.related(index)
-                readonly property bool match:win.tree.matches.includes(index)
-                readonly property bool named:over || match || focusNode ||
-                    (win.current===0 ? ((win.navigator || group) && dataRow.parent===0) : nearby)
+                readonly property bool lit: win.illuminated(index)
+                readonly property bool match: win.searchMatches!==null && win.searchMatches.includes(index)
+                readonly property alias caption: name
+                property real light: focusNode || over || match ? win.mood.graph.selected :
+                    lit ? win.mood.graph.child : win.mood.graph.context
+                Behavior on light { LightChange {} }
+                property real emphasis: focusNode || over || match ? 1 : 0
+                Behavior on emphasis { LightChange {} }
                 readonly property real size:index===0 ? 46*Math.max(.85,win.fit)*Math.sqrt(win.zoom) :
-                    (group?30:15)*Math.max(.72,Math.min(1.65,win.fit*p.k))*(focusNode||over?1.3:1)
+                    (group?30:15)*Math.max(.72,Math.min(1.65,win.fit*p.k))*(1+emphasis*(win.mood.graph.focusScale-1))
                 x:p.x; y:p.y
                 z:focusNode?1500:over?1400:600+p.z
-                readonly property real depthLight: Math.max(.46,Math.min(1,.86+p.z*.0017))
-                opacity: search.text.length ? (match || over?1:.32) :
-                         over || focusNode || (nearby && win.current!==0)?1:
-                         depthLight*(win.current===0?1:group?.72:.43)
-                Behavior on opacity { enabled:!fixedClock && !systemStill; NumberAnimation { duration:win.mood.fade } }
+                readonly property real depthLight: Math.max(win.mood.graph.depthFloor,Math.min(1,.86+p.z*.0017))
                 ShaderEffect {
                     anchors.centerIn: parent
                     width:node.size*3.5; height:width
                     property color tint:win.tone(node.index)
                     property real phase:node.index*1.8+win.seconds*.30
-                    property real emphasis:(node.focusNode && node.index!==0) || node.over || node.match?1:0
+                    property real emphasis:node.emphasis
+                    opacity: node.light*(node.depthLight+(1-node.depthLight)*node.emphasis)
                     fragmentShader:"qrc:/bloom.frag.qsb"
                 }
                 Label {
                     id:name
-                    anchors.horizontalCenter:parent.horizontalCenter
-                    y:node.size*.68+6
-                    readonly property bool blocked: {
-                        if (!node.named || node.over || node.focusNode) return false
-                        if (win.navigator && Math.abs(node.x-win.centerX)<100 && Math.abs(node.y-win.centerY)<40) return true
-                        const left=node.x-width/2-4, top=node.y+y
-                        for (const i of win.mapIds) {
-                            if (i===node.index || !win.screenPoints[i]) continue
-                            const other=win.screenPoints[i]
-                            const gap=(win.rows[i].garden?18:10)*other.k
-                            if (other.x+gap<left || other.x-gap>left+width+8) continue
-                            if (other.y+gap>=top && other.y-gap<=top+height) return true
-                            if ((i===win.current || i===win.hot || (i<node.index && win.rows[i].garden)) &&
-                                Math.abs(other.y-node.y)<height+8 && Math.abs(other.x-node.x)<width+24) return true
-                        }
-                        return false
-                    }
-                    opacity:blocked?0:1
-                    Behavior on opacity { enabled:!fixedClock && !systemStill; NumberAnimation { duration:win.mood.fade } }
-                    visible:node.named
+                    readonly property var slot: mapArea.slotsById[node.index]
+                    // Stay beside the old pearl while its label fades away.
+                    onSlotChanged: if (slot) { x=slot.dx; y=slot.dy }
+                    opacity: slot ? 1 : 0
+                    Behavior on opacity { LightChange {} }
+                    visible:opacity>0
                     textFormat:Text.PlainText; elide:Text.ElideRight; width:Math.min(implicitWidth,win.width*.28)
                     text:node.dataRow.title
                     font.pixelSize:node.index===0?20:node.group?17:16
@@ -598,9 +612,11 @@ Rectangle {
                 }
                 MouseArea {
                     id:pick
-                    x:-width/2; y:Math.min(-Math.max(21,node.size*.55),name.visible?name.y:0)
-                    width:Math.max(42,node.size*1.1,name.visible && !name.blocked?name.width+8:0)
-                    height:-y+Math.max(21,node.size*.55,name.visible && !name.blocked?name.y+name.height:0)
+                    readonly property real reach:Math.max(21,node.size*.55)
+                    x:name.slot ? Math.min(-reach,name.x-4) : -reach
+                    y:name.slot ? Math.min(-reach,name.y) : -reach
+                    width:(name.slot ? Math.max(reach,name.x+name.width+4) : reach)-x
+                    height:(name.slot ? Math.max(reach,name.y+name.height) : reach)-y
                     hoverEnabled:true; cursorShape:Qt.PointingHandCursor
                     onEntered:if (!fixedClock) win.hot=node.index
                     onExited:if (win.hot===node.index) win.hot=-1

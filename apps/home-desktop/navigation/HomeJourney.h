@@ -83,6 +83,33 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     };
     const auto ids=nav.destinations()["ids"].toMap();
     if (!choose(ids["home"].toString())) return 59;
+    // Check placement directly against the API model. An ancestor, sibling
+    // or cross-link must stay in the background until explicitly inspected.
+    const auto focusCheck=[&](QJSValue graph) {
+        const auto rows=graph.property("rows").toVariant().toList();
+        const auto current=graph.property("current").toInt();
+        const auto hover=graph.property("hot");
+        graph.setProperty("hot",-1);
+        auto lit=[&](int i) {
+            return graph.property("illuminated").callWithInstance(graph,{i}).toBool();
+        };
+        int children=0, distant=-1;
+        for (int i=0;i<rows.size();++i) {
+            const bool child=rows[i].toMap()["parent"].toInt()==current;
+            if (lit(i)!=(child || i==current)) return -1;
+            if (child) ++children;
+            else if (i!=current) distant=i;
+        }
+        if (distant<0) return -1;
+        graph.setProperty("hot",distant);
+        const bool preview=lit(distant) && lit(current) && graph.property("current").toInt()==current;
+        graph.setProperty("hot",-1);
+        const bool cleared=!lit(distant);
+        graph.setProperty("hot",hover);
+        return preview && cleared ? children : -1;
+    };
+    const int homeChildren=focusCheck(map);
+    if (homeChildren<1) return 111;
     // Send real Qt trackpad events through the window, including its scene scale.
     QPointingDevice pad("Test trackpad", 9001, QInputDevice::DeviceType::TouchPad,
         QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position | QInputDevice::Capability::PixelScroll, 2, 0);
@@ -179,6 +206,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     }
     members.sort();
     if (!choose(ids["apps"].toString())) return 60;
+    const int appChildren=focusCheck(map);
+    if (appChildren<1) return 112;
+    capture("AppsFocus.png");
     map.property("openSelection").callWithInstance(map);
     if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;
     const auto section=nav.page()["role"].toString();
@@ -231,7 +261,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if(!call("openMap",{true}) || !wait([&]{return atlas->property("available").toBool();})) return 71;
     query->setProperty("text","FIRST LIGHT");
     const auto matches=map.property("results");
-    if(matches.property("length").toInt()!=1) return 72;
+    if(matches.property("length").toInt()!=1 ||
+       !map.property("illuminated").callWithInstance(map,{matches.property(0).property("index")}).toBool()) return 72;
     map.property("inspect").callWithInstance(map,{matches.property(0).property("index")});
     if(atlas->property("currentId").toString()!=note) return 73;
     capture("Found.png",50);
@@ -323,6 +354,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     })) return 93;
     capture("Files.png");
     if (!checkMap(pane)) return 95;
+    const int noteChildren=focusCheck(filesView);
+    if (noteChildren!=0) return 113;
+    observed.insert("map-focus",QJsonArray{homeChildren,appChildren,noteChildren});
     // Exercise both ends of the layout transition and interrupt a live
     // expansion. Direct manipulation must never reset the selected Crux.
     const auto mode=[&](int index) {

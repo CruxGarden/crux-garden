@@ -22,6 +22,8 @@ Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for th
 
 In Garden Map and Files, slide two fingers over the graph to pan, pinch to zoom around the pointer and twist to orbit. A mouse wheel zooms. Drag empty space to orbit or hold Shift while dragging to pan. Direct manipulation pauses automatic orbit. Double-click empty space to reset the camera around the current Crux. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
 
+The selected pearl has the strongest glow. Its direct children and their connecting lines light up with it. The rest of the graph stays faint and clickable. Hover a pearl to identify it without moving the selection. While searching, matches take the place of the highlighted children.
+
 Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch direction during a move to reverse it. On a narrow window, **Map** and **Browse** switch between full-width views. See [route motion](../../docs/projects/home/design/motion.md#route-motion) for the shared timing and verification steps.
 
 - **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.

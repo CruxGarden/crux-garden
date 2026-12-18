@@ -7,6 +7,7 @@ GardenView {
     id: atlas
     navigator: true
     sidePanel: rail
+    searchMatches: query.text.trim() ? results.map(item=>item.index) : null
     required property var navigation
     signal opened(string identity, bool garden)
     property string revision: ""
@@ -117,6 +118,7 @@ GardenView {
         else opened(selected.id,!!selected.garden)
     }
     onCurrentChanged: {
+        hot=-1
         list.positionViewAtBeginning()
         feedback=""
         if (routeProgress===1) neighborsMotion.replay()
@@ -235,6 +237,10 @@ GardenView {
                 required property var modelData
                 width:list.width; height:39; horizontalPadding:10
                 text:modelData.title; onClicked:atlas.inspect(modelData.index)
+                onHoveredChanged: {
+                    if (hovered) atlas.hot=modelData.index
+                    else if (atlas.hot===modelData.index) atlas.hot=-1
+                }
                 contentItem:Caption {text:neighbor.text}
                 background:ControlFrost {
                     bright:false; mood:atlas.finishColors; hovered:neighbor.hovered; pressed:neighbor.down

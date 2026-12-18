@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Graph focus.** In [Garden Map and Files](apps/home-desktop/README.md#one-home-installation), light follows the selected Crux and one generation of children. Distant pearls remain interactive. Hover previews a single Crux and search lights the matching pearls. Projected labels give the current selection priority.
+
 **December 18 · Home route motion.** [Native navigation](docs/projects/home/design/motion.md#route-motion) now uses paired departure and arrival phases for pages and overlays. Files animates expansion, split, side changes and compact layouts. Preserve direct camera and divider input. [Parity](parity/features/home-navigation.json) verifies the Qt journey. Future motion choices can share this policy. No new user preference or mobile implementation shipped.
 
 **December 18 · Trackpad exploration.** [Home](apps/home-desktop/README.md#one-home-installation) supports two-finger pan, pinch, twist and camera reset in the native graphs. [Parity](parity/features/home-navigation.json) checks that panning preserves scale and resetting preserves the selected Crux. Web and mobile adaptations remain planned.

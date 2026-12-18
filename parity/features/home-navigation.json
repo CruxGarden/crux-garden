@@ -75,6 +75,14 @@
       "test": "route-motion",
       "expect": "Close Garden Map, expand and reverse Files, swap sides and return from map only to the same split and Crux.",
       "expected": [0, 1, true]
+    },
+    {
+      "id": "AC-home-navigation-8",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "map-focus",
+      "expect": "Light the selected Crux and its direct children in Home, Apps and Files. Hover previews one distant pearl without moving the selection.",
+      "expected": [4, 8, 0]
     }
   ]
 }

@@ -142,3 +142,28 @@ function project(points, yaw, pitch, scale, cx, cy, time, focus, pull, ids) {
     for (const i of ids) { out[i].x+=dx; out[i].y+=dy }
     return out
 }
+
+// Work in projected screen coordinates. Reserve the lit pearls first, then
+// their labels in priority order. A faint background pearl can sit behind text.
+function labelSlots(nodes, focus, hover, width, height) {
+    const priority=n=>n.id===focus ? 0 : n.id===hover ? 1 : 2
+    nodes.sort((a,b)=>priority(a)-priority(b) || a.id-b.id)
+    const taken=nodes.map(n=>({x:n.x-n.r,y:n.y-n.r,w:2*n.r,h:2*n.r}))
+    const result={}
+    for (const n of nodes) {
+        const gap=n.r+6, side=n.x<width/2 ? -1 : 1
+        const positions=[[-n.w/2,gap],[-n.w/2,-gap-n.h],
+                         [side<0 ? -gap-n.w : gap,-n.h/2],
+                         [side<0 ? gap : -gap-n.w,-n.h/2]]
+        for (const [dx,dy] of positions) {
+            const x=n.x+dx, y=n.y+dy
+            if (x<0 || y<0 || x+n.w>width || y+n.h>height) continue
+            if (taken.some(b=>x<b.x+b.w+4 && x+n.w+4>b.x &&
+                              y<b.y+b.h+4 && y+n.h+4>b.y)) continue
+            result[n.id]={dx,dy}
+            taken.push({x,y,w:n.w,h:n.h})
+            break
+        }
+    }
+    return result
+}

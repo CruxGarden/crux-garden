@@ -21,6 +21,7 @@ Item {
     // or blocks a new request, but Qt still routes pointer input to it.
     readonly property bool editing: find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
+    readonly property var searchMatches: find.text.trim() ? items : null
     readonly property var items: {
         let ids=Lib.members(rows,folder,find.text,trash,collection?.role || "",favorites)
         if (sortByName) ids.sort((a,b)=>rows[a].title.localeCompare(rows[b].title))
