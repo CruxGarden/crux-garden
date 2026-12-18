@@ -5,7 +5,8 @@
   "license": "MIT",
   "workspaces": [
     "packages/garden-ui",
-    "apps/gyro"
+    "apps/gyro",
+    "packages/parity"
   ],
   "engines": {
     "node": ">=22.19.0 <23"
@@ -13,9 +14,12 @@
   "scripts": {
     "setup": "npm ci",
     "typecheck": "tsc --noEmit",
-    "verify": "npm run typecheck && npm run build:gyro",
+    "verify": "npm run typecheck && npm run build:gyro && python3 -B -m unittest discover -s tools/parity && npm run verify:parity",
     "gyro": "npm run dev --workspace @cruxgarden/gyro",
-    "build:gyro": "npm run build --workspace @cruxgarden/gyro"
+    "parity": "parity",
+    "build:gyro": "npm run build --workspace @cruxgarden/gyro",
+    "verify:parity": "npm test -w @cruxgarden/parity && parity check --feature lighting --target web --level logic --strict",
+    "verify:home": "parity check --target desktop"
   },
   "devDependencies": {
     "vite": "6.4.3",

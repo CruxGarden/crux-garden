@@ -22,6 +22,8 @@
   "include": [
     "packages/*/src",
     "apps/gyro/src",
+    "apps/home-web/src",
+    "tools/parity/probes",
     "apps/gyro/vite.config.ts"
   ]
 }

@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "owners": {
+    "qt": {
+      "targets": [
+        "desktop"
+      ],
+      "paths": [
+        "apps/home-desktop/",
+        "experiments/plasma-daylight/",
+        "tools/parity/probes/home.h"
+      ]
+    },
+    "react": {
+      "targets": [
+        "web"
+      ],
+      "paths": [
+        "apps/home-web/",
+        "tools/parity/probes/react.tsx"
+      ]
+    },
+    "ios": {
+      "targets": [
+        "ios"
+      ],
+      "paths": [
+        "apps/home-ios/",
+        "tools/parity/probes/main.swift"
+      ]
+    },
+    "android": {
+      "targets": [
+        "android"
+      ],
+      "paths": [
+        "apps/home-android/",
+        "tools/parity/probes/Lighting.kt"
+      ]
+    }
+  },
+  "contract": [
+    "tools/parity/probes.py"
+  ],
+  "integration": [
+    "tools/parity/pairs/"
+  ],
+  "runners": [
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt Home QML · macOS offscreen",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "web",
+      "environment": "React server render · Node",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "ios",
+      "environment": "iOS typecheck · Swift on macOS",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin on JVM",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen Settings clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "weather",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen Settings clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    }
+  ]
+}

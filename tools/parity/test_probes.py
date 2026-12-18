@@ -1,0 +1,33 @@
+import json
+from pathlib import Path
+import unittest
+
+from probes import observation, observe
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class LightingTests(unittest.TestCase):
+    def test_required_targets(self):
+        project = json.loads((ROOT / 'parity.json').read_text())
+        runners = [r for r in project['runners'] if (r['feature'], r['level']) == ('lighting', 'logic')]
+        self.assertCountEqual([r['target'] for r in runners], ['desktop', 'web', 'ios', 'android'])
+        self.assertEqual(project['owners']['react']['targets'], ['web'])
+        self.assertEqual(project['owners']['qt']['targets'], ['desktop'])
+
+    def test_product_requirements(self):
+        feature = json.loads((ROOT / 'parity/features/lighting.json').read_text())
+        logic = [c for c in feature['criteria'] if c['level'] == 'logic']
+        self.assertEqual([c['require'] for c in logic], ['all'] * 3)
+        rows = [[minute, label, minute / 60 if hour is None else hour]
+                for minute in [195, 1215] for label, hour in
+                [('Local time', None), ('Dawn', 5.75), ('Daylight', 12.5),
+                 ('Twilight', 19.25), ('Night', 22), ('Midnight', 0)]]
+        actual = observe(observation('HOME_LIGHTING ' + json.dumps(rows)))
+        self.assertEqual(actual, {c['test']: c['expected'] for c in logic})
+
+    def test_invalid_observations(self):
+        for out in ['', 'HOME_LIGHTING []', 'HOME_LIGHTING []\nHOME_LIGHTING []',
+                    'HOME_LIGHTING ' + json.dumps([[195, 'Night', True]] * 12)]:
+            with self.assertRaises(ValueError):
+                observation(out)

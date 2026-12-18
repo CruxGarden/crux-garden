@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "owners": {
+    "phone": { "targets": ["phone"], "paths": ["phone/"] },
+    "desktop": { "targets": ["desktop"], "paths": ["desktop/"] }
+  },
+  "integration": ["tests/"],
+  "runners": [
+    {"feature":"drafts", "level":"logic", "target":"desktop", "environment":"Node", "command":["node", "desktop/probe.mjs"]},
+    {"feature":"drafts", "level":"logic", "target":"phone", "environment":"Node", "command":["node", "phone/probe.mjs"]}
+  ]
+}

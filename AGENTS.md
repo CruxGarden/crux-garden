@@ -9,6 +9,10 @@ Read [the latest handoff](NEXT-AGENT-HANDOFF.md) and [roadmap](ROADMAP.md) befor
 3. For UI work, use [Botanical Plasma](docs/projects/home/design/README.md), the [screen inventory](docs/projects/home/design/screens.md) and [motion guide](docs/projects/home/design/motion.md). Mockups illustrate intent. Check the source before claiming a feature works.
 4. Keep household access checks and AI Off enforcement in local services. Use isolated fixtures for tests. Never commit credentials, personal data, downloaded media, model weights, movies or animated previews.
 
+## Cross-platform work
+
+Use [Parity](tools/parity/README.md) to inspect shared requirements, choose a task and run fresh checks. Report planned gaps separately.
+
 ## Before handing off
 
 - For the WebGL workspace, use the Node version in [.nvmrc](.nvmrc), then run `npm ci` and `npm run verify` at the root. For native Gyro, use the [CMake and CTest recipe](apps/gyro/native/README.md#run). These checks cover separate programs.

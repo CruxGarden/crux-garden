@@ -1,0 +1,8 @@
+{
+  "title": "Message drafts",
+  "goal": "Both clients preserve the author's formatting and reject blank messages.",
+  "criteria": [
+    {"id":"AC-drafts-1", "level":"logic", "require":"all", "test":"multiline", "expect":"Keep line breaks.", "expected":"a\nb"},
+    {"id":"AC-drafts-2", "level":"logic", "require":"all", "test":"blank", "expect":"Reject whitespace-only drafts.", "expected":false}
+  ]
+}
