@@ -11,6 +11,7 @@ on:
       - 'experiments/plasma-garden/**'
       - 'os/poc/**'
       - 'packages/**'
+      - 'crux-build.json'
       - 'parity.json'
       - 'parity/**'
       - 'tools/parity/**'
@@ -38,6 +39,7 @@ jobs:
       - name: Check the workspace and the Parity CLI
         run: |
           npm ci
+          npm run --silent crux-build -- plan clients
           npm run verify
           python3 -B -m unittest discover -s apps/home-desktop
       - name: Prepare native toolchains

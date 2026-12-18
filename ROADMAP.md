@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Cross-platform Home.** [Draft PR #9](https://github.com/CruxGarden/crux-garden/pull/9) brings the four client previews together with [Parity from npm](https://www.npmjs.com/package/@cruxgarden/parity/v/0.1.0-alpha.1). Qt is the primary implementation. The SwiftUI and Kotlin navigation trials use the sample Garden. React covers lighting, with web Garden navigation still planned. The separate [Qt WebAssembly experiment](https://github.com/CruxGarden/crux-garden/tree/codex/home-wasm) remains independent of the React target.
+
 **December 18 · [Remote Task permissions](experiments/remote-task/README.md#home-permissions-in-the-trial).** The local experiment now checks both member and device permissions. AI Off pauses simulated work while leaving authorized draft reads available. Restoring permissions or enabling AI cannot restart work through a queued command. Both direct and relay tests rejected a revoked device and an out-of-scope note on existing connections and after reconnect. Remote access remains experimental and separate from the Home download.
 
 **December 18 · Web workspace.** Updated the [Vite development dependency](package.json) and [lockfile](package-lock.json) from 6.4.3 to 6.4.6 for the [Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7). The monorepo npm audit dropped from one critical dependency to zero reported findings. The Gyro WebGL study loaded in Chromium from the development server and built preview. The public site and native packages are separate and unchanged.

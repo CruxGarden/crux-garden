@@ -1,9 +1,9 @@
 # Running Parity against Home
 
-[Parity](https://github.com/CruxGarden/parity) is a standalone CLI. This repo
-uses it as a development dependency. A single `npm ci` installs a pinned commit
-from the public project and verifies the lockfile integrity hash. No additional
-checkout, AI account or npm publication is required. Keep the CLI implementation
+[Parity](https://github.com/CruxGarden/parity) is a standalone CLI. A single
+`npm ci` installs [@cruxgarden/parity](https://www.npmjs.com/package/@cruxgarden/parity)
+from npm at the exact version in package.json and checks the lockfile integrity
+hash. It includes both `parity` and `crux-build`. Keep the CLI implementation
 upstream and the Home requirements, adapters and SDK setup here.
 
 From the repository root, use Node from .nvmrc and Python 3.12.
@@ -89,11 +89,11 @@ On an Apple silicon Mac, set ANDROID_HOME and JAVA_HOME. Install Android
 platform 35, Build Tools 36.0.0, platform tools, the emulator and the arm64
 Google Play API 35 image. Use Kotlin 2.1.21, or point KOTLINC to Android
 Studio’s compiler script. Reserve port 5582 and at least 8 GiB for the
-temporary device. With BUILD_CLI set as in the Build section below, run
+temporary device. After `npm ci`, run
 
 ```sh
 export GARDEN_ANDROID_OUTPUT="$(mktemp -d)/trial"
-node "$BUILD_CLI" run android-trial --json
+npm run --silent crux-build -- run android-trial --json
 ```
 
 The [check](android-trial.py) builds the APK, starts an isolated virtual
@@ -119,12 +119,12 @@ in Map. Browse keeps that selection. The images are generated cover art.
 The sample has no account, network client, AI or access to personal files.
 
 Use an Apple silicon Mac with Xcode, the iPhone 17 device type and the
-iOS 26.5 Simulator runtime installed. Set BUILD_CLI as below and supply
+iOS 26.5 Simulator runtime installed. Run `npm ci` and supply
 a new output directory outside the checkout. Run from the repository root.
 
 ```sh
 export GARDEN_IOS_OUTPUT="$(mktemp -d)/trial"
-node "$BUILD_CLI" run ios-trial --json
+npm run --silent crux-build -- run ios-trial --json
 ```
 
 The [runner](ios-trial.py) creates a fresh simulator, runs the
@@ -157,28 +157,26 @@ It should fail until every target has evidence.
 
 ## Crux Garden Build
 
-The local Crux Garden Build alpha adds a `crux-build` executable to the
-standalone Parity project. The published Git pin still provides the original
-`parity` executable. Normal CI and `npm run build:garden` use that pin directly.
-The [Garden View instructions](../../apps/home-desktop/README.md#garden-view-preview)
+Use `npm run --silent crux-build -- plan clients` after `npm ci` to inspect
+the [job manifest](../../crux-build.json). The `clients` job runs workspace
+verification and shared checks with the Home SDKs. The
+[Garden View instructions](../../apps/home-desktop/README.md#garden-view-preview)
 explain how to retain and launch the Qt build.
 
-For cross-project runs use the standalone Build checkout at a2fd955 and set
-BUILD_CLI to its absolute bin/crux-build.js path. Run from this repo with Node
-22.19, npm ci, Qt and a sibling API checkout at ../api with its dependencies
-installed. The local navigation work uses API revision 849c39a.
+The `garden-owner` job also needs the [local API checkout](https://github.com/CruxGarden/api/commit/849c39a)
+at `../api` with its dependencies installed. Use Node 22.19.0 and Qt.
 
 ```sh
-node "$BUILD_CLI" plan garden-owner
-node "$BUILD_CLI" dispatch garden-owner
-node "$BUILD_CLI" run garden-owner --json
+npm run --silent crux-build -- plan garden-owner
+npm run --silent crux-build -- dispatch garden-owner
+npm run --silent crux-build -- run garden-owner --json
 ```
 
 The manifest connects workspace verification, the desktop tests, the Qt
 sample build, the sibling API runtime and a disposable placement check.
 The optional `remote-task` target adds the [isolated remote access tests](../../experiments/remote-task/README.md#stored-draft-integration)
 with Rust and Node. It reuses `local-runtime` and `files` without requiring Qt.
-The separate clients job also requires the other Home SDKs. Check the
+Check the
 reported revisions and dirty flags before distributing assignments.
 Dispatch only exports job information. Path scopes are advisory.
 Run only trusted manifests, and keep reports private.

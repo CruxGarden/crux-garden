@@ -35,7 +35,7 @@ interrupt, durable command receipts, or simultaneous streams in flight.
 Use [Crux Garden Build](../../tools/parity/README.md#crux-garden-build) and its sibling local API checkout. Run from the repository root with Node 22.19.0 and Rust. The Build target prepares the local runtime. To run the last two steps manually after that build, use the second and third commands.
 
 ```sh
-node "$BUILD_CLI" run remote-task --json
+npm run --silent crux-build -- run remote-task --json
 node --test experiments/remote-task/reader.test.cjs
 cargo test --manifest-path experiments/remote-task/Cargo.toml --locked -- --include-ignored
 ```

@@ -16,6 +16,7 @@
     "verify": "npm run typecheck && npm run build:gyro && python3 -B -m unittest discover -s tools/parity && npm run verify:parity",
     "gyro": "npm run dev --workspace @cruxgarden/gyro",
     "parity": "parity",
+    "crux-build": "crux-build",
     "build:gyro": "npm run build --workspace @cruxgarden/gyro",
     "verify:parity": "node --test tools/parity/home.test.mjs tools/parity/garden.test.mjs && parity check --feature lighting --target web --level logic --strict",
     "verify:home": "parity check --target desktop",
@@ -30,7 +31,7 @@
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@types/node": "25.3.5",
-    "@cruxgarden/parity": "https://codeload.github.com/CruxGarden/parity/tar.gz/12454b33e8e0a57f87ba4da9f75dd7c56e59ddb4"
+    "@cruxgarden/parity": "0.1.0-alpha.1"
   },
   "dependencies": {
     "react": "19.2.4",
