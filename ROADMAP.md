@@ -2,6 +2,46 @@
 
 ## TL;DR
 
+**December 18 · [Home as a Garden](apps/home-desktop/README.md#one-home-installation).** Desktop and device service builds use API identities for the root, Library, Apps, built-in views and personal work. The force graph and shelf navigate the same graph. The owner enforces protected destinations and personal creation separately. The map follows Gates, Gardens, Growth and Grafts. Mark and read note versions. Parity requires the installed map journey on desktop and tracks the other clients as planned. Broader version authoring, user-managed Grafts and equivalent web and mobile journeys remain open.
+
+**December 18 · [One Home installation](docs/adr/0104-home-installation.md).** Qt Files and the packaged React client now share the local API on the same computer. The [Mac preview recipe](apps/home-desktop/README.md#one-home-installation) covers the first working flow. Keep production rollout gated on dependency review and platform checks. Next connect the remaining Home surfaces to real content, then address background service lifetime and remote pairing. iOS and Android remain separate app distributions.
+
+**December 18 · Cross-platform Home.** [Draft PR #9](https://github.com/CruxGarden/crux-garden/pull/9) brings the four client previews together with [Parity from npm](https://www.npmjs.com/package/@cruxgarden/parity/v/0.1.0-alpha.1). Qt is the primary implementation. The SwiftUI and Kotlin navigation trials use the sample Garden. React covers lighting, with web Garden navigation still planned. The separate [Qt WebAssembly experiment](https://github.com/CruxGarden/crux-garden/tree/codex/home-wasm) remains independent of the React target.
+
+**December 18 · [Remote Task permissions](experiments/remote-task/README.md#home-permissions-in-the-trial).** The local experiment now checks both member and device permissions. AI Off pauses simulated work while leaving authorized draft reads available. Restoring permissions or enabling AI cannot restart work through a queued command. Both direct and relay tests rejected a revoked device and an out-of-scope note on existing connections and after reconnect. Remote access remains experimental and separate from the Home download.
+
+**December 18 · Web workspace.** Updated the [Vite development dependency](package.json) and [lockfile](package-lock.json) from 6.4.3 to 6.4.6 for the [Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7). The monorepo npm audit dropped from one critical dependency to zero reported findings. The Gyro WebGL study loaded in Chromium from the development server and built preview. The public site and native packages are separate and unchanged.
+
+**December 18 · [Migrate source changes](apps/home-desktop/README.md#migrate-on-desktop).** Paused desktop jobs check the selected folder and nested folders before adding new items. A moved folder can be returned to its original location. A replacement folder stops the transfer even if it contains the same files. Rejected bytes no longer block a retry with the original. Changing a mounted volume’s identity can require a fresh review. Physical drive removal during a write still needs testing.
+
+**December 18 · [Desktop recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Files now rejects a command captured before a restart. A lost reply could previously let the same Copy request run twice. Tests interrupt the owner immediately after the transaction commits and verify membership, replay refusal and exported bytes. Reopen the app to review the result before issuing a new command. The preview has no persistent Undo or automatic retry.
+
+**December 18 · [Compact iPhone trial](tools/parity/README.md#compact-ios-trial).** SwiftUI and Kotlin now demonstrate the same read-only journey from a film to its score through the Garden. The iPhone test also opens the score, returns twice and switches to Browse at the original film. Both trials use generated illustrations and the bundled Qt sample. Keep real files on the desktop, with phone UI coverage, physical testing and full ports open.
+
+**December 18 · [Compact Android trial](tools/parity/README.md#compact-android-trial).** A separate offline Android sample now follows a film to its score through tappable pearls. Automated taps verified selection across Browse, Preview, Map and system Back on a disposable API 35 emulator. This exercises part of the mobile UI contract. The desktop package and public builds are unchanged.
+
+**December 18 · [Garden navigation on phones](tools/parity/README.md#garden-navigation-on-phones).** Swift and Kotlin passed six shared logic checks apiece for links, breadcrumbs, Back, move and undo, ancestor search and preview identity. Isolated simulator and emulator runs agreed. Compact touch navigation and native rendering still need evidence. These are in-memory trials only.
+
+**December 18 · [Gyro permissions in Files](apps/home-desktop/README.md#gyro-in-files).** The desktop preview now remembers whether Gyro can open search or propose drafts. The local service enforces Off and rechecks the session limit at manual confirmation. A restricted launch leaves manual editing and Migrate available. Next check a narrow phone workflow with Parity. Household identity and full ports remain open.
+
+**December 18 · [Pause and resume Migrate](apps/home-desktop/README.md#migrate-on-desktop).** The opt-in Qt desktop preview can pause copying between verified entries. Resume or end the job while keeping completed copies. The live child protocol, reopening and the packaged Home path passed isolated checks. Next verify service permissions for Gyro requests.
+
+**December 18 · [Migrate recovery](apps/home-desktop/README.md#migrate-on-desktop).** Desktop Files verifies prior copies on resume and reports durable progress after injected storage errors. Recovery passed when the process stopped between saving a file and recording its checkpoint. Next exercise pausing an active copy, physical storage limits and local service permissions.
+
+**December 18 · [Files recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Grouped moves, Trash changes, undo, redo and subtree copies now use the local API transaction. Reopening after a forced owner exit preserves the previous database state in four tested scenarios. Undo history remains session-only. Test real disk exhaustion and interrupted Migrate transfers separately.
+
+**December 18 · [Home and Files](apps/home-desktop/README.md#garden-view-preview).** The opt-in desktop preview now opens Files inside Apps. Multi-select, grouped Move, Copy and Trash, copying nested Gardens, session redo, reviewing edited notes and folder filtering are implemented. Gyro can open Files, find and draft by exact text command. Confirm changes manually. The production apps and OS are unchanged.
+
+**December 18 · [Remote access to Home](#remote-access-to-home).** Daniel wants both managed and independent connections for checking ongoing work, directing Gyro and reaching files. A [local Iroh experiment](experiments/remote-task/README.md) checks separate permissions for task control and reading a stored draft over both routes. No hosted service or mobile client yet.
+
+**December 18 · [Garden file management](#garden-file-management).** Local Apple silicon preview on `codex/garden-files`. A Crux can gain children and keep its own work. The [Files walkthrough](apps/home-desktop/README.md#garden-view-preview) covers persistent notes, verified local Migrate copies and recovery. The browser and living map are peers. Read the test criteria and review below before expanding the platform scope.
+
+**December 18 · [Garden View](apps/home-desktop/README.md#garden-view-preview).** Local Qt experiment on `codex/garden-view`. Compare Tree, Split and Map. A leaf opens a preview, then a full-screen sample. The map uses straight connections, pearlescent points including the root, and opt-in orbit. Links are curated examples. Keep this out of release builds. Test whether following shared dependencies beats the tree on a real project before deciding on a default.
+
+**[Crux Garden Build](tools/parity/README.md#crux-garden-build)** is the proposed developer tool with a standalone CLI and eventual in-app controls. The monorepo consumes Parity for feature checks. The local Build branch adds a job graph across Home and API. Agent handoffs are JSON data. Scheduling, a trusted execution UI and publishing remain separate work.
+
+**December 17 · [Shared Garden navigation](apps/home-desktop/README.md#local-garden-navigation).** Local development slice in Qt Home and the desktop workspace. The API owns identity, membership, path resolution and bounded listing. Home can create nested Gardens, move an example film and follow its existing link. Keep packaging, household authorization and network transport open. Future idea for evaluation only: a read-only filesystem view over the same owner. Specify ambiguous placement, names, stable identity and access policy before attempting a mount. No second source of placement or write path.
+
 **December 14 · [Standalone team downloads](README.md#try-the-standalone-app).** Home 0.1.50 and OS Installer 0.1.37 for Apple silicon and Windows x64 are test builds from `919c8d9`. GitHub ZIP digests, embedded package hashes and SOURCE matched across all four downloads. Links expire December 21, 2026. Refresh the table with matching successful workflow runs before the next team test. Public desktop downloads remain [Fedora 44](docs/projects/linux.md). Public signing, dependency review, Mac notarization and hardware checks remain open.
 
 **December 14 · [Responsive Home](apps/home-desktop/README.md).** Home, OS and Installer follow the render cadence. Manual light and weather choices apply directly, including after a Clear launch. Local time and scheduled showers still progress naturally. Keep the experimental voices and desktop updater out of this release. Run `--check-demo --calm` and the live smoke test. Verify the signed OS feed and Fedora promotion against the merged revision before updating public links. The preceding quiet Garden shipped in OS alpha.23 and Fedora preview 3.
@@ -374,3 +414,82 @@ That calls for reusable components, typed state and collections, events, conditi
 **Offline reference material.** [Kiwix ZIM downloads](https://get.kiwix.org/en/faq/) provide a free acquisition path. Leave personal photos and documents on the ordinary import path.
 
 **Before listing a purchase option**, confirm availability in the launch region, portable format and device compatibility. Test offline use after restart and restore from a second copy without signing back into the seller. Check each video title individually. If portability cannot be confirmed, leave it out of the purchase selection. Defer missing catalogs, provider account sync, integrated checkout and any new distribution service until after MVP. These are candidates for testing, with no provider agreements implied.
+
+
+## Garden file management
+
+**Goal.** Find a Crux, see how it fits into the Garden, give it children and return to its original work. Make this useful with one hand on a phone, a remote on a couch or a keyboard on a computer. No rendering client owns the authoritative placement.
+
+1. **Identity and recovery.** Use the local API and an isolated profile. Preserve UUIDs, original type, descriptions, links, file heads and bytes across promotion. Distinguish membership from references. Reject stale moves and cycles. Test trash and restoration of a branch, restart and failure before acknowledging a write. Keep permanent erasure out of the preview.
+2. **Direct manipulation.** Show Grid, List and a wider Gallery. Remember the choice and order per Garden. Selecting a Crux reveals its preview, Open shows its work and Make Garden adds a place for children. Support create, rename, move, reorder, search, trash, restore and undo. Keep a pointer drag optional.
+3. **Living graph.** Keep the graph alongside the browser at wide sizes. Preserve the camera and stable pearls where possible. At compact sizes switch views at the current identity. Honor reduced motion and provide a pause control. Keep alternate graph treatments a future design choice.
+4. **Platform checks.** Use the Build job graph and client-specific Parity checks. Verify owner changes in a temporary directory, then test real input and viewports, package separately, and review remaining gaps. No release from this experiment.
+
+### Design review
+
+| Risk | Decision and evidence needed |
+| --- | --- |
+| Making a Garden obscures the original Crux | Keep an Open action on the Garden itself. Compare the original identity, description and file fingerprint before and after. |
+| A half-completed gesture changes ownership | Make promotion and movement explicit commands. Permit moves into existing Gardens only. Use an expected parent when committing. |
+| A second view loses data | One writer lock per profile. Refresh from committed records. Never seed over a damaged database. |
+| Hidden dependency on a mouse | Desktop supports menus and shortcuts. TV needs directional focus, Select and Back. Mobile needs one pane, large targets and a destination sheet. Web needs keyboard and pointer input with capability checks. |
+| Platform claims outrun evidence | Qt macOS is the first executable slice. Linux, Windows, TV, Swift, Kotlin and the React client require their own checks. A narrow Qt window proves layout only. |
+| Performance and trust | Bound the preview, preserve all files on errors, avoid executing content, and test scale, accessible names, reduced motion, service authorization and recovery before broader use. |
+
+### December 18 review and next milestones
+
+The desktop slice passed the integration scenarios above with an isolated
+writer, bounded session undo, a separate profile and a real stored note.
+Grid, List, Gallery, per-Garden order, favorites, search, Trash, a resizable
+split and a focused map all read the same hierarchy. Migrate reuses the file
+engine from `codex/migration-foundation`. Scope is local regular files only.
+Review the [limits](apps/home-desktop/README.md#migrate-on-desktop) before
+using the preview. The five sample collections have authored links.
+
+| Surface | Next workflow to prove |
+| --- | --- |
+| Qt desktop | Lost replies after grouped commits are covered. Check physical storage exhaustion and unused object cleanup. Add conflict choices, media previews, drag out, native clipboard, reveal and external editor watching. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
+| Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
+| iOS and Android | List, preview and Map have passed on the Android emulator and iPhone Simulator. Test grid layout, promotion and rotation. Add from device via Files, Photos and the share sheet. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
+| Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |
+| TV | Browse results with directional focus, Select and Back. Test from the couch. Avoid bulk administration in the TV UI. |
+
+**Sequencing.** Keep bulk Migrate on desktop. Stabilize the workflow and
+identity contract in Qt before full Swift, Kotlin or React ports. Keep one
+small phone trial early. The existing WebAssembly demo letterboxes the 16:9
+console on phones. Recompose around safe areas, accessible touch targets
+and portrait use. Profile the complete mood on real devices. Lower the cost
+of the forest, weather and idle motion before sacrificing type clarity or
+input responsiveness. Keep the graph central and test whether selecting
+a dependency by its pearl is faster than finding the same work by name.
+
+**Before broader release.** Review crash recovery at every transfer checkpoint,
+large and cyclic inputs, notes that fail integrity checks, symlink swaps and
+permissions. Review skipped hidden entries and platform-specific metadata. Test actual disk exhaustion
+and device removal during active copying. Compare new and reopened graph
+positions on large collections. Extend the API projection to eliminate
+preview-specific SQL reads and establish household authorization. Add the
+shared behavior checks in each client before claiming parity.
+
+
+## Remote access to Home
+
+**Use case · December 18.** Start work on the home machine. Leave for errands. Open the same Task on a paired phone or laptop, check progress, preview the draft and tell Gyro to change course. The task continues where it started. Preserve the same conversation, Crux and Growth history when returning to the desk. Bulk Migrate stays on desktop.
+
+### One client experience, two connection choices
+
+- **Managed through crux.garden.** Try a direct connection first. Offer managed rendezvous, encrypted relay capacity and generic notifications as a possible subscription. Do not make the service the owner of a Garden or its device grants. Pricing and service limits are undecided.
+- **Independent.** Pair without a Crux account. Support direct connections on the LAN, a private network or another reachable route. Let owners choose their own relay or an explicitly consenting peer. Disable default address publication, vendor discovery and hosted fallback in independent mode. If no path is available, show Home as unreachable. An internet outage still permits LAN access when locally reachable.
+- Evaluate [Iroh relays](https://docs.iroh.computer/concepts/relays) for both. Keep the route separate from trust. A relay can observe connection metadata. Review retention, abuse controls, device key storage, relay TLS and recovery before a network trial. Neither operator should see task content or grant access. Ending paid service should leave local work, independent access and pairing intact.
+
+### First useful phone screen
+
+1. Pair in person with a single-use QR invitation and confirm the device at Home. Give each device a name, identity and explicit access for the signed-in household member.
+2. Show the active Task, last confirmed activity, current step, changed files, approvals and conversation. Start with a read-only view scoped to the selected Crux. Let owners add selected Gardens or their own personal Garden deliberately.
+3. Keep status, directing Gyro, approving a specific action, reading files, changing files and retaining offline copies separate. Evaluate both the person's and device's permissions at Home on every request. A remote prompt must never enlarge the caller's access or override AI Off. Keep API keys and arbitrary shell or disk access out of the interface.
+4. Resolve file IDs through the local owner. Filter search, graph links, titles, thumbnails, activity and notifications before sending them. Recheck access when something moves, is trashed or the device is revoked. Never follow a link across a permission boundary. Show exact versions and require conflict review on stale edits. Warn that an authorized reader can retain content already viewed.
+5. Distinguish sent, accepted and applied. Use unique commands, expected revisions and durable receipts. After reconnect, resume from the last confirmed event. Keep an unsent instruction as a draft. Never silently replay an expired approval. Show when Home is sleeping or unreachable and protect cached previews. Allow individual devices to be revoked and active sessions terminated.
+
+### Evidence and next tests
+
+The [transport probe](experiments/remote-task/README.md) exercises a loopback-only direct path and an isolated relay path with synthetic permissions and a tiny draft. No decision to adopt a production transport yet. The optional Build target also read a stored note over both routes, rejected an unknown endpoint and blocked the paired phone after a local move. These tests use serial requests and grants supplied by the fixture. The [permission checks](experiments/remote-task/README.md#home-permissions-in-the-trial) cover loss of status and control separately, AI Off during work, replay after a grant changes and revocation between requests on one connection. Next test real household permissions and a running Task, then pair devices, disable managed infrastructure, force relay-only service and switch from Wi-Fi to cellular. Exercise reconnects, missed events, lost phones, stale commands, revocation on open streams and subscriptions ending. Use the same scenarios in Build for desktop, iOS and Android. Review browser trust and capabilities independently.

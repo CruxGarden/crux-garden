@@ -12,6 +12,7 @@ The [standalone Qt preview](../../../apps/home-desktop/README.md) integrates the
 
 | Evidence | What it demonstrates |
 | --- | --- |
+| [Local Garden navigation](../../../apps/home-desktop/README.md#local-garden-navigation) | Optional Qt build using the local API. Nested shelves, breadcrumbs, sample move, link repair, Back, Forward and Up. Isolated development profile only. |
 | [Qt Quick Gyro](../../../apps/gyro/native/README.md) and [WebGL reference](../../../apps/gyro/README.md) | A runnable visual prototype with simulated events. No live assistant or mic integration. |
 | [Botanical Plasma handoff](../../handoffs/home-plasma.md) | Concept images, visual decisions and review order. Sample data and controls illustrate intended behavior. |
 | [Discovery notes](../../crux-garden-home-discovery.md) and [reproducible lab](../../../experiments/home-lab/README.md) | Earlier experiments on Omarchy. The lab does not define the shipping OS, integrations or supported hardware. |

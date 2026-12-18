@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "owners": {
+    "qt": {
+      "targets": [
+        "desktop"
+      ],
+      "paths": [
+        "apps/home-desktop/",
+        "experiments/plasma-daylight/",
+        "tools/parity/probes/home.h",
+        "tools/parity/probes/garden.h"
+      ]
+    },
+    "react": {
+      "targets": [
+        "web"
+      ],
+      "paths": [
+        "apps/home-web/",
+        "tools/parity/probes/react.tsx"
+      ]
+    },
+    "ios": {
+      "targets": [
+        "ios"
+      ],
+      "paths": [
+        "apps/home-ios/",
+        "tools/parity/probes/main.swift",
+        "tools/parity/probes/garden/main.swift"
+      ]
+    },
+    "android": {
+      "targets": [
+        "android"
+      ],
+      "paths": [
+        "apps/home-android/",
+        "tools/parity/probes/Lighting.kt",
+        "tools/parity/probes/garden/Garden.kt"
+      ]
+    }
+  },
+  "contract": [
+    "tools/parity/probes.py",
+    "tools/parity/garden.py",
+    "tools/parity/home_navigation.py"
+  ],
+  "integration": [
+    "tools/parity/pairs/"
+  ],
+  "runners": [
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt Home QML · macOS offscreen",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "web",
+      "environment": "React server render · Node",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "ios",
+      "environment": "iOS typecheck · Swift on macOS",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin on JVM",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "lighting",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen Settings clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "weather",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen Settings clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen navigation model",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen mouse clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "logic",
+      "target": "ios",
+      "environment": "iOS typecheck · Swift on macOS",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin on JVM",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "home-navigation",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Installed Qt Home · local API and Garden Map",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/home_navigation.py"
+      ]
+    }
+  ]
+}

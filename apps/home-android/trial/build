@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Standalone fixture with a throwaway signing identity. No production profile.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+cd "$root"
+out=${1:?Supply a new output directory}
+mkdir "$out"
+out=$(cd "$out" && pwd)
+sdk=${ANDROID_HOME:?Set ANDROID_HOME}
+export PATH="$JAVA_HOME/bin:$sdk/build-tools/36.0.0:$PATH"
+platform="$sdk/platforms/android-35/android.jar"
+trial=apps/home-android/trial
+compiler=(kotlinc)
+if [[ -n ${KOTLINC:-} ]]; then compiler=(bash "$KOTLINC"); fi
+mkdir "$out/assets" "$out/dex"
+cp apps/home-desktop/garden-view/sample.json "$out/assets/"
+"${compiler[@]}" apps/home-android/GardenNavigation.kt "$trial"/*.kt -cp "$platform" -include-runtime -d "$out/trial.jar"
+d8 --min-api 30 --lib "$platform" --output "$out/dex" "$out/trial.jar"
+aapt package -M "$trial/AndroidManifest.xml" -A "$out/assets" -I "$platform" -F "$out/raw.apk"
+cd "$out"
+(cd dex && zip -q ../raw.apk classes.dex)
+zipalign -f 4 raw.apk aligned.apk
+export TRIAL_PASS=$(openssl rand -hex 20)
+trap 'rm -f trial.p12' EXIT
+keytool -genkeypair -keystore trial.p12 -storetype PKCS12 -storepass:env TRIAL_PASS \
+    -alias local -keyalg RSA -validity 30 -dname "CN=Garden navigation fixture"
+apksigner sign --ks trial.p12 --ks-pass env:TRIAL_PASS --out GardenTrial.apk aligned.apk
+apksigner verify GardenTrial.apk

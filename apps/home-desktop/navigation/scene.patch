@@ -1,0 +1,404 @@
+--- a/Home.qml
++++ b/Home.qml
+@@ -1,3 +1,4 @@
+ import QtQuick
++import QtQuick.Controls as Controls
+ import QtCore
+ import Crux.Plasma 1.0
+@@ -113,5 +114,5 @@
+     }
+     property int choiceRow: 0
+-    readonly property bool storeEnabled: !capture && !args.includes("--smoke-test") &&
++    readonly property bool storeEnabled: !gardenNav && !capture && !args.includes("--smoke-test") &&
+         !args.includes("--check-device") && !args.includes("--check-demo") && !television && !explicitLayout
+     Settings {
+@@ -160,5 +161,5 @@
+         if(row===4) { climateChoice=value; return }
+         if(row===2) { lightChoice=value; return }
+-        activeTab=0
++        showSection(0)
+         if(row===0) arrangement=value
+         else {
+@@ -188,10 +189,56 @@
+             const count=settingsRows[choiceRow].length
+             choose(choiceRow,(settingsValues[choiceRow]+step+count)%count)
++        } else if(linked && activeTab===1 && libraryIndex>=0) {
++            libraryIndex=Math.max(-1,Math.min(gardenNav.count-1,libraryIndex+step))
+         } else if(activeTab===1 && libraryIndex>0) {
+             libraryIndex=Math.max(1,Math.min(3,libraryIndex+step))
+         } else if(activeTab===2 && appIndex>=0) {
+             if(appIndex%4+step>=0 && appIndex%4+step<4) appIndex+=step
+-        } else activeTab=Math.max(0,Math.min(tabs.length-1,activeTab+step))
+-    }
++        } else showSection(Math.max(0,Math.min(tabs.length-1,activeTab+step)))
++    }
++    readonly property bool linked: !!gardenNav && !showingDemo
++    property bool changingGarden: false
++    property int stagedTab: -1
++    function showSection(index) {
++        if (linked) { gardenNav.remember(libraryIndex); gardenNav.header(index) }
++        else activeTab=index
++    }
++    function newGarden() {
++        if(!linked || gardenNav.busy || gardenNav.page.status!=="ready" || gardenNav.page.cruxId || activeTab!==1) return
++        naming.open()
++    }
++    function applyGarden() {
++        if(!changingGarden) return
++        changingGarden=false
++        libraryIndex=gardenNav.accept()
++    }
++    Connections {
++        target: gardenNav
++        function onReady(tab) {
++            win.stagedTab=tab
++            if(win.showingDemo) return
++            win.startGardenTransition()
++        }
++        function onCancelled() {
++            win.stagedTab=-1
++            win.changingGarden=false
++            if(!win.showingDemo) win.activeTab=win.shownTab
++        }
++    }
++    function startGardenTransition() {
++        changingGarden=true
++        activeTab=stagedTab
++        stagedTab=-1
++        if(activeTab===0 && shownTab===0) applyGarden()
++    }
++    onShowingDemoChanged: if(linked && stagedTab>=0) startGardenTransition()
++    Shortcut { sequence: "Alt+Left"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.back() }
++    Shortcut { sequence: "Alt+Right"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.forward() }
++    Shortcut { sequence: "Alt+Up"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.up() }
++    Shortcut { sequence: "Backspace"; enabled: win.linked && !win.editingText; onActivated: win.backHome() }
++    Shortcut { sequence: "B"; enabled: win.linked && win.headerEnabled && win.activeTab!==1; onActivated: gardenNav.contents() }
++    Shortcut { sequence: "F5"; enabled: win.linked && win.headerEnabled; onActivated: gardenNav.originalLink() }
++    Shortcut { sequence: "F6"; enabled: win.linked && win.headerEnabled; autoRepeat: false; onActivated: win.newGarden() }
++    Shortcut { sequence: "F7"; enabled: win.linked && win.headerEnabled; autoRepeat: false; onActivated: gardenNav.change(true,"") }
+     property int shownTab: startTab
+     property real tabVisibility: 1
+@@ -281,4 +328,10 @@
+             }
+         }
++        else if(linked && activeTab===1) {
++            if(step<0 && libraryIndex<0) gardenNav.up()
++            else if(step>0 && libraryIndex===gardenNav.count-1 && gardenNav.page.next) gardenNav.nextPage()
++            else libraryIndex=Math.max(-1,Math.min(gardenNav.count-1,libraryIndex+step))
++        }
++        else if(linked && activeTab===0 && step>0) gardenNav.contents()
+         else if(activeTab===1) libraryIndex=step<0 ? (libraryIndex>0 ? 0 : -1) : libraryIndex<0 ? 0 : Math.max(1,libraryIndex)
+         else if(step<0) appIndex=Math.max(-1,appIndex-4)
+@@ -287,5 +340,5 @@
+     }
+     Shortcut { sequence: "Up"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(-1) }
+-    Shortcut { sequence: "Down"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && win.activeTab!==0)); onActivated: win.vertical(1) }
++    Shortcut { sequence: "Down"; enabled: !win.menuOpen && (win.customizing || (win.headerEnabled && (win.linked || win.activeTab!==0))); onActivated: win.vertical(1) }
+     function nextPage() {
+         pageTime=((page+1)%3)*pageDuration+sky.pageFade
+@@ -408,4 +461,5 @@
+             flight=target
+             shownTab=activeTab
++            applyGarden()
+             tabVisibility=1
+         } else {
+@@ -415,9 +469,10 @@
+                 flight+=Math.max(-speed,Math.min(speed,target-flight))
+             }
+-            if(shownTab!==activeTab) {
++            if(shownTab!==activeTab || changingGarden) {
+                 tabVisibility=Math.max(0,tabVisibility-step)
+                 if(tabVisibility===0 || (shownTab===0 ? reveal===0 : shelfAlpha===0)) {
++                    tabVisibility=0
++                    applyGarden()
+                     shownTab=activeTab
+-                    tabVisibility=0
+                 }
+             } else if(shownTab===0 || flight>=sky.shelfStart) {
+@@ -437,7 +492,7 @@
+             layoutTime+=Math.max(-speed,Math.min(speed,layoutTarget-layoutTime))
+         }
+-        const distance=activeTab-highlightPosition
++        const distance=(linked && shownTab===activeTab && !changingGarden ? (gardenNav.page.section ?? activeTab) : activeTab)-highlightPosition
+         if (distance!==0)
+-            highlightPosition=systemStill || Math.abs(distance)<.0001 ? activeTab :
++            highlightPosition=systemStill || Math.abs(distance)<.0001 ? highlightPosition+distance :
+                 highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
+         if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
+@@ -466,7 +521,8 @@
+     Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "R"; onActivated: win.frozen = !win.frozen }
+
+-    readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
++    readonly property bool menuOpen: naming.visible || (deviceOverlay.item !== null && deviceOverlay.item.opened)
+     function activateHome() {
+-        if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
++        if(naming.visible) naming.submit()
++        else if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
+         else if(preview>=0) discuss()
+         else if(customizing) openSetting(settingsDetail ? detailIndex : choiceRow)
+@@ -476,8 +532,14 @@
+         } else if(activeTab===2 && appIndex<0) appIndex=0
+         else if(activeTab===2) openExample(appIndex+4)
++        else if(linked && gardenNav.error) gardenNav.retry()
++        else if(linked && activeTab===1) {
++            if(gardenNav.count) gardenNav.select(Math.max(0,libraryIndex))
++            else gardenNav.up()
++        }
+         else if(activeTab===1) openExample(Math.max(0,libraryIndex))
+         else enter()
+     }
+     function backHome() {
++        if(naming.visible) { naming.close(); return }
+         if(menuOpen) { deviceOverlay.item.cancel(); return }
+         if(preview>=0) { preview=-1; return }
+@@ -487,4 +549,5 @@
+         if (customizing && settingsDetail) settingsDetail=false
+         else if (customizing) customizing=false
++        else if(linked && !engaged && !quiet && (gardenNav.busy || gardenNav.canBack)) gardenNav.back()
+         else if(libraryIndex>=0 && !engaged) libraryIndex=-1
+         else if (engaged) leave()
+@@ -494,5 +557,6 @@
+     }
+     function quitOrMenu() {
+-        if(menuOpen) deviceOverlay.item.cancel()
++        if(naming.visible) naming.close()
++        else if(menuOpen) deviceOverlay.item.cancel()
+         else if (customizing) customizing=false
+         else if (television) deviceOverlay.item.openMenu()
+@@ -516,5 +580,5 @@
+         clearInput()
+     }
+-    readonly property bool rememberChats: args.includes("--remember-chats") && !capture &&
++    readonly property bool rememberChats: !gardenNav && args.includes("--remember-chats") && !capture &&
+         !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !chatTour && !chatPreview && !voicePreview
+     property var topics: sampleTopics
+@@ -564,5 +628,5 @@
+     property real chatTime: chatPreview ? 1 : 0
+     readonly property real paper: ease(chatTime)
+-    readonly property bool editingText: composer.activeFocus || titleField.activeFocus || finder.activeFocus
++    readonly property bool editingText: naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
+     property bool renaming: false
+     property var positions: ({})
+@@ -755,5 +819,5 @@
+     readonly property real demoDay: smooth((demoTime-2)/12)*(1-smooth((demoTime-29)/12))
+     function playDemo() {
+-        if(showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
++        if((linked && gardenNav.busy) || showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
+            frozen || tour || weatherTour || layoutTour || appTour || tabTour || chatTour || carouselTour) return
+         customizing=false
+@@ -1394,5 +1458,5 @@
+                 id: feature
+                 width: gallery.width; height: 217
+-                visible: win.shownTab===1
++                visible: !win.linked && win.shownTab===1
+                 opacity: win.shelfEntry(0)
+                 y: win.sky.lift*(1-opacity)
+@@ -1423,5 +1487,5 @@
+             }
+             Repeater {
+-                model: win.shownTab===1 ? [["MUSIC","Tidal Forms"],["FILM","The Far Shore"],["BOOK","The Glasshouse"]] : []
++                model: !win.linked && win.shownTab===1 ? [["MUSIC","Tidal Forms"],["FILM","The Far Shore"],["BOOK","The Glasshouse"]] : []
+                 delegate: Item {
+                     id: cover
+@@ -1542,4 +1606,171 @@
+         onClicked: win.toggleHome()
+     }
++    Controls.Popup {
++        id: naming
++        objectName: "newGardenDialog"
++        anchors.centerIn: parent
++        width: 380; height: 188; padding: 24
++        modal: true; focus: true; dim: false
++        onOpened: { nameInput.text=""; nameInput.forceActiveFocus() }
++        background: Rectangle { radius: win.sky.sheetRadius; color: win.fieldTint }
++        enter: Transition {
++            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: systemStill ? 0 : win.sky.tabFade*1000 }
++        }
++        exit: Transition {
++            NumberAnimation { property: "opacity"; to: 0; duration: systemStill ? 0 : win.sky.tabFade*1000 }
++        }
++        function submit() {
++            if(!nameInput.text.trim()) return
++            gardenNav.change(false,nameInput.text)
++            close()
++        }
++        Label { text: "New Garden"; font.family: wordmarkFamily; font.pixelSize: win.sky.coverSize }
++        Rectangle {
++            y: 43; width: parent.width; height: 42; radius: height/2; color: win.finishColors.inset
++            TextInput {
++                id: nameInput; objectName: "gardenName"; anchors.fill: parent; verticalAlignment: TextInput.AlignVCenter
++                leftPadding: 16; rightPadding: 16; maximumLength: 80; clip: true
++                color: win.ink; selectionColor: win.finishColors.nightSelection; selectedTextColor: win.ink
++                font.family: outfitFamily; font.pixelSize: win.sky.railLabelSize
++                Accessible.name: "Garden name"; onAccepted: naming.submit()
++                Label { x: 16; anchors.verticalCenter: parent.verticalCenter; visible: !nameInput.text; text: "Garden name"; color: win.finishColors.nightAccent }
++            }
++        }
++        Row {
++            anchors.right: parent.right; anchors.bottom: parent.bottom; spacing: 8
++            NavAction { text: "Cancel"; onTriggered: naming.close() }
++            NavAction { text: "Create"; chosen: true; enabled: !!nameInput.text.trim(); onTriggered: naming.submit() }
++        }
++    }
++    // The placement graph changes the shelf contents. The existing clock,
++    // foreground lighting, Gyro projection and Mood continue uninterrupted.
++    Item {
++        id: destinations
++        z: 2
++        x: gallery.x; y: gallery.y
++        width: gallery.width; height: gallery.height
++        readonly property var page: win.linked ? gardenNav.page : ({})
++        readonly property bool detail: !!page.cruxId
++        readonly property int sampleIndex: page.item?.sample ?? -1
++        readonly property var example: detail && sampleIndex>=0 ? win.examples[sampleIndex] : null
++        visible: win.linked && win.shownTab===1 && opacity>0
++        opacity: win.homeLevel*win.panelReveal*gallery.opacity
++        enabled: win.headerEnabled && !win.changingGarden && win.activeTab===1 && win.shelfAlpha===1
++        Item {
++            width: parent.width; height: win.railHeight
++            opacity: win.shelfEntry(0)
++            y: win.sky.lift*(1-opacity)
++            NavAction {
++                text: "Back"; visible: win.linked && gardenNav.canBack
++                onTriggered: gardenNav.back()
++            }
++            Label {
++                x: 96; width: actions.x-x-12; anchors.verticalCenter: parent.verticalCenter
++                text: destinations.page.breadcrumb || ""; elide: Text.ElideLeft
++                font.pixelSize: win.sky.railLabelSize
++            }
++            Row {
++                id: actions
++                anchors.right: parent.right; spacing: 8
++                NavAction { text: "New Garden"; visible: !destinations.detail && destinations.page.status==="ready"; onTriggered: win.newGarden() }
++                NavAction { text: "Up"; visible: !!destinations.page.up || !!destinations.page.chooseUp; onTriggered: gardenNav.up() }
++                NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
++                NavAction { text: "Forward"; visible: win.linked && gardenNav.canForward; onTriggered: gardenNav.forward() }
++            }
++        }
++        Repeater {
++            model: gardenNav
++            delegate: Item {
++                id: tile
++                required property var card
++                required property int index
++                width: index===0 ? destinations.width : (destinations.width-36)/3
++                height: index===0 ? 190 : 141
++                x: index===0 ? 0 : (index-1)*(width+18)
++                y: (index===0 ? 58 : 266)+win.sky.lift*(1-opacity)
++                opacity: win.shelfEntry(index+1)
++                Silver {
++                    origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
++                    artwork: tile.card.sample>=0 ? win.examples[tile.card.sample][3] : tile.card.lake ? 5 : 0
++                    corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
++                    gauge: win.sky.railGauge
++                }
++                Label {
++                    x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
++                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "GARDEN" : "CRUX"
++                    color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
++                    font.letterSpacing: win.sky.coverTracking
++                }
++                Label {
++                    x: tile.index===0 ? 31 : 19; y: tile.index===0 ? 76 : 88
++                    width: parent.width-2*x; elide: Text.ElideRight
++                    text: tile.card.title || "Untitled"
++                    font.family: wordmarkFamily; font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
++                }
++                Rectangle {
++                    anchors.fill: parent; visible: win.libraryIndex===tile.index
++                    radius: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
++                    color: "transparent"; border.color: win.sw[5]; border.width: win.finishColors.focusStroke
++                }
++                Tap {
++                    label: tile.card.title || "Untitled"
++                    onPositionChanged: win.libraryIndex=tile.index
++                    onClicked: gardenNav.select(tile.index)
++                }
++            }
++        }
++        Item {
++            visible: win.linked && !gardenNav.count
++            width: parent.width; height: destinations.detail ? 328 : 190
++            opacity: win.shelfEntry(1)
++            y: 58+win.sky.lift*(1-opacity)
++            Silver {
++                origin: Qt.point(destinations.x,destinations.y+parent.y)
++                corner: win.sky.displayRadius; gauge: win.sky.railGauge
++                artwork: destinations.example ? destinations.example[3] : 0
++            }
++            Label {
++                x: 34; y: parent.height/2-56
++                text: destinations.example ? destinations.example[1].toUpperCase() : destinations.detail ? "CRUX" : "EMPTY GARDEN"
++                color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize; font.letterSpacing: win.sky.featureTracking
++            }
++            Label {
++                x: 31; y: parent.height/2-37; width: parent.width-2*x
++                text: destinations.page.item?.title || ""; elide: Text.ElideRight
++                font.family: wordmarkFamily; font.pixelSize: win.sky.featureSize
++            }
++            Label {
++                x: 34; y: parent.height/2+33
++                text: destinations.example ? destinations.example[2] : destinations.detail ? "" : "New Gardens and creations will appear here."
++            }
++        }
++    }
++    component NavAction: ControlFrost {
++        id: action
++        required property string text
++        signal triggered()
++        bright: false; mood: win.finishColors; resting: true
++        width: Math.max(76,caption.implicitWidth+32); height: win.railHeight
++        hovered: tap.containsMouse
++        Label { id: caption; text: action.text; anchors.centerIn: parent; font.pixelSize: win.sky.railLabelSize }
++        Tap { id: tap; label: action.text; onClicked: action.triggered() }
++    }
++    NavAction {
++        anchors.horizontalCenter: parent.horizontalCenter
++        visible: win.linked && win.headerEnabled && !gardenNav.error && win.shownTab!==1 && opacity>0
++        opacity: win.tabAlpha
++        y: 492+win.sky.lift*(1-opacity)
++        text: "Browse"
++        onTriggered: gardenNav.contents()
++    }
++    NavAction {
++        z: 4
++        anchors.horizontalCenter: parent.horizontalCenter
++        visible: win.linked && win.headerEnabled && (!!gardenNav.error || slow.running===false && gardenNav.busy)
++        y: 492
++        text: win.linked && gardenNav.error ? gardenNav.error+"  ·  Retry" : "Opening…"
++        Timer { id: slow; interval: 450; running: win.linked && gardenNav.busy }
++        onTriggered: if(gardenNav.error) gardenNav.retry()
++    }
+     // Reserve the space between tiles so a miss never dismisses the header.
+     MouseArea {
+@@ -1552,5 +1783,5 @@
+             id: media
+             required property int index
+-            enabled: win.headerEnabled && win.activeTab===1 && win.shownTab===1 && win.shelfAlpha===1
++            enabled: !win.linked && win.headerEnabled && win.activeTab===1 && win.shownTab===1 && win.shelfAlpha===1
+             visible: enabled
+             width: index===0 ? gallery.width : (gallery.width-36)/3
+@@ -1656,7 +1887,7 @@
+             Accessible.role: Accessible.PageTab
+             Accessible.name: modelData
+-            Accessible.selected: win.activeTab===index
+-            Accessible.onPressAction: win.activeTab=index
+-            onClicked: win.activeTab=index
++            Accessible.selected: (win.linked && !win.changingGarden ? (gardenNav.page.section ?? win.activeTab) : win.activeTab)===index
++            Accessible.onPressAction: win.showSection(index)
++            onClicked: win.showSection(index)
+         }
+     }
+@@ -1707,9 +1938,9 @@
+     }
+     MouseArea {
+-        enabled: win.customizing; anchors.fill: parent
++        z: 5; visible: win.customizing; enabled: win.customizing; anchors.fill: parent
+         onClicked: win.customizing=false
+     }
+     Loader {
+-        active: win.customizing
++        z: 6; active: win.customizing
+         x: win.activeTab===0 && win.arrangement===1 ? 28 : parent.width-width-28
+         y: 80

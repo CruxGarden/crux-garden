@@ -15,6 +15,22 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## One Home installation
+
+Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. Drag to orbit and scroll to zoom. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+
+- **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
+- **Growth** shows marked versions. Select a personal note and choose **Mark version**. Select a version to read the preserved text.
+- **Grafts** connect related Cruxes across branches. Files links to Library.
+
+Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Gyro and the media applications still present example experiences. The browser currently receives only the personal Files projection.
+
+Open **Apps → Files**. The **+** menu creates a Garden or Crux. Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
+
+Create a Garden in Qt and open it in the browser. Save a note in that Garden. It should appear in Files. Edit it on the desktop and the browser should refresh within a few seconds. A conflict leaves your draft available to copy. Back up important material separately.
+
+This first API-backed view supports browsing, creating Gardens and creating and editing notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
+
 ## Shared device build
 
 [Crux Garden OS](../../docs/projects/os/README.md#shared-native-home) compiles this same CMake target from the [device source archive](../../os/poc/README.md#rebuild-the-source-kit) with `HOME_DEVICE=ON`. Shared scene changes belong here or in [Plasma Garden](../../experiments/plasma-garden/README.md). Keep system power and session hooks in the device build. Its executable retains the name `gyro` for the update health service.
@@ -28,9 +44,20 @@ npm ci
 out=$(mktemp -d)
 python3 -m venv "$out/tools"
 "$out/tools/bin/pip" install numpy==2.2.6
-PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit"
+PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit" --home-service
 cmake -G Ninja -S apps/home-desktop -B "$out/build" -DKIT="$out/kit/src" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out/build" --target crux-home --parallel 4
+```
+
+The service kit uses the separate lockfile in [tools/home-runtime](../../tools/home-runtime/package.json). The packaging workflow includes this kit, as does `--device`. Omitting both options builds a scene-only kit for experiments. Mac and Windows use a bundled Node executable. Fedora uses nodejs22. Each installation receives one SQLite addon matching the target.
+
+Run the following checks against an isolated service. The installed executable also takes `--check-home-service` without a display and `--home-files-check` with Qt graphics. Add `--check-home-navigation` to exercise the installed map and Back path. All three use temporary profiles.
+
+```sh
+export HOME_RUNTIME="$out/kit/src/runtime"
+node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+node --test tools/home-runtime/{home,browser}.test.cjs
+FILES_API="$HOME_RUNTIME" node --test apps/home-desktop/garden-view/file-owner.test.cjs
 ```
 
 Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
@@ -102,3 +129,203 @@ The macOS workflow exercises the filesystem exchange and an abrupt child-process
 Keep `HOME_RELEASE_ENABLED` unset until [ADR 0103](../../docs/adr/0103-home-desktop-distribution.md) is satisfied. Configure a main-only `home-release` GitHub environment. For Apple, supply `MAC_CERT_P12` (base64), `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD`. For an exportable Windows publisher identity use `HOME_WINDOWS_PFX` (base64) and `HOME_WINDOWS_PASSWORD`. Never commit these values. For a hardware-backed key, integrate its signing service first.
 
 After review, setting the repository variable `HOME_RELEASE_ENABLED` to `true` allows eligible pushes to main to publish attested GitHub prereleases. The switch does not start a build by itself. Dispatches and feature branches stay internal. Verify a pair of published previews on clean systems before promising update support.
+
+## Local Garden navigation
+
+This development build runs the existing Home scene against an isolated local API. Use the API checkout on `codex/garden-navigation` at `849c39a` and Node 22.19.0. The example assumes sibling checkouts, macOS with Qt 6.9.3 including Qt Test, and the Build prerequisites above. Run it from the monorepo root.
+
+```sh
+api=$(cd ../api && pwd)
+(cd "$api" && npm ci && npm run build:local && npm run verify:local)
+npm ci
+out=$(mktemp -d)
+python3.12 -m venv "$out/tools"
+"$out/tools/bin/pip" install numpy==2.2.6
+PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit" --device
+kit="$out/kit/src"
+cmake -G Ninja -S "$kit/apps/home-desktop" -B "$out/build" \
+  -DKIT="$kit" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" \
+  -DHOME_LOCAL_API="$api/build/local-runtime"
+cmake --build "$out/build" --target crux-home --parallel 4
+export QML_IMPORT_PATH="$out/build/plasma/qml"
+home="$out/build/Crux Garden Home.app/Contents/MacOS/Crux Garden Home"
+"$home" --check-navigation --silent --calm
+"$home" --garden-demo "$out/profile" --day --silent --calm
+```
+
+Keep the kit, Node installation and API build in place. Use a fresh absolute directory. Reopening that directory resumes the example. Home takes an exclusive lock, and the Node child refuses an unmarked nonempty directory. Do not point it at a desktop profile. This build uses private pipes and runs offline. Release builds omit the adapter by default.
+
+1. From Home, press Right, Down and Return to open Library → Films. Return opens *Across the Stillwater*. Escape returns to Films.
+2. Choose New Garden or F6, enter **Family films**, then open it. F7 moves the sample film into the current Garden. On a Mac, hold Fn if needed.
+3. Select Home, then F5 to open the original film link. Check the new breadcrumb. Escape goes back to Home. Alt+Right goes forward. Alt+Up follows the current placement. Back and Up can lead to different places.
+4. Use Browse or B on Home and Apps to see their contents. Use Next for more than four entries. Space opens Gyro from Home. F9 runs the independent sample tour.
+
+The controller keeps focus and history locally, sends IDs to the owner and changes the model when the outgoing shelf is hidden. The local API resolves the current path, including stale links and ambiguous parents. Only the sample records receive built-in artwork. The commands cover creating Gardens and moving the sample film. Playback, household access control, shared network storage and packaged distribution are outside this test.
+
+`--check-navigation` creates a disposable profile and checks the dialog, nesting, move, history, owner restart, rapid requests, paging and pointer input. Add `--screenshots` from a writable scratch directory for evidence. `--navigation-tour` writes 900 fixed-step RGBA frames at 1280×720 to stdout for a 60 Hz preview. Measure live performance separately.
+
+## Garden View preview
+
+The separate development build with `HOME_GARDEN_VIEW=ON` and a scene-only kit uses a separate local profile. On first launch it
+seeds 27 sample items including the root. The five collections, artwork, short
+descriptions and reference links are examples. Notes and imported files use
+the local API, SQLite and a content-addressed Blob Store. They persist between
+launches. Keep a separate backup of every original.
+
+### Try it
+
+Launch the local preview and choose **Apps → Files**. The shortcut is
+Command-Shift-F on macOS, Ctrl-Shift-F on other desktop platforms.
+Back at the root returns to Home. Use `--files` to open Files directly.
+Try typing `open files`, `find Estuary`, `create note Studio` or
+`create garden Sound` in Gyro. These are local text shortcuts. Creation
+opens a draft at the root and waits for confirmation. No model runs.
+
+1. Open Films and select Across the Stillwater. Follow a gold line to the score.
+   Use Back to return. Try finding Estuary through search and through Music.
+2. From **+**, create a Crux with a short note. Open it, edit it via **•••**
+   and choose **Make Garden**. Move another Crux inside. Open the first note
+   again. Its contents and identity stay intact. Quit and reopen to verify.
+3. Pick Grid, List or Gallery for each Garden. Drag to order siblings, or use
+   Move earlier and Move later. Drop onto an existing Garden to move inside.
+   Right-click, long press or choose **•••** for alternate actions. Use the
+   top menu for Favorites, sorting, Trash, Undo, Paste and Swap sides.
+4. Drag the map to orbit. Shift-drag to pan. Scroll to zoom. Try Pause,
+   Reset, Map only and Expand. Below 910 logical pixels use Map and Browse.
+   A large Garden shows a neighborhood of up to 80 pearls, 36 when compact.
+   Search and browsing still reach the whole collection.
+5. Use the system shortcuts for New, Find, Copy, Cut, Paste, Undo and history.
+   Arrow keys navigate the grid. Space previews a Crux. F2 renames it.
+   Escape closes the reader or moves up. Copy a whole Garden to include
+   its visible descendants. Links inside the copy follow the new identities.
+6. Choose **••• → Select**, use Command-click or Ctrl-click, or select all.
+   Shift-click selects a range. Move, Copy or Trash the selected siblings.
+   Undo and Redo apply to the group. Each grouped change commits as one
+   database transaction. After a crash, reopen Files to see which changes
+   committed. The session's Undo and Redo history ends when the app exits.
+7. Choose **Export copy** on a note, edit that copy in another application
+   and choose **Load edited copy**. Review the text and Save or Cancel.
+   The preview never writes back into that external file.
+
+### Gyro in Files
+
+Choose **••• → Gyro in Files** in the Files toolbar. **Off** disables
+Gyro shortcuts. **Search only** lets you open Files and show a search.
+**Search and drafts** also opens a form for a new note or Garden. This is
+the default for the single-owner preview. Review the title and contents,
+then choose **Create** to save at the root. Cancel discards the draft.
+Your choice persists in this Files profile. Direct use of Files stays available.
+
+Launch with `--ai-off` or `--gyro-files-read-only` to limit the Files
+service for that session. The service uses the more restrictive of the
+launch limit and saved preference. The shortcut handler accepts text only
+and returns a UI action or a refusal without any file listing or contents.
+A draft requires a separate confirmation from the trusted desktop. The
+owner checks the permission again and consumes the proposal once. The
+private desktop protocol also carries manual operations and must stay
+inaccessible to models and remote clients. This tests the Files boundary
+in a local demo. Household identity and system-wide AI controls remain open.
+
+### Recovery in the Files preview
+
+Move, Trash, restore and subtree copy run through the existing local API
+transaction. Copied Cruxes get new identities and independent content heads.
+The source and copy can share immutable bytes. Initial layout is captured
+with each new record so an interrupted copy cannot leave half a tree or
+lose layout between writes. Undo and Redo use the same transaction boundary.
+
+If the Files service stops during an action, quit the app and reopen it.
+Check the destination and Trash before repeating the action. The database
+may have committed the entire group before Home got the reply. Home reads
+the saved state and never automatically resends the operation. A fresh
+session rejects requests from an earlier snapshot. A new Copy after
+reopening is an intentional new operation and can create another copy.
+Undo and Redo are limited to the current session.
+
+The owner tests interrupt a disposable child process during Move, Trash,
+Undo and Copy, then reopen the database and compare all rows. They also
+terminate the owner immediately after committing a grouped copy, move or
+trash operation. The tests reopen the profile, replay the original request
+and export a binary file after removing its source. A separate test damages
+a source blob in a disposable profile and checks that a failed copy adds
+nothing to the Garden or Trash. Unreferenced immutable objects
+can remain on disk after rollback. Physical power loss, storage exhaustion
+and collection of unused objects still require testing. Migrate uses the
+separate checkpoints described below.
+
+### Migrate on desktop
+
+Choose a destination Garden, then **+ → Migrate files** or **Migrate folder**.
+You can also drop regular files from one folder into Files.
+Review the destination and counts, then choose **Copy and verify**. Keep
+the source connected. Folders containing files become Gardens. Files become
+Cruxes with the original bytes. Checkpoints reserve identities and verify the
+stored bytes before advancing. Starting the copy clears session Undo and Redo.
+Nothing permanently empties Trash here.
+
+Choose **Pause after this item** to finish the current entry and stop before
+the next one. If the final entry is already underway, the transfer finishes.
+Choose **Resume** to continue or **Keep completed copies** to end the job
+and discard its private staging files. Originals stay in place.
+
+After an interruption, reopen Files and choose **Resume**. The owner verifies
+previous copies against their original location, identity and content, including
+a copy saved just before the interruption. Only the remaining files need the
+source. If storage fills, make room and retry.
+
+If the source moved, restore the original folder at the original location
+and choose **Resume**. Files checks each containing folder and the file
+contents. A different folder with the same name can’t take its place.
+Restoring the original bytes and modification time lets a rejected file
+retry without overwriting anything. If the drive’s identity changed, the
+original is unavailable, or a transfer started in an older preview without
+folder checks, choose **Keep completed copies**. Review the destination,
+then select only the remaining files for a new job. Starting a new job
+reserves new identities.
+
+Use test copies. Limit each batch to 500 regular files from one folder or one
+folder tree, 32 MiB each. The profile holds 1,024 items including Trash. Empty
+folders, links, attributes, resource forks and permissions are outside this
+preview. Folder import skips dot-prefixed entries before descending into them.
+A skipped folder counts once. Individual files can be selected explicitly. Use a local
+filesystem supporting hard links. Export refuses to overwrite. Open displays
+UTF-8 text up to 128 KiB as plain text. Other imports show metadata. No project
+execution, automatic editor integration, live folder watching, account sync or device transfer.
+Notes are limited to 12,000 characters.
+
+### Build and check
+
+Use the [Home toolchain](../../tools/parity/README.md) on Apple silicon, Node
+22.19.0, and the local API checkout at revision `849c39a` in `../api` with its
+dependencies installed. From the monorepo root run
+
+```sh
+npm ci
+npm run verify
+(cd ../api && npm run build:local)
+node --test apps/home-desktop/garden-view/file-owner.test.cjs
+node apps/home-desktop/garden-view/check-owner.cjs ../api/build/local-runtime
+out="$(mktemp -d)/view"
+GARDEN_BUILD_OUTPUT="$out" npm run build:garden
+export CMAKE_PREFIX_PATH="$QT_HOST"
+apps/home-desktop/package-mac "$out/native" "$out/base"
+apps/home-desktop/garden-view/package-files-mac   "$out/base/stage/Crux Garden Home.app" ../api/build/local-runtime "$out/preview"
+open "$out/preview/Crux Garden Files.app"
+```
+
+The base package alone lacks the owner. Use the final local bundle only.
+The helper includes Node, its license, the API and runtime dependencies, then
+ad hoc signs and runs `--files-check` and `--home-files-check` with temporary
+profiles. Add `--save-check` to capture the last verified view in scratch. Local testing
+only. Dependency provenance, source delivery and notarization remain open.
+For development without packaging set `-DHOME_GARDEN_VIEW=ON` and
+`-DHOME_FILES_API=/absolute/path/to/api/build/local-runtime` when configuring
+a separate build. Set `QML_IMPORT_PATH` to its `plasma/qml` directory.
+
+The normal profile lives under Qt's app-local data path in `GardenFiles-v1`.
+The separate graphical checks use a fixed, disposable sample. In scratch,
+`--view-check --files` saves eight PNGs. Add `--compact-check` for 390 × 740.
+`--view-tour --files` streams 900 silent 1440 × 900 RGBA frames for 60 fps
+encoding. Omit `--files` to exercise the earlier tree demonstration. Keep
+generated media outside Git. Regular desktop, OS and Installer builds leave
+`HOME_GARDEN_VIEW` off.

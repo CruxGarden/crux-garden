@@ -1,0 +1,112 @@
+// Built once on the source runner. CMake installs the target's native addon.
+import { build } from 'esbuild';
+import {
+  cpSync,
+  readFileSync,
+  readdirSync,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, resolve, dirname, basename } from 'node:path';
+const kit = resolve(process.argv[2]);
+const out = join(kit, 'runtime');
+const web = join(out, 'web');
+const modules = join(import.meta.dirname, 'node_modules');
+const api = join(modules, '@cruxgarden/local-api');
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+const provenance = readJson(join(api, 'provenance.json'));
+if (provenance.sourceRevision !== '849c39af01b04428a0acd228a2161b18a749ded5')
+  throw Error('Unexpected local API revision');
+mkdirSync(web, { recursive: true });
+cpSync(join(api, 'provenance.json'), join(out, 'provenance.json'));
+const common = {
+  platform: 'node',
+  target: 'node22',
+  bundle: true,
+  keepNames: true,
+  metafile: true,
+};
+const backend = await build({
+  ...common,
+  entryPoints: [join(api, 'dist/src/local/index.js')],
+  outfile: join(out, 'index.js'),
+  external: [
+    'better-sqlite3',
+    '@nestjs/microservices',
+    '@nestjs/platform-express',
+    '@nestjs/websockets',
+    'class-transformer',
+    'mariadb',
+    'mysql',
+    'mysql2',
+    'oracledb',
+    'sqlite3',
+    'tedious',
+  ],
+});
+await build({
+  ...common,
+  entryPoints: ['apps/home-desktop/garden-view/home.cjs'],
+  outfile: join(out, 'home.cjs'),
+});
+const sqlite = 'node_modules/better-sqlite3';
+for (const name of ['lib', 'prebuilds', 'LICENSE', 'package.json'])
+  cpSync(join(import.meta.dirname, sqlite, name), join(out, sqlite, name), {
+    recursive: true,
+  });
+const client = await build({
+  external: ['/*.ttf'],
+  entryPoints: ['apps/home-web/src/main.tsx'],
+  bundle: true,
+  metafile: true,
+  jsx: 'automatic',
+  minify: true,
+  target: 'es2022',
+  outfile: join(web, 'home.js'),
+});
+cpSync('apps/home-web/index.html', join(web, 'index.html'));
+cpSync(join(kit, 'tv/mark.png'), join(web, 'mark.png'));
+const fonts = join(kit, 'plasma-src/plasma-native/qml/fonts');
+cpSync(join(fonts, 'Outfit-Regular.ttf'), join(web, 'face.ttf'));
+cpSync(join(fonts, 'CormorantGaramond-Latin.ttf'), join(web, 'title.ttf'));
+const packages = new Set([api, join(modules, 'better-sqlite3')]);
+for (const meta of [backend.metafile, client.metafile]) {
+  for (const file of Object.keys(meta.inputs)) {
+    let dir = dirname(resolve(file));
+    while (
+      dir !== dirname(dir) &&
+      basename(dirname(dir)) !== 'node_modules' &&
+      !basename(dirname(dir)).startsWith('@')
+    )
+      dir = dirname(dir);
+    if (existsSync(join(dir, 'package.json'))) packages.add(dir);
+  }
+}
+const notices = [];
+for (const dir of packages) {
+  const { name, version, license } = readJson(join(dir, 'package.json'));
+  const files = readdirSync(dir).filter((f) =>
+    /^(licen[cs]e|notice|copying)([.-]|$)/i.test(f),
+  );
+  const texts = files.map((file) => readFileSync(join(dir, file), 'utf8'));
+  if (!texts.length && ['pg-types', 'pgpass', 'isarray'].includes(name)) {
+    const readme = readFileSync(join(dir, 'README.md'), 'utf8');
+    const start = readme.search(/^## License/im);
+    if (start === -1) throw Error('Missing license in ' + name);
+    texts.push(readme.slice(start));
+  }
+  if (!texts.length && name === 'format-link-header' && license === 'MIT') {
+    // The npm artifact only declares the MIT identifier and author.
+    const mit = readFileSync('LICENSE', 'utf8');
+    texts.push(
+      'Author: Jonathan Samines\n' +
+        mit.slice(mit.indexOf('Permission is hereby')),
+    );
+  }
+  if (!texts.length) throw Error('Missing third party notices: ' + name);
+  notices.push(
+    [name + ' ' + version + ' (' + license + ')', ...texts].join('\n'),
+  );
+}
+writeFileSync(join(out, 'ThirdPartyNotices.txt'), notices.sort().join('\n\n'));

@@ -24,7 +24,7 @@ if ($env:HOME_CHANNEL -eq 'preview') {
     $thumb = $publisher.Thumbprint
     if (!$thumb) { throw 'No publisher identity' }
     $flags = @('/DSignedBuild', ('/Shome=signtool.exe sign /sha1 ' + $thumb + ' /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f'))
-    foreach ($file in 'stage/bin/crux-home.exe','stage/plasma/Crux/Plasma/plasmanative.dll') {
+    foreach ($file in 'stage/bin/crux-home.exe','stage/plasma/Crux/Plasma/plasmanative.dll','stage/files/node_modules/better-sqlite3/prebuilds/win32-x64.node') {
         signtool.exe sign /sha1 $thumb /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
         signtool.exe verify /pa $file
     }
@@ -41,6 +41,8 @@ function Install-HomeTest($path, $expected, $source) {
     Write-Host "Installed Home $installed SHA256 $hash"
     $check = Start-Process (Join-Path $target 'bin/crux-home.exe') -ArgumentList '--check-scene' -Wait -PassThru
     if ($check.ExitCode -ne 0) { throw "Installed scene failed with $($check.ExitCode)" }
+    $service = Start-Process (Join-Path $target 'bin/crux-home.exe') -ArgumentList '--check-home-service' -Wait -PassThru
+    if ($service.ExitCode -ne 0) { throw "Installed Home service failed with $($service.ExitCode)" }
     if ((Get-Content $marker) -ne 'retained') { throw 'Profile marker missing' }
 }
 try {

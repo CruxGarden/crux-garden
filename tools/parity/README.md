@@ -1,0 +1,197 @@
+# Running Parity against Home
+
+[Parity](https://github.com/CruxGarden/parity) is a standalone CLI. A single
+`npm ci` installs [@cruxgarden/parity](https://www.npmjs.com/package/@cruxgarden/parity)
+from npm at the exact version in package.json and checks the lockfile integrity
+hash. It includes both `parity` and `crux-build`. Keep the CLI implementation
+upstream and the Home requirements, adapters and SDK setup here.
+
+From the repository root, use Node from .nvmrc and Python 3.12.
+
+```sh
+npm ci
+npm run verify
+npm run parity -- plan
+npm run parity -- tasks --feature weather --role qt
+npm run --silent parity -- dispatch --feature weather
+```
+
+Root verification includes CLI integration tests, adapter checks, and a React server render.
+It does not require Qt. Use `npm run verify:home` to run the actual desktop
+checks on a Mac with the tools below. Use `npm run parity -- check` for the
+whole project. Every registered test runs against a fresh build. A planned
+case has no result. A missing required case or a failed test blocks the check.
+
+## Taking a task
+
+1. Agree on the feature spec in [parity/features](../../parity/features) and
+   observe the missing or failing case. Record the contract in a clean commit.
+2. Run `npm run --silent parity -- dispatch --feature weather --role qt`.
+   The JSON lists the base commit, dependencies, allowed paths, checks and
+   acceptance criteria. Give it to an agent or open the same role with
+   `tasks`. Dispatch does not launch workers.
+3. Run the verification command in the task using the local CLI. For example,
+   `npm run parity -- check --feature weather --target desktop --strict`.
+   Use `npm run parity -- review --feature weather --role qt --base FULL_SHA`
+   to compare changed paths with the contract commit. Check the diff too.
+4. After integrating the clients, rerun the whole check. Keep the JSON from
+   that revision. Do not infer full parity from one target or a passed gate.
+
+## Test environments
+
+- **Qt desktop** uses the actual [Home](../../apps/home-desktop/README.md)
+  sources. On macOS, install Qt 6.9.3 including Quick, Test, Multimedia and
+  Shader Tools, CMake, Ninja, NumPy and Git. Set QT_HOST to the macOS Qt
+  prefix. Building the kit fetches a pinned Plasma revision. Only the temporary
+  kit substitutes the [test harness](probes/home.h) for the demo check.
+  QTest sends mouse clicks to the offscreen Settings controls. The probe reads
+  the selected label, lighting inputs and panel tint or weather inputs. This
+  measures UI behavior, not GPU output or frame timing.
+- **React web** uses esbuild and server-rendered options in Node. This checks
+  an initial component independently of the public website.
+- **Swift iOS** typechecks against the iPhoneOS SDK with Xcode. The model runs
+  on macOS. **Kotlin Android** runs the model on the JVM. Install a JDK and
+  kotlinc or set KOTLINC to Android Studio's compiler shell script.
+- Mobile clients still need screens and device tests. [Messaging](../../parity/features/messages.json)
+  is planned. Use synthetic accounts for its delivery and privacy tests.
+
+## Garden navigation on phones
+
+The [Swift](../../apps/home-ios/GardenNavigation.swift) and
+[Kotlin](../../apps/home-android/GardenNavigation.kt) models use a local
+snapshot. The [adapter](garden.py) converts the Qt [sample](../../apps/home-desktop/garden-view/sample.json)
+to opaque IDs. Both probes reverse the input order and check that cycles and
+duplicate identities are rejected. The CLI compares their observations to
+the same six [logic criteria](../../parity/features/garden-view.json) as Qt.
+
+```sh
+npm run parity -- check --feature garden-view --level logic --target ios --strict
+npm run parity -- check --feature garden-view --level logic --target android --strict
+```
+
+The test opens Across the Stillwater, dismisses its preview, follows the score,
+returns to the film, tries a cyclic move, moves and undoes the film, then finds
+Estuary with its ancestors. Moves and Undo touch only the synthetic snapshot.
+The actions run on macOS and the JVM during normal checks. A separate local
+trial ran the [Swift probe](probes/garden/main.swift) with the iOS Simulator
+SDK and the [Kotlin probe](probes/garden/Garden.kt) as DEX on an Android
+emulator. These observations cover model state.
+
+### Compact Android trial
+
+The optional [Android trial](../../apps/home-android/trial/GardenTrial.kt)
+uses native controls and draws a projected one-hop map with straight lines
+and tappable pearls. It reads only the bundled sample. The local APK asks
+for no permissions and has a temporary signing key. Each build has a new
+identity for signing. Use a disposable emulator and keep this out of releases.
+
+On an Apple silicon Mac, set ANDROID_HOME and JAVA_HOME. Install Android
+platform 35, Build Tools 36.0.0, platform tools, the emulator and the arm64
+Google Play API 35 image. Use Kotlin 2.1.21, or point KOTLINC to Android
+Studio’s compiler script. Reserve port 5582 and at least 8 GiB for the
+temporary device. After `npm ci`, run
+
+```sh
+export GARDEN_ANDROID_OUTPUT="$(mktemp -d)/trial"
+npm run --silent crux-build -- run android-trial --json
+```
+
+The [check](android-trial.py) builds the APK, starts an isolated virtual
+device, verifies its identity and sends Android input events to controls
+located through the accessibility hierarchy. It checks the selected film,
+preview, Map, score and system Back. Results include eight screenshots and
+`build/GardenTrial.apk` under GARDEN_ANDROID_OUTPUT. Omit the variable to
+discard the trial after testing. The emulator is removed either way.
+
+The separate trial does not count as a required Android UI runner. It needs
+a local SDK and covers part of the navigation contract. Promotion to a
+Garden, resizing, full 3D interactions, hardware performance, system file
+access and integration with the household owner remain open.
+
+### Compact iOS trial
+
+The [SwiftUI trial](../../apps/home-ios/trial/GardenTrial.swift) runs on
+iPhone Simulator. It reads the same sample directly from its app bundle
+and uses the [Swift navigation model](../../apps/home-ios/GardenNavigation.swift).
+Browse a film, open its illustrated preview, go back, switch to Map, tap
+the Tidal Forms pearl and open the score. Back twice restores the film
+in Map. Browse keeps that selection. The images are generated cover art.
+The sample has no account, network client, AI or access to personal files.
+
+Use an Apple silicon Mac with Xcode, the iPhone 17 device type and the
+iOS 26.5 Simulator runtime installed. Run `npm ci` and supply
+a new output directory outside the checkout. Run from the repository root.
+
+```sh
+export GARDEN_IOS_OUTPUT="$(mktemp -d)/trial"
+npm run --silent crux-build -- run ios-trial --json
+```
+
+The [runner](ios-trial.py) creates a fresh simulator, runs the
+[UI test](../../apps/home-ios/trial/NavigationTests.swift) and removes
+that simulator on success or failure. It checks for nine screenshots,
+including `map.png` and `waves.png`. The output also contains
+`build.log`, `trial.xcresult` and the simulator app under
+`derived/Build/Products/Debug-iphonesimulator/`. For manual exploration,
+open the GardenTrial Xcode project in apps/home-ios/trial and run the
+shared GardenTrial scheme on an iPhone simulator.
+
+This job covers a portrait workflow with a static night palette and
+projected neighbors. It leaves the two full UI criteria planned. No
+physical phone build, filesystem edits, real media playback or 3D
+performance measurements are included.
+
+## CI and reports
+
+[Home feature parity](../../.github/workflows/parity.yml) checks relevant pull
+requests and main. It uploads the result and shows planned gaps. It has read
+access and performs no release steps. Reproduce the report locally with
+
+```sh
+npm run --silent parity -- check --json > /tmp/home-parity.json
+python3 tools/parity/summary.py /tmp/home-parity.json
+```
+
+Run `npm run parity -- check --strict` to require every planned case as well.
+It should fail until every target has evidence.
+
+## Crux Garden Build
+
+Use `npm run --silent crux-build -- plan clients` after `npm ci` to inspect
+the [job manifest](../../crux-build.json). The `clients` job runs workspace
+verification and shared checks with the Home SDKs. The
+[Garden View instructions](../../apps/home-desktop/README.md#garden-view-preview)
+explain how to retain and launch the Qt build.
+
+The `garden-owner` job also needs the [local API checkout](https://github.com/CruxGarden/api/commit/849c39a)
+at `../api` with its dependencies installed. Use Node 22.19.0 and Qt.
+
+```sh
+npm run --silent crux-build -- plan garden-owner
+npm run --silent crux-build -- dispatch garden-owner
+npm run --silent crux-build -- run garden-owner --json
+```
+
+The manifest connects workspace verification, the desktop tests, the Qt
+sample build, the sibling API runtime and a disposable placement check.
+The optional `remote-task` target adds the [isolated remote access tests](../../experiments/remote-task/README.md#stored-draft-integration)
+with Rust and Node. It reuses `local-runtime` and `files` without requiring Qt.
+Check the
+reported revisions and dirty flags before distributing assignments.
+Dispatch only exports job information. Path scopes are advisory.
+Run only trusted manifests, and keep reports private.
+
+The eventual in-app Build view should let a user inspect prerequisites,
+choose a target, run a reviewed job, see failures and replay a failing test
+or give it to an agent. Opening or previewing a Crux must never start a job.
+The interactive Build view and worker scheduling are still proposals.
+
+## Home as a Garden
+
+`npm run --silent parity -- check --feature home-navigation` installs a fresh
+service kit on macOS and opens an isolated Garden. The Qt probe reads Home's
+members from the map, visits Apps, returns to the same note and opens it in
+Files. The required target is Qt desktop. The browser Files client and mobile
+trials do not yet implement this complete journey. Keep those six observations
+planned until there is a runner on each client. The older `garden-view` checks
+exercise the sample and separate mobile logic.

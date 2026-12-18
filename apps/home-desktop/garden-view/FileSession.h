@@ -1,0 +1,169 @@
+#pragma once
+#include <QDir>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QFile>
+#include <QLockFile>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QJsonObject>
+
+// A single private child owns this isolated desktop profile. Qt never writes SQL.
+class FileSession final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
+    QProcess child;
+    QUrl browserUrl;
+    bool launched = false;
+    QByteArray buffer;
+    QString directory;
+    QLockFile lock;
+    bool pending = false;
+    QString migrationRevision, lastRevision;
+public:
+    explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+        lock.setStaleLockTime(0);
+        connect(&child,&QProcess::readyReadStandardOutput,this,[this]{
+            buffer += child.readAllStandardOutput();
+            while (buffer.contains('\n')) {
+                const auto end = buffer.indexOf('\n');
+                const auto reply = QJsonDocument::fromJson(buffer.left(end));
+                buffer.remove(0,end+1);
+                if (reply.object().contains("navigation")) {
+                    const auto packet = reply.object()["navigation"].toObject();
+                    emit navigationReply(packet);
+                    if (packet["result"].toObject().contains("id")) emit changed();
+                    continue;
+                }
+                if (reply.object().contains("web")) {
+                    const QUrl url(reply.object()["web"].toString());
+                    if (url.scheme()=="http" && url.host()=="127.0.0.1" && url.port()>0) {
+                        browserUrl=url;
+                        emit browserChanged();
+                    }
+                    continue;
+                }
+                if (reply.object().contains("changed")) { emit changed(); continue; }
+                if (reply.object().contains("done")) {
+                    emit progress(reply.object()["done"].toInt(),reply.object()["total"].toInt());
+                    continue;
+                }
+                pending = false;
+                migrationRevision.clear();
+                if (!reply.isObject()) emit failed();
+                else {
+                    const auto revision = reply.object()["revision"].toString();
+                    if (!revision.isEmpty() && revision != lastRevision) {
+                        lastRevision = revision;
+                        emit revisionChanged();
+                    }
+                    emit result(reply.object().toVariantMap());
+                }
+            }
+        });
+        connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
+        connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
+        connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
+    }
+    ~FileSession() {
+        child.disconnect(this);
+        child.closeWriteChannel();
+        if (child.state()!=QProcess::NotRunning && !child.waitForFinished(4000)) {
+            child.kill();
+            child.waitForFinished();
+        }
+    }
+    QUrl localUrl() const { return browserUrl; }
+    bool browserAvailable() const {
+#ifdef HOME_DEVICE
+        return false;
+#else
+        return !browserUrl.isEmpty();
+#endif
+    }
+    Q_INVOKABLE bool openBrowser() const {
+        return browserAvailable() && QDesktopServices::openUrl(browserUrl);
+    }
+    Q_INVOKABLE bool start() {
+        return (launched || launch()) && send({{"op","read"}});
+    }
+    bool launch() {
+        if (directory.isEmpty() || !QDir().mkpath(directory) || !lock.tryLock(0)) return false;
+        const auto bin=QCoreApplication::applicationDirPath();
+#ifdef HOME_SERVICE
+#if defined(Q_OS_MACOS)
+        const auto base=bin+"/../Resources/files";
+        const auto node=base+"/node";
+#elif defined(Q_OS_WIN)
+        const auto base=bin+"/../files";
+        const auto node=base+"/node.exe";
+#else
+#ifdef HOME_DEVICE
+        const auto base=bin+"/files";
+#else
+        const auto base=bin+"/../lib/crux-home/files";
+#endif
+        const QString node=QFile::exists("/usr/bin/node-22") ? "/usr/bin/node-22" : "/usr/bin/node";
+#endif
+        const auto host=base+"/home.cjs";
+#else
+        auto base=QCoreApplication::applicationDirPath()+"/../Resources/files";
+        QString node=base+"/node", runtime=base, host=base+"/apps/home-desktop/garden-view/file-owner.cjs";
+#ifdef HOME_FILES_API
+        if (!QFile::exists(host)) {
+            node=FILES_NODE;
+            runtime=HOME_FILES_API;
+            host=FILES_HOST;
+        }
+#endif
+#endif
+        if (!QFile::exists(node) || !QFile::exists(host)) return false;
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.remove("NODE_OPTIONS"); env.remove("NODE_PATH");
+        child.setProcessEnvironment(env);
+        // Home has one local owner. Launch policy limits
+        // the profile preference. Command text never selects its own access.
+        const auto args=QCoreApplication::arguments();
+        const QString access=args.contains("--ai-off") ? "off" :
+                             args.contains("--gyro-files-read-only") ? "search" : "drafts";
+#ifdef HOME_SERVICE
+        const bool check=args.contains("--files-check") || args.contains("--home-files-check");
+        child.start(node,{"--jitless",host,directory,access,check ? "check" : "home"});
+#else
+        child.start(node,{host,runtime,directory,access});
+#endif
+        launched=true;
+        return true;
+    }
+    // Navigation has its own numbered replies. It never takes the pending
+    // Files command's slot or consumes a migration progress message.
+    bool navigate(const QJsonObject &packet) {
+        if (child.state()==QProcess::NotRunning) return false;
+        const auto bytes=QJsonDocument(QJsonObject{{"navigation",packet}})
+                             .toJson(QJsonDocument::Compact)+'\n';
+        return child.write(bytes)==bytes.size();
+    }
+    Q_INVOKABLE bool send(QVariantMap request) {
+        if (pending || child.state()==QProcess::NotRunning) return false;
+        auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
+        pending=child.write(data)==data.size();
+        if (pending && request.value("op").toString()=="migrate")
+            migrationRevision=request.value("revision").toString();
+        return pending;
+    }
+    // One-way control. The original migrate request still owns the only reply.
+    Q_INVOKABLE bool pauseMigration() {
+        if (!pending || migrationRevision.isEmpty() || child.state()!=QProcess::Running) return false;
+        const auto data=QJsonDocument(QJsonObject{{"op","pause"},{"revision",migrationRevision}})
+                            .toJson(QJsonDocument::Compact)+'\n';
+        return child.write(data)==data.size();
+    }
+signals:
+    void navigationReply(QJsonObject packet);
+    void revisionChanged();
+    void browserChanged();
+    void changed();
+    void failed();
+    void progress(int done, int total);
+    void result(QVariantMap reply);
+};

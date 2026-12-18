@@ -1,0 +1,55 @@
+import json
+from pathlib import Path
+import unittest
+
+from probes import observation, observe
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class LightingTests(unittest.TestCase):
+    def test_required_targets(self):
+        project = json.loads((ROOT / 'parity.json').read_text())
+        runners = [r for r in project['runners'] if (r['feature'], r['level']) == ('lighting', 'logic')]
+        self.assertCountEqual([r['target'] for r in runners], ['desktop', 'web', 'ios', 'android'])
+        self.assertEqual(project['owners']['react']['targets'], ['web'])
+        self.assertEqual(project['owners']['qt']['targets'], ['desktop'])
+
+    def test_desktop_ui_checks_are_required(self):
+        runners = json.loads((ROOT / 'parity.json').read_text())['runners']
+        for name, test in [('lighting', 'picker'), ('weather', 'manual')]:
+            feature = json.loads((ROOT / f'parity/features/{name}.json').read_text())
+            criterion, = [c for c in feature['criteria'] if c['level'] == 'ui' and c['test'] == test]
+            self.assertTrue(criterion['require'] == 'all' or 'desktop' in criterion['require'])
+            self.assertTrue(criterion['expected'])
+            self.assertTrue(any((r['feature'], r['level'], r['target']) == (name, 'ui', 'desktop')
+                                for r in runners))
+
+    def test_product_requirements(self):
+        feature = json.loads((ROOT / 'parity/features/lighting.json').read_text())
+        logic = [c for c in feature['criteria'] if c['level'] == 'logic']
+        self.assertEqual([c['require'] for c in logic], ['all'] * 3)
+        rows = [[minute, label, minute / 60 if hour is None else hour]
+                for minute in [195, 1215] for label, hour in
+                [('Local time', None), ('Dawn', 5.75), ('Daylight', 12.5),
+                 ('Twilight', 19.25), ('Night', 22), ('Midnight', 0)]]
+        actual = observe(observation('HOME_LIGHTING ' + json.dumps(rows)))
+        self.assertEqual(actual, {c['test']: c['expected'] for c in logic})
+
+    def test_invalid_observations(self):
+        for out in ['', 'HOME_LIGHTING []', 'HOME_LIGHTING []\nHOME_LIGHTING []',
+                    'HOME_LIGHTING ' + json.dumps([[195, 'Night', True]] * 12)]:
+            with self.assertRaises(ValueError):
+                observation(out)
+
+
+class GardenTests(unittest.TestCase):
+    def test_mobile_navigation_requires_logic_without_claiming_ui(self):
+        spec = json.loads((ROOT / 'parity/features/garden-view.json').read_text())
+        manifest = json.loads((ROOT / 'parity.json').read_text())
+        for target in ('ios', 'android'):
+            criteria = {c['test'] for c in spec['criteria'] if target in c['require']}
+            self.assertEqual(criteria, {'links', 'path', 'back', 'move', 'search', 'preview'})
+            levels = [r['level'] for r in manifest['runners']
+                      if r['feature'] == 'garden-view' and r['target'] == target]
+            self.assertEqual(levels, ['logic'])

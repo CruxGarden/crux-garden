@@ -81,10 +81,14 @@ def check_terms(product, platform, packet):
     if platform == "windows":
         allowed = {"bin/" + name + ".dll" for name in (
             "msvcp140", "msvcp140_1", "msvcp140_2", "vcruntime140", "vcruntime140_1")}
-        allowed |= ({"bin/crux-home.exe", "plasma/crux/plasma/plasmanative.dll"} if product == "Home"
+        allowed |= ({"bin/crux-home.exe", "plasma/crux/plasma/plasmanative.dll",
+                     "files/node.exe", "files/node_modules/better-sqlite3/prebuilds/win32-x64.node"} if product == "Home"
                     else {"bin/installer.exe", "bin/libcrypto-3-x64.dll", "bin/zstd.dll"})
     elif product == "Home":
-        allowed = {"contents/macos/crux garden home", "contents/resources/plasma/crux/plasma/libplasmanative.dylib"}
+        allowed = {"contents/macos/crux garden home", "contents/resources/plasma/crux/plasma/libplasmanative.dylib",
+                   "contents/resources/files/node",
+                   "contents/resources/files/node_modules/better-sqlite3/prebuilds/darwin-arm64.node",
+                   "contents/resources/files/node_modules/better-sqlite3/prebuilds/darwin-x64.node"}
     else:
         # The local macOS recipe links libcrypto statically. CI deploys the dylib.
         allowed = {"contents/macos/crux garden installer", "contents/frameworks/libcrypto.3.dylib"}

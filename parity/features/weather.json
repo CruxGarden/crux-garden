@@ -1,0 +1,20 @@
+{
+  "title": "Change the weather after starting in Clear",
+  "goal": "A manual choice takes effect immediately, including after a Clear launch.",
+  "criteria": [
+    {
+      "id": "AC-weather-1",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "manual",
+      "expect": "Start in Clear. Use Settings to choose Rain, Storm, Snow, then Clear. Verify the selected label and the rain, storm and snow inputs after each click.",
+      "expected": [
+        ["Clear", 0, 0, 0],
+        ["Rain", 1, 0, 0],
+        ["Storm", 0, 1, 0],
+        ["Snow", 0, 0, 1],
+        ["Clear", 0, 0, 0]
+      ]
+    }
+  ]
+}

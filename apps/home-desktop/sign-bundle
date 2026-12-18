@@ -7,7 +7,7 @@ if [[ -n ${HOME_SIGN_ID:-} ]]; then
   while IFS= read -r -d '' item; do
     sign "$item"
   done < <(find "$app" -depth \
-    \( -type f -name '*.dylib' -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.bundle' \) \) -print0)
+    \( -type f -name '*.node' -o -type f -name node -o -type f -name '*.dylib' -o -type d \( -name '*.framework' -o -name '*.app' -o -name '*.bundle' \) \) -print0)
 else
   codesign --force --deep -s - "$app"
 fi

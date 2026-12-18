@@ -1,0 +1,64 @@
+import XCTest
+
+final class NavigationTests: XCTestCase {
+    @MainActor func testNavigation() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        func tap(_ name: String) throws {
+            let button = app.buttons[name]
+            guard button.waitForExistence(timeout: 5), button.isHittable else {
+                throw MissingControl(name: name)
+            }
+            button.tap()
+        }
+
+        func capture(_ stage: String, _ title: String) {
+            let expected = NSPredicate(format: "label == %@", title)
+            let ready = XCTNSPredicateExpectation(predicate: expected, object: app.staticTexts["heading"])
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = stage
+            image.lifetime = .keepAlways
+            add(image)
+        }
+
+        XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["back"].isEnabled)
+        capture("home", "My Garden")
+        try tap("row-1")
+        capture("films", "Films")
+        try tap("row-2")
+        let film = "Across the Stillwater"
+        capture("film", film)
+        try tap("open")
+        XCTAssertTrue(app.staticTexts["description"].waitForExistence(timeout: 4))
+        capture("preview", film)
+        try tap("back")
+        XCTAssertTrue(app.buttons["open"].waitForExistence(timeout: 4))
+        capture("returned", film)
+        try tap("Map")
+        XCTAssertTrue(app.buttons["Map"].isSelected)
+        capture("map", film)
+        try tap("pearl-7")
+        capture("score", "Tidal Forms")
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")
+        try tap("open")
+        capture("waves", "Tidal Forms")
+        XCTAssertTrue(app.staticTexts["description"].label.contains("field recordings"))
+        try tap("back")
+        XCTAssertTrue(app.buttons["pearl-6"].waitForExistence(timeout: 4))
+        try tap("back")
+        XCTAssertTrue(app.buttons["Map"].isSelected)
+        XCTAssertTrue(app.buttons["pearl-7"].waitForExistence(timeout: 4))
+        capture("restored", film)
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Films")
+        try tap("Browse")
+        XCTAssertTrue(app.buttons["row-7"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["heading"].label, film)
+    }
+
+    private struct MissingControl: Error {
+        let name: String
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "title": "Message another person in Crux Garden",
+  "goal": "Proposed in-app one-to-one text between two authorized people. Use isolated synthetic identities. No SMS, real recipients, external delivery or AI replies.",
+  "criteria": [
+    {"id":"AC-messages-1", "level":"ui", "require":[], "test":"compose", "expect":"Select a person, enter a multiline message with emoji and send. Show the outgoing text once in the correct conversation."},
+    {"id":"AC-messages-2", "level":"ui", "require":[], "test":"rejection", "expect":"If the Garden rejects sending, keep the draft and never show a successful delivery."},
+    {"id":"AC-messages-3", "level":"pair", "require":[], "test":"delivery", "expect":"Across two independent clients, B receives A's message once, replies, then reconnects. Verify ordered history and stable IDs on both."},
+    {"id":"AC-messages-4", "level":"pair", "require":[], "test":"privacy", "expect":"A third unauthorized account cannot read the thread by ID or subscribe to its events. Check the service response as well as the client."}
+  ]
+}

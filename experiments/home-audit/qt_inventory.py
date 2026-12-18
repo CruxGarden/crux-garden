@@ -33,7 +33,8 @@ def cross_reference(lines, index):
     for line in lines:
         path = PurePosixPath(line.strip().replace("\\", "/"))
         name = path.name.casefold()
-        if not (name.endswith((".dylib", ".dll", ".exe"))
+        if not (name.endswith((".dylib", ".dll", ".exe", ".node"))
+                or name == "node"
                 or path.parts[:2] == ("Contents", "MacOS")
                 or any(p == path.name + ".framework" for p in path.parts)):
             continue

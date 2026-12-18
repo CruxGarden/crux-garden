@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "projects": { "home": ".", "api": "../api" },
+  "jobs": [
+    {"id":"workspace","project":"home","command":["npm","run","verify"],"paths":["tools/parity/","parity/"]},
+    {"id":"qt-tests","project":"home","command":["python3","-B","-m","unittest","discover","-s","apps/home-desktop"],"paths":["apps/home-desktop/"]},
+    {"id":"garden-view","project":"home","needs":["workspace","qt-tests"],"command":["npm","run","build:garden"],"paths":["apps/home-desktop/garden-view/"]},
+    {"id":"android-trial","project":"home","needs":["workspace"],"command":["python3","-B","tools/parity/android-trial.py"],"paths":["apps/home-android/","tools/parity/android-trial.py"]},
+    {"id":"ios-trial","project":"home","needs":["workspace"],"command":["python3","-B","tools/parity/ios-trial.py"],"paths":["apps/home-ios/","tools/parity/ios-trial.py"]},
+    {"id":"clients","project":"home","needs":["workspace"],"command":["npm","run","--silent","parity","--","check","--json"],"paths":["apps/"]},
+    {"id":"local-runtime","project":"api","command":["npm","run","build:local"],"paths":["src/","scripts/"]},
+    {"id":"files","project":"home","needs":["local-runtime"],"command":["node","--test","apps/home-desktop/garden-view/file-owner.test.cjs"],"paths":["apps/home-desktop/garden-view/","packages/migration-engine/"]},
+    {"id":"remote-files","project":"home","needs":["files"],"command":["node","--test","experiments/remote-task/reader.test.cjs"],"paths":["experiments/remote-task/"]},
+    {"id":"remote-task","project":"home","needs":["remote-files"],"command":["cargo","test","--manifest-path","experiments/remote-task/Cargo.toml","--locked","--","--include-ignored"],"paths":["experiments/remote-task/"]},
+    {"id":"garden-owner","project":"home","needs":["garden-view","files"],"command":["node","apps/home-desktop/garden-view/check-owner.cjs","../api/build/local-runtime"],"paths":["apps/home-desktop/garden-view/check-owner.cjs"]}
+  ]
+}

@@ -1,0 +1,1087 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join, resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { openFiles } = require('./file-owner.cjs');
+const api = resolve(process.env.FILES_API || '../api/build/local-runtime');
+function temp(t) {
+  const base = fs.mkdtempSync(join(require('node:os').tmpdir(), 'files-test-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  return base;
+}
+async function setup(t, progress) {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    source = join(base, 'samples');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(source);
+  let service = await openFiles(api, dir, progress);
+  let data = await service.request({ op: 'read' });
+  t.after(async () => {
+    if (service) await service.close();
+  });
+  const get = (i) => data.rows[i];
+  async function send(op, i = 0, value, fail = false, override = {}, signal) {
+    const { id, parent } = get(i);
+    if (op === 'move' || op === 'before' || op === 'duplicate')
+      value = get(value).id;
+    data = await service.request(
+      {
+        op,
+        id,
+        value,
+        revision: data.revision,
+        expectedParent: get(parent)?.id,
+        ...override,
+      },
+      signal,
+    );
+    if (fail) assert.ok(data.error);
+    else assert.ifError(data.error);
+    return data;
+  }
+  async function restart() {
+    await service.close();
+    service = null;
+    service = await openFiles(api, dir);
+    data = await service.request({ op: 'read' });
+  }
+  return { base, source, dir, get, send, restart };
+}
+const url = (p) => pathToFileURL(p).href;
+test('identity, media, layout, cycles, stale moves and subtree trash survive reopening', async (t) => {
+  const { get, send, restart } = await setup(t);
+  const id = get(2).id,
+    description = get(2).description;
+  await send('grow', 2);
+  await send('move', 7, 2, true, { expectedParent: get(1).id });
+  await send('move', 7, 2);
+  await send('move', 1, 2, true);
+  await send('layout', 2, 'Gallery');
+  await send('rename', 2, { title: 'A film' });
+  await send('trash', 2);
+  await restart();
+  assert.equal(get(7).parent, 2);
+  assert.equal(get(2).trashed, true);
+  await send('trash', 2);
+  assert.equal(get(2).id, id);
+  assert.equal(get(2).layout, 'Gallery');
+  assert.equal(get(2).title, 'A film');
+  assert.equal(get(2).description, description);
+  await send('move', 7, 6);
+  await send('undo');
+  assert.equal(get(7).parent, 2);
+  await send('trash', 0, null, true);
+  await send('create', 0, { title: '  ' }, true);
+  await send('rename', 2, { title: 'Wrong' }, true, { revision: -1 });
+  assert.equal(get(2).title, 'A film');
+});
+test('note and file bytes survive copy, promotion, export and refused overwrite', async (t) => {
+  const { base, get, send, restart } = await setup(t);
+  await send('create', 1, { title: 'New', description: 'Plasma 🌱' });
+  await send('duplicate', 27, 6);
+  assert.equal(get(28).parent, 6);
+  await send('grow', 27);
+  await send('star', 27);
+  await restart();
+  assert.equal(get(27).star, true);
+  const target = join(base, 'note.txt');
+  await send('export', 27, url(target));
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Plasma 🌱');
+  fs.writeFileSync(target, 'mine');
+  await send('export', 28, url(target), true);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'mine');
+});
+test('Migrate resumes from durable checkpoints without duplicates or touching sources', async (t) => {
+  const { base, source, send, get, restart } = await setup(t, (done) => {
+    if (done === 2) throw Error('interrupted');
+  });
+  fs.mkdirSync(join(source, 'album'));
+  const file = join(source, 'album', 'one.wav'),
+    bytes = Buffer.from([0, 128, 12, 255]);
+  fs.writeFileSync(file, bytes);
+  fs.writeFileSync(join(source, 'two.md'), 'two');
+  await send('inspect', 1, { urls: [url(source)], folder: true });
+  await send('migrate', 1, null, true);
+  await restart();
+  const response = await send('migrate', 1);
+  assert.equal(response.rows.length, 31);
+  assert.equal(get(27).parent, 1);
+  assert.equal(get(28).parent, 27);
+  assert.equal(get(29).parent, 28);
+  const target = join(base, 'out');
+  await send('export', 29, url(target));
+  assert.deepEqual(fs.readFileSync(file), bytes);
+  assert.deepEqual(fs.readFileSync(target), bytes);
+});
+test('Migrate rejects symlinks, changed sources and collisions', async (t) => {
+  const { source, send } = await setup(t);
+  const a = join(source, 'a.txt'),
+    b = join(source, 'b.txt');
+  fs.writeFileSync(a, 'one');
+  fs.symlinkSync(a, b);
+  await send('inspect', 1, { urls: [url(source)], folder: true }, true);
+  await send('inspect', 1, { urls: [url(a), url(a)], folder: false }, true);
+  await send('inspect', 1, { urls: [url(a)], folder: false });
+  fs.writeFileSync(a, 'changed');
+  const reply = await send('migrate', 1, null, true);
+  assert.equal(reply.rows.length, 27);
+  await send('cancel');
+  assert.equal(fs.readFileSync(a, 'utf8'), 'changed');
+});
+test('editing a note keeps the same identity, survives reopening and supports undo', async (t) => {
+  const { get, send, restart, base, dir } = await setup(t);
+  await send('create', 0, { title: 'Draft', description: 'start' });
+  const id = get(27).id;
+  await send('edit', 27, 'new');
+  assert.equal(get(27).description, 'new');
+  await send('undo');
+  assert.equal(get(27).description, 'start');
+  await send('grow', 27);
+  await send('edit', 27, 'garden 🌱');
+  await send('edit', 27, 'a'.repeat(12001), true);
+  await restart();
+  assert.equal(get(27).id, id);
+  assert.equal(get(27).description, 'garden 🌱');
+  const link = join(base, 'alias');
+  fs.symlinkSync(dir, link);
+  await send('export', 27, url(join(link, 'bad')), true);
+  await send('export', 27, url(join(base, 'out')));
+  assert.equal(fs.readFileSync(join(base, 'out'), 'utf8'), 'garden 🌱');
+});
+test('cancel removes private staging, leaving originals and verified copies alone', async (t) => {
+  const { dir, source, send, get } = await setup(t, () => {
+    throw Error('stopped');
+  });
+  await send('star', 1);
+  const list = ['one', 'two'].map((name) => join(source, name));
+  for (const f of list) fs.writeFileSync(f, f);
+  await send('inspect', 0, { urls: list.map(url), folder: false });
+  await send('migrate', 0, null, true);
+  const reply = await send('cancel');
+  assert.equal(reply.migration, null);
+  assert.equal(reply.canUndo, false);
+  assert.equal(reply.rows.length, 28);
+  assert.equal(get(27).type, 'File');
+  assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+  for (const f of list) assert.equal(fs.readFileSync(f, 'utf8'), f);
+});
+test('preview reads plain text, never renders markup and ignores binary bytes and trash', async (t) => {
+  const { source, send } = await setup(t);
+  const text = join(source, 'first.txt'),
+    binary = join(source, 'second.bin');
+  fs.writeFileSync(text, '<b>hello 🌱</b>');
+  fs.writeFileSync(binary, Buffer.from([0, 23, 255]));
+  await send('inspect', 0, { urls: [url(text), url(binary)], folder: false });
+  await send('migrate', 0);
+  assert.equal((await send('preview', 27)).text, '<b>hello 🌱</b>');
+  assert.equal((await send('preview', 28)).text, null);
+  await send('trash', 27);
+  await send('preview', 27, null, true);
+});
+
+test('batch operations preflight all members, undo in one step and invalidate redo on edit', async (t) => {
+  const { send, get } = await setup(t);
+  const move = { op: 'move', ids: [2, 3].map((i) => get(i).id), to: get(6).id };
+  await send('batch', 1, { ...move, ids: [get(2).id, get(7).id] }, true);
+  assert.equal(get(2).parent, 1);
+  await send('batch', 1, move);
+  assert.deepEqual([get(2).parent, get(3).parent], [6, 6]);
+  assert.ok((await send('undo')).canRedo);
+  assert.deepEqual([get(2).parent, get(3).parent], [1, 1]);
+  await send('redo');
+  assert.deepEqual([get(2).parent, get(3).parent], [6, 6]);
+  await send('batch', 6, { op: 'trash', ids: move.ids });
+  assert.ok(get(2).trashed && get(3).trashed);
+  await send('undo');
+  assert.ok(!get(2).trashed && !get(3).trashed);
+  await send('rename', 2, { title: 'Changed' });
+  await send('redo', 0, null, true);
+  await send(
+    'batch',
+    0,
+    { op: 'move', ids: [get(6).id, get(1).id], to: get(6).id },
+    true,
+  );
+  assert.equal(get(1).parent, 0);
+});
+test('deep copy keeps content, remaps internal references, excludes Trash and survives restart', async (t) => {
+  const { send, get, restart } = await setup(t);
+  await send('move', 7, 1);
+  await send('layout', 1, 'List');
+  await send('create', 1, { title: 'Letter', description: 'Keep me' });
+  await send('trash', 5);
+  const copy = await send('duplicate', 1, 0);
+  const at = copy.rows.findIndex((x) => x.id === copy.focus);
+  assert.equal(get(at).layout, 'List');
+  const items = copy.rows.filter((x) => x.parent === at);
+  assert.equal(items.length, 5);
+  const film = items.find((x) => x.title === get(2).title);
+  assert.notEqual(film.id, get(2).id);
+  assert.equal(get(film.uses[0]).parent, at);
+  assert.equal(film.uses[1], 12);
+  assert.equal(items.find((x) => x.title === 'Letter').description, 'Keep me');
+  await send('undo');
+  assert.ok(get(at).trashed);
+  await send('redo');
+  await restart();
+  assert.equal(get(at).id, copy.focus);
+  assert.equal(get(at).trashed, false);
+});
+test('folder review excludes dot files and hidden descendants by default', async (t) => {
+  const { source, send } = await setup(t);
+  fs.writeFileSync(join(source, 'pick.txt'), 'yes');
+  fs.mkdirSync(join(source, '.private'));
+  fs.writeFileSync(join(source, '.private', 'skip'), 'private');
+  fs.writeFileSync(join(source, '.hidden'), 'hidden');
+  const review = await send('inspect', 1, {
+    urls: [url(source)],
+    folder: true,
+  });
+  assert.equal(review.migration.count, 1);
+  assert.equal(review.migration.excluded, 2);
+  const result = await send('migrate', 1);
+  assert.equal(result.rows.length, 29);
+});
+
+test('folder review does not inspect a hidden subtree', async (t) => {
+  const { source, send } = await setup(t);
+  fs.writeFileSync(join(source, 'pick.txt'), 'hello');
+  fs.mkdirSync(join(source, '.private'));
+  fs.symlinkSync('../pick.txt', join(source, '.private', 'link'));
+  const r = await send('inspect', 1, { urls: [url(source)], folder: true });
+  assert.equal(r.migration.excluded, 1);
+  assert.equal(r.migration.count, 1);
+});
+test('load an edited copy as a draft only, allow confirmation and undo, reject links and binary', async (t) => {
+  const { source, get, send } = await setup(t);
+  await send('create', 1, { title: 'Journal', description: 'Original' });
+  const external = join(source, 'draft.txt');
+  await send('export', 27, url(external));
+  fs.writeFileSync(external, 'Updated 🌱');
+  const reply = await send('draft', 27, url(external));
+  assert.equal(reply.text, 'Updated 🌱');
+  assert.equal(get(27).description, 'Original');
+  await send('edit', 27, reply.text);
+  assert.equal(get(27).description, 'Updated 🌱');
+  await send('undo');
+  assert.equal(get(27).description, 'Original');
+  assert.equal(fs.readFileSync(external, 'utf8'), 'Updated 🌱');
+  const link = join(source, 'link.txt');
+  fs.symlinkSync(external, link);
+  await send('draft', 27, url(link), true);
+  fs.writeFileSync(external, Buffer.from([0, 255]));
+  await send('draft', 27, url(external), true);
+  fs.writeFileSync(external, 'a'.repeat(12001));
+  await send('draft', 27, url(external), true);
+});
+
+// Stop the actual owner process after a repository mutation and before
+// shutdown can run. Reopen using the public API in the parent process.
+async function interruptedOwner() {
+  const [, runtime, ownerPath, dir, scenario] = process.argv;
+  const { LocalGraphRuntime } = require(runtime);
+  const { openFiles } = require(ownerPath);
+  const open = LocalGraphRuntime.open.bind(LocalGraphRuntime);
+  let db;
+  LocalGraphRuntime.open = async (...args) => (db = await open(...args));
+  const owner = await openFiles(runtime, dir);
+  let snapshot = await owner.request({ op: 'read' });
+  const { rows } = snapshot;
+  const batch = {
+    op: 'batch',
+    id: rows[1].id,
+    value: {
+      op: scenario === 'undo' ? 'trash' : scenario,
+      ids: [rows[2].id, rows[3].id],
+      to: rows[6].id,
+    },
+  };
+  if (scenario === 'undo') {
+    snapshot = await owner.request({ ...batch, revision: snapshot.revision });
+    if (snapshot.error) throw Error(snapshot.error);
+  }
+  const interrupt = (target, key) => {
+    const original = target[key].bind(target);
+    target[key] = async (...args) => {
+      await original(...args);
+      process.exit(73);
+    };
+  };
+  // Cover both the individual command path and the transaction services.
+  for (const method of ['moveGardenMember', 'setCruxTrashed', 'createCrux'])
+    interrupt(db, method);
+  const execute = db.execute.bind(db);
+  db.execute = (operation) =>
+    execute(async (services) => {
+      const garden = Object.create(services.garden);
+      const lifecycle = Object.create(services.lifecycle);
+      interrupt(garden, 'move');
+      interrupt(lifecycle, 'setTrashed');
+      interrupt(lifecycle, 'create');
+      return operation({ ...services, garden, lifecycle });
+    });
+  const result = await owner.request({
+    ...(scenario === 'undo' ? { op: 'undo' } : batch),
+    revision: snapshot.revision,
+  });
+  throw Error(result.error || 'No mutation observed');
+}
+
+for (const scenario of ['move', 'trash', 'undo', 'duplicate']) {
+  test('abrupt exit rolls back the entire group: ' + scenario, async (t) => {
+    const { spawnSync } = require('node:child_process');
+    const dir = temp(t);
+    const seed = await openFiles(api, dir);
+    const original = await seed.request({ op: 'read' });
+    await seed.close();
+    const child = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        '(' +
+          interruptedOwner.toString() +
+          ')().catch(e=>{console.error(e);process.exit(1)})',
+        api,
+        require.resolve('./file-owner.cjs'),
+        dir,
+        scenario,
+      ],
+      { encoding: 'utf8', timeout: 15000 },
+    );
+    assert.equal(child.status, 73, child.stderr || child.stdout);
+    const restored = await openFiles(api, dir);
+    t.after(() => restored.close());
+    const { rows } = await restored.request({ op: 'read' });
+    assert.equal(rows.length, original.rows.length);
+    if (scenario === 'undo') {
+      original.rows[2].trashed = true;
+      original.rows[3].trashed = true;
+    }
+    assert.deepEqual(rows, original.rows);
+  });
+}
+
+test('a failed subtree copy leaves no partial copies or Trash entries', async (t) => {
+  const { dir, send, get, restart } = await setup(t);
+  await send('create', 1, { title: 'Last note', description: 'Test content' });
+  const fingerprint = require('node:crypto')
+    .createHash('sha256')
+    .update('Test content')
+    .digest('hex');
+  const file = join(dir, 'objects', fingerprint);
+  const bytes = fs.readFileSync(file);
+  fs.writeFileSync(file, 'broken');
+  const failure = await send('duplicate', 1, 6, true);
+  fs.writeFileSync(file, bytes);
+  assert.equal(failure.rows.length, 28);
+  await restart();
+  assert.equal(get(28), undefined);
+  assert.equal(get(27).description, 'Test content');
+});
+
+test('copies of notes retain separate content heads and inherited layout', async (t) => {
+  const { get, send, restart } = await setup(t);
+  await send('create', 1, { title: 'Journal', description: 'before' });
+  await send('grow', 27);
+  await send('layout', 27, 'Gallery');
+  await send('duplicate', 27, 6);
+  await send('edit', 28, 'after');
+  await restart();
+  assert.equal(get(28).layout, 'Gallery');
+  assert.equal(get(27).description, 'before');
+  assert.equal(get(28).description, 'after');
+  await send('layout', 28, 'List');
+  await send('undo');
+  assert.equal(get(28).layout, 'Gallery');
+});
+
+test('batch copies preserve imported bytes, remap cross-root links and redo together', async (t) => {
+  const { source, base, send, get, restart } = await setup(t);
+  const file = join(source, 'sample.bin'),
+    bytes = Buffer.from([0, 246, 11, 0, 255]);
+  fs.writeFileSync(file, bytes);
+  await send('inspect', 1, { urls: [url(file)], folder: false });
+  await send('migrate', 1);
+  await send('move', 7, 1);
+  await send('batch', 1, {
+    op: 'duplicate',
+    ids: [get(2).id, get(7).id, get(27).id],
+    to: get(6).id,
+  });
+  const copyIds = [28, 29, 30].map((i) => get(i).id);
+  assert.deepEqual(get(28).uses, [29, 12]);
+  await send('undo');
+  assert.ok([28, 29, 30].every((i) => get(i).trashed));
+  await send('redo');
+  await send('trash', 27);
+  await restart();
+  assert.deepEqual(
+    [28, 29, 30].map((i) => get(i).id),
+    copyIds,
+  );
+  assert.ok([28, 29, 30].every((i) => get(i).parent === 6 && !get(i).trashed));
+  const target = join(base, 'out');
+  await send('export', 30, url(target));
+  assert.deepEqual(fs.readFileSync(target), bytes);
+});
+
+async function interruptedMigration() {
+  const [, runtime, ownerPath, dir, source] = process.argv;
+  const { LocalGraphRuntime } = require(runtime);
+  const owner = await require(ownerPath).openFiles(runtime, dir);
+  const { rows, revision } = await owner.request({ op: 'read' });
+  const id = rows[1].id;
+  const plan = await owner.request({
+    op: 'inspect',
+    id,
+    revision,
+    value: {
+      urls: [require('node:url').pathToFileURL(source).href],
+      folder: false,
+    },
+  });
+  if (plan.error) throw Error(plan.error);
+  const create = LocalGraphRuntime.prototype.createCrux;
+  LocalGraphRuntime.prototype.createCrux = async function (...args) {
+    await create.apply(this, args);
+    process.exit(74);
+  };
+  const result = await owner.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+  });
+  throw Error(result.error || 'No create observed');
+}
+
+for (const changed of [false, true]) {
+  test(
+    'Migrate interrupted after create and before checkpoint: ' +
+      (changed ? 'refuse a renamed copy' : 'recover without the source'),
+    async (t) => {
+      const base = temp(t),
+        dir = join(base, 'profile'),
+        source = join(base, 'leaf.txt');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(source, 'original');
+      const child = require('node:child_process').spawnSync(
+        process.execPath,
+        [
+          '-e',
+          '(' +
+            interruptedMigration.toString() +
+            ')().catch(e=>{console.error(e);process.exit(1)})',
+          api,
+          require.resolve('./file-owner.cjs'),
+          dir,
+          source,
+        ],
+        { encoding: 'utf8', timeout: 15000 },
+      );
+      assert.equal(child.status, 74, child.stderr || child.stdout);
+      fs.renameSync(source, join(base, 'unplugged'));
+      if (changed) {
+        const db = await require(api).LocalGraphRuntime.open(
+          join(dir, 'files.db'),
+        );
+        try {
+          const row = await db.get('SELECT id FROM cruxes WHERE title=?', [
+            'leaf.txt',
+          ]);
+          await db.updateCrux(row.id, { title: 'Renamed' });
+        } finally {
+          await db.close();
+        }
+      }
+      const owner = await openFiles(api, dir);
+      t.after(() => owner.close());
+      const before = await owner.request({ op: 'read' });
+      assert.equal(before.migration.completed, 0);
+      assert.equal(before.rows.length, 28);
+      const after = await owner.request({
+        op: 'migrate',
+        id: before.rows[1].id,
+        revision: before.revision,
+      });
+      assert.equal(after.rows.length, 28);
+      assert.equal(after.rows[27].id, before.rows[27].id);
+      if (changed) {
+        assert.match(after.error, /changed/);
+        assert.equal(after.migration.completed, 0);
+        const cancel = await owner.request({
+          op: 'cancel',
+          revision: after.revision,
+        });
+        assert.ifError(cancel.error);
+        assert.equal(cancel.rows[27].title, 'Renamed');
+      } else {
+        assert.ifError(after.error);
+        assert.equal(after.migration, null);
+        const read = await owner.request({
+          op: 'preview',
+          id: after.rows[27].id,
+          revision: after.revision,
+        });
+        assert.equal(read.text, 'original');
+      }
+    },
+  );
+}
+
+for (const code of ['ENOSPC', 'SQLITE_FULL'])
+  test(
+    'Migrate reports only durable progress after ' + code + ' at checkpoint',
+    async (t) => {
+      const { source, send, restart, get } = await setup(t);
+      const file = join(source, 'one.txt');
+      fs.writeFileSync(file, 'original');
+      await send('inspect', 1, { urls: [url(file)], folder: false });
+      const proto = require(api).LocalGraphRuntime.prototype,
+        put = proto.putSetting;
+      const stub = t.mock.method(
+        proto,
+        'putSetting',
+        async function (key, value) {
+          if (
+            key === require('./migrate.cjs').key &&
+            JSON.parse(value).completed === 1
+          )
+            throw Object.assign(Error('disk full'), { code });
+          return put.call(this, key, value);
+        },
+      );
+      const result = await send('migrate', 1, null, true);
+      stub.mock.restore();
+      assert.equal(result.migration.completed, 0);
+      assert.match(result.error, /space/i);
+      const id = get(27).id;
+      await restart();
+      assert.equal((await send('read')).migration.completed, 0);
+      assert.equal((await send('migrate', 1)).rows.length, 28);
+      assert.equal(get(27).id, id);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'original');
+    },
+  );
+
+test('Migrate verifies completed copies before importing remaining sources', async (t) => {
+  const { dir, source, send, restart } = await setup(t, () => {
+    throw Error('stop');
+  });
+  const files = ['a.txt', 'b.txt'].map((name) => join(source, name));
+  for (const file of files) fs.writeFileSync(file, file);
+  await send('inspect', 1, { urls: files.map(url), folder: false });
+  const stopped = await send('migrate', 1, null, true);
+  assert.equal(stopped.migration.completed, 1);
+  const key = require('node:crypto')
+    .createHash('sha256')
+    .update(files[0])
+    .digest('hex');
+  const blob = join(dir, 'objects', key);
+  assert.equal(fs.readFileSync(blob, 'utf8'), files[0]);
+  fs.writeFileSync(blob, 'damaged');
+  await restart();
+  const retry = await send('migrate', 1, null, true);
+  assert.equal(retry.rows.length, 28);
+  assert.equal(retry.migration.completed, 1);
+  fs.writeFileSync(blob, files[0]);
+  fs.writeFileSync(files[1], 'replacement');
+  const changed = await send('migrate', 1, null, true);
+  assert.equal(changed.rows.length, 28);
+  assert.equal(changed.migration.completed, 1);
+  await send('cancel');
+  assert.equal(fs.readFileSync(files[1], 'utf8'), 'replacement');
+});
+
+test(
+  'Migrate pause during copy keeps verified entries and accepts resume in the same child',
+  { timeout: 20000 },
+  async (t) => {
+    const base = temp(t),
+      dir = join(base, 'profile');
+    fs.mkdirSync(dir);
+    const paths = Array.from({ length: 24 }, (_, i) =>
+      join(base, 'item-' + i + '.txt'),
+    );
+    for (const p of paths) fs.writeFileSync(p, p);
+    const child = require('node:child_process').spawn(process.execPath, [
+      require.resolve('./file-owner.cjs'),
+      api,
+      dir,
+    ]);
+    t.after(() => child.kill());
+    const lines = require('node:readline')
+      .createInterface({ input: child.stdout })
+      [Symbol.asyncIterator]();
+    const write = (msg) => child.stdin.write(JSON.stringify(msg) + '\n');
+    let revision, id;
+    async function request(op, value, progress) {
+      write({ op, id, revision, value });
+      for (;;) {
+        const line = await lines.next();
+        assert.equal(line.done, false);
+        const reply = JSON.parse(line.value);
+        if ('done' in reply) {
+          progress?.(reply.done);
+          continue;
+        }
+        assert.ifError(reply.error);
+        revision = reply.revision;
+        return reply;
+      }
+    }
+    const first = await request('read');
+    id = first.rows[1].id;
+    await request('inspect', { urls: paths.map(url), folder: false });
+    const firstRevision = revision;
+    const partial = await request('migrate', null, (done) => {
+      if (done === 1) write({ op: 'pause', revision });
+    });
+    assert.equal(partial.migration?.started, true);
+    const count = partial.migration.completed;
+    assert.ok(count >= 1 && count < paths.length);
+    assert.equal(partial.rows.length, first.rows.length + count);
+    const final = await request('migrate', null, () =>
+      write({ op: 'pause', revision: firstRevision }),
+    );
+    assert.equal(final.migration, null);
+    assert.equal(final.rows.length, first.rows.length + paths.length);
+    assert.deepEqual(final.rows.slice(0, partial.rows.length), partial.rows);
+    const fresh = await request('read');
+    assert.equal(fresh.revision, final.revision);
+    child.stdin.end();
+    const [code] = await require('node:events').once(child, 'close');
+    assert.equal(code, 0);
+  },
+);
+
+test('Migrate pause before copying survives restart and can be dismissed', async (t) => {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    path = join(base, 'file.txt');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path, 'untouched');
+  const owner = await openFiles(api, dir);
+  try {
+    const { rows, revision } = await owner.request({ op: 'read' });
+    const id = rows[1].id;
+    const plan = await owner.request({
+      op: 'inspect',
+      id,
+      revision,
+      value: { urls: [url(path)], folder: false },
+    });
+    const paused = await owner.request(
+      { op: 'migrate', id, revision: plan.revision },
+      AbortSignal.abort(),
+    );
+    assert.ifError(paused.error);
+    assert.equal(paused.migration?.completed, 0);
+    assert.equal(paused.rows.length, rows.length);
+  } finally {
+    await owner.close();
+  }
+  const reopened = await openFiles(api, dir);
+  t.after(() => reopened.close());
+  const pending = await reopened.request({ op: 'read' });
+  assert.equal(pending.migration.started, true);
+  const canceled = await reopened.request({
+    op: 'cancel',
+    revision: pending.revision,
+  });
+  assert.ifError(canceled.error);
+  assert.equal(canceled.migration, null);
+  assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+  assert.equal(fs.readFileSync(path, 'utf8'), 'untouched');
+});
+
+async function withGyro(t, policy) {
+  const dir = temp(t);
+  let owner = await openFiles(api, dir, undefined, policy);
+  t.after(() => owner.close());
+  let state = await owner.request({ op: 'read' });
+  const gyro = (line) => owner.gyro(line, state.revision);
+  const manual = async (op, value, id = state.rows[0].id) => {
+    state = await owner.request({ op, value, id, revision: state.revision });
+    return state;
+  };
+  const reopen = async () => {
+    await owner.close();
+    owner = await openFiles(api, dir, undefined, policy);
+    return manual('read');
+  };
+  return { gyro, manual, reopen };
+}
+
+test('AI Off denies Gyro file commands without leaking rows or blocking manual work', async (t) => {
+  const { gyro, manual } = await withGyro(t, () => 'off');
+  for (const line of [
+    'open files',
+    'find Estuary',
+    'create note Studio',
+    'create garden Sound',
+    { op: 'read', access: 'drafts' },
+  ]) {
+    const denial = await gyro(line);
+    assert.deepEqual(Object.keys(denial), ['error']);
+    assert.match(denial.error, /off/i);
+  }
+  const elevate = await manual('gyroAccess', 'drafts');
+  assert.ok(elevate.error);
+  assert.equal(elevate.gyroAccess, 'off');
+  const created = await manual('create', {
+    title: 'Manual',
+    description: 'offline',
+  });
+  assert.ifError(created.error);
+  assert.equal(created.rows.at(-1).description, 'offline');
+});
+
+test('Gyro search permission is persistent, bounded by the host and cannot create', async (t) => {
+  let ceiling = 'drafts';
+  const { gyro, manual, reopen } = await withGyro(t, () => ceiling);
+  assert.equal((await manual('gyroAccess', 'search')).gyroAccess, 'search');
+  assert.equal((await reopen()).gyroAccess, 'search');
+  assert.deepEqual(await gyro('find Estuary'), {
+    action: 'find',
+    title: 'Estuary',
+  });
+  assert.deepEqual(await gyro('open files'), { action: 'open' });
+  assert.ok((await gyro('create note Studio')).error);
+  assert.equal((await manual('gyroAccess', 'drafts')).gyroAccess, 'drafts');
+  ceiling = 'search';
+  assert.ok((await gyro('create garden Sound')).error);
+  assert.ok((await manual('gyroAccess', 'drafts')).error);
+  assert.equal((await manual('gyroAccess', 'off')).gyroAccess, 'off');
+  ceiling = 'drafts';
+  assert.equal((await reopen()).gyroAccess, 'off');
+  assert.ok((await gyro('find Estuary')).error);
+});
+
+test('Gyro only drafts, then requires a single manual confirmation for the same kind and destination', async (t) => {
+  let ceiling = 'drafts';
+  const { gyro, manual, reopen } = await withGyro(t, () => ceiling);
+  for (const line of [
+    'trash Studio',
+    'find x\ncreate garden foo',
+    'create note ' + 'x'.repeat(121),
+    { op: 'export' },
+  ])
+    assert.ok((await gyro(line)).error);
+  const initial = await manual('read');
+  const make = async () => {
+    const draft = await gyro('create note Studio');
+    assert.equal(draft.action, 'draft');
+    assert.equal(draft.garden, false);
+    assert.ok(draft.token);
+    return {
+      token: draft.token,
+      title: 'Edited',
+      description: 'My words',
+      garden: false,
+    };
+  };
+  const first = await make();
+  assert.equal((await manual('read')).rows.length, initial.rows.length);
+  assert.ok((await manual('confirmGyro', { ...first, garden: true })).error);
+  assert.ok(
+    (await manual('confirmGyro', await make(), initial.rows[1].id)).error,
+  );
+  const canceled = await make();
+  assert.ifError((await manual('discardGyro')).error);
+  assert.ok((await manual('confirmGyro', canceled)).error);
+  const revoked = await make();
+  ceiling = 'off';
+  assert.ok((await manual('confirmGyro', revoked)).error);
+  ceiling = 'drafts';
+  const stale = await make();
+  await reopen();
+  assert.ok((await manual('confirmGyro', stale)).error);
+  const allowed = await make();
+  const created = await manual('confirmGyro', allowed);
+  assert.ifError(created.error);
+  assert.equal(created.rows.at(-1).title, 'Edited');
+  assert.equal(created.rows.at(-1).description, 'My words');
+  assert.equal(created.rows.at(-1).parent, 0);
+  assert.ok((await manual('confirmGyro', allowed)).error);
+  assert.equal((await manual('read')).rows.length, initial.rows.length + 1);
+  assert.ifError((await manual('undo')).error);
+  assert.equal((await manual('read')).rows.at(-1).trashed, true);
+});
+
+// Intercept the real transaction after COMMIT and before the owner can
+// refresh its projection or send a reply. Keep the exact outgoing request.
+async function loseReply() {
+  const [, runtime, ownerPath, dir, op, recording] = process.argv;
+  const { LocalGraphRuntime } = require(runtime);
+  const open = LocalGraphRuntime.open.bind(LocalGraphRuntime);
+  let db;
+  LocalGraphRuntime.open = async (...args) => (db = await open(...args));
+  const owner = await require(ownerPath).openFiles(runtime, dir);
+  const { rows, revision } = await owner.request({ op: 'read' });
+  const request = {
+    op: 'batch',
+    revision,
+    id: rows[1].id,
+    value: { op, ids: [rows[2].id, rows[27].id], to: rows[6].id },
+  };
+  require('node:fs').writeFileSync(recording, JSON.stringify(request));
+  const execute = db.execute.bind(db);
+  db.execute = async (operation) => {
+    await execute(operation);
+    process.exit(75);
+  };
+  const result = await owner.request(request);
+  throw Error(result.error || 'No committed transaction observed');
+}
+
+for (const op of ['duplicate', 'trash', 'move']) {
+  test(
+    'lost reply keeps the committed group and refuses replay: ' + op,
+    async (t) => {
+      const dir = temp(t);
+      const scratch = temp(t);
+      const recording = join(scratch, 'request.json');
+      const original = join(scratch, 'original.bin');
+      const bytes = Buffer.from([0, 255, 0, 167, 13, 10]);
+      fs.writeFileSync(original, bytes);
+      const seed = await openFiles(api, dir);
+      try {
+        const { rows, revision } = await seed.request({ op: 'read' });
+        const id = rows[1].id;
+        const plan = await seed.request({
+          op: 'inspect',
+          id,
+          revision,
+          value: { urls: [url(original)], folder: false },
+        });
+        assert.ifError(plan.error);
+        assert.ifError(
+          (await seed.request({ op: 'migrate', id, revision: plan.revision }))
+            .error,
+        );
+      } finally {
+        await seed.close();
+      }
+      fs.unlinkSync(original);
+      const child = require('node:child_process').spawnSync(
+        process.execPath,
+        [
+          '-e',
+          '(' +
+            loseReply.toString() +
+            ')().catch(e=>{console.error(e);process.exit(1)})',
+          api,
+          require.resolve('./file-owner.cjs'),
+          dir,
+          op,
+          recording,
+        ],
+        { encoding: 'utf8', timeout: 15000 },
+      );
+      assert.equal(child.status, 75, child.stderr || child.stdout);
+      const stale = JSON.parse(fs.readFileSync(recording, 'utf8'));
+      const restored = await openFiles(api, dir);
+      t.after(() => restored.close());
+      const snapshot = await restored.request({ op: 'read' });
+      const { rows } = snapshot;
+      assert.equal(rows.length, op === 'duplicate' ? 30 : 28);
+      assert.equal(snapshot.canUndo, false);
+      for (const [index, i] of [2, 27].entries()) {
+        assert.equal(rows[i].id, stale.value.ids[index]);
+        assert.equal(rows[i].parent, op === 'move' ? 6 : 1);
+        assert.equal(rows[i].trashed, op === 'trash');
+        if (op === 'duplicate') {
+          const copy = rows[28 + index];
+          assert.notEqual(copy.id, rows[i].id);
+          assert.equal(copy.parent, 6);
+          assert.equal(copy.title, rows[i].title + ' copy');
+        }
+      }
+      const replay = await restored.request(stale);
+      assert.deepEqual(replay.rows, rows);
+      assert.ok(replay.error, 'previous request accepted after restart');
+      assert.equal(replay.canUndo, false);
+      assert.notEqual(snapshot.revision, stale.revision);
+      let current = replay;
+      if (op === 'trash') {
+        current = await restored.request({
+          op: 'trash',
+          id: rows[27].id,
+          revision: current.revision,
+        });
+        assert.ifError(current.error);
+      }
+      const output = join(scratch, 'export.bin');
+      const exported = await restored.request({
+        op: 'export',
+        id: rows[op === 'duplicate' ? 29 : 27].id,
+        revision: current.revision,
+        value: url(output),
+      });
+      assert.ifError(exported.error);
+      assert.deepEqual(fs.readFileSync(output), bytes);
+    },
+  );
+}
+
+for (const replacement of ['missing', 'new folder', 'nested folder', 'link']) {
+  test(
+    'Migrate pauses safely across source replacement: ' + replacement,
+    async (t) => {
+      const pause = new AbortController();
+      const { source, base, send, restart } = await setup(t, (done) => {
+        if (done === 2) pause.abort();
+      });
+      const nested = join(source, 'album');
+      fs.mkdirSync(nested);
+      fs.writeFileSync(join(source, 'a.txt'), 'already saved');
+      const file = join(nested, 'track.bin');
+      const bytes = Buffer.from([7, 0, 255, 10]);
+      fs.writeFileSync(file, bytes);
+      await send('inspect', 1, { urls: [url(source)], folder: true });
+      const paused = await send('migrate', 1, null, false, {}, pause.signal);
+      assert.equal(paused.migration.completed, 2);
+      assert.equal(paused.rows[28].title, 'a.txt');
+      const moved = replacement === 'nested folder' ? nested : source;
+      const away = join(base, 'parked');
+      fs.renameSync(moved, away);
+      const saved = join(
+        away,
+        ...(moved === source ? ['album'] : []),
+        'track.bin',
+      );
+      if (replacement === 'link') fs.symlinkSync(away, moved, 'dir');
+      else if (replacement !== 'missing') {
+        // Give the replacement exactly the same bytes, timestamp and file identity.
+        fs.mkdirSync(nested, { recursive: true });
+        fs.linkSync(saved, file);
+      }
+      await restart();
+      const blocked = await send('migrate', 1, null, true);
+      assert.match(blocked.error, /original folder/i);
+      assert.equal(blocked.migration.completed, 2);
+      assert.deepEqual(blocked.rows, paused.rows);
+      if (replacement === 'link') {
+        const kept = await send('cancel');
+        assert.equal(kept.migration, null);
+        assert.deepEqual(kept.rows, paused.rows);
+        assert.equal(fs.lstatSync(moved).isSymbolicLink(), true);
+        assert.deepEqual(fs.readFileSync(saved), bytes);
+        return;
+      }
+      if (replacement !== 'missing')
+        fs.renameSync(moved, join(base, 'replacement'));
+      fs.renameSync(away, moved);
+      await restart();
+      const done = await send('migrate', 1);
+      assert.equal(done.migration, null);
+      assert.equal(done.rows.length, 31);
+      assert.deepEqual(done.rows.slice(0, 29), paused.rows);
+      assert.equal(done.rows[29].parent, 27);
+      assert.equal(done.rows[30].parent, 29);
+      const output = join(base, 'out.bin');
+      await send('export', 30, url(output));
+      assert.deepEqual(fs.readFileSync(output), bytes);
+      assert.deepEqual(fs.readFileSync(file), bytes);
+    },
+  );
+}
+
+test('Migrate retries a restored source after changed bytes with unchanged size and mtime', async (t) => {
+  const { source, base, send, restart } = await setup(t);
+  const file = join(source, 'entry.txt');
+  const write = (value) => {
+    fs.writeFileSync(file, value);
+    fs.utimesSync(file, 1700000000, 1700000000);
+  };
+  write('first');
+  await send('inspect', 1, { urls: [url(file)], folder: false });
+  write('other');
+  const blocked = await send('migrate', 1, null, true);
+  assert.equal(blocked.rows.length, 27);
+  assert.equal(blocked.migration.completed, 0);
+  write('first');
+  await restart();
+  const done = await send('migrate', 1);
+  assert.equal(done.rows.length, 28);
+  assert.equal(done.migration, null);
+  const output = join(base, 'out');
+  await send('export', 27, url(output));
+  assert.equal(fs.readFileSync(output, 'utf8'), 'first');
+});
+
+test('Migrate keeps verified copies if an older checkpoint lacks folder identities', async (t) => {
+  const dir = temp(t),
+    source = temp(t);
+  const paths = ['first', 'second'].map((name) => join(source, name));
+  for (const file of paths) fs.writeFileSync(file, 'sample');
+  const pause = new AbortController();
+  const owner = await openFiles(api, dir, () => pause.abort());
+  let snapshot;
+  try {
+    const { rows, revision } = await owner.request({ op: 'read' });
+    const id = rows[1].id;
+    const review = await owner.request({
+      op: 'inspect',
+      id,
+      revision,
+      value: { urls: paths.map(url), folder: false },
+    });
+    snapshot = await owner.request(
+      { op: 'migrate', id, revision: review.revision },
+      pause.signal,
+    );
+    assert.equal(snapshot.migration.completed, 1);
+  } finally {
+    await owner.close();
+  }
+  const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  try {
+    const { key } = require('./migrate.cjs');
+    const checkpoint = JSON.parse(
+      (await db.listSettings()).find((x) => x.key === key).value,
+    );
+    for (const item of checkpoint.entries) delete item.file.folders;
+    await db.putSetting(key, JSON.stringify(checkpoint));
+  } finally {
+    await db.close();
+  }
+  const fresh = await openFiles(api, dir);
+  t.after(() => fresh.close());
+  const before = await fresh.request({ op: 'read' });
+  const stop = await fresh.request({
+    op: 'migrate',
+    revision: before.revision,
+  });
+  assert.match(stop.error, /review the source/i);
+  assert.equal(stop.migration.completed, 1);
+  const kept = await fresh.request({ op: 'cancel', revision: stop.revision });
+  assert.ifError(kept.error);
+  assert.equal(kept.migration, null);
+  assert.deepEqual(kept.rows, snapshot.rows);
+  for (const file of paths)
+    assert.equal(fs.readFileSync(file, 'utf8'), 'sample');
+});
+
+test('an initialized but empty Files profile keeps its root when Home installs destinations', async (t) => {
+  const dir = temp(t);
+  const { LocalGraphRuntime } = require(api);
+  const db = await LocalGraphRuntime.create(join(dir, 'files.db'));
+  const { id } = await db.enterLocalGarden();
+  await db.putSetting('files:seed:1', JSON.stringify([id]));
+  await db.close();
+  fs.writeFileSync(join(dir, 'files.version'), '1');
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  t.after(() => owner.close());
+  const { rows } = await owner.request({ op: 'read' });
+  assert.equal(rows[0].id, id);
+  assert.equal(rows[0].modifiable, false);
+  const { ids } = await owner.navigate({ v: 1, id: 1, op: 'hello' });
+  assert.equal(ids.home, id);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    [id, ids.library],
+  );
+});

@@ -1,0 +1,72 @@
+const { chromium } = require('playwright');
+const test = require('node:test');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
+const fs = require('node:fs'),
+  assert = require('node:assert/strict');
+test('browser keeps the local edit across conflicts and refreshes desktop updates', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-browser-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1240, height: 800 },
+    });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.setDefaultTimeout(6500);
+    await page.goto(home.url);
+    const button = (name) =>
+      page.getByRole('button', { name, exact: true }).click();
+    await button('New Garden');
+    await page.getByLabel('Name').fill('Understory');
+    await button('Save');
+    await button('New Crux');
+    await page.getByLabel('Name').fill('First light');
+    await page
+      .getByLabel('Note')
+      .fill(
+        'The flowers open just before sunrise. Gyro follows the light through the canopy.',
+      );
+    await button('Save');
+    await page.getByText('The flowers', { exact: false }).waitFor();
+    assert(!page.url().includes('#'));
+    const state = await home.request({ op: 'read' });
+    assert.equal(state.rows[2].description.startsWith('The flowers'), true);
+    const saved = await home.request({
+      op: 'edit',
+      id: state.rows[2].id,
+      value:
+        'The sky turns rose above the canopy. A single flower opens, and Gyro slows to watch.',
+      revision: state.revision,
+    });
+    await page.getByText('The sky turns', { exact: false }).waitFor();
+    await page.getByLabel('Lighting').selectOption('Night');
+    await page.waitForSelector('main[data-light=night]');
+    await button('Edit note');
+    await page.getByLabel('Note').fill('My draft');
+    await home.request({
+      op: 'edit',
+      id: state.rows[2].id,
+      value: 'Desktop second edit',
+      revision: saved.revision,
+    });
+    await button('Save');
+    await page.getByRole('alert').waitFor();
+    assert.equal(await page.getByLabel('Note').inputValue(), 'My draft');
+    await button('Cancel');
+    await page.getByText('Desktop second edit').waitFor();
+    await page.setViewportSize({ width: 375, height: 735 });
+    await page.reload();
+    await button('Understory');
+    await button('First light');
+    await page.getByText('Desktop second edit').waitFor();
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
