@@ -8,7 +8,8 @@
       "paths": [
         "apps/home-desktop/",
         "experiments/plasma-daylight/",
-        "tools/parity/probes/home.h"
+        "tools/parity/probes/home.h",
+        "tools/parity/probes/garden.h"
       ]
     },
     "react": {
@@ -40,7 +41,8 @@
     }
   },
   "contract": [
-    "tools/parity/probes.py"
+    "tools/parity/probes.py",
+    "tools/parity/garden.py"
   ],
   "integration": [
     "tools/parity/pairs/"
@@ -110,6 +112,28 @@
         "python3",
         "-B",
         "tools/parity/probes.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen navigation model",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home · offscreen mouse clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
       ]
     }
   ]

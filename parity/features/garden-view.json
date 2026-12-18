@@ -1,0 +1,114 @@
+{
+  "title": "Find a Crux through the tree or its connections",
+  "goal": "Follow a film to its score and return without losing the original location.",
+  "criteria": [
+    {
+      "id": "AC-garden-view-1",
+      "level": "logic",
+      "require": [
+        "desktop"
+      ],
+      "test": "links",
+      "expect": "The film identifies its score and artwork.",
+      "expected": [
+        "Tidal Forms",
+        "The Far Shore"
+      ]
+    },
+    {
+      "id": "AC-garden-view-2",
+      "level": "logic",
+      "require": [
+        "desktop"
+      ],
+      "test": "path",
+      "expect": "Opening the score updates the breadcrumb.",
+      "expected": [
+        "My Garden",
+        "Music",
+        "Tidal Forms"
+      ]
+    },
+    {
+      "id": "AC-garden-view-3",
+      "level": "logic",
+      "require": [
+        "desktop"
+      ],
+      "test": "back",
+      "expect": "Back returns to the film.",
+      "expected": "Across the Stillwater"
+    },
+    {
+      "id": "AC-garden-view-4",
+      "level": "logic",
+      "require": [
+        "desktop"
+      ],
+      "test": "move",
+      "expect": "Reject cycles, allow a move, then restore the parent on undo.",
+      "expected": [
+        false,
+        "Artwork",
+        "Films"
+      ]
+    },
+    {
+      "id": "AC-garden-view-5",
+      "level": "logic",
+      "require": [
+        "desktop"
+      ],
+      "test": "search",
+      "expect": "Searching for Estuary reveals its ancestors.",
+      "expected": [
+        "My Garden",
+        "Music",
+        "Field recordings",
+        "Estuary"
+      ]
+    },
+    {
+      "id": "AC-garden-view-6",
+      "level": "logic",
+      "require": [
+        "desktop"
+      ],
+      "test": "preview",
+      "expect": "Open and close the selected film without changing its identity.",
+      "expected": [
+        true,
+        "Across the Stillwater",
+        false,
+        2
+      ]
+    },
+    {
+      "id": "AC-garden-view-7",
+      "level": "ui",
+      "require": [
+        "desktop"
+      ],
+      "test": "clicks",
+      "expect": "Click the film row, Open, Back and the projected score pearl.",
+      "expected": [
+        [
+          2,
+          false
+        ],
+        [
+          2,
+          true
+        ],
+        [
+          2,
+          false
+        ],
+        [
+          7,
+          false
+        ]
+      ]
+    }
+  ]
+}

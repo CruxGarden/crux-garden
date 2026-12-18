@@ -16,6 +16,9 @@
 #include "FrameStats.h"
 #include "DisplayClock.h"
 #include "demo-check.h"
+#ifdef HOME_GARDEN_VIEW
+#include "garden-view/View.h"
+#endif
 #ifdef HOME_NAVIGATION
 #include "navigation/GardenNavigation.h"
 #include "navigation/Journey.h"
@@ -174,6 +177,11 @@ int main(int argc, char **argv) {
                                 || args.contains("--smoke-test"));
     const int textureWidth = args.contains("--eco") ? 800 : args.contains("--hd") ? 1920 : 1280;
     context->setContextProperty("maxGardenWidth", textureWidth);
+#ifdef HOME_GARDEN_VIEW
+    if (args.size() == 1 || args.contains("--garden-view") || args.contains("--view-check")
+        || args.contains("--view-tour"))
+        return runGardenView(app, engine, args);
+#endif
     engine.load(QUrl("qrc:/Home.qml"));
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());

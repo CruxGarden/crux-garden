@@ -1,0 +1,684 @@
+import QtQuick
+import QtQuick.Controls as C
+import "Map.js" as Graph
+import "Palettes.js" as Palette
+
+Window {
+    id: win
+    visible: true
+    title: "Crux Garden    ·    Garden View Preview"
+    width: fixedClock ? 1440 : Math.min(1440,Screen.desktopAvailableWidth*.91)
+    height: fixedClock ? 900 : Math.min(900,Screen.desktopAvailableHeight*.88)
+    minimumWidth: 860
+    minimumHeight: 580
+    readonly property var sw: Palette.swatches[1]
+    readonly property var mood: ({
+        ink:sw[6], secondary:"#b4ccc6", panel:"#ee142d2b", well:"#b509201f",
+        hover:"#294742", selected:"#385e54", focus:sw[5], link:"#fae3ad",
+        colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
+        family:outfitFamily, display:wordmarkFamily, speed:.145, fade:220
+    })
+    color: sw[1]
+    property bool displayClock: false
+    property bool paused: systemStill
+    property bool clockPaused: false
+    property real seconds: 0
+    property var rows: gardenSample
+    property var opened: ({0:true,1:true,6:true})
+    property int current: 0
+    readonly property bool previewing:!!rows[current].type
+    property bool expanded:false
+    function showCrux(value) {
+        if (value && !previewing) return
+        expanded=value
+        if (value) reader.open()
+        else { reader.close(); treeFocus.forceActiveFocus() }
+    }
+    property int hot: -1
+    property int moving: -1
+    property int target: -1
+    property var undoStack: []
+    property var journal: [0]
+    property int cursor: 0
+    property int layoutMode: 1
+    property bool reversed: false
+    property real preferred: 315
+    property bool links: true
+    readonly property var route: Graph.path(rows,current)
+    readonly property var tree: Graph.tree(rows,opened,search.text)
+    readonly property var edges: Graph.edges(rows)
+    readonly property var relations: edges.filter(e=>e.link && (e.from===current || e.to===current))
+    readonly property var points: Graph.settle(rows)
+    property bool orbit: false
+    property real yaw: 0
+    property real pitch: 0
+    property real zoom: 1
+    property real panX: 0
+    property real panY: 0
+    property var screenPoints: []
+    property real split: 1
+    readonly property real paneWidth: Math.min(preferred,width*.41)
+    readonly property real gutter: split*(paneWidth+26)
+    readonly property real centerX: width/2+(reversed?-1:1)*gutter/2
+    readonly property real centerY: height*.475-(previewing?66:0)
+    readonly property real fit: Math.min((width-gutter)/850,(height-120)/715)
+    function tone(i) {
+        if (!i) return sw[5]
+        const root=Graph.path(rows,i)[1]
+        return mood.colors[1+Math.floor((root-1)/5)%5]
+    }
+    function related(i) {
+        return route.includes(i) || rows[i].parent===current ||
+            (links && relations.some(e=>e.from===i || e.to===i))
+    }
+    function choose(i, remember=true) {
+        if (i<0 || i>=rows.length) return
+        if (remember && current!==i) {
+            journal=journal.slice(0,cursor+1).concat(i)
+            ++cursor
+        }
+        current=i
+        search.text=""
+        const next=Object.assign({},opened)
+        for (const n of route) next[n]=true
+        opened=next
+        panX=panY=0
+        zoom=i===0?1:(rows[i].garden?1.27:links && relations.length?1.21:1.18)
+        if (i===0) { orbit=false; yaw=pitch=0 }
+        treeFocus.forceActiveFocus()
+        Qt.callLater(reveal)
+    }
+    function reveal() {
+        const at=tree.list.findIndex(x=>x.id===current)
+        if (at>=0) browser.positionViewAtIndex(at,ListView.Contain)
+    }
+    function step(direction) {
+        if (expanded) { showCrux(false); return }
+        if (cursor+direction<0 || cursor+direction>=journal.length) return
+        cursor+=direction
+        choose(journal[cursor],false)
+    }
+    function toggle(i) {
+        if (!rows[i].garden) return
+        const next=Object.assign({},opened)
+        next[i]=!next[i]
+        opened=next
+    }
+    function move(i, dst) {
+        if (!Graph.canMove(rows,i,dst)) return false
+        undoStack=undoStack.concat([{id:i,parent:rows[i].parent}])
+        relocate(i,dst)
+        return true
+    }
+    function relocate(i,dst) {
+        const next=rows.slice()
+        next[i]=Object.assign({},rows[i],{parent:dst})
+        rows=next
+        choose(i)
+    }
+    function undo() {
+        if (!undoStack.length) return
+        const change=undoStack[undoStack.length-1]
+        undoStack=undoStack.slice(0,-1)
+        relocate(change.id,change.parent)
+    }
+    function tick(delta) {
+        const a=systemStill || delta===0?1:1-Math.exp(-delta/mood.speed)
+        if (!paused) seconds+=delta
+        if (!paused && orbit && !expanded) yaw+=delta*.13
+        split+=((layoutMode===1?1:0)-split)*a
+        if (Math.abs(split-Math.round(split))<.001) split=Math.round(split)
+        const projected=Graph.project(points,yaw,pitch,fit*zoom,centerX+panX,centerY+panY,
+                                      seconds,current,current===0?0:.78)
+        // Keep both endpoints in the reading area when following a reference.
+        if (links && relations.length && zoom<=1.22) {
+            const ids=[current].concat(relations.map(e=>e.from===current?e.to:e.from))
+            const xs=ids.map(i=>projected[i].x-panX), ys=ids.map(i=>projected[i].y-panY)
+            const w=(width-gutter)*.5-92
+            const shiftX=Math.min(centerX+w-Math.max(...xs),Math.max(0,centerX-w-Math.min(...xs)))
+            const shiftY=Math.min(height-257-Math.max(...ys),Math.max(0,118-Math.min(...ys)))
+            for (const p of projected) { p.x+=shiftX; p.y+=shiftY }
+        }
+        if (screenPoints.length) projected.forEach((p,i)=>{
+            const from=screenPoints[i]
+            for (const k of ["x","y","k","z"]) p[k]=from[k]+(p[k]-from[k])*a
+        })
+        screenPoints=projected
+    }
+    Component.onCompleted: tick(0)
+    function exercise() {
+        choose(2)
+        showCrux(true)
+        const detail=[reader.visible,rows[current].title]
+        showCrux(false)
+        detail.push(reader.visible,current)
+        const film = relations.map(e=>rows[e.to].title)
+        choose(relations[0].to)
+        const music = route.map(i=>rows[i].title)
+        step(-1)
+        const back = rows[current].title
+        const cycle = move(6,10)
+        move(2,11)
+        const moved = rows[rows[2].parent].title
+        undo()
+        const restored = rows[rows[2].parent].title
+        search.text="estuary"
+        const found = tree.list.map(e=>rows[e.id].title)
+        search.clear()
+        choose(0)
+        journal=[0]; cursor=0; opened={0:true,1:true,6:true}
+        tick(0)
+        return JSON.stringify({"preview":detail,"links":film,"path":music,"back":back,"move":[cycle,moved,restored],"search":found})
+    }
+    function tourFrame(i,still) {
+        if (orbitCapture) {
+            if (i===0) layoutMode=2
+            yaw=2*Math.PI*i/900
+            tick(0)
+            if (!paused) seconds+=1/60
+            return current===0
+        }
+        const jump=i>0 && i%120===0
+        if (i===120) choose(2)
+        if (i===240) showCrux(true)
+        if (i===360) { showCrux(false); choose(7) }
+        if (i===450) step(-1)
+        if (i===480) { choose(0); layoutMode=2 }
+        if (i>=480 && i<=720) {
+            const t=(i-480)/240
+            yaw=.83*Math.sin(Math.PI*t)**2
+            pitch=.36*Math.sin(t*2*Math.PI)
+        }
+        if (i===720) { layoutMode=1; reversed=true; choose(11) }
+        if (i===840) { reversed=false; choose(0) }
+        tick(still && jump?0:1/60)
+        return route[route.length-1]===current && screenPoints.length===rows.length &&
+            (i!==120 || (relations.length===2 && tree.list.some(r=>r.id===2))) &&
+            (i!==240 || (expanded && current===2)) &&
+            (i!==360 || (current===7 && relations[0].from===2)) && (i!==840 || current===0)
+    }
+
+    // Same forest and lighting palette as Home. The camera moves in
+    // graph space while the understory stays quiet behind it.
+    readonly property var rootPoint: screenPoints[0] || ({x:centerX,y:centerY})
+    readonly property vector2d origin: Qt.vector2d(rootPoint.x/width,rootPoint.y/height)
+    component Forest: Garden {
+        anchors.fill: parent
+        framing: 0
+        dawn: 0
+        clockTime: win.seconds
+        travel: 0
+        bloom: 0
+        weather: Qt.vector4d(0,0,0,0)
+        lamp: Qt.vector4d(win.origin.x,win.origin.y,.86,1)
+        resolution: Qt.vector2d(1280,Math.round(1280*win.height/win.width))
+    }
+    Forest { id:deep; rear:1 }
+    ShaderEffectSource {
+        id: distant
+        visible:false; sourceItem:deep; hideSource:true; smooth:true
+        textureSize: Qt.size(320,Math.round(320*win.height/win.width))
+    }
+    Forest { id: understory; farField:distant }
+    ShaderEffectSource {
+        id: backdrop
+        anchors.fill:parent; sourceItem:understory; hideSource:true; smooth:true
+        textureSize: Qt.size(1280,Math.round(1280*win.height/win.width))
+    }
+    component Label: Text {
+        color:win.mood.ink; font.family:win.mood.family; font.pixelSize:16
+        textFormat:Text.PlainText
+        verticalAlignment:Text.AlignVCenter
+    }
+    component Panel: Rectangle { radius:26; color:win.mood.panel }
+    component Chip: C.Button {
+        id:btn
+        property bool chosen:false
+        property bool plain:false
+        property string hint:""
+        height:40
+        implicitWidth:Math.max(40,caption.implicitWidth+28)
+        Accessible.name:hint || text
+        C.ToolTip.visible:hovered && hint.length>0
+        C.ToolTip.text:hint
+        C.ToolTip.delay:700
+        contentItem:Label {
+            id:caption; horizontalAlignment:Text.AlignHCenter; text:btn.text
+            color:btn.enabled?win.mood.ink:win.mood.secondary
+        }
+        background: ControlFrost {
+            bright:false; chosen:btn.chosen; hovered:btn.hovered; pressed:btn.down
+            keyboard:btn.visualFocus; resting:!btn.plain
+        }
+    }
+    Item {
+        id: mapArea
+        anchors.fill: parent
+        visible: win.layoutMode!==0
+        MouseArea {
+            anchors.fill: parent
+            property real startX
+            property real startY
+            property bool pan
+            acceptedButtons:Qt.LeftButton|Qt.RightButton
+            cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            onPressed: mouse=>{
+                win.orbit=false
+                startX=mouse.x; startY=mouse.y
+                pan=(mouse.modifiers & Qt.ShiftModifier)!==0 || mouse.button===Qt.RightButton
+            }
+            onPositionChanged: mouse=>{
+                if (!pressed) return
+                const dx=mouse.x-startX, dy=mouse.y-startY
+                if (pan) { win.panX+=dx; win.panY+=dy }
+                else {
+                    win.yaw+=dx*.006
+                    win.pitch=Math.max(-1.45,Math.min(1.45,win.pitch-dy*.006))
+                }
+                startX=mouse.x; startY=mouse.y
+            }
+            onDoubleClicked:win.choose(0)
+            onWheel:event=>win.zoom=Math.max(.55,Math.min(3,win.zoom*Math.exp(event.angleDelta.y*.001)))
+        }
+        Repeater {
+            model:win.screenPoints.length ? win.edges.length : 0
+            delegate: ShaderEffect {
+                required property int index
+                readonly property var edge:win.edges[index]
+                readonly property var p:win.screenPoints[edge.from]
+                readonly property var q:win.screenPoints[edge.to]
+                readonly property bool bright:win.current===edge.from || win.current===edge.to
+                readonly property real dist:Math.hypot(p.x-q.x,p.y-q.y)
+                visible:width>0 && (!edge.link || (win.links && bright))
+                x:p.x; y:p.y-height/2
+                width:dist
+                height:span
+                transformOrigin:Item.Left
+                rotation:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI
+                property real linked:edge.link?1:0
+                property real span:6
+                property color tint:edge.link?win.mood.link:win.tone(edge.to)
+                opacity:edge.link?1:(bright?.69:win.current===0?.5:.28)*
+                    Math.max(.42,Math.min(1,.85+(p.z+q.z)*.0012))
+                fragmentShader:"qrc:/thread.frag.qsb"
+            }
+        }
+        Repeater {
+            id:pearls
+            model:win.screenPoints.length
+            delegate:Item {
+                id:node
+                required property int index
+                readonly property var dataRow:win.rows[index]
+                readonly property var p:win.screenPoints[index]
+                readonly property bool focusNode:index===win.current
+                readonly property bool over:index===win.hot
+                readonly property bool group:!!dataRow.garden
+                readonly property bool nearby:win.related(index)
+                readonly property bool match:win.tree.matches.includes(index)
+                readonly property bool named:over || match || focusNode ||
+                    (win.current===0 ? (group && dataRow.parent===0) : nearby)
+                readonly property real size:index===0 ? 46*Math.max(.85,win.fit)*Math.sqrt(win.zoom) :
+                    (group?30:15)*Math.max(.72,Math.min(1.65,win.fit*p.k))*(focusNode||over?1.3:1)
+                x:p.x; y:p.y
+                z:focusNode?1500:over?1400:600+p.z
+                readonly property real depthLight: Math.max(.46,Math.min(1,.86+p.z*.0017))
+                opacity: search.text.length ? (match || over?1:.32) :
+                         over || focusNode || (nearby && win.current!==0)?1:
+                         depthLight*(win.current===0?1:group?.72:.43)
+                Behavior on opacity { enabled:!fixedClock && !systemStill; NumberAnimation { duration:win.mood.fade } }
+                ShaderEffect {
+                    anchors.centerIn: parent
+                    width:node.size*3.5; height:width
+                    property color tint:win.tone(node.index)
+                    property real phase:node.index*1.8+win.seconds*.30
+                    property real emphasis:(node.focusNode && node.index!==0) || node.over || node.match?1:0
+                    fragmentShader:"qrc:/bloom.frag.qsb"
+                }
+                Label {
+                    id:name
+                    anchors.horizontalCenter:parent.horizontalCenter
+                    y:node.size*.68+6
+                    readonly property bool blocked: {
+                        if (!node.named || node.over || node.focusNode) return false
+                        const left=node.x-width/2-4, top=node.y+y
+                        for (let i=0;i<win.screenPoints.length;++i) {
+                            if (i===node.index) continue
+                            const other=win.screenPoints[i]
+                            const gap=(win.rows[i].garden?18:10)*other.k
+                            if (other.x+gap<left || other.x-gap>left+width+8) continue
+                            if (other.y+gap>=top && other.y-gap<=top+height) return true
+                            if ((i===win.current || i===win.hot || (i<node.index && win.rows[i].garden)) &&
+                                Math.abs(other.y-node.y)<height+8 && Math.abs(other.x-node.x)<width+24) return true
+                        }
+                        return false
+                    }
+                    opacity:blocked?0:1
+                    Behavior on opacity { enabled:!fixedClock && !systemStill; NumberAnimation { duration:win.mood.fade } }
+                    visible:node.named
+                    text:node.dataRow.title
+                    font.pixelSize:node.index===0?20:node.group?17:16
+                    style:Text.Outline; styleColor:win.sw[1]
+                }
+                MouseArea {
+                    id:pick
+                    x:-width/2; y:Math.min(-Math.max(21,node.size*.55),name.visible?name.y:0)
+                    width:Math.max(42,node.size*1.1,name.visible && !name.blocked?name.width+8:0)
+                    height:-y+Math.max(21,node.size*.55,name.visible && !name.blocked?name.y+name.height:0)
+                    hoverEnabled:true; cursorShape:Qt.PointingHandCursor
+                    onEntered:if (!fixedClock) win.hot=node.index
+                    onExited:if (win.hot===node.index) win.hot=-1
+                    onClicked:win.choose(node.index)
+                    Accessible.role:Accessible.Button
+                    Accessible.name:node.dataRow.title
+                    Accessible.onPressAction:win.choose(node.index)
+                }
+            }
+        }
+    }
+    Panel {
+        id:side
+        x:win.layoutMode===0?(win.width-width)/2:win.reversed?win.width-width-22:22
+        y:22
+        width:win.layoutMode===0?Math.min(650,win.width-100):win.paneWidth
+        height:win.height-44-(win.layoutMode===0?(win.previewing?208:80):0)
+        visible:win.layoutMode!==2
+        MouseArea { anchors.fill:parent; onWheel:event=>event.accepted=true }
+        Image { x:24; y:25; width:37; height:37; source:"qrc:/mark.png"; smooth:true; mipmap:true }
+        Label { x:74; y:17; height:50; text:"Crux Garden"; font.family:win.mood.display; font.pixelSize:34 }
+        Rectangle {
+            x:17; y:88; width:parent.width-34; height:45; radius:23; color:win.mood.well
+            border.color:win.mood.focus; border.width:search.activeFocus?1:0
+            Rectangle {
+                x:17; y:14; width:14; height:14; radius:7; color:"transparent"
+                border.width:1.5; border.color:win.mood.secondary
+                Rectangle { x:10; y:12; width:7; height:1.7; rotation:45; color:win.mood.secondary }
+            }
+            C.TextField {
+                id:search
+                x:40; width:parent.width-80; height:parent.height
+                placeholderText:"Search Cruxes"
+                font.family:win.mood.family; font.pixelSize:16
+                color:win.mood.ink; placeholderTextColor:win.mood.secondary
+                background:null
+                onAccepted:if (win.tree.matches.length) win.choose(win.tree.matches[0])
+                Keys.onEscapePressed: { clear(); treeFocus.forceActiveFocus() }
+            }
+            Chip {
+                anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter
+                visible:search.text.length>0; text:"×"; hint:"Clear search"; plain:true
+                onClicked:search.clear()
+            }
+        }
+        Item {
+            id:treeFocus
+            focus:true
+            Keys.onPressed:event=>{
+                const list=win.tree.list, i=list.findIndex(x=>x.id===win.current)
+                if (!list.length) return
+                if (event.key===Qt.Key_Up && i>0) win.choose(list[i-1].id)
+                else if (event.key===Qt.Key_Down && i+1<list.length) win.choose(list[i+1].id)
+                else if (event.key===Qt.Key_Right && win.rows[win.current].garden) {
+                    if (!win.opened[win.current]) win.toggle(win.current)
+                    else if (i>=0 && list[i+1] && list[i+1].depth>list[i].depth) win.choose(list[i+1].id)
+                } else if (event.key===Qt.Key_Left) {
+                    if (win.opened[win.current] && win.rows[win.current].garden) win.toggle(win.current)
+                    else win.choose(win.rows[win.current].parent)
+                } else return
+                event.accepted=true
+            }
+        }
+        ListView {
+            id:browser
+            x:12; y:153; width:parent.width-24; height:parent.height-y-59
+            clip:true; model:win.tree.list
+            boundsBehavior:Flickable.StopAtBounds
+            C.ScrollBar.vertical:C.ScrollBar {}
+            Label { visible:!browser.count; x:15; y:10; text:"No matching Cruxes" }
+            delegate:Rectangle {
+                id:entry
+                required property var modelData
+                readonly property int key:modelData.id
+                readonly property var row:win.rows[key]
+                readonly property int indent:7+modelData.depth*17
+                readonly property bool accepts:win.target===key && Graph.canMove(win.rows,win.moving,key)
+                width:browser.width; height:Math.max(36,Math.min(44,(browser.height-1)/13))
+                radius:height/2
+                color:key===win.current || accepts?win.mood.selected:
+                      key===win.hot || hit.containsMouse?win.mood.hover:"transparent"
+                Accessible.role:Accessible.TreeItem
+                Accessible.name:row.title
+                Accessible.onPressAction:win.choose(key)
+                Label {
+                    x:entry.indent; height:parent.height; width:23; horizontalAlignment:Text.AlignHCenter
+                    text:entry.row.garden?"›":""; font.pixelSize:23
+                    rotation:win.opened[entry.key] || search.text.length?90:0
+                    color:win.mood.secondary
+                }
+                ShaderEffect {
+                    x:entry.indent+13; anchors.verticalCenter:parent.verticalCenter
+                    width:38; height:38
+                    property color tint:win.tone(entry.key)
+                    property real phase:entry.key
+                    property real emphasis:0
+                    fragmentShader:"qrc:/bloom.frag.qsb"
+                }
+                Label {
+                    x:entry.indent+48; width:parent.width-x-14; height:parent.height
+                    font.pixelSize:entry.row.garden?17:16; elide:Text.ElideRight
+                    text:entry.row.title
+                    color:entry.row.garden || entry.key===win.current?win.mood.ink:win.mood.secondary
+                }
+                MouseArea {
+                    id:hit
+                    anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
+                    preventStealing:true
+                    property point first
+                    onEntered:if (!fixedClock) win.hot=entry.key
+                    onExited:if(win.hot===entry.key) win.hot=-1
+                    onPressed:m=>first=Qt.point(m.x,m.y)
+                    onPositionChanged:m=>{
+                        if (!pressed || !entry.key || Math.hypot(m.x-first.x,m.y-first.y)<7) return
+                        const pos=mapToItem(browser.contentItem,m.x,m.y)
+                        const dst=browser.indexAt(pos.x,pos.y)
+                        win.moving=entry.key
+                        win.target=dst<0?-1:win.tree.list[dst].id
+                    }
+                    onCanceled:win.target=win.moving=-1
+                    onReleased:m=>{
+                        if (win.moving>0) win.move(win.moving,win.target)
+                        else if (containsMouse) {
+                            if (entry.row.garden && m.x<entry.indent+26 && !search.text.length) win.toggle(entry.key)
+                            else win.choose(entry.key)
+                        }
+                        win.target=win.moving=-1
+                    }
+                }
+            }
+        }
+        Label {
+            x:25; y:side.height-46; height:30
+            color:win.mood.secondary; font.pixelSize:14
+            text:win.moving>0?"Move "+win.rows[win.moving].title:
+                 search.text.length?win.tree.matches.length+" matches":(win.rows.length-1)+" Cruxes in this preview"
+        }
+        Chip {
+            anchors.right:parent.right; anchors.rightMargin:14; y:parent.height-51
+            visible:win.undoStack.length>0 && win.moving<0; text:"Undo"; plain:true; onClicked:win.undo()
+        }
+        MouseArea {
+            visible:win.layoutMode===1
+            x:win.reversed?-9:parent.width-6; width:15; height:parent.height
+            cursorShape:Qt.SizeHorCursor
+            onPositionChanged:m=>{
+                if (!pressed) return
+                const pos=mapToItem(win.contentItem,m.x,m.y)
+                win.preferred=Math.max(265,Math.min(win.width*.41,(win.reversed?win.width-pos.x:pos.x)-22))
+            }
+        }
+    }
+    Row {
+        visible:win.layoutMode!==0 && (win.current!==0 || win.journal.length>1)
+        x:win.reversed?28:win.gutter+28; y:26; spacing:5
+        Chip { text:"‹"; hint:"Back"; visible:win.cursor>0; onClicked:win.step(-1) }
+        Chip { text:"›"; hint:"Forward"; visible:win.cursor<win.journal.length-1; onClicked:win.step(1) }
+        Repeater {
+            model:win.route
+            delegate:Row {
+                required property int index
+                required property int modelData
+                Label { height:40; text:"›"; visible:index>0; color:win.mood.secondary }
+                Chip {
+                    plain:true; text:win.rows[modelData].title
+                    visible:win.width-win.gutter>805 || index===win.route.length-1
+                    onClicked:win.choose(modelData)
+                }
+            }
+        }
+    }
+    Row {
+        visible:win.layoutMode!==0
+        x:win.width-width-24-(win.reversed?win.gutter:0); y:26; spacing:7
+        Chip { text:win.paused?"Play":"Pause"; onClicked:win.paused=!win.paused }
+        Chip { text:"?"; hint:"Controls"; onClicked:help.open() }
+    }
+    component Artwork: ShaderEffect {
+        property real corner:16
+        property real gauge:0
+        property vector4d region:Qt.vector4d(0,0,width,height)
+        property vector4d camera:Qt.vector4d(win.width,win.height,2,win.seconds)
+        property variant panorama:backdrop
+        property real edgeMix:0
+        property real sheen:0
+        property color pearl:win.sw[5]
+        property color dark:win.sw[1]
+        property vector4d weatherLight:Qt.vector4d(0,0,0,0)
+        property real artwork:win.rows[win.current].art || 12
+        fragmentShader:"qrc:/silver.frag.qsb"
+    }
+    Panel {
+        id:preview
+        readonly property bool hasLinks:win.links && win.relations.length>0
+        readonly property bool compact:width<575
+        visible:win.previewing && !win.expanded
+        readonly property real room:win.layoutMode===0?win.width:win.width-win.gutter
+        width:Math.min(640,room-30); height:hasLinks?124:103
+        x:win.centerX-width/2; y:win.height-91-height
+        MouseArea { anchors.fill:parent; onClicked:win.showCrux(true); cursorShape:Qt.PointingHandCursor }
+        Artwork {
+            x:11; y:11; width:preview.compact?86:149; height:preview.height-22
+        }
+        Item {
+            id:previewText
+            x:preview.compact?110:178; y:10
+            width:preview.width-x-12; height:preview.height-20
+            Label {
+                text:win.rows[win.current].type || ""
+                font.pixelSize:14; color:win.mood.secondary; y:preview.hasLinks?0:8
+            }
+            Label {
+                text:win.rows[win.current].title
+                y:preview.hasLinks?17:27; width:parent.width-94; elide:Text.ElideRight
+                font.family:win.mood.display; font.pixelSize:preview.compact?23:30
+            }
+            Chip {
+                anchors.right:parent.right; y:preview.hasLinks?6:18
+                text:"Open"; chosen:true; onClicked:win.showCrux(true)
+            }
+            Row {
+                id:connections
+                y:63; spacing:6; visible:preview.hasLinks
+                Label {
+                    height:36; color:win.mood.secondary; font.pixelSize:14
+                    text:win.relations.length && win.relations[0].from===win.current?"Uses":"Used by"
+                }
+                Repeater {
+                    model:win.relations
+                    delegate:Chip {
+                        required property var modelData
+                        readonly property int other:modelData.from===win.current?modelData.to:modelData.from
+                        height:36; text:win.rows[other].title
+                        onClicked:win.choose(other)
+                    }
+                }
+            }
+        }
+    }
+    C.Popup {
+        id:reader
+        width:win.width; height:win.height; padding:0
+        modal:true; focus:true
+        closePolicy:C.Popup.NoAutoClose
+        background:Rectangle { color:win.sw[1] }
+        enter:Transition { NumberAnimation { property:"opacity"; from:0; to:1; duration:systemStill || fixedClock?0:win.mood.fade } }
+        exit:Transition { NumberAnimation { property:"opacity"; from:1; to:0; duration:systemStill || fixedClock?0:win.mood.fade } }
+        contentItem:Item {
+            Artwork { anchors.fill:parent; corner:0 }
+            Rectangle {
+                anchors.fill:parent
+                gradient:Gradient {
+                    GradientStop { position:.43; color:"transparent" }
+                    GradientStop { position:1; color:win.sw[1] }
+                }
+            }
+            Chip { x:30; y:28; text:"‹   Back"; onClicked:win.showCrux(false) }
+            Column {
+                x:win.width*.082; y:win.height-height-win.height*.1; spacing:9
+                Label { text:win.rows[win.current].type || ""; color:win.mood.secondary; font.pixelSize:19 }
+                Label { text:win.rows[win.current].title; font.family:win.mood.display; font.pixelSize:Math.min(78,win.width*.063) }
+                Label {
+                    text:win.rows[win.current].description || ""
+                    width:win.width*.68; wrapMode:Text.WordWrap; font.pixelSize:21
+                }
+            }
+        }
+    }
+    Panel {
+        height:52; width:tools.width+12; y:win.height-76
+        x:win.centerX-width/2
+        Row {
+            id:tools
+            x:6; y:6; spacing:3
+            Repeater {
+                model:["Tree","Split","Map"]
+                delegate:Chip {
+                    required property string modelData
+                    required property int index
+                    text:modelData; chosen:win.layoutMode===index; plain:true
+                    onClicked:win.layoutMode=index
+                }
+            }
+            Chip { visible:win.layoutMode===1; text:"⇄"; hint:"Swap sides"; plain:true; onClicked:win.reversed=!win.reversed }
+            Chip {
+                visible:win.layoutMode!==0 && win.width-win.gutter>625
+                text:"Orbit"; chosen:win.orbit; plain:true
+                onClicked:{win.orbit=!win.orbit; if(win.orbit)win.paused=false}
+            }
+            Chip { visible:win.layoutMode!==0; text:"Links"; chosen:win.links; plain:true; onClicked:win.links=!win.links }
+            Chip { visible:win.layoutMode!==0; text:"−"; hint:"Zoom out"; plain:true; onClicked:win.zoom=Math.max(.55,win.zoom/1.22) }
+            Chip { visible:win.layoutMode!==0; text:"+"; hint:"Zoom in"; plain:true; onClicked:win.zoom=Math.min(3,win.zoom*1.22) }
+            Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Show the whole Garden"; plain:true; onClicked:win.choose(0) }
+        }
+    }
+    C.Popup {
+        id:help
+        anchors.centerIn:parent; modal:true; focus:true; padding:28
+        background:Panel {}
+        contentItem:Column {
+            spacing:14
+            Label { text:"Exploring the Garden"; font.family:win.mood.display; font.pixelSize:34 }
+            Label { text:"Select a pearl or a name to follow its path." }
+            Label { text:"Gold threads connect a Crux to the work it uses." }
+            Label { text:"Drag to orbit. Shift-drag to pan. Scroll to zoom." }
+            Label { text:"Drag a tree row onto a Garden to move it." }
+            Label { text:"All changes stay in this sample until you close it."; color:win.mood.secondary }
+            Chip { text:"Got it"; onClicked:help.close() }
+        }
+    }
+    Shortcut { sequence:"Return"; enabled:win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
+    Shortcut { sequence:StandardKey.Find; enabled:!win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
+    Shortcut { sequences:[StandardKey.Undo]; enabled:!win.expanded && !search.activeFocus; onActivated:win.undo() }
+    Shortcut { sequences:[StandardKey.Back]; onActivated:win.step(-1) }
+    Shortcut { sequences:[StandardKey.Forward]; onActivated:win.step(1) }
+    Shortcut { sequence:"Escape"; enabled:!search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):win.choose(0) }
+}

@@ -66,6 +66,18 @@ configure_file("${KIT}/apps/home-desktop/garden.frag" "${scene}/garden.frag" COP
 foreach(weather IN ITEMS understory.wav storm.wav weather.json)
   configure_file("${KIT}/${weather}" "${scene}/${weather}" COPYONLY)
 endforeach()
+option(HOME_GARDEN_VIEW "Build the standalone Garden View experiment" OFF)
+if(HOME_GARDEN_VIEW)
+  if(HOME_DEVICE OR HOME_LOCAL_API)
+    message(FATAL_ERROR "Garden View uses a separate desktop sample build")
+  endif()
+  target_compile_definitions(crux-home PRIVATE HOME_GARDEN_VIEW=1)
+  set(view "${CMAKE_CURRENT_SOURCE_DIR}/garden-view")
+  qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
+    FILES "${view}/GardenView.qml" "${view}/Map.js" "${view}/sample.json")
+  qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
+    FILES "${view}/bloom.frag" "${view}/thread.frag")
+endif()
 file(GLOB assets "${scene}/*.qml" "${scene}/*.js" "${scene}/*.json" "${scene}/*.png" "${scene}/*.wav")
 qt_add_resources(crux-home scene PREFIX "/" BASE "${scene}" FILES ${assets})
 qt_add_shaders(crux-home glass PREFIX "/" BASE "${scene}"

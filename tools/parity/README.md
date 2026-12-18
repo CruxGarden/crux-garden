@@ -68,3 +68,34 @@ python3 tools/parity/summary.py /tmp/home-parity.json
 
 Run `npm run parity -- check --strict` to require every planned case as well.
 It should fail until every target has evidence.
+
+## Crux Garden Build
+
+The local Crux Garden Build alpha adds a `crux-build` executable to the
+standalone Parity project. The published Git pin still provides the original
+`parity` executable. Normal CI and `npm run build:garden` use that pin directly.
+The [Garden View instructions](../../apps/home-desktop/README.md#garden-view-preview)
+explain how to retain and launch the Qt build.
+
+For cross-project runs use the standalone Build checkout at a2fd955 and set
+BUILD_CLI to its absolute bin/crux-build.js path. Run from this repo with Node
+22.19, npm ci, Qt and a sibling API checkout at ../api with its dependencies
+installed. The local navigation work uses API revision 849c39a.
+
+```sh
+node "$BUILD_CLI" plan garden-owner
+node "$BUILD_CLI" dispatch garden-owner
+node "$BUILD_CLI" run garden-owner --json
+```
+
+The manifest connects workspace verification, the desktop tests, the Qt
+sample build, the sibling API runtime and a disposable placement check.
+The separate clients job also requires the other Home SDKs. Check the
+reported revisions and dirty flags before distributing assignments.
+Dispatch only exports job information. Path scopes are advisory.
+Run only trusted manifests, and keep reports private.
+
+The eventual in-app Build view should let a user inspect prerequisites,
+choose a target, run a reviewed job, see failures and replay a failing test
+or give it to an agent. Opening or previewing a Crux must never start a job.
+The interactive Build view and worker scheduling are still proposals.

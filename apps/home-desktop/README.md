@@ -136,3 +136,40 @@ Keep the kit, Node installation and API build in place. Use a fresh absolute dir
 The controller keeps focus and history locally, sends IDs to the owner and changes the model when the outgoing shelf is hidden. The local API resolves the current path, including stale links and ambiguous parents. Only the sample records receive built-in artwork. The commands cover creating Gardens and moving the sample film. Playback, household access control, shared network storage and packaged distribution are outside this test.
 
 `--check-navigation` creates a disposable profile and checks the dialog, nesting, move, history, owner restart, rapid requests, paging and pointer input. Add `--screenshots` from a writable scratch directory for evidence. `--navigation-tour` writes 900 fixed-step RGBA frames at 1280×720 to stdout for a 60 Hz preview. Measure live performance separately.
+
+## Garden View preview
+
+The design question is whether seeing relationships in space makes it easier to
+find a Crux and return to it. Compare Tree, Split and Map using the same selection.
+Try following Across the Stillwater to its score, Tidal Forms, then return and
+open the film. Compare finding Estuary by search and by exploring Music.
+The decision about keeping this view is open.
+
+The opt-in Qt target embeds a synthetic set of 27 entries including the root.
+The local API integration check recreates the hierarchy in a temporary database.
+References are authored examples. The preview uses Home artwork and short
+descriptions. It never opens personal files, executes projects, or plays real films.
+Moves and undo live in memory. Larger collections, shared placement, permissions
+and rendering real content need separate evaluation before adoption.
+
+From the repo root on macOS with the [Home toolchain](../../tools/parity/README.md)
+and a fresh output path, run
+
+```sh
+npm ci
+out="$(mktemp -d)/view"
+GARDEN_BUILD_OUTPUT="$out" npm run build:garden
+QML_IMPORT_PATH="$out/native/plasma/qml" "$out/native/Crux Garden Home.app/Contents/MacOS/Crux Garden Home" --garden-view
+```
+
+- Choose a Garden to show its contents. Choose a leaf for a preview. Select
+  Open or press Return to expand the sample. Back or Escape closes it.
+- Drag to orbit or Shift-drag to pan. Scroll to zoom. Orbit starts continuous
+  rotation. Reset returns to the opening view. The two arrows swap panes.
+- Drag a row onto a Garden to move it. Undo restores the previous parent.
+- In this dedicated build, `--view-check` writes eight PNGs in the working
+  directory. Use a scratch folder. `--view-tour` streams 900 RGBA frames at
+  1440×900 to stdout for 60 fps encoding. Add `--orbit` for a full rotation.
+  Keep captures outside Git.
+
+The regular desktop, OS and installer builds leave HOME_GARDEN_VIEW off.
