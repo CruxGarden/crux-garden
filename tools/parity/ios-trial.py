@@ -1,4 +1,4 @@
-"""Run the read-only Garden navigation trial on its own disposable iPhone."""
+"""Run the local Garden navigation trial on its own disposable iPhone."""
 import json
 import os
 import shutil
@@ -45,7 +45,7 @@ def main():
     run("xcrun", "xcresulttool", "export", "attachments",
         "--path", output / "trial.xcresult", "--output-path", output / "screens")
     screens = output / "screens"
-    pending = {"home", "films", "film", "preview", "returned", "map", "score", "waves", "restored"}
+    pending = {"home", "films", "film", "preview", "returned", "map", "score", "waves", "restored", "trashed", "recovered"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]

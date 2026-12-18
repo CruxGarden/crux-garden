@@ -35,7 +35,8 @@ private struct Sample {
         items = entries.enumerated().map { id, entry in
             GardenItem(id: String(id), title: entry.title,
                        parent: entry.parent == -1 ? nil : String(entry.parent),
-                       garden: entry.garden ?? false, links: (entry.uses ?? []).map(String.init))
+                       garden: entry.garden ?? false, links: (entry.uses ?? []).map(String.init),
+                       text: entry.description, modifiable: entry.parent != -1, canCreate: entry.garden ?? false)
         }
         guard let model = GardenNavigation(items) else { throw CocoaError(.fileReadCorruptFile) }
         initial = model
@@ -77,6 +78,9 @@ private struct Explorer: View {
     let sample: Sample
     @State private var nav: GardenNavigation
     @State private var map = false
+    @State private var searching = false
+    @State private var query = ""
+    @State private var confirmTrash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(sample: Sample) {
@@ -86,7 +90,7 @@ private struct Explorer: View {
 
     private var neighbors: [GardenItem] {
         let current = nav.current
-        return sample.items.filter {
+        return nav.entries.filter {
             $0.id == current.parent || $0.parent == current.id ||
             current.links.contains($0.id) || $0.links.contains(current.id)
         }
@@ -105,6 +109,26 @@ private struct Explorer: View {
                     .disabled(!nav.canGoBack)
                     Spacer()
                     if !nav.previewing {
+                        Menu {
+                            Button("Search Files", systemImage: "magnifyingglass") { searching = true }
+                            if nav.current.modifiable {
+                                Menu("Move to", systemImage: "folder") {
+                                    ForEach(nav.entries.filter { nav.propose("move",id:nav.selection,destination:$0.id) != nil }) { item in
+                                        Button(nav.path(to:item.id).map(\.title).joined(separator:" › ")) {
+                                            nav.move(nav.selection, into:item.id)
+                                        }
+                                    }
+                                }
+                                Button("Move to Trash", systemImage:"trash",role:.destructive) { confirmTrash = true }
+                            }
+                            if !nav.recoverable.isEmpty {
+                                Menu("Restore", systemImage:"arrow.uturn.backward") {
+                                    ForEach(nav.recoverable) { item in Button(item.title) { nav.restore(item.id) } }
+                                }
+                            }
+                        } label: {
+                            Image(systemName:"ellipsis.circle").frame(width:44,height:46)
+                        }.accessibilityLabel("File actions")
                         HStack(spacing: 0) {
                             mode("Browse", isMap: false)
                             mode("Map", isMap: true)
@@ -148,6 +172,19 @@ private struct Explorer: View {
                 }.id(nav.selection)
             }
             .padding(.horizontal, 19).padding(.top, 10)
+        }
+        .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
+            Button("Move to Trash", role:.destructive) { nav.trashCurrent() }
+        }
+        .sheet(isPresented:$searching, onDismiss:{query=""}) {
+            NavigationStack {
+                List(nav.matches(query)) { item in
+                    Button(item.title) { nav.select(item.id); searching=false }
+                }
+                .navigationTitle("Search Files")
+                .searchable(text:$query, prompt:"Title or text")
+                .toolbar { Button("Done") { searching=false } }
+            }
         }
         .background(GardenSky().ignoresSafeArea())
         .foregroundStyle(ink).buttonStyle(.plain)
