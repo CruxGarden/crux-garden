@@ -20,7 +20,7 @@ mirror-by-digest-only = true
 location = "registry.fedoraproject.org/fedora-bootc"
 REGISTRY
 base=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything
-curl --retry 4 -fLsS "$base/$fedora/iso/Fedora-Everything-netinst-$fedora-44-1.7.iso" -o everything.iso
+curl --retry 4 --retry-all-errors -fLsS "$base/$fedora/iso/Fedora-Everything-netinst-$fedora-44-1.7.iso" -o everything.iso
 if [[ $arch == arm64 ]]; then
   os/poc/build-arm "$w" "$w/everything.iso"
   cd arm-image

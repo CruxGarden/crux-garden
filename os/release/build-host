@@ -7,7 +7,7 @@ kit=$(realpath "$2")
 cd "$(dirname "$kit")"
 mkdir -m700 vm
 cd vm
-curl -fsSL --retry 4 -o base.qcow2 \
+curl -fsSL --retry 4 --retry-all-errors -o base.qcow2 \
   https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2
 echo '28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f  base.qcow2' | sha256sum -c -
 qemu-img create -q -f qcow2 -F qcow2 -b base.qcow2 builder.qcow2 80G
