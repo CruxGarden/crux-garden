@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Desktop recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Files now rejects a command captured before a restart. A lost reply could previously let the same Copy request run twice. Tests interrupt the owner immediately after the transaction commits and verify membership, replay refusal and exported bytes. Reopen the app to review the result before issuing a new command. The preview has no persistent Undo or automatic retry.
+
 **December 18 · [Compact iPhone trial](tools/parity/README.md#compact-ios-trial).** SwiftUI and Kotlin now demonstrate the same read-only journey from a film to its score through the Garden. The iPhone test also opens the score, returns twice and switches to Browse at the original film. Both trials use generated illustrations and the bundled Qt sample. Keep real files on the desktop, with phone UI coverage, physical testing and full ports open.
 
 **December 18 · [Compact Android trial](tools/parity/README.md#compact-android-trial).** A separate offline Android sample now follows a film to its score through tappable pearls. Automated taps verified selection across Browse, Preview, Map and system Back on a disposable API 35 emulator. This exercises part of the mobile UI contract. The desktop package and public builds are unchanged.
@@ -434,7 +436,7 @@ using the preview. The five sample collections have authored links.
 
 | Surface | Next workflow to prove |
 | --- | --- |
-| Qt desktop | Check storage exhaustion, unused object cleanup and recovery when the app misses the commit acknowledgement. Add conflict choices, media previews, drag out, native clipboard, reveal and external editor watching. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
+| Qt desktop | Lost replies after grouped commits are covered. Check physical storage exhaustion and unused object cleanup. Add conflict choices, media previews, drag out, native clipboard, reveal and external editor watching. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
 | Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
 | iOS and Android | List, preview and Map have passed on the Android emulator and iPhone Simulator. Test grid layout, promotion and rotation. Add from device via Files, Photos and the share sheet. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
 | Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |

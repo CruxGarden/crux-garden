@@ -207,10 +207,21 @@ The source and copy can share immutable bytes. Initial layout is captured
 with each new record so an interrupted copy cannot leave half a tree or
 lose layout between writes. Undo and Redo use the same transaction boundary.
 
+If the Files service stops during an action, quit the app and reopen it.
+Check the destination and Trash before repeating the action. The database
+may have committed the entire group before Home got the reply. Home reads
+the saved state and never automatically resends the operation. A fresh
+session rejects requests from an earlier snapshot. A new Copy after
+reopening is an intentional new operation and can create another copy.
+Undo and Redo are limited to the current session.
+
 The owner tests interrupt a disposable child process during Move, Trash,
-Undo and Copy, then reopen the database and compare all rows. A separate
-test damages a source blob in a disposable profile and checks that a failed
-copy adds nothing to the Garden or Trash. Unreferenced immutable objects
+Undo and Copy, then reopen the database and compare all rows. They also
+terminate the owner immediately after committing a grouped copy, move or
+trash operation. The tests reopen the profile, replay the original request
+and export a binary file after removing its source. A separate test damages
+a source blob in a disposable profile and checks that a failed copy adds
+nothing to the Garden or Trash. Unreferenced immutable objects
 can remain on disk after rollback. Physical power loss, storage exhaustion
 and collection of unused objects still require testing. Migrate uses the
 separate checkpoints described below.

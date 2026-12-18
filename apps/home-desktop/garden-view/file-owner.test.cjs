@@ -806,3 +806,119 @@ test('Gyro only drafts, then requires a single manual confirmation for the same 
   assert.ifError((await manual('undo')).error);
   assert.equal((await manual('read')).rows.at(-1).trashed, true);
 });
+
+// Intercept the real transaction after COMMIT and before the owner can
+// refresh its projection or send a reply. Keep the exact outgoing request.
+async function loseReply() {
+  const [, runtime, ownerPath, dir, op, recording] = process.argv;
+  const { LocalGraphRuntime } = require(runtime);
+  const open = LocalGraphRuntime.open.bind(LocalGraphRuntime);
+  let db;
+  LocalGraphRuntime.open = async (...args) => (db = await open(...args));
+  const owner = await require(ownerPath).openFiles(runtime, dir);
+  const { rows, revision } = await owner.request({ op: 'read' });
+  const request = {
+    op: 'batch',
+    revision,
+    id: rows[1].id,
+    value: { op, ids: [rows[2].id, rows[27].id], to: rows[6].id },
+  };
+  require('node:fs').writeFileSync(recording, JSON.stringify(request));
+  const execute = db.execute.bind(db);
+  db.execute = async (operation) => {
+    await execute(operation);
+    process.exit(75);
+  };
+  const result = await owner.request(request);
+  throw Error(result.error || 'No committed transaction observed');
+}
+
+for (const op of ['duplicate', 'trash', 'move']) {
+  test(
+    'lost reply keeps the committed group and refuses replay: ' + op,
+    async (t) => {
+      const dir = temp(t);
+      const scratch = temp(t);
+      const recording = join(scratch, 'request.json');
+      const original = join(scratch, 'original.bin');
+      const bytes = Buffer.from([0, 255, 0, 167, 13, 10]);
+      fs.writeFileSync(original, bytes);
+      const seed = await openFiles(api, dir);
+      try {
+        const { rows, revision } = await seed.request({ op: 'read' });
+        const id = rows[1].id;
+        const plan = await seed.request({
+          op: 'inspect',
+          id,
+          revision,
+          value: { urls: [url(original)], folder: false },
+        });
+        assert.ifError(plan.error);
+        assert.ifError(
+          (await seed.request({ op: 'migrate', id, revision: plan.revision }))
+            .error,
+        );
+      } finally {
+        await seed.close();
+      }
+      fs.unlinkSync(original);
+      const child = require('node:child_process').spawnSync(
+        process.execPath,
+        [
+          '-e',
+          '(' +
+            loseReply.toString() +
+            ')().catch(e=>{console.error(e);process.exit(1)})',
+          api,
+          require.resolve('./file-owner.cjs'),
+          dir,
+          op,
+          recording,
+        ],
+        { encoding: 'utf8', timeout: 15000 },
+      );
+      assert.equal(child.status, 75, child.stderr || child.stdout);
+      const stale = JSON.parse(fs.readFileSync(recording, 'utf8'));
+      const restored = await openFiles(api, dir);
+      t.after(() => restored.close());
+      const snapshot = await restored.request({ op: 'read' });
+      const { rows } = snapshot;
+      assert.equal(rows.length, op === 'duplicate' ? 30 : 28);
+      assert.equal(snapshot.canUndo, false);
+      for (const [index, i] of [2, 27].entries()) {
+        assert.equal(rows[i].id, stale.value.ids[index]);
+        assert.equal(rows[i].parent, op === 'move' ? 6 : 1);
+        assert.equal(rows[i].trashed, op === 'trash');
+        if (op === 'duplicate') {
+          const copy = rows[28 + index];
+          assert.notEqual(copy.id, rows[i].id);
+          assert.equal(copy.parent, 6);
+          assert.equal(copy.title, rows[i].title + ' copy');
+        }
+      }
+      const replay = await restored.request(stale);
+      assert.deepEqual(replay.rows, rows);
+      assert.ok(replay.error, 'previous request accepted after restart');
+      assert.equal(replay.canUndo, false);
+      assert.notEqual(snapshot.revision, stale.revision);
+      let current = replay;
+      if (op === 'trash') {
+        current = await restored.request({
+          op: 'trash',
+          id: rows[27].id,
+          revision: current.revision,
+        });
+        assert.ifError(current.error);
+      }
+      const output = join(scratch, 'export.bin');
+      const exported = await restored.request({
+        op: 'export',
+        id: rows[op === 'duplicate' ? 29 : 27].id,
+        revision: current.revision,
+        value: url(output),
+      });
+      assert.ifError(exported.error);
+      assert.deepEqual(fs.readFileSync(output), bytes);
+    },
+  );
+}

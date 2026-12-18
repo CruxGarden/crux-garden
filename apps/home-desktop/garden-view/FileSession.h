@@ -14,7 +14,7 @@ class FileSession final : public QObject {
     QString directory;
     QLockFile lock;
     bool pending = false;
-    int migrationRevision = -1;
+    QString migrationRevision;
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
         connect(&child,&QProcess::readyReadStandardOutput,this,[this]{
@@ -28,7 +28,7 @@ public:
                     continue;
                 }
                 pending = false;
-                migrationRevision = -1;
+                migrationRevision.clear();
                 if (!reply.isObject()) emit failed();
                 else emit result(reply.object().toVariantMap());
             }
@@ -73,12 +73,12 @@ public:
         auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
         pending=child.write(data)==data.size();
         if (pending && request.value("op").toString()=="migrate")
-            migrationRevision=request.value("revision").toInt();
+            migrationRevision=request.value("revision").toString();
         return pending;
     }
     // One-way control. The original migrate request still owns the only reply.
     Q_INVOKABLE bool pauseMigration() {
-        if (!pending || migrationRevision<0 || child.state()!=QProcess::Running) return false;
+        if (!pending || migrationRevision.isEmpty() || child.state()!=QProcess::Running) return false;
         const auto data=QJsonDocument(QJsonObject{{"op","pause"},{"revision",migrationRevision}})
                             .toJson(QJsonDocument::Compact)+'\n';
         return child.write(data)==data.size();

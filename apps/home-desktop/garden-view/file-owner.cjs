@@ -191,7 +191,7 @@ async function openFiles(
       : null;
     let staged = null;
     let rows = [],
-      revision = 0;
+      revision;
     const notes = new Map();
     async function refresh() {
       // Read-only projection of this installation. Keep deleted records and
@@ -264,7 +264,9 @@ async function openFiles(
         r.description = note.text;
         r.size = note.entry.size;
       }
-      revision++;
+      // A reply can disappear after COMMIT. Never reuse a snapshot revision
+      // on restart, even when the same rows and parents still exist.
+      revision = randomUUID();
     }
     await refresh();
     function hidden(i) {
@@ -611,7 +613,10 @@ async function openFiles(
       try {
         const draft = proposal;
         proposal = undefined;
-        requireOk(msg.revision === revision);
+        requireOk(
+          msg.revision === revision,
+          'Files changed. Check the result before trying again.',
+        );
         if (msg.op === 'discardGyro') return answer(root);
         if (msg.op === 'confirmGyro') {
           requireOk(

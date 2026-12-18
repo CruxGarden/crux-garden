@@ -97,7 +97,7 @@ Item {
         if (!pausing) notice="Couldn’t request a pause. Try again."
     }
     property bool offline:false
-    property int revision:0
+    property string revision:""
     property int clipboard:-1
     property bool cutting:false
     property int dragId:-1
@@ -123,8 +123,13 @@ Item {
         if (!fileSession.start()) unavailable()
     }
     function unavailable() {
-        busy=false; offline=true
-        notice="Couldn’t open Files. Close any other preview and check the local service."
+        if (offline) return
+        const interrupted=busy && revision!==""
+        busy=false; offline=true; pausing=false
+        canUndo=false; canRedo=false
+        notice=interrupted ? "Files stopped before confirming. Quit and reopen the app to check what was saved before trying again."
+              : revision ? "Files stopped. Quit and reopen the app to reconnect."
+              : "Couldn’t open Files. Close any other preview and check the local service."
     }
     function toast(text) { notice=text; dismiss.restart() }
     Timer { id:dismiss; interval:4500; onTriggered:if (!ui.offline) ui.notice="" }
