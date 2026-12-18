@@ -6,6 +6,9 @@ struct GardenItem: Identifiable {
     var parent: String?
     let garden: Bool
     let links: [String]
+    var text: String? = nil
+    var modifiable = false
+    var canCreate = false
 }
 
 /// Local navigation over a snapshot. Moves are in-memory proposals only.
@@ -35,7 +38,32 @@ struct GardenNavigation {
     }
 
     var current: GardenItem { items[selection]! }
-    var linked: [GardenItem] { current.links.compactMap { items[$0] } }
+    var linked: [GardenItem] { current.links.compactMap { visible($0) ? items[$0] : nil } }
+    private var trashed: Set<String> = []
+    private func visible(_ id: String) -> Bool {
+        items[id] != nil && !path(to:id).contains { trashed.contains($0.id) }
+    }
+    var recoverable: [GardenItem] {
+        order.compactMap { items[$0] }.filter {
+            trashed.contains($0.id) && ($0.parent.map(visible) ?? false)
+        }
+    }
+
+    // The offline trial owns only its sample. Connected clients send proposals
+    // to Home and replace their snapshot with the acknowledged state instead.
+    mutating func trashCurrent() {
+        guard let action = propose("trash", id: selection) else { return }
+        trashed.insert(selection)
+        history = history.filter { key in !path(to:key).contains { $0.id == action.id } }
+        selection = action.parent
+        previewing = false
+        moves.removeAll()
+    }
+    mutating func restore(_ id: String) {
+        guard recoverable.contains(where: { $0.id == id }) else { return }
+        trashed.remove(id)
+        select(id)
+    }
 
     func path(to id: String) -> [GardenItem] {
         var result: [GardenItem] = []
@@ -48,18 +76,48 @@ struct GardenNavigation {
         return result.reversed()
     }
 
+    // A snapshot carries capabilities. The API checks them again on commit.
+    var entries: [GardenItem] { order.filter(visible).compactMap { items[$0] } }
+
+    func matches(_ text: String) -> [GardenItem] {
+        let q = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+        return entries.filter { $0.parent != nil &&
+            ($0.title.lowercased().contains(q) || $0.text?.lowercased().contains(q) == true) }
+    }
+
+    struct Placement {
+        let op: String
+        let id: String
+        let parent: String
+        let to: String?
+    }
+
+    func propose(_ op: String, id: String, destination: String? = nil) -> Placement? {
+        if op == "restore" {
+            guard !visible(id), let parent = destination, visible(parent), items[parent]?.canCreate == true else { return nil }
+            return Placement(op: op, id: id, parent: parent, to: nil)
+        }
+        guard visible(id), let item = items[id], item.modifiable, let parent = item.parent else { return nil }
+        if op == "move" {
+            guard let to = destination, visible(to), parent != to, items[to]?.garden == true,
+                  items[to]?.canCreate == true, !path(to: to).contains(where: { $0.id == id }) else { return nil }
+        } else if op != "trash" || destination != nil { return nil }
+        return Placement(op: op, id: id, parent: parent, to: destination)
+    }
+
     func search(_ text: String) -> [GardenItem] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return [] }
         var seen: Set<String> = []
-        return order.compactMap { items[$0] }
+        return entries
             .filter { $0.title.lowercased().contains(query) }
             .flatMap { path(to: $0.id) }
             .filter { seen.insert($0.id).inserted }
     }
 
     mutating func select(_ id: String) {
-        guard id != selection, items[id] != nil else { return }
+        guard id != selection, visible(id) else { return }
         history.append(selection)
         selection = id
         previewing = false
@@ -74,7 +132,7 @@ struct GardenNavigation {
 
     @discardableResult
     mutating func move(_ id: String, into destination: String) -> Bool {
-        guard let previous = items[id]?.parent, previous != destination,
+        guard visible(id), visible(destination), let previous = items[id]?.parent, previous != destination,
               items[destination]?.garden == true,
               !path(to: destination).contains(where: { $0.id == id }) else { return false }
         moves.append((id, previous))

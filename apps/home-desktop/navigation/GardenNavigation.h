@@ -27,6 +27,7 @@ class GardenNavigation final : public QAbstractListModel {
     struct Visit {
         QString route, after, focus;
         bool contents = false, chooseParent = false;
+        QString filesIntent;
     };
     enum Mode { Push, Replace, Back, Forward };
     QList<Visit> past, future;
@@ -239,7 +240,7 @@ class GardenNavigation final : public QAbstractListModel {
         if (!result["role"].toString().isEmpty() && !result["cruxId"].toString().isEmpty()) {
             pending = 0;
             emit changed();
-            emit launchView(result["role"].toString());
+            emit launchView(result["role"].toString(),requested.filesIntent);
             return;
         }
 #endif
@@ -322,8 +323,11 @@ public:
     }
 #endif
     QVariantMap destinations() const { return catalog.toVariantMap(); }
-    Q_INVOKABLE void visit(QString id, bool garden) {
-        if (!busy()) request({garden ? home(id) : "/c/"+id},Push);
+    Q_INVOKABLE void visit(QString id, bool garden, QString filesIntent = {}) {
+        if (busy()) return;
+        Visit target{garden ? home(id) : "/c/"+id};
+        target.filesIntent=filesIntent;
+        request(target,Push);
     }
     Q_INVOKABLE void mapCommand(QVariantMap query) {
         const auto op=query.value("op").toString();
@@ -481,7 +485,7 @@ public:
 signals:
     void changed();
     void mapResult(QVariantMap result);
-    void launchView(QString role);
+    void launchView(QString role, QString filesIntent);
     void ready(int tab);
     void cancelled();
 };

@@ -56,6 +56,25 @@ final class NavigationTests: XCTestCase {
         try tap("Browse")
         XCTAssertTrue(app.buttons["row-7"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.staticTexts["heading"].label, film)
+
+        func action(_ label: String) throws {
+            let match = app.descendants(matching: .any).matching(NSPredicate(format:"label == %@",label)).firstMatch
+            guard match.waitForExistence(timeout:5) else { throw MissingControl(name:label) }
+            match.tap()
+        }
+        try action("File actions")
+        try action("Move to")
+        try action("My Garden › Music")
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")
+        try action("File actions")
+        try action("Move to Trash")
+        try action("Move to Trash")
+        capture("trashed", "Music")
+        try action("File actions")
+        try action("Restore")
+        try action(film)
+        capture("recovered", film)
+        XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")
     }
 
     private struct MissingControl: Error {

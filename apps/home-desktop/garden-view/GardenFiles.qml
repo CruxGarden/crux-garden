@@ -5,6 +5,7 @@ import "Library.js" as Lib
 
 Item {
     id: ui
+    objectName:"fileManager"
     required property var host
     required property var field
     readonly property var theme:host.mood
@@ -16,8 +17,7 @@ Item {
     readonly property string mode:trash?"List":rows[folder].layout || "Grid"
     readonly property bool editing:sheet.opened || find.activeFocus || review.opened
     readonly property var items: {
-        let ids=Lib.members(rows,folder,find.text,trash)
-        if (favorites) ids=rows.map((_,i)=>i).filter(i=>rows[i].star && !Lib.hidden(rows,i))
+        let ids=Lib.members(rows,folder,find.text,trash,collection?.role || "",favorites)
         if (sortByName) ids.sort((a,b)=>rows[a].title.localeCompare(rows[b].title))
         return ids
     }
@@ -67,6 +67,19 @@ Item {
     }
     function hasDraft(title) { return sheet.visible && titleInput.text===title }
     function closeDraft() { sheet.close() }
+    property var collection:null
+    function openCollection(app) {
+        if (offline || editing || job) return
+        if (host.expanded) host.showCrux(false)
+        setMode(small?0:1)
+        visit(0)
+        collection=app
+    }
+    function revealInGarden() {
+        const row=rows[chosen]
+        if (!row || busy || offline || job || !host.embedded || Lib.hidden(rows,chosen)) return
+        host.revealRequested(row.id,!!row.garden)
+    }
     property string destination: ""
     function openDestination(id) {
         if (offline || editing || job) return
@@ -79,6 +92,7 @@ Item {
         if (!rows[index].garden) host.showCrux(true)
     }
     function openRequest(request) {
+        if (!request && collection && !editing) selected()
         if (!request || offline) return
         if (busy) { pendingRequest=request; return }
         if (job || editing || host.expanded) return
@@ -122,7 +136,7 @@ Item {
     property string dialog:""
     property int remembered:0
     property var previewText:null
-    readonly property bool searching:find.text.trim().length>0
+    readonly property bool searching:!!collection || find.text.trim().length>0
     readonly property bool showCover:!selecting && !!rows[chosen].type && !trash && !favorites && !searching
     readonly property bool mapShown:host.layoutMode!==0
     readonly property bool paneShown:host.layoutMode!==2
@@ -150,7 +164,7 @@ Item {
     }
     function selected() {
         finishSelection()
-        keys=false; find.clear(); trash=false; favorites=false
+        keys=false; find.clear(); trash=false; favorites=false; collection=null
         if (!fixedClock && !systemStill) reveal.restart()
         shelf.positionViewAtBeginning()
         shelf.forceActiveFocus()
@@ -160,6 +174,8 @@ Item {
     }
     function up() {
         if (selecting) {finishSelection();return}
+        if (collection && !find.text && host.embedded) {selected();host.dismissed();return}
+        if (collection && find.text) {find.clear();return}
         if (searching || trash || favorites) {selected(); return}
         if (!paneShown) {setMode(small?0:1); return}
         if (chosen>0) visit(rows[chosen].parent)
@@ -234,7 +250,18 @@ Item {
                     ui.previewText=reply.text ?? null
                 return
             }
+            // A concurrent removal must not leave a hidden note in the reader.
+            const previous=host.currentId
+            const previousIndex=records.findIndex(row=>row.id===previous)
+            const lost=previousIndex>=0 && Lib.hidden(records,previousIndex)
+            if (lost && host.expanded) host.showCrux(false)
             host.rows=records
+            if (lost) {
+                let at=previousIndex
+                while (at>0 && Lib.hidden(records,at)) at=records[at].parent
+                host.choose(at,false)
+                ui.previewText=null
+            }
             if (ui.destination) {
                 const target=ui.destination
                 ui.destination=""
@@ -311,6 +338,7 @@ Item {
         if(label==="Gyro in Files") {menu(label,0);return}
         if (["New Crux","New Garden","Rename","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
+        if(label==="Show in Garden") revealInGarden()
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
         if(label==="Make Garden") apply("grow",i,true,i)
@@ -339,6 +367,7 @@ Item {
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard>=0?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
               .concat(fixedClock?[]:["Gyro in Files"])
+              .concat(host.embedded && host.homeScene.linked && !trash?["Show in Garden"]:[])
               .concat(fileSession.browserAvailable?["Open in browser"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
@@ -467,7 +496,7 @@ Item {
             id:heading; x:pane.margin+4; y:bar.y+51
             width:pane.width-x*2; height:54
             font.family:ui.theme.display; font.pixelSize:pane.width<400?34:43
-            text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.searching?"Search":ui.rows[ui.folder].title
+            text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.collection?ui.collection.title:ui.searching?"Search":ui.rows[ui.folder].title
         }
         Rectangle {
             id:searchBar; visible:!ui.selecting
@@ -475,10 +504,10 @@ Item {
             width:pane.width-2*x-views.width-10; height:44; radius:22; color:ui.theme.well
             border.width:find.activeFocus?1:0; border.color:ui.theme.focus
             C.TextField {
-                id:find; x:12; width:parent.width-48; height:parent.height; background:null
+                id:find; objectName:"filesSearch"; x:12; width:parent.width-48; height:parent.height; background:null
                 placeholderText:"Search"; color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
                 font.family:ui.theme.family; font.pixelSize:16
-                onTextEdited:{ui.trash=false;ui.favorites=false}
+                onTextEdited:ui.trash=false
                 onAccepted:if(ui.items.length)ui.visit(ui.items[0])
                 Keys.onEscapePressed:ui.selected()
             }
@@ -663,7 +692,7 @@ Item {
             }
         }
         Ink {
-            anchors.centerIn:shelf; text:ui.trash?"Trash is empty":ui.searching?"No results":ui.favorites?"No favorites":"No Cruxes yet"
+            anchors.centerIn:shelf; text:ui.trash?"Trash is empty":ui.collection && !find.text?"Add files with + to see them here":ui.searching?"No results":ui.favorites?"No favorites":"No Cruxes yet"
             visible:!ui.items.length; color:ui.theme.secondary
         }
         MouseArea {

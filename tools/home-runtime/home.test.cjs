@@ -388,3 +388,125 @@ test('native and web writes respect installation-owned Crux identities', async (
   }
   assert.equal((await get()).items.length, 1);
 });
+
+test('Home routes address real imported media only, regardless of personal titles', async (t) => {
+  const { home } = await session(t);
+  const { ids, apps } = await home.navigate({ id: 1, v: 1, op: 'hello' });
+  const media = apps.filter((app) => app.collection);
+  const dir = fs.mkdtempSync(join(tmpdir(), 'media-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const urls = [
+    'one.JPG',
+    'two.flac',
+    'three.mp4',
+    'four.epub',
+    'five.ics',
+    'six.bin',
+  ].map((name) => {
+    const file = join(dir, name);
+    fs.writeFileSync(file, 'metadata only');
+    return require('node:url').pathToFileURL(file).href;
+  });
+  const read = await home.request({ op: 'read' });
+  const plan = await home.request({
+    op: 'inspect',
+    revision: read.revision,
+    id: ids.library,
+    value: { folder: false, urls },
+  });
+  assert.ifError(plan.error);
+  const result = await home.request({
+    op: 'migrate',
+    revision: plan.revision,
+    id: ids.library,
+  });
+  assert.ifError(result.error);
+  const roles = result.rows
+    .map((r) => r.collection)
+    .filter(Boolean)
+    .sort();
+  assert.deepEqual(roles, ['books', 'calendar', 'films', 'music', 'photos']);
+  assert.deepEqual(media.map((r) => r.role).sort(), roles);
+  let id = 1;
+  for (const app of apps) {
+    const { result: page } = await home.navigate({
+      id: ++id,
+      v: 1,
+      op: 'open',
+      cruxId: app.id,
+    });
+    assert.equal(page.role, app.role);
+    assert.equal(page.garden.id, ids.apps);
+  }
+  const personal = await home.request({
+    op: 'create',
+    id: ids.library,
+    revision: result.revision,
+    value: { title: 'Photos.JPG', description: 'A note' },
+  });
+  assert.ifError(personal.error);
+  assert.equal(
+    personal.rows.find((row) => row.id === personal.focus).collection,
+    undefined,
+  );
+  const { result: page } = await home.navigate({
+    id: ++id,
+    v: 1,
+    op: 'open',
+    cruxId: personal.focus,
+  });
+  assert.equal(page.role, undefined);
+});
+
+test('browser placement is scoped, revision-bound and restore is one-way', async (t) => {
+  const { get, post, home } = await session(t);
+  const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+  const make = async (id, title, garden) =>
+    (
+      await (
+        await post({
+          op: 'create',
+          id,
+          title,
+          garden,
+          text: '',
+          revision: (await get()).revision,
+        })
+      ).json()
+    ).focus;
+  const first = await make(ids.library, 'First', true);
+  const second = await make(first, 'Second', true);
+  const note = await make(first, 'Note', false);
+  const send = async (op, id, parent, fields = {}) =>
+    post({ op, id, parent, revision: (await get()).revision, ...fields });
+  assert.equal(
+    (await send('move', first, ids.library, { to: second })).status,
+    422,
+  );
+  assert.equal((await send('move', note, first, { to: ids.apps })).status, 400);
+  assert.equal(
+    (await send('move', note, second, { to: ids.library })).status,
+    404,
+  );
+  assert.equal(
+    (await send('rename', ids.library, ids.home, { title: 'x' })).status,
+    404,
+  );
+  const revision = (await get()).revision;
+  assert.equal(
+    (await send('rename', note, first, { title: 'Moon' })).status,
+    200,
+  );
+  assert.equal((await send('trash', note, first, { revision })).status, 409);
+  assert.equal((await send('move', note, first, { to: second })).status, 200);
+  assert.equal((await send('trash', note, second)).status, 200);
+  assert.equal((await send('trash', note, second)).status, 404);
+  assert.equal((await send('trash', first, ids.library)).status, 200);
+  assert.equal((await send('restore', note, second)).status, 404);
+  assert.equal((await send('restore', first, ids.library)).status, 200);
+  assert.equal((await send('restore', note, second)).status, 200);
+  assert.equal((await send('restore', note, second)).status, 404);
+  const recovered = (await get()).items.find((item) => item.id === note);
+  assert.equal(recovered.title, 'Moon');
+  assert.equal(recovered.parent, second);
+});

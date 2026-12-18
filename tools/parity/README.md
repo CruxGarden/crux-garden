@@ -22,6 +22,26 @@ checks on a Mac with the tools below. Use `npm run parity -- check` for the
 whole project. Every registered test runs against a fresh build. A planned
 case has no result. A missing required case or a failed test blocks the check.
 
+## Open the dashboard
+
+Download the `parity-<commit>` artifact from a [Home feature parity run](https://github.com/CruxGarden/crux-garden/actions/workflows/parity.yml).
+Extract it and open `parity.html` offline. The accompanying `parity.json` records
+the same checks. A planned check still needs evidence. Select a result to see
+what the client actually did.
+
+To generate the same report locally with the toolchains below, keep the files
+outside the checkout so they do not affect the Git status.
+
+```sh
+npm run --silent parity -- check --json > ../checks.json
+npm run --silent parity -- dashboard --report ../checks.json --name "Crux Garden" --out ../parity.html
+```
+
+For editing, run `npm run parity -- dashboard --serve` in a trusted checkout.
+Keep the loopback URL private. Feature creation writes to `parity/features`.
+Client launches and screenshots require [local configuration](https://github.com/CruxGarden/parity#work-locally).
+Stop the server with Ctrl+C.
+
 ## Taking a task
 
 1. Agree on the feature spec in [parity/features](../../parity/features) and
@@ -99,7 +119,7 @@ npm run --silent crux-build -- run android-trial --json
 The [check](android-trial.py) builds the APK, starts an isolated virtual
 device, verifies its identity and sends Android input events to controls
 located through the accessibility hierarchy. It checks the selected film,
-preview, Map, score and system Back. Results include eight screenshots and
+preview, Map, score, system Back, moving, Trash and restore. Results include eleven screenshots and
 `build/GardenTrial.apk` under GARDEN_ANDROID_OUTPUT. Omit the variable to
 discard the trial after testing. The emulator is removed either way.
 
@@ -129,7 +149,7 @@ npm run --silent crux-build -- run ios-trial --json
 
 The [runner](ios-trial.py) creates a fresh simulator, runs the
 [UI test](../../apps/home-ios/trial/NavigationTests.swift) and removes
-that simulator on success or failure. It checks for nine screenshots,
+that simulator on success or failure. It checks for eleven screenshots,
 including `map.png` and `waves.png`. The output also contains
 `build.log`, `trial.xcresult` and the simulator app under
 `derived/Build/Products/Debug-iphonesimulator/`. For manual exploration,
@@ -192,6 +212,47 @@ The interactive Build view and worker scheduling are still proposals.
 service kit on macOS and opens an isolated Garden. The Qt probe reads Home's
 members from the map, visits Apps, returns to the same note and opens it in
 Files. The required target is Qt desktop. The browser Files client and mobile
-trials do not yet implement this complete journey. Keep those six observations
+trials do not yet implement this complete journey. Keep the outstanding observations
 planned until there is a runner on each client. The older `garden-view` checks
 exercise the sample and separate mobile logic.
+
+## Start on one client
+
+A feature can start on any client. Implement a complete journey there and
+test it against a disposable Garden. Then specify the user outcome and data
+invariants. Keep layout, gestures and platform conventions with each client.
+
+For [personal Files](../../parity/features/personal-files.json), the reference
+is the [installed Qt journey](../../apps/home-desktop/navigation/HomeJourney.h).
+It finds a note by its contents, moves it and returns it to its parent, then
+hides and restores it with the same identity. The desktop uses undo. The
+browser uses a destination picker, history and a restore action. A phone can
+use a native menu and sheet. All clients must preserve placement and identity.
+
+1. Commit the contract, probes and allowed paths. Require each intended target.
+   Before adding a runner, confirm its strict check reports the missing case.
+2. Run `npm run --silent parity -- dispatch --feature personal-files --json`.
+   Give each role its own checkout at the returned base. Keep the API and
+   cross-client contract changes separate from individual client changes.
+3. Run the task's strict check. Review **each role before integration** with
+   `npm run parity -- review --feature personal-files --role ios --base FULL_SHA`.
+   Reviewing a combined branch as a single role correctly flags unrelated files.
+4. Run a fresh check after integrating. On the Mac test host prepare Chromium
+   once for the pinned Playwright version.
+
+```sh
+npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+npm run parity -- check --feature personal-files --strict
+npm run --silent parity -- check --json > /tmp/home-parity.json
+```
+
+The web runner drives Chromium at phone width. The Swift and Kotlin probes
+receive disposable Home snapshots through a local test harness. The harness
+submits their placement proposals to the actual loopback API and reads back
+the results. No session grant is passed to either phone model. This checks
+logic. The separate compact trials use local sample state that resets on app
+restart. Their file menus support search, move, Trash and restore. They do
+not pair with a household or access its data. Use the optional simulator jobs
+above to exercise the native controls. Leave complete map and device checks
+open until they run at those levels.

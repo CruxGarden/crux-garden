@@ -9,7 +9,8 @@
         "apps/home-desktop/",
         "experiments/plasma-daylight/",
         "tools/parity/probes/home.h",
-        "tools/parity/probes/garden.h"
+        "tools/parity/probes/garden.h",
+        "tools/home-runtime/home.test.cjs"
       ]
     },
     "react": {
@@ -18,7 +19,9 @@
       ],
       "paths": [
         "apps/home-web/",
-        "tools/parity/probes/react.tsx"
+        "tools/parity/probes/react.tsx",
+        "tools/parity/probes/files/browser.cjs",
+        "tools/home-runtime/browser.test.cjs"
       ]
     },
     "ios": {
@@ -28,7 +31,9 @@
       "paths": [
         "apps/home-ios/",
         "tools/parity/probes/main.swift",
-        "tools/parity/probes/garden/main.swift"
+        "tools/parity/probes/garden/main.swift",
+        "tools/parity/probes/files/main.swift",
+        "tools/parity/ios-trial.py"
       ]
     },
     "android": {
@@ -38,14 +43,19 @@
       "paths": [
         "apps/home-android/",
         "tools/parity/probes/Lighting.kt",
-        "tools/parity/probes/garden/Garden.kt"
+        "tools/parity/probes/garden/Garden.kt",
+        "tools/parity/probes/files/Files.kt",
+        "tools/parity/android-trial.py"
       ]
     }
   },
   "contract": [
     "tools/parity/probes.py",
     "tools/parity/garden.py",
-    "tools/parity/home_navigation.py"
+    "tools/parity/home_navigation.py",
+    "tools/parity/files.py",
+    "tools/parity/files.cjs",
+    ".github/workflows/parity.yml"
   ],
   "integration": [
     "tools/parity/pairs/"
@@ -170,6 +180,50 @@
         "python3",
         "-B",
         "tools/parity/home_navigation.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Installed Qt Home · local API · macOS",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/home_navigation.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "web",
+      "environment": "Chromium · React · disposable Home API",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/files.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift model on macOS · iOS typecheck · disposable Home API",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/files.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin model on JVM · disposable Home API",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/files.py"
       ]
     }
   ]

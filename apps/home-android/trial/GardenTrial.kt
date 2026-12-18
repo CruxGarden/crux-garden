@@ -13,7 +13,7 @@ class GardenTrial : Activity() {
     private data class State(val nav: GardenNavigation, var map: Boolean = false)
     private lateinit var state: State
     private val nav get() = state.nav
-    private lateinit var items: List<GardenItem>
+    private val items get() = nav.entries
     private lateinit var sample: JSONArray
     private lateinit var stage: FrameLayout
     private val density get() = resources.displayMetrics.density
@@ -24,13 +24,14 @@ class GardenTrial : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sample = JSONArray(assets.open("sample.json").bufferedReader().use { it.readText() })
-        items = List(sample.length()) { i ->
+        val initial = List(sample.length()) { i ->
             val obj = sample.getJSONObject(i)
             val uses = obj.optJSONArray("uses") ?: JSONArray()
             GardenItem(i.toString(), obj.getString("title"), obj.getInt("parent").takeIf { it >= 0 }?.toString(),
-                obj.optBoolean("garden"), List(uses.length()) { uses.getInt(it).toString() })
+                obj.optBoolean("garden"), List(uses.length()) { uses.getInt(it).toString() },
+                obj.optString("description"), obj.getInt("parent") >= 0, obj.optBoolean("garden"))
         }
-        state = lastNonConfigurationInstance as? State ?: State(GardenNavigation(items))
+        state = lastNonConfigurationInstance as? State ?: State(GardenNavigation(initial))
         stage = FrameLayout(this)
         val root = object : FrameLayout(this) {
             override fun onDraw(canvas: Canvas) = Plasma.forest(canvas)
@@ -116,6 +117,43 @@ class GardenTrial : Activity() {
         action(item.title) { select(item) }
     }
 
+    private fun choose(title: String, options: List<GardenItem>, action: (GardenItem) -> Unit) {
+        val titles = options.map { item -> nav.path(item.id).joinToString(" › ") { it.title } }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle(title)
+            .setItems(titles) { _, index -> action(options[index]); render() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun actions(anchor: View) {
+        val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
+        PopupMenu(this, anchor).apply {
+            menu.add("Search Files").setOnMenuItemClickListener {
+                val query = EditText(this@GardenTrial).apply { hint = "Title or text"; setSingleLine() }
+                android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
+                    .setPositiveButton("Search") { _, _ ->
+                        val results = nav.matches(query.text.toString())
+                        choose(if (results.isEmpty()) "No results" else "Results", results) { nav.select(it.id) }
+                    }.setNegativeButton("Cancel", null).show()
+                true
+            }
+            if (destinations.isNotEmpty()) menu.add("Move to").setOnMenuItemClickListener {
+                choose("Move to", destinations) { nav.move(nav.selection,it.id) }
+                true
+            }
+            if (nav.current.modifiable) menu.add("Move to Trash").setOnMenuItemClickListener {
+                android.app.AlertDialog.Builder(this@GardenTrial).setMessage("Move ${nav.current.title} to Trash?")
+                    .setPositiveButton("Move to Trash") { _, _ -> nav.trashCurrent(); render() }
+                    .setNegativeButton("Cancel",null).show()
+                true
+            }
+            if (nav.recoverable.isNotEmpty()) menu.add("Restore").setOnMenuItemClickListener {
+                choose("Restore", nav.recoverable) { nav.restore(it.id) }
+                true
+            }
+            show()
+        }
+    }
+
     private fun render() {
         val item = nav.current
         val page = column().apply { setPadding(dp(20),dp(16),dp(20),dp(30)) }
@@ -128,6 +166,9 @@ class GardenTrial : Activity() {
         }
         header.addView(Space(this), LinearLayout.LayoutParams(0,1,1f))
         if (!nav.previewing) {
+            val more = pill("⋯") {}
+            more.action("File actions") { actions(more) }
+            header.addView(more,dp(48),dp(48))
             val modes = row()
             modes.background = Plasma.fill(Plasma.well, dp(26).toFloat())
             for (map in listOf(false,true)) {

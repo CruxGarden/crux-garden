@@ -71,6 +71,31 @@ def check(out):
     call('shell', 'input', 'keyevent', 'BACK')
     tree = screen('restored', film, location)
     require_selected(film)
+    def action(label):
+        time.sleep(.5)
+        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
+        root = ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
+        match = next((n for n in nodes if label.lower() in
+                      (n['text'].lower(), n['content-desc'].lower())), None)
+        if not match:
+            raise ValueError(f'Missing {label} among {[n["text"] for n in nodes]}')
+        x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
+        call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+
+    tap('Browse')
+    action('File actions')
+    action('Move to')
+    action('My Garden › Music')
+    tree = screen('moved',film,'My Garden   ›   Music')
+    tap('File actions')
+    action('Move to Trash')
+    action('Move to Trash')
+    tree = screen('trashed','Music','My Garden')
+    tap('File actions')
+    action('Restore')
+    action('My Garden › Music › ' + film)
+    screen('recovered',film,'My Garden   ›   Music')
     print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
 
 
@@ -108,7 +133,17 @@ tag.ids=google_apis_playstore
                 if SERIAL + '\tdevice' in devices():
                     if call('emu', 'avd', 'name').splitlines()[0] != name:
                         raise RuntimeError('Unexpected emulator identity')
-                    if call('shell', 'getprop', 'sys.boot_completed') == '1':
+                    try:
+                        ready = (call('shell', 'getprop', 'sys.boot_completed') == '1' and
+                                 'package:' in call('shell','pm','path','android'))
+                    except subprocess.CalledProcessError:
+                        ready = False  # ADB can briefly go offline during first boot.
+                    if ready:
+                        time.sleep(3)
+                        if SERIAL + '\tdevice' not in devices():
+                            continue
+                        if call('emu','avd','name').splitlines()[0] != name:
+                            raise RuntimeError('Unexpected emulator identity')
                         check(out)
                         return
                 time.sleep(1)

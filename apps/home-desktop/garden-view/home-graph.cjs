@@ -16,6 +16,19 @@ const catalog = [
   ['smartHome', 'Smart Home', 'apps'],
 ];
 
+// Presentation filters only. An extension never grants permission to execute
+// or decode an imported file.
+const media = {
+  photos: /\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i,
+  music: /\.(aac|aiff|flac|m4a|mp3|ogg|opus|wav)$/i,
+  films: /\.(avi|m4v|mkv|mov|mp4|webm)$/i,
+  books: /\.(epub|mobi|pdf)$/i,
+  calendar: /\.ics$/i,
+};
+function collectionFor(title) {
+  return Object.keys(media).find((role) => media[role].test(title));
+}
+
 async function installHome(db, scope, home, settings, existingRoot) {
   const key = 'home:destinations:1';
   let plan = settings[key] && JSON.parse(settings[key]);
@@ -53,7 +66,14 @@ async function installHome(db, scope, home, settings, existingRoot) {
         meta: { home: { role } },
       });
     }
-    builtins.set(id, { id, role, title, garden, parentId: gardenId });
+    builtins.set(id, {
+      id,
+      role,
+      title,
+      garden,
+      parentId: gardenId,
+      collection: Object.hasOwn(media, role),
+    });
   }
   if (!plan.ready) {
     // Files is another way to work with Library. It is not its parent.
@@ -131,4 +151,4 @@ async function mapHome(db, scope, shell, rows, hidden) {
   }
   return { nodes: [...nodes.values()], edges };
 }
-module.exports = { installHome, mapHome };
+module.exports = { installHome, mapHome, collectionFor };
