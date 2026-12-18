@@ -640,6 +640,12 @@ async function openFiles(
       );
       return { ...result, focus: op === 'move' ? to : id };
     }
+    function recordUndo(inverse) {
+      if (!inverse.length) return;
+      undo.push(inverse);
+      if (undo.length > 50) undo.shift();
+      redo.length = 0;
+    }
     async function request(msg, signal) {
       if (msg.op === 'read') return answer(root);
       let focus, error;
@@ -801,11 +807,7 @@ async function openFiles(
         } else {
           const result =
             msg.op === 'batch' ? await batch(msg) : await commit(msg);
-          if (result.inverse.length) {
-            undo.push(result.inverse);
-            if (undo.length > 50) undo.shift();
-            redo.length = 0;
-          }
+          recordUndo(result.inverse);
           focus = result.focus;
         }
       } catch (e) {
@@ -867,10 +869,11 @@ async function openFiles(
         });
         return created.error ? unavailable() : reply({ id: created.focus });
       }
-      if (op === 'mark' || op === 'version') {
+      if (op === 'mark' || op === 'version' || op === 'restoreVersion') {
         if (
           !visible(cruxId) ||
           !notes.has(cruxId) ||
+          !rows[byId(cruxId)].modifiable ||
           pending ||
           staged ||
           packet.revision !== revision
@@ -902,7 +905,31 @@ async function openFiles(
           { cruxId: snapshotId, expected, path: 'note.txt' },
           store,
         );
-        return reply({ text: Buffer.from(bytes).toString('utf8') });
+        const text = Buffer.from(bytes).toString('utf8');
+        const current = notes.get(cruxId);
+        if (op === 'version')
+          return reply({
+            text,
+            current: current.text,
+            cruxId,
+            snapshotId,
+            revision,
+          });
+        // The API verifies the immutable Growth edge and both content heads,
+        // retaining the current workspace in the same transaction as the restore.
+        if (current.expected.root === expected.root) return unavailable();
+        await db.restoreGrowthContent(
+          {
+            safety: { cruxId, expected: current.expected },
+            target: { cruxId: snapshotId, expected },
+          },
+          store,
+        );
+        proposal = undefined;
+        notes.delete(cruxId);
+        recordUndo([{ op: 'edit', id: cruxId, value: current.text }]);
+        await refresh();
+        return reply({ id: cruxId, revision });
       }
       const target = cruxId ?? gardenId ?? ids.home;
       if (op !== 'open' || (!builtins.has(target) && !visible(target)))

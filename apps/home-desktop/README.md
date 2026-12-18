@@ -20,12 +20,19 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. Drag to orbit and scroll to zoom. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
 
 - **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
-- **Growth** shows marked versions. Select a personal note and choose **Mark version**. Select a version to read the preserved text.
+- **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
 - **Grafts** connect related Cruxes across branches. Files links to Library.
 
 Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films, Books and Calendar open Files collections filtered by filename extension, including .ics for Calendar. They do not play media or execute files. Games and Smart Home are placeholders. Gyro conversations still use examples. The browser currently receives only the personal Files projection.
 
-Open **Apps → Files**. The **+** menu creates a Garden or Crux. Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
+Try a note without an account or another device.
+
+1. Open **Apps → Files → + → New Crux**. Give it a name, write a note and choose **Create**. To organize several Cruxes, use **+ → New Garden**.
+2. Open the note’s **… → Growth → Mark version**. Give the version a name and save it. Close the map, then use the note’s **… → Edit note** to make a change.
+3. Return to **Growth**, select the named version and choose **Read version**. Switch between **View current** and **View saved**. Choose **Restore → Restore note** to replace the text in the same Crux. If someone edits the note in the meantime, reopen the version and review the changes first.
+4. In Files, **More actions → Undo** reverses the restore during this session. The note and its marked versions survive restarts. Keep a separate backup of important work.
+
+Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
 
 Create a Garden in Qt and open it in the browser. Save a note in that Garden. It should appear in Files. Edit it on the desktop and the browser should refresh within a few seconds. A conflict leaves your draft available to copy. Back up important material separately.
 
@@ -62,7 +69,7 @@ FILES_API="$HOME_RUNTIME" node --test apps/home-desktop/garden-view/file-owner.t
 
 Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
 
-- **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. For a local development build copy Crux Garden Home into a scratch directory. The local build is ad hoc signed.
+- **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. Use a native Node build. On Apple silicon, specify `-DCMAKE_OSX_ARCHITECTURES=arm64` when configuring if CMake runs under Rosetta. Packaging checks that the UI, Plasma and SQLite support the bundled Node architecture. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. For a local development build copy Crux Garden Home into a scratch directory. The local build is ad hoc signed.
 - **Fedora 44** · Install rpm-build, then run `(cd "$out/build" && cpack -G RPM)`. Install the RPM with DNF. The package uses system Qt. Launch Crux Garden Home from the desktop menu or run `crux-home`.
 - **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. It installs the x64 Visual C++ release runtime DLLs [alongside the executable](https://learn.microsoft.com/en-us/cpp/windows/choosing-a-deployment-method). Rebuild and redistribute Home to update these private DLLs. Include them in the dependency review. Verify on Windows with OpenGL 3.3 support before sharing.
 

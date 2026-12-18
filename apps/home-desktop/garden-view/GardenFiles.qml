@@ -339,6 +339,7 @@ Item {
         if (["New Crux","New Garden","Rename","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
         if(label==="Show in Garden") revealInGarden()
+        if(label==="Growth") host.homeScene.openMap(false,rows[i].id)
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
         if(label==="Make Garden") apply("grow",i,true,i)
@@ -376,6 +377,7 @@ Item {
         choices.splice(1,0,"Duplicate","Copy")
         if(!r.garden) choices.splice(1,0,"Make Garden")
         if(r.file==="note.txt") choices.splice(1,0,"Edit note","Load edited copy")
+        if(r.file==="note.txt" && host.embedded && host.homeScene.linked) choices.splice(2,0,"Growth")
         if(r.file) choices.push("Export copy")
         if(!sortByName && !searching && !favorites) {
             if(index>0) choices.push("Move earlier")
@@ -778,7 +780,7 @@ Item {
                     width:parent.width;spacing:10
                     Ink { visible:!!ui.draftToken; text:"Gyro draft in "+ui.rows[0].title; width:parent.width }
                     C.TextField {
-                        id:titleInput; visible:ui.dialog!=="Edit note"; width:parent.width; height:48
+                        id:titleInput; objectName:"cruxTitle"; visible:ui.dialog!=="Edit note"; width:parent.width; height:48
                         font.family:ui.theme.family; font.pixelSize:17
                         placeholderText:"Name";maximumLength:120; color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
                         leftPadding:14; background:Rectangle {radius:17;color:ui.theme.well}
@@ -787,7 +789,7 @@ Item {
                     C.ScrollView {
                         visible:ui.dialog==="New Crux" || ui.dialog==="Edit note";width:parent.width;height:125
                         C.TextArea {
-                            id:noteInput;wrapMode:TextEdit.Wrap; padding:12
+                            id:noteInput; objectName:"cruxNote"; wrapMode:TextEdit.Wrap; padding:12
                             font.family:ui.theme.family;font.pixelSize:16
                             placeholderText:"Write a note";color:ui.theme.ink;placeholderTextColor:ui.theme.secondary
                             background:Rectangle {radius:15;color:ui.theme.well}

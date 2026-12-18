@@ -8,6 +8,21 @@ app="$out/stage/Crux Garden Home.app"
 resources="$app/Contents/Resources"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cmake --install "$build" --prefix "$out/stage"
+# An Intel CMake under Rosetta can silently build an Intel UI alongside
+# arm64 Node and SQLite. Check the installed payload before signing.
+if [[ -f "$resources/files/home.cjs" ]]; then
+  cpu=$("$resources/files/node" -p 'process.arch')
+  arch=$cpu
+  if [[ $cpu == x64 ]]; then arch=x86_64; fi
+  for binary in "$app/Contents/MacOS/Crux Garden Home" \
+                "$resources/plasma/Crux/Plasma/libplasmanative.dylib" \
+                "$resources/files/node_modules/better-sqlite3/prebuilds/darwin-$cpu.node"; do
+    if ! lipo -verify_arch "$arch" "$binary"; then
+      echo "Home requires $arch for the bundled API. Reconfigure with -DCMAKE_OSX_ARCHITECTURES=$arch." >&2
+      exit 1
+    fi
+  done
+fi
 macdeployqt "$app" -qmldir="$build/scene" \
   -executable="$resources/plasma/Crux/Plasma/libplasmanative.dylib" -no-strip
 # Qt deploys database drivers despite this preview having no SQL connections.

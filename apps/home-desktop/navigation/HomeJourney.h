@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QKeyEvent>
+#include <QQuickItem>
 #include <QThread>
 #include "GardenNavigation.h"
 
@@ -8,15 +10,16 @@
 // Advance the same transition clock even on headless builders without vsync.
 static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *window,
                                GardenNavigation &nav, FileSession &files) {
+    if (!window->isVisible() && QGuiApplication::platformName()=="offscreen") window->show();
     auto view = engine.newQObject(window);
     auto call = [&](const char *name, QJSValueList args = {}) {
         auto value = view.property(name).callWithInstance(view, args);
         if (value.isError()) qWarning() << value.toString();
         return !value.isError();
     };
-    QElapsedTimer deadline;
-    deadline.start();
     const auto wait = [&](auto ready) {
+        QElapsedTimer deadline;
+        deadline.start();
         while (deadline.elapsed() < 30000) {
             QCoreApplication::processEvents();
             if (!nav.error().isEmpty() || !call("tick", {1.0/30})) break;
@@ -25,6 +28,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         }
         qWarning() << "Navigation check failed" << nav.error() << nav.route();
         return false;
+    };
+    const auto capture=[&](const QString &name, int frames=60) {
+        if (!QCoreApplication::arguments().contains("--screenshots")) return;
+        for(int i=0;i<frames;i++) { QCoreApplication::processEvents(); QThread::msleep(10); }
+        window->grabWindow().save(name);
     };
     const auto settled = [&](int tab) {
         return wait([&] {
@@ -44,8 +52,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         nav.page()["teaser"].toString()!="Morning in the Garden") return 54;
     const auto note = nav.page()["cruxId"].toString();
     if (!call("backHome") || !settled(1) || nav.count()!=1 || !nav.canForward()) return 55;
-    if (QCoreApplication::arguments().contains("--screenshots"))
-        window->grabWindow().save("Library.png");
+    capture("Library.png",0);
     nav.forward();
     if (!settled(1) || nav.page()["cruxId"].toString()!=note || !call("openMap")) return 56;
     auto *atlas=window->findChild<QObject *>("homeMap");
@@ -57,10 +64,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     };
     const auto ids=nav.destinations()["ids"].toMap();
     if (!choose(ids["home"].toString())) return 59;
-    if (QCoreApplication::arguments().contains("--screenshots")) {
-        for(int i=0;i<80;i++) { QCoreApplication::processEvents(); QThread::msleep(10); }
-        window->grabWindow().save("Map.png");
-    }
+    capture("Map.png",80);
     QStringList members;
     for (const auto &entry : map.property("neighbors").toVariant().toList()) {
         const auto row=entry.toMap();
@@ -123,11 +127,95 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if(matches.property("length").toInt()!=1) return 72;
     map.property("inspect").callWithInstance(map,{matches.property(0).property("index")});
     if(atlas->property("currentId").toString()!=note) return 73;
-    if (QCoreApplication::arguments().contains("--screenshots")) {
-        for(int i=0;i<50;i++) { QCoreApplication::processEvents(); QThread::msleep(10); }
-        window->grabWindow().save("Found.png");
-    }
+    capture("Found.png",50);
+    // Mark in the real map, change the same note in Files, then review and
+    // restore through the same dialog on desktop and in the device shell.
+    map.property("markVersion").callWithInstance(map);
+    auto *title=window->findChild<QObject *>("growthTitle");
+    if (!title || !atlas->property("marking").toBool()) return 76;
+    title->setProperty("text","Before sunrise");
+    map.property("saveVersion").callWithInstance(map);
+    if (!wait([&]{return atlas->property("available").toBool() &&
+        map.property("selected").property("version").toBool();})) return 77;
+    const auto versionId=atlas->property("currentId").toString();
     map.property("dismissed").callWithInstance(map);
+    if (!mutate("edit","Afternoon in the Garden") || !call("openDestination") ||
+        !wait([&]{return idle() && pane->property("currentId").toString()==note;})) return 78;
+    filesView.property("showCrux").callWithInstance(filesView,{false});
+    ui.property("menu").callWithInstance(ui,{"Crux",index});
+    if (!ui.property("actions").callWithInstance(ui).toVariant().toStringList().contains("Growth")) return 90;
+    ui.property("action").callWithInstance(ui,{"Growth"});
+    if (!wait([&]{return view.property("mapOpen").toBool() && atlas->property("available").toBool()
+        && atlas->property("currentId").toString()==note;})) return 79;
+    const auto links=map.property("neighbors").toVariant().toList();
+    int growthIndex=-1;
+    for(const auto &entry:links) {
+        const auto link=entry.toMap();
+        if(link["group"]=="Growth" && link["title"]=="Before sunrise")
+            growthIndex=link["index"].toInt();
+    }
+    if(growthIndex<0) return 87;
+    capture("Versions.png",70);
+    map.property("inspect").callWithInstance(map,{growthIndex});
+    if(atlas->property("currentId").toString()!=versionId) return 88;
+    map.property("openSelection").callWithInstance(map);
+    if (!wait([&]{return atlas->property("reviewing").toBool();})) return 80;
+    const auto review=map.property("review");
+    const auto saved=review.property("text").toString(), latest=review.property("current").toString();
+    auto *restore=window->findChild<QObject *>("restoreGrowth");
+    const auto key=[&](int code) {
+        for(auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+            QKeyEvent event(type,code,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&event);
+        }
+    };
+    if (!restore || !wait([&]{return window->activeFocusItem() &&
+        window->activeFocusItem()->property("text").toString()=="Close";})) return 81;
+    key(Qt::Key_Right);
+    key(Qt::Key_Return);
+    if (!window->activeFocusItem() || window->activeFocusItem()->property("text").toString()!="View saved") return 89;
+    key(Qt::Key_Return);
+    key(Qt::Key_Right);
+    if (window->activeFocusItem()!=restore) return 84;
+    key(Qt::Key_Return);
+    if (restore->property("text").toString()!="Restore note" ||
+        !window->activeFocusItem() || window->activeFocusItem()->property("text").toString()!="Cancel") return 85;
+    capture("Growth.png",45);
+    const auto noteText=[&]{return ui.property("rows").property(index).property("description").toString();};
+    if (noteText()!=latest) return 86;
+    key(Qt::Key_Right);
+    if (window->activeFocusItem()!=restore) return 91;
+    key(Qt::Key_Return);
+    if (!wait([&]{return idle() && !atlas->property("reviewing").toBool() &&
+            atlas->property("currentId").toString()==note && noteText()==saved;})) return 82;
+    map.property("dismissed").callWithInstance(map);
+    const auto recovered=noteText();
+    if (!mutate("undo",QJSValue::NullValue) || noteText()!=latest) return 83;
+    observed.insert("growth",QJsonArray{recovered,noteText(),parentId()==garden});
+    // Go through the same + menu and note form a first-time user sees.
+    ui.property("visit").callWithInstance(ui,{index});
+    ui.property("menu").callWithInstance(ui,{"New",ui.property("folder")});
+    ui.property("action").callWithInstance(ui,{"New Crux"});
+    auto *nameInput=manager->findChild<QObject *>("cruxTitle");
+    auto *noteInput=manager->findChild<QObject *>("cruxNote");
+    if (!nameInput || !noteInput || ui.property("dialog").toString()!="New Crux") return 92;
+    nameInput->setProperty("text","Watching the sky");
+    noteInput->setProperty("text","Bring the telescope up before sunrise.");
+    capture("NewCrux.png");
+    ui.property("save").callWithInstance(ui);
+    if (!wait([&]{
+        if (!idle()) return false;
+        for (const auto &entry:ui.property("rows").toVariant().toList()) {
+            const auto row=entry.toMap();
+            if (row["title"]=="Watching the sky" && row["file"]=="note.txt" &&
+                row["description"]=="Bring the telescope up before sunrise." &&
+                ui.property("rows").property(row["parent"].toInt()).property("id").toString()==garden)
+                return true;
+        }
+        return false;
+    })) return 93;
+    capture("Files.png");
+    filesView.property("dismissed").callWithInstance(filesView);
     if(!call("showSection",{2}) || !settled(2) || !call("visitView",{"photos"}) ||
         !wait([&]{return view.property("filesOpen").toBool() && idle();})) return 74;
     const auto collection=ui.property("collection").property("role").toString();

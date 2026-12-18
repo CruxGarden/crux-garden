@@ -301,11 +301,11 @@
 +        enabled:win.linked && win.headerEnabled
 +        onActivated:win.openMap(true)
 +    }
-+    function openMap(search=false) {
++    function openMap(search=false,identity="") {
 +        if(!linked || gardenNav.busy || !gardenNav.page.item) return
 +        mapOpen=true
 +        atlas.active=true
-+        atlas.item.begin(gardenNav.page.item.id,search)
++        atlas.item.begin(identity || gardenNav.page.item.id,search)
 +    }
 +    Loader {
 +        id: atlas
@@ -319,7 +319,7 @@
 +                homeScene:win
 +                onDismissed:win.mapOpen=false
 +                onOpened:(identity,garden)=>{
-+                    win.mapOpen=false
++                    win.mapOpen=false; win.filesOpen=false
 +                    gardenNav.visit(identity,garden)
 +                }
 +            }
@@ -346,9 +346,9 @@
 +        anchors.fill: parent
 +        z: 200
 +        active: false
-+        enabled: win.filesOpen
++        enabled: win.filesOpen && !win.mapOpen
 +        visible: opacity>0
-+        opacity: win.filesOpen ? 1 : 0
++        opacity: enabled ? 1 : 0
 +        Behavior on opacity { NumberAnimation { duration: systemStill ? 0 : 220 } }
 +        sourceComponent: Component {
 +            GardenView {

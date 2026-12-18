@@ -510,3 +510,102 @@ test('browser placement is scoped, revision-bound and restore is one-way', async
   assert.equal(recovered.title, 'Moon');
   assert.equal(recovered.parent, second);
 });
+
+test('Growth restores only the reviewed note, with undo, redo and durable content', async (t) => {
+  const { home, get, post, restart } = await session(t);
+  const initial = await get();
+  const library = initial.items[0].id;
+  async function create(title) {
+    return (
+      await home.request({
+        op: 'create',
+        id: library,
+        revision: (await get()).revision,
+        value: { title, description: 'First draft' },
+      })
+    ).focus;
+  }
+  const note = await create('Journal');
+  const other = await create('Other');
+  let id = 0;
+  async function send(op, args = {}, owner = home) {
+    return (await owner.navigate({ v: 1, id: ++id, op, cruxId: note, ...args }))
+      .result;
+  }
+  const { snapshotId } = await send('mark', {
+    revision: (await get()).revision,
+    title: 'Original',
+  });
+  const edit = async (text) => {
+    const res = await post({
+      op: 'edit',
+      id: note,
+      revision: (await get()).revision,
+      text,
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).revision;
+  };
+  const earlier = await edit('Working draft');
+  const preview = await send('version', { revision: earlier, snapshotId });
+  assert.equal(preview.text, 'First draft');
+  const revision = await edit('Newer browser edit');
+  const restore = { revision, snapshotId };
+  for (const invalid of [
+    { revision: earlier },
+    { cruxId: other },
+    { cruxId: library },
+    { snapshotId: other },
+  ]) {
+    assert.equal(
+      (await send('restoreVersion', { ...restore, ...invalid })).status,
+      'unavailable',
+    );
+  }
+  assert.equal(
+    (await post({ op: 'restoreVersion', ...restore, id: note, text: '' }))
+      .status,
+    400,
+  );
+  const text = (state) => state.items.find((r) => r.id === note).text;
+  assert.equal(text(await get()), 'Newer browser edit');
+  assert.equal((await send('restoreVersion', restore)).id, note);
+  const after = await get();
+  assert.notEqual(after.revision, revision);
+  assert.equal(text(after), 'First draft');
+  assert.equal((await send('restoreVersion', restore)).status, 'unavailable');
+  const undo = await home.request({ op: 'undo', revision: after.revision });
+  assert.equal(text(await get()), 'Newer browser edit');
+  await home.request({ op: 'redo', revision: undo.revision });
+  assert.equal(text(await get()), 'First draft');
+  const again = await restart();
+  const current = await again.get();
+  assert.equal(text(current), 'First draft');
+  assert.equal(
+    (
+      await send(
+        'version',
+        { snapshotId, revision: current.revision },
+        again.home,
+      )
+    ).text,
+    'First draft',
+  );
+  const trash = await again.home.request({
+    op: 'trash',
+    id: note,
+    expectedParent: library,
+    revision: current.revision,
+  });
+  assert.equal(trash.error, undefined);
+  assert.equal(
+    (
+      await send(
+        'restoreVersion',
+        { snapshotId, revision: trash.revision },
+        again.home,
+      )
+    ).status,
+    'unavailable',
+  );
+});

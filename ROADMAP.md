@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Standalone notes.** The [Qt Home workflow](apps/home-desktop/README.md#one-home-installation) runs against the bundled local API in the desktop and device builds. A personal Note Crux has editable text, a Garden placement and named Growth versions. The reference implementation supports comparing and restoring text, rejecting stale reviews and undoing a restore. [Parity](parity/features/home-navigation.json) tracks the desktop result. Browser and mobile version recovery, broader Artifact recovery and real Gyro conversations remain open.
+
 **Parity dashboard.** The [Home workflow](tools/parity/README.md#open-the-dashboard) uses the published CLI to compare the four clients and keep a browsable report with each check run for 14 days. Planned cases remain visible alongside verified outcomes. Local mode supports feature creation and opt-in client and screenshot commands.
 
 **Reference-first development.** Start on the most useful platform for a feature. Test a complete journey, record its outcomes in Parity, then implement the other clients with native controls and accessibility conventions. Audit each role before combining work. [Personal Files](parity/features/personal-files.json) is the first trial. [Run the workflow](tools/parity/README.md#start-on-one-client).

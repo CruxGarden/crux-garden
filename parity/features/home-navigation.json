@@ -43,6 +43,14 @@
         "apps",
         "photos"
       ]
+    },
+    {
+      "id": "AC-home-navigation-4",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "growth",
+      "expect": "Mark a note, review and restore it from Files, then undo without changing its Garden.",
+      "expected": ["Morning in the Garden", "Afternoon in the Garden", true]
     }
   ]
 }

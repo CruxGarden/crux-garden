@@ -7,5 +7,7 @@ cmake --build out --target crux-home -j 4
 cmake --install out --prefix "$PWD/payload/usr"
 if [[ -f runtime/home.cjs ]]; then
   "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-service
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation
 fi
 os/poc/update/install "$PWD/payload"

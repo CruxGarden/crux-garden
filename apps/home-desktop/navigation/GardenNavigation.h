@@ -331,7 +331,7 @@ public:
     }
     Q_INVOKABLE void mapCommand(QVariantMap query) {
         const auto op=query.value("op").toString();
-        if (connected && (op=="map" || op=="mark" || op=="version"))
+        if (connected && (op=="map" || op=="mark" || op=="version" || op=="restoreVersion"))
             mapRequest=send(QJsonObject::fromVariantMap(query));
     }
     QVariantMap page() const { return shown.toVariantMap(); }
