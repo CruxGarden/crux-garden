@@ -34,6 +34,10 @@ The 40 selected images are HTML/CSS design mockups using native Gyro artwork and
 - **Content leads.** Let art take over for viewing and playback. Give reading and editing generous measures and steady surfaces. Keep remote focus distinct from the persistent selection, and pair state color with a label or icon.
 - **Gyro is optional.** With AI off, preserve navigation, typed search, media, device control and events. Remove capture affordances and keep model work off. A hardware mute still allows text when AI is on. Make local and cloud destinations visible and review the scope of actions before executing them.
 
+## Plasma ambience
+
+Daniel picked the **choral pad** in Retrocausal Memories’ [Winter Ambient Music LIVESTREAM](https://www.youtube.com/watch?v=gUx-We2CTNI) for Crux Garden ambience. The stream changes. In the passage heard on December 18, soft, wordless voices seemed to swell out of a steady lower tone, then recede into it. Use that texture as the reference for the Garden itself. Keep Gyro’s rotation sound separate. Aim for a sustained, gentle feeling of anticipation, with space for rain and long stretches of stillness.
+
 ## Compare the key states
 
 | Home with AI off | Listening |

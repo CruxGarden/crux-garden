@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Plasma sound.** [The listening note](docs/projects/home/design/README.md#plasma-ambience) identifies the choral pad Daniel chose for the Garden. It is a live stream, so the link may play a different passage. No audio is bundled.
+
 **December 18 · Route transitions.** See the [motion guide](docs/projects/home/design/motion.md#route-motion) and [RouteMotion.qml](apps/home-desktop/navigation/RouteMotion.qml). The Qt scene is assembled by applying `navigation/scene.patch` and then `garden-view/live.patch` to the prepared Home scene. Keep transitions separate from route identity and storage. Leave API refreshes in place, accept visible page changes at zero visibility, and retain closing loaders until the exit finishes.
 
 The [installed journey](apps/home-desktop/navigation/HomeJourney.h) checks settings, the map, reversible panes and the selected Crux on a disposable profile. A closing modal may still own input after its parent reaches full opacity. Wait for both before injecting gestures. A sheet in its exit transition has already released the draft, so a new Gyro draft request must still be accepted. Mac desktop and device mode passed. Desktop also passed with `--reduce-motion`. All 31 source tests, workspace verification and seven strict desktop navigation criteria passed. Still check gesture feel on a physical trackpad and run on the Linux device.
