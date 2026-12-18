@@ -716,7 +716,7 @@ Item {
         Btn { text:"Browse"; visible:!ui.paneShown; onClicked:ui.setMode(ui.small?0:1) }
         Btn { text:host.paused?"Play":"Pause"; onClicked:host.paused=!host.paused }
         Btn { text:"Orbit"; visible:ui.stageWidth>420;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
-        Btn { text:"Reset"; onClicked:ui.visit(0) }
+        Btn { text:"Reset"; hint:"Reset view"; onClicked:host.resetCamera() }
     }
     Rectangle {
         visible:ui.mapShown

@@ -7,6 +7,7 @@
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QThread>
+#include <QWheelEvent>
 #include "GardenNavigation.h"
 
 // Exercise the installed scene and its real child with a temporary profile.
@@ -69,8 +70,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!choose(ids["home"].toString())) return 59;
     // Send real Qt trackpad events through the window, including its scene scale.
     QPointingDevice pad("Test trackpad", 9001, QInputDevice::DeviceType::TouchPad,
-        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 2, 0);
-    QJsonArray checks;
+        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position | QInputDevice::Capability::PixelScroll, 2, 0);
+    QPointingDevice mouse("Test wheel", 9002, QInputDevice::DeviceType::Mouse,
+        QPointingDevice::PointerType::Generic, QInputDevice::Capability::Position, 1, 3);
+    QJsonArray checks, panning;
     const auto checkMap=[&](QObject *graph) {
         auto *panel=graph->property("sidePanel").value<QQuickItem *>();
         if (!panel) return false;
@@ -85,16 +88,19 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         window->setProperty("lightChoice",original);
         if (seen.size()!=5) return false;
         auto *area=qobject_cast<QQuickItem *>(graph);
+        // A closing modal reader can still own wheel events during the fade.
+        if (!area || !wait([&]{return area->isVisible() && area->isEnabled() &&
+               area->parentItem()->opacity()==1;})) return false;
         const auto zoom=[&]{return graph->property("zoom").toReal();};
         const auto offset=[&]{return QPointF(graph->property("panX").toReal(),graph->property("panY").toReal());};
         const QPointF center(graph->property("centerX").toReal(),graph->property("centerY").toReal());
         const auto before=zoom();
         const QPointF anchor(area->width()*.8,area->height()*.4);
-        const auto gesture=[&](QPointF local, qreal delta) {
+        const auto gesture=[&](QPointF local, qreal delta, Qt::NativeGestureType action=Qt::ZoomNativeGesture) {
             const auto point=area->mapToScene(local);
-            for(auto type:{Qt::BeginNativeGesture,Qt::ZoomNativeGesture,Qt::EndNativeGesture}) {
+            for(auto type:{Qt::BeginNativeGesture,action,Qt::EndNativeGesture}) {
                 QNativeGestureEvent event(type,&pad,2,point,point,window->mapToGlobal(point),
-                    type==Qt::ZoomNativeGesture ? delta : 0,QPointF());
+                    type==action ? delta : 0,QPointF());
                 QCoreApplication::sendEvent(window,&event);
             }
         };
@@ -110,7 +116,44 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (graph->objectName()=="homeMap") capture("Zoom.png",10);
         gesture(anchor,-.2);
         checks.append(QJsonArray{int(seen.size()),enlarged,qRound(100*zoom()/before)});
-        return qAbs(zoom()-before)<.001 && offset().manhattanLength()<1;
+        if (qAbs(zoom()-before)>.001 || offset().manhattanLength()>=1) return false;
+        // Cocoa can provide pixel deltas for a conventional wheel too.
+        const auto scroll=[&](QPointF local, QPoint pixels, QPoint angles, Qt::ScrollPhase phase) {
+            const auto point=area->mapToScene(local);
+            QWheelEvent wheel(point,window->mapToGlobal(point),pixels,angles,
+                Qt::NoButton,Qt::NoModifier,phase,false,Qt::MouseEventNotSynthesized,
+                phase==Qt::NoScrollPhase ? &mouse : &pad);
+            QCoreApplication::sendEvent(window,&wheel);
+        };
+        const auto pan=[&](QPointF local) {
+            scroll(local,{},{},Qt::ScrollBegin);
+            scroll(local,{36,-22},{72,-44},Qt::ScrollUpdate);
+            scroll(local,{6,0},{12,0},Qt::ScrollMomentum);
+            scroll(local,{},{},Qt::ScrollEnd);
+        };
+        pan(panel->mapToItem(area,panel->boundingRect().center()));
+        if (offset().manhattanLength()>=1 || qAbs(zoom()-before)>.001) return false;
+        const auto identity=graph->property("currentId");
+        const auto yaw=graph->property("yaw").toReal();
+        pan(anchor);
+        const auto expected=area->mapFromScene({42,-22})-area->mapFromScene({0,0});
+        if ((offset()-expected).manhattanLength()>1 || qAbs(zoom()-before)>.001) {
+            qWarning()<<"Trackpad pan failed"<<graph->objectName()<<offset()<<expected<<zoom();
+            return false;
+        }
+        const auto moved=area->mapToScene(offset())-area->mapToScene({0,0});
+        panning.append(QJsonArray{qRound(moved.x()),qRound(moved.y()),qRound(100*zoom()/before)});
+        gesture(anchor,.25);
+        if ((offset()-(center-anchor)*.25-expected*1.25).manhattanLength()>1) return false;
+        gesture(anchor,-.2);
+        gesture(anchor,18,Qt::RotateNativeGesture);
+        if (qAbs(graph->property("yaw").toReal()-yaw)<.1 || qAbs(zoom()-before)>.001) return false;
+        scroll(anchor,{0,20},{0,120},Qt::NoScrollPhase);
+        if (zoom()<=before) return false;
+        auto target=engine.newQObject(graph);
+        target.property("resetCamera").callWithInstance(target);
+        return graph->property("currentId")==identity && qAbs(zoom()-before)<.001 &&
+               offset().manhattanLength()<1;
     };
     capture("Map.png",80);
     if (!checkMap(atlas)) return 94;
@@ -266,6 +309,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("Files.png");
     if (!checkMap(pane)) return 95;
     observed.insert("map-controls",checks);
+    observed.insert("map-pan",panning);
     filesView.property("dismissed").callWithInstance(filesView);
     if(!call("showSection",{2}) || !settled(2) || !call("visitView",{"photos"}) ||
         !wait([&]{return view.property("filesOpen").toBool() && idle();})) return 74;

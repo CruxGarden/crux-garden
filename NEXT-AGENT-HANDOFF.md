@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 18 · Garden Map and Files.** [Both views](apps/home-desktop/garden-view/GardenView.qml) share the active Home surfaces and one camera. Keep automatic link framing until the user zooms. Preserve the point under the gesture by folding the framing offset into the camera. Selecting a new Crux restores automatic framing. The sidebar retains its own scrolling. Use **B** in Home to open the map.
+**December 18 · Trackpad navigation.** [Garden Map and Files](apps/home-desktop/README.md#one-home-installation) share two-axis pan with platform momentum, anchored pinch, twist to orbit and a camera reset that preserves selection. [The installed test](apps/home-desktop/navigation/HomeJourney.h) sends synthetic trackpad and wheel events to both graphs. Wait for the view to become fully visible before wheel input. A closing modal can still intercept it. Cocoa can give ordinary wheels pixel deltas, so check the Qt device type and convert screen distances to graph coordinates. Physical gesture feel remains unverified.
+
+**December 18 · Garden Map and Files.** [Both views](apps/home-desktop/garden-view/GardenView.qml) share the active Home surfaces and one camera. Keep automatic link framing until the user pans or zooms. Preserve the point under the gesture by folding the framing offset into the camera. Selecting a new Crux restores automatic framing. The sidebar retains its own scrolling. Use **B** in Home to open the map.
 
 [Installed checks](apps/home-desktop/navigation/HomeJourney.h) send Qt native two-finger events to the actual view. Both Qt modes on Mac returned five distinct matching panel colors and a 125% to 100% zoom round trip. Workspace verification, 31 source tests and five strict desktop navigation checks passed. Native screenshots cover Dawn and Midnight. Use Cocoa in the packaged Mac build because macdeployqt omits the offscreen plugin. Physical trackpad feel and real TV input remain to be checked.
 

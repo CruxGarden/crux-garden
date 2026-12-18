@@ -89,24 +89,36 @@ Rectangle {
     property real yaw: navigator ? -.42 : 0
     property real pitch: navigator ? .23 : 0
     property Item sidePanel: fileMode ? files.sidePanel : side
-    property bool manualZoom: false
+    property bool manualCamera: false
     property real framingX: 0
     property real framingY: 0
     function zoomAt(factor,x=centerX,y=centerY) {
-        if (!isFinite(factor) || factor<=0 || factor===1) return
+        if (!isFinite(factor) || factor<=0) return
         const next=Math.max(.55,Math.min(3,zoom*factor))
         if (next===zoom) return
         const ratio=next/zoom
-        // Fold any automatic link framing into the camera at gesture start.
-        panX=x-centerX+(centerX+panX+framingX-x)*ratio
-        panY=y-centerY+(centerY+panY+framingY-y)*ratio
+        moveCamera((1-ratio)*x,(1-ratio)*y,ratio)
+    }
+    function moveCamera(dx,dy,ratio=1) {
+        if (!dx && !dy && ratio===1) return
+        orbit=false
+        // Apply the same transform to the camera and the currently drawn points.
+        // This preserves the gesture anchor even during a selection transition.
+        panX=dx+(centerX+panX+framingX)*ratio-centerX
+        panY=dy+(centerY+panY+framingY)*ratio-centerY
         framingX=framingY=0
-        manualZoom=true
-        zoom=next
-        // Move under the fingers immediately, preserving in-flight orbit easing.
+        manualCamera=true
+        zoom*=ratio
         screenPoints=screenPoints.map(p=>p && ({
-            x:x+(p.x-x)*ratio, y:y+(p.y-y)*ratio, z:p.z, k:p.k
+            x:dx+p.x*ratio, y:dy+p.y*ratio, z:p.z, k:p.k
         }))
+    }
+    function resetCamera(resetAngle=true) {
+        manualCamera=false
+        framingX=framingY=0
+        panX=panY=0
+        zoom=current===0?1:(rows[current].garden?1.27:links && relations.length?1.21:1.18)
+        if (resetAngle) { orbit=false; yaw=pitch=0 }
     }
     property real zoom: 1
     property real panX: 0
@@ -138,11 +150,7 @@ Rectangle {
         const next=Object.assign({},opened)
         for (const n of route) next[n]=true
         opened=next
-        manualZoom=false
-        framingX=framingY=0
-        panX=panY=0
-        zoom=i===0?1:(rows[i].garden?1.27:links && relations.length?1.21:1.18)
-        if (i===0) { orbit=false; yaw=pitch=0 }
+        resetCamera(i===0)
         if (fileMode && !navigator) files.selected()
         else { treeFocus.forceActiveFocus(); Qt.callLater(reveal) }
     }
@@ -193,7 +201,7 @@ Rectangle {
         const projected=Graph.project(points,yaw,pitch,fit*zoom,centerX+panX,centerY+panY,
                                       seconds,current,current===0?0:.78,mapIds)
         // Keep both endpoints in the reading area when following a reference.
-        if (!manualZoom && links && relations.length && zoom<=1.22) {
+        if (!manualCamera && links && relations.length && zoom<=1.22) {
             const ids=[current].concat(relations.map(e=>e.from===current?e.to:e.from))
             const xs=ids.map(i=>projected[i].x-panX), ys=ids.map(i=>projected[i].y-panY)
             const w=(width-gutter)*.5-92
@@ -431,14 +439,23 @@ Rectangle {
         id: mapArea
         anchors.fill: parent
         visible: win.layoutMode!==0
-        function zoomFrom(factor,x,y) {
+        function overPanel(x,y) {
             const panel=win.sidePanel
-            if (panel && panel.visible && panel.contains(panel.mapFromItem(mapArea,x,y))) return
-            win.zoomAt(factor,x,y)
+            return panel && panel.visible && panel.contains(panel.mapFromItem(mapArea,x,y))
         }
         PinchHandler {
+            id:pinch
             target:null
-            onScaleChanged:delta=>mapArea.zoomFrom(delta,centroid.position.x,centroid.position.y)
+            onScaleChanged:delta=>{
+                const p=centroid.position
+                if (!mapArea.overPanel(p.x,p.y)) win.zoomAt(delta,p.x,p.y)
+            }
+            onRotationChanged:delta=>{
+                const p=centroid.position
+                if (!delta || mapArea.overPanel(p.x,p.y)) return
+                win.orbit=false
+                win.yaw+=delta*Math.PI/180
+            }
         }
         MouseArea {
             anchors.fill: parent
@@ -455,15 +472,32 @@ Rectangle {
             onPositionChanged: mouse=>{
                 if (!pressed) return
                 const dx=mouse.x-startX, dy=mouse.y-startY
-                if (pan) { win.panX+=dx; win.panY+=dy }
+                if (pan) win.moveCamera(dx,dy)
                 else {
                     win.yaw+=dx*.006
                     win.pitch=Math.max(-1.45,Math.min(1.45,win.pitch-dy*.006))
                 }
                 startX=mouse.x; startY=mouse.y
             }
-            onDoubleClicked:win.choose(0)
-            onWheel:event=>mapArea.zoomFrom(Math.exp(event.angleDelta.y*.001),event.x,event.y)
+            onDoubleClicked:mouse=>{
+                if (!mapArea.overPanel(mouse.x,mouse.y)) win.resetCamera()
+            }
+            onWheel:event=>{
+                if (mapArea.overPanel(event.x,event.y)) {
+                    event.accepted=false
+                    return
+                }
+                // Cocoa supplies pixel deltas even for a notched mouse wheel.
+                // Native scroll deltas already include direction and momentum.
+                if (event.device.type===PointerDevice.TouchPad) {
+                    if (pinch.active) return
+                    const d=event.pixelDelta
+                    const distance=(d.x || d.y) ? d : event.angleDelta
+                    const origin=mapArea.mapFromItem(null,0,0)
+                    const end=mapArea.mapFromItem(null,distance.x,distance.y)
+                    win.moveCamera(end.x-origin.x,end.y-origin.y)
+                } else win.zoomAt(Math.exp(event.angleDelta.y*.001),event.x,event.y)
+            }
         }
         Repeater {
             model:win.screenPoints.length===win.rows.length ? win.edges.length : 0
@@ -866,7 +900,7 @@ Rectangle {
             Chip { visible:win.layoutMode!==0; text:"Links"; chosen:win.links; plain:true; onClicked:win.links=!win.links }
             Chip { visible:win.layoutMode!==0; text:"−"; hint:"Zoom out"; plain:true; onClicked:win.zoomAt(1/1.22) }
             Chip { visible:win.layoutMode!==0; text:"+"; hint:"Zoom in"; plain:true; onClicked:win.zoomAt(1.22) }
-            Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Show the whole Garden"; plain:true; onClicked:win.choose(0) }
+            Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Reset view"; plain:true; onClicked:win.resetCamera() }
         }
     }
     GardenFiles {
@@ -885,7 +919,7 @@ Rectangle {
             Label { text:"Exploring the Garden"; font.family:win.mood.display; font.pixelSize:34 }
             Label { text:"Select a pearl or a name to follow its path." }
             Label { text:"Gold threads connect a Crux to the work it uses." }
-            Label { text:"Drag to orbit. Shift-drag to pan. Pinch or scroll to zoom." }
+            Label { text:"Drag to orbit. Slide two fingers to pan. Pinch to zoom." }
             Label { text:"Drag a tree row onto a Garden to move it." }
             Label { text:"All changes stay in this sample until you close it."; color:win.mood.secondary }
             Chip { text:"Got it"; onClicked:help.close() }

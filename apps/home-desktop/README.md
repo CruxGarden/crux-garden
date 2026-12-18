@@ -17,7 +17,9 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 ## One Home installation
 
-Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. Drag to orbit and Shift-drag to pan. Pinch with two fingers on the trackpad or scroll over the graph to zoom around the pointer. The same gestures work in Files. The panels follow the lighting and weather you choose in Settings. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+
+In Garden Map and Files, slide two fingers over the graph to pan, pinch to zoom around the pointer and twist to orbit. A mouse wheel zooms. Drag empty space to orbit or hold Shift while dragging to pan. Direct manipulation pauses automatic orbit. Double-click empty space to reset the camera around the current Crux. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
 
 - **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
 - **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
@@ -197,7 +199,7 @@ opens a draft at the root and waits for confirmation. No model runs.
    Move earlier and Move later. Drop onto an existing Garden to move inside.
    Right-click, long press or choose **•••** for alternate actions. Use the
    top menu for Favorites, sorting, Trash, Undo, Paste and Swap sides.
-4. Drag the map to orbit. Shift-drag to pan. Scroll to zoom. Try Pause,
+4. Slide two fingers to pan, pinch to zoom and twist to orbit. Try Pause,
    Reset, Map only and Expand. Below 910 logical pixels use Map and Browse.
    A large Garden shows a neighborhood of up to 80 pearls, 36 when compact.
    Search and browsing still reach the whole collection.

@@ -59,6 +59,14 @@
       "test": "map-controls",
       "expect": "Follow all five lighting presets and zoom both graphs around a two-finger gesture without zooming over the sidebar.",
       "expected": [[5, 125, 100], [5, 125, 100]]
+    },
+    {
+      "id": "AC-home-navigation-6",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "map-pan",
+      "expect": "Pan both graphs with two fingers and momentum at constant scale, pinch from there, rotate, wheel zoom and reset without changing the selection.",
+      "expected": [[42, -22, 100], [42, -22, 100]]
     }
   ]
 }
