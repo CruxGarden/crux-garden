@@ -388,3 +388,72 @@ test('native and web writes respect installation-owned Crux identities', async (
   }
   assert.equal((await get()).items.length, 1);
 });
+
+test('Home routes address real imported media only, regardless of personal titles', async (t) => {
+  const { home } = await session(t);
+  const { ids, apps } = await home.navigate({ id: 1, v: 1, op: 'hello' });
+  const media = apps.filter((app) => app.collection);
+  const dir = fs.mkdtempSync(join(tmpdir(), 'media-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const urls = [
+    'one.JPG',
+    'two.flac',
+    'three.mp4',
+    'four.epub',
+    'five.ics',
+    'six.bin',
+  ].map((name) => {
+    const file = join(dir, name);
+    fs.writeFileSync(file, 'metadata only');
+    return require('node:url').pathToFileURL(file).href;
+  });
+  const read = await home.request({ op: 'read' });
+  const plan = await home.request({
+    op: 'inspect',
+    revision: read.revision,
+    id: ids.library,
+    value: { folder: false, urls },
+  });
+  assert.ifError(plan.error);
+  const result = await home.request({
+    op: 'migrate',
+    revision: plan.revision,
+    id: ids.library,
+  });
+  assert.ifError(result.error);
+  const roles = result.rows
+    .map((r) => r.collection)
+    .filter(Boolean)
+    .sort();
+  assert.deepEqual(roles, ['books', 'calendar', 'films', 'music', 'photos']);
+  assert.deepEqual(media.map((r) => r.role).sort(), roles);
+  let id = 1;
+  for (const app of apps) {
+    const { result: page } = await home.navigate({
+      id: ++id,
+      v: 1,
+      op: 'open',
+      cruxId: app.id,
+    });
+    assert.equal(page.role, app.role);
+    assert.equal(page.garden.id, ids.apps);
+  }
+  const personal = await home.request({
+    op: 'create',
+    id: ids.library,
+    revision: result.revision,
+    value: { title: 'Photos.JPG', description: 'A note' },
+  });
+  assert.ifError(personal.error);
+  assert.equal(
+    personal.rows.find((row) => row.id === personal.focus).collection,
+    undefined,
+  );
+  const { result: page } = await home.navigate({
+    id: ++id,
+    v: 1,
+    op: 'open',
+    cruxId: personal.focus,
+  });
+  assert.equal(page.role, undefined);
+});

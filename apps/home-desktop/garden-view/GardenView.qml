@@ -18,6 +18,9 @@ Rectangle {
         return files.searching && files.items[0]===29 ? "ok" : "Find from Gyro failed"
     }
     signal dismissed()
+    signal revealRequested(string identity, bool garden)
+    function openCollection(app) { files.openCollection(app) }
+    function revealInGarden() { files.revealInGarden() }
     function openDestination(id) { files.openDestination(id) }
     function openRequest(text) { files.openRequest(text) }
     readonly property var sw: Palette.swatches[1]

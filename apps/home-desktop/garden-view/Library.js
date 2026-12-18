@@ -21,14 +21,20 @@ function hidden(rows,i) {
     for (;i>0;i=rows[i].parent) if (rows[i].trashed) return true
     return false
 }
-function members(rows,parent,query="",trash=false) {
+function matches(row,q) {
+    return row.title.toLowerCase().includes(q) ||
+        (row.file==="note.txt" && (row.description || "").toLowerCase().includes(q))
+}
+function members(rows,parent,query="",trash=false,collection="",favorites=false) {
     const ids=[], q=query.toLowerCase().trim()
     rows.forEach((r,i)=>{
         if (!i) return
         if (trash) {
             if (r.trashed && !hidden(rows,r.parent)) ids.push(i)
-        } else if (q ? !hidden(rows,i) && r.title.toLowerCase().includes(q) :
-                   r.parent===parent && !r.trashed) ids.push(i)
+        } else if (q || collection || favorites) {
+            if ((!collection || r.collection===collection) && (!favorites || r.star) &&
+                !hidden(rows,i) && matches(r,q)) ids.push(i)
+        } else if (r.parent===parent && !r.trashed) ids.push(i)
     })
     return ids.sort((a,b)=>(rows[a].order ?? a)-(rows[b].order ?? b) || a-b)
 }

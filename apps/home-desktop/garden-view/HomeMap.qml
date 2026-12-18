@@ -17,6 +17,28 @@ GardenView {
     readonly property var neighbors: selected.neighbors || []
     readonly property bool narrow: width<800
     readonly property bool available: !!revision && !loading
+    function begin(id,search) {
+        query.clear()
+        browse(id)
+        if(search) query.forceActiveFocus()
+    }
+    readonly property var results: {
+        const q=query.text.trim().toLowerCase()
+        if(!q) return neighbors
+        if(!available) return []
+        const found=[]
+        rows.forEach((row,index)=>{
+            if(!row.title.toLowerCase().includes(q)) return
+            const parent=rows[row.parent]
+            found.push({group:parent?.title || "Home",index,title:row.title})
+        })
+        return found
+    }
+    function inspect(index) {
+        query.clear()
+        choose(index)
+        list.forceActiveFocus()
+    }
     function request(data) {
         loading=true
         feedback=""
@@ -100,7 +122,7 @@ GardenView {
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { text:"Close"; onClicked:atlas.dismissed() }
         Action { text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
-        Action { text:"Home"; onClicked:atlas.choose(0) }
+        Action { text:"Home"; onClicked:atlas.inspect(0) }
     }
     Rectangle {
         z:3
@@ -114,10 +136,29 @@ GardenView {
             text:atlas.selected.title || "Garden"
             font.family:atlas.mood.display; font.pixelSize:32
         }
+        C.TextField {
+            id:query; objectName:"mapSearch"
+            x:14; y:56; width:parent.width-28; height:38
+            placeholderText:"Find in Garden"; Accessible.name:placeholderText
+            font.family:atlas.mood.family; font.pixelSize:16
+            color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
+            leftPadding:14; rightPadding:14
+            background:Rectangle {
+                radius:height/2; color:atlas.mood.well
+                border.width:query.activeFocus?1:0; border.color:atlas.mood.focus
+            }
+            onAccepted:if(atlas.results.length)atlas.inspect(atlas.results[0].index)
+        }
+        Caption {
+            x:22; y:98; height:36; width:parent.width-44
+            visible:atlas.available && !!query.text.trim() && !atlas.results.length
+            text:"No matches"
+        }
         ListView {
             id:list
-            x:12; y:58; width:parent.width-24; height:parent.height-y-66
-            clip:true; model:atlas.neighbors
+            x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-60)
+            clip:true; model:atlas.results
+            Keys.onReturnPressed:if(currentItem)atlas.inspect(currentItem.modelData.index)
             section.property:"group"
             section.delegate:Caption {
                 required property string section
@@ -127,7 +168,7 @@ GardenView {
                 id:neighbor
                 required property var modelData
                 width:list.width; height:39; horizontalPadding:10
-                text:modelData.title; onClicked:atlas.choose(modelData.index)
+                text:modelData.title; onClicked:atlas.inspect(modelData.index)
                 contentItem:Caption {text:neighbor.text}
                 background:ControlFrost {
                     bright:false; hovered:neighbor.hovered; pressed:neighbor.down
@@ -166,5 +207,5 @@ GardenView {
             Action {text:"Close";onClicked:version.close()}
         }
     }
-    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible; onActivated:atlas.dismissed()}
+    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible; onActivated:query.text?query.clear():atlas.dismissed()}
 }

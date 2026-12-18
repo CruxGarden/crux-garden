@@ -78,9 +78,64 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         return pane && pane->property("expanded").toBool() &&
                pane->property("currentId").toString()==note;
     })) return 57;
-    const QJsonObject observed{{"map",QJsonArray::fromStringList(members)},
+    QJsonObject observed{{"map",QJsonArray::fromStringList(members)},
         {"return",QJsonArray{section,nav.page()["item"].toMap()["title"].toString(),
         window->findChild<QObject *>("homeFiles")->property("currentId").toString()==note}}};
+    auto *pane=window->findChild<QObject *>("homeFiles");
+    if(!pane) return 63;
+    auto *manager=pane->findChild<QObject *>("fileManager");
+    auto *search=pane->findChild<QObject *>("filesSearch");
+    auto *query=atlas->findChild<QObject *>("mapSearch");
+    if(!manager || !search || !query) return 63;
+    auto ui=engine.newQObject(manager), filesView=engine.newQObject(pane);
+    auto idle=[&]{return !manager->property("busy").toBool() && !manager->property("externalChange").toBool();};
+    if(!wait(idle)) return 64;
+    filesView.property("showCrux").callWithInstance(filesView,{false});
+    search->setProperty("text","MORNING");
+    const auto found=ui.property("items");
+    const int index=found.property(0).toInt();
+    if (found.property("length").toInt()!=1 || ui.property("rows").property(index).property("id").toString()!=note) return 65;
+    ui.property("visit").callWithInstance(ui,{index});
+    auto mutate=[&](const char *op, QJSValue value) {
+        const auto before=ui.property("revision").toString();
+        ui.property("apply").callWithInstance(ui,{op,index,value,-1});
+        return wait([&]{return idle() && ui.property("revision").toString()!=before;}) &&
+               ui.property("notice").toString().isEmpty();
+    };
+    if(!mutate("move",0) || !ui.property("canUndo").toBool()) return 66;
+    const auto parentId=[&]{
+        const auto rows=ui.property("rows");
+        return rows.property(rows.property(index).property("parent").toInt()).property("id").toString();
+    };
+    const bool moved=parentId()==ids["library"].toString();
+    if(!moved || !mutate("undo",QJSValue::NullValue) || parentId()!=garden) return 67;
+    const bool returned=parentId()==garden;
+    if(!mutate("trash",QJSValue::NullValue)) return 68;
+    search->setProperty("text","morning");
+    const bool hidden=ui.property("items").property("length").toInt()==0;
+    if(!hidden || !mutate("undo",QJSValue::NullValue)) return 69;
+    ui.property("visit").callWithInstance(ui,{index});
+    filesView.property("revealInGarden").callWithInstance(filesView);
+    if(!settled(1) || view.property("filesOpen").toBool() || nav.page()["cruxId"].toString()!=note) return 70;
+    if(!call("openMap",{true}) || !wait([&]{return atlas->property("available").toBool();})) return 71;
+    query->setProperty("text","FIRST LIGHT");
+    const auto matches=map.property("results");
+    if(matches.property("length").toInt()!=1) return 72;
+    map.property("inspect").callWithInstance(map,{matches.property(0).property("index")});
+    if(atlas->property("currentId").toString()!=note) return 73;
+    if (QCoreApplication::arguments().contains("--screenshots")) {
+        for(int i=0;i<50;i++) { QCoreApplication::processEvents(); QThread::msleep(10); }
+        window->grabWindow().save("Found.png");
+    }
+    map.property("dismissed").callWithInstance(map);
+    if(!call("showSection",{2}) || !settled(2) || !call("visitView",{"photos"}) ||
+        !wait([&]{return view.property("filesOpen").toBool() && idle();})) return 74;
+    const auto collection=ui.property("collection").property("role").toString();
+    if(collection!="photos") return 75;
+    observed.insert("find",found.property("length").toInt());
+    observed.insert("placement",QJsonArray{moved,returned});
+    observed.insert("recovery",QJsonArray{hidden,ui.property("rows").property(index).property("id").toString()==note && parentId()==garden});
+    observed.insert("collection",QJsonArray{nav.page()["role"].toString(),collection});
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

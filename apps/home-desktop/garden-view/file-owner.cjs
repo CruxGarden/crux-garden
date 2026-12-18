@@ -5,7 +5,7 @@ const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
-const { installHome, mapHome } = require('./home-graph.cjs');
+const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -249,6 +249,8 @@ async function openFiles(
           type: info.type,
           art: info.art,
           file: info.file,
+          collection:
+            info.file === 'original' ? collectionFor(r.title) : undefined,
           size: info.size,
           uses: (info.uses || [])
             .map((x) => indices.get(x))
