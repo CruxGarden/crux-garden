@@ -5,7 +5,8 @@ $target = Join-Path $env:RUNNER_TEMP 'Home graphics install'
 $archive = Join-Path $env:RUNNER_TEMP 'mesa.7z'
 $mesa = Join-Path $env:RUNNER_TEMP 'mesa'
 $uri = 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.8/mesa3d-26.2.8-release-msvc.7z'
-Invoke-WebRequest $uri -OutFile $archive -MaximumRetryCount 2
+Write-Host 'Downloading the test-only renderer'
+curl.exe --fail --location --silent --show-error --retry 2 --retry-all-errors --max-time 90 --output $archive $uri
 if ((Get-FileHash $archive).Hash -ne 'e4d6da116961fc5ab94c0b94ec3717a2f1c6fb93571d39f7544a20bb56c13c53') {
     throw 'Test renderer checksum mismatch'
 }
@@ -25,9 +26,20 @@ function Test-HomeGraphics {
         $demo = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
             -ArgumentList '--check-demo' -PassThru -Wait
         if ($demo.ExitCode -ne 0) { throw "Interactive Home check failed with $($demo.ExitCode)" }
-        $nav = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
-            -ArgumentList '--check-home-navigation' -PassThru -Wait
-        if ($nav.ExitCode -ne 0) { throw "Garden navigation failed with $($nav.ExitCode)" }
+        # Match the other installed navigation probes. Leave the two frame
+        # checks below on Mesa, without forcing every navigation tick through it.
+        $navLog = Join-Path $frames 'navigation.log'
+        Write-Host 'Checking the installed Home service and navigation'
+        try {
+            $env:QT_QUICK_BACKEND = 'software'
+            $nav = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
+                -ArgumentList '--check-home-navigation' -RedirectStandardError $navLog -PassThru -Wait
+            if ($nav.ExitCode -ne 0) { throw "Garden navigation failed with $($nav.ExitCode)" }
+        } finally {
+            Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
+            if (Test-Path $navLog) { Get-Content $navLog -Tail 30 }
+        }
+        Write-Host 'Rendering installed Home and Gyro with Mesa'
         $app = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
             -ArgumentList '--smoke-test --screenshots --eco' -PassThru -RedirectStandardError $log
         if (!$app.WaitForExit(120000)) {
