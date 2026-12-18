@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Web tooling.** The isolated WebAssembly branch now uses the same Vite 6.4.6 fix as the four-client branch. The Qt trial remains separate from React.
+
 **December 17 · [Home WebAssembly experiment](experiments/home-wasm/README.md).** Proceed with conditions. The same Qt Quick scene runs on Mac and Chrome with separate tab state. Chrome reached a median 86.45 swaps/s but missed the 20 ms p95 goal once. Verify Safari, 60 Hz pacing, size and sound before extending the experiment. No public delivery or navigation service integration.
 
 **December 14 · [Standalone team downloads](README.md#try-the-standalone-app).** Home 0.1.50 and OS Installer 0.1.37 for Apple silicon and Windows x64 are test builds from `919c8d9`. GitHub ZIP digests, embedded package hashes and SOURCE matched across all four downloads. Links expire December 21, 2026. Refresh the table with matching successful workflow runs before the next team test. Public desktop downloads remain [Fedora 44](docs/projects/linux.md). Public signing, dependency review, Mac notarization and hardware checks remain open.

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Web tooling.** The WebAssembly branch uses Vite 6.4.6 in the Node workspace. After the dependency change, npm ci, npm audit (zero findings) and npm run verify passed with Node 22.19.0. The Qt WebAssembly source and kit are unchanged. See [draft PR #9](https://github.com/CruxGarden/crux-garden/pull/9) for the separate Home client checks using the published Parity package.
+
 **December 17 · [Home WebAssembly experiment](experiments/home-wasm/README.md).** Use the build script and serve only its site directory on loopback. Qt 6.9.3 needs Emscripten 3.1.70, static Plasma and matched GLSL ES 3.00 vertex and fragment stages. The clean native checks passed. Keep audio off and repeat on Safari and a 60 Hz display.
 
 **December 14 · [Standalone team downloads](README.md#try-the-standalone-app).** Home 0.1.50 and OS Installer 0.1.37 for Apple silicon and Windows x64 are test builds from `919c8d9`. GitHub ZIP digests, embedded package hashes and SOURCE matched across all four downloads. Links expire December 21, 2026. Refresh the table with matching successful workflow runs before the next team test. Public desktop downloads remain [Fedora 44](docs/projects/linux.md). Public signing, dependency review, Mac notarization and hardware checks remain open.
