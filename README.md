@@ -41,7 +41,7 @@ On the interactive preview, open **Settings → Play demo** or press **F9** for 
 
 Use the Node version in `.nvmrc` and run `npm ci` at the repository root. Run `npm run gyro` for the WebGL reference and `npm run verify` for its typecheck and build. The Qt Quick version has its own build and CTest suite.
 
-[Parity](tools/parity/README.md) tracks shared behavior across Qt desktop, React web, Swift iOS and Kotlin Android. The pinned [npm package](https://www.npmjs.com/package/@cruxgarden/parity) supplies both `parity` and `crux-build`. Run `npm run parity -- plan` to see the requirements and `npm run verify:home` on a Mac with the Qt toolchain to exercise the desktop app. The web and mobile checks currently cover early components and models.
+[Parity](tools/parity/README.md) tracks shared behavior across Qt desktop, React web, Swift iOS and Kotlin Android. The pinned [npm package](https://www.npmjs.com/package/@cruxgarden/parity) supplies both `parity` and `crux-build`. Run `npm run parity -- plan` to see the requirements and `npm run verify:home` on a Mac with the Qt toolchain to exercise the desktop app. Open the [offline dashboard](tools/parity/README.md#open-the-dashboard) from CI to compare the results. The mobile trials use sample data until pairing is available.
 
 ## Crux Garden Home
 

@@ -22,6 +22,26 @@ checks on a Mac with the tools below. Use `npm run parity -- check` for the
 whole project. Every registered test runs against a fresh build. A planned
 case has no result. A missing required case or a failed test blocks the check.
 
+## Open the dashboard
+
+Download the `parity-<commit>` artifact from a [Home feature parity run](https://github.com/CruxGarden/crux-garden/actions/workflows/parity.yml).
+Extract it and open `parity.html` offline. The accompanying `parity.json` records
+the same checks. A planned check still needs evidence. Select a result to see
+what the client actually did.
+
+To generate the same report locally with the toolchains below, keep the files
+outside the checkout so they do not affect the Git status.
+
+```sh
+npm run --silent parity -- check --json > ../checks.json
+npm run --silent parity -- dashboard --report ../checks.json --name "Crux Garden" --out ../parity.html
+```
+
+For editing, run `npm run parity -- dashboard --serve` in a trusted checkout.
+Keep the loopback URL private. Feature creation writes to `parity/features`.
+Client launches and screenshots require [local configuration](https://github.com/CruxGarden/parity#work-locally).
+Stop the server with Ctrl+C.
+
 ## Taking a task
 
 1. Agree on the feature spec in [parity/features](../../parity/features) and

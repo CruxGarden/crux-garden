@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**Parity dashboard.** The [Home workflow](tools/parity/README.md#open-the-dashboard) uses the published CLI to compare the four clients and keep a browsable report with each check run for 14 days. Planned cases remain visible alongside verified outcomes. Local mode supports feature creation and opt-in client and screenshot commands.
+
 **Reference-first development.** Start on the most useful platform for a feature. Test a complete journey, record its outcomes in Parity, then implement the other clients with native controls and accessibility conventions. Audit each role before combining work. [Personal Files](parity/features/personal-files.json) is the first trial. [Run the workflow](tools/parity/README.md#start-on-one-client).
 
 **Files status.** Qt and local React read and change the same Garden. Find notes by text, move personal work, use Trash and restore the original placement. SwiftUI and Android menus exercise local samples. Swift and Kotlin commands also run through a test harness against the real API. The next stage is an explicitly paired mobile session with revocable grants and tests for concurrent changes. Keep mobile edits local to the trial until then. Media collections browse imported files. Playback, Games, Smart Home and live inference are separate work.

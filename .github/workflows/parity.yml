@@ -67,10 +67,13 @@ jobs:
         run: |
           if test -s "$RUNNER_TEMP/parity.json"; then
             python3 tools/parity/summary.py "$RUNNER_TEMP/parity.json" >> "$GITHUB_STEP_SUMMARY"
+            npm run --silent parity -- dashboard --report "$RUNNER_TEMP/parity.json" --name "Crux Garden" --out "$RUNNER_TEMP/parity.html"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: parity-${{ github.sha }}
-          path: ${{ runner.temp }}/parity.json
+          path: |
+            ${{ runner.temp }}/parity.json
+            ${{ runner.temp }}/parity.html
           retention-days: 14

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**Parity 0.1.0-alpha.2.** Run `npm ci` to use the pinned [release](https://github.com/CruxGarden/parity/releases/tag/v0.1.0-alpha.2). The [Home feature parity workflow](.github/workflows/parity.yml) now saves an offline HTML dashboard alongside the JSON whenever checks produce a report. [Open a report or start a private dashboard](tools/parity/README.md#open-the-dashboard). Keep local launch settings and screenshots outside Git.
+
 **Personal Files and native navigation.** The [reference journey](apps/home-desktop/navigation/HomeJourney.h) opens an isolated Home and exercises identity across the shelf, map, Files, undo, Trash and Photos. Browser history and personal changes use the [same owner](apps/home-desktop/garden-view/home.cjs). The browser can restore its most recent removal until reload or a new revision. Desktop Trash remains available. Keep migration, arbitrary paths, system actions and undo stacks off the browser transport.
 
 **Verification.** Run the [Files workflow](tools/parity/README.md#start-on-one-client). The three shared outcomes passed for all four clients. The Mac image passed five mounted checks. The workspace gate, 31 desktop source checks and 47 Files, service and browser tests passed locally. The optional iOS 26.5 Simulator and Android API 35 emulator tours moved a film from Films to Music, removed it and restored it under Music. Wait for Android package services after boot. Trial edits last only for that session. Full mobile pairing, map UI parity, physical devices and distribution remain open.
