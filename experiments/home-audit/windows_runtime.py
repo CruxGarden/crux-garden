@@ -36,7 +36,10 @@ def select_runtime(binaries, redist):
 
 def validate_inventory(rows, runtime):
     # All other DLLs must have a single SDK match. Setup creates the uninstaller.
-    expected = {"bin/crux-home.exe", "plasma/crux/plasma/plasmanative.dll", "unins000.exe"} | runtime
+    expected = {
+        "bin/crux-home.exe", "plasma/crux/plasma/plasmanative.dll", "unins000.exe",
+        "files/node.exe", "files/node_modules/better-sqlite3/prebuilds/win32-x64.node",
+    } | runtime
     unknown = set()
     for path, status, *_ in rows:
         path = path.lower()
@@ -63,7 +66,7 @@ def main():
     check.add_argument("runtime", type=Path)
     args = parser.parse_args()
     if args.command == "deploy":
-        binaries = [p for p in args.tree.rglob("*") if p.suffix.lower() in (".exe", ".dll")]
+        binaries = [p for p in args.tree.rglob("*") if p.suffix.lower() in (".exe", ".dll", ".node")]
         for source in select_runtime(binaries, args.redist):
             print(f"Deploying {source.name}")
             shutil.copyfile(source, args.tree / "bin" / source.name)

@@ -30,9 +30,14 @@ class WindowsRuntimeTest(unittest.TestCase):
     def test_excluded_files_and_missing_inventory(self):
         rows = [("bin/Qt6Core.dll", "name match"), ("bin/crux-home.exe", "unmatched"),
                 ("bin/msvcp140.dll", "unmatched"), ("unins000.exe", "unmatched"),
-                ("plasma/Crux/Plasma/plasmanative.dll", "unmatched")]
+                ("plasma/Crux/Plasma/plasmanative.dll", "unmatched"),
+                ("files/node.exe", "unmatched"),
+                ("files/node_modules/better-sqlite3/prebuilds/win32-x64.node", "unmatched")]
         validate_inventory(rows, {"bin/msvcp140.dll"})
-        for path, status in [("bin/dxil.dll", "unmatched"), ("bin/qmltooling/tool.dll", "name match"),
+        for missing in rows[-2:]:
+            with self.subTest(missing=missing):
+                self.assertRaises(ValueError, validate_inventory, [r for r in rows if r != missing], {"bin/msvcp140.dll"})
+        for path, status in [("files/other.node", "unmatched"),("bin/dxil.dll", "unmatched"), ("bin/qmltooling/tool.dll", "name match"),
                              ("bin/other.dll", "unmatched"), ("bin/Qt6Other.dll", "ambiguous")]:
             with self.subTest(path=path):
                 self.assertRaises(ValueError, validate_inventory, rows + [(path, status)], {"bin/msvcp140.dll"})
