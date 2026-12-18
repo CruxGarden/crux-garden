@@ -5,18 +5,44 @@
     {
       "id": "AC-home-navigation-1",
       "level": "ui",
-      "require": ["desktop"],
+      "require": [
+        "desktop"
+      ],
       "test": "map",
       "expect": "Enter the live Garden Map and find the Home destinations through Gardens.",
-      "expected": ["Apps", "Gyro", "Library", "Settings"]
+      "expected": [
+        "Apps",
+        "Gyro",
+        "Library",
+        "Settings"
+      ]
     },
     {
       "id": "AC-home-navigation-2",
       "level": "ui",
-      "require": ["desktop"],
+      "require": [
+        "desktop"
+      ],
       "test": "return",
       "expect": "Open Apps from the map and go back to the same personal Crux in Library and Files.",
-      "expected": ["apps", "First light", true]
+      "expected": [
+        "apps",
+        "First light",
+        true
+      ]
+    },
+    {
+      "id": "AC-home-navigation-3",
+      "level": "ui",
+      "require": [
+        "desktop"
+      ],
+      "test": "collection",
+      "expect": "Open Photos from Apps and reach the personal Photos collection.",
+      "expected": [
+        "apps",
+        "photos"
+      ]
     }
   ]
 }

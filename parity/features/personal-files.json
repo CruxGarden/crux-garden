@@ -1,0 +1,36 @@
+{
+  "title": "Find, move and recover personal work",
+  "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
+  "criteria": [
+    {
+      "id": "AC-personal-files-1",
+      "level": "logic",
+      "require": "all",
+      "test": "find",
+      "expect": "A case-insensitive note body search for MORNING finds only First light in Observatory.",
+      "expected": 1
+    },
+    {
+      "id": "AC-personal-files-2",
+      "level": "logic",
+      "require": "all",
+      "test": "placement",
+      "expect": "Move that Crux to Library and back to Observatory without changing its identity.",
+      "expected": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "AC-personal-files-3",
+      "level": "logic",
+      "require": "all",
+      "test": "recovery",
+      "expect": "Trash hides the note from search. Restoring recovers the same identity and placement.",
+      "expected": [
+        true,
+        true
+      ]
+    }
+  ]
+}

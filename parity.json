@@ -18,7 +18,8 @@
       ],
       "paths": [
         "apps/home-web/",
-        "tools/parity/probes/react.tsx"
+        "tools/parity/probes/react.tsx",
+        "tools/parity/probes/files/browser.cjs"
       ]
     },
     "ios": {
@@ -28,7 +29,8 @@
       "paths": [
         "apps/home-ios/",
         "tools/parity/probes/main.swift",
-        "tools/parity/probes/garden/main.swift"
+        "tools/parity/probes/garden/main.swift",
+        "tools/parity/probes/files/main.swift"
       ]
     },
     "android": {
@@ -38,14 +40,17 @@
       "paths": [
         "apps/home-android/",
         "tools/parity/probes/Lighting.kt",
-        "tools/parity/probes/garden/Garden.kt"
+        "tools/parity/probes/garden/Garden.kt",
+        "tools/parity/probes/files/Files.kt"
       ]
     }
   },
   "contract": [
     "tools/parity/probes.py",
     "tools/parity/garden.py",
-    "tools/parity/home_navigation.py"
+    "tools/parity/home_navigation.py",
+    "tools/parity/files.py",
+    "tools/parity/files.cjs"
   ],
   "integration": [
     "tools/parity/pairs/"
@@ -166,6 +171,17 @@
       "level": "ui",
       "target": "desktop",
       "environment": "Installed Qt Home · local API and Garden Map",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/home_navigation.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Installed Qt Home · local API · macOS",
       "command": [
         "python3",
         "-B",
