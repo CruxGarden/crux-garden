@@ -27,7 +27,8 @@
       ],
       "paths": [
         "apps/home-ios/",
-        "tools/parity/probes/main.swift"
+        "tools/parity/probes/main.swift",
+        "tools/parity/probes/garden/main.swift"
       ]
     },
     "android": {
@@ -36,7 +37,8 @@
       ],
       "paths": [
         "apps/home-android/",
-        "tools/parity/probes/Lighting.kt"
+        "tools/parity/probes/Lighting.kt",
+        "tools/parity/probes/garden/Garden.kt"
       ]
     }
   },
@@ -130,6 +132,28 @@
       "level": "ui",
       "target": "desktop",
       "environment": "Qt Home · offscreen mouse clicks",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "logic",
+      "target": "ios",
+      "environment": "iOS typecheck · Swift on macOS",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "garden-view",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin on JVM",
       "command": [
         "python3",
         "-B",

@@ -41,3 +41,15 @@ class LightingTests(unittest.TestCase):
                     'HOME_LIGHTING ' + json.dumps([[195, 'Night', True]] * 12)]:
             with self.assertRaises(ValueError):
                 observation(out)
+
+
+class GardenTests(unittest.TestCase):
+    def test_mobile_navigation_requires_logic_without_claiming_ui(self):
+        spec = json.loads((ROOT / 'parity/features/garden-view.json').read_text())
+        manifest = json.loads((ROOT / 'parity.json').read_text())
+        for target in ('ios', 'android'):
+            criteria = {c['test'] for c in spec['criteria'] if target in c['require']}
+            self.assertEqual(criteria, {'links', 'path', 'back', 'move', 'search', 'preview'})
+            levels = [r['level'] for r in manifest['runners']
+                      if r['feature'] == 'garden-view' and r['target'] == target]
+            self.assertEqual(levels, ['logic'])
