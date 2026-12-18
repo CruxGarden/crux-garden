@@ -22,18 +22,21 @@ async function setup(t, progress) {
     if (service) await service.close();
   });
   const get = (i) => data.rows[i];
-  async function send(op, i = 0, value, fail = false, override = {}) {
+  async function send(op, i = 0, value, fail = false, override = {}, signal) {
     const { id, parent } = get(i);
     if (op === 'move' || op === 'before' || op === 'duplicate')
       value = get(value).id;
-    data = await service.request({
-      op,
-      id,
-      value,
-      revision: data.revision,
-      expectedParent: get(parent)?.id,
-      ...override,
-    });
+    data = await service.request(
+      {
+        op,
+        id,
+        value,
+        revision: data.revision,
+        expectedParent: get(parent)?.id,
+        ...override,
+      },
+      signal,
+    );
     if (fail) assert.ok(data.error);
     else assert.ifError(data.error);
     return data;
@@ -922,3 +925,142 @@ for (const op of ['duplicate', 'trash', 'move']) {
     },
   );
 }
+
+for (const replacement of ['missing', 'new folder', 'nested folder', 'link']) {
+  test(
+    'Migrate pauses safely across source replacement: ' + replacement,
+    async (t) => {
+      const pause = new AbortController();
+      const { source, base, send, restart } = await setup(t, (done) => {
+        if (done === 2) pause.abort();
+      });
+      const nested = join(source, 'album');
+      fs.mkdirSync(nested);
+      fs.writeFileSync(join(source, 'a.txt'), 'already saved');
+      const file = join(nested, 'track.bin');
+      const bytes = Buffer.from([7, 0, 255, 10]);
+      fs.writeFileSync(file, bytes);
+      await send('inspect', 1, { urls: [url(source)], folder: true });
+      const paused = await send('migrate', 1, null, false, {}, pause.signal);
+      assert.equal(paused.migration.completed, 2);
+      assert.equal(paused.rows[28].title, 'a.txt');
+      const moved = replacement === 'nested folder' ? nested : source;
+      const away = join(base, 'parked');
+      fs.renameSync(moved, away);
+      const saved = join(
+        away,
+        ...(moved === source ? ['album'] : []),
+        'track.bin',
+      );
+      if (replacement === 'link') fs.symlinkSync(away, moved, 'dir');
+      else if (replacement !== 'missing') {
+        // Give the replacement exactly the same bytes, timestamp and file identity.
+        fs.mkdirSync(nested, { recursive: true });
+        fs.linkSync(saved, file);
+      }
+      await restart();
+      const blocked = await send('migrate', 1, null, true);
+      assert.match(blocked.error, /original folder/i);
+      assert.equal(blocked.migration.completed, 2);
+      assert.deepEqual(blocked.rows, paused.rows);
+      if (replacement === 'link') {
+        const kept = await send('cancel');
+        assert.equal(kept.migration, null);
+        assert.deepEqual(kept.rows, paused.rows);
+        assert.equal(fs.lstatSync(moved).isSymbolicLink(), true);
+        assert.deepEqual(fs.readFileSync(saved), bytes);
+        return;
+      }
+      if (replacement !== 'missing')
+        fs.renameSync(moved, join(base, 'replacement'));
+      fs.renameSync(away, moved);
+      await restart();
+      const done = await send('migrate', 1);
+      assert.equal(done.migration, null);
+      assert.equal(done.rows.length, 31);
+      assert.deepEqual(done.rows.slice(0, 29), paused.rows);
+      assert.equal(done.rows[29].parent, 27);
+      assert.equal(done.rows[30].parent, 29);
+      const output = join(base, 'out.bin');
+      await send('export', 30, url(output));
+      assert.deepEqual(fs.readFileSync(output), bytes);
+      assert.deepEqual(fs.readFileSync(file), bytes);
+    },
+  );
+}
+
+test('Migrate retries a restored source after changed bytes with unchanged size and mtime', async (t) => {
+  const { source, base, send, restart } = await setup(t);
+  const file = join(source, 'entry.txt');
+  const write = (value) => {
+    fs.writeFileSync(file, value);
+    fs.utimesSync(file, 1700000000, 1700000000);
+  };
+  write('first');
+  await send('inspect', 1, { urls: [url(file)], folder: false });
+  write('other');
+  const blocked = await send('migrate', 1, null, true);
+  assert.equal(blocked.rows.length, 27);
+  assert.equal(blocked.migration.completed, 0);
+  write('first');
+  await restart();
+  const done = await send('migrate', 1);
+  assert.equal(done.rows.length, 28);
+  assert.equal(done.migration, null);
+  const output = join(base, 'out');
+  await send('export', 27, url(output));
+  assert.equal(fs.readFileSync(output, 'utf8'), 'first');
+});
+
+test('Migrate keeps verified copies if an older checkpoint lacks folder identities', async (t) => {
+  const dir = temp(t),
+    source = temp(t);
+  const paths = ['first', 'second'].map((name) => join(source, name));
+  for (const file of paths) fs.writeFileSync(file, 'sample');
+  const pause = new AbortController();
+  const owner = await openFiles(api, dir, () => pause.abort());
+  let snapshot;
+  try {
+    const { rows, revision } = await owner.request({ op: 'read' });
+    const id = rows[1].id;
+    const review = await owner.request({
+      op: 'inspect',
+      id,
+      revision,
+      value: { urls: paths.map(url), folder: false },
+    });
+    snapshot = await owner.request(
+      { op: 'migrate', id, revision: review.revision },
+      pause.signal,
+    );
+    assert.equal(snapshot.migration.completed, 1);
+  } finally {
+    await owner.close();
+  }
+  const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  try {
+    const { key } = require('./migrate.cjs');
+    const checkpoint = JSON.parse(
+      (await db.listSettings()).find((x) => x.key === key).value,
+    );
+    for (const item of checkpoint.entries) delete item.file.folders;
+    await db.putSetting(key, JSON.stringify(checkpoint));
+  } finally {
+    await db.close();
+  }
+  const fresh = await openFiles(api, dir);
+  t.after(() => fresh.close());
+  const before = await fresh.request({ op: 'read' });
+  const stop = await fresh.request({
+    op: 'migrate',
+    revision: before.revision,
+  });
+  assert.match(stop.error, /review the source/i);
+  assert.equal(stop.migration.completed, 1);
+  const kept = await fresh.request({ op: 'cancel', revision: stop.revision });
+  assert.ifError(kept.error);
+  assert.equal(kept.migration, null);
+  assert.deepEqual(kept.rows, snapshot.rows);
+  for (const file of paths)
+    assert.equal(fs.readFileSync(file, 'utf8'), 'sample');
+});

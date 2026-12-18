@@ -13,6 +13,41 @@ const {
 } = require('../../../packages/migration-engine/src/files.ts');
 const idle = () => {};
 const key = 'files:migrate:1';
+// Reusing a path after a pause does not guarantee it still refers to the
+// selected folder. Bind every ancestor of a reviewed file, including the
+// selected root. Keep full-width device/inode numbers out of JSON.
+async function folderFingerprint(root, name) {
+  const digest = createHash('sha256');
+  let dir = root;
+  const parts = name.split('/');
+  parts.pop();
+  for (const part of ['', ...parts]) {
+    dir = path.join(dir, part);
+    const stat = await fs.promises.lstat(dir, { bigint: true });
+    if (!stat.isDirectory()) throw Error('Expected a regular folder.');
+    digest.update(`${stat.dev}:${stat.ino}/`);
+  }
+  return digest.digest('hex');
+}
+
+async function checkSource(root, file, reviewing = false) {
+  if (!file?.folders)
+    throw Error('Keep completed copies and review the source again.');
+  try {
+    const source = await checkedPath(root, file.path);
+    if (
+      (await folderFingerprint(root, file.path)) !== file.folders ||
+      !(await fs.promises.lstat(source)).isFile()
+    )
+      throw Error();
+  } catch {
+    if (reviewing) throw Error('Source changed. Choose the files again.');
+    throw Error(
+      'Restore the original folder and files, then choose Resume. Or keep completed copies and review the source again.',
+    );
+  }
+}
+
 async function inspect(profile, urls, folder, destination) {
   const paths = urls.map(fileURLToPath);
   if (
@@ -64,8 +99,14 @@ async function inspect(profile, urls, folder, destination) {
     const parent = garden(
       [...(folder ? [path.basename(root)] : []), ...parts].join('/'),
     );
-    const sha256 = await hashFile(await checkedPath(root, f.path), idle);
-    entries.push({ title, parent, id: randomUUID(), file: { ...f, sha256 } });
+    const source = await checkedPath(root, f.path);
+    const file = {
+      ...f,
+      folders: await folderFingerprint(root, f.path),
+      sha256: await hashFile(source, idle),
+    };
+    await checkSource(root, file, true);
+    entries.push({ title, parent, id: randomUUID(), file });
   }
   return {
     root,
@@ -141,6 +182,12 @@ async function transfer({ job, db, dir, scope, store, put, progress, signal }) {
         throw Error(
           'A migrated item is missing. Review the copies before starting again.',
         );
+      // A new Garden immediately precedes its first leaf. Check that leaf
+      // before creating empty ancestors. Already verified copies never need
+      // the source, even after a crash between create and checkpoint.
+      const nextFile =
+        file || job.entries.slice(index + 1).find((e) => e.file)?.file;
+      await checkSource(job.root, nextFile);
       const input = {
         ...scope,
         id,
@@ -151,6 +198,7 @@ async function transfer({ job, db, dir, scope, store, put, progress, signal }) {
       };
       if (file) {
         const copy = await preserve(job.root, stage, file, idle);
+        await checkSource(job.root, file);
         if (copy.sha256 !== file.sha256)
           throw Error('The source changed. Review it again.');
         const bytes = fs.readFileSync(await checkedPath(stage, file.path));

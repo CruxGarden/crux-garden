@@ -281,7 +281,7 @@ export async function preserveStream(
 export async function preserve(
   root: string,
   destination: string,
-  entry: FileEntry,
+  entry: FileEntry & { sha256?: string },
   stop: () => void,
 ) {
   const source = await checkedPath(root, entry.path);
@@ -303,6 +303,10 @@ export async function preserve(
       input.createReadStream({ autoClose: false }),
       stop,
       async (digest) => {
+        // Reject a changed source before linking the temporary file into
+        // staging. A failed attempt must not block retry with the original.
+        if (entry.sha256 !== undefined && entry.sha256 !== digest)
+          throw new Error(`Source changed: ${entry.path}`);
         const after = await input.stat();
         if (
           after.size !== entry.size ||

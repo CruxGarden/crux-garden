@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Migrate source changes](apps/home-desktop/README.md#migrate-on-desktop).** Paused desktop jobs check the selected folder and nested folders before adding new items. A moved folder can be returned to its original location. A replacement folder stops the transfer even if it contains the same files. Rejected bytes no longer block a retry with the original. Changing a mounted volume’s identity can require a fresh review. Physical drive removal during a write still needs testing.
+
 **December 18 · [Desktop recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Files now rejects a command captured before a restart. A lost reply could previously let the same Copy request run twice. Tests interrupt the owner immediately after the transaction commits and verify membership, replay refusal and exported bytes. Reopen the app to review the result before issuing a new command. The preview has no persistent Undo or automatic retry.
 
 **December 18 · [Compact iPhone trial](tools/parity/README.md#compact-ios-trial).** SwiftUI and Kotlin now demonstrate the same read-only journey from a film to its score through the Garden. The iPhone test also opens the score, returns twice and switches to Browse at the original film. Both trials use generated illustrations and the bundled Qt sample. Keep real files on the desktop, with phone UI coverage, physical testing and full ports open.

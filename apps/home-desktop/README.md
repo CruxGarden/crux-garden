@@ -244,9 +244,17 @@ and discard its private staging files. Originals stay in place.
 After an interruption, reopen Files and choose **Resume**. The owner verifies
 previous copies against their original location, identity and content, including
 a copy saved just before the interruption. Only the remaining files need the
-source. If storage fills, make room and retry. If a copy or source changed,
-choose **Keep completed copies** and review the destination before selecting
-the remaining files again. Starting a new job reserves new identities.
+source. If storage fills, make room and retry.
+
+If the source moved, restore the original folder at the original location
+and choose **Resume**. Files checks each containing folder and the file
+contents. A different folder with the same name can’t take its place.
+Restoring the original bytes and modification time lets a rejected file
+retry without overwriting anything. If the drive’s identity changed, the
+original is unavailable, or a transfer started in an older preview without
+folder checks, choose **Keep completed copies**. Review the destination,
+then select only the remaining files for a new job. Starting a new job
+reserves new identities.
 
 Use test copies. Limit each batch to 500 regular files from one folder or one
 folder tree, 32 MiB each. The profile holds 1,024 items including Trash. Empty
