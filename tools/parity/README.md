@@ -75,8 +75,38 @@ Estuary with its ancestors. Moves and Undo touch only the synthetic snapshot.
 The actions run on macOS and the JVM during normal checks. A separate local
 trial ran the [Swift probe](probes/garden/main.swift) with the iOS Simulator
 SDK and the [Kotlin probe](probes/garden/Garden.kt) as DEX on an Android
-emulator. These observations cover model state. Keep both UI criteria planned
-until there is real interaction with each client.
+emulator. These observations cover model state.
+
+### Compact Android trial
+
+The optional [Android trial](../../apps/home-android/trial/GardenTrial.kt)
+uses native controls and draws a projected one-hop map with straight lines
+and tappable pearls. It reads only the bundled sample. The local APK asks
+for no permissions and has a temporary signing key. Each build has a new
+identity for signing. Use a disposable emulator and keep this out of releases.
+
+On an Apple silicon Mac, set ANDROID_HOME and JAVA_HOME. Install Android
+platform 35, Build Tools 36.0.0, platform tools, the emulator and the arm64
+Google Play API 35 image. Use Kotlin 2.1.21, or point KOTLINC to Android
+Studio’s compiler script. Reserve port 5582 and at least 8 GiB for the
+temporary device. With BUILD_CLI set as in the Build section below, run
+
+```sh
+export GARDEN_ANDROID_OUTPUT="$(mktemp -d)/trial"
+node "$BUILD_CLI" run android-trial --json
+```
+
+The [check](android-trial.py) builds the APK, starts an isolated virtual
+device, verifies its identity and sends Android input events to controls
+located through the accessibility hierarchy. It checks the selected film,
+preview, Map, score and system Back. Results include eight screenshots and
+`build/GardenTrial.apk` under GARDEN_ANDROID_OUTPUT. Omit the variable to
+discard the trial after testing. The emulator is removed either way.
+
+The separate trial does not count as a required Android UI runner. It needs
+a local SDK and covers part of the navigation contract. Promotion to a
+Garden, resizing, full 3D interactions, hardware performance, system file
+access and integration with the household owner remain open.
 
 ## CI and reports
 

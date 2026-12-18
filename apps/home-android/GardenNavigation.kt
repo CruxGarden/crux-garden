@@ -27,6 +27,7 @@ class GardenNavigation(entries: List<GardenItem>) {
         }
     }
 
+    val canGoBack get() = previewing || history.isNotEmpty()
     val current get() = items.getValue(selection)
     val linked get() = current.links.map { items.getValue(it) }
 

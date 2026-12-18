@@ -1,0 +1,132 @@
+"""Optional compact UI smoke test. Boot a new disposable AVD and never use a personal device."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+SDK = Path(os.environ['ANDROID_HOME']).resolve()
+PORT = '5582'
+SERIAL = f'emulator-{PORT}'
+ADB = SDK / 'platform-tools/adb'
+PACKAGE = 'garden.crux.navigationtrial'
+
+
+def devices():
+    return subprocess.check_output([ADB, 'devices'], text=True, timeout=15)
+
+
+def call(*args):
+    return subprocess.check_output([ADB, '-s', SERIAL, *args], text=True, timeout=35).strip()
+
+
+def check(out):
+    def screen(name, heading, context):
+        time.sleep(.45)
+        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
+        root = ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
+        texts = [n['text'] for n in nodes if n['text']]
+        if heading not in texts or context not in texts:
+            raise ValueError(f'Expected {heading} in {context}, observed {texts}')
+        png = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap', '-p'], timeout=20)
+        (out / f'{name}.png').write_bytes(png)
+        return nodes
+
+    def tap(name):
+        match, = [n for n in tree if n['content-desc'] == name and n['clickable'] == 'true']
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', match['bounds']))
+        if min(x2 - x1, y2 - y1) < 126:  # 48 dp at 420 dpi
+            raise ValueError(f'Undersized control {name}')
+        call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+
+    def require_selected(name):
+        if not any(n['content-desc'] == name and n['selected'] == 'true' for n in tree):
+            raise ValueError(f'Lost map selection {name}')
+
+    if 'Success' not in call('install', str(out / 'build/GardenTrial.apk')):
+        raise RuntimeError('Could not install fixture')
+    call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial')
+    time.sleep(1)
+    tree = screen('home', 'My Garden', 'Files')
+    tap('Films')
+    tree = screen('films', 'Films', 'My Garden')
+    film = 'Across the Stillwater'
+    location = 'My Garden   ›   Films'
+    tap(film)
+    tree = screen('film', film, location)
+    tap('Open')
+    tree = screen('preview', film, 'Preview')
+    tap('Back')
+    tree = screen('return', film, location)
+    tap('Map')
+    tree = screen('map', film, location)
+    require_selected(film)
+    tap('Tidal Forms')
+    tree = screen('score', 'Tidal Forms', 'My Garden   ›   Music')
+    require_selected('Tidal Forms')
+    call('shell', 'input', 'keyevent', 'BACK')
+    tree = screen('restored', film, location)
+    require_selected(film)
+    print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
+
+
+def trial(work, out):
+    if SERIAL in devices():
+        raise RuntimeError(f'{SERIAL} already in use')
+    name = f'GardenTrial{os.getpid()}'
+    avd = work / f'{name}.avd'
+    avd.mkdir()
+    (work / f'{name}.ini').write_text(f'avd.ini.encoding=UTF-8\npath={avd}\ntarget=android-35\n')
+    (avd / 'config.ini').write_text(f"""AvdId={name}
+avd.ini.displayname={name}
+abi.type=arm64-v8a
+hw.cpu.arch=arm64
+hw.cpu.ncore=2
+hw.device.name=pixel_8
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.ramSize=2048
+image.sysdir.1=system-images/android-35/google_apis_playstore/arm64-v8a/
+tag.id=google_apis_playstore
+tag.ids=google_apis_playstore
+""")
+    with (out / 'emulator.log').open('w') as log:
+        emulator = subprocess.Popen(
+            [SDK / 'emulator/emulator', '-avd', name, '-port', PORT, '-no-window', '-no-audio',
+             '-no-snapshot', '-no-boot-anim', '-gpu', 'swiftshader_indirect', '-camera-back', 'none',
+             '-camera-front', 'none'], env=dict(os.environ, ANDROID_AVD_HOME=str(work)),
+            stdout=log, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(120):
+                if emulator.poll() is not None:
+                    raise RuntimeError((out / 'emulator.log').read_text()[-850:])
+                if SERIAL + '\tdevice' in devices():
+                    if call('emu', 'avd', 'name').splitlines()[0] != name:
+                        raise RuntimeError('Unexpected emulator identity')
+                    if call('shell', 'getprop', 'sys.boot_completed') == '1':
+                        check(out)
+                        return
+                time.sleep(1)
+            raise TimeoutError('Emulator boot timed out')
+        finally:
+            if emulator.poll() is None:
+                emulator.terminate()
+                try:
+                    emulator.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    emulator.kill()
+                    emulator.wait()
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='garden-trial-') as scratch:
+        work = Path(scratch)
+        output = Path(os.environ.get('GARDEN_ANDROID_OUTPUT', work / 'output')).resolve()
+        output.mkdir()
+        subprocess.run([ROOT / 'apps/home-android/trial/build', output / 'build'], cwd=ROOT, check=True)
+        trial(work, output)
