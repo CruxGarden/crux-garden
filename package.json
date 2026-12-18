@@ -23,7 +23,7 @@
     "test:garden": "node --test tools/parity/garden.test.mjs"
   },
   "devDependencies": {
-    "vite": "6.4.3",
+    "vite": "6.4.6",
     "esbuild": "0.25.12",
     "typescript": "5.9.3",
     "@vitejs/plugin-react": "4.7.0",

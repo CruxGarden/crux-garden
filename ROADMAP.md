@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Web workspace.** Updated the [Vite development dependency](package.json) and [lockfile](package-lock.json) from 6.4.3 to 6.4.6 for the [Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7). The monorepo npm audit dropped from one critical dependency to zero reported findings. The Gyro WebGL study loaded in Chromium from the development server and built preview. The public site and native packages are separate and unchanged.
+
 **December 18 · [Migrate source changes](apps/home-desktop/README.md#migrate-on-desktop).** Paused desktop jobs check the selected folder and nested folders before adding new items. A moved folder can be returned to its original location. A replacement folder stops the transfer even if it contains the same files. Rejected bytes no longer block a retry with the original. Changing a mounted volume’s identity can require a fresh review. Physical drive removal during a write still needs testing.
 
 **December 18 · [Desktop recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Files now rejects a command captured before a restart. A lost reply could previously let the same Copy request run twice. Tests interrupt the owner immediately after the transaction commits and verify membership, replay refusal and exported bytes. Reopen the app to review the result before issuing a new command. The preview has no persistent Undo or automatic retry.
