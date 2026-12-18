@@ -1,0 +1,402 @@
+#pragma once
+#include <QAbstractListModel>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QTimer>
+
+// This model owns visits, not placement. The running scene accepts a staged
+// answer at the invisible point of its normal shelf transition.
+class GardenNavigation final : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap page READ page NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(bool canBack READ canBack NOTIFY changed)
+    Q_PROPERTY(bool canForward READ canForward NOTIFY changed)
+    Q_PROPERTY(int count READ count NOTIFY changed)
+    Q_PROPERTY(QString route READ route NOTIFY changed)
+    struct Visit {
+        QString route, after, focus;
+        bool contents = false, chooseParent = false;
+    };
+    enum Mode { Push, Replace, Back, Forward };
+    QList<Visit> past, future;
+    Visit current, requested;
+    Mode mode = Replace;
+    int choiceStart = 0;
+    QJsonArray rows, shortcuts;
+    QJsonObject shown, staged;
+    QString profile, message, film, films;
+    QLockFile lock;
+    QProcess child;
+    QByteArray input;
+    QTimer timeout;
+    int serial = 0, pending = 0, edit = 0;
+    bool connected = false, dirty = false;
+    static constexpr int maxBytes = 256 * 1024;
+
+    void fail(QString text = QStringLiteral("Garden unavailable")) {
+        pending = edit = 0;
+        staged = {};
+        timeout.stop();
+        message = text;
+        emit cancelled();
+        emit changed();
+    }
+    void start() {
+        if (child.state() != QProcess::NotRunning)
+            return;
+        input.clear();
+        connected = dirty = false;
+        message.clear();
+        child.start(HOME_NODE, {HOME_HOST, HOME_API, profile});
+        timeout.start();
+        emit changed();
+    }
+    int send(QJsonObject data) {
+        data.insert("v", 1);
+        data.insert("id", ++serial);
+        child.write(QJsonDocument(data).toJson(QJsonDocument::Compact) + "\n");
+        timeout.start();
+        return serial;
+    }
+    static QString home(QString id) { return "/home?garden=" + id; }
+    static QString detail(QString id, QString garden) { return "/c/" + id + "?garden=" + garden; }
+    void request(Visit visit, Mode action) {
+        if (!connected || edit)
+            return;
+        QJsonObject query{{"op", "open"}};
+        if (!parse(visit.route, query))
+            return fail();
+        if (!visit.after.isEmpty())
+            query.insert("after", visit.after);
+        mode = action;
+        requested = visit;
+        staged = {};
+        message.clear();
+        pending = send(query);
+        emit cancelled();
+        emit changed();
+    }
+    void receive(const QJsonObject &packet) {
+        if (packet["v"].toInt() != 1) {
+            child.kill();
+            return;
+        }
+        if (packet["event"] == "ready") {
+            auto ids = packet["shortcuts"].toArray();
+            if (ids.size() != 3 || (!shortcuts.isEmpty() && ids != shortcuts)) {
+                child.kill();
+                return;
+            }
+            shortcuts = ids;
+            film = packet["film"].toString();
+            films = packet["films"].toString();
+            connected = true;
+            if (current.route.isEmpty())
+                current.route = "/home";
+            request(current, Replace);
+            return;
+        }
+        if (packet["event"] == "invalidate") {
+            if (pending || edit)
+                dirty = true;
+            else
+                request(current, Replace);
+            return;
+        }
+        const int id = packet["id"].toInt();
+        auto result = packet["result"].toObject();
+        if (edit && id == edit) {
+            edit = 0;
+            dirty = false;
+            if (!result.contains("id")) {
+                requested = current;
+                mode = Replace;
+                return fail("Change unavailable");
+            }
+            request(current, Replace);
+            return;
+        }
+        if (!pending || id != pending)
+            return;
+        timeout.stop();
+        if (dirty) {
+            dirty = false;
+            request(requested, mode);
+            return;
+        }
+        auto status = result["status"].toString();
+        if (status == "unplaced")
+            return fail("This item has no Garden");
+        // When the chain ends at a fork, Up asks for a parent. Resolve
+        // again so a move between the original visit and Up is respected.
+        if (requested.chooseParent && status == "ready") {
+            auto choices = result["containers"].toArray();
+            if (result["chain"].toArray().size() == 1 && choices.size() > 1) {
+                status = "choose";
+                result = {{"status", status}, {"choices", choices}};
+            } else
+                requested.chooseParent = false;
+        }
+        if (status == "choose") {
+            QJsonArray options;
+            const auto list = result["choices"].toArray();
+            for (int i = 0; i < qMin(4, int(list.size())); ++i)
+                options.append(list.at(i));
+            result.insert("items", options);
+            if (list.size() > 4)
+                result.insert("next", "choice");
+            result.insert("breadcrumb", "Choose a Garden");
+            result.insert("tab", 1);
+        } else if (status == "ready") {
+            const auto garden = result["garden"].toObject()["id"].toString();
+            const auto item = result["cruxId"].toString();
+            requested.route = item.isEmpty() ? home(garden) : detail(item, garden);
+            QStringList titles;
+            QString up;
+            int section = 0;
+            for (auto entry : result["chain"].toArray()) {
+                auto row = entry.toObject();
+                if (row["id"] == shortcuts[1])
+                    section = 1;
+                if (row["id"] == shortcuts[2])
+                    section = 2;
+                titles << (row["id"] == shortcuts[0] ? "Home" : row["title"].toString());
+            }
+            auto chain = result["chain"].toArray();
+            if (item.isEmpty()) {
+                up = chain.size() > 1 ? home(chain.at(chain.size() - 2).toObject()["id"].toString())
+                                      : QString();
+                if (requested.contents && (garden == shortcuts[0] || garden == shortcuts[2]))
+                    up = home(garden);
+            } else
+                up = home(garden);
+            result.insert("section", section);
+            result.insert("up", up);
+            if (up.isEmpty() && result["containers"].toArray().size() > 1)
+                result.insert("chooseUp", true);
+            result.insert("breadcrumb", titles.join("   ›   "));
+            const int tab = requested.contents || !item.isEmpty()
+                                ? 1
+                                : garden == shortcuts[0] ? 0 : garden == shortcuts[2] ? 2 : 1;
+            result.insert("tab", tab);
+            if (tab == 1 && !requested.after.isEmpty() && result["items"].toArray().isEmpty()) {
+                requested.after.clear();
+                request(requested, mode);
+                return;
+            }
+        } else
+            return fail();
+        staged = result;
+        emit ready(result["tab"].toInt());
+    }
+
+public:
+    static bool parse(const QString &route, QJsonObject &query) {
+        const static QString uuid =
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+        const static QRegularExpression grammar("\\A/(?:home|c/(" + uuid + "))(?:\\?garden=(" + uuid +
+                                                "))?\\z");
+        auto match = grammar.match(route);
+        if (!match.hasMatch())
+            return false;
+        if (!match.captured(1).isEmpty())
+            query.insert("cruxId", match.captured(1));
+        if (!match.captured(2).isEmpty())
+            query.insert("gardenId", match.captured(2));
+        return true;
+    }
+    explicit GardenNavigation(const QString &directory)
+        : profile(directory), lock(directory + "/owner.lock") {
+        timeout.setSingleShot(true);
+        timeout.setInterval(10000);
+        connect(&timeout, &QTimer::timeout, &child, &QProcess::kill);
+        connect(&child, &QProcess::readyReadStandardError, this,
+                [this] { qDebug().noquote() << child.readAllStandardError(); });
+        connect(&child, &QProcess::readyReadStandardOutput, this, [this] {
+            input += child.readAllStandardOutput();
+            int n;
+            while ((n = input.indexOf('\n')) >= 0 && n <= maxBytes) {
+                auto line = input.left(n);
+                input.remove(0, n + 1);
+                receive(QJsonDocument::fromJson(line).object());
+            }
+            if (input.size() > maxBytes)
+                child.kill();
+        });
+        connect(&child, &QProcess::finished, this, [this] {
+            connected = false;
+            fail("Garden disconnected");
+        });
+        connect(&child, &QProcess::errorOccurred, this, [this](auto error) {
+            if (error == QProcess::FailedToStart)
+                fail("Could not start Garden");
+        });
+    }
+    bool launch() {
+        lock.setStaleLockTime(0);
+        if (!lock.tryLock())
+            return false;
+        start();
+        return true;
+    }
+    ~GardenNavigation() {
+        child.disconnect(this);
+        child.closeWriteChannel();
+        if (child.state() != QProcess::NotRunning && !child.waitForFinished(2000)) {
+            child.kill();
+            child.waitForFinished();
+        }
+    }
+    QVariantMap page() const { return shown.toVariantMap(); }
+    int count() const { return rows.size(); }
+    int rowCount(const QModelIndex &parent = {}) const override {
+        return parent.isValid() ? 0 : count();
+    }
+    QHash<int, QByteArray> roleNames() const override { return {{Qt::UserRole, "card"}}; }
+    QVariant data(const QModelIndex &index, int role) const override {
+        return role == Qt::UserRole && index.isValid() ? rows.at(index.row()).toVariant() : QVariant();
+    }
+    bool busy() const { return pending || edit || (!connected && message.isEmpty()); }
+    QString error() const { return message; }
+    bool canBack() const { return !past.empty(); }
+    bool canForward() const { return !future.empty(); }
+    QString route() const { return current.route; }
+    Q_INVOKABLE int accept() {
+        if (staged.isEmpty())
+            return -1;
+        const bool same = current.route == requested.route && current.after == requested.after &&
+                          current.contents == requested.contents &&
+                          current.chooseParent == requested.chooseParent;
+        if (mode == Back) {
+            future.append(current);
+            past.removeLast();
+        }
+        if (mode == Forward) {
+            past.append(current);
+            future.removeLast();
+        }
+        if (mode == Push && !same) {
+            past.append(current);
+            if (past.size() > 128)
+                past.removeFirst();
+            future.clear();
+        }
+        current = requested;
+        beginResetModel();
+        shown = staged;
+        staged = {};
+        choiceStart = 0;
+        rows = shown["items"].toArray();
+        endResetModel();
+        pending = 0;
+        emit changed();
+        if (current.focus.isEmpty())
+            return -1;
+        for (int i = 0; i < count(); ++i)
+            if (rows.at(i).toObject()["id"] == current.focus)
+                return i;
+        return count() ? 0 : -1;
+    }
+    Q_INVOKABLE void header(int tab) {
+        if (tab >= 0 && tab < shortcuts.size())
+            request({home(shortcuts.at(tab).toString())}, Push);
+    }
+    Q_INVOKABLE void contents() {
+        if (!busy())
+            request({current.route, {}, {}, true}, Push);
+    }
+    Q_INVOKABLE void remember(int index) {
+        if (index >= 0 && index < count())
+            current.focus = rows.at(index).toObject()["id"].toString();
+    }
+    Q_INVOKABLE void select(int index) {
+        if (index < 0 || index >= count())
+            return;
+        auto row = rows.at(index).toObject();
+        current.focus = row["id"].toString();
+        if (shown["status"] == "choose") {
+            QJsonObject q;
+            parse(current.route, q);
+            request({current.chooseParent ? home(current.focus)
+                                          : detail(q["cruxId"].toString(), current.focus)},
+                    Replace);
+        } else
+            request({row["kind"] == "garden"
+                         ? home(current.focus)
+                         : detail(current.focus, shown["garden"].toObject()["id"].toString())},
+                    Push);
+    }
+    Q_INVOKABLE void nextPage() {
+        if (shown["status"] == "choose") {
+            nextChoices();
+            return;
+        }
+        auto cursor = shown["next"].toString();
+        if (!cursor.isEmpty())
+            request({current.route, cursor, {}, current.contents}, Push);
+    }
+    Q_INVOKABLE void up() {
+        auto parent = shown["up"].toString();
+        if (!parent.isEmpty())
+            request({parent}, Push);
+        else if (shown["chooseUp"].toBool())
+            request({current.route, {}, {}, false, true}, Push);
+    }
+    Q_INVOKABLE void back() {
+        if (pending) {
+            pending = 0;
+            staged = {};
+            timeout.stop();
+            emit cancelled();
+            emit changed();
+            if (dirty) {
+                dirty = false;
+                request(current, Replace);
+            }
+        } else if (canBack())
+            request(past.last(), Back);
+    }
+    Q_INVOKABLE void forward() {
+        if (canForward())
+            request(future.last(), Forward);
+    }
+    Q_INVOKABLE void retry() {
+        if (!connected)
+            start();
+        else
+            request(requested, mode);
+    }
+    Q_INVOKABLE void nextChoices() {
+        if (shown["status"] != "choose")
+            return;
+        const auto choices = shown["choices"].toArray();
+        choiceStart = choiceStart + 4 >= choices.size() ? 0 : choiceStart + 4;
+        beginResetModel();
+        rows = {};
+        for (int i = choiceStart; i < qMin(choiceStart + 4, int(choices.size())); ++i)
+            rows.append(choices.at(i));
+        endResetModel();
+        emit changed();
+    }
+    Q_INVOKABLE void originalLink() { request({detail(film, films)}, Push); }
+    Q_INVOKABLE void change(bool move, QString title) {
+        if (busy() || !connected || shown["status"] != "ready" || shown["tab"].toInt() != 1 ||
+            !shown["cruxId"].isNull())
+            return;
+        edit = send({{"op", move ? "moveFilm" : "create"},
+                     {"title", title},
+                     {"gardenId", shown["garden"].toObject()["id"]}});
+        emit changed();
+    }
+    void restartTest() { child.kill(); }
+signals:
+    void changed();
+    void ready(int tab);
+    void cancelled();
+};

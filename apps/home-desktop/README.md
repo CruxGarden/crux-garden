@@ -102,3 +102,37 @@ The macOS workflow exercises the filesystem exchange and an abrupt child-process
 Keep `HOME_RELEASE_ENABLED` unset until [ADR 0103](../../docs/adr/0103-home-desktop-distribution.md) is satisfied. Configure a main-only `home-release` GitHub environment. For Apple, supply `MAC_CERT_P12` (base64), `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD`. For an exportable Windows publisher identity use `HOME_WINDOWS_PFX` (base64) and `HOME_WINDOWS_PASSWORD`. Never commit these values. For a hardware-backed key, integrate its signing service first.
 
 After review, setting the repository variable `HOME_RELEASE_ENABLED` to `true` allows eligible pushes to main to publish attested GitHub prereleases. The switch does not start a build by itself. Dispatches and feature branches stay internal. Verify a pair of published previews on clean systems before promising update support.
+
+## Local Garden navigation
+
+This development build runs the existing Home scene against an isolated local API. Use the API checkout on `codex/garden-navigation` at `849c39a` and Node 22.19.0. The example assumes sibling checkouts, macOS with Qt 6.9.3 including Qt Test, and the Build prerequisites above. Run it from the monorepo root.
+
+```sh
+api=$(cd ../api && pwd)
+(cd "$api" && npm ci && npm run build:local && npm run verify:local)
+npm ci
+out=$(mktemp -d)
+python3.12 -m venv "$out/tools"
+"$out/tools/bin/pip" install numpy==2.2.6
+PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit" --device
+kit="$out/kit/src"
+cmake -G Ninja -S "$kit/apps/home-desktop" -B "$out/build" \
+  -DKIT="$kit" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" \
+  -DHOME_LOCAL_API="$api/build/local-runtime"
+cmake --build "$out/build" --target crux-home --parallel 4
+export QML_IMPORT_PATH="$out/build/plasma/qml"
+home="$out/build/Crux Garden Home.app/Contents/MacOS/Crux Garden Home"
+"$home" --check-navigation --silent --calm
+"$home" --garden-demo "$out/profile" --day --silent --calm
+```
+
+Keep the kit, Node installation and API build in place. Use a fresh absolute directory. Reopening that directory resumes the example. Home takes an exclusive lock, and the Node child refuses an unmarked nonempty directory. Do not point it at a desktop profile. This build uses private pipes and runs offline. Release builds omit the adapter by default.
+
+1. From Home, press Right, Down and Return to open Library → Films. Return opens *Across the Stillwater*. Escape returns to Films.
+2. Choose New Garden or F6, enter **Family films**, then open it. F7 moves the sample film into the current Garden. On a Mac, hold Fn if needed.
+3. Select Home, then F5 to open the original film link. Check the new breadcrumb. Escape goes back to Home. Alt+Right goes forward. Alt+Up follows the current placement. Back and Up can lead to different places.
+4. Use Browse or B on Home and Apps to see their contents. Use Next for more than four entries. Space opens Gyro from Home. F9 runs the independent sample tour.
+
+The controller keeps focus and history locally, sends IDs to the owner and changes the model when the outgoing shelf is hidden. The local API resolves the current path, including stale links and ambiguous parents. Only the sample records receive built-in artwork. The commands cover creating Gardens and moving the sample film. Playback, household access control, shared network storage and packaged distribution are outside this test.
+
+`--check-navigation` creates a disposable profile and checks the dialog, nesting, move, history, owner restart, rapid requests, paging and pointer input. Add `--screenshots` from a writable scratch directory for evidence. `--navigation-tour` writes 900 fixed-step RGBA frames at 1280×720 to stdout for a 60 Hz preview. Measure live performance separately.

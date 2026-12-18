@@ -16,6 +16,12 @@
 #include "FrameStats.h"
 #include "DisplayClock.h"
 #include "demo-check.h"
+#ifdef HOME_NAVIGATION
+#include "navigation/GardenNavigation.h"
+#include "navigation/Journey.h"
+#include <QDir>
+#include <QTemporaryDir>
+#endif
 
 #ifdef HOME_DEVICE
 #include "OsControls.h"
@@ -64,6 +70,10 @@ int main(int argc, char **argv) {
 #else
     FrameStats controls;
 #endif
+#ifdef HOME_NAVIGATION
+    std::unique_ptr<QTemporaryDir> testProfile;
+    std::unique_ptr<GardenNavigation> navigation;
+#endif
     QQmlApplicationEngine engine;
     const auto bin = app.applicationDirPath();
 #if defined(HOME_DEVICE) && !defined(Q_OS_MACOS)
@@ -101,6 +111,26 @@ int main(int argc, char **argv) {
                            "silhouetteOnly"})
         context->setContextProperty(key, false);
     const auto args = app.arguments();
+#ifdef HOME_NAVIGATION
+    const int demoIndex = args.indexOf("--garden-demo");
+    const bool recording = args.contains("--navigation-tour");
+    if (demoIndex >= 0 || args.contains("--check-navigation") || recording) {
+        QString directory = args.value(demoIndex + 1);
+        if (args.contains("--check-navigation") || recording) {
+            testProfile = std::make_unique<QTemporaryDir>();
+            directory = testProfile->path();
+        }
+        if (!QDir::isAbsolutePath(directory) || !QDir().mkpath(directory)) return 21;
+        navigation = std::make_unique<GardenNavigation>(directory);
+        if (!navigation->launch()) return 22;
+    }
+    context->setContextProperty("gardenNav", navigation.get());
+#else
+    if (args.contains("--garden-demo") || args.contains("--check-navigation") || args.contains("--navigation-tour")) {
+        qWarning() << "Build with HOME_LOCAL_API to use local navigation";
+        return 21;
+    }
+#endif
     const bool capture = args.contains("--film") || args.contains("--still") || args.contains("--benchmark");
     const bool idleTour = args.contains("--idle-tour");
     if (args.contains("--smoke-test") && capture) return 15;
@@ -151,6 +181,9 @@ int main(int argc, char **argv) {
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
     window->setMinimumSize({480, 270});
     controls.attach(window);
+#ifdef HOME_NAVIGATION
+    if (recording) return recordJourney(window, navigation.get());
+#endif
     if (!capture) followDisplay(window);
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");
@@ -233,6 +266,9 @@ int main(int argc, char **argv) {
             poll->start(100);
         });
     }
+#ifdef HOME_NAVIGATION
+    if (args.contains("--check-navigation")) checkNavigation(window, navigation.get(), &controls);
+#endif
     if (capture) return gardenCapture(window,args);
     if (!idleTour) new GardenActivity(window);
     if (!args.contains("--smoke-test")) {

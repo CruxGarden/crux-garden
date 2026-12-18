@@ -34,6 +34,24 @@ foreach(asset IN ITEMS Home.qml Orb.qml Presence.qml Gestures.qml Gimbal.js Pale
                        persona.json mark.png gyro.frag silver.frag)
   configure_file("${KIT}/tv/${asset}" "${scene}/${asset}" COPYONLY)
 endforeach()
+set(HOME_LOCAL_API "" CACHE PATH "Development only: packaged local API directory")
+if(HOME_LOCAL_API)
+  if(NOT EXISTS "${HOME_LOCAL_API}/provenance.json")
+    message(FATAL_ERROR "Build the local API package first")
+  endif()
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  target_link_libraries(crux-home PRIVATE Qt6::Test)
+  find_program(HOME_NODE node REQUIRED)
+  find_package(Git REQUIRED)
+  target_sources(crux-home PRIVATE navigation/GardenNavigation.h)
+  target_compile_definitions(crux-home PRIVATE HOME_NAVIGATION=1
+    HOME_HOST="${CMAKE_CURRENT_SOURCE_DIR}/navigation/host.cjs"
+    HOME_NODE="${HOME_NODE}" HOME_API="${HOME_LOCAL_API}")
+  set(navPatch "${CMAKE_CURRENT_SOURCE_DIR}/navigation/scene.patch")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${navPatch}")
+  execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${navPatch}"
+    WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
+endif()
 # Apply scaling to the scene, preserving the TV session's original coordinate system.
 file(READ "${scene}/Home.qml" original)
 string(REPLACE "anchors.centerIn: parent\n        clip: true"

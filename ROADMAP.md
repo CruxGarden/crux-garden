@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 18 · [Parity](tools/parity/README.md).** The standalone [CLI](https://github.com/CruxGarden/parity) is pinned as a development dependency. Use the Home feature specs for Qt desktop, React web, Swift iOS and Kotlin Android. Desktop Settings clicks cover lighting and weather. Interactive web, mobile and hardware testing remain open. In-app messaging has planned criteria only.
+**December 17 · [Shared Garden navigation](apps/home-desktop/README.md#local-garden-navigation).** Local development slice in Qt Home and the desktop workspace. The API owns identity, membership, path resolution and bounded listing. Home can create nested Gardens, move an example film and follow its existing link. Keep packaging, household authorization and network transport open. Future idea for evaluation only: a read-only filesystem view over the same owner. Specify ambiguous placement, names, stable identity and access policy before attempting a mount. No second source of placement or write path.
 
 **December 14 · [Standalone team downloads](README.md#try-the-standalone-app).** Home 0.1.50 and OS Installer 0.1.37 for Apple silicon and Windows x64 are test builds from `919c8d9`. GitHub ZIP digests, embedded package hashes and SOURCE matched across all four downloads. Links expire December 21, 2026. Refresh the table with matching successful workflow runs before the next team test. Public desktop downloads remain [Fedora 44](docs/projects/linux.md). Public signing, dependency review, Mac notarization and hardware checks remain open.
 

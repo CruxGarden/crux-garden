@@ -16,6 +16,8 @@ Evaluate **Fedora Linux with bootc and OCI images** first. Compare a direct Fedo
 
 ## Evidence and limits
 
+The December 17 [local navigation experiment](../../apps/home-desktop/README.md#local-garden-navigation) keeps rendering, input, transitions and visit history in Qt. Its private child process hosts the existing local API and alone opens the isolated database. A route names an identity and an optional placement. The owner resolves membership afresh and returns a bounded projection. Qt never executes code supplied by a record. The development transport does not decide how clients authenticate or how an OS image will host the service.
+
 [Native Gyro](../../apps/gyro/native/README.md) demonstrates Qt Quick. The separate [native Plasma study](https://github.com/CruxGarden/plasma-ui/tree/09ecfb73c589634b108802287496139591a5b886/plasma-native) explores QML materials. Neither implements the Home shell.
 
 In the [M3 Pro comparison](https://github.com/CruxGarden/plasma-ui/blob/09ecfb73c589634b108802287496139591a5b886/plasma-native/PERFORMANCE.md), the synthetic Qt Metal fixture used 43–58% less process CPU time than Electron WebGL2 at 60 updates per second. Mean elapsed frame time was 8–10% lower at 1080p and **42% higher** in the heavy 720p case. These are different workloads from a Linux device running Home. Metal was the Mac benchmark backend. Linux backend selection, GPU savings and minimum hardware remain open.
