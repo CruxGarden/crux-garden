@@ -147,6 +147,13 @@ launches. Keep a separate backup of every original.
 
 ### Try it
 
+Launch the local preview and choose **Apps → Files**. The shortcut is
+Command-Shift-F on macOS, Ctrl-Shift-F on other desktop platforms.
+Back at the root returns to Home. Use `--files` to open Files directly.
+Try typing `open files`, `find Estuary`, `create note Studio` or
+`create garden Sound` in Gyro. These are local text shortcuts. Creation
+opens a draft at the root and waits for confirmation. No model runs.
+
 1. Open Films and select Across the Stillwater. Follow a gold line to the score.
    Use Back to return. Try finding Estuary through search and through Music.
 2. From **+**, create a Crux with a short note. Open it, edit it via **•••**
@@ -162,12 +169,20 @@ launches. Keep a separate backup of every original.
    Search and browsing still reach the whole collection.
 5. Use the system shortcuts for New, Find, Copy, Cut, Paste, Undo and history.
    Arrow keys navigate the grid. Space previews a Crux. F2 renames it.
-   Escape closes the reader or moves up. Copy works on individual Cruxes
-   inside this preview. Use Export copy for a file on disk.
+   Escape closes the reader or moves up. Copy a whole Garden to include
+   its visible descendants. Links inside the copy follow the new identities.
+6. Choose **••• → Select**, use Command-click or Ctrl-click, or select all.
+   Shift-click selects a range. Move, Copy or Trash the selected siblings.
+   Undo and Redo apply to the group. These operations attempt to reverse
+   completed writes on failure. A crash can still leave partial changes.
+7. Choose **Export copy** on a note, edit that copy in another application
+   and choose **Load edited copy**. Review the text and Save or Cancel.
+   The preview never writes back into that external file.
 
 ### Migrate on desktop
 
 Choose a destination Garden, then **+ → Migrate files** or **Migrate folder**.
+You can also drop regular files from one folder into Files.
 Review the destination and counts, then choose **Copy and verify**. Keep
 the source connected. Folders containing files become Gardens. Files become
 Cruxes with the original bytes. Checkpoints reserve identities and verify the
@@ -178,10 +193,11 @@ migration. Nothing permanently empties Trash here.
 Use test copies. Limit each batch to 500 regular files from one folder or one
 folder tree, 32 MiB each. The profile holds 1,024 items including Trash. Empty
 folders, links, attributes, resource forks and permissions are outside this
-preview. Hidden regular files can be included in folder imports. Use a local
+preview. Folder import skips dot-prefixed entries before descending into them.
+A skipped folder counts once. Individual files can be selected explicitly. Use a local
 filesystem supporting hard links. Export refuses to overwrite. Open displays
 UTF-8 text up to 128 KiB as plain text. Other imports show metadata. No project
-execution, external editor, live folder watching, account sync or device transfer.
+execution, automatic editor integration, live folder watching, account sync or device transfer.
 Notes are limited to 12,000 characters.
 
 ### Build and check
@@ -206,7 +222,8 @@ open "$out/preview/Crux Garden Files.app"
 
 The base package alone lacks the owner. Use the final local bundle only.
 The helper includes Node, its license, the API and runtime dependencies, then
-ad hoc signs and runs `--files-check` with a temporary profile. Local testing
+ad hoc signs and runs `--files-check` and `--home-files-check` with temporary
+profiles. Add `--save-check` to capture the last verified view in scratch. Local testing
 only. Dependency provenance, source delivery and notarization remain open.
 For development without packaging set `-DHOME_GARDEN_VIEW=ON` and
 `-DHOME_FILES_API=/absolute/path/to/api/build/local-runtime` when configuring

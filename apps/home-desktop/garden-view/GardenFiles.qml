@@ -25,6 +25,66 @@ Item {
     property bool trash:false
     property bool favorites:false
     property bool canUndo:false
+    property bool canRedo:false
+    property bool selecting:false
+    property var selection:[]
+    property int anchorItem:-1
+    property string batchOp:""
+    property string pendingRequest:""
+    readonly property bool canSelect:!fixedClock && paneShown && !busy && !offline && !searching && !favorites && !trash && items.length>0
+    function finishSelection() {
+        selecting=false
+        selection=[]
+        anchorItem=-1
+        batchOp=""
+    }
+    function toggle(i,range=false) {
+        if (!canSelect || !items.includes(i)) return
+        selecting=true
+        const first=items.indexOf(anchorItem), last=items.indexOf(i)
+        if (range && first>=0) {
+            selection=items.slice(Math.min(first,last),Math.max(first,last)+1)
+        } else {
+            anchorItem=i
+            selection=selection.includes(i)?selection.filter(x=>x!==i):selection.concat(i)
+        }
+    }
+    function selectAll() {
+        if (!canSelect) return
+        selecting=true
+        selection=items.slice()
+        anchorItem=items[0]
+    }
+    function pick(op) {
+        batchOp=op
+        menu("Move",folder)
+        picker=folder
+    }
+    function runBatch(op,to) {
+        if (!canSelect || !selection.length) return
+        const value={op:op,ids:selection.map(i=>rows[i].id),to:rows[to].id}
+        apply("batch",folder,value,op==="trash"?folder:to)
+    }
+    function hasDraft(title) { return sheet.visible && titleInput.text===title }
+    function closeDraft() { sheet.close() }
+    function openRequest(request) {
+        if (!request || offline) return
+        if (busy) { pendingRequest=request; return }
+        if (job || editing || host.expanded) return
+        setMode(small?0:1)
+        visit(0)
+        const match=/^(find|create garden|create note) (.+)$/i.exec(request)
+        if (!match) return
+        const kind=match[1].toLowerCase(), title=match[2].trim()
+        if (kind==="find") {
+            find.text=title
+            find.forceActiveFocus()
+        } else {
+            // A request only drafts a name. The user confirms creation.
+            menu(kind==="create note"?"New Crux":"New Garden",0)
+            titleInput.text=title
+        }
+    }
     property bool busy:false
     property bool offline:false
     property int revision:0
@@ -42,7 +102,7 @@ Item {
     property int remembered:0
     property var previewText:null
     readonly property bool searching:find.text.trim().length>0
-    readonly property bool showCover:!!rows[chosen].type && !trash && !favorites && !searching
+    readonly property bool showCover:!selecting && !!rows[chosen].type && !trash && !favorites && !searching
     readonly property bool mapShown:host.layoutMode!==0
     readonly property bool paneShown:host.layoutMode!==2
     readonly property real stageWidth:mapShown && paneShown?width-pane.width-3*gap:width-2*gap
@@ -63,6 +123,7 @@ Item {
         if (!busy && !fixedClock && rows[i].file) apply("preview",i,null,i)
     }
     function selected() {
+        finishSelection()
         keys=false; find.clear(); trash=false; favorites=false
         if (!fixedClock && !systemStill) reveal.restart()
         shelf.positionViewAtBeginning()
@@ -72,9 +133,11 @@ Item {
         if (i>=0 && !Lib.hidden(rows,i)) host.choose(i)
     }
     function up() {
+        if (selecting) {finishSelection();return}
         if (searching || trash || favorites) {selected(); return}
         if (!paneShown) {setMode(small?0:1); return}
         if (chosen>0) visit(rows[chosen].parent)
+        else if (host.embedded) host.dismissed()
     }
     function setMode(mode) {
         if (small) host.mapOnly=mode===2
@@ -112,6 +175,19 @@ Item {
             if(!Lib.valid(records)) {ui.unavailable(); return}
             ui.revision=reply.revision
             ui.canUndo=reply.canUndo
+            ui.canRedo=reply.canRedo
+            const request=ui.pendingRequest
+            ui.pendingRequest=""
+            if(request && !reply.error && !reply.migration) Qt.callLater(()=>ui.openRequest(request))
+            if (ui.command==="draft") {
+                if (reply.error) ui.toast(reply.error)
+                else if (reply.focus===ui.rows[ui.subject].id) {
+                    ui.menu("Edit note",ui.subject)
+                    noteInput.text=reply.text
+                    ui.notice="Review changes to “"+ui.rows[ui.subject].title+"” before saving."
+                }
+                return
+            }
             if (ui.command==="preview") {
                 if (reply.error) ui.toast(reply.error)
                 else if (reply.focus===ui.rows[ui.chosen].id && host.expanded)
@@ -179,6 +255,8 @@ Item {
         if(label==="Duplicate") apply("duplicate",i,rows[i].parent,-1)
         if(label==="Favorite" || label==="Unfavorite") apply("star",i,null,chosen)
         if(label==="Undo") undo()
+        if(label==="Redo") apply("redo",folder,null,-1)
+        if(label==="Select") selecting=true
         if(label==="Move earlier") apply("before",i,items[items.indexOf(i)-1],chosen)
         if(label==="Move later") apply("before",items[items.indexOf(i)+1],i,chosen)
         if(label==="Copy" || label==="Cut") {clipboard=i;cutting=label==="Cut";toast("Choose a Garden, then Paste")}
@@ -189,18 +267,20 @@ Item {
         if(label==="Migrate files") importFiles.open()
         if(label==="Migrate folder") importFolder.open()
         if(label==="Export copy") exportFile.open()
+        if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
         if(dialog==="New") return ["New Crux","New Garden","Migrate files","Migrate folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
-              .concat(canUndo?["Undo"]:[]).concat(clipboard>=0?["Paste"]:[])
+              .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard>=0?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
-        if(!r.garden) choices.splice(1,0,"Make Garden","Duplicate","Copy")
-        if(r.file==="note.txt") choices.splice(1,0,"Edit note")
+        choices.splice(1,0,"Duplicate","Copy")
+        if(!r.garden) choices.splice(1,0,"Make Garden")
+        if(r.file==="note.txt") choices.splice(1,0,"Edit note","Load edited copy")
         if(r.file) choices.push("Export copy")
         if(!sortByName && !searching && !favorites) {
             if(index>0) choices.push("Move earlier")
@@ -217,10 +297,30 @@ Item {
         onAccepted:ui.apply("inspect",ui.folder,{urls:[selectedFolder.toString()],folder:true})
     }
     Native.FileDialog {
+        id:editedCopy; fileMode:Native.FileDialog.OpenFile
+        title:"Load edited note for review"
+        onAccepted:ui.apply("draft",ui.subject,selectedFile.toString(),ui.subject)
+    }
+    Native.FileDialog {
         id:exportFile; fileMode:Native.FileDialog.SaveFile
         onAccepted:ui.apply("export",ui.subject,selectedFile.toString())
     }
 
+    DropArea {
+        anchors.fill:parent
+        enabled:fileMode && !fixedClock && !ui.busy && !ui.offline && !ui.editing && !ui.selecting && !ui.trash && !ui.searching && !ui.favorites && !host.expanded
+        onEntered:drag=>{
+            drag.accepted=drag.hasUrls && (drag.supportedActions & Qt.CopyAction) !== 0 &&
+                Array.from(drag.urls).every(url=>url.toString().startsWith("file:"))
+        }
+        onDropped:drop=>{
+            if (!drop.hasUrls || !(drop.supportedActions & Qt.CopyAction)) return
+            const urls=Array.from(drop.urls).map(url=>url.toString())
+            if(!urls.every(url=>url.startsWith("file:")))return
+            drop.accept(Qt.CopyAction)
+            ui.apply("inspect",ui.folder,{urls:urls,folder:false})
+        }
+    }
     component Ink: Text {
         color:ui.theme.ink; font.family:ui.theme.family; font.pixelSize:16
         verticalAlignment:Text.AlignVCenter; textFormat:Text.PlainText; elide:Text.ElideRight
@@ -282,17 +382,18 @@ Item {
             id:bar
             x:pane.margin; y:16; spacing:5
             Btn {
-                visible:ui.chosen>0 || ui.trash || ui.favorites || ui.searching
+                visible:!ui.selecting && (host.embedded || ui.chosen>0 || ui.trash || ui.favorites || ui.searching)
                 vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.up()
             }
             Btn {
-                id:more; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
+                id:more; visible:!ui.selecting; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
                 onClicked:ui.menu("Options",ui.folder)
             }
-            Btn { vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
+            Btn { visible:!ui.selecting; vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
         }
         Row {
             anchors.right:parent.right; anchors.rightMargin:pane.margin; y:bar.y; spacing:5
+            visible:!ui.selecting
             Btn { visible:ui.canUndo && pane.width>440; vector:"M4 12a8 8 0 1 1 2 6 M4 5v7h7"; hint:"Undo"; onClicked:ui.undo() }
             Btn { text:ui.small?"Map":ui.mapShown?"Expand":"Split"; onClicked:ui.setMode(ui.small?2:ui.mapShown?0:1) }
         }
@@ -300,10 +401,10 @@ Item {
             id:heading; x:pane.margin+4; y:bar.y+51
             width:pane.width-x*2; height:54
             font.family:ui.theme.display; font.pixelSize:pane.width<400?34:43
-            text:ui.trash?"Trash":ui.favorites?"Favorites":ui.searching?"Search":ui.rows[ui.folder].title
+            text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.searching?"Search":ui.rows[ui.folder].title
         }
         Rectangle {
-            id:searchBar
+            id:searchBar; visible:!ui.selecting
             x:pane.margin; y:heading.y+heading.height+10
             width:pane.width-2*x-views.width-10; height:44; radius:22; color:ui.theme.well
             border.width:find.activeFocus?1:0; border.color:ui.theme.focus
@@ -318,7 +419,7 @@ Item {
             Btn { anchors.right:parent.right; quiet:true; visible:!!find.text; text:"×"; onClicked:ui.selected() }
         }
         Row {
-            id:views; y:searchBar.y; anchors.right:parent.right; anchors.rightMargin:pane.margin
+            id:views; visible:!ui.selecting; y:searchBar.y; anchors.right:parent.right; anchors.rightMargin:pane.margin
             Repeater {
                 model:["Grid","List","Gallery"]
                 delegate:Btn {
@@ -331,6 +432,20 @@ Item {
                     enabled:!ui.trash; onClicked:ui.layout(modelData)
                 }
             }
+        }
+        Row {
+            visible:ui.selecting
+            x:pane.margin; y:bar.y; spacing:5
+            Btn { text:"Done"; onClicked:ui.finishSelection() }
+            Btn { text:"Select all"; quiet:true; onClicked:ui.selectAll() }
+        }
+        Row {
+            visible:ui.selecting
+            x:pane.margin; y:searchBar.y; spacing:5
+            enabled:ui.selection.length>0 && !ui.busy
+            Btn { text:"Move"; onClicked:ui.pick("move") }
+            Btn { text:"Copy"; onClicked:ui.pick("duplicate") }
+            Btn { text:"Trash"; onClicked:ui.runBatch("trash",ui.folder) }
         }
         Rectangle {
             id:cover
@@ -364,7 +479,8 @@ Item {
             C.ScrollBar.vertical:C.ScrollBar {}
             Keys.onReturnPressed:if(currentIndex>=0) {
                 const i=ui.items[currentIndex]
-                if (ui.trash) ui.menu("Crux",i)
+                if (ui.selecting) ui.toggle(i)
+                else if (ui.trash) ui.menu("Crux",i)
                 else if (i===ui.chosen && ui.rows[i].type) host.showCrux(true)
                 else ui.visit(i)
             }
@@ -387,7 +503,7 @@ Item {
                 width:shelf.cellWidth; height:shelf.cellHeight
                 Rectangle {
                     anchors.fill:parent; anchors.margins:2; radius:17
-                    color:ui.dropId===tile.modelData || ui.chosen===tile.modelData?ui.theme.selected:
+                    color:ui.dropId===tile.modelData || (ui.selecting?ui.selection.includes(tile.modelData):ui.chosen===tile.modelData)?ui.theme.selected:
                           (!fixedClock && hit.containsMouse) || host.hot===tile.modelData?ui.theme.hover:"transparent"
                     border.width:tile.GridView.isCurrentItem && shelf.activeFocus && ui.keys?2:0
                     border.color:ui.theme.focus
@@ -443,14 +559,16 @@ Item {
                     onEntered:if(!fixedClock)host.hot=tile.modelData
                     onExited:if(host.hot===tile.modelData)host.hot=-1
                     onPressed:m=>{ui.keys=false;dragged=false;start=Qt.point(m.x,m.y)}
-                    onPressAndHold:ui.menu("Crux",tile.modelData)
+                    onPressAndHold:if(!ui.selecting)ui.menu("Crux",tile.modelData)
                     onClicked:m=>{
                         if(dragged)return
-                        if(ui.trash || m.button===Qt.RightButton)ui.menu("Crux",tile.modelData)
+                        if(ui.canSelect && (ui.selecting || (m.modifiers & (Qt.ControlModifier|Qt.MetaModifier|Qt.ShiftModifier))))
+                            ui.toggle(tile.modelData,!!(m.modifiers & Qt.ShiftModifier))
+                        else if(ui.trash || m.button===Qt.RightButton)ui.menu("Crux",tile.modelData)
                         else ui.visit(tile.modelData)
                     }
                     onPositionChanged:m=>{
-                        if(!pressed || ui.trash || ui.searching || Math.hypot(m.x-start.x,m.y-start.y)<10)return
+                        if(!pressed || ui.selecting || ui.trash || ui.searching || Math.hypot(m.x-start.x,m.y-start.y)<10)return
                         dragged=true
                         ui.dragId=tile.modelData
                         ui.dragPoint=mapToItem(ui,m.x,m.y)
@@ -467,12 +585,14 @@ Item {
                         else if(!ui.sortByName && ui.rows[i].parent===ui.rows[d].parent)ui.apply("before",i,d,ui.chosen)
                     }
                     Accessible.role:Accessible.Button; Accessible.name:tile.item.title || ""
-                    Accessible.onPressAction:ui.visit(tile.modelData)
+                    Accessible.checkable:ui.selecting
+                    Accessible.checked:ui.selection.includes(tile.modelData)
+                    Accessible.onPressAction:ui.selecting?ui.toggle(tile.modelData):ui.visit(tile.modelData)
                 }
                 Btn {
                     anchors.right:parent.right; anchors.rightMargin:2
-                    y:tile.line?15:caption.y; quiet:true; text:"•••"
-                    hint:"Actions for "+tile.item.title; onClicked:ui.menu("Crux",tile.modelData)
+                    y:tile.line?15:caption.y; quiet:true; text:ui.selecting?(ui.selection.includes(tile.modelData)?"✓":"○"):"•••"
+                    hint:(ui.selecting?"Select ":"Actions for ")+tile.item.title; onClicked:ui.selecting?ui.toggle(tile.modelData):ui.menu("Crux",tile.modelData)
                 }
             }
         }
@@ -529,7 +649,7 @@ Item {
                 id:body; width:parent.width; spacing:5
                 Ink {
                     width:parent.width; font.pixelSize:26; font.family:ui.theme.display; height:42
-                    text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?"Move to "+ui.rows[ui.picker].title:ui.dialog
+                    text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+ui.rows[ui.picker].title:ui.dialog
                 }
                 Column {
                     id:form; visible:["New Crux","Rename","New Garden","Edit note"].includes(ui.dialog)
@@ -558,16 +678,20 @@ Item {
                     visible:ui.dialog==="Move"; width:parent.width
                     Btn { visible:ui.picker!==0; text:"‹  Up";quiet:true;onClicked:ui.picker=ui.rows[ui.picker].parent }
                     Repeater {
-                        model:ui.dialog==="Move"?Lib.members(ui.rows,ui.picker).filter(i=>ui.rows[i].garden && i!==ui.subject):[]
+                        model:ui.dialog==="Move"?Lib.members(ui.rows,ui.picker).filter(i=>ui.rows[i].garden && (ui.selecting?!ui.selection.includes(i):i!==ui.subject)):[]
                         delegate:Btn {
                             required property int modelData
                             text:ui.rows[modelData].title+"   ›"; quiet:true; width:parent.width;onClicked:ui.picker=modelData
                         }
                     }
                     Btn {
-                        width:parent.width; active:true; text:"Move here"
-                        visible:Lib.canNest(ui.rows,ui.subject,ui.picker)
-                        onClicked:{sheet.close();ui.apply("move",ui.subject,ui.picker,ui.picker)}
+                        width:parent.width; active:true; text:ui.batchOp==="duplicate"?"Copy here":"Move here"
+                        visible:ui.selecting?(ui.batchOp==="duplicate" || ui.folder!==ui.picker):Lib.canNest(ui.rows,ui.subject,ui.picker)
+                        onClicked:{
+                            sheet.close()
+                            if(ui.selecting)ui.runBatch(ui.batchOp,ui.picker)
+                            else ui.apply("move",ui.subject,ui.picker,ui.picker)
+                        }
                     }
                 }
                 Repeater {
@@ -595,6 +719,10 @@ Item {
                 text:ui.job?ui.job.names.join("   ·   "):""
             }
             Ink { width:review.availableWidth;text:ui.job?Math.ceil(ui.job.bytes/1024).toLocaleString()+" KB   ·   Originals stay in place.":"" }
+            Ink {
+                visible:!!ui.job?.excluded; width:review.availableWidth; wrapMode:Text.Wrap
+                text:"Hidden files and folders skipped: "+(ui.job?.excluded||0)
+            }
             Ink { visible:!!ui.job?.started && !ui.notice; text:(ui.job?.completed || 0)+" of "+(ui.job?.total || 0)+" entries verified";width:review.availableWidth }
             Ink {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
@@ -617,14 +745,16 @@ Item {
         color:ui.theme.selected;radius:20
         Ink { id:message;anchors.centerIn:parent; width:parent.width-36;text:ui.notice||"Opening Files…";wrapMode:Text.Wrap }
     }
-    Shortcut { sequences:[StandardKey.Find]; enabled:fileMode && !host.expanded && !ui.editing;onActivated:{if(!ui.paneShown)ui.setMode(ui.small?0:1);find.forceActiveFocus()} }
-    Shortcut { sequences:[StandardKey.New]; enabled:fileMode && !ui.editing && !host.expanded;onActivated:ui.menu("New Crux",ui.folder) }
-    Shortcut { sequences:[StandardKey.Copy]; enabled:ui.canAct && !ui.rows[ui.actionItem].garden;onActivated:{ui.clipboard=ui.actionItem;ui.cutting=false} }
-    Shortcut { sequences:[StandardKey.Cut]; enabled:ui.canAct;onActivated:{ui.clipboard=ui.actionItem;ui.cutting=true} }
-    Shortcut { sequences:[StandardKey.Paste]; enabled:fileMode && !ui.editing && !host.expanded && ui.clipboard>=0;onActivated:ui.paste() }
+    Shortcut { sequences:[StandardKey.SelectAll]; enabled:ui.visible && ui.enabled && ui.canSelect && !ui.editing && !host.expanded;onActivated:ui.selectAll() }
+    Shortcut { sequences:[StandardKey.Redo]; enabled:ui.visible && ui.enabled && ui.canRedo && !ui.selecting && !ui.editing && !host.expanded;onActivated:ui.apply("redo",ui.folder,null,-1) }
+    Shortcut { sequences:[StandardKey.Find]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !host.expanded && !ui.editing;onActivated:{if(!ui.paneShown)ui.setMode(ui.small?0:1);find.forceActiveFocus()} }
+    Shortcut { sequences:[StandardKey.New]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !ui.editing && !host.expanded;onActivated:ui.menu("New Crux",ui.folder) }
+    Shortcut { sequences:[StandardKey.Copy]; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:{ui.clipboard=ui.actionItem;ui.cutting=false} }
+    Shortcut { sequences:[StandardKey.Cut]; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:{ui.clipboard=ui.actionItem;ui.cutting=true} }
+    Shortcut { sequences:[StandardKey.Paste]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !ui.editing && !host.expanded && ui.clipboard>=0;onActivated:ui.paste() }
     readonly property int actionItem:keys && shelf.activeFocus && shelf.currentIndex>=0?items[shelf.currentIndex]:chosen
     readonly property bool canAct:fileMode && !editing && !host.expanded && !trash && !favorites && !searching && actionItem>0
-    Shortcut { sequence:"Space"; enabled:ui.canAct && !!ui.rows[ui.actionItem].type;onActivated:{ui.visit(ui.actionItem);host.showCrux(true)} }
-    Shortcut { sequence:"F2";enabled:ui.canAct;onActivated:ui.menu("Rename",ui.actionItem) }
-    Shortcut { sequence:"Ctrl+Backspace";enabled:ui.canAct;onActivated:ui.apply("trash",ui.actionItem,null,-1) }
+    Shortcut { sequence:"Space"; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct && !!ui.rows[ui.actionItem].type;onActivated:{ui.visit(ui.actionItem);host.showCrux(true)} }
+    Shortcut { sequence:"F2";enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:ui.menu("Rename",ui.actionItem) }
+    Shortcut { sequence:"Ctrl+Backspace";enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:ui.apply("trash",ui.actionItem,null,-1) }
 }

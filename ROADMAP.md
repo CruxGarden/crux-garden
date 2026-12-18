@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Home and Files](apps/home-desktop/README.md#garden-view-preview).** The opt-in desktop preview now opens Files inside Apps. Multi-select, grouped Move, Copy and Trash, copying nested Gardens, session redo, reviewing edited notes and folder filtering are implemented. Gyro can open Files, find and draft by exact text command. Confirm changes manually. The production apps and OS are unchanged.
+
 **December 18 · [Remote access to Home](#remote-access-to-home).** Daniel wants both managed and independent connections for checking ongoing work, directing Gyro and reaching files. A [local Iroh experiment](experiments/remote-task/README.md) checks separate permissions for task control and reading a draft. No hosted service or mobile client yet.
 
 **December 18 · [Garden file management](#garden-file-management).** Local Apple silicon preview on `codex/garden-files`. A Crux can gain children and keep its own work. The [Files walkthrough](apps/home-desktop/README.md#garden-view-preview) covers persistent notes, verified local Migrate copies and recovery. The browser and living map are peers. Read the test criteria and review below before expanding the platform scope.
@@ -418,7 +420,7 @@ using the preview. The five sample collections have authored links.
 
 | Surface | Next workflow to prove |
 | --- | --- |
-| Qt desktop | Multiple selection, batch operations with partial failure, deep copy, redo, conflict choices, previews for media, drag in and out, native clipboard and reveal, external editor changes, history and disk-full recovery. Verify with VoiceOver, keyboard, mouse and touch. |
+| Qt desktop | Inject partial group failures, add durable recovery, conflict choices, media previews, drag out, native clipboard, reveal, external editor watching and disk-full recovery. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
 | Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
 | iOS and Android | Add from device via Files, Photos and the share sheet. Follow one Crux from grid to preview to Map and back. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
 | Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |
@@ -435,7 +437,7 @@ a dependency by its pearl is faster than finding the same work by name.
 
 **Before broader release.** Review crash recovery at every transfer checkpoint,
 large and cyclic inputs, notes that fail integrity checks, symlink swaps and
-permissions. Allow review and exclusion of hidden files. Test storage pressure
+permissions. Review skipped hidden entries and platform-specific metadata. Test storage pressure
 and cancellation during active copying. Compare new and reopened graph
 positions on large collections. Extend the API projection to eliminate
 preview-specific SQL reads and establish household authorization. Add the

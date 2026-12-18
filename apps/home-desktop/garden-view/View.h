@@ -6,7 +6,7 @@
 #include <QThread>
 #include <memory>
 
-static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args)
+static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args, FrameStats &controls)
 {
     QFile file(":/sample.json");
     if (!file.open(QIODevice::ReadOnly)) return 24;
@@ -22,7 +22,9 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
     engine.rootContext()->setContextProperty("testHeight", compact ? 740 : 900);
     const bool files = args.contains("--files");
     const auto location = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const bool verify = args.contains("--files-check");
+    const bool embedded = !files && !film && !check && !args.contains("--files-check")
+                          && !args.contains("--garden-view");
+    const bool verify = args.contains("--files-check") || args.contains("--home-files-check");
     std::unique_ptr<QTemporaryDir> scratch;
     if (verify) {
         if (film || check) return 32;
@@ -36,10 +38,15 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
                         check || film || location.isEmpty() ? QString() : location+"/GardenFiles-v1");
     engine.rootContext()->setContextProperty("fileSession", &session);
     engine.rootContext()->setContextProperty("fileMode", files || (!check && !film));
-    engine.load(QUrl("qrc:/GardenView.qml"));
+    engine.load(QUrl(embedded ? "qrc:/Home.qml" : "qrc:/GardenWindow.qml"));
     if (engine.rootObjects().isEmpty()) return 25;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 25;
+    if (embedded) {
+        controls.attach(window);
+        window->setMinimumSize({360, 460});
+        window->resize(1280, 800);
+    }
     if (verify) {
         QElapsedTimer deadline;
         deadline.start();
@@ -47,7 +54,14 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
             app.processEvents();
             QVariant status;
             if (!QMetaObject::invokeMethod(window, "checkFiles", Q_RETURN_ARG(QVariant, status))) return 33;
-            if (status.toString()=="ok") { puts("Files live check passed"); return 0; }
+            if (status.toString()=="ok") {
+                if (args.contains("--save-check")) {
+                    app.processEvents();
+                    if (!window->grabWindow().save("files-live.png")) return 36;
+                }
+                puts("Files live check passed");
+                return 0;
+            }
             if (status.toString()!="waiting") { qWarning() << status; return 34; }
             QThread::msleep(10);
         }

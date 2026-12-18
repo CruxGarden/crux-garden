@@ -175,3 +175,99 @@ test('preview reads plain text, never renders markup and ignores binary bytes an
   await send('trash', 27);
   await send('preview', 27, null, true);
 });
+
+test('batch operations preflight all members, undo in one step and invalidate redo on edit', async (t) => {
+  const { send, get } = await setup(t);
+  const move = { op: 'move', ids: [2, 3].map((i) => get(i).id), to: get(6).id };
+  await send('batch', 1, { ...move, ids: [get(2).id, get(7).id] }, true);
+  assert.equal(get(2).parent, 1);
+  await send('batch', 1, move);
+  assert.deepEqual([get(2).parent, get(3).parent], [6, 6]);
+  assert.ok((await send('undo')).canRedo);
+  assert.deepEqual([get(2).parent, get(3).parent], [1, 1]);
+  await send('redo');
+  assert.deepEqual([get(2).parent, get(3).parent], [6, 6]);
+  await send('batch', 6, { op: 'trash', ids: move.ids });
+  assert.ok(get(2).trashed && get(3).trashed);
+  await send('undo');
+  assert.ok(!get(2).trashed && !get(3).trashed);
+  await send('rename', 2, { title: 'Changed' });
+  await send('redo', 0, null, true);
+  await send(
+    'batch',
+    0,
+    { op: 'move', ids: [get(6).id, get(1).id], to: get(6).id },
+    true,
+  );
+  assert.equal(get(1).parent, 0);
+});
+test('deep copy keeps content, remaps internal references, excludes Trash and survives restart', async (t) => {
+  const { send, get, restart } = await setup(t);
+  await send('move', 7, 1);
+  await send('layout', 1, 'List');
+  await send('create', 1, { title: 'Letter', description: 'Keep me' });
+  await send('trash', 5);
+  const copy = await send('duplicate', 1, 0);
+  const at = copy.rows.findIndex((x) => x.id === copy.focus);
+  assert.equal(get(at).layout, 'List');
+  const items = copy.rows.filter((x) => x.parent === at);
+  assert.equal(items.length, 5);
+  const film = items.find((x) => x.title === get(2).title);
+  assert.notEqual(film.id, get(2).id);
+  assert.equal(get(film.uses[0]).parent, at);
+  assert.equal(film.uses[1], 12);
+  assert.equal(items.find((x) => x.title === 'Letter').description, 'Keep me');
+  await send('undo');
+  assert.ok(get(at).trashed);
+  await send('redo');
+  await restart();
+  assert.equal(get(at).id, copy.focus);
+  assert.equal(get(at).trashed, false);
+});
+test('folder review excludes dot files and hidden descendants by default', async (t) => {
+  const { source, send } = await setup(t);
+  fs.writeFileSync(join(source, 'pick.txt'), 'yes');
+  fs.mkdirSync(join(source, '.private'));
+  fs.writeFileSync(join(source, '.private', 'skip'), 'private');
+  fs.writeFileSync(join(source, '.hidden'), 'hidden');
+  const review = await send('inspect', 1, {
+    urls: [url(source)],
+    folder: true,
+  });
+  assert.equal(review.migration.count, 1);
+  assert.equal(review.migration.excluded, 2);
+  const result = await send('migrate', 1);
+  assert.equal(result.rows.length, 29);
+});
+
+test('folder review does not inspect a hidden subtree', async (t) => {
+  const { source, send } = await setup(t);
+  fs.writeFileSync(join(source, 'pick.txt'), 'hello');
+  fs.mkdirSync(join(source, '.private'));
+  fs.symlinkSync('../pick.txt', join(source, '.private', 'link'));
+  const r = await send('inspect', 1, { urls: [url(source)], folder: true });
+  assert.equal(r.migration.excluded, 1);
+  assert.equal(r.migration.count, 1);
+});
+test('load an edited copy as a draft only, allow confirmation and undo, reject links and binary', async (t) => {
+  const { source, get, send } = await setup(t);
+  await send('create', 1, { title: 'Journal', description: 'Original' });
+  const external = join(source, 'draft.txt');
+  await send('export', 27, url(external));
+  fs.writeFileSync(external, 'Updated 🌱');
+  const reply = await send('draft', 27, url(external));
+  assert.equal(reply.text, 'Updated 🌱');
+  assert.equal(get(27).description, 'Original');
+  await send('edit', 27, reply.text);
+  assert.equal(get(27).description, 'Updated 🌱');
+  await send('undo');
+  assert.equal(get(27).description, 'Original');
+  assert.equal(fs.readFileSync(external, 'utf8'), 'Updated 🌱');
+  const link = join(source, 'link.txt');
+  fs.symlinkSync(external, link);
+  await send('draft', 27, url(link), true);
+  fs.writeFileSync(external, Buffer.from([0, 255]));
+  await send('draft', 27, url(external), true);
+  fs.writeFileSync(external, 'a'.repeat(12001));
+  await send('draft', 27, url(external), true);
+});

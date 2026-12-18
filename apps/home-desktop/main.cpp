@@ -178,9 +178,11 @@ int main(int argc, char **argv) {
     const int textureWidth = args.contains("--eco") ? 800 : args.contains("--hd") ? 1920 : 1280;
     context->setContextProperty("maxGardenWidth", textureWidth);
 #ifdef HOME_GARDEN_VIEW
-    if (args.size() == 1 || args.contains("--garden-view") || args.contains("--view-check")
+    if ((!capture && !args.contains("--smoke-test") && !args.contains("--check-demo"))
+        || args.contains("--home-files") || args.contains("--home-files-check")
+        || args.contains("--garden-view") || args.contains("--view-check")
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
-        return runGardenView(app, engine, args);
+        return runGardenView(app, engine, args, controls);
 #endif
     engine.load(QUrl("qrc:/Home.qml"));
     if (engine.rootObjects().isEmpty()) return 2;

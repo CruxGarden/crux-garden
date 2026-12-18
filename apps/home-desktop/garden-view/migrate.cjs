@@ -28,10 +28,16 @@ async function inspect(profile, urls, folder, destination) {
     throw Error('Choose a source separate from Garden storage.');
   if (!folder && paths.some((p) => fs.realpathSync(path.dirname(p)) !== root))
     throw Error('Choose files from one folder.');
+  let excluded = 0;
   const files = await inventory(
     root,
     idle,
     folder ? undefined : paths.map((p) => path.basename(p)),
+    folder
+      ? () => {
+          excluded++;
+        }
+      : undefined,
   );
   if (
     !files.length ||
@@ -67,6 +73,7 @@ async function inspect(profile, urls, folder, destination) {
     destination,
     job: randomUUID(),
     count: files.length,
+    excluded,
     bytes: files.reduce((n, f) => n + f.size, 0),
     completed: 0,
   };

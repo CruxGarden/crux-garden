@@ -36,4 +36,5 @@ codesign --force --deep -s - "$app"
 codesign --verify --deep --strict "$app"
 cd "$out"
 env -u QML_IMPORT_PATH -u QT_PLUGIN_PATH "$app/Contents/MacOS/Crux Garden Home" --files-check
+env -u QML_IMPORT_PATH -u QT_PLUGIN_PATH "$app/Contents/MacOS/Crux Garden Home" --home-files-check --calm
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Crux-Garden-Files-Mac.zip"

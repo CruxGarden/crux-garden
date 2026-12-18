@@ -137,6 +137,7 @@ export async function inventory(
   root: string,
   stop: () => void,
   selected?: string[],
+  onSkipHidden?: () => void,
 ): Promise<FileEntry[]> {
   const result: FileEntry[] = [];
   const names = new Set<string>();
@@ -144,6 +145,12 @@ export async function inventory(
   async function walk(prefix: string) {
     for await (const entry of await fs.opendir(join(root, prefix))) {
       stop();
+      // Some clients import a whole folder by default. Do not open hidden
+      // subtrees at all when that client asks for visible entries only.
+      if (onSkipHidden && entry.name.startsWith(".")) {
+        onSkipHidden();
+        continue;
+      }
       const name = safeName(prefix + entry.name);
       const key = name.normalize("NFC").toLowerCase();
       if (names.has(key)) throw new Error(`Colliding filenames: ${name}`);

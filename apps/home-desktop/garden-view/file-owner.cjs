@@ -134,7 +134,8 @@ async function openFiles(runtime, dir, progress = () => {}) {
       fs.writeFileSync(marker, '1', { flush: true });
     }
     let prefs = JSON.parse(settings['files:layout'] || '{}');
-    const undo = [];
+    const undo = [],
+      redo = [];
     let pending = settings[migration.key]
       ? JSON.parse(settings[migration.key])
       : null;
@@ -226,9 +227,11 @@ async function openFiles(runtime, dir, progress = () => {}) {
         focus,
         error,
         canUndo: undo.length > 0,
+        canRedo: redo.length > 0,
         migration: job
           ? {
               count: job.count,
+              excluded: job.excluded || 0,
               bytes: job.bytes,
               started: !!pending,
               destination: rows[byId(job.destination)]?.title,
@@ -254,6 +257,82 @@ async function openFiles(runtime, dir, progress = () => {}) {
       requireOk(file, 'Could not read the original file.');
       return Buffer.from(file.bytes);
     }
+    // Copy a snapshot of the live subtree. Allocate every identity first so
+    // references within the selection point to the copies, even across roots.
+    async function copyTree(roots, destination) {
+      const dest = byId(destination);
+      requireOk(rows[dest]?.garden && !hidden(dest));
+      const order = [],
+        ids = new Map();
+      function include(i) {
+        requireOk(i > 0 && !hidden(i) && !ids.has(i));
+        order.push(i);
+        ids.set(i, randomUUID());
+        if (rows[i].garden) {
+          const children = rows
+            .map((_, j) => j)
+            .filter((j) => rows[j].parent === i && !rows[j].trashed);
+          children
+            .sort((a, b) => (rows[a].order ?? a) - (rows[b].order ?? b))
+            .forEach(include);
+        }
+      }
+      roots.forEach(include);
+      requireOk(
+        rows.length + order.length <= 1024,
+        'That copy exceeds the 1,024 item limit.',
+      );
+      requireOk(
+        !ids.has(dest),
+        'Choose a location outside the selected Gardens.',
+      );
+      const created = [],
+        next = { ...prefs };
+      try {
+        for (const i of order) {
+          const r = rows[i],
+            id = ids.get(i),
+            top = roots.includes(i);
+          const info = {
+            type: r.type,
+            art: r.art,
+            file: r.file,
+            size: r.size,
+            uses: r.uses.map((k) => ids.get(k) || rows[k].id),
+          };
+          const data = r.file
+            ? { initialFiles: [put(r.file, await content(r.id))] }
+            : {};
+          await db.createCrux(
+            {
+              ...scope,
+              id,
+              slug: id,
+              title: top ? r.title.slice(0, 114) + ' copy' : r.title,
+              description: r.description,
+              gardenId: top ? destination : ids.get(r.parent),
+              kind: r.garden ? 'garden' : 'page',
+              meta: { files: info },
+              ...data,
+            },
+            undefined,
+            store,
+          );
+          if (top) created.push(id);
+          if (r.layout) next[id] = { layout: r.layout };
+        }
+        await db.putSetting('files:layout', JSON.stringify(next));
+        prefs = next;
+      } catch (error) {
+        for (const id of created) await db.setCruxTrashed(id, true);
+        throw error;
+      }
+      return {
+        focus: created[0],
+        inverse: created.map((id) => ({ op: 'trash', id })),
+      };
+    }
+
     async function commit(
       { op, id, value, expectedParent },
       reversing = false,
@@ -263,64 +342,36 @@ async function openFiles(runtime, dir, progress = () => {}) {
       requireOk(r && !hidden(r.parent) && (!r.trashed || op === 'trash'));
       let focus = id,
         inverse;
-      if (op === 'create' || op === 'duplicate') {
-        const dest = op === 'duplicate' ? rows[byId(value)] : r;
-        requireOk(dest?.garden && !hidden(byId(dest.id)));
+      if (op === 'duplicate') return copyTree([index], value);
+      if (op === 'create') {
+        requireOk(r.garden);
         requireOk(
           rows.length < 1024,
           'This preview holds up to 1,024 items including Trash.',
         );
-        const uuid = randomUUID();
-        let file,
-          bytes,
-          type = 'Note',
-          title,
-          description = '',
-          art = 12,
-          garden = false;
-        if (op === 'duplicate') {
-          requireOk(!r.garden, 'Copy individual Cruxes here.');
-          title = r.title.slice(0, 114) + ' copy';
-          type = r.type;
-          art = r.art;
-          description = r.description;
-          if (r.file) {
-            file = r.file;
-            bytes = await content(id);
-          }
-        } else {
-          title = nameOf(value.title);
+        const uuid = randomUUID(),
+          title = nameOf(value.title),
           garden = !!value.garden;
-          if (!garden) {
-            description = String(value.description || '');
-            requireOk(
-              description.length <= 12000,
-              'Notes are limited to 12,000 characters.',
-            );
-            file = 'note.txt';
-            bytes = Buffer.from(description);
-          }
-        }
+        const description = garden ? '' : String(value.description || '');
+        requireOk(
+          description.length <= 12000,
+          'Notes are limited to 12,000 characters.',
+        );
+        const bytes = Buffer.from(description);
         const info = garden
           ? {}
-          : {
-              art,
-              type,
-              file,
-              size: bytes?.length,
-              uses: op === 'duplicate' ? r.uses.map((k) => rows[k].id) : [],
-            };
+          : { art: 12, type: 'Note', file: 'note.txt', size: bytes.length };
         await db.createCrux(
           {
             ...scope,
             id: uuid,
-            gardenId: dest.id,
+            gardenId: id,
             title,
             description,
             kind: garden ? 'garden' : 'page',
             slug: uuid,
             meta: { files: info },
-            ...(file ? { initialFiles: [put(file, bytes)] } : {}),
+            ...(garden ? {} : { initialFiles: [put('note.txt', bytes)] }),
           },
           undefined,
           store,
@@ -379,7 +430,7 @@ async function openFiles(runtime, dir, progress = () => {}) {
             !rows.some((x) => x.parent === index),
         );
         await db.updateCrux(id, { kind: op === 'grow' ? 'garden' : 'page' });
-        inverse = { op: 'shrink', id };
+        inverse = { op: op === 'grow' ? 'shrink' : 'grow', id };
       } else if (op === 'move') {
         const dst = byId(value);
         requireOk(
@@ -432,17 +483,111 @@ async function openFiles(runtime, dir, progress = () => {}) {
         inverse = { op: 'prefs', id, value: prefs };
         prefs = next;
       } else throw Error('Unsupported operation.');
-      if (!reversing && inverse) {
-        undo.push(inverse);
-        if (undo.length > 50) undo.shift();
+      return { focus, inverse: inverse ? [inverse] : [] };
+    }
+
+    // Groups only contain independent siblings. If a later write fails,
+    // compensate already committed members and refresh from the owner.
+    async function group(commands) {
+      const inverse = [];
+      let focus;
+      try {
+        for (const cmd of commands) {
+          const result = await commit(cmd, true);
+          focus = result.focus;
+          inverse.unshift(...result.inverse);
+        }
+      } catch (error) {
+        if (inverse.length) {
+          await refresh();
+          try {
+            for (const cmd of inverse) await commit(cmd, true);
+          } catch {
+            undo.length = redo.length = 0;
+            throw Error(
+              'Some changes remain. Review the Garden and Trash before retrying.',
+            );
+          }
+        }
+        throw error;
       }
-      return focus;
+      return { focus, inverse };
+    }
+
+    async function batch({ id, value }) {
+      const parent = byId(id);
+      const { op, ids, to } = value;
+      requireOk(
+        rows[parent]?.garden &&
+          !hidden(parent) &&
+          Array.isArray(ids) &&
+          ids.length &&
+          ids.length <= 1024 &&
+          new Set(ids).size === ids.length,
+      );
+      const indices = ids.map(byId);
+      requireOk(
+        indices.every((i) => i > 0 && rows[i].parent === parent && !hidden(i)),
+      );
+      if (op === 'duplicate') return copyTree(indices, to);
+      requireOk(['move', 'trash'].includes(op));
+      if (op === 'move') {
+        const target = byId(to);
+        requireOk(rows[target]?.garden && target !== parent && !hidden(target));
+        for (let i = target; i >= 0; i = rows[i].parent)
+          requireOk(
+            !indices.includes(i),
+            'Choose a destination outside the selection.',
+          );
+      }
+      const result = await group(
+        ids.map((item) => ({ op, id: item, expectedParent: id, value: to })),
+      );
+      return { ...result, focus: op === 'move' ? to : id };
     }
     async function request(msg) {
       if (msg.op === 'read') return answer(root);
       let focus, error;
       try {
         requireOk(msg.revision === revision);
+        if (msg.op === 'draft') {
+          const i = byId(msg.id);
+          requireOk(
+            !pending && !staged && i > 0 && !hidden(i) && notes.has(msg.id),
+          );
+          const target = fileURLToPath(msg.value);
+          requireOk(
+            !migration.inside(fs.realpathSync(dir), fs.realpathSync(target)),
+          );
+          const fd = fs.openSync(
+            target,
+            fs.constants.O_RDONLY |
+              fs.constants.O_NOFOLLOW |
+              fs.constants.O_NONBLOCK,
+          );
+          try {
+            const stat = fs.fstatSync(fd);
+            const hint = 'Choose a UTF-8 text file up to 12,000 characters.';
+            requireOk(stat.isFile() && stat.size <= 48000, hint);
+            const bytes = Buffer.alloc(stat.size + 1);
+            requireOk(
+              fs.readSync(fd, bytes, 0, bytes.length, 0) === stat.size,
+              hint,
+            );
+            let text;
+            try {
+              text = new TextDecoder('utf-8', { fatal: true }).decode(
+                bytes.subarray(0, stat.size),
+              );
+            } catch {
+              throw Error(hint);
+            }
+            requireOk(!text.includes('\0') && text.length <= 12000, hint);
+            return { ...answer(msg.id), text };
+          } finally {
+            fs.closeSync(fd);
+          }
+        }
         if (msg.op === 'preview') {
           const i = byId(msg.id),
             r = rows[i];
@@ -495,24 +640,39 @@ async function openFiles(runtime, dir, progress = () => {}) {
           });
           focus = job.destination;
           pending = staged = null;
-          undo.length = 0;
+          undo.length = redo.length = 0;
         } else if (pending || staged)
           throw Error('Finish or dismiss the migration first.');
-        else if (msg.op === 'undo') {
-          requireOk(undo.length);
-          const last = undo.at(-1);
+        else if (msg.op === 'undo' || msg.op === 'redo') {
+          const [from, to] = msg.op === 'undo' ? [undo, redo] : [redo, undo];
+          requireOk(from.length);
+          const commands = from.at(-1);
           if (
-            last.op === 'shrink' &&
-            rows.some((x) => x.parent === byId(last.id))
+            commands.some(
+              (cmd) =>
+                cmd.op === 'shrink' &&
+                rows.some((x) => x.parent === byId(cmd.id)),
+            )
           ) {
-            undo.pop();
+            from.pop();
             throw Error(
               'This Garden still has items, including Trash. Kept it as a Garden.',
             );
           }
-          focus = await commit(last, true);
-          undo.pop();
-        } else focus = await commit(msg);
+          const result = await group(commands);
+          from.pop();
+          to.push(result.inverse);
+          focus = result.focus;
+        } else {
+          const result =
+            msg.op === 'batch' ? await batch(msg) : await commit(msg);
+          if (result.inverse.length) {
+            undo.push(result.inverse);
+            if (undo.length > 50) undo.shift();
+            redo.length = 0;
+          }
+          focus = result.focus;
+        }
       } catch (e) {
         error =
           e.code === 'EEXIST'

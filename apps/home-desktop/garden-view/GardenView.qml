@@ -4,14 +4,14 @@ import "Map.js" as Graph
 import "Library.js" as Library
 import "Palettes.js" as Palette
 
-Window {
+Rectangle {
     id: win
-    visible: true
-    title: fileMode?"Crux Garden    ·    Files Preview":"Crux Garden    ·    Garden View Preview"
-    width: fixedClock ? testWidth : Math.min(1440,Screen.desktopAvailableWidth*.91)
-    height: fixedClock ? testHeight : Math.min(900,Screen.desktopAvailableHeight*.88)
-    minimumWidth: fileMode?340:860
-    minimumHeight: fileMode?420:580
+    property var homeScene: null
+    readonly property bool embedded: !!homeScene
+    function goBack() { files.up() }
+    function foundFixture() { return files.searching && files.items[0]===29 }
+    signal dismissed()
+    function openRequest(text) { files.openRequest(text) }
     readonly property var sw: Palette.swatches[1]
     readonly property var mood: ({
         ink:sw[6], secondary:"#b4ccc6", panel:"#ee142d2b", well:"#b509201f",
@@ -210,7 +210,32 @@ Window {
             if (files.job || rows.length!==30 || rows[29].parent!==27 || rows[29].size!==7)
                 return "migrate "+files.notice
             files.visit(29); showCrux(true); break
-        case 11: return files.previewText==="fixture"?"ok":"preview "+files.notice
+        case 11:
+            if (files.previewText!=="fixture") return "preview "+files.notice
+            showCrux(false)
+            files.visit(27)
+            files.toggle(7)
+            files.toggle(28,true)
+            if (files.selection.length!==2) return "range"
+            files.runBatch("trash",27); break
+        case 12:
+            if (!rows[7].trashed || !rows[28].trashed || rows[29].trashed) return "group "+files.notice
+            files.undo(); break
+        case 13:
+            if (rows[7].trashed || rows[28].trashed || !files.canRedo) return "group undo"
+            files.apply("redo",27,null,-1); break
+        case 14:
+            if (!rows[7].trashed || !rows[28].trashed || files.canRedo) return "group redo"
+            files.undo(); break
+        case 15:
+            files.openRequest("find fixture")
+            if (!files.searching || files.items[0]!==29) return "find"
+            files.selected()
+            files.openRequest("create note Confirm me")
+            if (!files.hasDraft("Confirm me") || files.busy || rows.length!==30) return "draft"
+            files.closeDraft()
+            files.visit(0)
+            return "ok"
         }
         return "waiting"
     }
@@ -284,11 +309,18 @@ Window {
     component Forest: Garden {
         anchors.fill: parent
         framing: 0
-        dawn: 0
+        dawn: win.embedded ? win.homeScene.dawn : 0
+        morning: win.embedded ? win.homeScene.smooth(.5-win.homeScene.sunlight.bearing) : 0
+        bearing: win.embedded ? win.homeScene.sunlight.bearing : 0
+        midnight: win.embedded ? win.homeScene.sunlight.midnight : 0
+        snowfall: win.embedded ? win.homeScene.snowfall : 0
+        squall: win.embedded ? win.homeScene.squall : 0
+        windLeft: win.embedded ? win.homeScene.windLeft : Qt.vector4d(0,0,0,0)
+        windRight: win.embedded ? win.homeScene.windRight : Qt.vector4d(0,0,0,0)
         clockTime: win.seconds
         travel: 0
         bloom: 0
-        weather: Qt.vector4d(0,0,0,0)
+        weather: win.embedded ? win.homeScene.weather : Qt.vector4d(0,0,0,0)
         lamp: Qt.vector4d(win.origin.x,win.origin.y,.86,1)
         resolution: Qt.vector2d(1280,Math.round(1280*win.height/win.width))
     }
@@ -593,7 +625,7 @@ Window {
             cursorShape:Qt.SizeHorCursor
             onPositionChanged:m=>{
                 if (!pressed) return
-                const pos=mapToItem(win.contentItem,m.x,m.y)
+                const pos=mapToItem(win,m.x,m.y)
                 win.preferred=Math.max(265,Math.min(win.width*.41,(win.reversed?win.width-pos.x:pos.x)-22))
             }
         }
@@ -783,10 +815,10 @@ Window {
             Chip { text:"Got it"; onClicked:help.close() }
         }
     }
-    Shortcut { sequence:"Return"; enabled:!fileMode && win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
-    Shortcut { sequence:StandardKey.Find; enabled:!fileMode && !win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
-    Shortcut { sequences:[StandardKey.Undo]; enabled:!win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
-    Shortcut { sequences:[StandardKey.Back]; enabled:!win.editing; onActivated:win.step(-1) }
-    Shortcut { sequences:[StandardKey.Forward]; enabled:!win.editing; onActivated:win.step(1) }
-    Shortcut { sequence:"Escape"; enabled:!win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
+    Shortcut { sequence:"Return"; enabled:win.visible && win.enabled && !fileMode && win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
+    Shortcut { sequence:StandardKey.Find; enabled:win.visible && win.enabled && !fileMode && !win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
+    Shortcut { sequences:[StandardKey.Undo]; enabled:win.visible && win.enabled && !win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
+    Shortcut { sequences:[StandardKey.Back]; enabled:win.visible && win.enabled && !win.editing; onActivated:win.step(-1) }
+    Shortcut { sequences:[StandardKey.Forward]; enabled:win.visible && win.enabled && !win.editing; onActivated:win.step(1) }
+    Shortcut { sequence:"Escape"; enabled:win.visible && win.enabled && !win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
 }
