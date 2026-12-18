@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Gyro permissions in Files](apps/home-desktop/README.md#gyro-in-files).** The desktop preview now remembers whether Gyro can open search or propose drafts. The local service enforces Off and rechecks the session limit at manual confirmation. A restricted launch leaves manual editing and Migrate available. Next check a narrow phone workflow with Parity. Household identity and full ports remain open.
+
 **December 18 · [Pause and resume Migrate](apps/home-desktop/README.md#migrate-on-desktop).** The opt-in Qt desktop preview can pause copying between verified entries. Resume or end the job while keeping completed copies. The live child protocol, reopening and the packaged Home path passed isolated checks. Next verify service permissions for Gyro requests.
 
 **December 18 · [Migrate recovery](apps/home-desktop/README.md#migrate-on-desktop).** Desktop Files verifies prior copies on resume and reports durable progress after injected storage errors. Recovery passed when the process stopped between saving a file and recording its checkpoint. Next exercise pausing an active copy, physical storage limits and local service permissions.

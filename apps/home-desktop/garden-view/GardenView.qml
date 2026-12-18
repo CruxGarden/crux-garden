@@ -9,7 +9,11 @@ Rectangle {
     property var homeScene: null
     readonly property bool embedded: !!homeScene
     function goBack() { files.up() }
-    function foundFixture() { return files.searching && files.items[0]===29 }
+    function checkShortcut() {
+        if (files.busy) return "waiting"
+        if (files.gyroLimit==="off") return !files.searching && files.notice.includes("off") ? "ok" : "Gyro Off"
+        return files.searching && files.items[0]===29 ? "ok" : "Find from Gyro failed"
+    }
     signal dismissed()
     function openRequest(text) { files.openRequest(text) }
     readonly property var sw: Palette.swatches[1]
@@ -235,12 +239,29 @@ Rectangle {
             if (!rows[7].trashed || !rows[28].trashed || files.canRedo) return "group redo"
             files.undo(); break
         case 16:
-            files.openRequest("find fixture")
-            if (!files.searching || files.items[0]!==29) return "find"
+            files.openRequest("find fixture"); break
+        case 17:
+            if (checkShortcut()!=="ok") return "find "+files.notice
             files.selected()
-            files.openRequest("create note Confirm me")
-            if (!files.hasDraft("Confirm me") || files.busy || rows.length!==30) return "draft"
-            files.closeDraft()
+            files.openRequest("create note Confirm me"); break
+        case 18:
+            if (rows.length!==30) return "unconfirmed write"
+            if (files.gyroLimit!=="drafts") {
+                if (files.draftToken || !files.notice) return "draft permission"
+                files.visit(0)
+                return "ok"
+            }
+            if (!files.hasDraft("Confirm me") || !files.draftToken) return "draft "+files.notice
+            files.closeDraft(); break
+        case 19:
+            if (files.draftToken || rows.length!==30) return "discard"
+            files.openRequest("create garden Studio"); break
+        case 20:
+            if (!files.hasDraft("Studio") || !files.draftToken) return "garden draft"
+            files.save(); break
+        case 21:
+            if (rows.length!==31 || rows[30].parent!==0 || rows[30].title!=="Studio" || !rows[30].garden)
+                return "confirm "+files.notice
             files.visit(0)
             return "ok"
         }

@@ -180,6 +180,25 @@ opens a draft at the root and waits for confirmation. No model runs.
    and choose **Load edited copy**. Review the text and Save or Cancel.
    The preview never writes back into that external file.
 
+### Gyro in Files
+
+Choose **••• → Gyro in Files** in the Files toolbar. **Off** disables
+Gyro shortcuts. **Search only** lets you open Files and show a search.
+**Search and drafts** also opens a form for a new note or Garden. This is
+the default for the single-owner preview. Review the title and contents,
+then choose **Create** to save at the root. Cancel discards the draft.
+Your choice persists in this Files profile. Direct use of Files stays available.
+
+Launch with `--ai-off` or `--gyro-files-read-only` to limit the Files
+service for that session. The service uses the more restrictive of the
+launch limit and saved preference. The shortcut handler accepts text only
+and returns a UI action or a refusal without any file listing or contents.
+A draft requires a separate confirmation from the trusted desktop. The
+owner checks the permission again and consumes the proposal once. The
+private desktop protocol also carries manual operations and must stay
+inaccessible to models and remote clients. This tests the Files boundary
+in a local demo. Household identity and system-wide AI controls remain open.
+
 ### Recovery in the Files preview
 
 Move, Trash, restore and subtree copy run through the existing local API

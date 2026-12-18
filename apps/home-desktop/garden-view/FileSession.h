@@ -60,7 +60,12 @@ public:
         auto env=QProcessEnvironment::systemEnvironment();
         env.remove("NODE_OPTIONS"); env.remove("NODE_PATH");
         child.setProcessEnvironment(env);
-        child.start(node,{host,runtime,directory});
+        // The isolated preview has one local owner. Launch policy limits
+        // the profile preference. Command text never selects its own access.
+        const auto args=QCoreApplication::arguments();
+        const QString access=args.contains("--ai-off") ? "off" :
+                             args.contains("--gyro-files-read-only") ? "search" : "drafts";
+        child.start(node,{host,runtime,directory,access});
         return send({{"op","read"}});
     }
     Q_INVOKABLE bool send(QVariantMap request) {

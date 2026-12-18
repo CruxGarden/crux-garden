@@ -692,3 +692,117 @@ test('Migrate pause before copying survives restart and can be dismissed', async
   assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
   assert.equal(fs.readFileSync(path, 'utf8'), 'untouched');
 });
+
+async function withGyro(t, policy) {
+  const dir = temp(t);
+  let owner = await openFiles(api, dir, undefined, policy);
+  t.after(() => owner.close());
+  let state = await owner.request({ op: 'read' });
+  const gyro = (line) => owner.gyro(line, state.revision);
+  const manual = async (op, value, id = state.rows[0].id) => {
+    state = await owner.request({ op, value, id, revision: state.revision });
+    return state;
+  };
+  const reopen = async () => {
+    await owner.close();
+    owner = await openFiles(api, dir, undefined, policy);
+    return manual('read');
+  };
+  return { gyro, manual, reopen };
+}
+
+test('AI Off denies Gyro file commands without leaking rows or blocking manual work', async (t) => {
+  const { gyro, manual } = await withGyro(t, () => 'off');
+  for (const line of [
+    'open files',
+    'find Estuary',
+    'create note Studio',
+    'create garden Sound',
+    { op: 'read', access: 'drafts' },
+  ]) {
+    const denial = await gyro(line);
+    assert.deepEqual(Object.keys(denial), ['error']);
+    assert.match(denial.error, /off/i);
+  }
+  const elevate = await manual('gyroAccess', 'drafts');
+  assert.ok(elevate.error);
+  assert.equal(elevate.gyroAccess, 'off');
+  const created = await manual('create', {
+    title: 'Manual',
+    description: 'offline',
+  });
+  assert.ifError(created.error);
+  assert.equal(created.rows.at(-1).description, 'offline');
+});
+
+test('Gyro search permission is persistent, bounded by the host and cannot create', async (t) => {
+  let ceiling = 'drafts';
+  const { gyro, manual, reopen } = await withGyro(t, () => ceiling);
+  assert.equal((await manual('gyroAccess', 'search')).gyroAccess, 'search');
+  assert.equal((await reopen()).gyroAccess, 'search');
+  assert.deepEqual(await gyro('find Estuary'), {
+    action: 'find',
+    title: 'Estuary',
+  });
+  assert.deepEqual(await gyro('open files'), { action: 'open' });
+  assert.ok((await gyro('create note Studio')).error);
+  assert.equal((await manual('gyroAccess', 'drafts')).gyroAccess, 'drafts');
+  ceiling = 'search';
+  assert.ok((await gyro('create garden Sound')).error);
+  assert.ok((await manual('gyroAccess', 'drafts')).error);
+  assert.equal((await manual('gyroAccess', 'off')).gyroAccess, 'off');
+  ceiling = 'drafts';
+  assert.equal((await reopen()).gyroAccess, 'off');
+  assert.ok((await gyro('find Estuary')).error);
+});
+
+test('Gyro only drafts, then requires a single manual confirmation for the same kind and destination', async (t) => {
+  let ceiling = 'drafts';
+  const { gyro, manual, reopen } = await withGyro(t, () => ceiling);
+  for (const line of [
+    'trash Studio',
+    'find x\ncreate garden foo',
+    'create note ' + 'x'.repeat(121),
+    { op: 'export' },
+  ])
+    assert.ok((await gyro(line)).error);
+  const initial = await manual('read');
+  const make = async () => {
+    const draft = await gyro('create note Studio');
+    assert.equal(draft.action, 'draft');
+    assert.equal(draft.garden, false);
+    assert.ok(draft.token);
+    return {
+      token: draft.token,
+      title: 'Edited',
+      description: 'My words',
+      garden: false,
+    };
+  };
+  const first = await make();
+  assert.equal((await manual('read')).rows.length, initial.rows.length);
+  assert.ok((await manual('confirmGyro', { ...first, garden: true })).error);
+  assert.ok(
+    (await manual('confirmGyro', await make(), initial.rows[1].id)).error,
+  );
+  const canceled = await make();
+  assert.ifError((await manual('discardGyro')).error);
+  assert.ok((await manual('confirmGyro', canceled)).error);
+  const revoked = await make();
+  ceiling = 'off';
+  assert.ok((await manual('confirmGyro', revoked)).error);
+  ceiling = 'drafts';
+  const stale = await make();
+  await reopen();
+  assert.ok((await manual('confirmGyro', stale)).error);
+  const allowed = await make();
+  const created = await manual('confirmGyro', allowed);
+  assert.ifError(created.error);
+  assert.equal(created.rows.at(-1).title, 'Edited');
+  assert.equal(created.rows.at(-1).description, 'My words');
+  assert.equal(created.rows.at(-1).parent, 0);
+  assert.ok((await manual('confirmGyro', allowed)).error);
+  assert.equal((await manual('read')).rows.length, initial.rows.length + 1);
+  assert.ifError((await manual('undo')).error);
+  assert.equal((await manual('read')).rows.at(-1).trashed, true);
+});

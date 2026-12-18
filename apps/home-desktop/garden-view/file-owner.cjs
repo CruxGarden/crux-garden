@@ -72,7 +72,12 @@ function blobStore(folder) {
     },
   };
 }
-async function openFiles(runtime, dir, progress = () => {}) {
+async function openFiles(
+  runtime,
+  dir,
+  progress = () => {},
+  gyroLimit = () => 'off',
+) {
   const { LocalGraphRuntime } = require(runtime);
   const filename = path.join(dir, 'files.db'),
     marker = path.join(dir, 'files.version');
@@ -132,6 +137,51 @@ async function openFiles(runtime, dir, progress = () => {}) {
         });
       }
       fs.writeFileSync(marker, '1', { flush: true });
+    }
+    const accessKey = 'files:gyro:1';
+    const levels = ['off', 'search', 'drafts'];
+    let preference = settings[accessKey] ?? 'drafts',
+      proposal;
+    const allowedLevel = () => Math.max(0, levels.indexOf(gyroLimit()));
+    function access() {
+      return (
+        levels[Math.min(allowedLevel(), levels.indexOf(preference))] ?? 'off'
+      );
+    }
+
+    // A shortcut may ask the trusted desktop to show a search or a form.
+    // Only that desktop can confirm. Never return the owner's row snapshot here.
+    function gyro(line, expected) {
+      proposal = undefined;
+      const mode = access();
+      if (mode === 'off')
+        return {
+          error: 'Gyro is off in Files. You can still use Files directly.',
+        };
+      if (expected !== revision || pending || staged)
+        return { error: 'Finish the current Files action first.' };
+      const invalid = { error: 'Try “find” with a short name.' };
+      if (
+        typeof line !== 'string' ||
+        line.length > 140 ||
+        /[\u0000-\u001f]/.test(line)
+      )
+        return invalid;
+      if (/^open files$/i.test(line)) return { action: 'open' };
+      const match = /^(find|create garden|create note) (.+)$/i.exec(line);
+      if (!match) return invalid;
+      const kind = match[1].toLowerCase(),
+        title = match[2].trim();
+      if (!title || title.length > 120) return invalid;
+      if (kind === 'find') return { action: 'find', title };
+      if (mode !== 'drafts')
+        return {
+          error: 'Gyro can only search. Review Gyro in Files under Options.',
+        };
+      const garden = kind === 'create garden',
+        token = randomUUID();
+      proposal = { token, garden, revision };
+      return { action: 'draft', token, garden, title };
     }
     let prefs = JSON.parse(settings['files:layout'] || '{}');
     const undo = [],
@@ -228,6 +278,8 @@ async function openFiles(runtime, dir, progress = () => {}) {
         revision,
         focus,
         error,
+        gyroAccess: access(),
+        gyroLimit: levels[allowedLevel()],
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
         migration: job
@@ -557,7 +609,30 @@ async function openFiles(runtime, dir, progress = () => {}) {
       if (msg.op === 'read') return answer(root);
       let focus, error;
       try {
+        const draft = proposal;
+        proposal = undefined;
         requireOk(msg.revision === revision);
+        if (msg.op === 'discardGyro') return answer(root);
+        if (msg.op === 'confirmGyro') {
+          requireOk(
+            access() === 'drafts' &&
+              draft &&
+              draft.revision === revision &&
+              draft.token === msg.value?.token &&
+              draft.garden === msg.value?.garden &&
+              msg.id === root,
+            'This draft is no longer available. Check Gyro access and try again.',
+          );
+          msg = {
+            op: 'create',
+            id: root,
+            value: {
+              garden: draft.garden,
+              title: msg.value.title,
+              description: msg.value.description,
+            },
+          };
+        }
         if (msg.op === 'draft') {
           const i = byId(msg.id);
           requireOk(
@@ -653,7 +728,16 @@ async function openFiles(runtime, dir, progress = () => {}) {
           if (finished) pending = staged = null;
         } else if (pending || staged)
           throw Error('Finish or dismiss the migration first.');
-        else if (msg.op === 'undo' || msg.op === 'redo') {
+        else if (msg.op === 'gyroAccess') {
+          requireOk(
+            levels.includes(msg.value) &&
+              levels.indexOf(msg.value) <= allowedLevel(),
+            'This level of Gyro access is unavailable.',
+          );
+          await db.putSetting(accessKey, msg.value);
+          preference = msg.value;
+          focus = msg.id;
+        } else if (msg.op === 'undo' || msg.op === 'redo') {
           const [from, to] = msg.op === 'undo' ? [undo, redo] : [redo, undo];
           requireOk(from.length);
           const commands = from.at(-1);
@@ -699,7 +783,7 @@ async function openFiles(runtime, dir, progress = () => {}) {
       await refresh();
       return answer(focus, error);
     }
-    return { request, close: () => db.close() };
+    return { request, gyro, close: () => db.close() };
   } catch (e) {
     await db.close();
     throw e;
@@ -714,6 +798,7 @@ if (require.main === module) {
       process.argv[3],
       (done, total) =>
         process.stdout.write(JSON.stringify({ done, total }) + '\n'),
+      () => process.argv[4],
     );
     // Keep a single writer. A one-way pause may arrive before the current
     // request replies, even in the same input chunk as the migrate command.
@@ -730,6 +815,12 @@ if (require.main === module) {
         }
         await response;
         if (failure) break;
+        if (msg.op === 'gyro') {
+          process.stdout.write(
+            JSON.stringify(owner.gyro(msg.value, msg.revision)) + '\n',
+          );
+          continue;
+        }
         if (msg.op === 'migrate')
           transfer = { revision: msg.revision, control: new AbortController() };
         response = owner

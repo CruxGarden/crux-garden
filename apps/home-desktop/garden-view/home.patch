@@ -136,7 +136,7 @@
 +        }
          if(showingDemo) demoTick(dt)
          chatTick(dt)
-@@ -855,17 +866,64 @@
+@@ -855,17 +866,67 @@
      readonly property real railHeight: 38
      readonly property real railWidth: 74
 -    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
@@ -185,6 +185,7 @@
 +        }
 +    }
 +    // Only invoked by the native disposable-profile check.
++    property bool checkingShortcut: false
 +    function checkFiles() {
 +        if (!filesPane.active) {
 +            activeTab=2
@@ -193,6 +194,7 @@
 +            return filesOpen ? "waiting" : "Files tile did not open"
 +        }
 +        if (!filesPane.item) return "waiting"
++        if (checkingShortcut) return filesPane.item.checkShortcut()
 +        const result=filesPane.item.checkFiles()
 +        if (result!=="ok") return result
 +        filesPane.item.goBack()
@@ -200,7 +202,8 @@
 +        enter()
 +        composer.text="find fixture"
 +        submitTurn()
-+        return filesOpen && filesPane.item.foundFixture() ? "ok" : "Find from Gyro failed"
++        checkingShortcut=true
++        return filesOpen ? "waiting" : "Find from Gyro failed"
 +    }
      // Preserve the TV composition on other aspect ratios.
      Item {
@@ -208,7 +211,7 @@
 +        visible: filesPane.opacity<1
          width: 960; height: 540
          anchors.centerIn: parent
-@@ -1941,9 +1999,9 @@
+@@ -1941,9 +2002,9 @@
                      }
                      Shortcut {
 -                        sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen

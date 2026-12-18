@@ -71,18 +71,22 @@ Item {
         if (!request || offline) return
         if (busy) { pendingRequest=request; return }
         if (job || editing || host.expanded) return
+        apply("gyro",0,request)
+    }
+    property string gyroAccess:"off"
+    property string gyroLimit:"off"
+    property string draftToken:""
+    function showShortcut(reply) {
+        if (reply.error) { toast(reply.error); return }
         setMode(small?0:1)
         visit(0)
-        const match=/^(find|create garden|create note) (.+)$/i.exec(request)
-        if (!match) return
-        const kind=match[1].toLowerCase(), title=match[2].trim()
-        if (kind==="find") {
-            find.text=title
+        if (reply.action==="find") {
+            find.text=reply.title
             find.forceActiveFocus()
-        } else {
-            // A request only drafts a name. The user confirms creation.
-            menu(kind==="create note"?"New Crux":"New Garden",0)
-            titleInput.text=title
+        } else if (reply.action==="draft") {
+            menu(reply.garden?"New Garden":"New Crux",0)
+            draftToken=reply.token
+            titleInput.text=reply.title
         }
     }
     property bool busy:false
@@ -179,6 +183,9 @@ Item {
         function onResult(reply) {
             ui.busy=false
             ui.pausing=false
+            if (ui.command==="gyro") { ui.showShortcut(reply); return }
+            ui.gyroAccess=reply.gyroAccess
+            ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
             if(!Lib.valid(records)) {ui.unavailable(); return}
             ui.revision=reply.revision
@@ -217,6 +224,8 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
+            if (ui.command==="discardGyro") return
+            if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
             if (ui.command==="migrate") ui.toast("Migration verified")
@@ -247,7 +256,13 @@ Item {
             }
         }
         if (!title.length) return
+        const token=draftToken
+        draftToken=""
         sheet.close()
+        if (token) {
+            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New Garden",description:noteInput.text},-1)
+            return
+        }
         if (dialog==="Rename") apply("rename",subject,{title:title},chosen)
         else apply("create",folder,{title:title,garden:dialog==="New Garden",
                           type:dialog==="New Garden"?"":"Note",description:noteInput.text,art:12},-1)
@@ -259,6 +274,7 @@ Item {
     }
     function action(label) {
         const i=subject
+        if(label==="Gyro in Files") {menu(label,0);return}
         if (["New Crux","New Garden","Rename","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
@@ -287,6 +303,7 @@ Item {
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard>=0?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
+              .concat(fixedClock?[]:["Gyro in Files"])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
@@ -651,6 +668,12 @@ Item {
     }
     C.Popup {
         id:sheet; modal:true; focus:true
+        onAboutToHide:{
+            if (ui.draftToken) {
+                ui.draftToken=""
+                ui.apply("discardGyro",0,null)
+            }
+        }
         width:Math.min(370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:23;color:ui.theme.panel }
@@ -664,8 +687,30 @@ Item {
                     text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+ui.rows[ui.picker].title:ui.dialog
                 }
                 Column {
+                    visible:ui.dialog==="Gyro in Files"
+                    width:parent.width; spacing:8
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap
+                        text:ui.gyroLimit==="off"?"AI is off for this session. You can still use Files directly.":
+                             "Local shortcuts only. Review each draft before creating it. Your files stay on this device."
+                    }
+                    Repeater {
+                        model:["off","search","drafts"]
+                        delegate:Btn {
+                            required property string modelData
+                            required property int index
+                            text:["Off","Search only","Search and drafts"][index]
+                            active:ui.gyroAccess===modelData
+                            enabled:index<=["off","search","drafts"].indexOf(ui.gyroLimit)
+                            width:parent.width
+                            onClicked:{sheet.close();ui.apply("gyroAccess",ui.folder,modelData)}
+                        }
+                    }
+                }
+                Column {
                     id:form; visible:["New Crux","Rename","New Garden","Edit note"].includes(ui.dialog)
                     width:parent.width;spacing:10
+                    Ink { visible:!!ui.draftToken; text:"Gyro draft in "+ui.rows[0].title; width:parent.width }
                     C.TextField {
                         id:titleInput; visible:ui.dialog!=="Edit note"; width:parent.width; height:48
                         font.family:ui.theme.family; font.pixelSize:17
@@ -707,7 +752,7 @@ Item {
                     }
                 }
                 Repeater {
-                    model:sheet.visible && !form.visible && ui.dialog!=="Move"?ui.actions():[]
+                    model:sheet.visible && !form.visible && ui.dialog!=="Move" && ui.dialog!=="Gyro in Files"?ui.actions():[]
                     delegate:Btn {
                         required property string modelData
                         text:modelData; width:parent.width
