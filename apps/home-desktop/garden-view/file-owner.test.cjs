@@ -271,3 +271,153 @@ test('load an edited copy as a draft only, allow confirmation and undo, reject l
   fs.writeFileSync(external, 'a'.repeat(12001));
   await send('draft', 27, url(external), true);
 });
+
+// Stop the actual owner process after a repository mutation and before
+// shutdown can run. Reopen using the public API in the parent process.
+async function interruptedOwner() {
+  const [, runtime, ownerPath, dir, scenario] = process.argv;
+  const { LocalGraphRuntime } = require(runtime);
+  const { openFiles } = require(ownerPath);
+  const open = LocalGraphRuntime.open.bind(LocalGraphRuntime);
+  let db;
+  LocalGraphRuntime.open = async (...args) => (db = await open(...args));
+  const owner = await openFiles(runtime, dir);
+  let snapshot = await owner.request({ op: 'read' });
+  const { rows } = snapshot;
+  const batch = {
+    op: 'batch',
+    id: rows[1].id,
+    value: {
+      op: scenario === 'undo' ? 'trash' : scenario,
+      ids: [rows[2].id, rows[3].id],
+      to: rows[6].id,
+    },
+  };
+  if (scenario === 'undo') {
+    snapshot = await owner.request({ ...batch, revision: snapshot.revision });
+    if (snapshot.error) throw Error(snapshot.error);
+  }
+  const interrupt = (target, key) => {
+    const original = target[key].bind(target);
+    target[key] = async (...args) => {
+      await original(...args);
+      process.exit(73);
+    };
+  };
+  // Cover both the individual command path and the transaction services.
+  for (const method of ['moveGardenMember', 'setCruxTrashed', 'createCrux'])
+    interrupt(db, method);
+  const execute = db.execute.bind(db);
+  db.execute = (operation) =>
+    execute(async (services) => {
+      const garden = Object.create(services.garden);
+      const lifecycle = Object.create(services.lifecycle);
+      interrupt(garden, 'move');
+      interrupt(lifecycle, 'setTrashed');
+      interrupt(lifecycle, 'create');
+      return operation({ ...services, garden, lifecycle });
+    });
+  const result = await owner.request({
+    ...(scenario === 'undo' ? { op: 'undo' } : batch),
+    revision: snapshot.revision,
+  });
+  throw Error(result.error || 'No mutation observed');
+}
+
+for (const scenario of ['move', 'trash', 'undo', 'duplicate']) {
+  test('abrupt exit rolls back the entire group: ' + scenario, async (t) => {
+    const { spawnSync } = require('node:child_process');
+    const dir = temp(t);
+    const seed = await openFiles(api, dir);
+    const original = await seed.request({ op: 'read' });
+    await seed.close();
+    const child = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        '(' +
+          interruptedOwner.toString() +
+          ')().catch(e=>{console.error(e);process.exit(1)})',
+        api,
+        require.resolve('./file-owner.cjs'),
+        dir,
+        scenario,
+      ],
+      { encoding: 'utf8', timeout: 15000 },
+    );
+    assert.equal(child.status, 73, child.stderr || child.stdout);
+    const restored = await openFiles(api, dir);
+    t.after(() => restored.close());
+    const { rows } = await restored.request({ op: 'read' });
+    assert.equal(rows.length, original.rows.length);
+    if (scenario === 'undo') {
+      original.rows[2].trashed = true;
+      original.rows[3].trashed = true;
+    }
+    assert.deepEqual(rows, original.rows);
+  });
+}
+
+test('a failed subtree copy leaves no partial copies or Trash entries', async (t) => {
+  const { dir, send, get, restart } = await setup(t);
+  await send('create', 1, { title: 'Last note', description: 'Test content' });
+  const fingerprint = require('node:crypto')
+    .createHash('sha256')
+    .update('Test content')
+    .digest('hex');
+  const file = join(dir, 'objects', fingerprint);
+  const bytes = fs.readFileSync(file);
+  fs.writeFileSync(file, 'broken');
+  const failure = await send('duplicate', 1, 6, true);
+  fs.writeFileSync(file, bytes);
+  assert.equal(failure.rows.length, 28);
+  await restart();
+  assert.equal(get(28), undefined);
+  assert.equal(get(27).description, 'Test content');
+});
+
+test('copies of notes retain separate content heads and inherited layout', async (t) => {
+  const { get, send, restart } = await setup(t);
+  await send('create', 1, { title: 'Journal', description: 'before' });
+  await send('grow', 27);
+  await send('layout', 27, 'Gallery');
+  await send('duplicate', 27, 6);
+  await send('edit', 28, 'after');
+  await restart();
+  assert.equal(get(28).layout, 'Gallery');
+  assert.equal(get(27).description, 'before');
+  assert.equal(get(28).description, 'after');
+  await send('layout', 28, 'List');
+  await send('undo');
+  assert.equal(get(28).layout, 'Gallery');
+});
+
+test('batch copies preserve imported bytes, remap cross-root links and redo together', async (t) => {
+  const { source, base, send, get, restart } = await setup(t);
+  const file = join(source, 'sample.bin'),
+    bytes = Buffer.from([0, 246, 11, 0, 255]);
+  fs.writeFileSync(file, bytes);
+  await send('inspect', 1, { urls: [url(file)], folder: false });
+  await send('migrate', 1);
+  await send('move', 7, 1);
+  await send('batch', 1, {
+    op: 'duplicate',
+    ids: [get(2).id, get(7).id, get(27).id],
+    to: get(6).id,
+  });
+  const copyIds = [28, 29, 30].map((i) => get(i).id);
+  assert.deepEqual(get(28).uses, [29, 12]);
+  await send('undo');
+  assert.ok([28, 29, 30].every((i) => get(i).trashed));
+  await send('redo');
+  await send('trash', 27);
+  await restart();
+  assert.deepEqual(
+    [28, 29, 30].map((i) => get(i).id),
+    copyIds,
+  );
+  assert.ok([28, 29, 30].every((i) => get(i).parent === 6 && !get(i).trashed));
+  const target = join(base, 'out');
+  await send('export', 30, url(target));
+  assert.deepEqual(fs.readFileSync(target), bytes);
+});

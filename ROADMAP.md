@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Files recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Grouped moves, Trash changes, undo, redo and subtree copies now use the local API transaction. Reopening after a forced owner exit preserves the previous database state in four tested scenarios. Undo history remains session-only. Test real disk exhaustion and interrupted Migrate transfers separately.
+
 **December 18 · [Home and Files](apps/home-desktop/README.md#garden-view-preview).** The opt-in desktop preview now opens Files inside Apps. Multi-select, grouped Move, Copy and Trash, copying nested Gardens, session redo, reviewing edited notes and folder filtering are implemented. Gyro can open Files, find and draft by exact text command. Confirm changes manually. The production apps and OS are unchanged.
 
 **December 18 · [Remote access to Home](#remote-access-to-home).** Daniel wants both managed and independent connections for checking ongoing work, directing Gyro and reaching files. A [local Iroh experiment](experiments/remote-task/README.md) checks separate permissions for task control and reading a stored draft over both routes. No hosted service or mobile client yet.
@@ -420,7 +422,7 @@ using the preview. The five sample collections have authored links.
 
 | Surface | Next workflow to prove |
 | --- | --- |
-| Qt desktop | Inject partial group failures, add durable recovery, conflict choices, media previews, drag out, native clipboard, reveal, external editor watching and disk-full recovery. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
+| Qt desktop | Check storage exhaustion, unused object cleanup and recovery when the app misses the commit acknowledgement. Add conflict choices, media previews, drag out, native clipboard, reveal and external editor watching. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
 | Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
 | iOS and Android | Add from device via Files, Photos and the share sheet. Follow one Crux from grid to preview to Map and back. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
 | Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |

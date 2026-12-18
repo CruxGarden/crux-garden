@@ -173,11 +173,28 @@ opens a draft at the root and waits for confirmation. No model runs.
    its visible descendants. Links inside the copy follow the new identities.
 6. Choose **••• → Select**, use Command-click or Ctrl-click, or select all.
    Shift-click selects a range. Move, Copy or Trash the selected siblings.
-   Undo and Redo apply to the group. These operations attempt to reverse
-   completed writes on failure. A crash can still leave partial changes.
+   Undo and Redo apply to the group. Each grouped change commits as one
+   database transaction. After a crash, reopen Files to see which changes
+   committed. The session's Undo and Redo history ends when the app exits.
 7. Choose **Export copy** on a note, edit that copy in another application
    and choose **Load edited copy**. Review the text and Save or Cancel.
    The preview never writes back into that external file.
+
+### Recovery in the Files preview
+
+Move, Trash, restore and subtree copy run through the existing local API
+transaction. Copied Cruxes get new identities and independent content heads.
+The source and copy can share immutable bytes. Initial layout is captured
+with each new record so an interrupted copy cannot leave half a tree or
+lose layout between writes. Undo and Redo use the same transaction boundary.
+
+The owner tests interrupt a disposable child process during Move, Trash,
+Undo and Copy, then reopen the database and compare all rows. A separate
+test damages a source blob in a disposable profile and checks that a failed
+copy adds nothing to the Garden or Trash. Unreferenced immutable objects
+can remain on disk after rollback. Physical power loss, storage exhaustion
+and collection of unused objects still require testing. Migrate uses the
+separate checkpoints described below.
 
 ### Migrate on desktop
 

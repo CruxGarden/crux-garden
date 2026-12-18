@@ -181,7 +181,9 @@ async function openFiles(runtime, dir, progress = () => {}) {
           uses: (info.uses || [])
             .map((x) => indices.get(x))
             .filter(Number.isInteger),
-          layout: p.layout,
+          // A copy carries its initial layout with its identity. Subsequent
+          // user preferences override that default and remain undoable.
+          layout: p.layout ?? info.initialLayout,
           order: p.order,
           star: p.star,
         };
@@ -286,9 +288,10 @@ async function openFiles(runtime, dir, progress = () => {}) {
         !ids.has(dest),
         'Choose a location outside the selected Gardens.',
       );
-      const created = [],
-        next = { ...prefs };
-      try {
+      const created = roots.map((i) => ids.get(i));
+      // A single owner transaction covers identities, memberships and file
+      // heads. Only immutable, unreferenced blob data can outlive a rollback.
+      await db.execute(async ({ lifecycle, garden, fileContent }) => {
         for (const i of order) {
           const r = rows[i],
             id = ids.get(i),
@@ -298,35 +301,45 @@ async function openFiles(runtime, dir, progress = () => {}) {
             art: r.art,
             file: r.file,
             size: r.size,
+            initialLayout: r.layout,
             uses: r.uses.map((k) => ids.get(k) || rows[k].id),
           };
-          const data = r.file
-            ? { initialFiles: [put(r.file, await content(r.id))] }
-            : {};
-          await db.createCrux(
-            {
-              ...scope,
-              id,
-              slug: id,
-              title: top ? r.title.slice(0, 114) + ' copy' : r.title,
-              description: r.description,
-              gardenId: top ? destination : ids.get(r.parent),
-              kind: r.garden ? 'garden' : 'page',
-              meta: { files: info },
-              ...data,
-            },
-            undefined,
-            store,
-          );
-          if (top) created.push(id);
-          if (r.layout) next[id] = { layout: r.layout };
+          await lifecycle.create({
+            ...scope,
+            id,
+            slug: id,
+            title: top ? r.title.slice(0, 114) + ' copy' : r.title,
+            description: r.description,
+            kind: r.garden ? 'garden' : 'page',
+            meta: { files: info },
+          });
+          if (r.file) {
+            // Use only an owner-verified entry. Share its immutable bytes,
+            // giving the clone a fresh file identity and independent head.
+            const expected = await fileContent.head(r.id);
+            requireOk(expected, 'The original file has no content head.');
+            const file = await fileContent.read(
+              { cruxId: r.id, expected, path: r.file },
+              store,
+            );
+            requireOk(file, 'Could not read the original file.');
+            await fileContent.initialize(
+              {
+                cruxId: id,
+                expected: null,
+                edits: [{ put: { ...file.entry, id: randomUUID() } }],
+                files: [],
+              },
+              store,
+            );
+          }
+          await garden.add({
+            ...scope,
+            memberId: id,
+            gardenId: top ? destination : ids.get(r.parent),
+          });
         }
-        await db.putSetting('files:layout', JSON.stringify(next));
-        prefs = next;
-      } catch (error) {
-        for (const id of created) await db.setCruxTrashed(id, true);
-        throw error;
-      }
+      });
       return {
         focus: created[0],
         inverse: created.map((id) => ({ op: 'trash', id })),
@@ -431,29 +444,8 @@ async function openFiles(runtime, dir, progress = () => {}) {
         );
         await db.updateCrux(id, { kind: op === 'grow' ? 'garden' : 'page' });
         inverse = { op: op === 'grow' ? 'shrink' : 'grow', id };
-      } else if (op === 'move') {
-        const dst = byId(value);
-        requireOk(
-          dst !== r.parent &&
-            index > 0 &&
-            rows[dst]?.garden &&
-            !hidden(dst) &&
-            rows[r.parent].id === expectedParent,
-        );
-        for (let k = dst; k >= 0; k = rows[k].parent)
-          requireOk(k !== index, 'A Garden cannot contain itself.');
-        await db.moveGardenMember({
-          ...scope,
-          gardenId: value,
-          memberId: id,
-          expectedParents: [expectedParent],
-        });
-        inverse = { op, id, value: expectedParent, expectedParent: value };
-      } else if (op === 'trash') {
-        requireOk(index > 0);
-        await db.setCruxTrashed(id, !r.trashed);
-        inverse = { op, id };
-        focus = r.trashed ? id : rows[r.parent].id;
+      } else if (op === 'move' || op === 'trash') {
+        return changePlacement([{ op, id, value, expectedParent }]);
       } else if (
         ['star', 'layout', 'before'].includes(op) ||
         (op === 'prefs' && reversing)
@@ -486,32 +478,57 @@ async function openFiles(runtime, dir, progress = () => {}) {
       return { focus, inverse: inverse ? [inverse] : [] };
     }
 
-    // Groups only contain independent siblings. If a later write fails,
-    // compensate already committed members and refresh from the owner.
-    async function group(commands) {
-      const inverse = [];
-      let focus;
-      try {
-        for (const cmd of commands) {
-          const result = await commit(cmd, true);
-          focus = result.focus;
-          inverse.unshift(...result.inverse);
+    // Only sibling moves and Trash changes can be grouped. Other undo
+    // records are standalone commands. Never nest queued runtime methods.
+    async function changePlacement(commands) {
+      requireOk(commands.length);
+      const seen = new Set();
+      const prepared = commands.map(({ op, id, value, expectedParent }) => {
+        const i = byId(id),
+          row = rows[i];
+        requireOk(i > 0 && !seen.has(i) && !hidden(row.parent));
+        seen.add(i);
+        const parent = rows[row.parent].id;
+        if (op === 'trash') {
+          return {
+            id,
+            trashed: !row.trashed,
+            focus: row.trashed ? id : parent,
+            inverse: { op, id },
+          };
         }
-      } catch (error) {
-        if (inverse.length) {
-          await refresh();
-          try {
-            for (const cmd of inverse) await commit(cmd, true);
-          } catch {
-            undo.length = redo.length = 0;
-            throw Error(
-              'Some changes remain. Review the Garden and Trash before retrying.',
-            );
-          }
+        const dst = byId(value);
+        requireOk(
+          op === 'move' &&
+            !row.trashed &&
+            parent === expectedParent &&
+            dst !== row.parent &&
+            rows[dst]?.garden &&
+            !hidden(dst),
+        );
+        for (let k = dst; k >= 0; k = rows[k].parent)
+          requireOk(k !== i, 'A Garden cannot contain itself.');
+        return {
+          move: {
+            ...scope,
+            gardenId: value,
+            memberId: id,
+            expectedParents: [parent],
+          },
+          focus: id,
+          inverse: { op, id, value: parent, expectedParent: value },
+        };
+      });
+      await db.execute(async ({ garden, lifecycle }) => {
+        for (const item of prepared) {
+          if (item.move) await garden.move(item.move);
+          else await lifecycle.setTrashed(item.id, item.trashed);
         }
-        throw error;
-      }
-      return { focus, inverse };
+      });
+      return {
+        focus: prepared.at(-1).focus,
+        inverse: prepared.map((x) => x.inverse).reverse(),
+      };
     }
 
     async function batch({ id, value }) {
@@ -531,16 +548,7 @@ async function openFiles(runtime, dir, progress = () => {}) {
       );
       if (op === 'duplicate') return copyTree(indices, to);
       requireOk(['move', 'trash'].includes(op));
-      if (op === 'move') {
-        const target = byId(to);
-        requireOk(rows[target]?.garden && target !== parent && !hidden(target));
-        for (let i = target; i >= 0; i = rows[i].parent)
-          requireOk(
-            !indices.includes(i),
-            'Choose a destination outside the selection.',
-          );
-      }
-      const result = await group(
+      const result = await changePlacement(
         ids.map((item) => ({ op, id: item, expectedParent: id, value: to })),
       );
       return { ...result, focus: op === 'move' ? to : id };
@@ -659,7 +667,10 @@ async function openFiles(runtime, dir, progress = () => {}) {
               'This Garden still has items, including Trash. Kept it as a Garden.',
             );
           }
-          const result = await group(commands);
+          const result =
+            commands.length === 1
+              ? await commit(commands[0], true)
+              : await changePlacement(commands);
           from.pop();
           to.push(result.inverse);
           focus = result.focus;
