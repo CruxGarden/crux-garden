@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**Reference-first development.** Start on the most useful platform for a feature. Test a complete journey, record its outcomes in Parity, then implement the other clients with native controls and accessibility conventions. Audit each role before combining work. [Personal Files](parity/features/personal-files.json) is the first trial. [Run the workflow](tools/parity/README.md#start-on-one-client).
+
+**Files status.** Qt and local React read and change the same Garden. Find notes by text, move personal work, use Trash and restore the original placement. SwiftUI and Android menus exercise local samples. Swift and Kotlin commands also run through a test harness against the real API. The next stage is an explicitly paired mobile session with revocable grants and tests for concurrent changes. Keep mobile edits local to the trial until then. Media collections browse imported files. Playback, Games, Smart Home and live inference are separate work.
+
 **Desktop reference for personal Files.** [Home](apps/home-desktop/README.md#one-home-installation) resolves app launches through API IDs, searches the global map and personal notes, and opens imported media collections in Files. The installed Qt probe searches, moves, undoes, trashes, restores and reveals the same note by ID in a temporary profile. The new media import test covers every app role. Preserve the demo-only paths for captures. Next use Parity to check the same user outcomes with platform-specific controls.
 
 **December 18 · [Home as a Garden](apps/home-desktop/README.md#one-home-installation).** Desktop and device service builds use API identities for the root, Library, Apps, built-in views and personal work. The force graph and shelf navigate the same graph. The owner enforces protected destinations and personal creation separately. The map follows Gates, Gardens, Growth and Grafts. Mark and read note versions. Parity requires the installed map journey on desktop and tracks the other clients as planned. Broader version authoring, user-managed Grafts and equivalent web and mobile journeys remain open.

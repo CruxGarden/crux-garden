@@ -29,7 +29,7 @@ Open **Apps → Files**. The **+** menu creates a Garden or Crux. Use **More act
 
 Create a Garden in Qt and open it in the browser. Save a note in that Garden. It should appear in Files. Edit it on the desktop and the browser should refresh within a few seconds. A conflict leaves your draft available to copy. Back up important material separately.
 
-This first API-backed view supports browsing, creating Gardens and creating and editing notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
+In the browser, search titles and note text, create Gardens, write notes, rename personal items or move them to another Garden. Back and Forward follow your visits. After a move to Trash, use **Restore** before the next change or reload. The desktop Trash keeps the recovery path after that. The browser never receives hidden descendants or a list of deleted notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
 ## Shared device build
 
