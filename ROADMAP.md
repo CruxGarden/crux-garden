@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 18 · [Home as a Garden](apps/home-desktop/README.md#one-home-installation).** Desktop and device service builds use API identities for the root, Library, Apps, built-in views and personal work. The force graph and shelf navigate the same graph. The owner enforces protected destinations and personal creation separately. The map follows Gates, Gardens, Growth and Grafts. Mark and read note versions. Broader version authoring, user-managed Grafts and equivalent web and mobile journeys remain open.
+**December 18 · [Home as a Garden](apps/home-desktop/README.md#one-home-installation).** Desktop and device service builds use API identities for the root, Library, Apps, built-in views and personal work. The force graph and shelf navigate the same graph. The owner enforces protected destinations and personal creation separately. The map follows Gates, Gardens, Growth and Grafts. Mark and read note versions. Parity requires the installed map journey on desktop and tracks the other clients as planned. Broader version authoring, user-managed Grafts and equivalent web and mobile journeys remain open.
 
 **December 18 · [One Home installation](docs/adr/0104-home-installation.md).** Qt Files and the packaged React client now share the local API on the same computer. The [Mac preview recipe](apps/home-desktop/README.md#one-home-installation) covers the first working flow. Keep production rollout gated on dependency review and platform checks. Next connect the remaining Home surfaces to real content, then address background service lifetime and remote pairing. iOS and Android remain separate app distributions.
 
