@@ -17,7 +17,7 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 ## One Home installation
 
-Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. Drag to orbit and scroll to zoom. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. Drag to orbit and Shift-drag to pan. Pinch with two fingers on the trackpad or scroll over the graph to zoom around the pointer. The same gestures work in Files. The panels follow the lighting and weather you choose in Settings. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
 
 - **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
 - **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.

@@ -7,6 +7,7 @@ Item {
     id: ui
     objectName:"fileManager"
     required property var host
+    readonly property alias sidePanel: pane
     required property var field
     readonly property var theme:host.mood
     readonly property var rows:host.rows
@@ -432,7 +433,7 @@ Item {
         Accessible.name:hint||text
         C.ToolTip.text:hint; C.ToolTip.visible:hovered && !!hint; C.ToolTip.delay:620
         background:ControlFrost {
-            bright:false; pressed:b.down; chosen:b.active; hovered:b.hovered
+            bright:false; mood:host.finishColors; pressed:b.down; chosen:b.active; hovered:b.hovered
             keyboard:b.visualFocus; resting:!b.quiet
         }
         contentItem:Ink {
@@ -456,7 +457,7 @@ Item {
         property real sheen:0
         property color pearl:ui.theme.focus
         property color dark:host.sw[1]
-        property vector4d weatherLight:Qt.vector4d(0,0,0,0)
+        property vector4d weatherLight:host.finishColors.light
         property real artwork:ui.rows[which]?.art || 12
         fragmentShader:"qrc:/silver.frag.qsb"
     }
@@ -469,7 +470,7 @@ Item {
     Rectangle {
         id:pane
         visible:ui.paneShown
-        color:ui.theme.panel; radius:26
+        color:ui.theme.panel; radius:ui.theme.radius; border.color:ui.theme.rule
         y:ui.gap; height:parent.height-y*2
         width:host.layoutMode===0?parent.width-2*ui.gap:host.paneWidth
         x:host.reversed?parent.width-width-ui.gap:ui.gap
@@ -723,8 +724,8 @@ Item {
         width:mapBar.width+12; height:56; x:host.centerX-width/2; y:parent.height-height-ui.gap
         Row {
             id:mapBar; x:6; y:6; spacing:2
-            Btn { text:"−"; hint:"Zoom out";quiet:true;onClicked:host.zoom=Math.max(.55,host.zoom/1.2) }
-            Btn { text:"+"; hint:"Zoom in";quiet:true;onClicked:host.zoom=Math.min(3,host.zoom*1.2) }
+            Btn { text:"−"; hint:"Zoom out";quiet:true;onClicked:host.zoomAt(1/1.2) }
+            Btn { text:"+"; hint:"Zoom in";quiet:true;onClicked:host.zoomAt(1.2) }
             Btn { text:"Links"; active:host.links;quiet:true;onClicked:host.links=!host.links }
             Btn { text:ui.paneShown?"Map only":"Split"; quiet:true;visible:!ui.small;onClicked:ui.setMode(ui.paneShown?2:1) }
         }
@@ -744,7 +745,7 @@ Item {
         }
         width:Math.min(370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
-        background:Rectangle { radius:23;color:ui.theme.panel }
+        background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         contentItem:Flickable {
             clip:true; contentHeight:body.implicitHeight; boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
@@ -834,7 +835,7 @@ Item {
     C.Popup {
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
-        background:Rectangle {radius:24;color:ui.theme.panel}
+        background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
         contentItem:Column {
             spacing:13
             Ink { text:"Migrate";font.family:ui.theme.display;font.pixelSize:32 }

@@ -24,9 +24,16 @@ Rectangle {
     function openDestination(id) { files.openDestination(id) }
     function openRequest(text) { files.openRequest(text) }
     readonly property var sw: Palette.swatches[1]
+    // Reuse Home's blended light and weather. The isolated viewer starts at Night.
+    readonly property var finishColors: embedded ? homeScene.finishColors :
+        Palette.surfaces(Palette.solar(Palette.lightHours[4]),0,0,0)
     readonly property var mood: ({
-        ink:sw[6], secondary:"#b4ccc6", panel:"#ee142d2b", well:"#b509201f",
-        hover:"#294742", selected:"#385e54", focus:sw[5], link:"#fae3ad",
+        ink:finishColors.nightSelectedInk, secondary:finishColors.nightAccent,
+        panel:finishColors.panel, well:finishColors.inset,
+        hover:finishColors.controlNightHover, selected:finishColors.nightSelection,
+        focus:finishColors.nightAccent, link:"#fae3ad",
+        rule:embedded ? homeScene.rule : Qt.alpha(finishColors.nightSelectedInk,.22),
+        radius:Palette.daylight.sheetRadius,
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
         family:outfitFamily, display:wordmarkFamily, speed:.145, fade:220
     })
@@ -81,6 +88,26 @@ Rectangle {
     property bool orbit: false
     property real yaw: navigator ? -.42 : 0
     property real pitch: navigator ? .23 : 0
+    property Item sidePanel: fileMode ? files.sidePanel : side
+    property bool manualZoom: false
+    property real framingX: 0
+    property real framingY: 0
+    function zoomAt(factor,x=centerX,y=centerY) {
+        if (!isFinite(factor) || factor<=0 || factor===1) return
+        const next=Math.max(.55,Math.min(3,zoom*factor))
+        if (next===zoom) return
+        const ratio=next/zoom
+        // Fold any automatic link framing into the camera at gesture start.
+        panX=x-centerX+(centerX+panX+framingX-x)*ratio
+        panY=y-centerY+(centerY+panY+framingY-y)*ratio
+        framingX=framingY=0
+        manualZoom=true
+        zoom=next
+        // Move under the fingers immediately, preserving in-flight orbit easing.
+        screenPoints=screenPoints.map(p=>p && ({
+            x:x+(p.x-x)*ratio, y:y+(p.y-y)*ratio, z:p.z, k:p.k
+        }))
+    }
     property real zoom: 1
     property real panX: 0
     property real panY: 0
@@ -111,6 +138,8 @@ Rectangle {
         const next=Object.assign({},opened)
         for (const n of route) next[n]=true
         opened=next
+        manualZoom=false
+        framingX=framingY=0
         panX=panY=0
         zoom=i===0?1:(rows[i].garden?1.27:links && relations.length?1.21:1.18)
         if (i===0) { orbit=false; yaw=pitch=0 }
@@ -164,14 +193,14 @@ Rectangle {
         const projected=Graph.project(points,yaw,pitch,fit*zoom,centerX+panX,centerY+panY,
                                       seconds,current,current===0?0:.78,mapIds)
         // Keep both endpoints in the reading area when following a reference.
-        if (links && relations.length && zoom<=1.22) {
+        if (!manualZoom && links && relations.length && zoom<=1.22) {
             const ids=[current].concat(relations.map(e=>e.from===current?e.to:e.from))
             const xs=ids.map(i=>projected[i].x-panX), ys=ids.map(i=>projected[i].y-panY)
             const w=(width-gutter)*.5-92
-            const shiftX=Math.min(centerX+w-Math.max(...xs),Math.max(0,centerX-w-Math.min(...xs)))
-            const shiftY=Math.min(height-257-Math.max(...ys),Math.max(0,118-Math.min(...ys)))
-            for (const i of mapIds) { projected[i].x+=shiftX; projected[i].y+=shiftY }
-        }
+            framingX=Math.min(centerX+w-Math.max(...xs),Math.max(0,centerX-w-Math.min(...xs)))
+            framingY=Math.min(height-257-Math.max(...ys),Math.max(0,118-Math.min(...ys)))
+            for (const i of mapIds) { projected[i].x+=framingX; projected[i].y+=framingY }
+        } else framingX=framingY=0
         if (screenPoints.length) projected.forEach((p,i)=>{
             const from=screenPoints[i] || screenPoints[rows[i].parent] || p
             for (const k of ["x","y","k","z"]) p[k]=from[k]+(p[k]-from[k])*a
@@ -376,7 +405,7 @@ Rectangle {
         textFormat:Text.PlainText
         verticalAlignment:Text.AlignVCenter
     }
-    component Panel: Rectangle { radius:26; color:win.mood.panel }
+    component Panel: Rectangle { radius:win.mood.radius; color:win.mood.panel; border.color:win.mood.rule }
     component Chip: C.Button {
         id:btn
         property bool chosen:false
@@ -393,6 +422,7 @@ Rectangle {
             color:btn.enabled?win.mood.ink:win.mood.secondary
         }
         background: ControlFrost {
+            mood:win.finishColors
             bright:false; chosen:btn.chosen; hovered:btn.hovered; pressed:btn.down
             keyboard:btn.visualFocus; resting:!btn.plain
         }
@@ -401,6 +431,15 @@ Rectangle {
         id: mapArea
         anchors.fill: parent
         visible: win.layoutMode!==0
+        function zoomFrom(factor,x,y) {
+            const panel=win.sidePanel
+            if (panel && panel.visible && panel.contains(panel.mapFromItem(mapArea,x,y))) return
+            win.zoomAt(factor,x,y)
+        }
+        PinchHandler {
+            target:null
+            onScaleChanged:delta=>mapArea.zoomFrom(delta,centroid.position.x,centroid.position.y)
+        }
         MouseArea {
             anchors.fill: parent
             property real startX
@@ -424,7 +463,7 @@ Rectangle {
                 startX=mouse.x; startY=mouse.y
             }
             onDoubleClicked:win.choose(0)
-            onWheel:event=>win.zoom=Math.max(.55,Math.min(3,win.zoom*Math.exp(event.angleDelta.y*.001)))
+            onWheel:event=>mapArea.zoomFrom(Math.exp(event.angleDelta.y*.001),event.x,event.y)
         }
         Repeater {
             model:win.screenPoints.length===win.rows.length ? win.edges.length : 0
@@ -702,7 +741,7 @@ Rectangle {
         property real sheen:0
         property color pearl:win.sw[5]
         property color dark:win.sw[1]
-        property vector4d weatherLight:Qt.vector4d(0,0,0,0)
+        property vector4d weatherLight:win.finishColors.light
         property real artwork:win.rows[win.current].art || 12
         fragmentShader:"qrc:/silver.frag.qsb"
     }
@@ -825,8 +864,8 @@ Rectangle {
                 onClicked:{win.orbit=!win.orbit; if(win.orbit)win.paused=false}
             }
             Chip { visible:win.layoutMode!==0; text:"Links"; chosen:win.links; plain:true; onClicked:win.links=!win.links }
-            Chip { visible:win.layoutMode!==0; text:"−"; hint:"Zoom out"; plain:true; onClicked:win.zoom=Math.max(.55,win.zoom/1.22) }
-            Chip { visible:win.layoutMode!==0; text:"+"; hint:"Zoom in"; plain:true; onClicked:win.zoom=Math.min(3,win.zoom*1.22) }
+            Chip { visible:win.layoutMode!==0; text:"−"; hint:"Zoom out"; plain:true; onClicked:win.zoomAt(1/1.22) }
+            Chip { visible:win.layoutMode!==0; text:"+"; hint:"Zoom in"; plain:true; onClicked:win.zoomAt(1.22) }
             Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Show the whole Garden"; plain:true; onClicked:win.choose(0) }
         }
     }
@@ -846,7 +885,7 @@ Rectangle {
             Label { text:"Exploring the Garden"; font.family:win.mood.display; font.pixelSize:34 }
             Label { text:"Select a pearl or a name to follow its path." }
             Label { text:"Gold threads connect a Crux to the work it uses." }
-            Label { text:"Drag to orbit. Shift-drag to pan. Scroll to zoom." }
+            Label { text:"Drag to orbit. Shift-drag to pan. Pinch or scroll to zoom." }
             Label { text:"Drag a tree row onto a Garden to move it." }
             Label { text:"All changes stay in this sample until you close it."; color:win.mood.secondary }
             Chip { text:"Got it"; onClicked:help.close() }

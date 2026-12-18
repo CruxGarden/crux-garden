@@ -51,6 +51,14 @@
       "test": "growth",
       "expect": "Mark a note, review and restore it from Files, then undo without changing its Garden.",
       "expected": ["Morning in the Garden", "Afternoon in the Garden", true]
+    },
+    {
+      "id": "AC-home-navigation-5",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "map-controls",
+      "expect": "Follow all five lighting presets and zoom both graphs around a two-finger gesture without zooming over the sidebar.",
+      "expected": [[5, 125, 100], [5, 125, 100]]
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 18 · Garden Map and Files.** [Both views](apps/home-desktop/garden-view/GardenView.qml) share the active Home surfaces and one camera. Keep automatic link framing until the user zooms. Preserve the point under the gesture by folding the framing offset into the camera. Selecting a new Crux restores automatic framing. The sidebar retains its own scrolling. Use **B** in Home to open the map.
+
+[Installed checks](apps/home-desktop/navigation/HomeJourney.h) send Qt native two-finger events to the actual view. Both Qt modes on Mac returned five distinct matching panel colors and a 125% to 100% zoom round trip. Workspace verification, 31 source tests and five strict desktop navigation checks passed. Native screenshots cover Dawn and Midnight. Use Cocoa in the packaged Mac build because macdeployqt omits the offscreen plugin. Physical trackpad feel and real TV input remain to be checked.
+
 **December 18 · Local note recovery.** Try [Files → New Crux](apps/home-desktop/README.md#one-home-installation) in a Home service build. The note’s **… → Growth** opens that identity in the Garden Map. Mark a version, edit the note, then compare saved and current text. Restore starts with Cancel focused. Files Undo and Redo last for the session. [The owner](apps/home-desktop/garden-view/file-owner.cjs) checks placement visibility, scope, revision and Growth membership before the local API restores content and records a safety checkpoint. The web client can edit the same note but cannot send restore commands.
 
 Run `--check-home-navigation` on an installed Home with a disposable profile (created automatically). [The journey](apps/home-desktop/navigation/HomeJourney.h) now exercises note creation through the form, marking, reviewing, restoring and undoing. Add `--screenshots --night` with native graphics to inspect the screens. [The OS build](os/poc/compile) runs the same check headlessly. Physical remote and TV input, Windows and Linux still need verification for this change.

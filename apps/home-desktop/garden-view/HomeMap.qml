@@ -6,6 +6,7 @@ import QtQuick.Controls as C
 GardenView {
     id: atlas
     navigator: true
+    sidePanel: rail
     required property var navigation
     signal opened(string identity, bool garden)
     property string revision: ""
@@ -154,7 +155,7 @@ GardenView {
         height:40; implicitWidth:Math.max(58,label.implicitWidth+30)
         contentItem:Caption { id:label; text:button.text; horizontalAlignment:Text.AlignHCenter }
         background:ControlFrost {
-            bright:false; resting:true; hovered:button.hovered; pressed:button.down
+            bright:false; mood:atlas.finishColors; resting:true; hovered:button.hovered; pressed:button.down
             keyboard:button.visualFocus
         }
     }
@@ -166,11 +167,12 @@ GardenView {
         Action { text:"Home"; onClicked:atlas.inspect(0) }
     }
     Rectangle {
+        id:rail
         z:3
         x:14; y:atlas.narrow ? parent.height-height-14 : 14
         width:atlas.narrow ? parent.width-28 : atlas.gutter-20
         height:atlas.narrow ? Math.min(270,parent.height*.44) : parent.height-28
-        radius:24; color:atlas.mood.panel
+        radius:atlas.mood.radius; color:atlas.mood.panel; border.color:atlas.mood.rule
         Caption {
             id:title
             x:18; y:12; width:parent.width-36; height:42
@@ -223,7 +225,7 @@ GardenView {
                 text:modelData.title; onClicked:atlas.inspect(modelData.index)
                 contentItem:Caption {text:neighbor.text}
                 background:ControlFrost {
-                    bright:false; hovered:neighbor.hovered; pressed:neighbor.down
+                    bright:false; mood:atlas.finishColors; hovered:neighbor.hovered; pressed:neighbor.down
                     keyboard:neighbor.visualFocus || (list.activeFocus && neighbor.ListView.isCurrentItem)
                 }
             }
@@ -261,7 +263,7 @@ GardenView {
         property string base
         anchors.centerIn:parent; modal:true; focus:true; padding:20
         width:Math.min(440,parent.width-32); height:200
-        background:Rectangle {color:atlas.mood.panel; radius:24}
+        background:Rectangle {color:atlas.mood.panel; radius:atlas.mood.radius; border.color:atlas.mood.rule}
         onOpened:{labelInput.forceActiveFocus();labelInput.selectAll()}
         contentItem:Column {
             spacing:12
@@ -298,7 +300,7 @@ GardenView {
         anchors.centerIn:parent; modal:true; focus:true; padding:18
         width:Math.min(560,parent.width-28)
         height:Math.min(500,parent.height-28,Math.max(280,210+body.contentHeight))
-        background:Rectangle {color:atlas.mood.panel;radius:24}
+        background:Rectangle {color:atlas.mood.panel; radius:atlas.mood.radius; border.color:atlas.mood.rule}
         onOpened:closeVersion.forceActiveFocus(Qt.TabFocusReason)
         onClosed:if(atlas.enabled && atlas.selected.version) openAction.forceActiveFocus(Qt.TabFocusReason)
         contentItem:Column {

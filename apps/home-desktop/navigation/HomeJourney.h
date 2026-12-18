@@ -1,7 +1,10 @@
 #pragma once
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QKeyEvent>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
 #include <QQuickItem>
 #include <QThread>
 #include "GardenNavigation.h"
@@ -64,7 +67,53 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     };
     const auto ids=nav.destinations()["ids"].toMap();
     if (!choose(ids["home"].toString())) return 59;
+    // Send real Qt trackpad events through the window, including its scene scale.
+    QPointingDevice pad("Test trackpad", 9001, QInputDevice::DeviceType::TouchPad,
+        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 2, 0);
+    QJsonArray checks;
+    const auto checkMap=[&](QObject *graph) {
+        auto *panel=graph->property("sidePanel").value<QQuickItem *>();
+        if (!panel) return false;
+        const auto original=window->property("lightChoice");
+        QSet<QRgb> seen;
+        for (int light=1; light<=5; ++light) {
+            window->setProperty("lightChoice",light);
+            auto color=panel->property("color").value<QColor>();
+            if (!color.isValid() || color!=window->property("fieldTint").value<QColor>()) return false;
+            seen.insert(color.rgb());
+        }
+        window->setProperty("lightChoice",original);
+        if (seen.size()!=5) return false;
+        auto *area=qobject_cast<QQuickItem *>(graph);
+        const auto zoom=[&]{return graph->property("zoom").toReal();};
+        const auto offset=[&]{return QPointF(graph->property("panX").toReal(),graph->property("panY").toReal());};
+        const QPointF center(graph->property("centerX").toReal(),graph->property("centerY").toReal());
+        const auto before=zoom();
+        const QPointF anchor(area->width()*.8,area->height()*.4);
+        const auto gesture=[&](QPointF local, qreal delta) {
+            const auto point=area->mapToScene(local);
+            for(auto type:{Qt::BeginNativeGesture,Qt::ZoomNativeGesture,Qt::EndNativeGesture}) {
+                QNativeGestureEvent event(type,&pad,2,point,point,window->mapToGlobal(point),
+                    type==Qt::ZoomNativeGesture ? delta : 0,QPointF());
+                QCoreApplication::sendEvent(window,&event);
+            }
+        };
+        gesture(panel->mapToItem(area,panel->boundingRect().center()),.25);
+        if (!qFuzzyCompare(zoom(),before)) return false;
+        gesture(anchor,.25);
+        if (qAbs(zoom()-before*1.25)>.001 ||
+            (offset()-(center-anchor)*.25).manhattanLength()>1) {
+            qWarning()<<"Pinch failed"<<graph->objectName()<<before<<zoom()<<offset()<<anchor<<center;
+            return false;
+        }
+        const auto enlarged=qRound(100*zoom()/before);
+        if (graph->objectName()=="homeMap") capture("Zoom.png",10);
+        gesture(anchor,-.2);
+        checks.append(QJsonArray{int(seen.size()),enlarged,qRound(100*zoom()/before)});
+        return qAbs(zoom()-before)<.001 && offset().manhattanLength()<1;
+    };
     capture("Map.png",80);
+    if (!checkMap(atlas)) return 94;
     QStringList members;
     for (const auto &entry : map.property("neighbors").toVariant().toList()) {
         const auto row=entry.toMap();
@@ -215,6 +264,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         return false;
     })) return 93;
     capture("Files.png");
+    if (!checkMap(pane)) return 95;
+    observed.insert("map-controls",checks);
     filesView.property("dismissed").callWithInstance(filesView);
     if(!call("showSection",{2}) || !settled(2) || !call("visitView",{"photos"}) ||
         !wait([&]{return view.property("filesOpen").toBool() && idle();})) return 74;
