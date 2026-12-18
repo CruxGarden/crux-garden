@@ -86,6 +86,12 @@ Item {
         }
     }
     property bool busy:false
+    property bool pausing:false
+    function pauseMigration() {
+        if (!busy || command!=="migrate" || pausing || offline) return
+        pausing=fileSession.pauseMigration()
+        if (!pausing) notice="Couldn’t request a pause. Try again."
+    }
     property bool offline:false
     property int revision:0
     property int clipboard:-1
@@ -148,6 +154,7 @@ Item {
     function undo() { if (canUndo) apply("undo",folder,null,-1) }
     function apply(op,i,value,focus) {
         if (busy || offline || !rows[i]) return
+        dismiss.stop()
         notice=""
         if (fixedClock) {
             const next=Lib.change(rows,op,i,value)
@@ -171,6 +178,7 @@ Item {
         function onProgress(done,total){ui.notice="Verifying  "+done+" of "+total}
         function onResult(reply) {
             ui.busy=false
+            ui.pausing=false
             const records=JSON.parse(JSON.stringify(reply.rows))
             if(!Lib.valid(records)) {ui.unavailable(); return}
             ui.revision=reply.revision
@@ -197,6 +205,11 @@ Item {
             host.rows=records
             ui.job=reply.migration || null
             ui.notice=""
+            if (ui.job) {
+                if (reply.error) ui.notice=reply.error
+                if (!review.visible) review.open()
+                return
+            }
             if (reply.error) {
                 if (["create","edit","rename"].includes(ui.command)) {
                     ui.notice=reply.error
@@ -204,7 +217,6 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
-            if (ui.job) {review.open(); return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
             if (ui.command==="migrate") ui.toast("Migration verified")
@@ -733,8 +745,10 @@ Item {
                 onClicked:ui.apply("migrate",ui.folder,null)
             }
             Btn {
-                enabled:!ui.busy; width:review.availableWidth;text:ui.job?.started?"Keep completed copies":"Cancel"
-                onClicked:ui.apply("cancel",ui.folder,null)
+                enabled:!ui.offline && !ui.pausing && (!ui.busy || ui.command==="migrate")
+                width:review.availableWidth
+                text:ui.pausing?"Pausing…":ui.busy?"Pause after this item":ui.job?.started?"Keep completed copies":"Cancel"
+                onClicked:ui.busy?ui.pauseMigration():ui.apply("cancel",ui.folder,null)
             }
         }
     }

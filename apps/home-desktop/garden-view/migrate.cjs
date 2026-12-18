@@ -94,7 +94,7 @@ function cleanup(dir, job) {
   const stage = staging(dir, job);
   fs.rmSync(stage, { recursive: true, force: true });
 }
-async function transfer({ job, db, dir, scope, store, put, progress }) {
+async function transfer({ job, db, dir, scope, store, put, progress, signal }) {
   const through = job.completed;
   if (
     !Number.isSafeInteger(through) ||
@@ -107,6 +107,10 @@ async function transfer({ job, db, dir, scope, store, put, progress }) {
   // Checkpointed copies still need to exist and verify. Only the first
   // outstanding ID can have committed just before a process interruption.
   for (const [index, entry] of job.entries.entries()) {
+    // Finish each in-flight item through verification and its checkpoint.
+    // Yield even during replay, when all reads may resolve synchronously.
+    await new Promise((resolve) => setImmediate(resolve));
+    if (signal?.aborted) return false;
     const { id, title, parent, file } = entry;
     const prior = await db.get(
       'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
@@ -192,5 +196,6 @@ async function transfer({ job, db, dir, scope, store, put, progress }) {
   }
   cleanup(dir, job);
   await db.removeSetting(key);
+  return true;
 }
 module.exports = { key, inspect, transfer, inside, cleanup };

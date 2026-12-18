@@ -206,6 +206,11 @@ Cruxes with the original bytes. Checkpoints reserve identities and verify the
 stored bytes before advancing. Starting the copy clears session Undo and Redo.
 Nothing permanently empties Trash here.
 
+Choose **Pause after this item** to finish the current entry and stop before
+the next one. If the final entry is already underway, the transfer finishes.
+Choose **Resume** to continue or **Keep completed copies** to end the job
+and discard its private staging files. Originals stay in place.
+
 After an interruption, reopen Files and choose **Resume**. The owner verifies
 previous copies against their original location, identity and content, including
 a copy saved just before the interruption. Only the remaining files need the

@@ -205,12 +205,19 @@ Rectangle {
             files.apply("inspect",27,{urls:[checkSource],folder:false}); break
         case 9:
             if (!files.job || files.job.count!==1) return "inspect "+files.notice
-            files.apply("migrate",27,null); break
+            files.apply("migrate",27,null)
+            files.pauseMigration()
+            if (!files.pausing) return "pause request"
+            break
         case 10:
+            if (!files.job?.started || files.job.completed!==0 || files.pausing || rows.length!==29)
+                return "pause "+files.notice
+            files.apply("migrate",27,null); break
+        case 11:
             if (files.job || rows.length!==30 || rows[29].parent!==27 || rows[29].size!==7)
                 return "migrate "+files.notice
             files.visit(29); showCrux(true); break
-        case 11:
+        case 12:
             if (files.previewText!=="fixture") return "preview "+files.notice
             showCrux(false)
             files.visit(27)
@@ -218,16 +225,16 @@ Rectangle {
             files.toggle(28,true)
             if (files.selection.length!==2) return "range"
             files.runBatch("trash",27); break
-        case 12:
+        case 13:
             if (!rows[7].trashed || !rows[28].trashed || rows[29].trashed) return "group "+files.notice
             files.undo(); break
-        case 13:
+        case 14:
             if (rows[7].trashed || rows[28].trashed || !files.canRedo) return "group undo"
             files.apply("redo",27,null,-1); break
-        case 14:
+        case 15:
             if (!rows[7].trashed || !rows[28].trashed || files.canRedo) return "group redo"
             files.undo(); break
-        case 15:
+        case 16:
             files.openRequest("find fixture")
             if (!files.searching || files.items[0]!==29) return "find"
             files.selected()

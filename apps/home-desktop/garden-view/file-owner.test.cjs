@@ -590,3 +590,105 @@ test('Migrate verifies completed copies before importing remaining sources', asy
   await send('cancel');
   assert.equal(fs.readFileSync(files[1], 'utf8'), 'replacement');
 });
+
+test(
+  'Migrate pause during copy keeps verified entries and accepts resume in the same child',
+  { timeout: 20000 },
+  async (t) => {
+    const base = temp(t),
+      dir = join(base, 'profile');
+    fs.mkdirSync(dir);
+    const paths = Array.from({ length: 24 }, (_, i) =>
+      join(base, 'item-' + i + '.txt'),
+    );
+    for (const p of paths) fs.writeFileSync(p, p);
+    const child = require('node:child_process').spawn(process.execPath, [
+      require.resolve('./file-owner.cjs'),
+      api,
+      dir,
+    ]);
+    t.after(() => child.kill());
+    const lines = require('node:readline')
+      .createInterface({ input: child.stdout })
+      [Symbol.asyncIterator]();
+    const write = (msg) => child.stdin.write(JSON.stringify(msg) + '\n');
+    let revision, id;
+    async function request(op, value, progress) {
+      write({ op, id, revision, value });
+      for (;;) {
+        const line = await lines.next();
+        assert.equal(line.done, false);
+        const reply = JSON.parse(line.value);
+        if ('done' in reply) {
+          progress?.(reply.done);
+          continue;
+        }
+        assert.ifError(reply.error);
+        revision = reply.revision;
+        return reply;
+      }
+    }
+    const first = await request('read');
+    id = first.rows[1].id;
+    await request('inspect', { urls: paths.map(url), folder: false });
+    const firstRevision = revision;
+    const partial = await request('migrate', null, (done) => {
+      if (done === 1) write({ op: 'pause', revision });
+    });
+    assert.equal(partial.migration?.started, true);
+    const count = partial.migration.completed;
+    assert.ok(count >= 1 && count < paths.length);
+    assert.equal(partial.rows.length, first.rows.length + count);
+    const final = await request('migrate', null, () =>
+      write({ op: 'pause', revision: firstRevision }),
+    );
+    assert.equal(final.migration, null);
+    assert.equal(final.rows.length, first.rows.length + paths.length);
+    assert.deepEqual(final.rows.slice(0, partial.rows.length), partial.rows);
+    const fresh = await request('read');
+    assert.equal(fresh.revision, final.revision);
+    child.stdin.end();
+    const [code] = await require('node:events').once(child, 'close');
+    assert.equal(code, 0);
+  },
+);
+
+test('Migrate pause before copying survives restart and can be dismissed', async (t) => {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    path = join(base, 'file.txt');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path, 'untouched');
+  const owner = await openFiles(api, dir);
+  try {
+    const { rows, revision } = await owner.request({ op: 'read' });
+    const id = rows[1].id;
+    const plan = await owner.request({
+      op: 'inspect',
+      id,
+      revision,
+      value: { urls: [url(path)], folder: false },
+    });
+    const paused = await owner.request(
+      { op: 'migrate', id, revision: plan.revision },
+      AbortSignal.abort(),
+    );
+    assert.ifError(paused.error);
+    assert.equal(paused.migration?.completed, 0);
+    assert.equal(paused.rows.length, rows.length);
+  } finally {
+    await owner.close();
+  }
+  const reopened = await openFiles(api, dir);
+  t.after(() => reopened.close());
+  const pending = await reopened.request({ op: 'read' });
+  assert.equal(pending.migration.started, true);
+  const canceled = await reopened.request({
+    op: 'cancel',
+    revision: pending.revision,
+  });
+  assert.ifError(canceled.error);
+  assert.equal(canceled.migration, null);
+  assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+  assert.equal(fs.readFileSync(path, 'utf8'), 'untouched');
+});

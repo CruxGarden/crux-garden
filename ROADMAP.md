@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Pause and resume Migrate](apps/home-desktop/README.md#migrate-on-desktop).** The opt-in Qt desktop preview can pause copying between verified entries. Resume or end the job while keeping completed copies. The live child protocol, reopening and the packaged Home path passed isolated checks. Next verify service permissions for Gyro requests.
+
 **December 18 · [Migrate recovery](apps/home-desktop/README.md#migrate-on-desktop).** Desktop Files verifies prior copies on resume and reports durable progress after injected storage errors. Recovery passed when the process stopped between saving a file and recording its checkpoint. Next exercise pausing an active copy, physical storage limits and local service permissions.
 
 **December 18 · [Files recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Grouped moves, Trash changes, undo, redo and subtree copies now use the local API transaction. Reopening after a forced owner exit preserves the previous database state in four tested scenarios. Undo history remains session-only. Test real disk exhaustion and interrupted Migrate transfers separately.
@@ -441,8 +443,8 @@ a dependency by its pearl is faster than finding the same work by name.
 
 **Before broader release.** Review crash recovery at every transfer checkpoint,
 large and cyclic inputs, notes that fail integrity checks, symlink swaps and
-permissions. Review skipped hidden entries and platform-specific metadata. Test storage pressure
-and cancellation during active copying. Compare new and reopened graph
+permissions. Review skipped hidden entries and platform-specific metadata. Test actual disk exhaustion
+and device removal during active copying. Compare new and reopened graph
 positions on large collections. Extend the API projection to eliminate
 preview-specific SQL reads and establish household authorization. Add the
 shared behavior checks in each client before claiming parity.

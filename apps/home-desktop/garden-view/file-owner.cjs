@@ -553,7 +553,7 @@ async function openFiles(runtime, dir, progress = () => {}) {
       );
       return { ...result, focus: op === 'move' ? to : id };
     }
-    async function request(msg) {
+    async function request(msg, signal) {
       if (msg.op === 'read') return answer(root);
       let focus, error;
       try {
@@ -639,7 +639,7 @@ async function openFiles(runtime, dir, progress = () => {}) {
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;
-          await migration.transfer({
+          const finished = await migration.transfer({
             job,
             db,
             dir,
@@ -647,9 +647,10 @@ async function openFiles(runtime, dir, progress = () => {}) {
             store,
             put,
             progress,
+            signal,
           });
           focus = job.destination;
-          pending = staged = null;
+          if (finished) pending = staged = null;
         } else if (pending || staged)
           throw Error('Finish or dismiss the migration first.');
         else if (msg.op === 'undo' || msg.op === 'redo') {
@@ -714,14 +715,39 @@ if (require.main === module) {
       (done, total) =>
         process.stdout.write(JSON.stringify({ done, total }) + '\n'),
     );
+    // Keep a single writer. A one-way pause may arrive before the current
+    // request replies, even in the same input chunk as the migrate command.
+    const lines = createInterface({ input: process.stdin });
+    let transfer, failure;
+    let response = Promise.resolve();
     try {
-      for await (const line of createInterface({ input: process.stdin })) {
-        const reply = await owner.request(JSON.parse(line));
-        process.stdout.write(JSON.stringify(reply) + '\n');
+      for await (const line of lines) {
+        const msg = JSON.parse(line);
+        if (msg.op === 'pause') {
+          if (transfer && transfer.revision === msg.revision)
+            transfer.control.abort();
+          continue;
+        }
+        await response;
+        if (failure) break;
+        if (msg.op === 'migrate')
+          transfer = { revision: msg.revision, control: new AbortController() };
+        response = owner
+          .request(msg, transfer?.control.signal)
+          .then((reply) => {
+            transfer = undefined;
+            process.stdout.write(JSON.stringify(reply) + '\n');
+          })
+          .catch((error) => {
+            failure = error;
+            lines.close();
+          });
       }
     } finally {
+      await response;
       await owner.close();
     }
+    if (failure) throw failure;
   })().catch((e) => {
     console.error(e.message);
     process.exitCode = 1;
