@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 18 · [Compact iPhone trial](tools/parity/README.md#compact-ios-trial).** Optional Build job `ios-trial` passed workspace verification and a native SwiftUI/XCUITest journey with ten taps on a disposable iPhone 17 simulator running iOS 26.5. Six iOS logic checks passed separately. Nine captures cover the selection, two illustrated previews, the score pearl, breadcrumbs and return to the film. The trial uses a static palette and the bundled Qt sample. Both full UI criteria remain planned for iOS. No change to desktop packaging, real files, network access or AI.
+
+**Next.** Return to the desktop reliability list in [Garden file management](ROADMAP.md#garden-file-management). Check how the client recovers if a grouped write commits and its acknowledgement is lost. Reopen an isolated profile and prove what happens to membership, content and retry behavior. Avoid deleting unreferenced objects without proving all retention rules. Keep broader ports and releases deferred.
+
 **December 18 · [Compact Android trial](tools/parity/README.md#compact-android-trial).** Optional Build job `android-trial` runs a native Kotlin sample with no requested permissions. Fresh workspace verification, six Android Parity logic checks, APK signature verification and Android API 35 input checks passed. The headless 1080 × 2400 emulator used a new temporary profile and was removed. Six taps opened Films, selected Across the Stillwater, opened the preview, returned, switched to Map and selected the score pearl. Android Back restored the film in Map. Eight screen captures were retained outside Git. The title no longer collides with the map lines and the central pearl renders its full halo.
 
 **Limits and next step.** The trial uses a static mood, generated cover art and a projected map of immediate neighbors. It has no real files, AI, account or editing. Keep required mobile UI cases planned. Next test a similar bounded workflow with actual native controls on a disposable iPhone simulator. Keep full ports, hardware performance, accessibility, household grants and distribution deferred. No desktop package change.

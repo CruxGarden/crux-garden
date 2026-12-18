@@ -108,6 +108,39 @@ a local SDK and covers part of the navigation contract. Promotion to a
 Garden, resizing, full 3D interactions, hardware performance, system file
 access and integration with the household owner remain open.
 
+### Compact iOS trial
+
+The [SwiftUI trial](../../apps/home-ios/trial/GardenTrial.swift) runs on
+iPhone Simulator. It reads the same sample directly from its app bundle
+and uses the [Swift navigation model](../../apps/home-ios/GardenNavigation.swift).
+Browse a film, open its illustrated preview, go back, switch to Map, tap
+the Tidal Forms pearl and open the score. Back twice restores the film
+in Map. Browse keeps that selection. The images are generated cover art.
+The sample has no account, network client, AI or access to personal files.
+
+Use an Apple silicon Mac with Xcode, the iPhone 17 device type and the
+iOS 26.5 Simulator runtime installed. Set BUILD_CLI as below and supply
+a new output directory outside the checkout. Run from the repository root.
+
+```sh
+export GARDEN_IOS_OUTPUT="$(mktemp -d)/trial"
+node "$BUILD_CLI" run ios-trial --json
+```
+
+The [runner](ios-trial.py) creates a fresh simulator, runs the
+[UI test](../../apps/home-ios/trial/NavigationTests.swift) and removes
+that simulator on success or failure. It checks for nine screenshots,
+including `map.png` and `waves.png`. The output also contains
+`build.log`, `trial.xcresult` and the simulator app under
+`derived/Build/Products/Debug-iphonesimulator/`. For manual exploration,
+open the GardenTrial Xcode project in apps/home-ios/trial and run the
+shared GardenTrial scheme on an iPhone simulator.
+
+This job covers a portrait workflow with a static night palette and
+projected neighbors. It leaves the two full UI criteria planned. No
+physical phone build, filesystem edits, real media playback or 3D
+performance measurements are included.
+
 ## CI and reports
 
 [Home feature parity](../../.github/workflows/parity.yml) checks relevant pull

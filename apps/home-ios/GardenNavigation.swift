@@ -16,6 +16,7 @@ struct GardenNavigation {
     private var moves: [(id: String, parent: String)] = []
     private(set) var selection: String
     private(set) var previewing = false
+    var canGoBack: Bool { previewing || !history.isEmpty }
 
     init?(_ entries: [GardenItem]) {
         let roots = entries.filter { $0.parent == nil }
