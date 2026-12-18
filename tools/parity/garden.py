@@ -30,7 +30,13 @@ def observe(work, ui):
     observations = [json.loads(line) for line in output.splitlines() if line.startswith('{')]
     if len(observations) != 1:
         raise ValueError('Expected one Garden View report')
-    return observations[0]
+    result = observations[0]
+    if ui:
+        extra = run(binary, '--view-check', '--view-probe', '--files',
+                    QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
+                    QML_IMPORT_PATH=str(native / 'plasma/qml'))
+        result.update(json.loads(next(line for line in extra.splitlines() if line.startswith('{'))))
+    return result
 
 
 if __name__ == '__main__':

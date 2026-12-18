@@ -24,6 +24,8 @@ if [[ ${2:-} == --device ]]; then
 else
   set --
 fi
+mkdir -p "$dest/src/packages/migration-engine/src"
+cp packages/migration-engine/src/files.ts "$dest/src/packages/migration-engine/src/"
 COPYFILE_DISABLE=1 tar czf "$dest/Home-sources.tar.gz" -C "$dest/src" \
-  tv fonts plasma-src LICENSE apps/home-desktop apps/gyro/native/motion.mm \
+  tv fonts plasma-src LICENSE packages/migration-engine/src/files.ts apps/home-desktop apps/gyro/native/motion.mm \
   understory.wav storm.wav weather.json "$@"

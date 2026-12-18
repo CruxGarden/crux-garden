@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Garden file management](#garden-file-management).** Local Apple silicon preview on `codex/garden-files`. A Crux can gain children and keep its own work. The [Files walkthrough](apps/home-desktop/README.md#garden-view-preview) covers persistent notes, verified local Migrate copies and recovery. The browser and living map are peers. Read the test criteria and review below before expanding the platform scope.
+
 **December 18 · [Garden View](apps/home-desktop/README.md#garden-view-preview).** Local Qt experiment on `codex/garden-view`. Compare Tree, Split and Map. A leaf opens a preview, then a full-screen sample. The map uses straight connections, pearlescent points including the root, and opt-in orbit. Links are curated examples. Keep this out of release builds. Test whether following shared dependencies beats the tree on a real project before deciding on a default.
 
 **[Crux Garden Build](tools/parity/README.md#crux-garden-build)** is the proposed developer tool with a standalone CLI and eventual in-app controls. The monorepo consumes Parity for feature checks. The local Build branch adds a job graph across Home and API. Agent handoffs are JSON data. Scheduling, a trusted execution UI and publishing remain separate work.
@@ -380,3 +382,59 @@ That calls for reusable components, typed state and collections, events, conditi
 **Offline reference material.** [Kiwix ZIM downloads](https://get.kiwix.org/en/faq/) provide a free acquisition path. Leave personal photos and documents on the ordinary import path.
 
 **Before listing a purchase option**, confirm availability in the launch region, portable format and device compatibility. Test offline use after restart and restore from a second copy without signing back into the seller. Check each video title individually. If portability cannot be confirmed, leave it out of the purchase selection. Defer missing catalogs, provider account sync, integrated checkout and any new distribution service until after MVP. These are candidates for testing, with no provider agreements implied.
+
+
+## Garden file management
+
+**Goal.** Find a Crux, see how it fits into the Garden, give it children and return to its original work. Make this useful with one hand on a phone, a remote on a couch or a keyboard on a computer. No rendering client owns the authoritative placement.
+
+1. **Identity and recovery.** Use the local API and an isolated profile. Preserve UUIDs, original type, descriptions, links, file heads and bytes across promotion. Distinguish membership from references. Reject stale moves and cycles. Test trash and restoration of a branch, restart and failure before acknowledging a write. Keep permanent erasure out of the preview.
+2. **Direct manipulation.** Show Grid, List and a wider Gallery. Remember the choice and order per Garden. Selecting a Crux reveals its preview, Open shows its work and Make Garden adds a place for children. Support create, rename, move, reorder, search, trash, restore and undo. Keep a pointer drag optional.
+3. **Living graph.** Keep the graph alongside the browser at wide sizes. Preserve the camera and stable pearls where possible. At compact sizes switch views at the current identity. Honor reduced motion and provide a pause control. Keep alternate graph treatments a future design choice.
+4. **Platform checks.** Use the Build job graph and client-specific Parity checks. Verify owner changes in a temporary directory, then test real input and viewports, package separately, and review remaining gaps. No release from this experiment.
+
+### Design review
+
+| Risk | Decision and evidence needed |
+| --- | --- |
+| Making a Garden obscures the original Crux | Keep an Open action on the Garden itself. Compare the original identity, description and file fingerprint before and after. |
+| A half-completed gesture changes ownership | Make promotion and movement explicit commands. Permit moves into existing Gardens only. Use an expected parent when committing. |
+| A second view loses data | One writer lock per profile. Refresh from committed records. Never seed over a damaged database. |
+| Hidden dependency on a mouse | Desktop supports menus and shortcuts. TV needs directional focus, Select and Back. Mobile needs one pane, large targets and a destination sheet. Web needs keyboard and pointer input with capability checks. |
+| Platform claims outrun evidence | Qt macOS is the first executable slice. Linux, Windows, TV, Swift, Kotlin and the React client require their own checks. A narrow Qt window proves layout only. |
+| Performance and trust | Bound the preview, preserve all files on errors, avoid executing content, and test scale, accessible names, reduced motion, service authorization and recovery before broader use. |
+
+### December 18 review and next milestones
+
+The desktop slice passed the integration scenarios above with an isolated
+writer, bounded session undo, a separate profile and a real stored note.
+Grid, List, Gallery, per-Garden order, favorites, search, Trash, a resizable
+split and a focused map all read the same hierarchy. Migrate reuses the file
+engine from `codex/migration-foundation`. Scope is local regular files only.
+Review the [limits](apps/home-desktop/README.md#migrate-on-desktop) before
+using the preview. The five sample collections have authored links.
+
+| Surface | Next workflow to prove |
+| --- | --- |
+| Qt desktop | Multiple selection, batch operations with partial failure, deep copy, redo, conflict choices, previews for media, drag in and out, native clipboard and reveal, external editor changes, history and disk-full recovery. Verify with VoiceOver, keyboard, mouse and touch. |
+| Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
+| iOS and Android | Add from device via Files, Photos and the share sheet. Follow one Crux from grid to preview to Map and back. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
+| Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |
+| TV | Browse results with directional focus, Select and Back. Test from the couch. Avoid bulk administration in the TV UI. |
+
+**Sequencing.** Keep bulk Migrate on desktop. Stabilize the workflow and
+identity contract in Qt before full Swift, Kotlin or React ports. Keep one
+small phone trial early. The existing WebAssembly demo letterboxes the 16:9
+console on phones. Recompose around safe areas, accessible touch targets
+and portrait use. Profile the complete mood on real devices. Lower the cost
+of the forest, weather and idle motion before sacrificing type clarity or
+input responsiveness. Keep the graph central and test whether selecting
+a dependency by its pearl is faster than finding the same work by name.
+
+**Before broader release.** Review crash recovery at every transfer checkpoint,
+large and cyclic inputs, notes that fail integrity checks, symlink swaps and
+permissions. Allow review and exclusion of hidden files. Test storage pressure
+and cancellation during active copying. Compare new and reopened graph
+positions on large collections. Extend the API projection to eliminate
+preview-specific SQL reads and establish household authorization. Add the
+shared behavior checks in each client before claiming parity.

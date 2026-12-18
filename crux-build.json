@@ -7,6 +7,7 @@
     {"id":"garden-view","project":"home","needs":["workspace","qt-tests"],"command":["npm","run","build:garden"],"paths":["apps/home-desktop/garden-view/"]},
     {"id":"clients","project":"home","needs":["workspace"],"command":["npm","run","--silent","parity","--","check","--json"],"paths":["apps/"]},
     {"id":"local-runtime","project":"api","command":["npm","run","build:local"],"paths":["src/","scripts/"]},
-    {"id":"garden-owner","project":"home","needs":["garden-view","local-runtime"],"command":["node","apps/home-desktop/garden-view/check-owner.cjs","../api/build/local-runtime"],"paths":["apps/home-desktop/garden-view/check-owner.cjs"]}
+    {"id":"files","project":"home","needs":["local-runtime"],"command":["node","--test","apps/home-desktop/garden-view/file-owner.test.cjs"],"paths":["apps/home-desktop/garden-view/","packages/migration-engine/"]},
+    {"id":"garden-owner","project":"home","needs":["garden-view","files"],"command":["node","apps/home-desktop/garden-view/check-owner.cjs","../api/build/local-runtime"],"paths":["apps/home-desktop/garden-view/check-owner.cjs"]}
   ]
 }

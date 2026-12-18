@@ -73,8 +73,15 @@ if(HOME_GARDEN_VIEW)
   endif()
   target_compile_definitions(crux-home PRIVATE HOME_GARDEN_VIEW=1)
   set(view "${CMAKE_CURRENT_SOURCE_DIR}/garden-view")
+  target_sources(crux-home PRIVATE garden-view/FileSession.h)
+  set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
+  if(HOME_FILES_API)
+    find_program(FILES_NODE node REQUIRED)
+    target_compile_definitions(crux-home PRIVATE HOME_FILES_API="${HOME_FILES_API}"
+      FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
+  endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/GardenView.qml" "${view}/Map.js" "${view}/sample.json")
+    FILES "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag")
 endif()

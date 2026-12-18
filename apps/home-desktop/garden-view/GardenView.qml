@@ -1,16 +1,17 @@
 import QtQuick
 import QtQuick.Controls as C
 import "Map.js" as Graph
+import "Library.js" as Library
 import "Palettes.js" as Palette
 
 Window {
     id: win
     visible: true
-    title: "Crux Garden    ·    Garden View Preview"
-    width: fixedClock ? 1440 : Math.min(1440,Screen.desktopAvailableWidth*.91)
-    height: fixedClock ? 900 : Math.min(900,Screen.desktopAvailableHeight*.88)
-    minimumWidth: 860
-    minimumHeight: 580
+    title: fileMode?"Crux Garden    ·    Files Preview":"Crux Garden    ·    Garden View Preview"
+    width: fixedClock ? testWidth : Math.min(1440,Screen.desktopAvailableWidth*.91)
+    height: fixedClock ? testHeight : Math.min(900,Screen.desktopAvailableHeight*.88)
+    minimumWidth: fileMode?340:860
+    minimumHeight: fileMode?420:580
     readonly property var sw: Palette.swatches[1]
     readonly property var mood: ({
         ink:sw[6], secondary:"#b4ccc6", panel:"#ee142d2b", well:"#b509201f",
@@ -23,7 +24,7 @@ Window {
     property bool paused: systemStill
     property bool clockPaused: false
     property real seconds: 0
-    property var rows: gardenSample
+    property var rows: JSON.parse(JSON.stringify(gardenSample))
     property var opened: ({0:true,1:true,6:true})
     property int current: 0
     readonly property bool previewing:!!rows[current].type
@@ -31,7 +32,7 @@ Window {
     function showCrux(value) {
         if (value && !previewing) return
         expanded=value
-        if (value) reader.open()
+        if (value) { if (fileMode) files.preview(current); reader.open() }
         else { reader.close(); treeFocus.forceActiveFocus() }
     }
     property int hot: -1
@@ -40,15 +41,32 @@ Window {
     property var undoStack: []
     property var journal: [0]
     property int cursor: 0
-    property int layoutMode: 1
+    readonly property bool compactView:fileMode && width<910
+    property bool mapOnly:false
+    property int wanted:1
+    property int layoutMode:compactView?(mapOnly?2:0):wanted
+    property real fileWidth:0
+    readonly property bool editing:fileMode && files.editing
     property bool reversed: false
     property real preferred: 315
     property bool links: true
     readonly property var route: Graph.path(rows,current)
     readonly property var tree: Graph.tree(rows,opened,search.text)
-    readonly property var edges: Graph.edges(rows)
+    readonly property var allEdges: Graph.edges(rows)
+    readonly property var nearbyMap: Graph.neighborhood(rows,allEdges,
+        rows.length<=(compactView?36:80)?0:current,compactView?36:80)
+    readonly property var edges: nearbyMap.edges
+    readonly property var mapIds: nearbyMap.ids
     readonly property var relations: edges.filter(e=>e.link && (e.from===current || e.to===current))
-    readonly property var points: Graph.settle(rows)
+    property var points: []
+    property string geometry:""
+    function updateGeometry() {
+        const key=rows.map(r=>r.parent+(r.trashed?"x":"")).join(",")
+        if (geometry===key) return
+        geometry=key
+        points=Graph.settle(rows,points)
+    }
+    onRowsChanged:if (points && rows) updateGeometry()
     property bool orbit: false
     property real yaw: 0
     property real pitch: 0
@@ -57,13 +75,13 @@ Window {
     property real panY: 0
     property var screenPoints: []
     property real split: 1
-    readonly property real paneWidth: Math.min(preferred,width*.41)
-    readonly property real gutter: split*(paneWidth+26)
+    readonly property real paneWidth:fileMode?Math.min(width*.55,Math.max(370,fileWidth || width*.39)):Math.min(preferred,width*.41)
+    readonly property real gutter: fileMode && compactView?0:split*(paneWidth+26)
     readonly property real centerX: width/2+(reversed?-1:1)*gutter/2
-    readonly property real centerY: height*.475-(previewing?66:0)
+    readonly property real centerY: height*.475-(previewing && (!fileMode || layoutMode===2)?66:0)
     readonly property real fit: Math.min((width-gutter)/850,(height-120)/715)
     function tone(i) {
-        if (!i) return sw[5]
+        if (!i || !rows[i]) return sw[5]
         const root=Graph.path(rows,i)[1]
         return mood.colors[1+Math.floor((root-1)/5)%5]
     }
@@ -72,7 +90,7 @@ Window {
             (links && relations.some(e=>e.from===i || e.to===i))
     }
     function choose(i, remember=true) {
-        if (i<0 || i>=rows.length) return
+        if (i<0 || i>=rows.length || Library.hidden(rows,i)) return
         if (remember && current!==i) {
             journal=journal.slice(0,cursor+1).concat(i)
             ++cursor
@@ -85,8 +103,8 @@ Window {
         panX=panY=0
         zoom=i===0?1:(rows[i].garden?1.27:links && relations.length?1.21:1.18)
         if (i===0) { orbit=false; yaw=pitch=0 }
-        treeFocus.forceActiveFocus()
-        Qt.callLater(reveal)
+        if (fileMode) files.selected()
+        else { treeFocus.forceActiveFocus(); Qt.callLater(reveal) }
     }
     function reveal() {
         const at=tree.list.findIndex(x=>x.id===current)
@@ -95,8 +113,9 @@ Window {
     function step(direction) {
         if (expanded) { showCrux(false); return }
         if (cursor+direction<0 || cursor+direction>=journal.length) return
-        cursor+=direction
-        choose(journal[cursor],false)
+        let at=cursor+direction
+        while(at>=0 && at<journal.length && Library.hidden(rows,journal[at])) at+=direction
+        if(at>=0 && at<journal.length){cursor=at; choose(journal[cursor],false)}
     }
     function toggle(i) {
         if (!rows[i].garden) return
@@ -117,6 +136,7 @@ Window {
         choose(i)
     }
     function undo() {
+        if (fileMode && !fixedClock) { files.undo(); return }
         if (!undoStack.length) return
         const change=undoStack[undoStack.length-1]
         undoStack=undoStack.slice(0,-1)
@@ -125,11 +145,13 @@ Window {
     function tick(delta) {
         const a=systemStill || delta===0?1:1-Math.exp(-delta/mood.speed)
         if (!paused) seconds+=delta
+        if (fileMode && layoutMode===0) { split=0; return }
+        if (fileMode && !mapIds.includes(current)) return
         if (!paused && orbit && !expanded) yaw+=delta*.13
         split+=((layoutMode===1?1:0)-split)*a
         if (Math.abs(split-Math.round(split))<.001) split=Math.round(split)
         const projected=Graph.project(points,yaw,pitch,fit*zoom,centerX+panX,centerY+panY,
-                                      seconds,current,current===0?0:.78)
+                                      seconds,current,current===0?0:.78,mapIds)
         // Keep both endpoints in the reading area when following a reference.
         if (links && relations.length && zoom<=1.22) {
             const ids=[current].concat(relations.map(e=>e.from===current?e.to:e.from))
@@ -137,15 +159,72 @@ Window {
             const w=(width-gutter)*.5-92
             const shiftX=Math.min(centerX+w-Math.max(...xs),Math.max(0,centerX-w-Math.min(...xs)))
             const shiftY=Math.min(height-257-Math.max(...ys),Math.max(0,118-Math.min(...ys)))
-            for (const p of projected) { p.x+=shiftX; p.y+=shiftY }
+            for (const i of mapIds) { projected[i].x+=shiftX; projected[i].y+=shiftY }
         }
         if (screenPoints.length) projected.forEach((p,i)=>{
-            const from=screenPoints[i]
+            const from=screenPoints[i] || screenPoints[rows[i].parent] || p
             for (const k of ["x","y","k","z"]) p[k]=from[k]+(p[k]-from[k])*a
         })
         screenPoints=projected
     }
-    Component.onCompleted: tick(0)
+    Component.onCompleted: {
+        updateGeometry()
+        if (fileMode) files.restore()
+        tick(0)
+    }
+    // Exercised only by --files-check with a disposable owner and fixture.
+    property int checkStep:0
+    function checkFiles() {
+        if (files.busy) return "waiting"
+        if (files.offline || !files.revision) return "No service"
+        switch (checkStep++) {
+        case 0: files.apply("create",1,{title:"Test",description:"Seed"},-1); break
+        case 1:
+            if (current!==27 || rows[27].description!=="Seed") return "create "+files.notice
+            files.apply("edit",27,"Opened",27); break
+        case 2:
+            if (rows[27].description!=="Opened") return "edit "+files.notice
+            files.apply("grow",27,true,27); break
+        case 3:
+            if (!rows[27].garden) return "grow "+files.notice
+            files.apply("move",7,27,27); break
+        case 4:
+            if (rows[7].parent!==27) return "move "+files.notice
+            files.layout("Gallery"); break
+        case 5:
+            if (files.mode!=="Gallery") return "layout "+files.notice
+            files.apply("duplicate",7,27,-1); break
+        case 6:
+            if (current!==28 || rows[28].parent!==27) return "copy "+files.notice
+            files.apply("trash",28,null,-1); break
+        case 7:
+            if (!rows[28].trashed || current!==27) return "trash "+files.notice
+            files.undo(); break
+        case 8:
+            if (rows[28].trashed) return "undo "+files.notice
+            files.apply("inspect",27,{urls:[checkSource],folder:false}); break
+        case 9:
+            if (!files.job || files.job.count!==1) return "inspect "+files.notice
+            files.apply("migrate",27,null); break
+        case 10:
+            if (files.job || rows.length!==30 || rows[29].parent!==27 || rows[29].size!==7)
+                return "migrate "+files.notice
+            files.visit(29); showCrux(true); break
+        case 11: return files.previewText==="fixture"?"ok":"preview "+files.notice
+        }
+        return "waiting"
+    }
+    function fileFrame(i,still) {
+        if(i===120) files.visit(1)
+        if(i===240) files.layout("List")
+        if(i===360) files.visit(2)
+        if(i===480) files.apply("grow",2,true,2)
+        if(i===600) files.apply("move",7,2,2)
+        if(i===720) files.layout("Gallery")
+        if(i===840) files.visit(0)
+        tick(still?0:1/60)
+        return i!==600 || (rows[2].garden && rows[7].parent===2 && rows[2].type==="Film")
+    }
     function exercise() {
         choose(2)
         showCrux(true)
@@ -200,7 +279,7 @@ Window {
 
     // Same forest and lighting palette as Home. The camera moves in
     // graph space while the understory stays quiet behind it.
-    readonly property var rootPoint: screenPoints[0] || ({x:centerX,y:centerY})
+    readonly property var rootPoint: fileMode && layoutMode===0?({x:width*.5,y:height*.46}):screenPoints[0] || ({x:centerX,y:centerY})
     readonly property vector2d origin: Qt.vector2d(rootPoint.x/width,rootPoint.y/height)
     component Forest: Garden {
         anchors.fill: parent
@@ -281,12 +360,12 @@ Window {
             onWheel:event=>win.zoom=Math.max(.55,Math.min(3,win.zoom*Math.exp(event.angleDelta.y*.001)))
         }
         Repeater {
-            model:win.screenPoints.length ? win.edges.length : 0
+            model:win.screenPoints.length===win.rows.length ? win.edges.length : 0
             delegate: ShaderEffect {
                 required property int index
-                readonly property var edge:win.edges[index]
-                readonly property var p:win.screenPoints[edge.from]
-                readonly property var q:win.screenPoints[edge.to]
+                readonly property var edge:win.edges[index] || ({from:0,to:0,link:false})
+                readonly property var p:win.screenPoints[edge.from] || win.screenPoints[0]
+                readonly property var q:win.screenPoints[edge.to] || win.screenPoints[0]
                 readonly property bool bright:win.current===edge.from || win.current===edge.to
                 readonly property real dist:Math.hypot(p.x-q.x,p.y-q.y)
                 visible:width>0 && (!edge.link || (win.links && bright))
@@ -305,12 +384,14 @@ Window {
         }
         Repeater {
             id:pearls
-            model:win.screenPoints.length
+            model:win.screenPoints.length?win.mapIds:[]
             delegate:Item {
                 id:node
-                required property int index
-                readonly property var dataRow:win.rows[index]
-                readonly property var p:win.screenPoints[index]
+                visible:!fileMode || !Library.hidden(win.rows,index)
+                required property int modelData
+                readonly property int index:modelData
+                readonly property var dataRow:win.rows[index] || ({})
+                readonly property var p:win.screenPoints[index] || win.screenPoints[0]
                 readonly property bool focusNode:index===win.current
                 readonly property bool over:index===win.hot
                 readonly property bool group:!!dataRow.garden
@@ -342,8 +423,8 @@ Window {
                     readonly property bool blocked: {
                         if (!node.named || node.over || node.focusNode) return false
                         const left=node.x-width/2-4, top=node.y+y
-                        for (let i=0;i<win.screenPoints.length;++i) {
-                            if (i===node.index) continue
+                        for (const i of win.mapIds) {
+                            if (i===node.index || !win.screenPoints[i]) continue
                             const other=win.screenPoints[i]
                             const gap=(win.rows[i].garden?18:10)*other.k
                             if (other.x+gap<left || other.x-gap>left+width+8) continue
@@ -382,7 +463,7 @@ Window {
         y:22
         width:win.layoutMode===0?Math.min(650,win.width-100):win.paneWidth
         height:win.height-44-(win.layoutMode===0?(win.previewing?208:80):0)
-        visible:win.layoutMode!==2
+        visible:!fileMode && win.layoutMode!==2
         MouseArea { anchors.fill:parent; onWheel:event=>event.accepted=true }
         Image { x:24; y:25; width:37; height:37; source:"qrc:/mark.png"; smooth:true; mipmap:true }
         Label { x:74; y:17; height:50; text:"Crux Garden"; font.family:win.mood.display; font.pixelSize:34 }
@@ -518,7 +599,7 @@ Window {
         }
     }
     Row {
-        visible:win.layoutMode!==0 && (win.current!==0 || win.journal.length>1)
+        visible:!fileMode && win.layoutMode!==0 && (win.current!==0 || win.journal.length>1)
         x:win.reversed?28:win.gutter+28; y:26; spacing:5
         Chip { text:"‹"; hint:"Back"; visible:win.cursor>0; onClicked:win.step(-1) }
         Chip { text:"›"; hint:"Forward"; visible:win.cursor<win.journal.length-1; onClicked:win.step(1) }
@@ -537,7 +618,7 @@ Window {
         }
     }
     Row {
-        visible:win.layoutMode!==0
+        visible:!fileMode && win.layoutMode!==0
         x:win.width-width-24-(win.reversed?win.gutter:0); y:26; spacing:7
         Chip { text:win.paused?"Play":"Pause"; onClicked:win.paused=!win.paused }
         Chip { text:"?"; hint:"Controls"; onClicked:help.open() }
@@ -560,7 +641,7 @@ Window {
         id:preview
         readonly property bool hasLinks:win.links && win.relations.length>0
         readonly property bool compact:width<575
-        visible:win.previewing && !win.expanded
+        visible:win.previewing && !win.expanded && (!fileMode || win.layoutMode===2)
         readonly property real room:win.layoutMode===0?win.width:win.width-win.gutter
         width:Math.min(640,room-30); height:hasLinks?124:103
         x:win.centerX-width/2; y:win.height-91-height
@@ -587,7 +668,7 @@ Window {
             }
             Row {
                 id:connections
-                y:63; spacing:6; visible:preview.hasLinks
+                y:63; spacing:6; visible:preview.hasLinks && width<=parent.width
                 Label {
                     height:36; color:win.mood.secondary; font.pixelSize:14
                     text:win.relations.length && win.relations[0].from===win.current?"Uses":"Used by"
@@ -622,18 +703,38 @@ Window {
                 }
             }
             Chip { x:30; y:28; text:"‹   Back"; onClicked:win.showCrux(false) }
+            C.ScrollView {
+                id:noteReader
+                visible:fileMode && files.previewText!==null
+                x:Math.max(14,(parent.width-width)/2); y:82
+                width:Math.min(790,parent.width-28);height:parent.height-y-25
+                padding:22; clip:true;contentWidth:availableWidth
+                background:Panel {}
+                Column {
+                    width:noteReader.availableWidth;spacing:16
+                    Label { width:parent.width; text:win.rows[win.current].title; font.family:win.mood.display; font.pixelSize:32; wrapMode:Text.Wrap }
+                    C.TextArea {
+                        width:parent.width;readOnly:true;selectByMouse:true
+                        color:win.mood.ink; font.family:win.mood.family; font.pixelSize:18
+                        background:null; padding:0; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap
+                        text:files.previewText??""
+                    }
+                }
+            }
             Column {
+                visible:!noteReader.visible
                 x:win.width*.082; y:win.height-height-win.height*.1; spacing:9
                 Label { text:win.rows[win.current].type || ""; color:win.mood.secondary; font.pixelSize:19 }
-                Label { text:win.rows[win.current].title; font.family:win.mood.display; font.pixelSize:Math.min(78,win.width*.063) }
+                Label { text:win.rows[win.current].title; font.family:win.mood.display; font.pixelSize:Math.min(78,Math.max(27,win.width*.063)); width:win.width*.83; elide:Text.ElideRight }
                 Label {
                     text:win.rows[win.current].description || ""
-                    width:win.width*.68; wrapMode:Text.WordWrap; font.pixelSize:21
+                    width:win.width*.83; wrapMode:Text.Wrap; maximumLineCount:6; elide:Text.ElideRight; font.pixelSize:win.width<520?17:21
                 }
             }
         }
     }
     Panel {
+        visible:!fileMode
         height:52; width:tools.width+12; y:win.height-76
         x:win.centerX-width/2
         Row {
@@ -660,6 +761,13 @@ Window {
             Chip { visible:win.layoutMode!==0; text:"Reset"; hint:"Show the whole Garden"; plain:true; onClicked:win.choose(0) }
         }
     }
+    GardenFiles {
+        id:files
+        visible:fileMode
+        anchors.fill:parent
+        host:win
+        field:backdrop
+    }
     C.Popup {
         id:help
         anchors.centerIn:parent; modal:true; focus:true; padding:28
@@ -675,10 +783,10 @@ Window {
             Chip { text:"Got it"; onClicked:help.close() }
         }
     }
-    Shortcut { sequence:"Return"; enabled:win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
-    Shortcut { sequence:StandardKey.Find; enabled:!win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
-    Shortcut { sequences:[StandardKey.Undo]; enabled:!win.expanded && !search.activeFocus; onActivated:win.undo() }
-    Shortcut { sequences:[StandardKey.Back]; onActivated:win.step(-1) }
-    Shortcut { sequences:[StandardKey.Forward]; onActivated:win.step(1) }
-    Shortcut { sequence:"Escape"; enabled:!search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):win.choose(0) }
+    Shortcut { sequence:"Return"; enabled:!fileMode && win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
+    Shortcut { sequence:StandardKey.Find; enabled:!fileMode && !win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
+    Shortcut { sequences:[StandardKey.Undo]; enabled:!win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
+    Shortcut { sequences:[StandardKey.Back]; enabled:!win.editing; onActivated:win.step(-1) }
+    Shortcut { sequences:[StandardKey.Forward]; enabled:!win.editing; onActivated:win.step(1) }
+    Shortcut { sequence:"Escape"; enabled:!win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
 }

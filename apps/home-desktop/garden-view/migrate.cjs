@@ -1,0 +1,150 @@
+// Desktop only. Reuse Migrate's file engine with the Home installation's
+// database. A job reserves IDs before the first create, so replay is idempotent.
+const fs = require('node:fs');
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const { randomUUID, createHash } = require('node:crypto');
+const {
+  inventory,
+  inside,
+  checkedPath,
+  preserve,
+  hashFile,
+} = require('../../../packages/migration-engine/src/files.ts');
+const idle = () => {};
+const key = 'files:migrate:1';
+async function inspect(profile, urls, folder, destination) {
+  const paths = urls.map(fileURLToPath);
+  if (
+    !paths.length ||
+    (folder && (paths.length !== 1 || !fs.lstatSync(paths[0]).isDirectory()))
+  )
+    throw Error('Choose a regular folder.');
+  const root = fs.realpathSync(folder ? paths[0] : path.dirname(paths[0]));
+  if (
+    (inside(root, fs.realpathSync(profile)) && folder) ||
+    inside(fs.realpathSync(profile), root)
+  )
+    throw Error('Choose a source separate from Garden storage.');
+  if (!folder && paths.some((p) => fs.realpathSync(path.dirname(p)) !== root))
+    throw Error('Choose files from one folder.');
+  const files = await inventory(
+    root,
+    idle,
+    folder ? undefined : paths.map((p) => path.basename(p)),
+  );
+  if (
+    !files.length ||
+    files.length > 500 ||
+    files.some((f) => f.size > 32 * 1024 * 1024)
+  )
+    throw Error('Choose 1–500 files, up to 32 MiB each.');
+  const folders = new Map(),
+    entries = [];
+  function garden(name) {
+    if (!name) return destination;
+    if (!folders.has(name)) {
+      const parts = name.split('/'),
+        title = parts.pop(),
+        id = randomUUID();
+      entries.push({ title, id, parent: garden(parts.join('/')) });
+      folders.set(name, id);
+    }
+    return folders.get(name);
+  }
+  for (const f of files) {
+    const parts = f.path.split('/'),
+      title = parts.pop();
+    const parent = garden(
+      [...(folder ? [path.basename(root)] : []), ...parts].join('/'),
+    );
+    const sha256 = await hashFile(await checkedPath(root, f.path), idle);
+    entries.push({ title, parent, id: randomUUID(), file: { ...f, sha256 } });
+  }
+  return {
+    root,
+    entries,
+    destination,
+    job: randomUUID(),
+    count: files.length,
+    bytes: files.reduce((n, f) => n + f.size, 0),
+    completed: 0,
+  };
+}
+function staging(dir, job) {
+  if (!/^[a-f0-9-]{36}$/.test(job.job))
+    throw Error('Invalid migration checkpoint.');
+  let base = fs.realpathSync(dir);
+  for (const part of ['staging', job.job]) {
+    base = path.join(base, part);
+    if (!fs.existsSync(base)) fs.mkdirSync(base, { mode: 0o700 });
+    if (!fs.lstatSync(base).isDirectory() || fs.realpathSync(base) !== base)
+      throw Error('Invalid staging folder.');
+  }
+  return base;
+}
+function cleanup(dir, job) {
+  const stage = staging(dir, job);
+  fs.rmSync(stage, { recursive: true, force: true });
+}
+async function transfer({ job, db, dir, scope, store, put, progress }) {
+  const stage = staging(dir, job);
+  await db.putSetting(key, JSON.stringify(job));
+  for (const entry of job.entries.slice(job.completed)) {
+    const { id, title, parent, file } = entry;
+    const prior = await db.get('SELECT id FROM cruxes WHERE id=?', [id]);
+    if (!prior) {
+      const input = {
+        ...scope,
+        id,
+        slug: id,
+        title,
+        gardenId: parent,
+        kind: file ? 'page' : 'garden',
+      };
+      if (file) {
+        const copy = await preserve(job.root, stage, file, idle);
+        if (copy.sha256 !== file.sha256)
+          throw Error('The source changed. Review it again.');
+        const bytes = fs.readFileSync(await checkedPath(stage, file.path));
+        if (createHash('sha256').update(bytes).digest('hex') !== file.sha256)
+          throw Error('Verification failed.');
+        input.initialFiles = [put('original', bytes)];
+        input.description =
+          title + '   ·   ' + file.size.toLocaleString('en-US') + ' bytes';
+        input.meta = {
+          files: {
+            file: 'original',
+            size: file.size,
+            type: 'File',
+            art: 11,
+            source: file.path,
+            modified: file.modified,
+            sha256: file.sha256,
+            job: job.job,
+          },
+        };
+      }
+      await db.createCrux(input, undefined, store);
+    }
+    if (file) {
+      const expected = await db.fileContentHead(id);
+      const saved = await db.readFileContent(
+        { cruxId: id, path: 'original', expected },
+        store,
+      );
+      if (
+        !saved ||
+        createHash('sha256').update(saved.bytes).digest('hex') !== file.sha256
+      )
+        throw Error('Could not verify stored bytes.');
+      fs.rmSync(await checkedPath(stage, file.path, true), { force: true });
+    }
+    job.completed++;
+    await db.putSetting(key, JSON.stringify(job));
+    progress(job.completed, job.entries.length);
+  }
+  cleanup(dir, job);
+  await db.removeSetting(key);
+}
+module.exports = { key, inspect, transfer, inside, cleanup };

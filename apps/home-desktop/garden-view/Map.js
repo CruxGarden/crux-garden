@@ -32,9 +32,11 @@ function tree(rows, open, query) {
 
 function edges(rows) {
     const out = []
+    const active=rows.map((r,i)=>path(rows,i).every(k=>!rows[k].trashed))
     rows.forEach((r, i) => {
+        if (!active[i]) return
         if (i) out.push({from:r.parent, to:i, link:false})
-        for (const j of r.uses || []) out.push({from:i, to:j, link:true})
+        for (const j of r.uses || []) if (active[j]) out.push({from:i, to:j, link:true})
     })
     return out
 }
@@ -42,7 +44,22 @@ function edges(rows) {
 // Start on a Fibonacci sphere with no preferred plane. Each relationship
 // acts as a spring, including weaker cross-branch references. A fixed root
 // and deterministic initial conditions make returning to an edit repeatable.
-function settle(rows) {
+function settle(rows,prior) {
+    // Preserve the established camera frame as new Cruxes grow from a pearl.
+    if (prior && prior.length) {
+        const next=prior.slice(0,rows.length)
+        for (let i=next.length;i<rows.length;++i) {
+            const p=next[rows[i].parent] || next[0], a=i*2.399963
+            next.push({x:p.x+130*Math.cos(a),y:p.y+130*Math.sin(a),z:p.z+48*Math.sin(2*a)})
+        }
+        for (let i=1;i<next.length;i++) {
+            const p=next[i], b=next[rows[i].parent]
+            const d=Math.hypot(p.x-b.x,p.y-b.y,p.z-b.z)
+            if (d>310) next[i]={x:b.x+(p.x-b.x)*.48,y:b.y+(p.y-b.y)*.48,z:b.z+(p.z-b.z)*.48}
+        }
+        return next
+    }
+    if (rows.length>96) return settle(rows, [{x:0,y:0,z:0}])
     const springs = edges(rows)
     const points = rows.map((_,i) => {
         const a = i*2.399963, z = i ? 1-2*(i-.5)/(rows.length-1) : 0
@@ -81,16 +98,47 @@ function settle(rows) {
     })
 }
 
-function project(points, yaw, pitch, scale, cx, cy, time, focus, pull) {
+// The browser always lists the full collection. Bound the number of live
+// shaders and labels independently. Keep neighbors and the root in reach.
+function neighborhood(rows,edges,focus,limit) {
+    const neighbors=rows.map(()=>[])
+    for (const edge of edges) {
+        neighbors[edge.from].push(edge.to)
+        neighbors[edge.to].push(edge.from)
+    }
+    const ids=[], included={}
+    function add(i) {
+        if (!included[i] && ids.length<limit && rows[i] && !rows[i].trashed) {
+            included[i]=true
+            ids.push(i)
+        }
+    }
+    add(0)
+    add(focus)
+    for (const edge of edges) if (edge.link) {
+        if (edge.from===focus) add(edge.to)
+        if (edge.to===focus) add(edge.from)
+    }
+    for (let k=1;k<ids.length && ids.length<limit;k++)
+        neighbors[ids[k]].forEach(add)
+    for (let k=0;k<ids.length && ids.length<limit;k++)
+        neighbors[ids[k]].forEach(add)
+    return {ids:ids.sort((a,b)=>a-b), edges:edges.filter(e=>included[e.from] && included[e.to])}
+}
+
+function project(points, yaw, pitch, scale, cx, cy, time, focus, pull, ids) {
     const ca=Math.cos(yaw), sa=Math.sin(yaw), cb=Math.cos(pitch), sb=Math.sin(pitch)
-    const out = points.map((p,i) => {
+    const out = new Array(points.length)
+    if (!ids) ids=points.map((_,i)=>i)
+    for (const i of ids) {
+        const p=points[i]
         const x = p.x*ca + p.z*sa, z = p.z*ca - p.x*sa
         const y = p.y + (i ? 3*Math.sin(time*.38+i) : 0)
         const depth = z*cb + y*sb
-        const k = 920/(920-depth)
-        return {x:x*k*scale, y:(y*cb-z*sb)*k*scale, z:depth, k:k}
-    })
+        const k = 920/(920-Math.min(520,depth))
+        out[i]={x:x*k*scale, y:(y*cb-z*sb)*k*scale, z:depth, k:k}
+    }
     const dx=cx-out[focus].x*pull, dy=cy-out[focus].y*pull
-    for (const p of out) { p.x+=dx; p.y+=dy }
+    for (const i of ids) { out[i].x+=dx; out[i].y+=dy }
     return out
 }

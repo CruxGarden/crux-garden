@@ -44,3 +44,47 @@ test('the settled map has significant depth in every direction', () => {
     assert.ok(Math.min(...points.map(p=>p[axis])) < -100);
   }
 });
+
+const lib = runInNewContext(readFileSync(dir + 'Library.js','utf8') +
+  '\n;({valid,change,hidden,members,canNest})');
+test('promotion retains content and only an explicit Garden accepts children',()=>{
+  assert.equal(lib.valid(rows),true);
+  assert.equal(lib.change(rows,'move',7,2),null);
+  const garden=lib.change(rows,'grow',2);
+  assert.equal(garden[2].description,rows[2].description);
+  assert.equal(garden[2].type,'Film');
+  const moved=lib.change(garden,'move',7,2);
+  assert.equal(moved[7].parent,2);
+  assert.equal(lib.change(moved,'move',1,2),null);
+  assert.equal(lib.valid(moved.map((r,i)=>i===1?{...r,parent:2}:r)),false);
+  assert.equal(rows[7].parent,6);
+});
+test('manual order, independent layouts and a whole branch in Trash',()=>{
+  const ordered=lib.change(rows,'before',5,2);
+  assert.deepEqual([...lib.members(ordered,1)],[5,2,3,4]);
+  const gallery=lib.change(ordered,'layout',1,'Gallery');
+  assert.equal(gallery[1].layout,'Gallery');
+  assert.equal(gallery[6].layout,undefined);
+  const gone=lib.change(gallery,'trash',6);
+  assert.deepEqual([...lib.members(gone,0,'',true)],[6]);
+  assert.equal(lib.hidden(gone,7),true);
+  assert.equal(lib.members(gone,0,'Tidal').length,0);
+  assert.ok(g.edges(gone).every(e=>e.to!==7 && e.from!==7));
+  const back=lib.change(gone,'trash',6);
+  assert.deepEqual([...lib.members(back,0,'Tidal')],[7]);
+});
+test('a large Garden keeps the full list while the map bounds visible nodes and links',()=>{
+  const many=rows.concat(Array.from({length:997},(_,i)=>({parent:1,title:String(i),uses:[7]})));
+  const {neighborhood}=runInNewContext(readFileSync(dir+'Map.js','utf8')+';({neighborhood})');
+  const edges=g.edges(many), points=g.settle(many);
+  for(const max of [36,80]) {
+    const {ids,edges:shown}=neighborhood(many,edges,999,max);
+    assert.equal(ids.length,max);
+    for(const id of [0,1,7,999]) assert.ok(ids.includes(id));
+    assert.ok(shown.every(e=>ids.includes(e.from) && ids.includes(e.to)));
+    const projected=g.project(points,0,0,1,200,200,0,999,.78,ids);
+    assert.equal(projected.filter(Boolean).length,max);
+    assert.ok(ids.every(i=>Number.isFinite(projected[i].x)));
+  }
+  assert.equal(lib.members(many,1).length,1001);
+});

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Local experiment only. Base package supplies the Qt frameworks and notices.
+set -euo pipefail
+base=${1:?path to a fresh staged Garden View .app}
+runtime=${2:?built local-api directory}
+out=${3:?new directory for the Apple silicon preview}
+[[ $(uname -m) == arm64 && $(node -p process.versions.node) == 22.19.0 ]]
+[[ -f "$runtime/provenance.json" && -f "$runtime/package.json" ]]
+[[ ! -e "$base/Contents/Resources/files" && ! -L "$base/Contents/Resources/files" ]]
+nodebin=$(command -v node)
+license=${NODE_LICENSE:-$(dirname "$nodebin")/../LICENSE}
+test -s "$license"
+mkdir "$out"
+out=$(cd "$out" && pwd)
+app="$out/Crux Garden Files.app"
+service="$app/Contents/Resources/files"
+ditto "$base" "$app"
+mkdir -p "$service/apps/home-desktop/garden-view" "$service/packages/migration-engine/src"
+cp "$runtime"/{LICENSE,package.json,provenance.json} "$service/"
+ditto "$runtime/dist" "$service/dist"
+cp "$nodebin" "$service/node"
+cp "$license" "$service/LICENSE-Node"
+cp apps/home-desktop/garden-view/{sample.json,file-owner.cjs,migrate.cjs} "$service/apps/home-desktop/garden-view/"
+cp packages/migration-engine/src/files.ts "$service/packages/migration-engine/src/"
+(
+  cd "$service"
+  npm install --ignore-scripts --omit=dev --no-audit --no-fund --prefer-offline
+  addons=node_modules/better-sqlite3/prebuilds
+  find "$addons" -type f -name '*.node' ! -name darwin-arm64.node -delete
+  codesign --force -s - "$addons/darwin-arm64.node"
+  codesign --verify node || codesign --force -s - node
+)
+plutil -replace CFBundleIdentifier -string garden.crux.FilesPreview "$app/Contents/Info.plist"
+plutil -replace CFBundleName -string 'Crux Garden Files' "$app/Contents/Info.plist"
+codesign --force --deep -s - "$app"
+codesign --verify --deep --strict "$app"
+cd "$out"
+env -u QML_IMPORT_PATH -u QT_PLUGIN_PATH "$app/Contents/MacOS/Crux Garden Home" --files-check
+ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Crux-Garden-Files-Mac.zip"

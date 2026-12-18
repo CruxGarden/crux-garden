@@ -1,0 +1,177 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join, resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { openFiles } = require('./file-owner.cjs');
+const api = resolve(process.env.FILES_API || '../api/build/local-runtime');
+function temp(t) {
+  const base = fs.mkdtempSync(join(require('node:os').tmpdir(), 'files-test-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  return base;
+}
+async function setup(t, progress) {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    source = join(base, 'samples');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(source);
+  let service = await openFiles(api, dir, progress);
+  let data = await service.request({ op: 'read' });
+  t.after(async () => {
+    if (service) await service.close();
+  });
+  const get = (i) => data.rows[i];
+  async function send(op, i = 0, value, fail = false, override = {}) {
+    const { id, parent } = get(i);
+    if (op === 'move' || op === 'before' || op === 'duplicate')
+      value = get(value).id;
+    data = await service.request({
+      op,
+      id,
+      value,
+      revision: data.revision,
+      expectedParent: get(parent)?.id,
+      ...override,
+    });
+    if (fail) assert.ok(data.error);
+    else assert.ifError(data.error);
+    return data;
+  }
+  async function restart() {
+    await service.close();
+    service = null;
+    service = await openFiles(api, dir);
+    data = await service.request({ op: 'read' });
+  }
+  return { base, source, dir, get, send, restart };
+}
+const url = (p) => pathToFileURL(p).href;
+test('identity, media, layout, cycles, stale moves and subtree trash survive reopening', async (t) => {
+  const { get, send, restart } = await setup(t);
+  const id = get(2).id,
+    description = get(2).description;
+  await send('grow', 2);
+  await send('move', 7, 2, true, { expectedParent: get(1).id });
+  await send('move', 7, 2);
+  await send('move', 1, 2, true);
+  await send('layout', 2, 'Gallery');
+  await send('rename', 2, { title: 'A film' });
+  await send('trash', 2);
+  await restart();
+  assert.equal(get(7).parent, 2);
+  assert.equal(get(2).trashed, true);
+  await send('trash', 2);
+  assert.equal(get(2).id, id);
+  assert.equal(get(2).layout, 'Gallery');
+  assert.equal(get(2).title, 'A film');
+  assert.equal(get(2).description, description);
+  await send('move', 7, 6);
+  await send('undo');
+  assert.equal(get(7).parent, 2);
+  await send('trash', 0, null, true);
+  await send('create', 0, { title: '  ' }, true);
+  await send('rename', 2, { title: 'Wrong' }, true, { revision: -1 });
+  assert.equal(get(2).title, 'A film');
+});
+test('note and file bytes survive copy, promotion, export and refused overwrite', async (t) => {
+  const { base, get, send, restart } = await setup(t);
+  await send('create', 1, { title: 'New', description: 'Plasma 🌱' });
+  await send('duplicate', 27, 6);
+  assert.equal(get(28).parent, 6);
+  await send('grow', 27);
+  await send('star', 27);
+  await restart();
+  assert.equal(get(27).star, true);
+  const target = join(base, 'note.txt');
+  await send('export', 27, url(target));
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Plasma 🌱');
+  fs.writeFileSync(target, 'mine');
+  await send('export', 28, url(target), true);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'mine');
+});
+test('Migrate resumes from durable checkpoints without duplicates or touching sources', async (t) => {
+  const { base, source, send, get, restart } = await setup(t, (done) => {
+    if (done === 2) throw Error('interrupted');
+  });
+  fs.mkdirSync(join(source, 'album'));
+  const file = join(source, 'album', 'one.wav'),
+    bytes = Buffer.from([0, 128, 12, 255]);
+  fs.writeFileSync(file, bytes);
+  fs.writeFileSync(join(source, 'two.md'), 'two');
+  await send('inspect', 1, { urls: [url(source)], folder: true });
+  await send('migrate', 1, null, true);
+  await restart();
+  const response = await send('migrate', 1);
+  assert.equal(response.rows.length, 31);
+  assert.equal(get(27).parent, 1);
+  assert.equal(get(28).parent, 27);
+  assert.equal(get(29).parent, 28);
+  const target = join(base, 'out');
+  await send('export', 29, url(target));
+  assert.deepEqual(fs.readFileSync(file), bytes);
+  assert.deepEqual(fs.readFileSync(target), bytes);
+});
+test('Migrate rejects symlinks, changed sources and collisions', async (t) => {
+  const { source, send } = await setup(t);
+  const a = join(source, 'a.txt'),
+    b = join(source, 'b.txt');
+  fs.writeFileSync(a, 'one');
+  fs.symlinkSync(a, b);
+  await send('inspect', 1, { urls: [url(source)], folder: true }, true);
+  await send('inspect', 1, { urls: [url(a), url(a)], folder: false }, true);
+  await send('inspect', 1, { urls: [url(a)], folder: false });
+  fs.writeFileSync(a, 'changed');
+  const reply = await send('migrate', 1, null, true);
+  assert.equal(reply.rows.length, 27);
+  await send('cancel');
+  assert.equal(fs.readFileSync(a, 'utf8'), 'changed');
+});
+test('editing a note keeps the same identity, survives reopening and supports undo', async (t) => {
+  const { get, send, restart, base, dir } = await setup(t);
+  await send('create', 0, { title: 'Draft', description: 'start' });
+  const id = get(27).id;
+  await send('edit', 27, 'new');
+  assert.equal(get(27).description, 'new');
+  await send('undo');
+  assert.equal(get(27).description, 'start');
+  await send('grow', 27);
+  await send('edit', 27, 'garden 🌱');
+  await send('edit', 27, 'a'.repeat(12001), true);
+  await restart();
+  assert.equal(get(27).id, id);
+  assert.equal(get(27).description, 'garden 🌱');
+  const link = join(base, 'alias');
+  fs.symlinkSync(dir, link);
+  await send('export', 27, url(join(link, 'bad')), true);
+  await send('export', 27, url(join(base, 'out')));
+  assert.equal(fs.readFileSync(join(base, 'out'), 'utf8'), 'garden 🌱');
+});
+test('cancel removes private staging, leaving originals and verified copies alone', async (t) => {
+  const { dir, source, send, get } = await setup(t, () => {
+    throw Error('stopped');
+  });
+  const list = ['one', 'two'].map((name) => join(source, name));
+  for (const f of list) fs.writeFileSync(f, f);
+  await send('inspect', 0, { urls: list.map(url), folder: false });
+  await send('migrate', 0, null, true);
+  const reply = await send('cancel');
+  assert.equal(reply.migration, null);
+  assert.equal(reply.rows.length, 28);
+  assert.equal(get(27).type, 'File');
+  assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+  for (const f of list) assert.equal(fs.readFileSync(f, 'utf8'), f);
+});
+test('preview reads plain text, never renders markup and ignores binary bytes and trash', async (t) => {
+  const { source, send } = await setup(t);
+  const text = join(source, 'first.txt'),
+    binary = join(source, 'second.bin');
+  fs.writeFileSync(text, '<b>hello 🌱</b>');
+  fs.writeFileSync(binary, Buffer.from([0, 23, 255]));
+  await send('inspect', 0, { urls: [url(text), url(binary)], folder: false });
+  await send('migrate', 0);
+  assert.equal((await send('preview', 27)).text, '<b>hello 🌱</b>');
+  assert.equal((await send('preview', 28)).text, null);
+  await send('trash', 27);
+  await send('preview', 27, null, true);
+});

@@ -38,6 +38,20 @@ async function check() {
         } while (after);
         assert.equal(seen.length, records.filter(x => x.parent === i).length);
       }
+      // Promote the existing page in place and keep its identity and metadata.
+      const film = ids[2];
+      await db.updateCrux(film, {description:records[2].description, meta:{home:{version:1,view:'film'}}});
+      await db.updateCrux(film, {kind:'garden'});
+      await db.moveGardenMember({...scope, gardenId:film, memberId:ids[7], expectedParents:[ids[6]]});
+      const promoted = await db.navigateGarden({gardenId:film},scope);
+      assert.equal(promoted.status, 'ready');
+      assert.equal(promoted.item.id, film);
+      assert.equal(promoted.item.title, records[2].title);
+      assert.deepEqual(promoted.items.map(x=>x.id),[ids[7]]);
+      const original = await db.get('SELECT description, meta FROM cruxes WHERE id=?',[film]);
+      assert.equal(original.description,records[2].description);
+      assert.equal(JSON.parse(original.meta).home.view,'film');
+      console.log('Film retained its identity, description and view after becoming a Garden');
       console.log(ids.length, 'sample placements checked');
     } finally { await db.close(); }
   } finally { fs.rmSync(scratch, {recursive:true, force:true}); }

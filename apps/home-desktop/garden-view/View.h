@@ -1,6 +1,10 @@
 #pragma once
+#include "FileSession.h"
 #include <QJsonArray>
 #include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <QThread>
+#include <memory>
 
 static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args)
 {
@@ -13,10 +17,42 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
     engine.rootContext()->setContextProperty("gardenSample", data.toVariantList());
     engine.rootContext()->setContextProperty("fixedClock", film || check);
     engine.rootContext()->setContextProperty("orbitCapture", args.contains("--orbit"));
+    const bool compact = check && args.contains("--compact-check");
+    engine.rootContext()->setContextProperty("testWidth", compact ? 390 : 1440);
+    engine.rootContext()->setContextProperty("testHeight", compact ? 740 : 900);
+    const bool files = args.contains("--files");
+    const auto location = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const bool verify = args.contains("--files-check");
+    std::unique_ptr<QTemporaryDir> scratch;
+    if (verify) {
+        if (film || check) return 32;
+        scratch = std::make_unique<QTemporaryDir>();
+        if (!scratch->isValid()) return 32;
+        QFile sample(scratch->filePath("fixture.txt"));
+        if (!sample.open(QIODevice::NewOnly | QIODevice::WriteOnly) || sample.write("fixture") != 7) return 32;
+        engine.rootContext()->setContextProperty("checkSource", QUrl::fromLocalFile(sample.fileName()).toString());
+    }
+    FileSession session(verify ? scratch->filePath("profile") :
+                        check || film || location.isEmpty() ? QString() : location+"/GardenFiles-v1");
+    engine.rootContext()->setContextProperty("fileSession", &session);
+    engine.rootContext()->setContextProperty("fileMode", files || (!check && !film));
     engine.load(QUrl("qrc:/GardenView.qml"));
     if (engine.rootObjects().isEmpty()) return 25;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 25;
+    if (verify) {
+        QElapsedTimer deadline;
+        deadline.start();
+        while (deadline.elapsed() < 20000) {
+            app.processEvents();
+            QVariant status;
+            if (!QMetaObject::invokeMethod(window, "checkFiles", Q_RETURN_ARG(QVariant, status))) return 33;
+            if (status.toString()=="ok") { puts("Files live check passed"); return 0; }
+            if (status.toString()!="waiting") { qWarning() << status; return 34; }
+            QThread::msleep(10);
+        }
+        return 35;
+    }
     if (!film && !check) { followDisplay(window); return app.exec(); }
     QVariant observed;
     if (!QMetaObject::invokeMethod(window, "exercise", Q_RETURN_ARG(QVariant, observed))) return 31;
@@ -31,7 +67,7 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
     for (int i = 0; i < 900; ++i) {
         if (check && i % 120 != 0) continue;
         QVariant good;
-        if (!QMetaObject::invokeMethod(window, "tourFrame", Q_RETURN_ARG(QVariant, good),
+        if (!QMetaObject::invokeMethod(window, files ? "fileFrame" : "tourFrame", Q_RETURN_ARG(QVariant, good),
                                        Q_ARG(QVariant, QVariant(i)), Q_ARG(QVariant, QVariant(check))) || !good.toBool()) {
             qWarning() << "Garden navigation assertion failed at frame" << i;
             return 27;

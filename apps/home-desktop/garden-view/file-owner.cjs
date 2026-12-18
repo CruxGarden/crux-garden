@@ -1,0 +1,555 @@
+// Trusted desktop host. The only writer is LocalGraphRuntime. No HTTP or
+// executable Garden content. File URLs come from the native pickers.
+const fs = require('node:fs');
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const { randomUUID, createHash } = require('node:crypto');
+const { createInterface } = require('node:readline');
+const sample = require('./sample.json');
+const migration = require('./migrate.cjs');
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+function requireOk(
+  value,
+  reason = 'That item changed. Refresh and try again.',
+) {
+  if (!value) throw new Error(reason);
+}
+function nameOf(value) {
+  requireOk(
+    typeof value === 'string' &&
+      value.trim() &&
+      value.trim().length <= 120 &&
+      !/[\u0000-\u001f]/.test(value),
+    'Use a name of 1 to 120 characters.',
+  );
+  return value.trim();
+}
+function put(path, bytes) {
+  return {
+    put: {
+      id: randomUUID(),
+      path,
+      fingerprint: hash(bytes),
+      size: bytes.length,
+      mimeType: 'application/octet-stream',
+      encoding: 'binary',
+      mode: 0o644,
+      attributes: {},
+    },
+    bytes,
+  };
+}
+function blobStore(folder) {
+  const location = (key) => {
+    requireOk(/^[a-f0-9]{64}$/.test(key));
+    return path.join(folder, key);
+  };
+  return {
+    async read(key) {
+      try {
+        const bytes = fs.readFileSync(location(key));
+        requireOk(
+          hash(bytes) === key,
+          'A stored file failed its integrity check.',
+        );
+        return bytes;
+      } catch (e) {
+        if (e.code === 'ENOENT') return null;
+        throw e;
+      }
+    },
+    async write(key, bytes) {
+      requireOk(hash(bytes) === key);
+      if (await this.read(key)) return;
+      const tmp = path.join(folder, randomUUID());
+      try {
+        fs.writeFileSync(tmp, bytes, { flag: 'wx', mode: 0o600, flush: true });
+        fs.renameSync(tmp, location(key));
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    },
+  };
+}
+async function openFiles(runtime, dir, progress = () => {}) {
+  const { LocalGraphRuntime } = require(runtime);
+  const filename = path.join(dir, 'files.db'),
+    marker = path.join(dir, 'files.version');
+  if (!fs.existsSync(marker)) {
+    requireOk(
+      fs.readdirSync(dir).every((x) => x === 'owner.lock'),
+      'Choose an empty Files profile.',
+    );
+    fs.writeFileSync(marker, 'creating', { flag: 'wx', mode: 0o600 });
+  }
+  const state = fs.readFileSync(marker, 'utf8');
+  requireOk(
+    state === 'creating' || (state === '1' && fs.existsSync(filename)),
+    'The database is missing or incompatible.',
+  );
+  const folder = path.join(dir, 'objects');
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const store = blobStore(folder);
+  const db = await (fs.existsSync(filename)
+    ? LocalGraphRuntime.open(filename)
+    : LocalGraphRuntime.create(filename));
+  try {
+    const root = (await db.enterLocalGarden()).id;
+    const settings = Object.fromEntries(
+      (await db.listSettings()).map((x) => [x.key, x.value]),
+    );
+    const scope = {
+      authorId: settings['cruxgarden:local:authorId'],
+      homeId: settings['cruxgarden:local:homeId'],
+    };
+    const seedKey = 'files:seed:1';
+    const ids = settings[seedKey]
+      ? JSON.parse(settings[seedKey])
+      : sample.map((r, i) => (i ? randomUUID() : root));
+    requireOk(ids[0] === root && (state === 'creating' || settings[seedKey]));
+    if (state === 'creating') {
+      if (!settings[seedKey]) await db.putSetting(seedKey, JSON.stringify(ids));
+      for (let i = 1; i < sample.length; i++) {
+        const r = sample[i],
+          id = ids[i];
+        if (await db.get('SELECT id FROM cruxes WHERE id=?', [id])) continue;
+        await db.createCrux({
+          ...scope,
+          id,
+          slug: id,
+          title: r.title,
+          gardenId: ids[r.parent],
+          kind: r.garden ? 'garden' : 'page',
+          description: r.description || '',
+          meta: {
+            files: {
+              art: r.art,
+              type: r.type,
+              uses: (r.uses || []).map((j) => ids[j]),
+            },
+          },
+        });
+      }
+      fs.writeFileSync(marker, '1', { flush: true });
+    }
+    let prefs = JSON.parse(settings['files:layout'] || '{}');
+    const undo = [];
+    let pending = settings[migration.key]
+      ? JSON.parse(settings[migration.key])
+      : null;
+    let staged = null;
+    let rows = [],
+      revision = 0;
+    const notes = new Map();
+    async function refresh() {
+      // Read-only projection of this installation. Keep deleted records and
+      // incoming placement to restore subtrees without recreating identities.
+      const raw = await db.all(
+        'SELECT id,title,description,meta,kind,deleted FROM cruxes WHERE author_id=? AND home_id=? AND kind IN (?,?) ORDER BY rowid',
+        [scope.authorId, scope.homeId, 'garden', 'page'],
+      );
+      const edges = await db.all(
+        "SELECT source_id,target_id FROM dimensions WHERE type='garden' AND kind='membership' AND deleted IS NULL",
+      );
+      const indices = new Map(raw.map((r, i) => [r.id, i])),
+        parents = new Map();
+      requireOk(raw[0]?.id === root);
+      for (const edge of edges) {
+        if (!indices.has(edge.target_id)) continue;
+        requireOk(
+          indices.has(edge.source_id) && !parents.has(edge.target_id),
+          'Ambiguous placement.',
+        );
+        parents.set(edge.target_id, indices.get(edge.source_id));
+      }
+      rows = raw.map((r, i) => {
+        const info = JSON.parse(r.meta || '{}')?.files || {};
+        const p = prefs[r.id] || {};
+        return {
+          id: r.id,
+          title: r.title,
+          description: r.description || '',
+          garden: r.kind === 'garden',
+          parent: i ? parents.get(r.id) : -1,
+          trashed: !!r.deleted,
+          type: info.type,
+          art: info.art,
+          file: info.file,
+          size: info.size,
+          uses: (info.uses || [])
+            .map((x) => indices.get(x))
+            .filter(Number.isInteger),
+          layout: p.layout,
+          order: p.order,
+          star: p.star,
+        };
+      });
+      for (let i = 1; i < rows.length; i++) {
+        let k = i,
+          depth = 0;
+        while (k !== 0) {
+          k = rows[k].parent;
+          requireOk(rows[k]?.garden && ++depth < 1024, 'Invalid placement.');
+        }
+      }
+      for (const r of rows) {
+        if (r.file !== 'note.txt') continue;
+        if (!notes.has(r.id)) {
+          const expected = await db.fileContentHead(r.id);
+          const { entry, bytes } = await db.readFileContent(
+            { cruxId: r.id, expected, path: r.file },
+            store,
+          );
+          notes.set(r.id, {
+            expected,
+            entry,
+            text: Buffer.from(bytes).toString('utf8'),
+          });
+        }
+        const note = notes.get(r.id);
+        r.description = note.text;
+        r.size = note.entry.size;
+      }
+      revision++;
+    }
+    await refresh();
+    function hidden(i) {
+      for (; i > 0; i = rows[i].parent) if (rows[i].trashed) return true;
+      return false;
+    }
+    function answer(focus, error) {
+      const job = pending || staged;
+      return {
+        rows,
+        revision,
+        focus,
+        error,
+        canUndo: undo.length > 0,
+        migration: job
+          ? {
+              count: job.count,
+              bytes: job.bytes,
+              started: !!pending,
+              destination: rows[byId(job.destination)]?.title,
+              completed: job.completed,
+              total: job.entries.length,
+              names: job.entries
+                .filter((e) => e.file)
+                .slice(0, 4)
+                .map((e) => e.title),
+            }
+          : null,
+      };
+    }
+    const byId = (id) => rows.findIndex((r) => r.id === id);
+    async function content(id) {
+      const r = rows[byId(id)];
+      if (!r.file) return Buffer.from(r.description);
+      const expected = await db.fileContentHead(id);
+      const file = await db.readFileContent(
+        { cruxId: id, expected, path: r.file },
+        store,
+      );
+      requireOk(file, 'Could not read the original file.');
+      return Buffer.from(file.bytes);
+    }
+    async function commit(
+      { op, id, value, expectedParent },
+      reversing = false,
+    ) {
+      const index = byId(id),
+        r = rows[index];
+      requireOk(r && !hidden(r.parent) && (!r.trashed || op === 'trash'));
+      let focus = id,
+        inverse;
+      if (op === 'create' || op === 'duplicate') {
+        const dest = op === 'duplicate' ? rows[byId(value)] : r;
+        requireOk(dest?.garden && !hidden(byId(dest.id)));
+        requireOk(
+          rows.length < 1024,
+          'This preview holds up to 1,024 items including Trash.',
+        );
+        const uuid = randomUUID();
+        let file,
+          bytes,
+          type = 'Note',
+          title,
+          description = '',
+          art = 12,
+          garden = false;
+        if (op === 'duplicate') {
+          requireOk(!r.garden, 'Copy individual Cruxes here.');
+          title = r.title.slice(0, 114) + ' copy';
+          type = r.type;
+          art = r.art;
+          description = r.description;
+          if (r.file) {
+            file = r.file;
+            bytes = await content(id);
+          }
+        } else {
+          title = nameOf(value.title);
+          garden = !!value.garden;
+          if (!garden) {
+            description = String(value.description || '');
+            requireOk(
+              description.length <= 12000,
+              'Notes are limited to 12,000 characters.',
+            );
+            file = 'note.txt';
+            bytes = Buffer.from(description);
+          }
+        }
+        const info = garden
+          ? {}
+          : {
+              art,
+              type,
+              file,
+              size: bytes?.length,
+              uses: op === 'duplicate' ? r.uses.map((k) => rows[k].id) : [],
+            };
+        await db.createCrux(
+          {
+            ...scope,
+            id: uuid,
+            gardenId: dest.id,
+            title,
+            description,
+            kind: garden ? 'garden' : 'page',
+            slug: uuid,
+            meta: { files: info },
+            ...(file ? { initialFiles: [put(file, bytes)] } : {}),
+          },
+          undefined,
+          store,
+        );
+        focus = uuid;
+        inverse = { op: 'trash', id: uuid };
+      } else if (op === 'edit') {
+        const prior = notes.get(id);
+        requireOk(
+          prior && typeof value === 'string' && value.length <= 12000,
+          'Choose a note of up to 12,000 characters.',
+        );
+        const change = put(r.file, Buffer.from(value));
+        change.put.id = prior.entry.id;
+        await db.editFileContent(
+          { cruxId: id, expected: prior.expected, changes: [change] },
+          store,
+        );
+        notes.delete(id);
+        inverse = { op, id, value: prior.text };
+      } else if (op === 'export') {
+        requireOk(r.file, 'No downloadable file.');
+        const bytes = await content(id);
+        const target = fileURLToPath(value);
+        const dest = path.join(
+          fs.realpathSync(path.dirname(target)),
+          path.basename(target),
+        );
+        requireOk(
+          !migration.inside(fs.realpathSync(dir), dest),
+          'Choose a location outside the Garden database.',
+        );
+        const tmp = path.join(path.dirname(dest), '.crux-' + randomUUID());
+        try {
+          fs.writeFileSync(tmp, bytes, {
+            flag: 'wx',
+            mode: 0o600,
+            flush: true,
+          });
+          requireOk(
+            hash(fs.readFileSync(tmp)) === hash(bytes),
+            'Copy verification failed.',
+          );
+          fs.linkSync(tmp, dest);
+        } finally {
+          fs.rmSync(tmp, { force: true });
+        }
+      } else if (op === 'rename') {
+        requireOk(index > 0);
+        await db.updateCrux(id, { title: nameOf(value.title) });
+        inverse = { op, id, value: { title: r.title } };
+      } else if (op === 'grow' || (op === 'shrink' && reversing)) {
+        requireOk(
+          index > 0 &&
+            r.garden === (op === 'shrink') &&
+            !rows.some((x) => x.parent === index),
+        );
+        await db.updateCrux(id, { kind: op === 'grow' ? 'garden' : 'page' });
+        inverse = { op: 'shrink', id };
+      } else if (op === 'move') {
+        const dst = byId(value);
+        requireOk(
+          dst !== r.parent &&
+            index > 0 &&
+            rows[dst]?.garden &&
+            !hidden(dst) &&
+            rows[r.parent].id === expectedParent,
+        );
+        for (let k = dst; k >= 0; k = rows[k].parent)
+          requireOk(k !== index, 'A Garden cannot contain itself.');
+        await db.moveGardenMember({
+          ...scope,
+          gardenId: value,
+          memberId: id,
+          expectedParents: [expectedParent],
+        });
+        inverse = { op, id, value: expectedParent, expectedParent: value };
+      } else if (op === 'trash') {
+        requireOk(index > 0);
+        await db.setCruxTrashed(id, !r.trashed);
+        inverse = { op, id };
+        focus = r.trashed ? id : rows[r.parent].id;
+      } else if (
+        ['star', 'layout', 'before'].includes(op) ||
+        (op === 'prefs' && reversing)
+      ) {
+        const next = op === 'prefs' ? value : { ...prefs };
+        if (op === 'before') {
+          const dst = byId(value);
+          requireOk(
+            index > 0 &&
+              rows[dst]?.parent === r.parent &&
+              !hidden(dst) &&
+              index !== dst,
+          );
+          const siblings = rows
+            .map((x, i) => i)
+            .filter((i) => rows[i].parent === r.parent && i !== index)
+            .sort((a, b) => (rows[a].order ?? a) - (rows[b].order ?? b));
+          siblings.splice(siblings.indexOf(dst), 0, index);
+          siblings.forEach(
+            (i, n) => (next[rows[i].id] = { ...prefs[rows[i].id], order: n }),
+          );
+        } else if (op === 'layout') {
+          requireOk(r.garden && ['Grid', 'List', 'Gallery'].includes(value));
+          next[id] = { ...prefs[id], layout: value };
+        } else if (op === 'star') next[id] = { ...prefs[id], star: !r.star };
+        await db.putSetting('files:layout', JSON.stringify(next));
+        inverse = { op: 'prefs', id, value: prefs };
+        prefs = next;
+      } else throw Error('Unsupported operation.');
+      if (!reversing && inverse) {
+        undo.push(inverse);
+        if (undo.length > 50) undo.shift();
+      }
+      return focus;
+    }
+    async function request(msg) {
+      if (msg.op === 'read') return answer(root);
+      let focus, error;
+      try {
+        requireOk(msg.revision === revision);
+        if (msg.op === 'preview') {
+          const i = byId(msg.id),
+            r = rows[i];
+          requireOk(r?.file && !hidden(i));
+          let text = null;
+          if (r.size <= 128 * 1024) {
+            const bytes = await content(r.id);
+            if (!bytes.includes(0)) {
+              try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+              } catch {
+                /* Opaque files only show their metadata. */
+              }
+            }
+          }
+          return { ...answer(r.id), text };
+        }
+        if (msg.op === 'inspect') {
+          const target = byId(msg.id);
+          requireOk(!pending && rows[target]?.garden && !hidden(target));
+          const plan = await migration.inspect(
+            dir,
+            msg.value.urls,
+            msg.value.folder,
+            msg.id,
+          );
+          requireOk(
+            rows.length + plan.entries.length <= 1024,
+            'That exceeds the 1,024 item preview limit.',
+          );
+          staged = plan;
+        } else if (msg.op === 'cancel') {
+          if (pending) migration.cleanup(dir, pending);
+          await db.removeSetting(migration.key);
+          pending = staged = null;
+        } else if (msg.op === 'migrate') {
+          const job = pending || staged;
+          requireOk(
+            job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
+          );
+          pending = job;
+          await migration.transfer({
+            job,
+            db,
+            dir,
+            scope,
+            store,
+            put,
+            progress,
+          });
+          focus = job.destination;
+          pending = staged = null;
+          undo.length = 0;
+        } else if (pending || staged)
+          throw Error('Finish or dismiss the migration first.');
+        else if (msg.op === 'undo') {
+          requireOk(undo.length);
+          const last = undo.at(-1);
+          if (
+            last.op === 'shrink' &&
+            rows.some((x) => x.parent === byId(last.id))
+          ) {
+            undo.pop();
+            throw Error(
+              'This Garden still has items, including Trash. Kept it as a Garden.',
+            );
+          }
+          focus = await commit(last, true);
+          undo.pop();
+        } else focus = await commit(msg);
+      } catch (e) {
+        error =
+          e.code === 'EEXIST'
+            ? 'Choose another name. A file already exists there.'
+            : e.code
+              ? 'Could not complete the file operation.'
+              : e.message;
+      }
+      await refresh();
+      return answer(focus, error);
+    }
+    return { request, close: () => db.close() };
+  } catch (e) {
+    await db.close();
+    throw e;
+  }
+}
+module.exports = { openFiles };
+if (require.main === module) {
+  console.log = console.info = console.debug = console.error;
+  (async () => {
+    const owner = await openFiles(
+      process.argv[2],
+      process.argv[3],
+      (done, total) =>
+        process.stdout.write(JSON.stringify({ done, total }) + '\n'),
+    );
+    try {
+      for await (const line of createInterface({ input: process.stdin })) {
+        const reply = await owner.request(JSON.parse(line));
+        process.stdout.write(JSON.stringify(reply) + '\n');
+      }
+    } finally {
+      await owner.close();
+    }
+  })().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
+}

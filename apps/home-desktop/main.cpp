@@ -179,7 +179,7 @@ int main(int argc, char **argv) {
     context->setContextProperty("maxGardenWidth", textureWidth);
 #ifdef HOME_GARDEN_VIEW
     if (args.size() == 1 || args.contains("--garden-view") || args.contains("--view-check")
-        || args.contains("--view-tour"))
+        || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
         return runGardenView(app, engine, args);
 #endif
     engine.load(QUrl("qrc:/Home.qml"));

@@ -1,0 +1,630 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Dialogs as Native
+import "Library.js" as Lib
+
+Item {
+    id: ui
+    required property var host
+    required property var field
+    readonly property var theme:host.mood
+    readonly property var rows:host.rows
+    readonly property int chosen:host.current
+    readonly property int folder:rows[chosen].garden?chosen:rows[chosen].parent
+    readonly property bool small:host.compactView
+    readonly property int gap:small?10:20
+    readonly property string mode:trash?"List":rows[folder].layout || "Grid"
+    readonly property bool editing:sheet.opened || find.activeFocus || review.opened
+    readonly property var items: {
+        let ids=Lib.members(rows,folder,find.text,trash)
+        if (favorites) ids=rows.map((_,i)=>i).filter(i=>rows[i].star && !Lib.hidden(rows,i))
+        if (sortByName) ids.sort((a,b)=>rows[a].title.localeCompare(rows[b].title))
+        return ids
+    }
+    property bool sortByName:false
+    property bool trash:false
+    property bool favorites:false
+    property bool canUndo:false
+    property bool busy:false
+    property bool offline:false
+    property int revision:0
+    property int clipboard:-1
+    property bool cutting:false
+    property int dragId:-1
+    property int dropId:-1
+    property point dragPoint
+    property string notice:""
+    property var job:null
+    property string command:""
+    property int subject:0
+    property int picker:0
+    property string dialog:""
+    property int remembered:0
+    property var previewText:null
+    readonly property bool searching:find.text.trim().length>0
+    readonly property bool showCover:!!rows[chosen].type && !trash && !favorites && !searching
+    readonly property bool mapShown:host.layoutMode!==0
+    readonly property bool paneShown:host.layoutMode!==2
+    readonly property real stageWidth:mapShown && paneShown?width-pane.width-3*gap:width-2*gap
+
+    function restore() {
+        if (fixedClock) return
+        busy=true
+        if (!fileSession.start()) unavailable()
+    }
+    function unavailable() {
+        busy=false; offline=true
+        notice="Couldn’t open Files. Close any other preview and check the local service."
+    }
+    function toast(text) { notice=text; dismiss.restart() }
+    Timer { id:dismiss; interval:4500; onTriggered:if (!ui.offline) ui.notice="" }
+    function preview(i) {
+        previewText=null
+        if (!busy && !fixedClock && rows[i].file) apply("preview",i,null,i)
+    }
+    function selected() {
+        keys=false; find.clear(); trash=false; favorites=false
+        if (!fixedClock && !systemStill) reveal.restart()
+        shelf.positionViewAtBeginning()
+        shelf.forceActiveFocus()
+    }
+    function visit(i) {
+        if (i>=0 && !Lib.hidden(rows,i)) host.choose(i)
+    }
+    function up() {
+        if (searching || trash || favorites) {selected(); return}
+        if (!paneShown) {setMode(small?0:1); return}
+        if (chosen>0) visit(rows[chosen].parent)
+    }
+    function setMode(mode) {
+        if (small) host.mapOnly=mode===2
+        else host.wanted=mode
+        host.hot=-1
+    }
+    function layout(name) { apply("layout",folder,name,chosen) }
+    function undo() { if (canUndo) apply("undo",folder,null,-1) }
+    function apply(op,i,value,focus) {
+        if (busy || offline || !rows[i]) return
+        notice=""
+        if (fixedClock) {
+            const next=Lib.change(rows,op,i,value)
+            if (next) {
+                host.rows=next
+                if (op!=="layout") visit(focus>=0?focus:i)
+            }
+            return
+        }
+        const dest=op==="move" || op==="before" || op==="duplicate"
+        if (dest && !rows[value]) return
+        command=op; remembered=focus===undefined?-1:focus
+        busy=true
+        const msg={op:op,id:rows[i].id,revision:revision,value:dest?rows[value].id:value,
+                   expectedParent:i?rows[rows[i].parent].id:""}
+        if (!fileSession.send(msg)) unavailable()
+    }
+    Connections {
+        target:fileSession
+        function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
+        function onProgress(done,total){ui.notice="Verifying  "+done+" of "+total}
+        function onResult(reply) {
+            ui.busy=false
+            const records=JSON.parse(JSON.stringify(reply.rows))
+            if(!Lib.valid(records)) {ui.unavailable(); return}
+            ui.revision=reply.revision
+            ui.canUndo=reply.canUndo
+            if (ui.command==="preview") {
+                if (reply.error) ui.toast(reply.error)
+                else if (reply.focus===ui.rows[ui.chosen].id && host.expanded)
+                    ui.previewText=reply.text ?? null
+                return
+            }
+            host.rows=records
+            ui.job=reply.migration || null
+            ui.notice=""
+            if (reply.error) {
+                if (["create","edit","rename"].includes(ui.command)) {
+                    ui.notice=reply.error
+                    sheet.open()
+                } else ui.toast(reply.error)
+                return
+            }
+            if (ui.job) {review.open(); return}
+            review.close()
+            if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
+            if (ui.command==="migrate") ui.toast("Migration verified")
+            if (ui.command==="move" && ui.cutting) ui.clipboard=-1
+            if (["layout","before","star","cancel"].includes(ui.command)) return
+            const at=ui.remembered>=0?ui.remembered:ui.rows.findIndex(x=>x.id===reply.focus)
+            ui.visit(Math.max(0,at))
+        }
+    }
+    function menu(name,i) {
+        if (busy || offline) return
+        notice=""
+        subject=i; dialog=name; picker=0
+        titleInput.text=name==="Rename"?rows[i].title:""
+        noteInput.text=name==="Edit note"?rows[i].description:""
+        sheet.open()
+        if (name==="Edit note") Qt.callLater(()=>noteInput.forceActiveFocus())
+        else if(form.visible) Qt.callLater(()=>titleInput.forceActiveFocus())
+    }
+    function save() {
+        const title=titleInput.text.trim()
+        if (dialog==="Edit note" || dialog==="New Crux") {
+            if (noteInput.text.length>12000) return
+            if (dialog==="Edit note") {
+                sheet.close()
+                apply("edit",subject,noteInput.text,subject)
+                return
+            }
+        }
+        if (!title.length) return
+        sheet.close()
+        if (dialog==="Rename") apply("rename",subject,{title:title},chosen)
+        else apply("create",folder,{title:title,garden:dialog==="New Garden",
+                          type:dialog==="New Garden"?"":"Note",description:noteInput.text,art:12},-1)
+    }
+    function paste() {
+        if (clipboard<0) return
+        if (cutting) apply("move",clipboard,folder,folder)
+        else apply("duplicate",clipboard,folder,-1)
+    }
+    function action(label) {
+        const i=subject
+        if (["New Crux","New Garden","Rename","Move","Edit note"].includes(label)) {menu(label,i);return}
+        sheet.close()
+        if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
+        if(label==="Make Garden") apply("grow",i,true,i)
+        if(label==="Move to Trash" || label==="Restore") apply("trash",i,null,-1)
+        if(label==="Duplicate") apply("duplicate",i,rows[i].parent,-1)
+        if(label==="Favorite" || label==="Unfavorite") apply("star",i,null,chosen)
+        if(label==="Undo") undo()
+        if(label==="Move earlier") apply("before",i,items[items.indexOf(i)-1],chosen)
+        if(label==="Move later") apply("before",items[items.indexOf(i)+1],i,chosen)
+        if(label==="Copy" || label==="Cut") {clipboard=i;cutting=label==="Cut";toast("Choose a Garden, then Paste")}
+        if(label==="Paste") paste()
+        if(label==="Favorites") {selected(); favorites=true}
+        if(label==="Trash") {selected(); trash=true}
+        if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
+        if(label==="Migrate files") importFiles.open()
+        if(label==="Migrate folder") importFolder.open()
+        if(label==="Export copy") exportFile.open()
+        if(label==="Swap sides") host.reversed=!host.reversed
+    }
+    function actions(){
+        if(dialog==="New") return ["New Crux","New Garden","Migrate files","Migrate folder"]
+        if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
+              .concat(canUndo?["Undo"]:[]).concat(clipboard>=0?["Paste"]:[])
+              .concat(host.layoutMode===1?["Swap sides"]:[])
+        if(trash) return ["Restore"]
+        const r=rows[subject], index=items.indexOf(subject)
+        let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
+        if(!r.garden) choices.splice(1,0,"Make Garden","Duplicate","Copy")
+        if(r.file==="note.txt") choices.splice(1,0,"Edit note")
+        if(r.file) choices.push("Export copy")
+        if(!sortByName && !searching && !favorites) {
+            if(index>0) choices.push("Move earlier")
+            if(index>=0 && index<items.length-1) choices.push("Move later")
+        }
+        return choices.concat("Move to Trash")
+    }
+    Native.FileDialog {
+        id:importFiles; fileMode:Native.FileDialog.OpenFiles
+        onAccepted:ui.apply("inspect",ui.folder,{urls:selectedFiles.map(u=>u.toString()),folder:false})
+    }
+    Native.FolderDialog {
+        id:importFolder
+        onAccepted:ui.apply("inspect",ui.folder,{urls:[selectedFolder.toString()],folder:true})
+    }
+    Native.FileDialog {
+        id:exportFile; fileMode:Native.FileDialog.SaveFile
+        onAccepted:ui.apply("export",ui.subject,selectedFile.toString())
+    }
+
+    component Ink: Text {
+        color:ui.theme.ink; font.family:ui.theme.family; font.pixelSize:16
+        verticalAlignment:Text.AlignVCenter; textFormat:Text.PlainText; elide:Text.ElideRight
+    }
+    component Btn:C.Button {
+        id:b
+        property bool active:false
+        property bool quiet:false
+        property string hint:""
+        property string vector:""
+        implicitWidth:Math.max(44,inner.implicitWidth+28); implicitHeight:44
+        Accessible.name:hint||text
+        C.ToolTip.text:hint; C.ToolTip.visible:hovered && !!hint; C.ToolTip.delay:620
+        background:ControlFrost {
+            bright:false; pressed:b.down; chosen:b.active; hovered:b.hovered
+            keyboard:b.visualFocus; resting:!b.quiet
+        }
+        contentItem:Ink {
+            id:inner; text:b.text; horizontalAlignment:Text.AlignHCenter
+            Image {
+                anchors.centerIn:parent; width:21; height:21; visible:!!b.vector
+                source:!visible?"":"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="0 0 24 24"><path fill="none" stroke="'+ui.theme.ink+'" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" d="'+b.vector+'"/></svg>')
+                mipmap:true
+            }
+        }
+    }
+    component Art: ShaderEffect {
+        property int which:0
+        property real corner:13
+        property real gauge:0
+        property vector4d region:Qt.vector4d(0,0,width,height)
+        property vector4d camera:Qt.vector4d(ui.width,ui.height,2,host.seconds)
+        property variant panorama:ui.field
+        property real edgeMix:0
+        property real sheen:0
+        property color pearl:ui.theme.focus
+        property color dark:host.sw[1]
+        property vector4d weatherLight:Qt.vector4d(0,0,0,0)
+        property real artwork:ui.rows[which]?.art || 12
+        fragmentShader:"qrc:/silver.frag.qsb"
+    }
+    component Pearl:ShaderEffect {
+        property color tint:ui.theme.focus
+        property real phase:host.seconds*.18
+        property real emphasis:0
+        width:42; height:42; fragmentShader:"qrc:/bloom.frag.qsb"
+    }
+    Rectangle {
+        id:pane
+        visible:ui.paneShown
+        color:ui.theme.panel; radius:26
+        y:ui.gap; height:parent.height-y*2
+        width:host.layoutMode===0?parent.width-2*ui.gap:host.paneWidth
+        x:host.reversed?parent.width-width-ui.gap:ui.gap
+        readonly property int margin:width<430?14:23
+        MouseArea { anchors.fill:parent; onWheel:e=>e.accepted=true }
+        Row {
+            id:bar
+            x:pane.margin; y:16; spacing:5
+            Btn {
+                visible:ui.chosen>0 || ui.trash || ui.favorites || ui.searching
+                vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.up()
+            }
+            Btn {
+                id:more; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
+                onClicked:ui.menu("Options",ui.folder)
+            }
+            Btn { vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
+        }
+        Row {
+            anchors.right:parent.right; anchors.rightMargin:pane.margin; y:bar.y; spacing:5
+            Btn { visible:ui.canUndo && pane.width>440; vector:"M4 12a8 8 0 1 1 2 6 M4 5v7h7"; hint:"Undo"; onClicked:ui.undo() }
+            Btn { text:ui.small?"Map":ui.mapShown?"Expand":"Split"; onClicked:ui.setMode(ui.small?2:ui.mapShown?0:1) }
+        }
+        Ink {
+            id:heading; x:pane.margin+4; y:bar.y+51
+            width:pane.width-x*2; height:54
+            font.family:ui.theme.display; font.pixelSize:pane.width<400?34:43
+            text:ui.trash?"Trash":ui.favorites?"Favorites":ui.searching?"Search":ui.rows[ui.folder].title
+        }
+        Rectangle {
+            id:searchBar
+            x:pane.margin; y:heading.y+heading.height+10
+            width:pane.width-2*x-views.width-10; height:44; radius:22; color:ui.theme.well
+            border.width:find.activeFocus?1:0; border.color:ui.theme.focus
+            C.TextField {
+                id:find; x:12; width:parent.width-48; height:parent.height; background:null
+                placeholderText:"Search"; color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
+                font.family:ui.theme.family; font.pixelSize:16
+                onTextEdited:{ui.trash=false;ui.favorites=false}
+                onAccepted:if(ui.items.length)ui.visit(ui.items[0])
+                Keys.onEscapePressed:ui.selected()
+            }
+            Btn { anchors.right:parent.right; quiet:true; visible:!!find.text; text:"×"; onClicked:ui.selected() }
+        }
+        Row {
+            id:views; y:searchBar.y; anchors.right:parent.right; anchors.rightMargin:pane.margin
+            Repeater {
+                model:["Grid","List","Gallery"]
+                delegate:Btn {
+                    required property int index
+                    required property string modelData
+                    hint:modelData; active:modelData===ui.mode; quiet:true
+                    vector:["M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
+                            "M4 6h1 M9 6h11 M4 12h1 M9 12h11 M4 18h1 M9 18h11",
+                            "M3 5h18v14H3z M4 16l5-5 4 4 3-3 5 5 M15 9h1"][index]
+                    enabled:!ui.trash; onClicked:ui.layout(modelData)
+                }
+            }
+        }
+        Rectangle {
+            id:cover
+            visible:ui.showCover
+            x:pane.margin; width:parent.width-x*2; y:searchBar.y+searchBar.height+15
+            height:visible?Math.max(107,Math.min(154,pane.height*.24)):0; radius:18; color:ui.theme.well
+            Art { anchors.fill:parent; corner:18; which:ui.chosen }
+            Rectangle { anchors.fill:parent; radius:18; color:ui.theme.well; opacity:.4 }
+            Ink {
+                x:15; y:10; width:parent.width-72; font.family:ui.theme.display; font.pixelSize:27
+                text:ui.rows[ui.chosen].garden?(ui.rows[ui.chosen].type || ""):ui.rows[ui.chosen].title
+                style:Text.Outline;styleColor:host.sw[1]
+            }
+            Btn { anchors.right:parent.right; anchors.rightMargin:7; y:4; text:"•••"; hint:"Crux actions"
+                  onClicked:ui.menu("Crux",ui.chosen) }
+            Row {
+                x:12; y:parent.height-55; spacing:6
+                Btn { text:"Open";active:true;onClicked:host.showCrux(true) }
+                Btn { text:"Make Garden"; visible:!ui.rows[ui.chosen].garden; onClicked:ui.apply("grow",ui.chosen,true,ui.chosen) }
+            }
+        }
+        GridView {
+            id:shelf
+            x:pane.margin-5; width:parent.width-2*x
+            y:cover.y+cover.height+(cover.visible?12:0); height:Math.max(1,parent.height-y-12)
+            clip:true; boundsBehavior:Flickable.StopAtBounds; model:ui.items
+            readonly property int columns:ui.mode==="List"?1:Math.max(ui.mode==="Grid"?2:1,Math.floor(width/(ui.mode==="Grid"?193:325)))
+            cellWidth:Math.floor(width/columns)
+            cellHeight:ui.mode==="List"?75:Math.min(290,Math.round(cellWidth*(ui.mode==="Grid"?.57:.51))+69)
+            keyNavigationEnabled:true; focus:true
+            C.ScrollBar.vertical:C.ScrollBar {}
+            Keys.onReturnPressed:if(currentIndex>=0) {
+                const i=ui.items[currentIndex]
+                if (ui.trash) ui.menu("Crux",i)
+                else if (i===ui.chosen && ui.rows[i].type) host.showCrux(true)
+                else ui.visit(i)
+            }
+            Keys.onPressed:event=>{
+                ui.keys=true
+                if(event.key===Qt.Key_Menu && currentIndex>=0){ui.menu("Crux",ui.items[currentIndex]);event.accepted=true}
+            }
+            ParallelAnimation {
+                id:reveal
+                NumberAnimation { target:shelf;property:"opacity";from:0.4;to:1;duration:ui.theme.fade }
+                NumberAnimation { target:shelf;property:"scale";from:.97;to:1;duration:ui.theme.fade;easing.type:Easing.OutCubic }
+            }
+            delegate:Item {
+                id:tile
+                required property int modelData
+                required property int index
+                readonly property var item:ui.rows[modelData] || ({})
+                readonly property bool line:ui.mode==="List"
+                readonly property var childrenIds:item.garden?Lib.members(ui.rows,modelData):[]
+                width:shelf.cellWidth; height:shelf.cellHeight
+                Rectangle {
+                    anchors.fill:parent; anchors.margins:2; radius:17
+                    color:ui.dropId===tile.modelData || ui.chosen===tile.modelData?ui.theme.selected:
+                          (!fixedClock && hit.containsMouse) || host.hot===tile.modelData?ui.theme.hover:"transparent"
+                    border.width:tile.GridView.isCurrentItem && shelf.activeFocus && ui.keys?2:0
+                    border.color:ui.theme.focus
+                }
+                Item {
+                    id:thumb
+                    x:10; y:10; width:tile.line?72:parent.width-20; height:tile.line?54:parent.height-71
+                    readonly property color dye:host.tone(tile.modelData)
+                    Rectangle {
+                        visible:!!tile.item.garden; y:0; width:parent.width*.48; height:parent.height*.45
+                        color:Qt.tint(ui.theme.well,Qt.rgba(thumb.dye.r,thumb.dye.g,thumb.dye.b,.58))
+                        radius:tile.line?6:13
+                    }
+                    Rectangle {
+                        visible:!!tile.item.garden; y:height*.12; width:parent.width; height:parent.height*.89
+                        radius:tile.line?9:16
+                        gradient: Gradient {
+                            GradientStop {position:0;color:Qt.tint(ui.theme.panel,Qt.rgba(thumb.dye.r,thumb.dye.g,thumb.dye.b,.55))}
+                            GradientStop {position:1;color:Qt.tint(ui.theme.well,Qt.rgba(thumb.dye.r,thumb.dye.g,thumb.dye.b,.20))}
+                        }
+                        Repeater {
+                            model:tile.childrenIds.slice(0,3)
+                            delegate:Art {
+                                required property int index
+                                required property int modelData
+                                which:modelData; corner:tile.line?5:10
+                                width:parent.width*.48; height:parent.height*.74
+                                x:parent.width*(.1+index*.16); y:parent.height*(.13+.025*index)
+                                rotation:(index-1)*7
+                            }
+                        }
+                        Pearl { visible:tile.childrenIds.length===0; anchors.centerIn:parent; tint:thumb.dye; width:parent.height; height:width }
+                    }
+                    Art { anchors.fill:parent; which:tile.modelData; visible:!tile.item.garden }
+                }
+                Ink {
+                    id:caption
+                    x:tile.line?96:14; y:tile.line?12:thumb.y+thumb.height+7
+                    width:tile.width-x-44; text:(tile.item.star?"★  ":"")+(tile.item.title||"")
+                    font.pixelSize:tile.line?17:16
+                }
+                Ink {
+                    x:caption.x; y:caption.y+23; width:caption.width; font.pixelSize:14; color:ui.theme.secondary
+                    text:ui.searching?ui.rows[tile.item.parent]?.title || "":
+                         tile.item.garden?tile.childrenIds.length+(tile.childrenIds.length===1?" Crux":" Cruxes"):tile.item.type||""
+                }
+                MouseArea {
+                    id:hit
+                    anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
+                    acceptedButtons:Qt.LeftButton|Qt.RightButton
+                    property point start
+                    property bool dragged:false
+                    onEntered:if(!fixedClock)host.hot=tile.modelData
+                    onExited:if(host.hot===tile.modelData)host.hot=-1
+                    onPressed:m=>{ui.keys=false;dragged=false;start=Qt.point(m.x,m.y)}
+                    onPressAndHold:ui.menu("Crux",tile.modelData)
+                    onClicked:m=>{
+                        if(dragged)return
+                        if(ui.trash || m.button===Qt.RightButton)ui.menu("Crux",tile.modelData)
+                        else ui.visit(tile.modelData)
+                    }
+                    onPositionChanged:m=>{
+                        if(!pressed || ui.trash || ui.searching || Math.hypot(m.x-start.x,m.y-start.y)<10)return
+                        dragged=true
+                        ui.dragId=tile.modelData
+                        ui.dragPoint=mapToItem(ui,m.x,m.y)
+                        const pos=mapToItem(shelf.contentItem,m.x,m.y)
+                        ui.dropId=ui.items[shelf.indexAt(pos.x,pos.y)]??-1
+                    }
+                    onCanceled:ui.dragId=ui.dropId=-1
+                    onReleased:m=>{
+                        if(ui.dragId<0)return
+                        const i=ui.dragId, d=ui.dropId
+                        ui.dragId=ui.dropId=-1
+                        if(d<0 || d===i)return
+                        if(ui.rows[d].garden && Lib.canNest(ui.rows,i,d))ui.apply("move",i,d,ui.folder)
+                        else if(!ui.sortByName && ui.rows[i].parent===ui.rows[d].parent)ui.apply("before",i,d,ui.chosen)
+                    }
+                    Accessible.role:Accessible.Button; Accessible.name:tile.item.title || ""
+                    Accessible.onPressAction:ui.visit(tile.modelData)
+                }
+                Btn {
+                    anchors.right:parent.right; anchors.rightMargin:2
+                    y:tile.line?15:caption.y; quiet:true; text:"•••"
+                    hint:"Actions for "+tile.item.title; onClicked:ui.menu("Crux",tile.modelData)
+                }
+            }
+        }
+        Ink {
+            anchors.centerIn:shelf; text:ui.trash?"Trash is empty":ui.searching?"No results":ui.favorites?"No favorites":"No Cruxes yet"
+            visible:!ui.items.length; color:ui.theme.secondary
+        }
+        MouseArea {
+            visible:host.layoutMode===1
+            x:host.reversed?-10:parent.width-5; width:15; height:parent.height
+            cursorShape:Qt.SizeHorCursor
+            onPositionChanged:m=>{
+                if(!pressed)return
+                const p=mapToItem(ui,m.x,m.y)
+                host.fileWidth=Math.max(370,Math.min(ui.width*.55,(host.reversed?ui.width-p.x:p.x)-ui.gap))
+            }
+        }
+    }
+    property bool keys:false
+    Row {
+        visible:ui.mapShown
+        x:host.reversed?ui.gap:ui.width-width-ui.gap; y:ui.gap; spacing:6
+        Btn { text:"Browse"; visible:!ui.paneShown; onClicked:ui.setMode(ui.small?0:1) }
+        Btn { text:host.paused?"Play":"Pause"; onClicked:host.paused=!host.paused }
+        Btn { text:"Orbit"; visible:ui.stageWidth>420;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
+        Btn { text:"Reset"; onClicked:ui.visit(0) }
+    }
+    Rectangle {
+        visible:ui.mapShown
+        color:ui.theme.panel; radius:26
+        width:mapBar.width+12; height:56; x:host.centerX-width/2; y:parent.height-height-ui.gap
+        Row {
+            id:mapBar; x:6; y:6; spacing:2
+            Btn { text:"−"; hint:"Zoom out";quiet:true;onClicked:host.zoom=Math.max(.55,host.zoom/1.2) }
+            Btn { text:"+"; hint:"Zoom in";quiet:true;onClicked:host.zoom=Math.min(3,host.zoom*1.2) }
+            Btn { text:"Links"; active:host.links;quiet:true;onClicked:host.links=!host.links }
+            Btn { text:ui.paneShown?"Map only":"Split"; quiet:true;visible:!ui.small;onClicked:ui.setMode(ui.paneShown?2:1) }
+        }
+    }
+    Rectangle {
+        visible:ui.dragId>=0; x:ui.dragPoint.x+7; y:ui.dragPoint.y+7; width:180; height:42; radius:20
+        color:ui.theme.selected
+        Ink { anchors.centerIn:parent;width:150;text:ui.rows[ui.dragId]?.title||"" }
+    }
+    C.Popup {
+        id:sheet; modal:true; focus:true
+        width:Math.min(370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
+        anchors.centerIn:parent; padding:21
+        background:Rectangle { radius:23;color:ui.theme.panel }
+        contentItem:Flickable {
+            clip:true; contentHeight:body.implicitHeight; boundsBehavior:Flickable.StopAtBounds
+            C.ScrollBar.vertical:C.ScrollBar {}
+            Column {
+                id:body; width:parent.width; spacing:5
+                Ink {
+                    width:parent.width; font.pixelSize:26; font.family:ui.theme.display; height:42
+                    text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?"Move to "+ui.rows[ui.picker].title:ui.dialog
+                }
+                Column {
+                    id:form; visible:["New Crux","Rename","New Garden","Edit note"].includes(ui.dialog)
+                    width:parent.width;spacing:10
+                    C.TextField {
+                        id:titleInput; visible:ui.dialog!=="Edit note"; width:parent.width; height:48
+                        font.family:ui.theme.family; font.pixelSize:17
+                        placeholderText:"Name";maximumLength:120; color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
+                        leftPadding:14; background:Rectangle {radius:17;color:ui.theme.well}
+                        onAccepted:ui.save()
+                    }
+                    C.ScrollView {
+                        visible:ui.dialog==="New Crux" || ui.dialog==="Edit note";width:parent.width;height:125
+                        C.TextArea {
+                            id:noteInput;wrapMode:TextEdit.Wrap; padding:12
+                            font.family:ui.theme.family;font.pixelSize:16
+                            placeholderText:"Write a note";color:ui.theme.ink;placeholderTextColor:ui.theme.secondary
+                            background:Rectangle {radius:15;color:ui.theme.well}
+                        }
+                    }
+                    Ink { visible:!!ui.notice; text:ui.notice; width:parent.width; wrapMode:Text.Wrap }
+                    Ink { visible:noteInput.text.length>12000; text:"Limit notes to 12,000 characters" }
+                    Btn { text:ui.dialog==="Rename" || ui.dialog==="Edit note"?"Save":"Create"; active:true;width:parent.width;onClicked:ui.save() }
+                }
+                Column {
+                    visible:ui.dialog==="Move"; width:parent.width
+                    Btn { visible:ui.picker!==0; text:"‹  Up";quiet:true;onClicked:ui.picker=ui.rows[ui.picker].parent }
+                    Repeater {
+                        model:ui.dialog==="Move"?Lib.members(ui.rows,ui.picker).filter(i=>ui.rows[i].garden && i!==ui.subject):[]
+                        delegate:Btn {
+                            required property int modelData
+                            text:ui.rows[modelData].title+"   ›"; quiet:true; width:parent.width;onClicked:ui.picker=modelData
+                        }
+                    }
+                    Btn {
+                        width:parent.width; active:true; text:"Move here"
+                        visible:Lib.canNest(ui.rows,ui.subject,ui.picker)
+                        onClicked:{sheet.close();ui.apply("move",ui.subject,ui.picker,ui.picker)}
+                    }
+                }
+                Repeater {
+                    model:sheet.visible && !form.visible && ui.dialog!=="Move"?ui.actions():[]
+                    delegate:Btn {
+                        required property string modelData
+                        text:modelData; width:parent.width
+                        onClicked:ui.action(modelData)
+                    }
+                }
+                Btn { text:"Cancel"; width:parent.width; quiet:true; onClicked:sheet.close() }
+            }
+        }
+    }
+    C.Popup {
+        id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
+        padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
+        background:Rectangle {radius:24;color:ui.theme.panel}
+        contentItem:Column {
+            spacing:13
+            Ink { text:"Migrate";font.family:ui.theme.display;font.pixelSize:32 }
+            Ink { width:review.availableWidth;text:(ui.job?.count||0)+" files into "+(ui.job?.destination||"") }
+            Ink {
+                width:review.availableWidth; color:ui.theme.secondary
+                text:ui.job?ui.job.names.join("   ·   "):""
+            }
+            Ink { width:review.availableWidth;text:ui.job?Math.ceil(ui.job.bytes/1024).toLocaleString()+" KB   ·   Originals stay in place.":"" }
+            Ink { visible:!!ui.job?.started && !ui.notice; text:(ui.job?.completed || 0)+" of "+(ui.job?.total || 0)+" entries verified";width:review.availableWidth }
+            Ink {
+                visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
+            }
+            Btn {
+                active:true; enabled:!ui.busy; width:review.availableWidth
+                text:ui.busy?"Verifying…":ui.job?.started?"Resume":"Copy and verify"
+                onClicked:ui.apply("migrate",ui.folder,null)
+            }
+            Btn {
+                enabled:!ui.busy; width:review.availableWidth;text:ui.job?.started?"Keep completed copies":"Cancel"
+                onClicked:ui.apply("cancel",ui.folder,null)
+            }
+        }
+    }
+    Rectangle {
+        visible:(!review.visible && (!!ui.notice || ui.busy))
+        x:(parent.width-width)/2; y:parent.height-height-84
+        width:Math.min(parent.width-30,message.implicitWidth+42); height:message.implicitHeight+30
+        color:ui.theme.selected;radius:20
+        Ink { id:message;anchors.centerIn:parent; width:parent.width-36;text:ui.notice||"Opening Files…";wrapMode:Text.Wrap }
+    }
+    Shortcut { sequences:[StandardKey.Find]; enabled:fileMode && !host.expanded && !ui.editing;onActivated:{if(!ui.paneShown)ui.setMode(ui.small?0:1);find.forceActiveFocus()} }
+    Shortcut { sequences:[StandardKey.New]; enabled:fileMode && !ui.editing && !host.expanded;onActivated:ui.menu("New Crux",ui.folder) }
+    Shortcut { sequences:[StandardKey.Copy]; enabled:ui.canAct && !ui.rows[ui.actionItem].garden;onActivated:{ui.clipboard=ui.actionItem;ui.cutting=false} }
+    Shortcut { sequences:[StandardKey.Cut]; enabled:ui.canAct;onActivated:{ui.clipboard=ui.actionItem;ui.cutting=true} }
+    Shortcut { sequences:[StandardKey.Paste]; enabled:fileMode && !ui.editing && !host.expanded && ui.clipboard>=0;onActivated:ui.paste() }
+    readonly property int actionItem:keys && shelf.activeFocus && shelf.currentIndex>=0?items[shelf.currentIndex]:chosen
+    readonly property bool canAct:fileMode && !editing && !host.expanded && !trash && !favorites && !searching && actionItem>0
+    Shortcut { sequence:"Space"; enabled:ui.canAct && !!ui.rows[ui.actionItem].type;onActivated:{ui.visit(ui.actionItem);host.showCrux(true)} }
+    Shortcut { sequence:"F2";enabled:ui.canAct;onActivated:ui.menu("Rename",ui.actionItem) }
+    Shortcut { sequence:"Ctrl+Backspace";enabled:ui.canAct;onActivated:ui.apply("trash",ui.actionItem,null,-1) }
+}

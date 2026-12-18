@@ -139,37 +139,83 @@ The controller keeps focus and history locally, sends IDs to the owner and chang
 
 ## Garden View preview
 
-The design question is whether seeing relationships in space makes it easier to
-find a Crux and return to it. Compare Tree, Split and Map using the same selection.
-Try following Across the Stillwater to its score, Tidal Forms, then return and
-open the film. Compare finding Estuary by search and by exploring Music.
-The decision about keeping this view is open.
+The opt-in **Files** preview uses a separate local profile. On first launch it
+seeds 27 sample items including the root. The five collections, artwork, short
+descriptions and reference links are examples. Notes and imported files use
+the local API, SQLite and a content-addressed Blob Store. They persist between
+launches. Keep a separate backup of every original.
 
-The opt-in Qt target embeds a synthetic set of 27 entries including the root.
-The local API integration check recreates the hierarchy in a temporary database.
-References are authored examples. The preview uses Home artwork and short
-descriptions. It never opens personal files, executes projects, or plays real films.
-Moves and undo live in memory. Larger collections, shared placement, permissions
-and rendering real content need separate evaluation before adoption.
+### Try it
 
-From the repo root on macOS with the [Home toolchain](../../tools/parity/README.md)
-and a fresh output path, run
+1. Open Films and select Across the Stillwater. Follow a gold line to the score.
+   Use Back to return. Try finding Estuary through search and through Music.
+2. From **+**, create a Crux with a short note. Open it, edit it via **•••**
+   and choose **Make Garden**. Move another Crux inside. Open the first note
+   again. Its contents and identity stay intact. Quit and reopen to verify.
+3. Pick Grid, List or Gallery for each Garden. Drag to order siblings, or use
+   Move earlier and Move later. Drop onto an existing Garden to move inside.
+   Right-click, long press or choose **•••** for alternate actions. Use the
+   top menu for Favorites, sorting, Trash, Undo, Paste and Swap sides.
+4. Drag the map to orbit. Shift-drag to pan. Scroll to zoom. Try Pause,
+   Reset, Map only and Expand. Below 910 logical pixels use Map and Browse.
+   A large Garden shows a neighborhood of up to 80 pearls, 36 when compact.
+   Search and browsing still reach the whole collection.
+5. Use the system shortcuts for New, Find, Copy, Cut, Paste, Undo and history.
+   Arrow keys navigate the grid. Space previews a Crux. F2 renames it.
+   Escape closes the reader or moves up. Copy works on individual Cruxes
+   inside this preview. Use Export copy for a file on disk.
+
+### Migrate on desktop
+
+Choose a destination Garden, then **+ → Migrate files** or **Migrate folder**.
+Review the destination and counts, then choose **Copy and verify**. Keep
+the source connected. Folders containing files become Gardens. Files become
+Cruxes with the original bytes. Checkpoints reserve identities and verify the
+stored bytes before advancing. Reopen after an interruption and choose Resume,
+or keep the completed items. Undo is session-only and clears after a completed
+migration. Nothing permanently empties Trash here.
+
+Use test copies. Limit each batch to 500 regular files from one folder or one
+folder tree, 32 MiB each. The profile holds 1,024 items including Trash. Empty
+folders, links, attributes, resource forks and permissions are outside this
+preview. Hidden regular files can be included in folder imports. Use a local
+filesystem supporting hard links. Export refuses to overwrite. Open displays
+UTF-8 text up to 128 KiB as plain text. Other imports show metadata. No project
+execution, external editor, live folder watching, account sync or device transfer.
+Notes are limited to 12,000 characters.
+
+### Build and check
+
+Use the [Home toolchain](../../tools/parity/README.md) on Apple silicon, Node
+22.19.0, and the local API checkout at revision `849c39a` in `../api` with its
+dependencies installed. From the monorepo root run
 
 ```sh
 npm ci
+npm run verify
+(cd ../api && npm run build:local)
+node --test apps/home-desktop/garden-view/file-owner.test.cjs
+node apps/home-desktop/garden-view/check-owner.cjs ../api/build/local-runtime
 out="$(mktemp -d)/view"
 GARDEN_BUILD_OUTPUT="$out" npm run build:garden
-QML_IMPORT_PATH="$out/native/plasma/qml" "$out/native/Crux Garden Home.app/Contents/MacOS/Crux Garden Home" --garden-view
+export CMAKE_PREFIX_PATH="$QT_HOST"
+apps/home-desktop/package-mac "$out/native" "$out/base"
+apps/home-desktop/garden-view/package-files-mac   "$out/base/stage/Crux Garden Home.app" ../api/build/local-runtime "$out/preview"
+open "$out/preview/Crux Garden Files.app"
 ```
 
-- Choose a Garden to show its contents. Choose a leaf for a preview. Select
-  Open or press Return to expand the sample. Back or Escape closes it.
-- Drag to orbit or Shift-drag to pan. Scroll to zoom. Orbit starts continuous
-  rotation. Reset returns to the opening view. The two arrows swap panes.
-- Drag a row onto a Garden to move it. Undo restores the previous parent.
-- In this dedicated build, `--view-check` writes eight PNGs in the working
-  directory. Use a scratch folder. `--view-tour` streams 900 RGBA frames at
-  1440×900 to stdout for 60 fps encoding. Add `--orbit` for a full rotation.
-  Keep captures outside Git.
+The base package alone lacks the owner. Use the final local bundle only.
+The helper includes Node, its license, the API and runtime dependencies, then
+ad hoc signs and runs `--files-check` with a temporary profile. Local testing
+only. Dependency provenance, source delivery and notarization remain open.
+For development without packaging set `-DHOME_GARDEN_VIEW=ON` and
+`-DHOME_FILES_API=/absolute/path/to/api/build/local-runtime` when configuring
+a separate build. Set `QML_IMPORT_PATH` to its `plasma/qml` directory.
 
-The regular desktop, OS and installer builds leave HOME_GARDEN_VIEW off.
+The normal profile lives under Qt's app-local data path in `GardenFiles-v1`.
+The separate graphical checks use a fixed, disposable sample. In scratch,
+`--view-check --files` saves eight PNGs. Add `--compact-check` for 390 × 740.
+`--view-tour --files` streams 900 silent 1440 × 900 RGBA frames for 60 fps
+encoding. Omit `--files` to exercise the earlier tree demonstration. Keep
+generated media outside Git. Regular desktop, OS and Installer builds leave
+`HOME_GARDEN_VIEW` off.

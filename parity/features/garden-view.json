@@ -109,6 +109,36 @@
           false
         ]
       ]
+    },
+    {
+      "id": "AC-garden-view-8",
+      "level": "ui",
+      "require": [
+        "desktop"
+      ],
+      "test": "files",
+      "expect": "Click Films, its first Crux and Make Garden. Narrow the window and switch to Map without changing selection.",
+      "expected": [
+        [
+          1,
+          false
+        ],
+        [
+          2,
+          false
+        ],
+        [
+          2,
+          false
+        ],
+        true,
+        0,
+        [
+          2,
+          false
+        ],
+        2
+      ]
     }
   ]
 }
