@@ -15,6 +15,16 @@ class LightingTests(unittest.TestCase):
         self.assertEqual(project['owners']['react']['targets'], ['web'])
         self.assertEqual(project['owners']['qt']['targets'], ['desktop'])
 
+    def test_desktop_ui_checks_are_required(self):
+        runners = json.loads((ROOT / 'parity.json').read_text())['runners']
+        for name, test in [('lighting', 'picker'), ('weather', 'manual')]:
+            feature = json.loads((ROOT / f'parity/features/{name}.json').read_text())
+            criterion, = [c for c in feature['criteria'] if c['level'] == 'ui' and c['test'] == test]
+            self.assertTrue(criterion['require'] == 'all' or 'desktop' in criterion['require'])
+            self.assertTrue(criterion['expected'])
+            self.assertTrue(any((r['feature'], r['level'], r['target']) == (name, 'ui', 'desktop')
+                                for r in runners))
+
     def test_product_requirements(self):
         feature = json.loads((ROOT / 'parity/features/lighting.json').read_text())
         logic = [c for c in feature['criteria'] if c['level'] == 'logic']
