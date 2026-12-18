@@ -90,6 +90,8 @@ node "$BUILD_CLI" run garden-owner --json
 
 The manifest connects workspace verification, the desktop tests, the Qt
 sample build, the sibling API runtime and a disposable placement check.
+The optional `remote-task` target adds the [isolated remote access tests](../../experiments/remote-task/README.md#stored-draft-integration)
+with Rust and Node. It reuses `local-runtime` and `files` without requiring Qt.
 The separate clients job also requires the other Home SDKs. Check the
 reported revisions and dirty flags before distributing assignments.
 Dispatch only exports job information. Path scopes are advisory.

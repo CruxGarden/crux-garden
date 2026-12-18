@@ -76,7 +76,7 @@ async fn exchange(
     home: &Endpoint,
     phone: &Endpoint,
     address: EndpointAddr,
-    task: &mut Task,
+    handle: impl FnOnce(EndpointId, &[u8]) -> String,
     request: &[u8],
 ) -> String {
     let client = async {
@@ -93,7 +93,7 @@ async fn exchange(
         let conn = home.accept().await.unwrap().await.unwrap();
         let (mut send, mut recv) = conn.accept_bi().await.unwrap();
         let bytes = recv.read_to_end(256).await.unwrap();
-        let answer = task.handle(conn.remote_id(), &bytes);
+        let answer = handle(conn.remote_id(), &bytes);
         send.write_all(answer.as_bytes()).await.unwrap();
         send.finish().unwrap();
         conn.closed().await;
@@ -101,7 +101,7 @@ async fn exchange(
     tokio::join!(client, server).0
 }
 
-async fn trial(relay: bool) {
+async fn trial(relay: bool, with_database: bool) {
     // An ephemeral loopback-only relay stands in for either operator.
     let fixture = if relay {
         Some(
@@ -142,6 +142,9 @@ async fn trial(relay: bool) {
         assert!(socket.ip().is_loopback());
         EndpointAddr::new(home.id()).with_ip_addr(socket)
     };
+    if with_database {
+        database_check(&home, &phone, &other, addr.clone()).await;
+    }
     let mut task = Task {
         paired: Some(phone.id()),
         revision: 1,
@@ -152,7 +155,14 @@ async fn trial(relay: bool) {
     macro_rules! check {
         ($peer:ident,$req:literal,$expected:literal) => {
             assert_eq!(
-                exchange(&home, &$peer, addr.clone(), &mut task, $req).await,
+                exchange(
+                    &home,
+                    &$peer,
+                    addr.clone(),
+                    |id, msg| task.handle(id, msg),
+                    $req
+                )
+                .await,
                 $expected
             );
         };
@@ -188,12 +198,79 @@ async fn trial(relay: bool) {
 
 #[tokio::test]
 async fn independent_direct() {
-    timeout(Duration::from_secs(20), trial(false))
+    timeout(Duration::from_secs(20), trial(false, false))
         .await
         .unwrap();
 }
 
 #[tokio::test]
 async fn operator_relay_only() {
-    timeout(Duration::from_secs(20), trial(true)).await.unwrap();
+    timeout(Duration::from_secs(20), trial(true, false))
+        .await
+        .unwrap();
+}
+
+// An optional integration test uses Node's existing local API owner. Only
+// the server side of exchange supplies the authenticated transport identity.
+async fn database_check(home: &Endpoint, phone: &Endpoint, other: &Endpoint, addr: EndpointAddr) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    let mut fixture = Command::new("node")
+        .arg("bridge.cjs")
+        .arg(phone.id().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(fixture.stdout.take().unwrap()).lines();
+    let mut receive = || serde_json::from_str::<String>(&lines.next().unwrap().unwrap()).unwrap();
+    let draft = receive();
+    let request = format!("read {draft}");
+    let mut input = fixture.stdin.take().unwrap();
+    let mut dispatch = |peer: Option<EndpointId>, msg: &[u8]| {
+        let line = serde_json::to_string(&(
+            peer.map(|p| p.to_string()),
+            std::str::from_utf8(msg).unwrap(),
+        ))
+        .unwrap();
+        writeln!(input, "{line}").unwrap();
+        receive()
+    };
+    for (source, expected) in [(other, "denied"), (phone, "Morning in the Garden")] {
+        assert_eq!(
+            exchange(
+                home,
+                source,
+                addr.clone(),
+                |peer, msg| dispatch(Some(peer), msg),
+                request.as_bytes()
+            )
+            .await,
+            expected
+        );
+    }
+    assert_eq!(dispatch(None, b"move-out"), "moved");
+    assert_eq!(
+        exchange(
+            home,
+            phone,
+            addr,
+            |peer, msg| dispatch(Some(peer), msg),
+            request.as_bytes()
+        )
+        .await,
+        "denied"
+    );
+    drop(input);
+    assert!(fixture.wait().unwrap().success());
+}
+
+#[tokio::test]
+#[ignore = "requires Node 22 and the sibling local API runtime"]
+async fn stored_draft_both_routes() {
+    for relay in [false, true] {
+        timeout(Duration::from_secs(30), trial(relay, true))
+            .await
+            .unwrap();
+    }
 }

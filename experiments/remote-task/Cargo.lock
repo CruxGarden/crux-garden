@@ -979,6 +979,7 @@ name = "garden-remote-probe"
 version = "0.1.0"
 dependencies = [
  "iroh",
+ "serde_json",
  "tokio",
 ]
 

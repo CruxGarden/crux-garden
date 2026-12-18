@@ -8,6 +8,8 @@
     {"id":"clients","project":"home","needs":["workspace"],"command":["npm","run","--silent","parity","--","check","--json"],"paths":["apps/"]},
     {"id":"local-runtime","project":"api","command":["npm","run","build:local"],"paths":["src/","scripts/"]},
     {"id":"files","project":"home","needs":["local-runtime"],"command":["node","--test","apps/home-desktop/garden-view/file-owner.test.cjs"],"paths":["apps/home-desktop/garden-view/","packages/migration-engine/"]},
+    {"id":"remote-files","project":"home","needs":["files"],"command":["node","--test","experiments/remote-task/reader.test.cjs"],"paths":["experiments/remote-task/"]},
+    {"id":"remote-task","project":"home","needs":["remote-files"],"command":["cargo","test","--manifest-path","experiments/remote-task/Cargo.toml","--locked","--","--include-ignored"],"paths":["experiments/remote-task/"]},
     {"id":"garden-owner","project":"home","needs":["garden-view","files"],"command":["node","apps/home-desktop/garden-view/check-owner.cjs","../api/build/local-runtime"],"paths":["apps/home-desktop/garden-view/check-owner.cjs"]}
   ]
 }

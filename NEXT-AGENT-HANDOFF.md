@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Stored draft integration](experiments/remote-task/README.md#stored-draft-integration).** Build `remote-task` passed its four jobs. Local runtime, 12 owner tests, three permission tests and three Iroh tests including direct and relay-only reads of a temporary note. Both routes rejected an unpaired reader and blocked an authorized reader after a move. The optional checks add an isolated database and private Node child to the earlier transport probe. The phone identity, permissions and task remain synthetic. No network feature in the Mac package. Keep household grants, concurrent access, real task delivery and device tests open.
+
 **December 18 · [Home and Files](apps/home-desktop/README.md#garden-view-preview).** Local `codex/garden-files` preview. Launch with no arguments, Apps → Files, or try `find Estuary` in Gyro. The command parser drafts changes locally. No inference, network or personal profile access in the tests. Grouped changes have session undo and redo. Compensation after ordinary failures is best effort. The [roadmap](ROADMAP.md#garden-file-management) has the open work.
 
 **Evidence.** Build at `a2fd955` passed all six `garden-owner` jobs against API `849c39a` including 31 desktop tests, eight Garden checks, 12 storage tests and 27 placements. Quick checks passed in the ad hoc Apple silicon bundle and after ZIP extraction. Run `--home-files-check --calm --save-check` in scratch for a disposable Apps → Files → Apps → Gyro find flow. Standalone and compact checks passed. Do not distribute the base DMG. Manual picker, Finder drop, VoiceOver, crash recovery and real devices still need testing. Existing npm advisory, provenance, source obligations, signing and notarization remain open. No merge or rollout.
