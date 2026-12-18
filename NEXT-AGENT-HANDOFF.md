@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Remote access](ROADMAP.md#remote-access-to-home).** Daniel wants both crux.garden and an independent route to the same running task and scoped files. Two [Iroh loopback tests](experiments/remote-task/README.md) passed on macOS with the locked Rust dependencies, as did Clippy. This is an isolated experiment with disposable endpoints, one in-memory task, a test-only relay and a fixture. Keep it out of the app. Next prove the local service permission model before connecting real devices. No deployment, new account requirement or pricing decision.
+
 **December 18 · [Garden Files](apps/home-desktop/README.md#garden-view-preview).** Worktree `codex/garden-files` supersedes the in-memory sample for interactive use. See the [design review and remaining platform work](ROADMAP.md#garden-file-management). Keep the profile isolated. Use `--files-check` on the final preview bundle. Use `--view-check --files` with optional `--compact-check` only in scratch. The latter renders sample data. Never publish a base DMG that lacks the local service.
 
 **Evidence.** Crux Garden Build at `a2fd955` ran all six jobs for `garden-owner` against API `849c39a`, including root verification, 31 desktop unit tests, eight required Garden View checks, seven storage tests and 27 placements. The Apple silicon bundle passed ad hoc signature, disposable live service, desktop, compact and ZIP checks. The node child loads the unchanged Migrate file engine via Node 22.19.0. The helper resolves transitive packages at build time. Reproducible dependency locking, the existing critical npm advisory, source review, platform signing and permission tests remain open. No OS, regular Home, public release or remote changes.

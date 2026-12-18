@@ -1,0 +1,12 @@
+[package]
+name = "garden-remote-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring", "test-utils"] }
+tokio = { version = "1", features = ["rt", "macros", "time"] }
+[profile.dev]
+debug = 0
+incremental = false

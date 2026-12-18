@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Remote access to Home](#remote-access-to-home).** Daniel wants both managed and independent connections for checking ongoing work, directing Gyro and reaching files. A [local Iroh experiment](experiments/remote-task/README.md) checks separate permissions for task control and reading a draft. No hosted service or mobile client yet.
+
 **December 18 · [Garden file management](#garden-file-management).** Local Apple silicon preview on `codex/garden-files`. A Crux can gain children and keep its own work. The [Files walkthrough](apps/home-desktop/README.md#garden-view-preview) covers persistent notes, verified local Migrate copies and recovery. The browser and living map are peers. Read the test criteria and review below before expanding the platform scope.
 
 **December 18 · [Garden View](apps/home-desktop/README.md#garden-view-preview).** Local Qt experiment on `codex/garden-view`. Compare Tree, Split and Map. A leaf opens a preview, then a full-screen sample. The map uses straight connections, pearlescent points including the root, and opt-in orbit. Links are curated examples. Keep this out of release builds. Test whether following shared dependencies beats the tree on a real project before deciding on a default.
@@ -438,3 +440,26 @@ and cancellation during active copying. Compare new and reopened graph
 positions on large collections. Extend the API projection to eliminate
 preview-specific SQL reads and establish household authorization. Add the
 shared behavior checks in each client before claiming parity.
+
+
+## Remote access to Home
+
+**Use case · December 18.** Start work on the home machine. Leave for errands. Open the same Task on a paired phone or laptop, check progress, preview the draft and tell Gyro to change course. The task continues where it started. Preserve the same conversation, Crux and Growth history when returning to the desk. Bulk Migrate stays on desktop.
+
+### One client experience, two connection choices
+
+- **Managed through crux.garden.** Try a direct connection first. Offer managed rendezvous, encrypted relay capacity and generic notifications as a possible subscription. Do not make the service the owner of a Garden or its device grants. Pricing and service limits are undecided.
+- **Independent.** Pair without a Crux account. Support direct connections on the LAN, a private network or another reachable route. Let owners choose their own relay or an explicitly consenting peer. Disable default address publication, vendor discovery and hosted fallback in independent mode. If no path is available, show Home as unreachable. An internet outage still permits LAN access when locally reachable.
+- Evaluate [Iroh relays](https://docs.iroh.computer/concepts/relays) for both. Keep the route separate from trust. A relay can observe connection metadata. Review retention, abuse controls, device key storage, relay TLS and recovery before a network trial. Neither operator should see task content or grant access. Ending paid service should leave local work, independent access and pairing intact.
+
+### First useful phone screen
+
+1. Pair in person with a single-use QR invitation and confirm the device at Home. Give each device a name, identity and explicit access for the signed-in household member.
+2. Show the active Task, last confirmed activity, current step, changed files, approvals and conversation. Start with a read-only view scoped to the selected Crux. Let owners add selected Gardens or their own personal Garden deliberately.
+3. Keep status, directing Gyro, approving a specific action, reading files, changing files and retaining offline copies separate. Evaluate both the person's and device's permissions at Home on every request. A remote prompt must never enlarge the caller's access or override AI Off. Keep API keys and arbitrary shell or disk access out of the interface.
+4. Resolve file IDs through the local owner. Filter search, graph links, titles, thumbnails, activity and notifications before sending them. Recheck access when something moves, is trashed or the device is revoked. Never follow a link across a permission boundary. Show exact versions and require conflict review on stale edits. Warn that an authorized reader can retain content already viewed.
+5. Distinguish sent, accepted and applied. Use unique commands, expected revisions and durable receipts. After reconnect, resume from the last confirmed event. Keep an unsent instruction as a draft. Never silently replay an expired approval. Show when Home is sleeping or unreachable and protect cached previews. Allow individual devices to be revoked and active sessions terminated.
+
+### Evidence and next tests
+
+The [transport probe](experiments/remote-task/README.md) exercises a loopback-only direct path and an isolated relay path with synthetic permissions and a tiny draft. No decision to adopt a production transport yet. Next test a real local Task and scoped, read-only file projection behind the same service checks, then pair devices, disable managed infrastructure, force relay-only service and switch from Wi-Fi to cellular. Exercise reconnects, missed events, lost phones, stale commands, revocation on open streams and subscriptions ending. Use the same scenarios in Build for desktop, iOS and Android. Review browser trust and capabilities independently.
