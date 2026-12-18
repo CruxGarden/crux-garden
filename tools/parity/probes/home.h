@@ -71,6 +71,27 @@ static bool checkDemo(QQmlApplicationEngine &engine, QQuickWindow *window) {
     };
     if (!click("Customize Home")) return false;
     QJsonArray rows;
+    if (QCoreApplication::arguments().contains("--probe-weather")) {
+        // The shell starts with --calm. Verify that the startup choice does
+        // not mask the user's later choices, including the return to Clear.
+        auto observeWeather = [&]() {
+            auto entry = findControl(window->contentItem(), "Weather");
+            if (!entry || window->property("settingsDetail").toBool()) return false;
+            QJsonArray sample{entry->property("summary").toString()};
+            for (auto input : {"drizzle", "squall", "snowfall"}) {
+                const auto value = window->property(input);
+                if (!value.isValid()) return false;
+                sample.append(value.toDouble());
+            }
+            rows.append(sample);
+            return true;
+        };
+        if (!observeWeather()) return false;
+        for (auto mode : {"Rain", "Storm", "Snow", "Clear"})
+            if (!click("Weather") || !click(mode) || !observeWeather()) return false;
+        qInfo().noquote() << "HOME_WEATHER" << QJsonDocument(rows).toJson(QJsonDocument::Compact);
+        return true;
+    }
     for (auto mode : {"Daylight", "Midnight", "Local time"}) {
         if (!click("Light") || !click(mode)) return false;
         // Inject only the civil clock. Selection must come through the actual mouse handler.
