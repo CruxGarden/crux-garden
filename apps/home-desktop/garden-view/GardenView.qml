@@ -6,6 +6,9 @@ import "Palettes.js" as Palette
 
 Rectangle {
     id: win
+    property bool navigator: false
+    objectName: navigator ? "homeMap" : "homeFiles"
+    readonly property string currentId: rows[current]?.id || ""
     property var homeScene: null
     readonly property bool embedded: !!homeScene
     function goBack() { files.up() }
@@ -15,6 +18,7 @@ Rectangle {
         return files.searching && files.items[0]===29 ? "ok" : "Find from Gyro failed"
     }
     signal dismissed()
+    function openDestination(id) { files.openDestination(id) }
     function openRequest(text) { files.openRequest(text) }
     readonly property var sw: Palette.swatches[1]
     readonly property var mood: ({
@@ -48,7 +52,7 @@ Rectangle {
     readonly property bool compactView:fileMode && width<910
     property bool mapOnly:false
     property int wanted:1
-    property int layoutMode:compactView?(mapOnly?2:0):wanted
+    property int layoutMode:navigator?2:compactView?(mapOnly?2:0):wanted
     property real fileWidth:0
     readonly property bool editing:fileMode && files.editing
     property bool reversed: false
@@ -68,22 +72,22 @@ Rectangle {
         const key=rows.map(r=>r.parent+(r.trashed?"x":"")).join(",")
         if (geometry===key) return
         geometry=key
-        points=Graph.settle(rows,points)
+        points=Graph.settle(rows,navigator?[]:points)
     }
     onRowsChanged:if (points && rows) updateGeometry()
     property bool orbit: false
-    property real yaw: 0
-    property real pitch: 0
+    property real yaw: navigator ? -.42 : 0
+    property real pitch: navigator ? .23 : 0
     property real zoom: 1
     property real panX: 0
     property real panY: 0
     property var screenPoints: []
     property real split: 1
     readonly property real paneWidth:fileMode?Math.min(width*.55,Math.max(370,fileWidth || width*.39)):Math.min(preferred,width*.41)
-    readonly property real gutter: fileMode && compactView?0:split*(paneWidth+26)
+    readonly property real gutter: navigator ? (width>=800 ? Math.min(360,width*.35) : 0) : fileMode && compactView?0:split*(paneWidth+26)
     readonly property real centerX: width/2+(reversed?-1:1)*gutter/2
-    readonly property real centerY: height*.475-(previewing && (!fileMode || layoutMode===2)?66:0)
-    readonly property real fit: Math.min((width-gutter)/850,(height-120)/715)
+    readonly property real centerY: (navigator && width<800 ? height*.35 : height*.475)-(previewing && (!fileMode || layoutMode===2)?66:0)
+    readonly property real fit: navigator ? Math.min((width-gutter)/650,(height-(width<800?220:80))/580) : Math.min((width-gutter)/850,(height-120)/715)
     function tone(i) {
         if (!i || !rows[i]) return sw[5]
         const root=Graph.path(rows,i)[1]
@@ -107,7 +111,7 @@ Rectangle {
         panX=panY=0
         zoom=i===0?1:(rows[i].garden?1.27:links && relations.length?1.21:1.18)
         if (i===0) { orbit=false; yaw=pitch=0 }
-        if (fileMode) files.selected()
+        if (fileMode && !navigator) files.selected()
         else { treeFocus.forceActiveFocus(); Qt.callLater(reveal) }
     }
     function reveal() {
@@ -173,7 +177,7 @@ Rectangle {
     }
     Component.onCompleted: {
         updateGeometry()
-        if (fileMode) files.restore()
+        if (fileMode && !navigator) files.restore()
         tick(0)
     }
     // Exercised only by --files-check with a disposable owner and fixture.
@@ -458,7 +462,7 @@ Rectangle {
                 readonly property bool nearby:win.related(index)
                 readonly property bool match:win.tree.matches.includes(index)
                 readonly property bool named:over || match || focusNode ||
-                    (win.current===0 ? (group && dataRow.parent===0) : nearby)
+                    (win.current===0 ? ((win.navigator || group) && dataRow.parent===0) : nearby)
                 readonly property real size:index===0 ? 46*Math.max(.85,win.fit)*Math.sqrt(win.zoom) :
                     (group?30:15)*Math.max(.72,Math.min(1.65,win.fit*p.k))*(focusNode||over?1.3:1)
                 x:p.x; y:p.y
@@ -482,6 +486,7 @@ Rectangle {
                     y:node.size*.68+6
                     readonly property bool blocked: {
                         if (!node.named || node.over || node.focusNode) return false
+                        if (win.navigator && Math.abs(node.x-win.centerX)<100 && Math.abs(node.y-win.centerY)<40) return true
                         const left=node.x-width/2-4, top=node.y+y
                         for (const i of win.mapIds) {
                             if (i===node.index || !win.screenPoints[i]) continue
@@ -497,6 +502,7 @@ Rectangle {
                     opacity:blocked?0:1
                     Behavior on opacity { enabled:!fixedClock && !systemStill; NumberAnimation { duration:win.mood.fade } }
                     visible:node.named
+                    textFormat:Text.PlainText; elide:Text.ElideRight; width:Math.min(implicitWidth,win.width*.28)
                     text:node.dataRow.title
                     font.pixelSize:node.index===0?20:node.group?17:16
                     style:Text.Outline; styleColor:win.sw[1]
@@ -701,7 +707,7 @@ Rectangle {
         id:preview
         readonly property bool hasLinks:win.links && win.relations.length>0
         readonly property bool compact:width<575
-        visible:win.previewing && !win.expanded && (!fileMode || win.layoutMode===2)
+        visible:!win.navigator && win.previewing && !win.expanded && (!fileMode || win.layoutMode===2)
         readonly property real room:win.layoutMode===0?win.width:win.width-win.gutter
         width:Math.min(640,room-30); height:hasLinks?124:103
         x:win.centerX-width/2; y:win.height-91-height
@@ -823,7 +829,7 @@ Rectangle {
     }
     GardenFiles {
         id:files
-        visible:fileMode
+        visible:fileMode && !win.navigator
         anchors.fill:parent
         host:win
         field:backdrop
@@ -843,10 +849,10 @@ Rectangle {
             Chip { text:"Got it"; onClicked:help.close() }
         }
     }
-    Shortcut { sequence:"Return"; enabled:win.visible && win.enabled && !fileMode && win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
-    Shortcut { sequence:StandardKey.Find; enabled:win.visible && win.enabled && !fileMode && !win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
-    Shortcut { sequences:[StandardKey.Undo]; enabled:win.visible && win.enabled && !win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
-    Shortcut { sequences:[StandardKey.Back]; enabled:win.visible && win.enabled && !win.editing; onActivated:win.step(-1) }
-    Shortcut { sequences:[StandardKey.Forward]; enabled:win.visible && win.enabled && !win.editing; onActivated:win.step(1) }
-    Shortcut { sequence:"Escape"; enabled:win.visible && win.enabled && !win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
+    Shortcut { sequence:"Return"; enabled:!win.navigator && win.visible && win.enabled && !fileMode && win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
+    Shortcut { sequence:StandardKey.Find; enabled:!win.navigator && win.visible && win.enabled && !fileMode && !win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
+    Shortcut { sequences:[StandardKey.Undo]; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
+    Shortcut { sequences:[StandardKey.Back]; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(-1) }
+    Shortcut { sequences:[StandardKey.Forward]; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(1) }
+    Shortcut { sequence:"Escape"; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
 }

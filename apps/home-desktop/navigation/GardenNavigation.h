@@ -7,12 +7,17 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTimer>
+#ifdef HOME_SERVICE
+#include "../garden-view/FileSession.h"
+#endif
 
 // This model owns visits, not placement. The running scene accepts a staged
 // answer at the invisible point of its normal shelf transition.
 class GardenNavigation final : public QAbstractListModel {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap destinations READ destinations NOTIFY changed)
     Q_PROPERTY(QVariantMap page READ page NOTIFY changed)
+    Q_PROPERTY(bool refreshing READ refreshing NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool canBack READ canBack NOTIFY changed)
@@ -29,18 +34,24 @@ class GardenNavigation final : public QAbstractListModel {
     Mode mode = Replace;
     int choiceStart = 0;
     QJsonArray rows, shortcuts;
-    QJsonObject shown, staged;
-    QString profile, message, film, films;
+    QJsonObject shown, staged, catalog;
+    int mapRequest = 0;
+    QString message, film, films;
+#ifdef HOME_SERVICE
+    FileSession &session;
+#else
+    QString profile;
     QLockFile lock;
     QProcess child;
     QByteArray input;
+#endif
     QTimer timeout;
     int serial = 0, pending = 0, edit = 0;
     bool connected = false, dirty = false;
     static constexpr int maxBytes = 256 * 1024;
 
     void fail(QString text = QStringLiteral("Garden unavailable")) {
-        pending = edit = 0;
+        pending = edit = mapRequest = 0;
         staged = {};
         timeout.stop();
         message = text;
@@ -48,6 +59,10 @@ class GardenNavigation final : public QAbstractListModel {
         emit changed();
     }
     void start() {
+#ifdef HOME_SERVICE
+        message.clear();
+        send({{"op","hello"}});
+#else
         if (child.state() != QProcess::NotRunning)
             return;
         input.clear();
@@ -55,12 +70,20 @@ class GardenNavigation final : public QAbstractListModel {
         message.clear();
         child.start(HOME_NODE, {HOME_HOST, HOME_API, profile});
         timeout.start();
+#endif
         emit changed();
     }
     int send(QJsonObject data) {
         data.insert("v", 1);
         data.insert("id", ++serial);
+#ifdef HOME_SERVICE
+        if (!session.navigate(data)) {
+            fail("Garden disconnected");
+            return 0;
+        }
+#else
         child.write(QJsonDocument(data).toJson(QJsonDocument::Compact) + "\n");
+#endif
         timeout.start();
         return serial;
     }
@@ -83,17 +106,12 @@ class GardenNavigation final : public QAbstractListModel {
         emit changed();
     }
     void receive(const QJsonObject &packet) {
-        if (packet["v"].toInt() != 1) {
-            child.kill();
-            return;
-        }
+        if (packet["v"].toInt() != 1) return fail();
         if (packet["event"] == "ready") {
             auto ids = packet["shortcuts"].toArray();
-            if (ids.size() != 3 || (!shortcuts.isEmpty() && ids != shortcuts)) {
-                child.kill();
-                return;
-            }
+            if (ids.size() != 3 || (!shortcuts.isEmpty() && ids != shortcuts)) return fail();
             shortcuts = ids;
+            catalog = packet;
             film = packet["film"].toString();
             films = packet["films"].toString();
             connected = true;
@@ -103,7 +121,10 @@ class GardenNavigation final : public QAbstractListModel {
             return;
         }
         if (packet["event"] == "invalidate") {
-            if (pending || edit)
+            if (!connected) return;
+            if (!staged.isEmpty())
+                request(requested, mode);
+            else if (pending || edit)
                 dirty = true;
             else
                 request(current, Replace);
@@ -111,6 +132,12 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
+        if (mapRequest && id == mapRequest) {
+            mapRequest = 0;
+            if (!pending && !edit) timeout.stop();
+            emit mapResult(result.toVariantMap());
+            return;
+        }
         if (edit && id == edit) {
             edit = 0;
             dirty = false;
@@ -119,7 +146,11 @@ class GardenNavigation final : public QAbstractListModel {
                 mode = Replace;
                 return fail("Change unavailable");
             }
+#ifdef HOME_SERVICE
+            request({home(result["id"].toString())}, Push);
+#else
             request(current, Replace);
+#endif
             return;
         }
         if (!pending || id != pending)
@@ -131,6 +162,13 @@ class GardenNavigation final : public QAbstractListModel {
             return;
         }
         auto status = result["status"].toString();
+#ifdef HOME_SERVICE
+        if (status == "unavailable" && requested.route != home(shortcuts[0].toString())) {
+            // A trashed item or ancestor must never remain on the shelf.
+            request({home(shortcuts[0].toString())}, mode);
+            return;
+        }
+#endif
         if (status == "unplaced")
             return fail("This item has no Garden");
         // When the chain ends at a fork, Up asks for a parent. Resolve
@@ -176,14 +214,19 @@ class GardenNavigation final : public QAbstractListModel {
                     up = home(garden);
             } else
                 up = home(garden);
-            result.insert("section", section);
+            if (!result.contains("section")) result.insert("section", section);
             result.insert("up", up);
             if (up.isEmpty() && result["containers"].toArray().size() > 1)
                 result.insert("chooseUp", true);
             result.insert("breadcrumb", titles.join("   ›   "));
+#ifdef HOME_SERVICE
+            const int tab = result["section"].toInt();
+            if (tab != 1) result.insert("items", QJsonArray{});
+#else
             const int tab = requested.contents || !item.isEmpty()
                                 ? 1
                                 : garden == shortcuts[0] ? 0 : garden == shortcuts[2] ? 2 : 1;
+#endif
             result.insert("tab", tab);
             if (tab == 1 && !requested.after.isEmpty() && result["items"].toArray().isEmpty()) {
                 requested.after.clear();
@@ -192,6 +235,14 @@ class GardenNavigation final : public QAbstractListModel {
             }
         } else
             return fail();
+#ifdef HOME_SERVICE
+        if (!result["role"].toString().isEmpty() && !result["cruxId"].toString().isEmpty()) {
+            pending = 0;
+            emit changed();
+            emit launchView(result["role"].toString());
+            return;
+        }
+#endif
         staged = result;
         emit ready(result["tab"].toInt());
     }
@@ -211,6 +262,22 @@ public:
             query.insert("gardenId", match.captured(2));
         return true;
     }
+#ifdef HOME_SERVICE
+    explicit GardenNavigation(FileSession &owner) : session(owner) {
+        timeout.setSingleShot(true);
+        timeout.setInterval(10000);
+        connect(&timeout, &QTimer::timeout, this, [this] { fail(); });
+        connect(&owner,&FileSession::navigationReply,this,&GardenNavigation::receive);
+        auto invalidate = [this] { receive({{"v",1},{"event","invalidate"}}); };
+        connect(&owner,&FileSession::changed,this,invalidate);
+        connect(&owner,&FileSession::revisionChanged,this,invalidate);
+        connect(&owner,&FileSession::failed,this,[this] {
+            connected = false;
+            fail("Garden disconnected");
+        });
+        QTimer::singleShot(0,this,&GardenNavigation::start);
+    }
+#else
     explicit GardenNavigation(const QString &directory)
         : profile(directory), lock(directory + "/owner.lock") {
         timeout.setSingleShot(true);
@@ -253,6 +320,16 @@ public:
             child.waitForFinished();
         }
     }
+#endif
+    QVariantMap destinations() const { return catalog.toVariantMap(); }
+    Q_INVOKABLE void visit(QString id, bool garden) {
+        if (!busy()) request({garden ? home(id) : "/c/"+id},Push);
+    }
+    Q_INVOKABLE void mapCommand(QVariantMap query) {
+        const auto op=query.value("op").toString();
+        if (connected && (op=="map" || op=="mark" || op=="version"))
+            mapRequest=send(QJsonObject::fromVariantMap(query));
+    }
     QVariantMap page() const { return shown.toVariantMap(); }
     int count() const { return rows.size(); }
     int rowCount(const QModelIndex &parent = {}) const override {
@@ -261,6 +338,9 @@ public:
     QHash<int, QByteArray> roleNames() const override { return {{Qt::UserRole, "card"}}; }
     QVariant data(const QModelIndex &index, int role) const override {
         return role == Qt::UserRole && index.isValid() ? rows.at(index.row()).toVariant() : QVariant();
+    }
+    bool refreshing() const {
+        return mode == Replace && !shown.isEmpty() && current.route == requested.route;
     }
     bool busy() const { return pending || edit || (!connected && message.isEmpty()); }
     QString error() const { return message; }
@@ -391,12 +471,17 @@ public:
             return;
         edit = send({{"op", move ? "moveFilm" : "create"},
                      {"title", title},
+                     {"revision", shown["revision"]},
                      {"gardenId", shown["garden"].toObject()["id"]}});
         emit changed();
     }
+#ifndef HOME_SERVICE
     void restartTest() { child.kill(); }
+#endif
 signals:
     void changed();
+    void mapResult(QVariantMap result);
+    void launchView(QString role);
     void ready(int tab);
     void cancelled();
 };

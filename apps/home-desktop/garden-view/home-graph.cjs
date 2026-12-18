@@ -1,0 +1,136 @@
+// Only these installation-owned IDs can select a native view. A title, file
+// or imported Crux can never register a command.
+const { randomUUID } = require('node:crypto');
+const catalog = [
+  ['library', 'Library', 'home', true],
+  ['apps', 'Apps', 'home', true],
+  ['gyro', 'Gyro', 'home'],
+  ['settings', 'Settings', 'home'],
+  ['files', 'Files', 'apps'],
+  ['photos', 'Photos', 'apps'],
+  ['music', 'Music', 'apps'],
+  ['films', 'Films', 'apps'],
+  ['calendar', 'Calendar', 'apps'],
+  ['games', 'Games', 'apps'],
+  ['books', 'Books', 'apps'],
+  ['smartHome', 'Smart Home', 'apps'],
+];
+
+async function installHome(db, scope, home, settings) {
+  const key = 'home:destinations:1';
+  let plan = settings[key] && JSON.parse(settings[key]);
+  if (!plan) {
+    // Keep pre-existing top-level work reachable at the same IDs and paths.
+    const previous = await db.get(
+      'SELECT id FROM cruxes WHERE home_id=? AND author_id=? AND id<>? LIMIT 1',
+      [scope.homeId, scope.authorId, home],
+    );
+    const ids = { home };
+    for (const [role] of catalog) ids[role] = randomUUID();
+    plan = { ids, filesRoot: previous ? home : ids.library };
+    await db.putSetting(key, JSON.stringify(plan));
+  }
+  const { ids, filesRoot } = plan;
+  if (ids.home !== home || ![home, ids.library].includes(filesRoot))
+    throw Error('Unexpected Home root');
+  const builtins = new Map([
+    [home, { id: home, title: 'Home', role: 'home', garden: true }],
+  ]);
+  for (const [role, title, parent, garden = false] of catalog) {
+    const id = ids[role],
+      gardenId = ids[parent];
+    if (!id) throw Error('Missing Home identity');
+    // IDs are durable before creation, so an interrupted setup can resume.
+    if (
+      !plan.ready &&
+      !(await db.get('SELECT id FROM cruxes WHERE id=?', [id]))
+    ) {
+      await db.createCrux({
+        ...scope,
+        id,
+        slug: id,
+        title,
+        gardenId,
+        kind: garden ? 'garden' : 'page',
+        meta: { home: { role } },
+      });
+    }
+    builtins.set(id, { id, role, title, garden, parentId: gardenId });
+  }
+  if (!plan.ready) {
+    // Files is another way to work with Library. It is not its parent.
+    if (
+      !(await db.get(
+        "SELECT id FROM dimensions WHERE source_id=? AND target_id=? AND type='graft'",
+        [ids.files, ids.library],
+      ))
+    )
+      await db.createDimension({
+        sourceId: ids.files,
+        targetId: ids.library,
+        homeId: scope.homeId,
+        type: 'graft',
+      });
+    await db.putSetting(key, JSON.stringify({ ...plan, ready: true }));
+  }
+  // Capabilities are granted by this installation. Never trust a note's
+  // title, metadata, a client-supplied role or a flag on a command.
+  function capabilities(id, garden) {
+    const managed = builtins.has(id);
+    return {
+      modifiable: !managed,
+      canCreate:
+        !!garden && (!managed || id === ids.library || id === filesRoot),
+    };
+  }
+  for (const node of builtins.values())
+    Object.assign(node, capabilities(node.id, node.garden));
+  return { ids, filesRoot, builtins, capabilities };
+}
+
+// Project the same membership edges in both directions. Growth and Grafts
+// never change placement. Omit hidden subtrees and foreign endpoints.
+async function mapHome(db, scope, shell, rows, hidden) {
+  const { builtins } = shell;
+  const nodes = new Map(builtins);
+  rows.forEach((r, i) => {
+    if (!hidden(i) && !nodes.has(r.id))
+      nodes.set(r.id, {
+        ...shell.capabilities(r.id, r.garden),
+        id: r.id,
+        title: r.title,
+        garden: r.garden,
+        note: r.file === 'note.txt',
+        parentId: rows[r.parent].id,
+      });
+  });
+  const edges = [];
+  const relations = await db.all(
+    `SELECT d.type,d.kind,d.source_id AS src,d.target_id AS dst,c.kind AS targetKind,c.title
+   FROM dimensions d JOIN cruxes c ON c.id=d.target_id
+   WHERE d.deleted IS NULL AND d.home_id=? AND c.deleted IS NULL AND c.author_id=? AND c.home_id=?
+   AND d.type IN ('gate','garden','growth','graft') ORDER BY d.rowid`,
+    [scope.homeId, scope.authorId, scope.homeId],
+  );
+  for (const { src, dst, type, kind, title, targetKind } of relations) {
+    if (!nodes.has(src)) continue;
+    if (type === 'growth' && targetKind === 'snapshot' && nodes.get(src).note)
+      nodes.set(dst, {
+        id: dst,
+        title,
+        parentId: src,
+        version: true,
+        modifiable: false,
+        canCreate: false,
+      });
+    if (!nodes.has(dst)) continue;
+    edges.push({
+      src,
+      dst,
+      type,
+      placement: type === 'garden' && kind === 'membership',
+    });
+  }
+  return { nodes: [...nodes.values()], edges };
+}
+module.exports = { installHome, mapHome };

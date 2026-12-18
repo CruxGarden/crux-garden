@@ -19,7 +19,7 @@ class FileSession final : public QObject {
     QString directory;
     QLockFile lock;
     bool pending = false;
-    QString migrationRevision;
+    QString migrationRevision, lastRevision;
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
         lock.setStaleLockTime(0);
@@ -29,6 +29,12 @@ public:
                 const auto end = buffer.indexOf('\n');
                 const auto reply = QJsonDocument::fromJson(buffer.left(end));
                 buffer.remove(0,end+1);
+                if (reply.object().contains("navigation")) {
+                    const auto packet = reply.object()["navigation"].toObject();
+                    emit navigationReply(packet);
+                    if (packet["result"].toObject().contains("id")) emit changed();
+                    continue;
+                }
                 if (reply.object().contains("web")) {
                     const QUrl url(reply.object()["web"].toString());
                     if (url.scheme()=="http" && url.host()=="127.0.0.1" && url.port()>0) {
@@ -45,7 +51,14 @@ public:
                 pending = false;
                 migrationRevision.clear();
                 if (!reply.isObject()) emit failed();
-                else emit result(reply.object().toVariantMap());
+                else {
+                    const auto revision = reply.object()["revision"].toString();
+                    if (!revision.isEmpty() && revision != lastRevision) {
+                        lastRevision = revision;
+                        emit revisionChanged();
+                    }
+                    emit result(reply.object().toVariantMap());
+                }
             }
         });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
@@ -122,6 +135,14 @@ public:
         launched=true;
         return true;
     }
+    // Navigation has its own numbered replies. It never takes the pending
+    // Files command's slot or consumes a migration progress message.
+    bool navigate(const QJsonObject &packet) {
+        if (child.state()==QProcess::NotRunning) return false;
+        const auto bytes=QJsonDocument(QJsonObject{{"navigation",packet}})
+                             .toJson(QJsonDocument::Compact)+'\n';
+        return child.write(bytes)==bytes.size();
+    }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
@@ -138,6 +159,8 @@ public:
         return child.write(data)==data.size();
     }
 signals:
+    void navigationReply(QJsonObject packet);
+    void revisionChanged();
     void browserChanged();
     void changed();
     void failed();

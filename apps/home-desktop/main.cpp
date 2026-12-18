@@ -19,6 +19,8 @@
 #ifdef HOME_SERVICE
 #include <QShortcut>
 #include "garden-view/HomeCheck.h"
+#include "navigation/HomeJourney.h"
+#include "navigation/GardenNavigation.h"
 #endif
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
@@ -189,6 +191,7 @@ int main(int argc, char **argv) {
     context->setContextProperty("maxGardenWidth", textureWidth);
 #ifdef HOME_GARDEN_VIEW
 #ifdef HOME_SERVICE
+    context->setContextProperty("gardenNav",static_cast<QObject *>(nullptr));
     // Preserve the regular Home path, including the OS health signal, audio and idle.
     const bool personal = !capture && !args.contains("--smoke-test") && !args.contains("--check-demo")
         && !args.contains("--check-device") && !args.contains("--audio-check") && !idleTour;
@@ -197,7 +200,19 @@ int main(int argc, char **argv) {
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
         return runGardenView(app, engine, args, controls);
     const auto location=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    FileSession session(!personal || location.isEmpty() ? QString() : location+"/Home-v1");
+    const bool checkingNavigation=args.contains("--check-home-navigation");
+    std::unique_ptr<QTemporaryDir> disposable;
+    if (checkingNavigation) {
+        disposable=std::make_unique<QTemporaryDir>();
+        if (!personal || !disposable->isValid()) return 48;
+    }
+    FileSession session(disposable ? disposable->path() :
+        !personal || location.isEmpty() ? QString() : location+"/Home-v1");
+    std::unique_ptr<GardenNavigation> navigation;
+    if (personal) {
+        navigation=std::make_unique<GardenNavigation>(session);
+        context->setContextProperty("gardenNav",navigation.get());
+    }
     context->setContextProperty("fileSession",&session);
     context->setContextProperty("fileMode",true);
     context->setContextProperty("fixedClock",false);
@@ -216,6 +231,9 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+#ifdef HOME_SERVICE
+    if (checkingNavigation) return checkHomeNavigation(engine, window, *navigation, session);
+#endif
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
 #if defined(HOME_SERVICE) && !defined(HOME_DEVICE)
     if (personal) {

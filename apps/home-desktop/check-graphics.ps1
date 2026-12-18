@@ -25,6 +25,9 @@ function Test-HomeGraphics {
         $demo = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
             -ArgumentList '--check-demo' -PassThru -Wait
         if ($demo.ExitCode -ne 0) { throw "Interactive Home check failed with $($demo.ExitCode)" }
+        $nav = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
+            -ArgumentList '--check-home-navigation' -PassThru -Wait
+        if ($nav.ExitCode -ne 0) { throw "Garden navigation failed with $($nav.ExitCode)" }
         $app = Start-Process (Join-Path $target 'bin/crux-home.exe') -WorkingDirectory $frames `
             -ArgumentList '--smoke-test --screenshots --eco' -PassThru -RedirectStandardError $log
         if (!$app.WaitForExit(120000)) {

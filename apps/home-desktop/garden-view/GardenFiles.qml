@@ -39,11 +39,11 @@ Item {
         batchOp=""
     }
     function toggle(i,range=false) {
-        if (!canSelect || !items.includes(i)) return
+        if (!canSelect || !items.includes(i) || rows[i].modifiable===false) return
         selecting=true
         const first=items.indexOf(anchorItem), last=items.indexOf(i)
         if (range && first>=0) {
-            selection=items.slice(Math.min(first,last),Math.max(first,last)+1)
+            selection=items.slice(Math.min(first,last),Math.max(first,last)+1).filter(i=>rows[i].modifiable!==false)
         } else {
             anchorItem=i
             selection=selection.includes(i)?selection.filter(x=>x!==i):selection.concat(i)
@@ -52,7 +52,7 @@ Item {
     function selectAll() {
         if (!canSelect) return
         selecting=true
-        selection=items.slice()
+        selection=items.filter(i=>rows[i].modifiable!==false)
         anchorItem=items[0]
     }
     function pick(op) {
@@ -67,6 +67,17 @@ Item {
     }
     function hasDraft(title) { return sheet.visible && titleInput.text===title }
     function closeDraft() { sheet.close() }
+    property string destination: ""
+    function openDestination(id) {
+        if (offline || editing || job) return
+        if (busy || externalChange) { destination=id; return }
+        const index=rows.findIndex(row=>row.id===id)
+        if (index<0 || Lib.hidden(rows,index)) { toast("Item unavailable"); return }
+        if (host.expanded) host.showCrux(false)
+        setMode(small?0:1)
+        visit(index)
+        if (!rows[index].garden) host.showCrux(true)
+    }
     function openRequest(request) {
         if (!request || offline) return
         if (busy) { pendingRequest=request; return }
@@ -190,7 +201,7 @@ Item {
         ui.apply("read",0,null,ui.chosen)
     })
     Connections {
-        target:fileSession
+        target:host.navigator?null:fileSession
         function onChanged(){ui.externalChange=true}
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
         function onProgress(done,total){ui.notice="Verifying  "+done+" of "+total}
@@ -224,6 +235,11 @@ Item {
                 return
             }
             host.rows=records
+            if (ui.destination) {
+                const target=ui.destination
+                ui.destination=""
+                Qt.callLater(()=>ui.openDestination(target))
+            }
             ui.job=reply.migration || null
             ui.notice=""
             if (ui.job) {
@@ -326,6 +342,7 @@ Item {
               .concat(fileSession.browserAvailable?["Open in browser"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
+        if(r.modifiable===false) return ["Open"]
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
         choices.splice(1,0,"Duplicate","Copy")
         if(!r.garden) choices.splice(1,0,"Make Garden")

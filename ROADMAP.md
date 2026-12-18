@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Home as a Garden](apps/home-desktop/README.md#one-home-installation).** Desktop and device service builds use API identities for the root, Library, Apps, built-in views and personal work. The force graph and shelf navigate the same graph. The owner enforces protected destinations and personal creation separately. The map follows Gates, Gardens, Growth and Grafts. Mark and read note versions. Broader version authoring, user-managed Grafts and equivalent web and mobile journeys remain open.
+
 **December 18 · [One Home installation](docs/adr/0104-home-installation.md).** Qt Files and the packaged React client now share the local API on the same computer. The [Mac preview recipe](apps/home-desktop/README.md#one-home-installation) covers the first working flow. Keep production rollout gated on dependency review and platform checks. Next connect the remaining Home surfaces to real content, then address background service lifetime and remote pairing. iOS and Android remain separate app distributions.
 
 **December 18 · Cross-platform Home.** [Draft PR #9](https://github.com/CruxGarden/crux-garden/pull/9) brings the four client previews together with [Parity from npm](https://www.npmjs.com/package/@cruxgarden/parity/v/0.1.0-alpha.1). Qt is the primary implementation. The SwiftUI and Kotlin navigation trials use the sample Garden. React covers lighting, with web Garden navigation still planned. The separate [Qt WebAssembly experiment](https://github.com/CruxGarden/crux-garden/tree/codex/home-wasm) remains independent of the React target.

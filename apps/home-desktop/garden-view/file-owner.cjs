@@ -5,6 +5,7 @@ const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
+const { installHome, mapHome } = require('./home-graph.cjs');
 const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -101,7 +102,7 @@ async function openFiles(
     ? LocalGraphRuntime.open(filename)
     : LocalGraphRuntime.create(filename));
   try {
-    const root = (await db.enterLocalGarden()).id;
+    const homeId = (await db.enterLocalGarden()).id;
     const settings = Object.fromEntries(
       (await db.listSettings()).map((x) => [x.key, x.value]),
     );
@@ -109,6 +110,8 @@ async function openFiles(
       authorId: settings['cruxgarden:local:authorId'],
       homeId: settings['cruxgarden:local:homeId'],
     };
+    const shell = demo ? null : await installHome(db, scope, homeId, settings);
+    const root = shell?.filesRoot ?? homeId;
     const seedKey = 'files:seed:1';
     const ids = settings[seedKey]
       ? JSON.parse(settings[seedKey])
@@ -199,10 +202,25 @@ async function openFiles(
     async function refresh() {
       // Read-only projection of this installation. Keep deleted records and
       // incoming placement to restore subtrees without recreating identities.
-      const raw = await db.all(
+      let raw = await db.all(
         'SELECT id,title,description,meta,kind,deleted FROM cruxes WHERE author_id=? AND home_id=? AND kind IN (?,?) ORDER BY rowid',
         [scope.authorId, scope.homeId, 'garden', 'page'],
       );
+      if (shell) {
+        raw = raw.filter(
+          (r) =>
+            !shell.builtins.has(r.id) ||
+            r.id === root ||
+            r.id === shell.ids.library,
+        );
+        raw.sort((a, b) => Number(b.id === root) - Number(a.id === root));
+        requireOk(
+          raw.some(
+            (r) =>
+              r.id === shell.ids.library && !r.deleted && r.kind === 'garden',
+          ),
+        );
+      }
       const edges = await db.all(
         "SELECT source_id,target_id FROM dimensions WHERE type='garden' AND kind='membership' AND deleted IS NULL",
       );
@@ -210,7 +228,7 @@ async function openFiles(
         parents = new Map();
       requireOk(raw[0]?.id === root);
       for (const edge of edges) {
-        if (!indices.has(edge.target_id)) continue;
+        if (edge.target_id === root || !indices.has(edge.target_id)) continue;
         requireOk(
           indices.has(edge.source_id) && !parents.has(edge.target_id),
           'Ambiguous placement.',
@@ -222,6 +240,7 @@ async function openFiles(
         const p = prefs[r.id] || {};
         return {
           id: r.id,
+          ...shell?.capabilities(r.id, r.kind === 'garden'),
           title: r.title,
           description: r.description || '',
           garden: r.kind === 'garden',
@@ -324,7 +343,9 @@ async function openFiles(
       const order = [],
         ids = new Map();
       function include(i) {
-        requireOk(i > 0 && !hidden(i) && !ids.has(i));
+        requireOk(
+          i > 0 && !hidden(i) && !ids.has(i) && rows[i].modifiable !== false,
+        );
         order.push(i);
         ids.set(i, randomUUID());
         if (rows[i].garden) {
@@ -410,6 +431,12 @@ async function openFiles(
       const index = byId(id),
         r = rows[index];
       requireOk(r && !hidden(r.parent) && (!r.trashed || op === 'trash'));
+      if (r.modifiable === false)
+        requireOk(
+          (op === 'create' && r.canCreate) ||
+            ['layout', 'prefs', 'star'].includes(op),
+          'This Crux is managed by Home.',
+        );
       let focus = id,
         inverse;
       if (op === 'duplicate') return copyTree([index], value);
@@ -545,6 +572,7 @@ async function openFiles(
           row = rows[i];
         requireOk(i > 0 && !seen.has(i) && !hidden(row.parent));
         seen.add(i);
+        requireOk(row.modifiable !== false);
         const parent = rows[row.parent].id;
         if (op === 'trash') {
           return {
@@ -791,7 +819,120 @@ async function openFiles(
       await refresh();
       return answer(focus, error);
     }
-    return { request, gyro, close: () => db.close() };
+    // The shelf and Files share this profile, scope, revision and undo history.
+    // Resolve placement on every visit, including Back and Forward.
+    async function navigate(packet) {
+      const { id, op, gardenId, cruxId, after } = packet;
+      const reply = (result) => ({ v: 1, id, result });
+      const unavailable = () => reply({ status: 'unavailable' });
+      if (packet.v !== 1 || !Number.isSafeInteger(id)) return unavailable();
+      if (!shell) return unavailable();
+      const { ids, builtins } = shell;
+      if (op === 'hello')
+        return {
+          v: 1,
+          event: 'ready',
+          ids,
+          shortcuts: [ids.home, ids.library, ids.apps],
+          tabs: [ids.home, ids.library, ids.apps].map(
+            (id) => builtins.get(id).title,
+          ),
+          apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
+        };
+      if (op === 'map')
+        return reply({
+          ...(await mapHome(db, scope, shell, rows, hidden)),
+          revision,
+        });
+      const visible = (id) => {
+        const i = byId(id);
+        return i >= 0 && !hidden(i);
+      };
+      if (op === 'create') {
+        if (
+          !visible(gardenId) ||
+          !rows[byId(gardenId)].canCreate ||
+          packet.revision !== revision ||
+          pending ||
+          staged
+        )
+          return unavailable();
+        const created = await request({
+          op: 'create',
+          id: gardenId,
+          revision,
+          value: { garden: true, title: packet.title },
+        });
+        return created.error ? unavailable() : reply({ id: created.focus });
+      }
+      if (op === 'mark' || op === 'version') {
+        if (
+          !visible(cruxId) ||
+          !notes.has(cruxId) ||
+          pending ||
+          staged ||
+          packet.revision !== revision
+        )
+          return unavailable();
+        if (op === 'mark') {
+          const title = nameOf(packet.title);
+          const snapshotId = randomUUID();
+          await db.createGrowthSnapshot(
+            {
+              cruxId,
+              expected: notes.get(cruxId).expected,
+              snapshotId,
+              parentId: null,
+              title,
+            },
+            store,
+          );
+          return reply({ snapshotId });
+        }
+        const snapshotId = packet.snapshotId;
+        const found = await db.get(
+          "SELECT d.id FROM dimensions d JOIN cruxes c ON c.id=d.target_id WHERE d.source_id=? AND d.target_id=? AND d.type='growth' AND d.deleted IS NULL AND c.kind='snapshot' AND c.deleted IS NULL AND c.home_id=? AND c.author_id=?",
+          [cruxId, snapshotId, scope.homeId, scope.authorId],
+        );
+        if (!found) return unavailable();
+        const expected = await db.fileContentHead(snapshotId);
+        const { bytes } = await db.readFileContent(
+          { cruxId: snapshotId, expected, path: 'note.txt' },
+          store,
+        );
+        return reply({ text: Buffer.from(bytes).toString('utf8') });
+      }
+      const target = cruxId ?? gardenId ?? ids.home;
+      if (op !== 'open' || (!builtins.has(target) && !visible(target)))
+        return unavailable();
+      const page = await db.navigateGarden(
+        { gardenId, cruxId, after, limit: 4 },
+        scope,
+      );
+      if (page.status !== 'ready' || page.chain[0]?.id !== homeId)
+        return unavailable();
+      const destination = builtins.get(page.item.id);
+      if (destination) page.item.title = destination.title;
+      const item = rows[byId(page.item.id)] ?? {};
+      page.role = destination?.role;
+      Object.assign(
+        page,
+        shell.capabilities(page.item.id, page.item.kind === 'garden'),
+      );
+      if (!destination || destination.role === 'library') page.section = 1;
+      else
+        page.section =
+          destination.id === ids.apps || destination.parentId === ids.apps
+            ? 2
+            : 0;
+      return reply({
+        ...page,
+        revision,
+        teaser: (item.description || '').slice(0, 240),
+        type: item.type,
+      });
+    }
+    return { request, navigate, gyro, close: () => db.close() };
   } catch (e) {
     await db.close();
     throw e;
@@ -813,6 +954,15 @@ async function serve(owner) {
       }
       await response;
       if (failure) break;
+      if (msg.navigation && owner.navigate) {
+        const navigation = await owner.navigate(msg.navigation).catch(() => ({
+          v: 1,
+          id: msg.navigation.id,
+          result: { status: 'error' },
+        }));
+        process.stdout.write(JSON.stringify({ navigation }) + '\n');
+        continue;
+      }
       if (msg.op === 'gyro') {
         process.stdout.write(
           JSON.stringify(await owner.gyro(msg.value, msg.revision)) + '\n',

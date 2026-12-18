@@ -44,7 +44,8 @@
   },
   "contract": [
     "tools/parity/probes.py",
-    "tools/parity/garden.py"
+    "tools/parity/garden.py",
+    "tools/parity/home_navigation.py"
   ],
   "integration": [
     "tools/parity/pairs/"
@@ -158,6 +159,17 @@
         "python3",
         "-B",
         "tools/parity/garden.py"
+      ]
+    },
+    {
+      "feature": "home-navigation",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Installed Qt Home · local API and Garden Map",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/home_navigation.py"
       ]
     }
   ]

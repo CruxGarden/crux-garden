@@ -162,6 +162,7 @@ async function startHome(
   return {
     url: origin + '/#' + key,
     request: (...args) => run(() => owner.request(...args)),
+    navigate: (packet) => run(() => owner.navigate(packet)),
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
       const closed = new Promise((resolve) => server.close(resolve));

@@ -21,6 +21,7 @@ on:
       - 'apps/home-desktop/CMakeLists.txt'
       - 'apps/home-desktop/source-kit'
       - 'apps/home-desktop/garden-view/**'
+      - 'apps/home-desktop/navigation/**'
       - 'apps/home-desktop/ControlFrost.qml'
       - 'apps/home-desktop/licenses/**'
       - 'apps/gyro/native/**'

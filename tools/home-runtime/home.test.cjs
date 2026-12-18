@@ -188,3 +188,203 @@ test('only same-origin clients with a current grant can read or write', async (t
     404,
   );
 });
+
+test('desktop navigation follows browser edits and shares the Files undo stack', async (t) => {
+  const { home, get, post } = await session(t);
+  let serial = 0;
+  const send = (op, fields = {}) =>
+    home.navigate({ v: 1, id: ++serial, op, ...fields });
+  const open = async (fields) => (await send('open', fields)).result;
+  const {
+    shortcuts: [homeId, root],
+  } = await send('hello');
+  const initial = await open({ gardenId: root });
+  assert.equal(initial.garden.id, root);
+  assert.deepEqual(initial.items, []);
+  const {
+    result: { id: gardenId },
+  } = await send('create', {
+    gardenId: root,
+    revision: initial.revision,
+    title: 'Weather',
+  });
+  assert.ok(gardenId);
+  const garden = await open({ gardenId });
+  assert.deepEqual(
+    garden.chain.map((x) => x.id),
+    [homeId, root, gardenId],
+  );
+  assert.equal(
+    (
+      await send('create', {
+        gardenId: root,
+        revision: initial.revision,
+        title: 'Stale',
+      })
+    ).result.id,
+    undefined,
+  );
+  for (let i = 0; i < 5; i++) {
+    const response = await post({
+      op: 'create',
+      id: gardenId,
+      garden: false,
+      title: 'Rain ' + i,
+      text: 'Blue',
+      revision: (await get()).revision,
+    });
+    assert.ok(response.ok);
+  }
+  const first = await open({ gardenId });
+  assert.equal(first.items.length, 4);
+  const last = await open({ gardenId, after: first.next });
+  assert.equal(last.items.length, 1);
+  assert.equal(last.next, null);
+  const cruxId = last.items[0].id;
+  const detail = await open({ gardenId, cruxId });
+  assert.equal(detail.cruxId, cruxId);
+  assert.equal(detail.teaser, 'Blue');
+  const moved = await home.request({
+    op: 'move',
+    id: cruxId,
+    value: root,
+    expectedParent: gardenId,
+    revision: detail.revision,
+  });
+  assert.equal((await open({ gardenId, cruxId })).garden.id, root);
+  const trash = await home.request({
+    op: 'trash',
+    id: gardenId,
+    value: true,
+    revision: moved.revision,
+  });
+  assert.equal((await open({ gardenId })).status, 'unavailable');
+  assert.equal(
+    (await open({ cruxId: first.items[0].id })).status,
+    'unavailable',
+  );
+  await home.request({ op: 'undo', revision: trash.revision });
+  assert.equal((await open({ gardenId })).status, 'ready');
+});
+
+test('Home is a Garden with durable destinations, Gates, Grafts and marked Growth', async (t) => {
+  const { home, get, restart } = await session(t);
+  let id = 0;
+  const send = (op, args = {}, owner = home) =>
+    owner.navigate({ v: 1, id: ++id, op, ...args });
+  const hello = await send('hello');
+  const [root, library, apps] = hello.shortcuts;
+  const files = hello.apps.find((x) => x.role === 'files').id;
+  const page = async (gardenId) => (await send('open', { gardenId })).result;
+  assert.equal((await page(apps)).chain[0].id, root);
+  assert.equal((await send('open', { cruxId: files })).result.garden.id, apps);
+  const state = await get();
+  assert.deepEqual(
+    state.items.map((r) => r.id),
+    [library],
+  );
+  const note = await home.request({
+    op: 'create',
+    id: library,
+    revision: state.revision,
+    value: { title: 'Apps', description: 'One' },
+  });
+  const cruxId = note.focus;
+  assert.equal((await send('open', { cruxId })).result.role, undefined);
+  const {
+    result: { snapshotId },
+  } = await send('mark', { cruxId, title: 'First', revision: note.revision });
+  assert.ok(snapshotId);
+  const {
+    result: { nodes, edges },
+  } = await send('map');
+  assert.ok(nodes.find((n) => n.id === snapshotId && n.version));
+  assert.ok(
+    edges.find(
+      (e) => e.src === cruxId && e.dst === snapshotId && e.type === 'growth',
+    ),
+  );
+  assert.ok(
+    edges.find(
+      (e) => e.src === files && e.dst === library && e.type === 'graft',
+    ),
+  );
+  assert.ok(
+    edges.find((e) => e.src === library && e.dst === cruxId && e.placement),
+  );
+  const again = await restart();
+  assert.deepEqual(await send('hello', {}, again.home), hello);
+  const revision = (await again.get()).revision;
+  assert.equal(
+    (await send('version', { cruxId, snapshotId, revision }, again.home)).result
+      .text,
+    'One',
+  );
+  assert.equal(
+    (
+      await send(
+        'version',
+        { cruxId: library, snapshotId, revision },
+        again.home,
+      )
+    ).result.status,
+    'unavailable',
+  );
+});
+
+test('native and web writes respect installation-owned Crux identities', async (t) => {
+  const { home, get, post } = await session(t);
+  const { ids } = await home.navigate({ id: 1, v: 1, op: 'hello' });
+  let id = 2;
+  for (const role of ['home', 'apps', 'files', 'settings', 'gyro', 'library']) {
+    const target = ids[role];
+    const { result: page } = await home.navigate({
+      id: id++,
+      v: 1,
+      op: 'open',
+      cruxId: target,
+    });
+    assert.equal(page.role, role);
+    assert.equal(page.modifiable, false);
+    assert.equal(page.canCreate, role === 'library');
+    for (const op of ['trash', 'rename', 'move', 'duplicate', 'grow']) {
+      const reply = await home.request({
+        op,
+        id: target,
+        revision: (await get()).revision,
+        value: 'Updated',
+        modifiable: true,
+      });
+      assert.ok(reply.error, role + ' ' + op);
+    }
+    if (role === 'library') continue;
+    const revision = (await get()).revision;
+    assert.equal(
+      (
+        await post({
+          op: 'create',
+          id: target,
+          title: 'Bad',
+          garden: true,
+          text: '',
+          revision,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await home.navigate({
+          id: id++,
+          v: 1,
+          op: 'create',
+          gardenId: target,
+          title: 'Bad',
+          revision,
+        })
+      ).result.status,
+      'unavailable',
+    );
+  }
+  assert.equal((await get()).items.length, 1);
+});

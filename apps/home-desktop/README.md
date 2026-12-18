@@ -17,11 +17,19 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 ## One Home installation
 
+Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. Drag to orbit and scroll to zoom. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+
+- **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
+- **Growth** shows marked versions. Select a personal note and choose **Mark version**. Select a version to read the preserved text.
+- **Grafts** connect related Cruxes across branches. Files links to Library.
+
+Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Gyro and the media applications still present example experiences. The browser currently receives only the personal Files projection.
+
 Open **Apps → Files**. The **+** menu creates a Garden or Crux. Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
 
 Create a Garden in Qt and open it in the browser. Save a note in that Garden. It should appear in Files. Edit it on the desktop and the browser should refresh within a few seconds. A conflict leaves your draft available to copy. Back up important material separately.
 
-This first API-backed view supports browsing, creating Gardens and creating and editing notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. It starts empty and leaves earlier sample profiles alone. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
+This first API-backed view supports browsing, creating Gardens and creating and editing notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
 ## Shared device build
 
@@ -43,7 +51,7 @@ cmake --build "$out/build" --target crux-home --parallel 4
 
 The service kit uses the separate lockfile in [tools/home-runtime](../../tools/home-runtime/package.json). The packaging workflow includes this kit, as does `--device`. Omitting both options builds a scene-only kit for experiments. Mac and Windows use a bundled Node executable. Fedora uses nodejs22. Each installation receives one SQLite addon matching the target.
 
-Run the following checks against an isolated service. The installed executable also takes `--check-home-service` without a display and `--home-files-check` with Qt graphics. Both use temporary profiles.
+Run the following checks against an isolated service. The installed executable also takes `--check-home-service` without a display and `--home-files-check` with Qt graphics. Add `--check-home-navigation` to exercise the installed map and Back path. All three use temporary profiles.
 
 ```sh
 export HOME_RUNTIME="$out/kit/src/runtime"
