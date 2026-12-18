@@ -55,6 +55,29 @@ case has no result. A missing required case or a failed test blocks the check.
 - Mobile clients still need screens and device tests. [Messaging](../../parity/features/messages.json)
   is planned. Use synthetic accounts for its delivery and privacy tests.
 
+## Garden navigation on phones
+
+The [Swift](../../apps/home-ios/GardenNavigation.swift) and
+[Kotlin](../../apps/home-android/GardenNavigation.kt) models use a local
+snapshot. The [adapter](garden.py) converts the Qt [sample](../../apps/home-desktop/garden-view/sample.json)
+to opaque IDs. Both probes reverse the input order and check that cycles and
+duplicate identities are rejected. The CLI compares their observations to
+the same six [logic criteria](../../parity/features/garden-view.json) as Qt.
+
+```sh
+npm run parity -- check --feature garden-view --level logic --target ios --strict
+npm run parity -- check --feature garden-view --level logic --target android --strict
+```
+
+The test opens Across the Stillwater, dismisses its preview, follows the score,
+returns to the film, tries a cyclic move, moves and undoes the film, then finds
+Estuary with its ancestors. Moves and Undo touch only the synthetic snapshot.
+The actions run on macOS and the JVM during normal checks. A separate local
+trial ran the [Swift probe](probes/garden/main.swift) with the iOS Simulator
+SDK and the [Kotlin probe](probes/garden/Garden.kt) as DEX on an Android
+emulator. These observations cover model state. Keep both UI criteria planned
+until there is real interaction with each client.
+
 ## CI and reports
 
 [Home feature parity](../../.github/workflows/parity.yml) checks relevant pull

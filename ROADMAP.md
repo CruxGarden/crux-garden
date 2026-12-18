@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Garden navigation on phones](tools/parity/README.md#garden-navigation-on-phones).** Swift and Kotlin passed six shared logic checks apiece for links, breadcrumbs, Back, move and undo, ancestor search and preview identity. Isolated simulator and emulator runs agreed. Compact touch navigation and native rendering still need evidence. These are in-memory trials only.
+
 **December 18 · [Gyro permissions in Files](apps/home-desktop/README.md#gyro-in-files).** The desktop preview now remembers whether Gyro can open search or propose drafts. The local service enforces Off and rechecks the session limit at manual confirmation. A restricted launch leaves manual editing and Migrate available. Next check a narrow phone workflow with Parity. Household identity and full ports remain open.
 
 **December 18 · [Pause and resume Migrate](apps/home-desktop/README.md#migrate-on-desktop).** The opt-in Qt desktop preview can pause copying between verified entries. Resume or end the job while keeping completed copies. The live child protocol, reopening and the packaged Home path passed isolated checks. Next verify service permissions for Gyro requests.
@@ -430,7 +432,7 @@ using the preview. The five sample collections have authored links.
 | --- | --- |
 | Qt desktop | Check storage exhaustion, unused object cleanup and recovery when the app misses the commit acknowledgement. Add conflict choices, media previews, drag out, native clipboard, reveal and external editor watching. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
 | Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
-| iOS and Android | Add from device via Files, Photos and the share sheet. Follow one Crux from grid to preview to Map and back. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
+| iOS and Android | Bind the tested navigation models to a compact grid, preview and Map. Follow one Crux through those screens and back. Add from device via Files, Photos and the share sheet. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
 | Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |
 | TV | Browse results with directional focus, Select and Back. Test from the couch. Avoid bulk administration in the TV UI. |
 
