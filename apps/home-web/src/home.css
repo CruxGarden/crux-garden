@@ -245,3 +245,16 @@ label {
     --ease: 0s;
   }
 }
+.row small {
+  display: block;
+  color: var(--quiet);
+}
+.row span,
+.notice {
+  overflow-wrap: anywhere;
+}
+article select {
+  display: block;
+  margin-top: 0.5rem;
+  width: 100%;
+}

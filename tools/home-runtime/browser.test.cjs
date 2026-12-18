@@ -61,7 +61,14 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
     await page.getByText('Desktop second edit').waitFor();
     await page.setViewportSize({ width: 375, height: 735 });
     await page.reload();
-    await button('Understory');
+    await page.getByText('Desktop second edit').waitFor();
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Understory' }).waitFor();
+    await page.goBack();
+    await page
+      .getByRole('region', { name: 'Files' })
+      .getByRole('button', { name: 'Understory' })
+      .click();
     await button('First light');
     await page.getByText('Desktop second edit').waitFor();
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
