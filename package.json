@@ -5,8 +5,7 @@
   "license": "MIT",
   "workspaces": [
     "packages/garden-ui",
-    "apps/gyro",
-    "packages/parity"
+    "apps/gyro"
   ],
   "engines": {
     "node": ">=22.19.0 <23"
@@ -18,7 +17,7 @@
     "gyro": "npm run dev --workspace @cruxgarden/gyro",
     "parity": "parity",
     "build:gyro": "npm run build --workspace @cruxgarden/gyro",
-    "verify:parity": "npm test -w @cruxgarden/parity && parity check --feature lighting --target web --level logic --strict",
+    "verify:parity": "node --test tools/parity/home.test.mjs && parity check --feature lighting --target web --level logic --strict",
     "verify:home": "parity check --target desktop"
   },
   "devDependencies": {
@@ -28,7 +27,8 @@
     "@vitejs/plugin-react": "4.7.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "@types/node": "25.3.5"
+    "@types/node": "25.3.5",
+    "@cruxgarden/parity": "https://codeload.github.com/CruxGarden/parity/tar.gz/12454b33e8e0a57f87ba4da9f75dd7c56e59ddb4"
   },
   "dependencies": {
     "react": "19.2.4",

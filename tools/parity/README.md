@@ -1,8 +1,10 @@
 # Running Parity against Home
 
-A single `npm ci` installs the [CLI](../../packages/parity/README.md) from
-the workspace. No registry release or external checkout is needed. The CLI
-stays independently packable. Keep product tests and SDK setup here.
+[Parity](https://github.com/CruxGarden/parity) is a standalone CLI. This repo
+uses it as a development dependency. A single `npm ci` installs a pinned commit
+from the public project and verifies the lockfile integrity hash. No additional
+checkout, AI account or npm publication is required. Keep the CLI implementation
+upstream and the Home requirements, adapters and SDK setup here.
 
 From the repository root, use Node from .nvmrc and Python 3.12.
 
@@ -14,7 +16,7 @@ npm run parity -- tasks --feature weather --role qt
 npm run --silent parity -- dispatch --feature weather
 ```
 
-Root verification includes CLI tests, adapter checks, and a React server render.
+Root verification includes CLI integration tests, adapter checks, and a React server render.
 It does not require Qt. Use `npm run verify:home` to run the actual desktop
 checks on a Mac with the tools below. Use `npm run parity -- check` for the
 whole project. Every registered test runs against a fresh build. A planned

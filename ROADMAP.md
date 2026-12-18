@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 18 · [Parity](tools/parity/README.md).** The independently packable CLI now lives in packages/parity. Use the Home feature specs for Qt desktop, React web, Swift iOS and Kotlin Android. Desktop Settings clicks cover lighting and weather. Interactive web, mobile and hardware testing remain open. In-app messaging has planned criteria only.
+**December 18 · [Parity](tools/parity/README.md).** The standalone [CLI](https://github.com/CruxGarden/parity) is pinned as a development dependency. Use the Home feature specs for Qt desktop, React web, Swift iOS and Kotlin Android. Desktop Settings clicks cover lighting and weather. Interactive web, mobile and hardware testing remain open. In-app messaging has planned criteria only.
 
 **December 14 · [Standalone team downloads](README.md#try-the-standalone-app).** Home 0.1.50 and OS Installer 0.1.37 for Apple silicon and Windows x64 are test builds from `919c8d9`. GitHub ZIP digests, embedded package hashes and SOURCE matched across all four downloads. Links expire December 21, 2026. Refresh the table with matching successful workflow runs before the next team test. Public desktop downloads remain [Fedora 44](docs/projects/linux.md). Public signing, dependency review, Mac notarization and hardware checks remain open.
 
