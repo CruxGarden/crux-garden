@@ -17,6 +17,11 @@
 #include "DisplayClock.h"
 #include "demo-check.h"
 
+#ifdef Q_OS_WASM
+#include <QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(Crux_PlasmaPlugin)
+#endif
+
 #ifdef HOME_DEVICE
 #include "OsControls.h"
 #endif
@@ -46,6 +51,7 @@ int main(int argc, char **argv) {
         if (!weather.open(QFile::ReadOnly)) return 14;
         return QJsonDocument::fromJson(weather.readAll()).toVariant().toList().size() == 720 ? 0 : 14;
     }
+#ifndef Q_OS_WASM
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
     format.setVersion(3, 3);
@@ -54,6 +60,7 @@ int main(int argc, char **argv) {
     format.setGreenBufferSize(8);
     format.setBlueBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
+#endif
     QGuiApplication app(argc, argv);
     app.setApplicationName("Crux Garden Home");
     app.setApplicationVersion(HOME_VERSION);
@@ -65,6 +72,7 @@ int main(int argc, char **argv) {
     FrameStats controls;
 #endif
     QQmlApplicationEngine engine;
+#ifndef Q_OS_WASM
     const auto bin = app.applicationDirPath();
 #if defined(HOME_DEVICE) && !defined(Q_OS_MACOS)
     engine.addImportPath(bin + "/plasma");
@@ -74,6 +82,7 @@ int main(int argc, char **argv) {
     engine.addImportPath(bin + "/../plasma");
 #else
     engine.addImportPath(bin + "/../lib/crux-home/plasma");
+#endif
 #endif
     auto context = engine.rootContext();
     context->setContextProperty("frameStats", &controls);
@@ -190,6 +199,8 @@ int main(int argc, char **argv) {
         return 0;
     }
     window->showFullScreen();
+#elif defined(Q_OS_WASM)
+    window->showFullScreen();
 #else
     if (args.contains("--fullscreen")) window->showFullScreen();
 #endif
@@ -235,6 +246,7 @@ int main(int argc, char **argv) {
     }
     if (capture) return gardenCapture(window,args);
     if (!idleTour) new GardenActivity(window);
+#ifndef Q_OS_WASM
     if (!args.contains("--smoke-test")) {
         auto sounds = soundscape(window);
         if (args.contains("--audio-check")) {
@@ -246,5 +258,6 @@ int main(int argc, char **argv) {
             });
         }
     }
+#endif
     return app.exec();
 }

@@ -53,6 +53,12 @@ public:
             intervals.push_back(ns);
             elapsed += ns;
             if (elapsed < 2000000000LL) return;
+#ifdef Q_OS_WASM
+            // F8 selects the same sampling window as the overlay.
+            QByteArray trace("swap_us");
+            for (auto interval : intervals) trace += ' ' + QByteArray::number(interval / 1000);
+            qInfo().noquote() << trace;
+#endif
             auto p95 = intervals.begin() + (intervals.size() * 95 - 1) / 100;
             std::nth_element(intervals.begin(), p95, intervals.end());
             const double rate = 1e9 * intervals.size() / elapsed;

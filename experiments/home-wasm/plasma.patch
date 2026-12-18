@@ -1,0 +1,61 @@
+diff --git a/plasma-native/CMakeLists.txt b/plasma-native/CMakeLists.txt
+index b72961a..7d8f53c 100644
+--- a/plasma-native/CMakeLists.txt
++++ b/plasma-native/CMakeLists.txt
+@@ -27,9 +27,9 @@ foreach(f IN LISTS components)
+   get_filename_component(name "${f}" NAME)
+   set_source_files_properties("${f}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+ endforeach()
+-qt_add_qml_module(plasmanative SHARED
++qt_add_qml_module(plasmanative STATIC
+   URI Crux.Plasma VERSION 1.0 OUTPUT_DIRECTORY "${importRoot}/${module}"
+-  PLUGIN_TARGET plasmanative NO_PLUGIN_OPTIONAL
++  PLUGIN_TARGET plasmanative NO_PLUGIN_OPTIONAL NO_CACHEGEN
+   SOURCES src/field.cpp src/field.h
+   QML_FILES ${components})
+ target_include_directories(plasmanative PRIVATE src "${GEN}")
+@@ -40,6 +40,9 @@ if(APPLE)
+   target_link_libraries(plasmanative PRIVATE "-framework AppKit")
+ endif()
+
++if(EMSCRIPTEN)
++  return()
++endif()
+ qt_add_executable(plasma-lab src/main.cpp)
+ target_link_libraries(plasma-lab PRIVATE Qt6::Quick Qt6::QuickControls2)
+ add_dependencies(plasma-lab plasmanative)
+diff --git a/plasma-native/src/field.cpp b/plasma-native/src/field.cpp
+index b6307ff..12143b3 100644
+--- a/plasma-native/src/field.cpp
++++ b/plasma-native/src/field.cpp
+@@ -271,7 +271,8 @@ class FieldRenderer final : public QQuickFramebufferObject::Renderer {
+     gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+     gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+     GLint components = 0;
+-    gl->glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, &components);
++    gl->glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_VECTORS, &components);
++    components *= 4;
+     // Three vec4 arrays and four scalar arrays, conservatively padded to vec4.
+     limit = std::min(256, std::max(1, (components - 128) / 28));
+     initialized = true;
+@@ -517,7 +518,6 @@ public:
+       gl->glDisable(GL_STENCIL_TEST);
+       gl->glDisable(GL_SCISSOR_TEST);
+       gl->glDisable(GL_CULL_FACE);
+-      gl->glDisable(GL_FRAMEBUFFER_SRGB);
+       gl->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+       // Use upstream resolution budget. Composite to full-size Qt FBO, with
+       // intermediate output then blit; keeps text native resolution and gives
+diff --git a/plasma-native/tools/import-upstream.mjs b/plasma-native/tools/import-upstream.mjs
+index 3dbe866..9a56292 100644
+--- a/plasma-native/tools/import-upstream.mjs
++++ b/plasma-native/tools/import-upstream.mjs
+@@ -60,7 +60,7 @@ function portable(s, composite = false) {
+       "o = vec4(col * (cover / max(alpha, 1e-4)) * alpha, alpha);",
+     );
+   }
+-  return s;
++  return s.replace("#version 330 core", "#version 300 es\nprecision highp float;\nprecision highp int;");
+ }
+ // The only MAX_SHAPES substitutions in 0.8.0 are uniform array lengths.
+ const marker = 9876,

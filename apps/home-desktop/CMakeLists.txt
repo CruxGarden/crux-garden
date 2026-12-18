@@ -48,13 +48,33 @@ configure_file("${KIT}/apps/home-desktop/garden.frag" "${scene}/garden.frag" COP
 foreach(weather IN ITEMS understory.wav storm.wav weather.json)
   configure_file("${KIT}/${weather}" "${scene}/${weather}" COPYONLY)
 endforeach()
+if(EMSCRIPTEN)
+  # The forest needs dynamic indexing. WebGL requires both stages to use
+  # ES 3.00, so substitute a matching vertex shader for Qt's ES 1.00 default.
+  set(web_shaders GLSL "300 es" NOHLSL NOMSL)
+  foreach(component IN ITEMS Garden Orb Home)
+    set(path "${scene}/${component}.qml")
+    file(READ "${path}" content)
+    string(REPLACE "fragmentShader:" "vertexShader: \"qrc:/web.vert.qsb\"\n    fragmentShader:" content "${content}")
+    file(WRITE "${path}" "${content}")
+  endforeach()
+  qt_add_shaders(crux-home web_vertex PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}"
+    ${web_shaders} BATCHABLE FILES "${CMAKE_CURRENT_SOURCE_DIR}/web.vert")
+endif()
 file(GLOB assets "${scene}/*.qml" "${scene}/*.js" "${scene}/*.json" "${scene}/*.png" "${scene}/*.wav")
 qt_add_resources(crux-home scene PREFIX "/" BASE "${scene}" FILES ${assets})
-qt_add_shaders(crux-home glass PREFIX "/" BASE "${scene}"
+qt_add_shaders(crux-home glass PREFIX "/" BASE "${scene}" ${web_shaders}
   FILES "${scene}/garden.frag" "${scene}/gyro.frag" "${scene}/silver.frag")
 set(fonts "${KIT}/plasma-src/plasma-native/qml/fonts")
 qt_add_resources(crux-home faces PREFIX "/fonts" BASE "${fonts}"
   FILES "${fonts}/Outfit-Regular.ttf" "${fonts}/CormorantGaramond-Latin.ttf")
+if(EMSCRIPTEN)
+  # The experiment kit embeds the pinned Plasma module and plugin.
+  target_link_libraries(crux-home PRIVATE plasmanative Qt6::qtquickcontrols2plugin Qt6::qtquickcontrols2basicstyleplugin)
+  target_compile_options(plasmanative PRIVATE -fexceptions)
+  target_link_options(crux-home PRIVATE -O1 -fexceptions -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2)
+  return()
+endif()
 set(runtime bin)
 if(APPLE)
   enable_language(OBJCXX)

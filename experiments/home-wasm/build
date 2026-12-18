@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Run from the repository root with emsdk activated and Qt 6.9.3 installed.
+set -euo pipefail
+: "${QT_HOST:?Set the desktop Qt prefix}" "${QT_WASM:?Set the single-threaded Qt prefix}"
+work=${1:?Pass a new directory outside this checkout}
+mkdir "$work"
+work=$(cd "$work" && pwd)
+unset QML_IMPORT_PATH
+apps/home-desktop/source-kit "$work/kit"
+kit="$work/kit/src"
+# Keep the native kit pristine. Only the Wasm copy needs the static Plasma plugin.
+cp -R "$kit" "$work/wasm-src"
+kit="$work/wasm-src"
+patch_file="$PWD/experiments/home-wasm/plasma.patch"
+(cd "$kit/plasma-src" && git apply "$patch_file")
+sh "$QT_WASM/bin/qt-cmake" -G Ninja -S "$kit/apps/home-desktop" -B "$work/web" \
+  -DKIT="$kit" -DQT_HOST_PATH="$QT_HOST" -DHOME_DEVICE=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build "$work/web" --target crux-home --parallel 4
+mkdir "$work/site"
+cp "$work"/web/{crux-home.html,crux-home.js,crux-home.wasm,qtloader.js,qtlogo.svg} "$work/site/"
+python3 - "$work/site/crux-home.html" <<'PY'
+from pathlib import Path
+import sys
+page = Path(sys.argv[1])
+html = page.read_text()
+assert html.count("await qtLoad({") == 1
+page.write_text(html.replace("<head>", '<head>\n    <link rel="icon" href="data:,">')
+                .replace("await qtLoad({", 'await qtLoad({\n                    arguments: ["--day", "--calm"],'))
+PY
+echo "http://127.0.0.1:8080/crux-home.html"
+echo "python3 -m http.server 8080 --bind 127.0.0.1 --directory '$work/site'"
