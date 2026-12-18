@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Migrate recovery](apps/home-desktop/README.md#migrate-on-desktop).** Desktop Files verifies prior copies on resume and reports durable progress after injected storage errors. Recovery passed when the process stopped between saving a file and recording its checkpoint. Next exercise pausing an active copy, physical storage limits and local service permissions.
+
 **December 18 · [Files recovery](apps/home-desktop/README.md#recovery-in-the-files-preview).** Grouped moves, Trash changes, undo, redo and subtree copies now use the local API transaction. Reopening after a forced owner exit preserves the previous database state in four tested scenarios. Undo history remains session-only. Test real disk exhaustion and interrupted Migrate transfers separately.
 
 **December 18 · [Home and Files](apps/home-desktop/README.md#garden-view-preview).** The opt-in desktop preview now opens Files inside Apps. Multi-select, grouped Move, Copy and Trash, copying nested Gardens, session redo, reviewing edited notes and folder filtering are implemented. Gyro can open Files, find and draft by exact text command. Confirm changes manually. The production apps and OS are unchanged.

@@ -151,12 +151,14 @@ test('cancel removes private staging, leaving originals and verified copies alon
   const { dir, source, send, get } = await setup(t, () => {
     throw Error('stopped');
   });
+  await send('star', 1);
   const list = ['one', 'two'].map((name) => join(source, name));
   for (const f of list) fs.writeFileSync(f, f);
   await send('inspect', 0, { urls: list.map(url), folder: false });
   await send('migrate', 0, null, true);
   const reply = await send('cancel');
   assert.equal(reply.migration, null);
+  assert.equal(reply.canUndo, false);
   assert.equal(reply.rows.length, 28);
   assert.equal(get(27).type, 'File');
   assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
@@ -420,4 +422,171 @@ test('batch copies preserve imported bytes, remap cross-root links and redo toge
   const target = join(base, 'out');
   await send('export', 30, url(target));
   assert.deepEqual(fs.readFileSync(target), bytes);
+});
+
+async function interruptedMigration() {
+  const [, runtime, ownerPath, dir, source] = process.argv;
+  const { LocalGraphRuntime } = require(runtime);
+  const owner = await require(ownerPath).openFiles(runtime, dir);
+  const { rows, revision } = await owner.request({ op: 'read' });
+  const id = rows[1].id;
+  const plan = await owner.request({
+    op: 'inspect',
+    id,
+    revision,
+    value: {
+      urls: [require('node:url').pathToFileURL(source).href],
+      folder: false,
+    },
+  });
+  if (plan.error) throw Error(plan.error);
+  const create = LocalGraphRuntime.prototype.createCrux;
+  LocalGraphRuntime.prototype.createCrux = async function (...args) {
+    await create.apply(this, args);
+    process.exit(74);
+  };
+  const result = await owner.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+  });
+  throw Error(result.error || 'No create observed');
+}
+
+for (const changed of [false, true]) {
+  test(
+    'Migrate interrupted after create and before checkpoint: ' +
+      (changed ? 'refuse a renamed copy' : 'recover without the source'),
+    async (t) => {
+      const base = temp(t),
+        dir = join(base, 'profile'),
+        source = join(base, 'leaf.txt');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(source, 'original');
+      const child = require('node:child_process').spawnSync(
+        process.execPath,
+        [
+          '-e',
+          '(' +
+            interruptedMigration.toString() +
+            ')().catch(e=>{console.error(e);process.exit(1)})',
+          api,
+          require.resolve('./file-owner.cjs'),
+          dir,
+          source,
+        ],
+        { encoding: 'utf8', timeout: 15000 },
+      );
+      assert.equal(child.status, 74, child.stderr || child.stdout);
+      fs.renameSync(source, join(base, 'unplugged'));
+      if (changed) {
+        const db = await require(api).LocalGraphRuntime.open(
+          join(dir, 'files.db'),
+        );
+        try {
+          const row = await db.get('SELECT id FROM cruxes WHERE title=?', [
+            'leaf.txt',
+          ]);
+          await db.updateCrux(row.id, { title: 'Renamed' });
+        } finally {
+          await db.close();
+        }
+      }
+      const owner = await openFiles(api, dir);
+      t.after(() => owner.close());
+      const before = await owner.request({ op: 'read' });
+      assert.equal(before.migration.completed, 0);
+      assert.equal(before.rows.length, 28);
+      const after = await owner.request({
+        op: 'migrate',
+        id: before.rows[1].id,
+        revision: before.revision,
+      });
+      assert.equal(after.rows.length, 28);
+      assert.equal(after.rows[27].id, before.rows[27].id);
+      if (changed) {
+        assert.match(after.error, /changed/);
+        assert.equal(after.migration.completed, 0);
+        const cancel = await owner.request({
+          op: 'cancel',
+          revision: after.revision,
+        });
+        assert.ifError(cancel.error);
+        assert.equal(cancel.rows[27].title, 'Renamed');
+      } else {
+        assert.ifError(after.error);
+        assert.equal(after.migration, null);
+        const read = await owner.request({
+          op: 'preview',
+          id: after.rows[27].id,
+          revision: after.revision,
+        });
+        assert.equal(read.text, 'original');
+      }
+    },
+  );
+}
+
+for (const code of ['ENOSPC', 'SQLITE_FULL'])
+  test(
+    'Migrate reports only durable progress after ' + code + ' at checkpoint',
+    async (t) => {
+      const { source, send, restart, get } = await setup(t);
+      const file = join(source, 'one.txt');
+      fs.writeFileSync(file, 'original');
+      await send('inspect', 1, { urls: [url(file)], folder: false });
+      const proto = require(api).LocalGraphRuntime.prototype,
+        put = proto.putSetting;
+      const stub = t.mock.method(
+        proto,
+        'putSetting',
+        async function (key, value) {
+          if (
+            key === require('./migrate.cjs').key &&
+            JSON.parse(value).completed === 1
+          )
+            throw Object.assign(Error('disk full'), { code });
+          return put.call(this, key, value);
+        },
+      );
+      const result = await send('migrate', 1, null, true);
+      stub.mock.restore();
+      assert.equal(result.migration.completed, 0);
+      assert.match(result.error, /space/i);
+      const id = get(27).id;
+      await restart();
+      assert.equal((await send('read')).migration.completed, 0);
+      assert.equal((await send('migrate', 1)).rows.length, 28);
+      assert.equal(get(27).id, id);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'original');
+    },
+  );
+
+test('Migrate verifies completed copies before importing remaining sources', async (t) => {
+  const { dir, source, send, restart } = await setup(t, () => {
+    throw Error('stop');
+  });
+  const files = ['a.txt', 'b.txt'].map((name) => join(source, name));
+  for (const file of files) fs.writeFileSync(file, file);
+  await send('inspect', 1, { urls: files.map(url), folder: false });
+  const stopped = await send('migrate', 1, null, true);
+  assert.equal(stopped.migration.completed, 1);
+  const key = require('node:crypto')
+    .createHash('sha256')
+    .update(files[0])
+    .digest('hex');
+  const blob = join(dir, 'objects', key);
+  assert.equal(fs.readFileSync(blob, 'utf8'), files[0]);
+  fs.writeFileSync(blob, 'damaged');
+  await restart();
+  const retry = await send('migrate', 1, null, true);
+  assert.equal(retry.rows.length, 28);
+  assert.equal(retry.migration.completed, 1);
+  fs.writeFileSync(blob, files[0]);
+  fs.writeFileSync(files[1], 'replacement');
+  const changed = await send('migrate', 1, null, true);
+  assert.equal(changed.rows.length, 28);
+  assert.equal(changed.migration.completed, 1);
+  await send('cancel');
+  assert.equal(fs.readFileSync(files[1], 'utf8'), 'replacement');
 });

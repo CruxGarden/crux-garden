@@ -203,9 +203,15 @@ You can also drop regular files from one folder into Files.
 Review the destination and counts, then choose **Copy and verify**. Keep
 the source connected. Folders containing files become Gardens. Files become
 Cruxes with the original bytes. Checkpoints reserve identities and verify the
-stored bytes before advancing. Reopen after an interruption and choose Resume,
-or keep the completed items. Undo is session-only and clears after a completed
-migration. Nothing permanently empties Trash here.
+stored bytes before advancing. Starting the copy clears session Undo and Redo.
+Nothing permanently empties Trash here.
+
+After an interruption, reopen Files and choose **Resume**. The owner verifies
+previous copies against their original location, identity and content, including
+a copy saved just before the interruption. Only the remaining files need the
+source. If storage fills, make room and retry. If a copy or source changed,
+choose **Keep completed copies** and review the destination before selecting
+the remaining files again. Starting a new job reserves new identities.
 
 Use test copies. Limit each batch to 500 regular files from one folder or one
 folder tree, 32 MiB each. The profile holds 1,024 items including Trash. Empty

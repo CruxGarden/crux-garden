@@ -636,6 +636,8 @@ async function openFiles(runtime, dir, progress = () => {}) {
           requireOk(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
+          // A partial import can change a subtree referenced by older undo commands.
+          undo.length = redo.length = 0;
           pending = job;
           await migration.transfer({
             job,
@@ -648,7 +650,6 @@ async function openFiles(runtime, dir, progress = () => {}) {
           });
           focus = job.destination;
           pending = staged = null;
-          undo.length = redo.length = 0;
         } else if (pending || staged)
           throw Error('Finish or dismiss the migration first.');
         else if (msg.op === 'undo' || msg.op === 'redo') {
@@ -688,9 +689,11 @@ async function openFiles(runtime, dir, progress = () => {}) {
         error =
           e.code === 'EEXIST'
             ? 'Choose another name. A file already exists there.'
-            : e.code
-              ? 'Could not complete the file operation.'
-              : e.message;
+            : ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes(e.code)
+              ? 'Free up space on this device and try again.'
+              : e.code
+                ? 'Could not complete the file operation.'
+                : e.message;
       }
       await refresh();
       return answer(focus, error);

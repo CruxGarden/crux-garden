@@ -95,12 +95,48 @@ function cleanup(dir, job) {
   fs.rmSync(stage, { recursive: true, force: true });
 }
 async function transfer({ job, db, dir, scope, store, put, progress }) {
+  const through = job.completed;
+  if (
+    !Number.isSafeInteger(through) ||
+    through < 0 ||
+    through > job.entries.length
+  )
+    throw Error('Invalid migration checkpoint.');
   const stage = staging(dir, job);
   await db.putSetting(key, JSON.stringify(job));
-  for (const entry of job.entries.slice(job.completed)) {
+  // Checkpointed copies still need to exist and verify. Only the first
+  // outstanding ID can have committed just before a process interruption.
+  for (const [index, entry] of job.entries.entries()) {
     const { id, title, parent, file } = entry;
-    const prior = await db.get('SELECT id FROM cruxes WHERE id=?', [id]);
-    if (!prior) {
+    const prior = await db.get(
+      'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
+      [id],
+    );
+    if (prior) {
+      const origin = JSON.parse(prior.meta || '{}')?.files;
+      const parents = await db.gardenParents(id);
+      if (
+        index > through ||
+        prior.deleted ||
+        prior.author_id !== scope.authorId ||
+        prior.home_id !== scope.homeId ||
+        prior.title !== title ||
+        prior.kind !== (file ? 'page' : 'garden') ||
+        parents.length !== 1 ||
+        parents[0].id !== parent ||
+        (file &&
+          (origin?.job !== job.job ||
+            origin.source !== file.path ||
+            origin.sha256 !== file.sha256))
+      )
+        throw Error(
+          'A migrated item changed. Review the copies before starting again.',
+        );
+    } else {
+      if (index < through)
+        throw Error(
+          'A migrated item is missing. Review the copies before starting again.',
+        );
       const input = {
         ...scope,
         id,
@@ -145,10 +181,13 @@ async function transfer({ job, db, dir, scope, store, put, progress }) {
         createHash('sha256').update(saved.bytes).digest('hex') !== file.sha256
       )
         throw Error('Could not verify stored bytes.');
-      fs.rmSync(await checkedPath(stage, file.path, true), { force: true });
     }
-    job.completed++;
-    await db.putSetting(key, JSON.stringify(job));
+    if (index < through) continue;
+    if (file)
+      fs.rmSync(await checkedPath(stage, file.path, true), { force: true });
+    const completed = index + 1;
+    await db.putSetting(key, JSON.stringify({ ...job, completed }));
+    job.completed = completed;
     progress(job.completed, job.entries.length);
   }
   cleanup(dir, job);
