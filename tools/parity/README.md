@@ -185,3 +185,13 @@ The eventual in-app Build view should let a user inspect prerequisites,
 choose a target, run a reviewed job, see failures and replay a failing test
 or give it to an agent. Opening or previewing a Crux must never start a job.
 The interactive Build view and worker scheduling are still proposals.
+
+## Home as a Garden
+
+`npm run --silent parity -- check --feature home-navigation` installs a fresh
+service kit on macOS and opens an isolated Garden. The Qt probe reads Home's
+members from the map, visits Apps, returns to the same note and opens it in
+Files. The required target is Qt desktop. The browser Files client and mobile
+trials do not yet implement this complete journey. Keep those six observations
+planned until there is a runner on each client. The older `garden-view` checks
+exercise the sample and separate mobile logic.
