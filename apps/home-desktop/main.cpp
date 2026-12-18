@@ -16,6 +16,10 @@
 #include "FrameStats.h"
 #include "DisplayClock.h"
 #include "demo-check.h"
+#ifdef HOME_SERVICE
+#include <QShortcut>
+#include "garden-view/HomeCheck.h"
+#endif
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
 #endif
@@ -37,6 +41,12 @@ bool reducedMotion() { return false; }
 #endif
 
 int main(int argc, char **argv) {
+#ifdef HOME_SERVICE
+    if (argc==2 && std::strcmp(argv[1],"--check-home-service")==0) {
+        QCoreApplication app(argc,argv);
+        return checkHomeService(app);
+    }
+#endif
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
         std::puts(HOME_VERSION);
         return 0;
@@ -178,17 +188,41 @@ int main(int argc, char **argv) {
     const int textureWidth = args.contains("--eco") ? 800 : args.contains("--hd") ? 1920 : 1280;
     context->setContextProperty("maxGardenWidth", textureWidth);
 #ifdef HOME_GARDEN_VIEW
+#ifdef HOME_SERVICE
+    // Preserve the regular Home path, including the OS health signal, audio and idle.
+    const bool personal = !capture && !args.contains("--smoke-test") && !args.contains("--check-demo")
+        && !args.contains("--check-device") && !args.contains("--audio-check") && !idleTour;
+    if (args.contains("--home-files") || args.contains("--home-files-check")
+        || args.contains("--garden-view") || args.contains("--view-check")
+        || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
+        return runGardenView(app, engine, args, controls);
+    const auto location=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    FileSession session(!personal || location.isEmpty() ? QString() : location+"/Home-v1");
+    context->setContextProperty("fileSession",&session);
+    context->setContextProperty("fileMode",true);
+    context->setContextProperty("fixedClock",false);
+    context->setContextProperty("orbitCapture",false);
+    context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
+    if (personal && !session.launch()) qWarning() << "Home storage unavailable, check for an existing Home session";
+#else
     if ((!capture && !args.contains("--smoke-test") && !args.contains("--check-demo"))
         || args.contains("--home-files") || args.contains("--home-files-check")
         || args.contains("--garden-view") || args.contains("--view-check")
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
         return runGardenView(app, engine, args, controls);
 #endif
+#endif
     engine.load(QUrl("qrc:/Home.qml"));
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
+#if defined(HOME_SERVICE) && !defined(HOME_DEVICE)
+    if (personal) {
+        auto *browser=new QShortcut(QKeySequence("Ctrl+Shift+B"),window);
+        QObject::connect(browser,&QShortcut::activated,&session,&FileSession::openBrowser);
+    }
+#endif
     window->setMinimumSize({480, 270});
     controls.attach(window);
 #ifdef HOME_NAVIGATION

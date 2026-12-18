@@ -4,6 +4,9 @@ on:
   push:
     branches: ['codex/**', main]
     paths:
+      - 'apps/home-web/**'
+      - 'tools/home-runtime/**'
+      - 'packages/migration-engine/src/files.ts'
       - 'tools/distribution/ubuntu-deps'
       - 'experiments/plasma-daylight/scene.patch'
       - 'os/poc/**'
@@ -17,6 +20,7 @@ on:
       - 'apps/home-desktop/*.h'
       - 'apps/home-desktop/CMakeLists.txt'
       - 'apps/home-desktop/source-kit'
+      - 'apps/home-desktop/garden-view/**'
       - 'apps/home-desktop/ControlFrost.qml'
       - 'apps/home-desktop/licenses/**'
       - 'apps/gyro/native/**'

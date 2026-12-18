@@ -1,0 +1,15 @@
+{
+  "name": "crux-home-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@cruxgarden/local-api": "https://raw.githubusercontent.com/CruxGarden/app/7765d49d90e07fe90de087d98b617fc03342a407/electron/vendor/cruxgarden-local-api-0.0.0-unification.r849c39af01b0.h74ff9386.tgz",
+    "better-sqlite3": "13.0.3"
+  },
+  "overrides": {
+    "js-yaml": "5.6.0"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

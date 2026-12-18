@@ -5,4 +5,7 @@ cd "$1"
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build out --target crux-home -j 4
 cmake --install out --prefix "$PWD/payload/usr"
+if [[ -f runtime/home.cjs ]]; then
+  "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-service
+fi
 os/poc/update/install "$PWD/payload"

@@ -181,8 +181,17 @@ Item {
                    expectedParent:i?rows[rows[i].parent].id:""}
         if (!fileSession.send(msg)) unavailable()
     }
+    // Never replace an open draft. The owner checks its original revision on save.
+    property bool externalChange:false
+    readonly property bool canRefresh:externalChange && !busy && !offline && !sheet.visible && !job && !review.visible && !selecting
+    onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
+        if (!ui.canRefresh) return
+        ui.externalChange=false
+        ui.apply("read",0,null,ui.chosen)
+    })
     Connections {
         target:fileSession
+        function onChanged(){ui.externalChange=true}
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
         function onProgress(done,total){ui.notice="Verifying  "+done+" of "+total}
         function onResult(reply) {
@@ -236,6 +245,10 @@ Item {
             if (ui.command==="migrate") ui.toast("Migration verified")
             if (ui.command==="move" && ui.cutting) ui.clipboard=-1
             if (["layout","before","star","cancel"].includes(ui.command)) return
+            if (ui.command==="read") {
+                if (host.expanded) ui.preview(ui.chosen)
+                return
+            }
             const at=ui.remembered>=0?ui.remembered:ui.rows.findIndex(x=>x.id===reply.focus)
             ui.visit(Math.max(0,at))
         }
@@ -282,6 +295,7 @@ Item {
         if(label==="Gyro in Files") {menu(label,0);return}
         if (["New Crux","New Garden","Rename","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
+        if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
         if(label==="Make Garden") apply("grow",i,true,i)
         if(label==="Move to Trash" || label==="Restore") apply("trash",i,null,-1)
@@ -309,6 +323,7 @@ Item {
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard>=0?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
               .concat(fixedClock?[]:["Gyro in Files"])
+              .concat(fileSession.browserAvailable?["Open in browser"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]

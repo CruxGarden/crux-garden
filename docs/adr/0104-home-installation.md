@@ -1,0 +1,19 @@
+# 0104 · One Home installation for desktop and browser
+
+**December 18, 2026 · Accepted for the local preview.**
+
+## Decision
+
+Install the [Qt desktop](../../apps/home-desktop/README.md#one-home-installation), the local Crux Garden API and the compiled React client together. The API owns one local Garden. Qt starts the service at launch and connects over private pipes. The browser receives assets and a limited Files API on an ephemeral loopback port. Both use the same serialized commands, revisions, SQLite database and content-addressed Blob Store. A new personal profile has an empty root Garden.
+
+The API bundle contains the actual [LocalGraphRuntime](https://github.com/CruxGarden/api/tree/849c39af01b04428a0acd228a2161b18a749ded5/src/local). The [build](../../tools/home-runtime/build.mjs) checks the API source revision, and npm checks the archive integrity. The hosted authentication, publishing, sync and inference services are outside this package.
+
+## Why
+
+Separate databases would need reconciliation whenever a user moved between the two views. Giving a web page the entire desktop command channel would also give it native file import and export capabilities. A shared command layer with an explicit browser allowlist keeps those operations behind the desktop file pickers. Stale writes require review. Clients must preserve unsaved text.
+
+## Boundaries
+
+Home starts and stops with the desktop process in this preview. A fresh launch gives the browser a new grant. The service accepts only the exact loopback host and port. The browser removes the grant from its URL and retains it in session storage. Treat the launch URL like a credential. The OS console uses the same owner and hides the browser action.
+
+Distribute Swift and Kotlin clients separately through their respective stores. Remote devices require explicit pairing, per-member and per-device permissions, revocation, and transport tests before enabling access beyond this computer. A background service that survives desktop exit also needs its own login, update and recovery behavior. Those are separate milestones.

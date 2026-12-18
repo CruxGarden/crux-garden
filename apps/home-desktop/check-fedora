@@ -3,7 +3,7 @@
 set -euo pipefail
 dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
   qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
-  python3 nodejs22 gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
+  python3 nodejs22 git gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
 
 package() {
   cmake -S apps/home-desktop -B build -G Ninja -DKIT=/work/kit \
@@ -19,6 +19,7 @@ check() {
   test "$(rpm -q --qf '%{VERSION}' crux-garden-home-preview)" = "0.1.$1"
   test "$(crux-home --version)" = "0.1.$1"
   crux-home --check-scene
+  crux-home --check-home-service
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-demo
   test -s /usr/lib/crux-home/licenses/LGPL-3.0.txt
   grep -qx retained "$HOME/.config/home-test/marker"

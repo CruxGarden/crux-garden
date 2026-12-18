@@ -15,6 +15,14 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## One Home installation
+
+Open **Apps → Files**. The **+** menu creates a Garden or Crux. Use **More actions (…) → Open in browser** to work in the same Garden from this computer. The desktop shortcut is **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere. Keep Home running. Reopen the browser from Home after a restart.
+
+Create a Garden in Qt and open it in the browser. Save a note in that Garden. It should appear in Files. Edit it on the desktop and the browser should refresh within a few seconds. A conflict leaves your draft available to copy. Back up important material separately.
+
+This first API-backed view supports browsing, creating Gardens and creating and editing notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. It starts empty and leaves earlier sample profiles alone. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
+
 ## Shared device build
 
 [Crux Garden OS](../../docs/projects/os/README.md#shared-native-home) compiles this same CMake target from the [device source archive](../../os/poc/README.md#rebuild-the-source-kit) with `HOME_DEVICE=ON`. Shared scene changes belong here or in [Plasma Garden](../../experiments/plasma-garden/README.md). Keep system power and session hooks in the device build. Its executable retains the name `gyro` for the update health service.
@@ -28,9 +36,20 @@ npm ci
 out=$(mktemp -d)
 python3 -m venv "$out/tools"
 "$out/tools/bin/pip" install numpy==2.2.6
-PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit"
+PATH="$out/tools/bin:$PATH" apps/home-desktop/source-kit "$out/kit" --home-service
 cmake -G Ninja -S apps/home-desktop -B "$out/build" -DKIT="$out/kit/src" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out/build" --target crux-home --parallel 4
+```
+
+The service kit uses the separate lockfile in [tools/home-runtime](../../tools/home-runtime/package.json). The packaging workflow includes this kit, as does `--device`. Omitting both options builds a scene-only kit for experiments. Mac and Windows use a bundled Node executable. Fedora uses nodejs22. Each installation receives one SQLite addon matching the target.
+
+Run the following checks against an isolated service. The installed executable also takes `--check-home-service` without a display and `--home-files-check` with Qt graphics. Both use temporary profiles.
+
+```sh
+export HOME_RUNTIME="$out/kit/src/runtime"
+node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+node --test tools/home-runtime/{home,browser}.test.cjs
+FILES_API="$HOME_RUNTIME" node --test apps/home-desktop/garden-view/file-owner.test.cjs
 ```
 
 Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
@@ -139,7 +158,7 @@ The controller keeps focus and history locally, sends IDs to the owner and chang
 
 ## Garden View preview
 
-The opt-in **Files** preview uses a separate local profile. On first launch it
+The separate development build with `HOME_GARDEN_VIEW=ON` and a scene-only kit uses a separate local profile. On first launch it
 seeds 27 sample items including the root. The five collections, artwork, short
 descriptions and reference links are examples. Notes and imported files use
 the local API, SQLite and a content-addressed Blob Store. They persist between

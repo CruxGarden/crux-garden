@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [One Home installation](docs/adr/0104-home-installation.md).** Qt Files and the packaged React client now share the local API on the same computer. The [Mac preview recipe](apps/home-desktop/README.md#one-home-installation) covers the first working flow. Keep production rollout gated on dependency review and platform checks. Next connect the remaining Home surfaces to real content, then address background service lifetime and remote pairing. iOS and Android remain separate app distributions.
+
 **December 18 · Cross-platform Home.** [Draft PR #9](https://github.com/CruxGarden/crux-garden/pull/9) brings the four client previews together with [Parity from npm](https://www.npmjs.com/package/@cruxgarden/parity/v/0.1.0-alpha.1). Qt is the primary implementation. The SwiftUI and Kotlin navigation trials use the sample Garden. React covers lighting, with web Garden navigation still planned. The separate [Qt WebAssembly experiment](https://github.com/CruxGarden/crux-garden/tree/codex/home-wasm) remains independent of the React target.
 
 **December 18 · [Remote Task permissions](experiments/remote-task/README.md#home-permissions-in-the-trial).** The local experiment now checks both member and device permissions. AI Off pauses simulated work while leaving authorized draft reads available. Restoring permissions or enabling AI cannot restart work through a queued command. Both direct and relay tests rejected a revoked device and an out-of-scope note on existing connections and after reconnect. Remote access remains experimental and separate from the Home download.

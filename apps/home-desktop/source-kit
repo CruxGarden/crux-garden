@@ -16,13 +16,20 @@ python3 experiments/plasma-garden/prepare.py --desktop "$base/src" "$dest/src"
 # the two forest passes, Gyro and the Mood from this exact kit.
 scene="$PWD/experiments/plasma-daylight/scene.patch"
 (cd "$dest/src" && git apply --whitespace=error "$scene")
-if [[ ${2:-} == --device ]]; then
+service=${2:-}
+if [[ $service == --device ]]; then
   mkdir -p "$dest/src/os/release"
   cp -R os/poc "$dest/src/os/"
   cp os/release/build-guest "$dest/src/os/release/"
   set -- os
 else
   set --
+fi
+if [[ $service == --device || $service == --home-service ]]; then
+  npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+  node tools/home-runtime/build.mjs "$dest/src"
+  HOME_RUNTIME="$dest/src/runtime" node --test tools/home-runtime/home.test.cjs
+  set -- "$@" runtime
 fi
 mkdir -p "$dest/src/packages/migration-engine/src"
 cp packages/migration-engine/src/files.ts "$dest/src/packages/migration-engine/src/"

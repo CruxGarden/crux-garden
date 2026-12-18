@@ -21,7 +21,7 @@
 @@ -256,4 +256,5 @@
      function openExample(index) {
          if(!headerEnabled || activeTab===0 || index<0 || index>=examples.length) return
-+        if(index===4 && !showingDemo && !capture) { openFiles(""); return }
++        if(index===4 && !showingDemo && !capture && !args.includes("--check-demo")) { openFiles(""); return }
          if(activeTab===2) appIndex=index-4
          else libraryIndex=index
 @@ -272,5 +273,5 @@

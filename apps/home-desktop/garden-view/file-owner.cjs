@@ -1,5 +1,5 @@
-// Trusted desktop host. The only writer is LocalGraphRuntime. No HTTP or
-// executable Garden content. File URLs come from the native pickers.
+// Trusted command layer. The only writer is LocalGraphRuntime. Do not expose
+// its full surface to HTTP. File URLs come from the native pickers.
 const fs = require('node:fs');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
@@ -77,6 +77,7 @@ async function openFiles(
   dir,
   progress = () => {},
   gyroLimit = () => 'off',
+  demo = true,
 ) {
   const { LocalGraphRuntime } = require(runtime);
   const filename = path.join(dir, 'files.db'),
@@ -111,11 +112,13 @@ async function openFiles(
     const seedKey = 'files:seed:1';
     const ids = settings[seedKey]
       ? JSON.parse(settings[seedKey])
-      : sample.map((r, i) => (i ? randomUUID() : root));
+      : demo
+        ? sample.map((r, i) => (i ? randomUUID() : root))
+        : [root];
     requireOk(ids[0] === root && (state === 'creating' || settings[seedKey]));
     if (state === 'creating') {
       if (!settings[seedKey]) await db.putSetting(seedKey, JSON.stringify(ids));
-      for (let i = 1; i < sample.length; i++) {
+      for (let i = 1; i < ids.length; i++) {
         const r = sample[i],
           id = ids[i];
         if (await db.get('SELECT id FROM cruxes WHERE id=?', [id])) continue;
@@ -794,7 +797,48 @@ async function openFiles(
     throw e;
   }
 }
-module.exports = { openFiles };
+async function serve(owner) {
+  // Keep a single writer. A one-way pause may arrive before the current
+  // request replies, even in the same input chunk as the migrate command.
+  const lines = createInterface({ input: process.stdin });
+  let transfer, failure;
+  let response = Promise.resolve();
+  try {
+    for await (const line of lines) {
+      const msg = JSON.parse(line);
+      if (msg.op === 'pause') {
+        if (transfer && transfer.revision === msg.revision)
+          transfer.control.abort();
+        continue;
+      }
+      await response;
+      if (failure) break;
+      if (msg.op === 'gyro') {
+        process.stdout.write(
+          JSON.stringify(await owner.gyro(msg.value, msg.revision)) + '\n',
+        );
+        continue;
+      }
+      if (msg.op === 'migrate')
+        transfer = { revision: msg.revision, control: new AbortController() };
+      response = owner
+        .request(msg, transfer?.control.signal)
+        .then((reply) => {
+          transfer = undefined;
+          process.stdout.write(JSON.stringify(reply) + '\n');
+        })
+        .catch((error) => {
+          failure = error;
+          lines.close();
+        });
+    }
+  } finally {
+    await response;
+    await owner.close();
+  }
+  if (failure) throw failure;
+}
+module.exports = { openFiles, serve };
 if (require.main === module) {
   console.log = console.info = console.debug = console.error;
   (async () => {
@@ -805,45 +849,7 @@ if (require.main === module) {
         process.stdout.write(JSON.stringify({ done, total }) + '\n'),
       () => process.argv[4],
     );
-    // Keep a single writer. A one-way pause may arrive before the current
-    // request replies, even in the same input chunk as the migrate command.
-    const lines = createInterface({ input: process.stdin });
-    let transfer, failure;
-    let response = Promise.resolve();
-    try {
-      for await (const line of lines) {
-        const msg = JSON.parse(line);
-        if (msg.op === 'pause') {
-          if (transfer && transfer.revision === msg.revision)
-            transfer.control.abort();
-          continue;
-        }
-        await response;
-        if (failure) break;
-        if (msg.op === 'gyro') {
-          process.stdout.write(
-            JSON.stringify(owner.gyro(msg.value, msg.revision)) + '\n',
-          );
-          continue;
-        }
-        if (msg.op === 'migrate')
-          transfer = { revision: msg.revision, control: new AbortController() };
-        response = owner
-          .request(msg, transfer?.control.signal)
-          .then((reply) => {
-            transfer = undefined;
-            process.stdout.write(JSON.stringify(reply) + '\n');
-          })
-          .catch((error) => {
-            failure = error;
-            lines.close();
-          });
-      }
-    } finally {
-      await response;
-      await owner.close();
-    }
-    if (failure) throw failure;
+    await serve(owner);
   })().catch((e) => {
     console.error(e.message);
     process.exitCode = 1;

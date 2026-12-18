@@ -34,8 +34,15 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
         if (!sample.open(QIODevice::NewOnly | QIODevice::WriteOnly) || sample.write("fixture") != 7) return 32;
         engine.rootContext()->setContextProperty("checkSource", QUrl::fromLocalFile(sample.fileName()).toString());
     }
+#ifdef HOME_SERVICE
+    const QString profile="/Home-v1";
+    if (!verify && !film && !check)
+        engine.rootContext()->setContextProperty("gardenSample", QVariantList{data.first().toVariant()});
+#else
+    const QString profile="/GardenFiles-v1";
+#endif
     FileSession session(verify ? scratch->filePath("profile") :
-                        check || film || location.isEmpty() ? QString() : location+"/GardenFiles-v1");
+                        check || film || location.isEmpty() ? QString() : location+profile);
     engine.rootContext()->setContextProperty("fileSession", &session);
     engine.rootContext()->setContextProperty("fileMode", files || (!check && !film));
     engine.load(QUrl(embedded ? "qrc:/Home.qml" : "qrc:/GardenWindow.qml"));
