@@ -110,14 +110,14 @@ async function openFiles(
       authorId: settings['cruxgarden:local:authorId'],
       homeId: settings['cruxgarden:local:homeId'],
     };
-    const shell = demo ? null : await installHome(db, scope, homeId, settings);
-    const root = shell?.filesRoot ?? homeId;
     const seedKey = 'files:seed:1';
-    const ids = settings[seedKey]
-      ? JSON.parse(settings[seedKey])
-      : demo
-        ? sample.map((r, i) => (i ? randomUUID() : root))
-        : [root];
+    const seed = settings[seedKey] && JSON.parse(settings[seedKey]);
+    const shell = demo
+      ? null
+      : await installHome(db, scope, homeId, settings, seed?.[0]);
+    const root = shell?.filesRoot ?? homeId;
+    const ids =
+      seed ?? (demo ? sample.map((r, i) => (i ? randomUUID() : root)) : [root]);
     requireOk(ids[0] === root && (state === 'creating' || settings[seedKey]));
     if (state === 'creating') {
       if (!settings[seedKey]) await db.putSetting(seedKey, JSON.stringify(ids));

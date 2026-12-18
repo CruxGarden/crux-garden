@@ -1064,3 +1064,24 @@ test('Migrate keeps verified copies if an older checkpoint lacks folder identiti
   for (const file of paths)
     assert.equal(fs.readFileSync(file, 'utf8'), 'sample');
 });
+
+test('an initialized but empty Files profile keeps its root when Home installs destinations', async (t) => {
+  const dir = temp(t);
+  const { LocalGraphRuntime } = require(api);
+  const db = await LocalGraphRuntime.create(join(dir, 'files.db'));
+  const { id } = await db.enterLocalGarden();
+  await db.putSetting('files:seed:1', JSON.stringify([id]));
+  await db.close();
+  fs.writeFileSync(join(dir, 'files.version'), '1');
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  t.after(() => owner.close());
+  const { rows } = await owner.request({ op: 'read' });
+  assert.equal(rows[0].id, id);
+  assert.equal(rows[0].modifiable, false);
+  const { ids } = await owner.navigate({ v: 1, id: 1, op: 'hello' });
+  assert.equal(ids.home, id);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    [id, ids.library],
+  );
+});

@@ -16,18 +16,16 @@ const catalog = [
   ['smartHome', 'Smart Home', 'apps'],
 ];
 
-async function installHome(db, scope, home, settings) {
+async function installHome(db, scope, home, settings, existingRoot) {
   const key = 'home:destinations:1';
   let plan = settings[key] && JSON.parse(settings[key]);
   if (!plan) {
-    // Keep pre-existing top-level work reachable at the same IDs and paths.
-    const previous = await db.get(
-      'SELECT id FROM cruxes WHERE home_id=? AND author_id=? AND id<>? LIMIT 1',
-      [scope.homeId, scope.authorId, home],
-    );
+    // An existing Files profile has a durable root even if it is empty.
+    if (existingRoot !== undefined && existingRoot !== home)
+      throw Error('Unexpected Files root');
     const ids = { home };
     for (const [role] of catalog) ids[role] = randomUUID();
-    plan = { ids, filesRoot: previous ? home : ids.library };
+    plan = { ids, filesRoot: existingRoot ?? ids.library };
     await db.putSetting(key, JSON.stringify(plan));
   }
   const { ids, filesRoot } = plan;
