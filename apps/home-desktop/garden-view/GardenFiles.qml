@@ -92,6 +92,7 @@ Item {
         if (!rows[index].garden) host.showCrux(true)
     }
     function openRequest(request) {
+        if (!request && collection && !editing) selected()
         if (!request || offline) return
         if (busy) { pendingRequest=request; return }
         if (job || editing || host.expanded) return

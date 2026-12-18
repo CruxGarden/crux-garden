@@ -1,0 +1,34 @@
+"""Check personal Files against a fresh, disposable Home service."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from probes import PROBES, run
+
+
+def observe(work, target):
+    args = []
+    if target == 'ios':
+        model = 'apps/home-ios/GardenNavigation.swift'
+        run('xcrun', '--sdk', 'iphoneos', 'swiftc', '-target', 'arm64-apple-ios17.0', '-typecheck', model)
+        run('swiftc', model, PROBES / 'files/main.swift', '-o', work / 'files')
+        args = [work / 'files']
+    elif target == 'android':
+        compiler = ['bash', os.environ['KOTLINC']] if 'KOTLINC' in os.environ else ['kotlinc']
+        run(*compiler, 'apps/home-android/GardenNavigation.kt', PROBES / 'files/Files.kt',
+            '-include-runtime', '-d', work / 'files.jar')
+        args = ['java', '-jar', work / 'files.jar']
+    elif target != 'web':
+        raise ValueError('Unknown Files client')
+    run('apps/home-desktop/source-kit', work / 'kit', '--home-service')
+    output = run('node', 'tools/parity/files.cjs', work / 'kit/src/runtime', work / 'data', target, *args)
+    report, = [json.loads(line[6:]) for line in output.splitlines() if line.startswith('FILES ')]
+    return report
+
+
+if __name__ == '__main__':
+    request = json.load(sys.stdin)
+    with tempfile.TemporaryDirectory() as scratch:
+        data = observe(Path(scratch), request['target'])
+        print(json.dumps({name: data[name] for name in request['tests']}))

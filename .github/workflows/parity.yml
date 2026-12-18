@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/parity.yml'
       - 'apps/home-*/**'
+      - 'tools/home-runtime/**'
       - 'apps/gyro/**'
       - 'experiments/home-studies/**'
       - 'experiments/plasma-daylight/**'
@@ -51,6 +52,10 @@ jobs:
           source "$RUNNER_TEMP/sdk/bin/activate"
           python -m pip install aqtinstall==3.3.0 numpy==2.2.6 ninja
           aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
+      - name: Prepare the packaged browser client test
+        run: |
+          npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+          node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
       - name: Run registered checks and retain planned gaps
         run: |
           source "$RUNNER_TEMP/sdk/bin/activate"

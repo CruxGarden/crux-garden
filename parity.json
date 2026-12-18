@@ -187,6 +187,39 @@
         "-B",
         "tools/parity/home_navigation.py"
       ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "web",
+      "environment": "Chromium · React · disposable Home API",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/files.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift model on macOS · iOS typecheck · disposable Home API",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/files.py"
+      ]
+    },
+    {
+      "feature": "personal-files",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin model on JVM · disposable Home API",
+      "command": [
+        "python3",
+        "-B",
+        "tools/parity/files.py"
+      ]
     }
   ]
 }

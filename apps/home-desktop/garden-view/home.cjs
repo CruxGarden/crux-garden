@@ -18,6 +18,8 @@ function snapshot({ rows, revision, focus }) {
       parent: rows[row.parent]?.id ?? null,
       title: row.title,
       garden: row.garden,
+      modifiable: row.modifiable === true,
+      canCreate: row.canCreate === true,
       text: note ? row.description : undefined,
     });
   }
@@ -28,6 +30,49 @@ async function browserCommand(owner, input, tag) {
   const state = await owner.request({ op: 'read' });
   if (!input && tag === '"' + state.revision + '"') return [304];
   if (!input) return [200, snapshot(state)];
+  if (['move', 'trash', 'restore', 'rename'].includes(input.op)) {
+    // Re-resolve both ends against this revision. Restore never takes a
+    // destination, and cannot toggle a visible Crux back into Trash.
+    const { op, id, parent, revision } = input;
+    if (![id, parent, revision].every((x) => typeof x === 'string'))
+      return [400];
+    if (revision !== state.revision || state.migration) return [409];
+    const { items } = snapshot(state);
+    const row = state.rows.find((r) => r.id === id);
+    if (
+      !row?.modifiable ||
+      row.trashed !== (op === 'restore') ||
+      state.rows[row.parent]?.id !== parent ||
+      !items.some((item) => item.id === parent)
+    )
+      return [404];
+    let value;
+    if (op === 'move') {
+      if (
+        input.to === parent ||
+        !items.some((item) => item.id === input.to && item.canCreate)
+      )
+        return [400];
+      value = input.to;
+    }
+    if (op === 'rename') {
+      if (
+        typeof input.title !== 'string' ||
+        !input.title.trim() ||
+        input.title.length > 120
+      )
+        return [400];
+      value = { title: input.title };
+    }
+    const changed = await owner.request({
+      op: op === 'restore' ? 'trash' : op,
+      id,
+      revision,
+      expectedParent: parent,
+      value,
+    });
+    return changed.error ? [422] : [200, snapshot(changed)];
+  }
   if (
     !['create', 'edit'].includes(input.op) ||
     typeof input.id !== 'string' ||
@@ -41,7 +86,7 @@ async function browserCommand(owner, input, tag) {
   let value = input.text;
   if (input.op === 'create') {
     if (
-      !target.garden ||
+      !target.canCreate ||
       typeof input.title !== 'string' ||
       !input.title.trim() ||
       input.title.length > 120 ||
