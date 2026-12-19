@@ -404,10 +404,12 @@ async function inspect(
       if (remote) {
         stage ??= staging(profile, job);
         job.cloud.physical = updates.physical;
-        // Keep issue names out of persistent checkpoints. Commit only the
-        // verified digest pairs, without rewriting them for every copied file.
+        // Keep names out of per-entry checkpoints. Hold the immutable
+        // outcomes beside the inventory until all new copies verify.
         Object.defineProperty(job, 'issues', { value: remote.issues });
         job.cloud.links = writePage(stage, 'links', updates.links);
+        if (remote.outcomes.length)
+          job.cloud.outcomes = writePage(stage, 'outcomes', remote.outcomes);
         job.space = budget(profile, job.length, 2 * job.bytes);
         if ((await dropbox.account(remote.client)) !== job.cloud.source)
           throw Error('Reconnect Dropbox.');
@@ -542,9 +544,19 @@ async function prepareDropbox(job, dir, stage, client, service, signal) {
   return true;
 }
 
+function cloudInventory(stage, cloud) {
+  return [
+    readPage(stage, 'links', cloud.links),
+    cloud.outcomes ? readPage(stage, 'outcomes', cloud.outcomes) : [],
+  ];
+}
 async function finishDropbox(db, scope, dir, job) {
-  const links = readPage(staging(dir, job), 'links', job.cloud.links);
-  await dropbox.finish(db, scope, job.cloud, links);
+  await dropbox.finish(
+    db,
+    scope,
+    job.cloud,
+    ...cloudInventory(staging(dir, job), job.cloud),
+  );
 }
 
 async function transfer({
@@ -566,7 +578,7 @@ async function transfer({
   const stage = staging(dir, job);
   // Refuse a damaged review before downloading or publishing any originals.
   // Recheck at commit as well, since transfers can span several launches.
-  if (job.cloud) readPage(stage, 'links', job.cloud.links);
+  if (job.cloud) cloudInventory(stage, job.cloud);
   if (job.cloud && !job.cloud.ready) {
     await db.putSetting(key, JSON.stringify(job));
     await db.removeSetting(draftKey);

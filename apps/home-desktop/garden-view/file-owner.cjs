@@ -384,6 +384,9 @@ async function openFiles(
                     more: job.cloud.more,
                     restarted: job.cloud.restarted,
                     removed: job.cloud.removed,
+                    ...(job.cloud.outstandingCount
+                      ? { outstanding: job.cloud.outstandingCount }
+                      : {}),
                     ...(job.cloud.blocked
                       ? { blocked: job.cloud.blocked }
                       : {}),
@@ -779,6 +782,34 @@ async function openFiles(
     async function request(msg, signal) {
       // One private review entry per request. Never refresh the file tree,
       // invalidate a draft or resend the inventory just to page through names.
+      if (msg.op === 'dropboxExports') {
+        const client = currentDropbox();
+        if (
+          !msg.browser &&
+          client &&
+          !pending &&
+          !staged &&
+          msg.id === root &&
+          msg.revision === revision
+        ) {
+          try {
+            const report = await dropbox.exportReport(
+              db,
+              scope,
+              client,
+              msg.value?.index,
+            );
+            if (currentDropbox() === client) return { revision, ...report };
+          } catch {
+            // Never report an invalid or unreadable list as successfully empty.
+          }
+        }
+        return {
+          revision,
+          error:
+            'Pending exports unavailable. Reopen Migrate and check the connection.',
+        };
+      }
       if (msg.op === 'dropboxIssue') {
         const index = msg.value?.index;
         if (
@@ -1067,10 +1098,11 @@ async function openFiles(
           if (job.previous) throw Error('This export was already imported.');
           if (job.cloud) {
             requireOk(!msg.browser && dropboxClient && !msg.value?.watch);
-            requireOk(
-              !job.cloud.blocked,
-              'These documents need a separate export. Cancel and choose a downloaded folder.',
-            );
+            if (!pending && job.cloud.blocked)
+              requireOk(
+                msg.value?.deferExports === job.cloud.blocked,
+                'Confirm the number of documents needing a separate export before continuing.',
+              );
             try {
               requireOk(
                 (await dropbox.account(dropboxClient)) === job.cloud.source,

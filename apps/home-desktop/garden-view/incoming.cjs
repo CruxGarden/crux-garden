@@ -107,6 +107,21 @@ async function review(db, scope, job, remote) {
           ? await history.classify(file, prior, removed)
           : undefined;
         if (issue) remote.issues.push({ kind: issue, path: file.path });
+        if (job.cloud?.outstandingCount) {
+          // Only a fresh read-back can retire a pending export. An older
+          // matching copy or a local exclusion still needs attention.
+          const kind =
+            removed || issue === 'held'
+              ? 'held'
+              : prior.same
+                ? 'verify'
+                : 'copied';
+          remote.outcomes.push(
+            kind === 'copied'
+              ? { kind, object }
+              : { kind, object, path: file.path },
+          );
+        }
         if (removed || issue === 'held') {
           counts.held++;
           return false;

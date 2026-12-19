@@ -353,8 +353,11 @@ is opt-in for configured desktop builds. It requires approval for each
 batch and reconnecting after quitting. Use **Previous** and **Next** to
 review affected paths. A moved file keeps its local name. If you put its
 folder in Trash, Migrate also skips replacements at its new Dropbox path.
-A document needing a separate export blocks that batch. **Done** leaves
-the batch pending.
+If documents need a separate export, **Cancel** leaves the batch pending.
+Choose **Defer** to save their names locally and continue with the other
+files. Reconnect to the same account and open **Pending exports** in
+Migrate to review them. Check each export yourself before leaving Dropbox.
+Home cannot yet match a manually exported document to its original.
 
 **Check for changes** reads every file on each check. It skips previously
 copied versions, including renames on the same drive. Replacing a file or

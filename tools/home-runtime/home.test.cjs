@@ -2063,3 +2063,56 @@ test('packaged --jitless Home completes a Dropbox connection and download throug
     { timeout: 30000 },
   );
 });
+
+test('Dropbox pending exports survive a packaged service restart and stay private to the native owner', async (t) => {
+  const { client, page, file, reads, cursors } =
+    require('./dropbox-fixture.cjs').dropboxFixture();
+  const { home, get, restart } = await session(t, { dropboxClient: client });
+  const initial = await get();
+  const id = initial.items[0].id;
+  page(
+    'private-token',
+    [{ ...file('doc', 'Private.paper', 'body'), is_downloadable: false }],
+    true,
+  );
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    revision: initial.revision,
+    value: { folder: 'dropbox' },
+  });
+  assert.ifError(plan.error);
+  const copied = await home.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+    value: {
+      approve: plan.migration.cloud.review,
+      downloadBytes: 0,
+      deferExports: 1,
+    },
+  });
+  assert.ifError(copied.error);
+  assert.equal(copied.migration, null);
+  const reopened = await restart();
+  const files = await reopened.get();
+  assert.equal(files.items.length, initial.items.length);
+  const request = {
+    op: 'dropboxExports',
+    id,
+    revision: files.revision,
+    value: { index: 0 },
+  };
+  const refused = await reopened.post(request);
+  assert.ok(refused.status >= 400);
+  assert.doesNotMatch(
+    JSON.stringify(files) + (await refused.text()),
+    /Private[.]paper|private-token/,
+  );
+  const report = await reopened.home.request(request);
+  assert.ifError(report.error);
+  assert.equal(report.total, 1);
+  assert.equal(report.issue.path, 'Private.paper');
+  assert.deepEqual(reads, []);
+  assert.deepEqual(cursors, [null]);
+});

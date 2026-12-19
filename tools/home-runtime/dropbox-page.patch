@@ -1,19 +1,24 @@
 --- a/graph-runtime.js
 +++ b/graph-runtime.js
-@@ -817,6 +817,30 @@
+@@ -817,6 +817,62 @@
              .prepare('SELECT key, value FROM settings ORDER BY key')
              .all().filter((row) => !(0, installation_settings_1.isCredentialSetting)(row.key))));
      }
 +    // Migrate publishes the path history and cursor in one owned transaction.
-+    // Only scoped digests cross this boundary. Never load path history through listSettings.
-+    commitDropboxPage(key, previous, cursor, links) {
++    // Keep the private review index and outstanding exports out of listSettings.
++    commitDropboxPage(key, previous, cursor, links, outcomes) {
 +        const hash = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 +        if (typeof key !== 'string' || !/^files:dropbox:1:[0-9a-f]{64}$/.test(key) ||
 +            typeof cursor !== 'string' || !cursor || cursor.length > 8192 ||
++            !Array.isArray(outcomes) || outcomes.length > 2000 ||
++            !outcomes.every(({kind, object, path}) =>
++                ['defer','remove','held','verify','copied'].includes(kind) &&
++                (kind === 'remove' || hash(object)) &&
++                (kind === 'copied' || (typeof path === 'string' && path.length > 0 && path.length <= 1024))) ||
 +            !Array.isArray(links) || links.length > 4000 ||
 +            !links.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(hash)))
 +            throw new Error('Invalid Dropbox checkpoint.');
-+        const captured = structuredClone(links);
++        const captured = structuredClone(links), events = structuredClone(outcomes);
 +        return this.enqueue(() => this.withConnection(connection => connection.transaction(() => {
 +            const last = connection.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? null;
 +            if (last === cursor) return;
@@ -24,6 +29,33 @@
 +                    PRIMARY KEY (source, token, original)) WITHOUT ROWID`);
 +                const insert = connection.prepare('INSERT OR IGNORE INTO files_dropbox_paths(source,token,original) VALUES (?,?,?)');
 +                for (const [token, original] of captured) insert.run(key, token, original);
++            }
++            if (events.length) {
++                connection.exec(`CREATE TABLE IF NOT EXISTS files_dropbox_exports (
++                    source TEXT NOT NULL, original TEXT NOT NULL, location TEXT NOT NULL,
++                    display TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(source, original)) WITHOUT ROWID`);
++                connection.exec('CREATE INDEX IF NOT EXISTS files_dropbox_location ON files_dropbox_exports(source,location,original)');
++                const defer = connection.prepare(`INSERT OR REPLACE INTO files_dropbox_exports
++                    (source,original,location,display,state) VALUES (?,?,?,?,'pending')`);
++                const update = connection.prepare(`UPDATE files_dropbox_exports SET location=?,display=?,state=?
++                    WHERE source=? AND original=?`);
++                const resolved = connection.prepare('DELETE FROM files_dropbox_exports WHERE source=? AND original=?');
++                // Binary range for path/ descendants. Literal % and _ are ordinary filename characters.
++                const missing = connection.prepare("UPDATE files_dropbox_exports SET state='unavailable' WHERE source=? AND location=?");
++                const removed = connection.prepare(`UPDATE files_dropbox_exports SET state='unavailable'
++                    WHERE source=? AND location>=? AND location<?`);
++                for (const {kind, path, object} of events) {
++                    if (kind === 'copied') {
++                        resolved.run(key, object);
++                        continue;
++                    }
++                    const location = path.normalize('NFC').toLowerCase();
++                    if (kind === 'remove') {
++                        missing.run(key, location);
++                        removed.run(key, location + '/', location + '0');
++                    } else if (kind === 'defer') defer.run(key, object, location, path);
++                    else update.run(location, path, kind, key, object);
++                }
 +            }
 +            connection.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, cursor);
 +        }).immediate()));

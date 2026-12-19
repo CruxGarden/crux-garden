@@ -24,11 +24,19 @@ it moves again. Recompute which originals are locally excluded on each
 review. Restoring a local item can clear the hold on a later observation.
 
 The [Dropbox implementation](../../tools/home-runtime/dropbox-page.patch)
-commits the additional associations and the cursor in one transaction
-after copy verification. A failed cursor write rolls back the associations.
+commits path associations, outstanding exports and the cursor in one
+transaction after copy verification. A failed cursor write rolls back
+changes to both indexes.
 A crash after this transaction can leave a job to verify again. Replay uses
 reserved local IDs and treats the committed cursor as success. See
 [Home storage](0105-home-storage.md) for the separate content checkpoint.
+
+A document that cannot be downloaded as an original needs an explicit
+decision. Require the owner to approve the precise number of deferred
+documents along with the reviewed batch and download size. Keep a private
+list keyed by source and original. Only verification of a fresh copy of
+that original clears its entry. Remote removal, an older matching copy
+and local exclusions leave the document visible for follow-up.
 
 ## Alternatives and limits
 
@@ -36,7 +44,15 @@ Matching on path alone mistakes replacements for edits. Matching on ID
 alone can reintroduce files the user removed. Writing a cursor separately
 from the additional paths can lose the record of a rename on interruption.
 
-The additional index stores scoped digests. It cannot reconstruct a list
+Blocking a whole account on one document prevents access to later pages.
+Silently skipping it would leave the owner with a misleading impression
+of completeness. Pending exports stores normalized and display paths in
+local SQLite so the owner can identify missing documents after restarting.
+Disconnect hides the list and retains its records. The native owner must
+reconnect to the same account and namespace to see them. Downloaded folder
+imports cannot prove that an individual provider document was exported.
+
+The separate path association index stores scoped digests. It cannot reconstruct a list
 of every previous filename. A reused name can hold an unrelated replacement
 while the old original remains excluded. Keep these cases visible in review.
 The index grows with distinct associations. Expiration needs an explicit

@@ -25,7 +25,15 @@ function copyTrial(trial, dir) {
 async function run(dir) {
   const { client, page, cursors, file, reads } = dropboxFixture();
   let folder;
-  for (const step of ['copy', 'move', 'replace', 'repeat', 'restore']) {
+  for (const step of [
+    'copy',
+    'move',
+    'replace',
+    'repeat',
+    'restore',
+    'defer',
+    'report',
+  ]) {
     const home = await startHome(runtime, dir, { dropboxClient: client });
     try {
       const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
@@ -42,11 +50,60 @@ async function run(dir) {
           ...extra,
         });
         assert.ifError(res.error);
-        if (op !== 'dropboxIssue') assert.ok(res.rows.length <= 144);
+        if (op !== 'dropboxIssue' && op !== 'dropboxExports')
+          assert.ok(res.rows.length <= 144);
         revision = res.revision;
         return res;
       }
       await send('read');
+      if (step === 'defer') {
+        page(
+          step,
+          Array.from({ length: 500 }, (_, i) => ({
+            ...file('paper' + i, 'Drafts/Entry-' + i + '.paper', ''),
+            is_downloadable: false,
+          })),
+          true,
+        );
+        const { migration } = await send('inspect', { folder: 'dropbox' });
+        assert.equal(migration.cloud.blocked, 500);
+        assert.equal(migration.count, 0);
+        const deferred = await send('migrate', {
+          approve: migration.cloud.review,
+          downloadBytes: 0,
+          deferExports: 500,
+        });
+        assert.equal(deferred.migration, null);
+        assert.equal(reads.length, 500);
+        continue;
+      }
+      if (step === 'report') {
+        const last = await send('dropboxExports', { index: 499 });
+        assert.equal(last.total, 500);
+        assert.equal(last.issue.kind, 'pending');
+        const detailBytes = Buffer.byteLength(JSON.stringify(last));
+        assert.ok(detailBytes < 256);
+        page(step, [file('later', 'After.txt', 'next page')]);
+        const { migration } = await send('inspect', { folder: 'dropbox' });
+        assert.equal(migration.cloud.outstanding, 500);
+        assert.equal(migration.count, 1);
+        const copied = await send('migrate', {
+          approve: migration.cloud.review,
+          downloadBytes: migration.bytes,
+        });
+        assert.equal(copied.migration, null);
+        assert.equal(reads.length, 501);
+        assert.equal((await send('dropboxExports', { index: 0 })).total, 500);
+        console.log(
+          JSON.stringify({
+            step,
+            outstanding: last.total,
+            detailBytes,
+            readTotal: reads.length,
+          }),
+        );
+        continue;
+      }
       const hold = step === 'replace' || step === 'repeat';
       if (step === 'replace' || step === 'restore')
         await send('trash', null, { id: folder, expectedParent: id });
@@ -108,7 +165,15 @@ async function run(dir) {
       await home.close();
     }
   }
-  assert.deepEqual(cursors, [null, 'copy', 'move', 'replace', 'repeat']);
+  assert.deepEqual(cursors, [
+    null,
+    'copy',
+    'move',
+    'replace',
+    'repeat',
+    'restore',
+    'defer',
+  ]);
   console.log(
     'Peak RSS in MiB',
     Math.round(process.resourceUsage().maxRSS / 1024),

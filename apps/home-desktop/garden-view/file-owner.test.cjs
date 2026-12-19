@@ -69,7 +69,7 @@ async function setup(t, progress, client) {
     );
     if (fail) assert.ok(reply.error);
     else assert.ifError(reply.error);
-    if (op !== 'dropboxIssue') data = reply;
+    if (op !== 'dropboxIssue' && op !== 'dropboxExports') data = reply;
     return reply;
   }
   async function restart() {
@@ -3168,7 +3168,7 @@ test('Dropbox keeps a mixed page pending when a cloud document needs a separate 
   assert.equal(blocked.migration.cloud.blocked, 1);
   assert.equal(blocked.migration.cloud.issue.kind, 'export');
   assert.equal(blocked.migration.cloud.issue.path, 'Document.paper');
-  assert.equal(blocked.migration.count, 0);
+  assert.equal(blocked.migration.count, 1);
   const refused = await approve({ keepLocal: true }, true);
   assert.match(refused.error, /separate export/);
   await send('cancel');
@@ -3362,4 +3362,184 @@ test('Dropbox refuses damaged name history before transfer, and replays it with 
   await approve({ keepLocal: true });
   assert.deepEqual(cursors, [null, 'begin', 'begin', 'next']);
   assert.deepEqual(reads, ['id:known', 'id:new']);
+});
+
+test('Dropbox defers only with explicit approval and separates the local report by account and namespace', async (t) => {
+  const { client, page, file, reads, cursors } = dropboxFixture();
+  const { send, approve, restart, dir } = await setup(t, undefined, client);
+  const inspect = () => send('inspect', 0, { folder: 'dropbox' });
+  const report = (index = 0, fail = false, opts = {}) =>
+    send('dropboxExports', 0, { index }, fail, opts);
+  const doc = (id, path) => ({
+    ...file(id, path, 'not downloadable'),
+    is_downloadable: false,
+  });
+  const records = [
+    doc('x', 'Notes/Été.paper'),
+    doc('y', 'Books/Novel.paper'),
+    file('z', 'Dawn.jpg', 'dawn'),
+  ];
+  page('first', records, true);
+  let review = await inspect();
+  assert.equal(review.migration.count, 1);
+  assert.equal(review.migration.cloud.blocked, 2);
+  assert.equal(review.migration.cloud.more, true);
+  await approve({}, true);
+  await approve({ deferExports: 1 }, true);
+  await send('cancel');
+  assert.deepEqual(reads, []);
+  assert.equal((await report()).total, 0);
+  page('first', records, true);
+  review = await inspect();
+  const outcomes = join(
+    dir,
+    'staging',
+    review.migration.cloud.review,
+    'outcomes',
+  );
+  fs.writeFileSync(outcomes, '[]');
+  await approve({ deferExports: 2 }, true);
+  await send('cancel');
+  assert.deepEqual(reads, []);
+  assert.equal((await report()).total, 0);
+  await inspect();
+  const closed = await approve({ deferExports: 2 });
+  assert.equal(closed.migration, null);
+  assert.equal(closed.rows.filter((r) => r.title === 'Dawn.jpg').length, 1);
+  assert.equal(
+    closed.rows.some((r) => r.title.endsWith('.paper')),
+    false,
+  );
+  await restart();
+  const next = await report();
+  assert.deepEqual(next.issue, {
+    kind: 'pending',
+    path: 'Books/Novel.paper',
+    index: 0,
+    total: 2,
+  });
+  assert.deepEqual(Object.keys(next).sort(), ['issue', 'revision', 'total']);
+  assert.equal((await report(1)).issue.path, 'Notes/Été.paper');
+  await report(2, true);
+  await report(-1, true);
+  await report(1.5, true);
+  await report(0, true, { revision: 'bad' });
+  const denied = await report(0, true, { browser: true });
+  assert.doesNotMatch(JSON.stringify(denied), /Novel|Été/);
+  const original = client.identity;
+  client.identity = 'dropbox:dbid:different:home:100';
+  assert.equal((await report()).total, 0);
+  client.identity = 'dropbox:dbid:synthetic:home:101';
+  assert.equal((await report()).total, 0);
+  client.identity = original;
+  assert.equal((await report()).total, 2);
+  page('more', [file('new', 'Second.txt', 'page two')]);
+  await inspect();
+  await approve();
+  assert.deepEqual(reads, ['id:z', 'id:new']);
+  assert.deepEqual(cursors, [null, null, null, 'first']);
+  assert.equal((await report()).total, 2);
+});
+
+test('Dropbox keeps deferred documents outstanding across removal, replacement, reappearance, cursor failure and verified copy', async (t) => {
+  const { client, page, file, reads, cursors } = dropboxFixture();
+  const { send, approve, restart, dir } = await setup(t, undefined, client);
+  const inspect = () => send('inspect', 0, { folder: 'dropbox' });
+  const report = (index = 0) => send('dropboxExports', 0, { index });
+  const doc = (path) => ({
+    ...file('old', path, 'cloud'),
+    is_downloadable: false,
+  });
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  async function stopCursor(options) {
+    const fixture = new Database(join(dir, 'files.db'), {
+      fileMustExist: true,
+    });
+    try {
+      fixture.exec(
+        "CREATE TRIGGER stop_export_cursor BEFORE INSERT ON settings WHEN NEW.key LIKE 'files:dropbox:1:%' BEGIN SELECT RAISE(ABORT,'fixture'); END;",
+      );
+      await approve(options, true);
+      fixture.exec('DROP TRIGGER stop_export_cursor');
+    } finally {
+      fixture.close();
+    }
+  }
+  page('a', [doc('Research/Trees.paper')]);
+  await inspect();
+  await stopCursor({ deferExports: 1 });
+  await restart();
+  assert.equal((await report()).total, 0);
+  await inspect();
+  await approve({ deferExports: 1 });
+  await restart();
+  assert.equal((await report()).issue.kind, 'pending');
+  page('b', [
+    { '.tag': 'deleted', path_lower: '/research' },
+    file('another', 'Research/Trees.paper', 'other'),
+  ]);
+  await inspect();
+  await approve({ keepLocal: true });
+  await restart();
+  assert.equal((await report()).issue.kind, 'unavailable');
+  page('c', [doc('Moved/Oak.paper')]);
+  await inspect();
+  await approve({ deferExports: 1 });
+  assert.deepEqual((await report()).issue, {
+    kind: 'pending',
+    path: 'Moved/Oak.paper',
+    index: 0,
+    total: 1,
+  });
+  page('d', [file('old', 'Moved/Oak.txt', 'verified')]);
+  await inspect();
+  await stopCursor({});
+  await restart();
+  const result = await send('migrate');
+  assert.equal(result.rows.filter((r) => r.title === 'Oak.txt').length, 1);
+  assert.equal((await report()).total, 0);
+  assert.deepEqual(reads, ['id:another', 'id:old']);
+  assert.deepEqual(cursors, [null, null, 'a', 'b', 'c']);
+});
+
+test('Dropbox lists deferred documents in bounded replies and never treats a local exclusion as a verified download', async (t) => {
+  const { client, page, file, reads } = dropboxFixture();
+  const { send, approve, restart } = await setup(t, undefined, client);
+  const inspect = () => send('inspect', 0, { folder: 'dropbox' });
+  const report = (index = 0) => send('dropboxExports', 0, { index });
+  page('initial', [file('held', 'Z.txt', 'a')]);
+  await inspect();
+  const initial = await approve();
+  const index = initial.rows.findIndex((r) => r.title === 'Z.txt');
+  assert.ok(index > 0);
+  await send('trash', index);
+  const docs = Array.from({ length: 499 }, (_, i) => ({
+    ...file('id' + i, 'Research/Note-' + i + '.paper', ''),
+    is_downloadable: false,
+  }));
+  page('all', [
+    ...docs,
+    { ...file('held', 'Z.paper', 'cloud'), is_downloadable: false },
+  ]);
+  await inspect();
+  await approve({ deferExports: 500 });
+  await restart();
+  const last = await report(499);
+  assert.equal(last.total, 500);
+  assert.equal(last.issue.path, 'Z.paper');
+  assert.ok(JSON.stringify(last).length < 256);
+  page('again', [file('held', 'Z.txt', 'new version', 'aaaaa123456')]);
+  const retry = await inspect();
+  assert.equal(retry.migration.incoming.held, 1);
+  await approve({ keepLocal: true });
+  assert.equal((await report(499)).issue.kind, 'held');
+  await send('trash', index);
+  page('earlier', [file('held', 'Z.txt', 'a')]);
+  assert.equal((await inspect()).migration.incoming.unchanged, 1);
+  await approve();
+  await restart();
+  assert.equal((await report(499)).issue.kind, 'verify');
+  assert.deepEqual(reads, ['id:held']);
 });

@@ -246,9 +246,9 @@ Its cursor belongs to one author, Home, account and home namespace.
 It identifies each original by provider object ID and representation.
 A path change alone therefore does not download the original again.
 A different object with identical bytes is a distinct file. Each page
-must fit the local job limits. Unsupported or ambiguous entries stop the
-page for review. A cloud document requiring a separate export stops
-the entire page before downloads and leaves the cursor unchanged.
+must fit the local job limits. Invalid or ambiguous entries stop the
+page for review. When Dropbox identifies a document as unavailable for
+direct download, Home requires explicit approval to defer it.
 Missing entries in a partial page never imply deletion.
 
 A local removal also blocks a replacement with a different provider ID
@@ -274,11 +274,20 @@ exclusions and remote removals. The native approval must identify the
 review and its exact byte count. A changed review needs a new decision.
 
 Use **Previous** and **Next** to inspect remote removals, changed
-versions, moves without content changes and local exclusions. A blocked
-page lists the documents that need a separate export. **Done** dismisses
-the review without acknowledging that page. Imported folders and direct
-Dropbox checks have separate histories. Copying a downloaded export
-does not advance the Dropbox cursor.
+versions, moves without content changes and local exclusions. Documents
+needing separate exports appear first. **Cancel** leaves the page for
+later. **Defer** confirms the exact number and lets Home copy other files
+and continue to later pages. Home requests no contents for deferred items.
+
+**Pending exports** shows one path at a time in Migrate. The local SQLite
+database retains display and normalized paths when you disconnect. Only
+the native owner connected to the same account and namespace can open the
+list. If the provider reports a removal, Home marks the path unavailable.
+A different file at the same path, an older matching copy or a matching
+file in Trash leaves the original unresolved. Home clears a record only
+after a fresh verified copy of that provider original. A manually imported
+folder has a separate history. It cannot clear this list or advance the
+Dropbox cursor. Verify your manual exports before deleting anything.
 
 - **Download and copy** verifies each revision before and after the
   download, the response metadata, the Dropbox block digest and the
@@ -341,9 +350,16 @@ reply measured 176–177 bytes. Peak process RSS was 296 MiB. This run used
 the Home API and simulated Dropbox responses. It did not time Qt rendering
 or an internet connection.
 
-Before enabling sign-in for public builds, reconcile unsupported formats,
-ambiguous replacements and out-of-order events across pages. A blocked
-document can currently prevent the account from advancing past that page.
+In a further run on the same size fixture, the owner deferred a whole
+page of 500 simulated documents, reopened Home, fetched the last entry
+in a 145-byte reply and copied the next page's single new file. All 500
+documents remained listed. Peak service RSS across the seven steps was
+302 MiB. A separate Qt test confirmed two deferrals and one download in
+one batch. The bundled web app showed only confirmed files. Even with
+a valid browser session the owner denied access to Pending exports.
+
+Before enabling sign-in for public builds, reconcile manual exports,
+ambiguous replacements and out-of-order events across pages.
 Test the registered callback, actual
 browser launch and real provider behavior with an authorized test account.
 Keep credentials on the owner and out of inventories and browser replies.

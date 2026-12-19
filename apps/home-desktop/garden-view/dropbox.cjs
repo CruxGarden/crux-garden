@@ -71,13 +71,17 @@ async function account(client) {
   const a = await client.account();
   if (client.identity !== personalIdentity(a))
     throw Error('Reconnect the original Dropbox account and personal folder.');
-  return digest(
-    'dropbox',
-    a.account_id,
-    a.root_info.home_namespace_id,
-    'home',
-    'original',
-  );
+  return pinnedSource(client);
+}
+// Only use the identity pinned by the trusted transport. Browsing the local
+// report does not trigger another API call or accept a caller's account ID.
+function pinnedSource(client) {
+  const pinned =
+    /^dropbox:(dbid:[A-Za-z0-9_-]{1,512}):home:([0-9]{1,64})$/.exec(
+      client.identity,
+    );
+  if (!pinned || client.closed) invalid();
+  return digest('dropbox', pinned[1], pinned[2], 'home', 'original');
 }
 function key(scope, source) {
   return 'files:dropbox:1:' + digest(scope.homeId, scope.authorId, source);
@@ -87,6 +91,30 @@ async function current(db, scope, source) {
     key(scope, source),
   ]);
   return row?.value ?? null;
+}
+async function outstanding(db, owner) {
+  const exists = await db.get(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_dropbox_exports'",
+  );
+  if (!exists) return 0;
+  return (
+    await db.get(
+      'SELECT count(*) n FROM files_dropbox_exports WHERE source=?',
+      [owner],
+    )
+  ).n;
+}
+async function exportReport(db, scope, client, index) {
+  const owner = key(scope, pinnedSource(client));
+  const total = await outstanding(db, owner);
+  if (!Number.isSafeInteger(index) || index < 0 || index >= Math.max(total, 1))
+    invalid();
+  if (!total) return { total };
+  const row = await db.get(
+    'SELECT display,state FROM files_dropbox_exports WHERE source=? ORDER BY location,original LIMIT 1 OFFSET ?',
+    [owner, index],
+  );
+  return { total, issue: { kind: row.state, path: row.display, index, total } };
 }
 // No path from a provider is used as a local filename until the complete
 // page passes the portable path and identity checks.
@@ -127,7 +155,9 @@ async function page(client, db, scope) {
   )
     invalid();
   const portable = portablePathSet('Dropbox');
+  const outstandingCount = await outstanding(db, key(scope, source));
   const items = [],
+    outcomes = [],
     issues = [],
     blocked = [],
     seen = new Set(),
@@ -148,6 +178,7 @@ async function page(client, db, scope) {
       // order would publish a file that is already gone. Do not guess.
       if (live.has(path.normalize('NFC').toLowerCase())) invalid();
       issues.push({ kind: 'removed', path });
+      if (outstandingCount) outcomes.push({ kind: 'remove', path });
       removed++;
       continue;
     }
@@ -171,6 +202,11 @@ async function page(client, db, scope) {
     if (tag === 'folder') continue;
     if (v.is_downloadable === false) {
       blocked.push({ kind: 'export', path: name });
+      outcomes.push({
+        kind: 'defer',
+        object: digest(source, v.id, 'original'),
+        path: name,
+      });
       continue;
     }
     if (
@@ -197,11 +233,11 @@ async function page(client, db, scope) {
   }
   items.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
-    // Keep the page atomic. An unsupported document never silently vanishes
-    // behind a successful download of its neighbors.
-    items: blocked.length ? [] : items,
-    issues: blocked.length ? blocked : issues,
+    items,
+    outcomes,
+    issues: [...blocked, ...issues],
     checkpoint: {
+      outstandingCount,
       blocked: blocked.length,
       source,
       previous,
@@ -350,13 +386,21 @@ async function pathHistory(db, scope, source) {
     },
   };
 }
-async function finish(db, scope, checkpoint, links) {
+async function finish(db, scope, checkpoint, links, outcomes) {
   const { source, previous, cursor, blocked } = checkpoint;
-  if (blocked) throw Error('Export these documents before continuing.');
-  await db.commitDropboxPage(key(scope, source), previous, cursor, links);
+  if (outcomes.filter((item) => item.kind === 'defer').length !== blocked)
+    invalid();
+  await db.commitDropboxPage(
+    key(scope, source),
+    previous,
+    cursor,
+    links,
+    outcomes,
+  );
 }
 module.exports = {
   personalIdentity,
+  exportReport,
   page,
   cached,
   download,

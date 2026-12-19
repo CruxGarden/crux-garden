@@ -449,6 +449,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
     reads,
   } = require('./dropbox-fixture.cjs').signInFixture();
   batch('private-cursor', [
+    { ...file('native', 'Private.paper', 'cloud'), is_downloadable: false },
     file('d', 'Dawn.txt', 'First light'),
     file('r', 'Rain.txt', 'Water on the leaves'),
     { '.tag': 'deleted', path_lower: '/private-deletion.txt' },
@@ -494,12 +495,15 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
     value: { folder: 'dropbox' },
   });
   assert.ifError(plan.error);
-  assert.equal(plan.migration.cloud.issue.path, 'private-deletion.txt');
+  assert.equal(plan.migration.cloud.issue.path, 'Private.paper');
+  assert.equal(plan.migration.cloud.blocked, 1);
   const files = page.getByRole('region', { name: 'Files' });
   const open = (name) => files.getByRole('button', { name }).first().click();
   assert.equal(
     await page
-      .getByText(/Dropbox|Dawn[.]txt|Rain[.]txt|private-deletion/)
+      .getByText(
+        /Dropbox|Dawn[.]txt|Rain[.]txt|private-deletion|Private[.]paper/,
+      )
       .count(),
     0,
   );
@@ -513,17 +517,31 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
       approve: plan.migration.cloud.review,
       downloadBytes: plan.migration.bytes,
       keepLocal: true,
+      deferExports: 1,
     },
   });
   assert.ifError(copied.error);
+  const request = {
+    op: 'dropboxExports',
+    id,
+    revision: copied.revision,
+    value: { index: 0 },
+  };
+  const outstanding = await home.request(request);
+  assert.equal(outstanding.issue.path, 'Private.paper');
+  assert.deepEqual(reads, ['id:d', 'id:r']);
   const disconnected = await home.request({
     op: 'disconnectDropbox',
     id,
     revision: copied.revision,
   });
   assert.equal(disconnected.dropboxState, 'available');
+  const refused = await home.request(request);
+  assert.ok(refused.error);
+  assert.doesNotMatch(JSON.stringify(refused), /Private[.]paper/);
   await open('Dropbox');
   await page.getByText('Dawn.txt', { exact: true }).first().waitFor();
+  assert.equal(await page.getByText(/Private[.]paper/).count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   await open('Rain.txt');
   await page.getByText('Rain.txt', { exact: true }).first().waitFor();

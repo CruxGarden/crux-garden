@@ -260,15 +260,17 @@ Item {
         apply(signingIn || dropboxConnected ? "disconnectDropbox":"connectDropbox",0,null)
     }
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
-    readonly property var reviewIssue:job?.cloud?.issue ?? null
+    property var exportReport:null
+    readonly property var reviewIssue:exportReport?.issue ?? job?.cloud?.issue ?? null
     function showIssue(index) {
-        if(reviewIssue && index>=0 && index<reviewIssue.total)
-            apply("dropboxIssue",0,{review:job.cloud.review,index:index})
+        if(!reviewIssue || index<0 || index>=reviewIssue.total) return
+        if(exportReport) apply("dropboxExports",0,{index:index})
+        else apply("dropboxIssue",0,{review:job.cloud.review,index:index})
     }
     function confirmCopy() {
-        if(job?.cloud?.blocked) return
+        if(exportReport || !job) return
         const approval=job?.cloud && !job.started ?
-            {approve:job.cloud.review,downloadBytes:job.bytes,keepLocal:keepLocal} : null
+            {approve:job.cloud.review,downloadBytes:job.bytes,keepLocal:keepLocal,deferExports:job.cloud.blocked ?? 0} : null
         apply("migrate",folder,approval)
     }
     property var watchedFolder:null
@@ -450,6 +452,16 @@ Item {
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
                 return
             }
+            if (ui.command==="dropboxExports") {
+                if (reply.error || reply.revision!==ui.revision) {
+                    if (review.visible) review.close()
+                    ui.toast(reply.error || "Reopen Pending exports to refresh the list.")
+                } else if (ui.visible) {
+                    ui.exportReport=reply
+                    if (!review.visible) review.open()
+                }
+                return
+            }
             if (ui.command==="dropboxIssue") {
                 if (reply.error) ui.notice=reply.error
                 else if (reply.review===ui.job?.cloud?.review && reply.revision===ui.revision)
@@ -555,6 +567,7 @@ Item {
                 return
             }
             if (ui.importing) return
+            const cloudReview=ui.job?.cloud
             ui.job=reply.migration || null
             ui.notice=""
             if (ui.job) {
@@ -574,7 +587,8 @@ Item {
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
             if (ui.command==="unwatch") {ui.toast("Stopped watching. Your files stay in Library.");return}
-            if (ui.command==="migrate") ui.toast(reply.watch && ui.justWatched?"Watching folder":"Import verified")
+            if (ui.command==="migrate") ui.toast(cloudReview?.blocked?"Saved to Pending exports":
+                cloudReview?"Dropbox batch reviewed":reply.watch && ui.justWatched?"Watching folder":"Import verified")
             if (ui.command==="move" && ui.cutting) ui.clipboard=null
             if (["layout","before","star","cancel","syncTags"].includes(ui.command)) return
             if (ui.command==="read") {
@@ -678,6 +692,7 @@ Item {
         if(label==="Trash") {selected(); trash=true}
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
         if(label==="Review Dropbox") apply("inspect",0,{folder:"dropbox"})
+        if(label==="Pending exports") apply("dropboxExports",0,{index:0})
         if(label==="Review changes") apply("inspect",0,{folder:"watched"})
         if(label==="Stop watching") apply("unwatch",0,null)
         if(label==="Import files") importFiles.open()
@@ -693,7 +708,7 @@ Item {
     function actions(){
         if(dialog==="Migrate") return (watchedFolder ?
             ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
-            ["Choose export folder","Choose split export","Check for changes"]).concat(dropboxConnected?["Review Dropbox"]:[]).concat(dropboxState?[signInLabel]:[])
+            ["Choose export folder","Choose split export","Check for changes"]).concat(dropboxConnected?["Review Dropbox","Pending exports"]:[]).concat(dropboxState?[signInLabel]:[])
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -1354,6 +1369,8 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
+        onClosed:ui.exportReport=null
+        onAboutToShow:contentItem.contentY=0
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
         height:Math.min(ui.height-24,reviewBody.implicitHeight+44)
@@ -1363,11 +1380,17 @@ Item {
           Column {
             id:reviewBody; width:review.availableWidth
             spacing:13
-            readonly property bool done:!!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
+            readonly property bool done:!!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
-                text:ui.job?.cloud?"Personal Dropbox":ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                text:ui.exportReport?"Pending exports":ui.job?.cloud?"Personal Dropbox":ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
+            }
+            Ink {
+                visible:!!ui.exportReport; width:review.availableWidth; wrapMode:Text.Wrap
+                text:ui.exportReport?.total ?
+                    "These Dropbox documents still need a separate export. Check each copy before leaving Dropbox." :
+                    "No pending exports for this Dropbox account."
             }
             Ink {
                 visible:!!ui.job?.incoming; width:review.availableWidth; wrapMode:Text.Wrap
@@ -1376,9 +1399,13 @@ Item {
                     if(!s)return ""
                     if(ui.job.cloud) {
                         const c=ui.job.cloud
-                        if (c.blocked) return "Some documents need a separate export. Nothing in this batch will download. Choose an extracted export folder instead."
+                        const pending=c.blocked ?
+                            (c.blocked===1?"1 document needs":"%1 documents need".arg(c.blocked))+
+                            " a separate export. Home will save "+(c.blocked===1?"its name":"their names")+" in Pending exports." :
+                            c.outstanding?"See Pending exports for earlier documents.":""
                         return (c.restarted?"The previous check expired. We rescanned from the beginning.\n":"")+
-                            s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied."+
+                            (pending ? pending+"\n" : "")+
+                            ((s.added+s.changed+s.unchanged || !c.blocked) ? s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied." : "")+
                             (c.removed?"\n"+c.removed+" removed in Dropbox. Local copies stay.":"")+
                             (s.held?"\nSkipped after local removal · "+s.held+". Trash stays untouched.":"")+
                             (c.more?"\nMore files remain. Review Dropbox again after this batch.":"")
@@ -1403,7 +1430,10 @@ Item {
                             changed:"Changed in Dropbox · Copy separately",
                             moved:"Moved in Dropbox · Keep local name",
                             removed:"Removed in Dropbox · No local deletion",
-                            export:"Separate export required"
+                            export:"Separate export required",
+                            pending:"Awaiting export",
+                            unavailable:"Removed from Dropbox · Still unresolved",
+                            verify:"An earlier copy exists · Check its contents"
                         })[ui.reviewIssue.kind] : ""
                     }
                     Ink {
@@ -1446,7 +1476,7 @@ Item {
             }
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap
-                visible:!ui.job?.incoming || (!ui.job?.cloud && !!ui.job?.count)
+                visible:!!ui.job && (!ui.job.incoming || (!ui.job.cloud && !!ui.job.count))
                 text:(ui.job?.count||0)+(ui.job?.count===1?" file":" files")
                      +(ui.job?.previous?" in this export":" into "+(ui.job?.destination||""))
             }
@@ -1508,9 +1538,12 @@ Item {
                 onClicked:ui.toggleDropbox()
             }
             Btn {
-                visible:!reviewBody.done && !ui.job?.cloud?.blocked && (!ui.job?.cloud || ui.dropboxConnected)
+                objectName:"confirmMigration"
+                visible:!!ui.job && !reviewBody.done && (!ui.job.cloud || ui.dropboxConnected)
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":
+                     ui.job?.cloud?.blocked && !ui.job.started ?
+                        "Defer "+ui.job.cloud.blocked+(ui.job.count?" and download":(ui.job.cloud.blocked===1?" document":" documents")) :
                      ui.job?.cloud && !ui.job.started ?
                         (ui.job.count ? (ui.keepLocal?"Keep local and download":"Download and copy") :
                                         (ui.keepLocal?"Keep local copies":"Finish review")) :
@@ -1534,8 +1567,9 @@ Item {
             Btn {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
-                text:reviewBody.done || ui.job?.cloud?.blocked?"Done":ui.job?.started?"Keep completed copies":"Cancel"
-                onClicked:ui.apply("cancel",ui.folder,null)
+                objectName:"dismissMigration"
+                text:reviewBody.done?"Done":ui.job?.started?"Keep completed copies":"Cancel"
+                onClicked:ui.exportReport ? review.close() : ui.apply("cancel",ui.folder,null)
             }
           }
         }
