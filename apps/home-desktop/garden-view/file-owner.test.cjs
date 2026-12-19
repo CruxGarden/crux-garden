@@ -2067,6 +2067,20 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   assert.deepEqual(await find('old trees'), [note]);
   await send('read', root, null, { query: '#green type:note text:spring' });
   assert.deepEqual(state.shelf.ids, [note]);
+  // A history target from a different Home must never re-run its private
+  // query, position or selection against this Home's default location.
+  await send();
+  const firstPage = state.shelf.ids;
+  await send('read', root, null, {
+    id: require('node:crypto').randomUUID(),
+    query: '#green type:note text:spring',
+    anchors: [note],
+    start: 96,
+  });
+  assert.equal(state.focus, root);
+  assert.equal(state.shelf.start, 0);
+  assert.deepEqual(state.shelf.ids, firstPage);
+  assert.equal(state.shelf.unavailable, true);
   assert.equal((await map({ focus: a })).window.total, 1);
   const second = await send('create', a, {
     garden: false,

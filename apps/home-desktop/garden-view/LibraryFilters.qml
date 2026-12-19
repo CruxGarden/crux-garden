@@ -14,6 +14,7 @@ C.Button {
     Accessible.name:"Search filters"
     C.ToolTip.text:"Search filters"; C.ToolTip.visible:hovered; C.ToolTip.delay:620
     readonly property bool showing:panel.visible
+    function discard() { if (panel.visible) panel.close() }
     onClicked:{
         if (atlasSearch) host.beginSearch()
         panel.open()
@@ -73,12 +74,18 @@ C.Button {
         enter:RouteTransition { entering:true; instant:button.host.immediate }
         exit:RouteTransition { entering:false; instant:button.host.immediate }
         contentItem:Flickable {
+            Shortcut {
+                sequences:(button.atlasSearch ? button.host.navigation : button.host.fileInspector)?.backKeys || [StandardKey.Back]
+                enabled:panel.visible
+                autoRepeat:false
+                onActivated:panel.close()
+            }
             clip:true; contentWidth:width; contentHeight:body.implicitHeight
             boundsBehavior:Flickable.StopAtBounds
             Column {
                 id:body; width:parent.width; spacing:4
                 Repeater {
-                    model:(button.atlasSearch && button.host.searchFolder?.id ?
+                    model:(button.atlasSearch && !button.host.awaitingRevision && button.host.searchFolder?.id ?
                           [["Here in "+button.host.searchFolder.title,"@here"],["Everywhere I can access","@all"]] : [])
                           .concat(button.year ?
                               [button.field.text.trim().length===4 ? ["Modified in "+button.year,"@year"] : ["Title contains "+button.year,"@title"]]

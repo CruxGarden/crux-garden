@@ -103,6 +103,61 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     window->requestActivate();
     spin(1800);
     auto view=engine.newQObject(window);
+    if (QCoreApplication::arguments().contains("--files-history")) {
+        auto until=[&](auto ready) {
+            QElapsedTimer timeout;
+            timeout.start();
+            while (!ready() && timeout.elapsed()<10000) spin(20);
+            return ready();
+        };
+        view.property("openFiles").callWithInstance(view,{QString()});
+        QObject *manager=nullptr;
+        if (!until([&] {
+            for (auto *candidate:window->findChildren<QObject *>("fileManager")) {
+                if (!candidate->property("page").isNull() && candidate->property("page").isValid()) {
+                    manager=candidate;
+                    return true;
+                }
+            }
+            return false;
+        })) return 181;
+        auto files=engine.newQObject(manager);
+        auto *field=manager->findChild<QObject *>("filesSearch");
+        auto *shelf=manager->findChild<QQuickItem *>("filesShelf");
+        if (!field || !shelf) return 182;
+        auto current=[&] {return files.property("host").property("currentId").toString();};
+        auto ready=[&] {return !files.property("busy").toBool() && files.property("scan").isNull();};
+        const auto root=current();
+        files.setProperty("sortByName",true);
+        field->setProperty("text","type:csv");
+        if (!until([&] {return ready() && files.property("page").property("total").toInt()>=25000;})) return 183;
+        const auto match=files.property("page").property("ids").property(0).toString();
+        files.property("goTo").callWithInstance(files,{match});
+        if (!until([&] {return ready() && current()==match;})) return 184;
+        auto previous=files.property("visits").property(files.property("location").toInt()-1);
+        if (previous.property("query").toString()!="type:csv") return 185;
+        // Simulate a stale address without deleting anything from the pinned fixture.
+        previous.setProperty("id","a386f819-fbe6-413a-9c83-9a661b589294");
+        files.property("stepPage").callWithInstance(files,{-1});
+        const auto exposed=!field->property("text").toString().isEmpty();
+        if (!until(ready)) return 186;
+        qInfo()<<"Files stale history exposed before reply"<<exposed<<"unavailable"<<files.property("page").property("unavailable").toBool();
+        if (exposed || current()!=root || files.property("sortByName").toBool() || !field->property("text").toString().isEmpty() ||
+            !files.property("page").property("unavailable").toBool()) return 187;
+        shelf->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Forward);
+        if (!until([&] {return ready() && current()==match;})) return 188;
+        auto *filters=manager->findChild<QObject *>("filesFilters");
+        if (!filters || !QMetaObject::invokeMethod(filters,"click") ||
+            !until([&] {return filters->property("showing").toBool();})) return 189;
+        key(Qt::Key_Back);
+        if (!until([&] {return !filters->property("showing").toBool() && ready();}) || current()!=match) return 190;
+        shelf->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Back);
+        if (!until([&] {return ready() && current()==root;})) return 191;
+        qInfo()<<"Files history fallback, Forward, filters and Back passed";
+        return 0;
+    }
     QElapsedTimer timer;
     timer.start();
     // A cold owner may still be opening the large fixture after first paint.

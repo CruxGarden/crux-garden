@@ -103,7 +103,7 @@ GardenView {
         request({op:"map",revision,address})
     }
     Shortcut {
-        sequence:"Ctrl+L"; enabled:atlas.selectedPane && atlas.canStep && !filters.showing
+        sequence:"Ctrl+L"; enabled:atlas.selectedPane && atlas.canStep
         onActivated:{ query.forceActiveFocus(Qt.ShortcutFocusReason); query.selectAll() }
     }
     property bool focusResults:false
@@ -266,7 +266,7 @@ GardenView {
         if (selectedPane) railFocus()
         if (showPreview && to.highlighted) highlight(results[list.currentIndex])
     }
-    readonly property bool canStep: enabled && visible && available && !reviewing && !marking && !saved.visible
+    readonly property bool canStep: enabled && visible && available && !blocked
     readonly property bool fromFiles:embedded && homeScene.filesOpen
     property bool resumed:false
     property var pendingResume:null
@@ -658,6 +658,7 @@ GardenView {
             if (atlas.addressPending) atlas.addressFailed=true
             atlas.addressPending=false
             saved.discard()
+            filters.discard()
             lookup.stop()
             if (droppedRead & (1<<atlas.paneIndex)) { atlas.mapSerial=0; atlas.loading=false }
             if (version.visible) version.close()
@@ -728,6 +729,7 @@ GardenView {
         function onChanged() {
             if (atlas.navigation.error) {
                 saved.discard()
+                filters.discard()
                 atlas.awaitingRevision=true
                 atlas.branchRead=null
                 atlas.pendingResume=null
@@ -1120,5 +1122,5 @@ GardenView {
             }
         }
     }
-    Shortcut {sequence:"Escape";enabled:atlas.selectedPane && atlas.enabled && !version.visible && !mark.visible && !saved.visible; onActivated:(query.text || atlas.within)?atlas.clearSearch():atlas.dismissed()}
+    Shortcut {sequence:"Escape";enabled:atlas.selectedPane && atlas.enabled && !atlas.blocked; onActivated:(query.text || atlas.within)?atlas.clearSearch():atlas.dismissed()}
 }

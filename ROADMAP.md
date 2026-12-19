@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Private returns in Files and Atlas.** See [100K Files history](apps/home-desktop/README.md#atlas-with-100000-files) and [photo returns](apps/home-desktop/README.md#return-to-a-photo-from-atlas). Qt Files now waits for the owner to confirm a history destination before restoring its filters. Unknown locations open the first unfiltered Library page with an unavailable notice and preserve Forward. Back closes the filter popup first in Files and Atlas. Atlas dismisses it on revision invalidation.
+
+**Next.** Keep desktop Atlas and Files first. Check profile changes and paired device cleanup during inspection and history. Retest physical input, cold startup and global filters at scale. Continue with Parity, Migrate, then Gyro starting with AI Off and local-only. Leave merges, releases and live accounts to Daniel.
+
 **December 19 · Home boundaries and Gyro sequence.** See [device access](docs/adr/0106-home-pairing.md) and [owner regressions](tools/home-runtime/home.test.cjs). Files ignores other Homes’ placement edges. Reading and restoring a version requires a Growth relationship in the active Home. A device revocation no longer waits behind an Atlas inspection. The owner suppresses the pending reply while an unaffected phone can still read it.
 
 **Next.** Finish the desktop Atlas and Files MVP, then apply Parity on web and mobile and finish Migrate. Verify physical inputs, private returns across the linked-photo journey, focused timing and paired client cleanup. Test a phone losing access with a preview, search, Back history or draft on screen. Keep a recoverable unsaved draft separate from cached owner content. Leave releases, merges and live accounts to Daniel.

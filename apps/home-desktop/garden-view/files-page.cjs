@@ -26,6 +26,10 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     );
     const id =
       current && (!shell.builtins.has(focus) || focus === root) ? focus : root;
+    // Resolve a history destination before applying its filters or anchors.
+    // Never turn an inaccessible location into a search of this Home.
+    const unavailable = !!focus && id !== focus;
+    if (unavailable) input = {};
     const folder = id === root || current.garden ? id : current.parent;
     const query =
       typeof input.query === 'string' ? input.query.trim().toLowerCase() : '';
@@ -241,7 +245,16 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     return {
       rows,
       focus: id,
-      shelf: { start, total, limit, notice, ids: page.map((r) => r.id) },
+      shelf: {
+        start,
+        total,
+        limit,
+        notice,
+        ...(unavailable
+          ? { unavailable: true, notice: 'Item unavailable' }
+          : {}),
+        ids: page.map((r) => r.id),
+      },
     };
   }
   return list;

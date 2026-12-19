@@ -24,7 +24,7 @@ Item {
     readonly property bool dialogReady: (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -41,7 +41,7 @@ Item {
     Timer {
         id:refreshPage; interval:ui.scan?12:150
         onTriggered: {
-            if ((!ui.page && !filters.filtering) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return
+            if ((!ui.page && !filters.filtering && !ui.scan) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return
             if (ui.busy) {restart(); return}
             ui.loadPage(ui.scan ? ui.requestedId : host.currentId,ui.scan ? ui.requestedStart : 0)
         }
@@ -59,7 +59,16 @@ Item {
         busy=true
         const spec=scope(id,start)
         if (locate) spec.locate=true
-        else if (returning?.id===id) spec.anchors=returning.anchors
+        else if (returning?.id===id) {
+            spec.anchors=returning.anchors
+            if (returning.query!==undefined) {
+                spec.query=returning.query
+                spec.trash=returning.trash
+                spec.favorites=returning.favorites
+                spec.collection=returning.collection?.role || ""
+                spec.sort=returning.sort
+            }
+        }
         if (!fileSession.send({op:"read",revision:revision,shelf:spec})) unavailable()
     }
     // Shelf positions change on every fetch. Keep history by stable identity.
@@ -129,10 +138,10 @@ Item {
         keys=true
         shelf.forceActiveFocus(Qt.TabFocusReason)
     }
-    function rememberPage(id,start) {
+    function rememberPage(id,start,replace=false) {
         const entry=scope(id,start)
         entry.collection=collection ? {role:collection.role,title:collection.title} : null
-        if (visits[location]?.id!==id) {
+        if (location<0 || (!replace && visits[location]?.id!==id)) {
             visits=visits.slice(0,location+1).concat(entry).slice(-50)
             location=visits.length-1
         } else visits[location]=entry
@@ -143,11 +152,7 @@ Item {
         saveShelf()
         location+=direction
         selected()
-        find.text=entry.query
-        trash=entry.trash
-        favorites=entry.favorites
-        collection=entry.collection
-        sortByName=entry.sort
+        // Keep the visit private until the owner confirms its destination.
         returning=entry
         loadPage(entry.id,entry.start)
     }
@@ -740,7 +745,7 @@ Item {
                 return
             }
             if (reply.progress && ui.command==="read") {
-                if (!filters.filtering) {ui.scan=null;return}
+                if (!filters.filtering && !ui.returning?.query) {ui.scan=null;return}
                 ui.scan=reply.progress
                 refreshPage.restart()
                 return
@@ -798,7 +803,19 @@ Item {
                 host.branchPage=ui.page
                 host.branchVisit=id=>ui.goTo(id)
                 host.current=Math.max(0,records.findIndex(r=>r.id===reply.focus))
-                ui.rememberPage(host.currentId,ui.page.start)
+                if (reply.shelf.unavailable) {
+                    ui.selected()
+                    ui.sortByName=false
+                    refreshPage.stop()
+                } else if (!reply.error && returnVisit?.query!==undefined && returnVisit.id===host.currentId) {
+                    find.text=returnVisit.query
+                    ui.trash=returnVisit.trash
+                    ui.favorites=returnVisit.favorites
+                    ui.collection=returnVisit.collection
+                    ui.sortByName=returnVisit.sort
+                    refreshPage.stop()
+                }
+                ui.rememberPage(host.currentId,ui.page.start,!!reply.shelf.unavailable && !!returnVisit)
                 host.journal=[host.current]; host.cursor=0
                 if (find.text.trim()) host.fitAll()
                 else host.resetCamera()
@@ -1201,7 +1218,7 @@ Item {
                 Keys.onEscapePressed:ui.selected()
             }
             LibraryFilters {
-                id:filters; host:ui.host; field:find; visible:host.embedded && !fixedClock && !ui.trash
+                id:filters; objectName:"filesFilters"; host:ui.host; field:find; visible:host.embedded && !fixedClock && !ui.trash
                 anchors.right:parent.right; anchors.rightMargin:3; anchors.verticalCenter:parent.verticalCenter
             }
             Btn { anchors.right:filters.left; quiet:true; visible:!!find.text; text:"×"; onClicked:ui.selected() }

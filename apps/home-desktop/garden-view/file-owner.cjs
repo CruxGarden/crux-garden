@@ -1130,7 +1130,7 @@ async function openFiles(
       const resume = msg.op !== 'read' && /(?:^|\s)text:/i.test(spec.query);
       if (resume) spec.query = '';
       const page = await listFiles(spec);
-      if (resume) page.resumeSearch = true;
+      if (resume && !page.shelf?.unavailable) page.resumeSearch = true;
       if (page.progress && msg.op === 'read')
         return { revision, progress: page.progress };
       if (result.migration && !result.migration.destination) {

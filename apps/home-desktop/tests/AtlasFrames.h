@@ -15,16 +15,27 @@ class AtlasFrames {
         QVector<double> swaps;
     };
     std::shared_ptr<Samples> data=std::make_shared<Samples>();
+    // Qt can throttle an inactive window. Record any loss of focus across
+    // the whole interval, even if the window is active again at report time.
+    QQuickWindow *window;
+    bool activeThroughout;
     QObject listener;
 public:
-    explicit AtlasFrames(QQuickWindow *window) {
+    explicit AtlasFrames(QQuickWindow *window):window(window),activeThroughout(window->isActive()) {
+        QObject::connect(window,&QWindow::activeChanged,&listener,[this] {
+            if (!this->window->isActive()) activeThroughout=false;
+        });
         data->clock.start();
         QObject::connect(window,&QQuickWindow::frameSwapped,&listener,[samples=data]{
             QMutexLocker guard(&samples->mutex);
             samples->swaps.push_back(samples->clock.nsecsElapsed()/1.e6);
         },Qt::DirectConnection);
     }
-    void reset() { QMutexLocker guard(&data->mutex); data->swaps.clear(); }
+    void reset() {
+        activeThroughout=window->isActive();
+        QMutexLocker guard(&data->mutex);
+        data->swaps.clear();
+    }
     bool report(const char *label) {
         QVector<double> swaps;
         {
@@ -38,7 +49,8 @@ public:
         qInfo()<<label<<"FPS"<<gaps.size()*1000./(swaps.last()-swaps.first())
                <<"median"<<gaps[gaps.size()/2]<<"p95"<<gaps[int(.95*gaps.size())]<<"p99"<<gaps[int(.99*gaps.size())]
                <<"max"<<gaps.last()<<"over 16.67"
-               <<std::count_if(gaps.begin(),gaps.end(),[](double x){return x>1000./60;})<<"of"<<gaps.size();
+               <<std::count_if(gaps.begin(),gaps.end(),[](double x){return x>1000./60;})<<"of"<<gaps.size()
+               <<"active throughout"<<activeThroughout;
         return true;
     }
 };

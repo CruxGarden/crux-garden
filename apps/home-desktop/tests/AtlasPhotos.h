@@ -297,10 +297,27 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         if (!until([&]{return rail->hasActiveFocus();})) return 104;
         map.property("jump").callWithInstance(map,{camera});
         if (!until([&]{return readyAt(camera);})) return 105;
+        auto *filters=atlas->findChild<QObject *>("atlasFilters");
+        const auto showFilters=[&] {
+            return filters && QMetaObject::invokeMethod(filters,"click") &&
+                until([&]{return filters->property("showing").toBool();});
+        };
+        if (!showFilters()) return 111;
+        if (QCoreApplication::arguments().contains("--atlas-keys")) {
+            if (!window->isActive()) return 209;
+            key(Qt::Key_Back);
+        } else key(Qt::Key_Escape);
+        if (!until([&]{return !filters->property("showing").toBool();}) || !readyAt(camera)) return 112;
+        if (!showFilters()) return 113;
         if (!mutate("trash",files.property("items").property(436).toInt(),QJSValue::NullValue)) return 106;
         const auto restore=[&]{return mutate("undo",files.property("folder").toInt(),QJSValue::NullValue);};
         if (!until([&]{return readyAt(camera) && map.property("revision").toString()!=
                 late.property("revision").toString();})) { restore(); return 107; }
+        if (!until([&]{return !filters->property("showing").toBool();})) {
+            qWarning()<<"Atlas filters survived invalidation";
+            restore();
+            return 114;
+        }
         map.property("step").callWithInstance(map,{-1});
         const bool early=map.property("loading").toBool() && !field->property("text").toString().isEmpty();
         const bool settled=until([&]{return map.property("available").toBool();});

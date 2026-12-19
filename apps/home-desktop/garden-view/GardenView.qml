@@ -1299,7 +1299,7 @@ Rectangle {
     Shortcut { sequence:"Return"; enabled:!win.navigator && win.visible && win.enabled && !fileMode && win.previewing && !win.expanded && !search.activeFocus && !help.opened; onActivated:win.showCrux(true) }
     Shortcut { sequence:StandardKey.Find; enabled:!win.navigator && win.visible && win.enabled && !fileMode && !win.expanded; onActivated:{if(win.layoutMode===2) win.layoutMode=1; search.forceActiveFocus()} }
     Shortcut { sequences:[StandardKey.Undo]; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
-    Shortcut { sequences:[StandardKey.Back]; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(-1) }
-    Shortcut { sequences:[StandardKey.Forward]; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(1) }
+    Shortcut { sequences:win.fileInspector?.backKeys || [StandardKey.Back]; autoRepeat:false; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(-1) }
+    Shortcut { sequences:win.fileInspector?.forwardKeys || [StandardKey.Forward]; autoRepeat:false; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(1) }
     Shortcut { sequence:"Escape"; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
 }
