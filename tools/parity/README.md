@@ -367,3 +367,19 @@ The [large Qt trial](../../apps/home-desktop/tests/AtlasImport.h) follows a
 tag member, goes back and forward, and checks the first identity on a
 later page after leaving Atlas search or a filtered Files shelf. Use
 `--atlas-tags` with the tagged test garden only.
+
+### Check concurrent edits
+
+Run the [paired trials](#connected-native-checks) with the loopback owner.
+After the first read of Dewdrop, the fixture changes Silver to Golden
+through the desktop interface. The phone must keep the unsaved draft
+visible after Save fails. Cancel, refresh, check Golden and make a new
+edit. The fixture verifies the final text after relaunch, move and recovery.
+
+Run the [browser tests](../home-runtime/browser.test.cjs) and the installed
+Qt app with `--check-home-navigation` in separate disposable profiles.
+Chromium must keep the draft through two rejected saves. In Qt the probe
+edits tags through the browser while the desktop form is open. After
+two Save attempts, the desktop draft must still say morning and the
+owner’s current tag must still say dusk. This checks retry behavior when
+the first rejection returns a fresh revision.

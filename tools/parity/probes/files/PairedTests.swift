@@ -38,6 +38,19 @@ final class NavigationTests: XCTestCase {
     let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
     XCTAssertTrue(edit.waitForExistence(timeout: 5))
     edit.tap()
+    edit.typeText("Fog")
+    try tap("Save")
+    let warning = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Files changed.")).firstMatch
+    XCTAssertTrue(warning.waitForExistence(timeout: 10))
+    XCTAssertEqual(edit.value as? String, "FogSilver")
+    try tap("Cancel")
+    try tap("Home options")
+    try tap("Refresh")
+    XCTAssertTrue(app.staticTexts["Golden"].waitForExistence(timeout: 10))
+    try tap("Edit note")
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
     edit.typeText("Forest")
     try tap("Save")
     XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))

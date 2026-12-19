@@ -5,6 +5,9 @@
 #include <QKeyEvent>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
 #include <QPointer>
 #include <QQuickItem>
 #include <QThread>
@@ -553,6 +556,33 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         }
         return false;
     })) return 93;
+    // A paired browser updates the same field while the form is open.
+    // Even pressing Save twice must never silently replace the other edit.
+    const auto fresh=ui.property("chosen").toInt();
+    const auto freshId=ui.property("rows").property(fresh).property("id").toString();
+    const auto local=files.localUrl();
+    if (local.isEmpty() || freshId==note) return 161;
+    ui.property("menu").callWithInstance(ui,{"Tags",fresh});
+    tagInput->setProperty("text","morning");
+    QNetworkAccessManager http;
+    http.setProxy(QNetworkProxy::NoProxy);
+    QNetworkRequest request(local.resolved(QUrl("/api/shelf")));
+    request.setRawHeader("Authorization","Bearer "+local.fragment().toLatin1());
+    request.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    auto *write=http.post(request,QJsonDocument(QJsonObject{
+        {"op","syncTags"},{"id",freshId},{"parent",garden},{"text","dusk"},
+        {"revision",ui.property("revision").toString()}
+    }).toJson(QJsonDocument::Compact));
+    if (!wait([&]{return write->isFinished();}) || write->error()!=QNetworkReply::NoError) return 162;
+    for (int attempt=0; attempt<2; ++attempt) {
+        ui.property("save").callWithInstance(ui);
+        if (!wait([&]{return !manager->property("busy").toBool();}) ||
+            ui.property("notice").toString().isEmpty() ||
+            !ui.property("hasDraft").callWithInstance(ui,{"morning"}).toBool() ||
+            ui.property("rows").property(fresh).property("tags").property(0).toString()!="dusk") return 163+attempt;
+    }
+    ui.property("closeDraft").callWithInstance(ui);
+    if (!wait(idle)) return 165;
     capture("Files.png");
     if (!checkMap(pane)) return 95;
     const int noteChildren=focusCheck(filesView);

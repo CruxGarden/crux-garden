@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Protect a draft when another client saves.** See [concurrent edit checks](tools/parity/README.md#check-concurrent-edits). Qt Files could replace a newer tag edit when someone pressed Save a second time after a conflict. Forms now recheck identity, parent and the original field before retrying. Android keeps an error beside the open draft. The browser and both phone trials exercise conflicting edits through the real Home owner. Recovery still requires reviewing the latest copy and manually reapplying the draft.
+
+**Next.** Exercise interrupted connections, device revocation, pairing again and draft recovery across suspension on the native clients. The service already checks invalidated grants. Keep the included Migrate port gated on the remaining Atlas and Files workflows. Physical-device gestures, real networks and distribution remain untested here. The preview packages predate both this check and the return-navigation changes. No merge, release or live account access.
+
 **December 19 · Returning to a result in Atlas and Files.** See [Atlas return navigation](tools/parity/README.md#check-atlas-return-navigation). The bundled web app restores Graph, Meta, filtered groups and Files through browser history. Paired iOS and Android trials restore the previous group, page and tag when following connections. Qt Atlas can retrace searches and tag visits in both directions. Paged Qt Files restores its filter and shelf position when returning from a file. Visits are bounded, local to the session and resolved against Home.
 
 **Next.** Exercise conflicting edits on the connected phones, interruption and reauthorization before the included Migrate app. Keep physical performance, real networks, packaging and release checks separate. Existing local preview packages predate these changes. No merge, release or live account use.

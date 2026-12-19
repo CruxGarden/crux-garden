@@ -1,5 +1,6 @@
 // Disposable, loopback-only Home fixture. The parent consumes the invitation
 // through a private pipe. Never print its value in a test report.
+const { channel } = require('node:diagnostics_channel');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
@@ -30,7 +31,7 @@ async function main() {
       garden: false,
       revision: initial.revision,
       title: 'Dewdrop',
-      text: 'Golden',
+      text: 'Silver',
     });
     const folder = await api('shelf', {
       op: 'create',
@@ -51,6 +52,33 @@ async function main() {
         text: 'Observation ' + i,
       }));
     }
+    // Only the isolated test process observes the phone's first read. Once
+    // the response has left Home, make a real second write on the same Note.
+    // No sleeps, second listener, or hooks in the production server.
+    let concurrentEdit;
+    const finished = channel('http.server.response.finish');
+    function afterRead({ request, response }) {
+      if (
+        request.method !== 'GET' ||
+        !request.socket.encrypted ||
+        response.statusCode !== 200
+      )
+        return;
+      const address = new URL(request.url, url.origin);
+      if (
+        address.pathname !== '/api/shelf' ||
+        address.searchParams.get('id') !== note.focus
+      )
+        return;
+      finished.unsubscribe(afterRead);
+      concurrentEdit = home.request({
+        op: 'edit',
+        id: note.focus,
+        value: 'Golden',
+        revision,
+      });
+    }
+    finished.subscribe(afterRead);
     const invite = await api('devices', {
       op: 'invite',
       name: 'Trial',
@@ -61,6 +89,8 @@ async function main() {
     process.stdout.write('INVITE ' + invite.code + '\n');
     for await (const message of process.stdin) {
       if (message.toString().trim() === 'check') {
+        assert.ok(concurrentEdit);
+        assert.ok(!(await concurrentEdit).error);
         const row = (await api('shelf')).items.find((i) => i.id === note.focus);
         assert.equal(row.parent, id);
         assert.equal(row.text.toLowerCase(), 'forestgolden');

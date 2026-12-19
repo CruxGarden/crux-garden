@@ -327,7 +327,7 @@ class GardenTrial : Activity() {
     private var pending=false
     private var group=0
 
-    private fun exchange(task:()->Unit) {
+    private fun exchange(warning:TextView?=null,task:()->Unit) {
         if(pending)return
         pending=true
         Thread {
@@ -343,7 +343,10 @@ class GardenTrial : Activity() {
                         422->"Check your changes and try again."
                         else->"Couldn’t reach Home. Check the code, Wi-Fi and desktop app."
                     }
-                    Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                    if(warning!=null && warning.isAttachedToWindow){
+                        warning.text=message
+                        warning.visibility=View.VISIBLE
+                    }else Toast.makeText(this,message,Toast.LENGTH_LONG).show()
                     if(snapshot==null && link!=null)showLive()
                 }else showLive()
             }
@@ -409,11 +412,11 @@ class GardenTrial : Activity() {
     }
     private fun trash(start:Int=0)=exchange { bin=link!!.call("/api/trash?start="+start) }
     private fun change(op:String,id:String,parent:String?,revision:String,title:String="",text:String="",
-                       dialog:android.app.AlertDialog?=null){
+                       dialog:android.app.AlertDialog?=null,warning:TextView?=null){
         val input=JSONObject().put("op",if(op=="folder")"create" else op).put("id",id)
             .put("parent",parent?:"").put("text",text).put("revision",revision)
             .put("garden",op=="folder").put("title",title).put("to",directory?.optString("id")?:"")
-        exchange {
+        exchange(warning) {
             val previous=location()
             val saved=link!!.call("/api/shelf",input)
             val created=op=="create" || op=="folder"
@@ -455,10 +458,17 @@ class GardenTrial : Activity() {
         if(op=="rename")title.setText(item.title)
         if(op in listOf("create","folder","rename"))form.addView(title)
         if(op in listOf("create","edit","syncTags"))form.addView(text)
-        val dialog=android.app.AlertDialog.Builder(this).setView(form)
+        val builder=android.app.AlertDialog.Builder(this)
+        val warning=TextView(builder.context).apply {
+            visibility=View.GONE
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(dp(12),dp(8),dp(12),dp(8))
+        }
+        form.addView(warning,0)
+        val dialog=builder.setView(form)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show()
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            change(op,item.id,item.parent,revision,title.text.toString(),text.text.toString(),dialog)
+            change(op,item.id,item.parent,revision,title.text.toString(),text.text.toString(),dialog,warning)
         }
     }
     private fun showLive() {

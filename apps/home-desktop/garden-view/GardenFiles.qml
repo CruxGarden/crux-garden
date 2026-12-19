@@ -191,8 +191,15 @@ Item {
             titleInput.text=reply.title
         }
     }
+    // The owner may return a new revision and different row slots on a
+    // rejected write. A retry still belongs to the original field and parent.
+    property var draftTarget:null
+    function sourceField(name,row) {
+        if (name==="Edit note") return row.description
+        if (name==="Tags") return JSON.stringify(row.tags || [])
+        return row.title
+    }
     // Import has its own reply. Browsing retains the single foreground slot.
-    property var draftNote:null
     function spaceLabel(n) {
         return n>=1073741824 ? (n/1073741824).toFixed(1)+" GiB" : Math.ceil(n/1048576)+" MiB"
     }
@@ -520,7 +527,11 @@ Item {
             if (!["Crux","Edit note"].includes(name) || trash || rows[i]?.file!=="note.txt" || rows[i].modifiable===false) return
             name="Edit note"
         }
-        draftNote=name==="Edit note"?{ id:rows[i].id, text:rows[i].description }:null
+        draftTarget=null
+        if (["Edit note","Tags","Rename","New note","New folder"].includes(name)) {
+            const row=rows[name==="New note" || name==="New folder" ? folder : i]
+            draftTarget={id:row.id,parent:rows[row.parent]?.id,original:sourceField(name,row)}
+        }
         notice=""
         subject=i; dialog=name; picker=0
         directory=null
@@ -532,23 +543,26 @@ Item {
         else if(form.visible) Qt.callLater(()=>titleInput.forceActiveFocus())
     }
     function save() {
+        if (busy || !draftTarget) return
+        const target=rows.findIndex(row=>row.id===draftTarget.id)
+        const row=rows[target]
+        if (!row || Lib.hidden(rows,target) || rows[row.parent]?.id!==draftTarget.parent ||
+                sourceField(dialog,row)!==draftTarget.original) {
+            notice="This item changed or moved. Copy your draft before reopening it."
+            return
+        }
         const title=titleInput.text.trim()
         if (dialog==="Tags") {
             sheet.close()
             const labels=title.split(",").map(t=>t.trim()).filter(t=>t.length>0)
-            apply("syncTags",subject,{labels},chosen)
+            apply("syncTags",target,{labels},chosen)
             return
         }
         if (dialog==="Edit note" || dialog==="New note") {
             if (noteInput.text.length>12000) return
             if (dialog==="Edit note") {
-                const i=rows.findIndex(row=>row.id===draftNote?.id)
-                if (i<0 || rows[i].description!==draftNote.text) {
-                    notice="The note changed or moved. Copy your draft before reopening it."
-                    return
-                }
                 sheet.close()
-                apply("edit",i,noteInput.text,i)
+                apply("edit",target,noteInput.text,target)
                 return
             }
         }
@@ -560,8 +574,8 @@ Item {
             apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New folder",description:noteInput.text},-1)
             return
         }
-        if (dialog==="Rename") apply("rename",subject,{title:title},chosen)
-        else apply("create",folder,{title:title,garden:dialog==="New folder",
+        if (dialog==="Rename") apply("rename",target,{title:title},chosen)
+        else apply("create",target,{title:title,garden:dialog==="New folder",
                           type:dialog==="New folder"?"":"Note",description:noteInput.text,art:12},-1)
     }
     function paste() {

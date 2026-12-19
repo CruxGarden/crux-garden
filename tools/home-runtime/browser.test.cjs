@@ -54,9 +54,16 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
       value: 'Desktop second edit',
       revision: saved.revision,
     });
-    await button('Save');
-    await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByLabel('Note').inputValue(), 'My draft');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const conflict = page.waitForResponse(
+        (r) =>
+          r.url().endsWith('/api/shelf') && r.request().method() === 'POST',
+      );
+      await button('Save');
+      assert.equal((await conflict).status(), 409);
+      await page.getByRole('alert').waitFor();
+      assert.equal(await page.getByLabel('Note').inputValue(), 'My draft');
+    }
     await button('Cancel');
     await page.getByText('Desktop second edit').waitFor();
     await page.setViewportSize({ width: 375, height: 735 });
