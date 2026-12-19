@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**Personal import capacity · Design goal.** At least 95% of people should be able to import every file they select without hitting a count limit or manually splitting the job. Measure one total per person across all their selected sources, before any preview caps or batching. Count each intended file entry even if identical bytes share storage. Budget additional Cruxes for folders, built-ins, existing work and history. Track available storage and per-file size separately.
+
+Use 100,000 files for the next full migration test and one million as a provisional engineering target, with no product quota implied. Validate coverage against a representative sample of complete, opt-in import counts, including attempts that hit limits. A [study of personal collections](https://arxiv.org/pdf/2402.06421) gives context for test sizes but does not establish the 95th percentile of intended imports.
+
+The app should offer one resumable import. The local API should process bounded batches, keep progress across restarts, and page filtered search and folder listings against persistent indexes. Test broad and deep folders, interrupted imports, duplicate names, late matches and memory use. Atlas can show summaries and smaller neighborhoods within a tentative 10,000-identity working budget. Maintain the 16.67 ms frame budget independently of collection size.
+
 **December 18 · Atlas at 10,000 Cruxes.** Atlas is the name of the shared navigation area in Qt Home. The [10,000-Crux trial](apps/home-desktop/README.md#atlas-with-10000-cruxes) now loads nearby identities and summarizes unopened branches. Search reaches the whole authorized Garden. Maintain a 16.67 ms frame budget during gestures and visits. The Mac trial averages above 60 fps but occasional late frames remain. Before raising public limits, test physical devices, move the full metadata index and Files listing to paged storage queries, and test interrupted migration at scale.
 
 **December 18 · Large Garden trial.** The [desktop trial](apps/home-desktop/README.md#large-garden-trial) imports 900 files in 100 folders. Both Qt maps can show 1,013 identities in this installation. Preserve a minimum of 60 frames per second during interaction. For cloud migrations, page child and search results at the API, fetch content on demand, aggregate distant subtrees and test a 10,000-item mixed and wide collection before revisiting the 1,024-entry preview limit. Track cold opening, input latency and slow frames separately. Local test build only.
