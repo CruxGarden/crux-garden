@@ -1,28 +1,28 @@
 --- a/graph-runtime.js
 +++ b/graph-runtime.js
-@@ -817,6 +817,62 @@
+@@ -817,6 +817,67 @@
              .prepare('SELECT key, value FROM settings ORDER BY key')
              .all().filter((row) => !(0, installation_settings_1.isCredentialSetting)(row.key))));
      }
 +    // Migrate publishes the path history and cursor in one owned transaction.
 +    // Keep the private review index and outstanding exports out of listSettings.
-+    commitDropboxPage(key, previous, cursor, links, outcomes) {
++    commitCloudPage(key, previous, cursor, links, outcomes) {
 +        const hash = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
-+        if (typeof key !== 'string' || !/^files:dropbox:1:[0-9a-f]{64}$/.test(key) ||
++        if (typeof key !== 'string' || !/^files:(?:dropbox|drive):1:[0-9a-f]{64}$/.test(key) ||
 +            typeof cursor !== 'string' || !cursor || cursor.length > 8192 ||
 +            !Array.isArray(outcomes) || outcomes.length > 2000 ||
 +            !outcomes.every(({kind, object, path}) =>
-+                ['defer','remove','held','verify','copied'].includes(kind) &&
++                ['defer','remove','gone','held','verify','copied'].includes(kind) &&
 +                (kind === 'remove' || hash(object)) &&
-+                (kind === 'copied' || (typeof path === 'string' && path.length > 0 && path.length <= 1024))) ||
++                (kind === 'copied' || kind === 'gone' || (typeof path === 'string' && path.length > 0 && path.length <= 1024))) ||
 +            !Array.isArray(links) || links.length > 4000 ||
 +            !links.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(hash)))
-+            throw new Error('Invalid Dropbox checkpoint.');
++            throw new Error('Invalid cloud checkpoint.');
 +        const captured = structuredClone(links), events = structuredClone(outcomes);
 +        return this.enqueue(() => this.withConnection(connection => connection.transaction(() => {
 +            const last = connection.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? null;
 +            if (last === cursor) return;
-+            if (last !== previous) throw new Error('Another Dropbox check completed. Review the page again.');
++            if (last !== previous) throw new Error('Another cloud check completed. Review the page again.');
 +            if (captured.length) {
 +                connection.exec(`CREATE TABLE IF NOT EXISTS files_dropbox_paths (
 +                    source TEXT NOT NULL, token TEXT NOT NULL, original TEXT NOT NULL,
@@ -44,7 +44,12 @@
 +                const missing = connection.prepare("UPDATE files_dropbox_exports SET state='unavailable' WHERE source=? AND location=?");
 +                const removed = connection.prepare(`UPDATE files_dropbox_exports SET state='unavailable'
 +                    WHERE source=? AND location>=? AND location<?`);
++                const gone = connection.prepare("UPDATE files_dropbox_exports SET state='unavailable' WHERE source=? AND original=?");
 +                for (const {kind, path, object} of events) {
++                    if (kind === 'gone') {
++                        gone.run(key,object);
++                        continue;
++                    }
 +                    if (kind === 'copied') {
 +                        resolved.run(key, object);
 +                        continue;

@@ -44,7 +44,7 @@ async function review(db, scope, job, remote) {
     await db.run(
       `CREATE TEMP TABLE incoming_known AS
      SELECT c.id, json_extract(c.meta,'$.files.incoming.object') object,
-       coalesce(json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
+       coalesce(json_extract(c.meta,'$.files.incoming.driveVersion'),json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
        json_extract(c.meta,'$.files.job') batch,
        coalesce(json_extract(c.meta,'$.files.incoming.pathKey'),json_extract(c.meta,'$.files.source')) path, 1 held
      FROM cruxes c
@@ -78,7 +78,12 @@ async function review(db, scope, job, remote) {
       );
     }
     const history = job.cloud
-      ? await require('./dropbox.cjs').pathHistory(db, scope, source)
+      ? await require('./cloud-page.cjs').pathHistory(
+          db,
+          scope,
+          source,
+          job.cloud.provider,
+        )
       : null;
     return {
       links: history?.links,
@@ -95,7 +100,13 @@ async function review(db, scope, job, remote) {
         const path = file.incoming.pathKey ?? file.path;
         const prior = await db.get(
           'SELECT count(*) n, max(version=?) same, max(held) held, max(path=?) atPath FROM temp.incoming_known WHERE object=?',
-          [file.incoming.dropboxHash ?? file.sha256, path, object],
+          [
+            file.incoming.driveVersion ??
+              file.incoming.dropboxHash ??
+              file.sha256,
+            path,
+            object,
+          ],
         );
         const removed =
           prior.held ||

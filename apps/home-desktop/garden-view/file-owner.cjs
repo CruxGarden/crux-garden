@@ -13,7 +13,7 @@ const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
-const dropbox = require('./dropbox.cjs');
+
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function requireOk(
@@ -57,6 +57,7 @@ async function openFiles(
   service,
   providedDropbox,
   connection,
+  driveClient,
 ) {
   const currentDropbox = () =>
     connection ? connection.client : providedDropbox;
@@ -362,6 +363,7 @@ async function openFiles(
         canRedo: redo.length > 0,
         watch: watch.summary(),
         dropboxConnected: !!currentDropbox(),
+        ...(driveClient && !driveClient.closed ? { driveConnected: true } : {}),
         dropboxState: connection?.state,
         migration: job
           ? {
@@ -378,7 +380,10 @@ async function openFiles(
               follow: job.follow,
               cloud: job.cloud
                 ? {
-                    provider: 'Dropbox',
+                    provider: migration.label(job.cloud),
+                    ...(job.cloud.formats?.length
+                      ? { formats: job.cloud.formats }
+                      : {}),
                     review: job.job,
                     downloading: !!pending && !job.cloud.ready,
                     more: job.cloud.more,
@@ -782,8 +787,9 @@ async function openFiles(
     async function request(msg, signal) {
       // One private review entry per request. Never refresh the file tree,
       // invalidate a draft or resend the inventory just to page through names.
-      if (msg.op === 'dropboxExports') {
-        const client = currentDropbox();
+      if (msg.op === 'dropboxExports' || msg.op === 'driveExports') {
+        const provider = msg.op === 'driveExports' ? 'drive' : 'dropbox';
+        const client = provider === 'drive' ? driveClient : currentDropbox();
         if (
           !msg.browser &&
           client &&
@@ -793,13 +799,15 @@ async function openFiles(
           msg.revision === revision
         ) {
           try {
-            const report = await dropbox.exportReport(
-              db,
-              scope,
-              client,
-              msg.value?.index,
-            );
-            if (currentDropbox() === client) return { revision, ...report };
+            const report = await migration
+              .reader({ provider })
+              .exportReport(db, scope, client, msg.value?.index);
+            if (
+              provider === 'drive'
+                ? !client.closed
+                : currentDropbox() === client
+            )
+              return { revision, ...report };
           } catch {
             // Never report an invalid or unreadable list as successfully empty.
           }
@@ -810,7 +818,7 @@ async function openFiles(
             'Pending exports unavailable. Reopen Migrate and check the connection.',
         };
       }
-      if (msg.op === 'dropboxIssue') {
+      if (msg.op === 'dropboxIssue' || msg.op === 'driveIssue') {
         const index = msg.value?.index;
         if (
           msg.browser ||
@@ -818,6 +826,7 @@ async function openFiles(
           msg.revision !== revision ||
           pending ||
           !staged?.cloud ||
+          (msg.op === 'driveIssue') !== (staged.cloud.provider === 'drive') ||
           msg.value?.review !== staged.job ||
           !Number.isSafeInteger(index) ||
           index < 0 ||
@@ -825,7 +834,7 @@ async function openFiles(
         )
           return {
             revision,
-            error: 'This review is unavailable. Check Dropbox again.',
+            error: 'This review is unavailable. Check the source again.',
           };
         return { revision, review: staged.job, issue: issueAt(staged, index) };
       }
@@ -937,6 +946,11 @@ async function openFiles(
       if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
       const dropboxClient = currentDropbox();
+      const provider =
+        msg.op === 'inspect'
+          ? msg.value?.folder
+          : (pending ?? staged)?.cloud?.provider;
+      const client = provider === 'drive' ? driveClient : dropboxClient;
       let focus, error, commands;
       try {
         const draft = proposal;
@@ -1047,9 +1061,8 @@ async function openFiles(
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
-          const cloud = msg.value.folder === 'dropbox';
-          if (cloud)
-            requireOk(!msg.browser && msg.id === root && dropboxClient);
+          const cloud = provider === 'dropbox' || provider === 'drive';
+          if (cloud) requireOk(!msg.browser && msg.id === root && client);
           const watched = msg.value.folder === 'watched';
           if (watched || msg.value.folder === 'incoming')
             requireOk(!msg.browser && msg.id === root);
@@ -1057,8 +1070,9 @@ async function openFiles(
           if (service && scoped) dropModel();
           if (cloud) {
             try {
-              staged = await migration.inspectDropbox(
-                dropboxClient,
+              staged = await migration.inspectCloud(
+                provider,
+                client,
                 dir,
                 msg.id,
                 capacity - (await size()),
@@ -1069,7 +1083,9 @@ async function openFiles(
               );
             } catch {
               throw Error(
-                'Could not verify the Dropbox page. Check the connection, source and free space, then try again.',
+                'Could not verify the ' +
+                  migration.label({ provider }) +
+                  ' page. Check the connection, source and free space, then try again.',
               );
             }
           } else
@@ -1097,7 +1113,14 @@ async function openFiles(
           );
           if (job.previous) throw Error('This export was already imported.');
           if (job.cloud) {
-            requireOk(!msg.browser && dropboxClient && !msg.value?.watch);
+            const name = migration.label(job.cloud);
+            requireOk(!msg.browser && client && !msg.value?.watch);
+            if (!pending && job.cloud.formats?.length)
+              requireOk(
+                JSON.stringify(msg.value?.formats) ===
+                  JSON.stringify(job.cloud.formats),
+                'Confirm the reviewed Google Drive export formats.',
+              );
             if (!pending && job.cloud.blocked)
               requireOk(
                 msg.value?.deferExports === job.cloud.blocked,
@@ -1105,16 +1128,17 @@ async function openFiles(
               );
             try {
               requireOk(
-                (await dropbox.account(dropboxClient)) === job.cloud.source,
+                (await migration.reader(job.cloud).account(client)) ===
+                  job.cloud.source,
               );
             } catch {
-              throw Error('Reconnect the original Dropbox account.');
+              throw Error('Reconnect the original ' + name + ' account.');
             }
             if (!pending)
               requireOk(
                 msg.value?.approve === job.job &&
                   msg.value?.downloadBytes === job.bytes,
-                'Confirm this Dropbox review and its download size.',
+                'Confirm this ' + name + ' review and its download size.',
               );
             if (!pending && (job.cloud.removed || job.incoming.held))
               requireOk(
@@ -1122,7 +1146,7 @@ async function openFiles(
                 'Review removals and keep local copies before continuing.',
               );
             if (!job.count) {
-              await migration.finishDropbox(db, scope, dir, job);
+              await migration.finishCloud(db, scope, dir, job);
               await migration.discardDraft(db, dir, job.job);
               staged = null;
               return answer(root);
@@ -1154,7 +1178,7 @@ async function openFiles(
             finished = await migration.transfer({
               job,
               watch,
-              client: dropboxClient,
+              client,
               db,
               dir,
               scope,
@@ -1221,6 +1245,7 @@ async function openFiles(
       }
       if (
         error &&
+        provider !== 'drive' &&
         dropboxClient?.retrySeconds &&
         (msg.op === 'migrate' ||
           (msg.op === 'inspect' && msg.value?.folder === 'dropbox'))

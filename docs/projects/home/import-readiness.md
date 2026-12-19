@@ -364,6 +364,74 @@ Test the registered callback, actual
 browser launch and real provider behavior with an authorized test account.
 Keep credentials on the owner and out of inventories and browser replies.
 
+### Google Drive changes in an isolated Home
+
+**Engineering trial only.** Published builds accept extracted folders.
+The [Drive reader](../../../apps/home-desktop/garden-view/drive.cjs) uses
+an owner-supplied session. The [HTTPS transport](../../../apps/home-desktop/garden-view/drive-transport.cjs)
+accepts only the [read-only Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
+uses fixed Google endpoints and rejects redirects. No Google sign-in,
+renewal or background sync is available in the app yet. All trials used
+simulated replies with synthetic bytes.
+
+1. Home pins the account and My Drive root. It requests a
+   [change token](https://developers.google.com/workspace/drive/api/guides/manage-changes)
+   before listing owned files in batches of up to 500. Each approved
+   [listing page](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list)
+   keeps the starting token for subsequent changes. Rejection of a listing
+   token starts a fresh review. Access errors, incomplete listings,
+   ambiguous ancestry and repeated item IDs stop the review.
+2. A short suffix derived from each file or folder ID distinguishes duplicate
+   names across pages. Home checks the chain of parents up to My Drive.
+   Empty folders, shared drives, comments, permissions and version history
+   are outside this trial. Shortcuts are never followed. Review them,
+   restricted files, unsupported Google types and originals without a
+   SHA-256 checksum before deferring them to **Pending Drive exports**.
+3. The owner approves the review, maximum bytes, [export formats](https://developers.google.com/workspace/drive/api/guides/ref-export-formats)
+   and number of deferrals. Docs become DOCX, Sheets XLSX, Slides PPTX
+   and Drawings SVG. The estimate reserves 10,000,000 bytes per
+   [generated export](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export).
+   A conversion may omit information. Keep the original Google document.
+4. Home rechecks revision, ancestry and download permission on both sides
+   of each transfer. Ordinary files must match the provider checksum.
+   Generated files must match the requested media type and fit the cap.
+   Home verifies the stored bytes against its own digest. An interruption
+   during download may require fetching generated exports again.
+5. Home reads [changes](https://developers.google.com/workspace/drive/api/reference/rest/v3/changes/list)
+   after the last listing page. Changed versions go into separate folders.
+   Remote removal leaves local files intact. Putting the original or its
+   folder in Trash holds replacements. When multiple names match, Home
+   can hold more than one item for review. A verified transfer and the
+   change checkpoint follow [ADR 0107](../../adr/0107-home-cloud-review.md).
+
+Run the [Drive trial](../../../tools/home-runtime/drive-load.cjs) against
+the same kind of closed, generated packed Atlas fixture as the Dropbox
+trial. The script writes to a temporary copy.
+
+```sh
+HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/drive-load.cjs "$trial"
+```
+
+On the Mac with 100,000 existing files, the owner reviewed 500 synthetic
+items including 50 documents and duplicate names in 462 ms. After
+reopening, 500 changes required one download. After moving the first
+batch to Trash, two further reviews each held all 500 items, including
+a replacement at the same name. Neither fetched content. The four
+reviews took 462–818 ms each and the service peaked at 300 MiB RSS.
+This measures local processing of small fixtures. It does not predict
+provider latency, throughput or rendering speed.
+
+The isolated Qt trial approved two files and deferred a shortcut.
+Chromium opened an exported document entry in the bundled web Files view
+after confirmation. The same Plasma canvas stayed mounted across desktop
+and narrow layouts. The browser could neither approve transfers nor read
+the deferred list. A [paired client test](../../../tools/home-runtime/home.test.cjs)
+used the TLS loopback endpoint to find the approved presentation, check
+its compact Atlas details, tag it and find it by that tag after restart.
+The owner refused transfer approval and deferred-list requests from the
+paired client. These tests do not establish document fidelity in Office,
+physical phone performance or interoperability with a real Google account.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

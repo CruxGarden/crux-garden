@@ -1120,7 +1120,7 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
   assert.deepEqual((await request('shelf?query=%23dawn')).shelf.ids, [id]);
 });
 
-test('phone grants are scoped, one-use and revocable across restarts', async (t) => {
+async function phoneSession(t, { manage = false, driveClient } = {}) {
   const https = require('node:https');
   const { createHash } = require('node:crypto');
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-pair-'));
@@ -1130,7 +1130,10 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const launch = async () => {
-    home = await startHome(runtime, dir, { loopbackPairing: true });
+    home = await startHome(runtime, dir, {
+      loopbackPairing: true,
+      driveClient,
+    });
   };
   await launch();
   async function devices(body) {
@@ -1150,6 +1153,7 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
     op: 'invite',
     host: '127.0.0.1',
     name: 'Phone',
+    manage,
     edit: true,
   });
   const [, host, port, pin, code] = invite.code.split(':');
@@ -1193,6 +1197,21 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
       );
     });
   }
+
+  return {
+    home,
+    devices,
+    call,
+    host,
+    code,
+    restart: async () => {
+      await home.close();
+      await launch();
+    },
+  };
+}
+test('phone grants are scoped, one-use and revocable across restarts', async (t) => {
+  const { devices, call, host, code, restart } = await phoneSession(t);
   const { token } = await call('/api/pair', code, {});
   assert.ok(token);
   assert.equal((await call('/api/pair', code, {})).status, 403);
@@ -1217,8 +1236,7 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
   };
   assert.equal((await call('/api/shelf', token, edit)).status, 200);
   assert.equal((await call('/api/shelf', token, edit)).status, 409);
-  await home.close();
-  await launch();
+  await restart();
   assert.equal((await call('/api/shelf', token)).items[1].text, 'second');
   const second = await devices({
     op: 'invite',
@@ -1301,8 +1319,7 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
     { id, parent: root, title: 'First light' },
   ]);
   assert.deepEqual((await read('query=second')).shelf.ids, []);
-  await home.close();
-  await launch();
+  await restart();
   const bin = await call('/api/trash', owner);
   assert.deepEqual(bin.items, [{ id, parent: root, title: 'First light' }]);
   page = bin;
@@ -2115,4 +2132,550 @@ test('Dropbox pending exports survive a packaged service restart and stay privat
   assert.equal(report.issue.path, 'Private.paper');
   assert.deepEqual(reads, []);
   assert.deepEqual(cursors, [null]);
+});
+
+async function driveSession(t) {
+  const fixture = require('./drive-fixture.cjs').driveFixture();
+  let current = await session(t, { driveClient: fixture.client });
+  const initial = await current.get(),
+    id = initial.items[0].id;
+  let revision = initial.revision,
+    cloud,
+    bytes;
+  const request = async (op, value, signal) => {
+    const result = await current.home.request(
+      { op, id, revision, value, windowed: true, shelf: { id, start: 0 } },
+      signal,
+    );
+    revision = result.revision;
+    return result;
+  };
+  const inspect = async () => {
+    const plan = await request('inspect', { folder: 'drive' });
+    assert.ifError(plan.error);
+    ({ cloud, bytes } = plan.migration);
+    assert.equal(cloud.provider, 'Google Drive');
+    return plan.migration;
+  };
+  const approve = (extra = {}, signal) =>
+    request(
+      'migrate',
+      { approve: cloud.review, downloadBytes: bytes, ...extra },
+      signal,
+    );
+  const copy = async (extra) => {
+    const result = await approve(extra);
+    assert.ifError(result.error);
+    assert.equal(result.migration, null);
+    return result;
+  };
+  return {
+    ...fixture,
+    id,
+    initial,
+    inspect,
+    approve,
+    copy,
+    request,
+    http: () => current,
+    restart: async () => {
+      current = await current.restart();
+      revision = (await current.get()).revision;
+    },
+  };
+}
+test('Drive owner captures a baseline before listing, preserves duplicate names, exports four formats and follows changes after restart', async (t) => {
+  const {
+    file,
+    pages,
+    inspect,
+    copy,
+    approve,
+    reads,
+    requests,
+    restart,
+    http,
+    delta,
+    initial,
+    id,
+  } = await driveSession(t);
+  const folder = file('folder', 'Writing', '', 'folder');
+  const a = file('a', 'Rain.txt', 'rain', '', folder.id),
+    b = file('b', 'Rain.txt', 'mist', '', folder.id);
+  pages.push({ files: [folder, a, b], nextPageToken: 'second' });
+  assert.ok(
+    (
+      await http().post({
+        op: 'inspect',
+        id,
+        revision: initial.revision,
+        value: { folder: 'drive' },
+      })
+    ).status >= 400,
+  );
+  assert.equal(requests.length, 0);
+  const first = await inspect();
+  assert.equal(first.count, 2);
+  assert.equal(first.bytes, 8);
+  assert.ok(first.cloud.more);
+  const paths = requests.map((r) => r[0]);
+  assert.ok(
+    paths.indexOf('/changes/startPageToken') >= 0 &&
+      paths.indexOf('/changes/startPageToken') < paths.indexOf('/files'),
+  );
+  assert.deepEqual(reads, []);
+  assert.equal((await http().get()).items.length, 1);
+  const copied = await copy();
+  assert.equal(
+    new Set(
+      copied.rows.filter((r) => r.title.startsWith('Rain')).map((r) => r.title),
+    ).size,
+    2,
+  );
+  await restart();
+  const types = ['document', 'spreadsheet', 'presentation', 'drawing'];
+  pages.push({
+    files: types.map((type, i) => file('draft' + i, 'Plan', 'test data', type)),
+  });
+  const second = await inspect();
+  assert.equal(
+    requests.filter((r) => r[0] === '/files').at(-1)[1].pageToken,
+    'second',
+  );
+  assert.equal(second.bytes, 4 * 10000000);
+  assert.deepEqual(second.cloud.formats, ['DOCX', 'PPTX', 'SVG', 'XLSX']);
+  assert.ok((await approve()).error);
+  assert.ok((await approve({ formats: ['DOCX'] })).error);
+  assert.equal(reads.length, 2);
+  const result = await copy({ formats: second.cloud.formats });
+  for (const ext of ['.docx', '.xlsx', '.pptx', '.svg'])
+    assert.ok(result.rows.some((r) => r.title.endsWith(ext)));
+  assert.equal(
+    reads.filter(([path, q]) => path.endsWith('/export') && q.mimeType).length,
+    4,
+  );
+  assert.equal(
+    requests.filter((r) => r[0] === '/changes/startPageToken').length,
+    1,
+  );
+  await restart();
+  const updated = file('a', 'Rain.txt', 'rain again', '', folder.id, '2');
+  pages.push(delta(updated, b));
+  const follow = await inspect();
+  assert.equal(
+    requests.filter((r) => r[0] === '/changes').at(-1)[1].pageToken,
+    'baseline',
+  );
+  assert.equal(follow.incoming.changed, 1);
+  assert.equal(follow.incoming.unchanged, 1);
+  await copy();
+  assert.equal(reads.length, 7);
+  assert.doesNotMatch(
+    JSON.stringify(await http().get()),
+    /baseline|home_root|drive:owner/,
+  );
+});
+
+test('Drive keeps shortcuts, restricted files and unverified originals visible across pages and isolates accounts', async (t) => {
+  const {
+    pages,
+    file,
+    request,
+    inspect,
+    copy,
+    reads,
+    restart,
+    client,
+    http,
+    initial,
+    id,
+    approve,
+  } = await driveSession(t);
+  const shortcut = file('link', 'Shortcut', 'unused', 'shortcut');
+  const locked = file('lock', 'Private', 'locked');
+  locked.capabilities.canDownload = false;
+  const unknown = file('unknown', 'Mystery', 'unverified');
+  delete unknown.sha256Checksum;
+  pages.push({ files: [shortcut, locked, unknown] });
+  const plan = await inspect();
+  assert.equal(plan.count, 0);
+  assert.equal(plan.cloud.blocked, 3);
+  assert.equal(plan.cloud.issue.kind, 'shortcut');
+  assert.equal(
+    (await request('driveIssue', { index: 1, review: plan.cloud.review })).issue
+      .kind,
+    'restricted',
+  );
+  assert.ok(
+    (await request('dropboxIssue', { index: 1, review: plan.cloud.review }))
+      .error,
+  );
+  assert.ok((await approve({ deferExports: 2 })).error);
+  await copy({ deferExports: 3 });
+  await restart();
+  const report = () => request('driveExports', { index: 0 });
+  assert.equal((await report()).total, 3);
+  assert.ok(
+    (
+      await http().post({
+        op: 'driveExports',
+        revision: initial.revision,
+        id,
+        value: { index: 0 },
+      })
+    ).status >= 400,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(await http().get()),
+    /Mystery|Private|Shortcut/,
+  );
+  const identity = client.identity;
+  client.identity = 'drive:other:home_root';
+  assert.equal((await report()).total, 0);
+  assert.ok((await request('inspect', { folder: 'drive' })).error);
+  client.identity = identity;
+  pages.push({
+    changes: [{ fileId: 'unknown', removed: true }],
+    newStartPageToken: 'removed',
+  });
+  assert.equal((await inspect()).cloud.removed, 1);
+  assert.ok((await approve()).error);
+  await copy({ keepLocal: true });
+  assert.equal((await report()).issue.kind, 'unavailable');
+  assert.deepEqual(reads, []);
+  const original = file('unknown', 'Recovered.txt', 'yes');
+  pages.push({
+    changes: [{ fileId: 'unknown', file: original }],
+    newStartPageToken: 'recovered',
+  });
+  await inspect();
+  await copy();
+  assert.equal((await report()).total, 2);
+  assert.equal(reads.length, 1);
+});
+
+test('Drive relists only a rejected listing continuation, holds ambiguous pages and commits the cursor only after approval', async (t) => {
+  const { pages, file, request, inspect, copy, requests, reads } =
+    await driveSession(t);
+  pages.push({ files: [], nextPageToken: 'resume' });
+  await inspect();
+  await copy();
+  const orphan = file('orphan', 'Lost.txt', 'orphan');
+  orphan.parents = ['a', 'b'];
+  const cycle = file('cycle', 'Loop', '', 'folder', 'cycle');
+  const child = file('child', 'Leaf.txt', 'leaf', '', cycle.id);
+  const d = file('d', 'D.txt', 'data');
+  for (const bad of [
+    new Error('unauthorized'),
+    { files: [d], incompleteSearch: true },
+    { files: [d, d] },
+    { files: [orphan] },
+    { files: [child] },
+    { files: [], nextPageToken: 'resume' },
+  ]) {
+    pages.push(bad);
+    assert.ok((await request('inspect', { folder: 'drive' })).error);
+    assert.equal(
+      requests.filter((r) => r[0] === '/files').at(-1)[1].pageToken,
+      'resume',
+    );
+  }
+  assert.equal(
+    requests.filter((r) => r[0] === '/changes/startPageToken').length,
+    1,
+  );
+  pages.push(
+    Object.assign(new Error(), { code: 'DRIVE_LIST_TOKEN_REJECTED' }),
+    { files: [d] },
+  );
+  const fresh = await inspect();
+  assert.equal(fresh.cloud.restarted, true);
+  assert.deepEqual(reads, []);
+  assert.ifError((await request('cancel')).error);
+  pages.push({ files: [d] });
+  await inspect();
+  await copy();
+  assert.equal(
+    requests.filter((r) => r[0] === '/files').at(-1)[1].pageToken,
+    'resume',
+  );
+  pages.push({
+    changes: [{ fileId: 'mismatch', file: d }],
+    newStartPageToken: 'oops',
+  });
+  assert.ok((await request('inspect', { folder: 'drive' })).error);
+  pages.push({ changes: [], nextPageToken: 'next' });
+  await inspect();
+  await copy();
+  pages.push({ changes: [], newStartPageToken: 'tail' });
+  await inspect();
+  await copy();
+  assert.deepEqual(
+    requests.filter((r) => r[0] === '/changes').map((r) => r[1].pageToken),
+    ['baseline', 'baseline', 'next'],
+  );
+});
+
+test('Drive cancels a damaged download without advancing and resumes an approved export only on its original account', async (t) => {
+  const {
+    pages,
+    file,
+    inspect,
+    approve,
+    request,
+    restart,
+    http,
+    client,
+    reads,
+    payloads,
+    requests,
+  } = await driveSession(t);
+  const a = file('a', 'Rain.txt', 'real');
+  const doc = file('b', 'Sky', 'export', 'document');
+  pages.push({ files: [a, doc] });
+  const { cloud } = await inspect();
+  payloads.set('a', Buffer.from('fake'));
+  assert.ok((await approve({ formats: cloud.formats })).error);
+  assert.equal((await http().get()).items.length, 1);
+  await request('cancel');
+  payloads.set('a', Buffer.from('real'));
+  pages.push({ files: [a, doc] });
+  await inspect();
+  const pause = new AbortController();
+  const original = client.read;
+  client.read = async (path, query, signal) => {
+    const answer = await original(path, query, signal);
+    if (path.endsWith('/export')) pause.abort();
+    return answer;
+  };
+  const paused = await approve({ formats: cloud.formats }, pause.signal);
+  assert.ifError(paused.error);
+  assert.equal(paused.migration.started, true);
+  await restart();
+  const identity = client.identity;
+  client.identity = 'drive:wrong:home_root';
+  assert.match((await request('migrate')).error, /original Google Drive/);
+  client.identity = identity;
+  client.read = original;
+  const done = await request('migrate');
+  assert.ifError(done.error);
+  assert.equal(done.migration, null);
+  assert.equal(
+    requests.filter((r) => r[0] === '/changes/startPageToken').length,
+    2,
+  );
+  assert.equal(reads.filter(([url]) => url === '/files/a').length, 2);
+  assert.equal(reads.filter(([url]) => url.endsWith('/export')).length, 2);
+});
+test('Drive rejects changed versions, oversized or mislabelled exports and invalid lengths before publication', async (t) => {
+  const { pages, file, inspect, approve, request, client, http } =
+    await driveSession(t);
+  const read = client.read;
+  for (const mode of ['changed', 'oversize', 'wrong', 'length']) {
+    const doc = file('b', 'Sky', 'export', 'document');
+    pages.push({ files: [doc] });
+    const { cloud } = await inspect();
+    client.read = async (...args) => {
+      const res = await read(...args);
+      if (mode === 'changed') doc.version = '99';
+      if (mode === 'oversize') {
+        res.body = [Buffer.alloc(10000001)];
+        delete res.size;
+      }
+      if (mode === 'wrong') res.mimeType = 'text/html';
+      if (mode === 'length') res.size++;
+      return res;
+    };
+    assert.ok((await approve({ formats: cloud.formats })).error, mode);
+    assert.equal((await http().get()).items.length, 1);
+    await request('cancel');
+  }
+});
+
+test('Drive HTTPS reads only fixed Google endpoints and refuses redirects, broader grants and expired sessions', async (t) => {
+  const { connectDrive } = require(join(runtime, 'home.cjs'));
+  const grant = {
+    scope: 'https://www.googleapis.com/auth/drive.readonly',
+    token_type: 'Bearer',
+    access_token: 'synthetic-grant',
+    expires_in: 3600,
+  };
+  const { client, pages, file, reads } =
+    require('./drive-fixture.cjs').driveFixture();
+  const { Readable } = require('node:stream');
+  let now = 0,
+    status = 200,
+    details,
+    calls = 0;
+  const request = async (raw, options) => {
+    calls++;
+    const url = new URL(raw);
+    assert.equal(url.origin, 'https://www.googleapis.com');
+    assert.ok(url.pathname.startsWith('/drive/v3/'));
+    assert.equal(options.method, 'GET');
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-grant');
+    assert.ok(!raw.includes(grant.access_token));
+    const path = url.pathname.slice('/drive/v3'.length);
+    const query = Object.fromEntries(url.searchParams.entries());
+    const media = query.mimeType || query.alt;
+    const result =
+      status !== 200
+        ? { body: [Buffer.from(JSON.stringify(details ?? {}))] }
+        : media
+          ? await client.read(path, query)
+          : {
+              body: [
+                Buffer.from(JSON.stringify(await client.json(path, query))),
+              ],
+            };
+    return Object.assign(Readable.from(result.body), {
+      statusCode: status,
+      headers: {
+        'content-type': result.mimeType || 'application/json',
+        'content-length': String(result.body[0].length),
+      },
+    });
+  };
+  await assert.rejects(
+    connectDrive({
+      grant: { ...grant, scope: grant.scope + ' write' },
+      request,
+    }),
+  );
+  assert.equal(calls, 0);
+  const owner = await connectDrive({ grant, request, now: () => now });
+  const { home, get } = await session(t, { driveClient: owner });
+  const initial = await get(),
+    id = initial.items[0].id;
+  pages.push({
+    files: [
+      file('m', 'Moon', 'export', 'presentation'),
+      file('p', 'Photo.jpg', 'bytes'),
+    ],
+  });
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    revision: initial.revision,
+    value: { folder: 'drive' },
+  });
+  assert.ifError(plan.error);
+  assert.deepEqual(reads, []);
+  const done = await home.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+    value: {
+      approve: plan.migration.cloud.review,
+      downloadBytes: plan.migration.bytes,
+      formats: ['PPTX'],
+    },
+  });
+  assert.ifError(done.error);
+  assert.equal(reads.length, 2);
+  assert.doesNotMatch(
+    JSON.stringify(done),
+    /synthetic-grant|home_root|drive:owner/,
+  );
+  const before = calls;
+  await assert.rejects(owner.json('//outside.invalid', {}));
+  await assert.rejects(owner.read('/files/../bad', { alt: 'media' }));
+  assert.equal(calls, before);
+  status = 302;
+  await assert.rejects(owner.json('/files', {}));
+  assert.equal(calls, before + 1);
+  status = 400;
+  details = {
+    error: { errors: [{ location: 'pageToken', reason: 'invalid' }] },
+  };
+  await assert.rejects(owner.json('/files', { pageToken: 'bad' }), {
+    code: 'DRIVE_LIST_TOKEN_REJECTED',
+  });
+  await assert.rejects(
+    owner.json('/changes', { pageToken: 'bad' }),
+    (e) => !e.code,
+  );
+  status = 200;
+  now = 3600000;
+  await assert.rejects(owner.json('/about', {}), /Reconnect/);
+  assert.ok(owner.closed);
+});
+
+test('Drive copies can be organized through paired Files and Atlas without granting cloud access', async (t) => {
+  const fixture = require('./drive-fixture.cjs').driveFixture();
+  const { home, call, code, restart } = await phoneSession(t, {
+    driveClient: fixture.client,
+    manage: true,
+  });
+  const { token } = await call('/api/pair', code, {});
+  const shelf = await call('/api/shelf', token);
+  const id = shelf.items[0].id;
+  fixture.pages.push({
+    files: [
+      fixture.file('a', 'Fern.txt', 'leaf'),
+      fixture.file('b', 'Moonlight', 'pres', 'presentation'),
+      fixture.file('c', 'Private shortcut', 'none', 'shortcut'),
+    ],
+  });
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    revision: shelf.revision,
+    value: { folder: 'drive' },
+  });
+  assert.ifError(plan.error);
+  const { cloud, bytes } = plan.migration;
+  const view = () => call('/api/shelf?view=files&query=Moonlight', token);
+  const forbidden =
+    /drive:owner|home_root|Private shortcut|baseline|driveVersion|Pending exports/;
+  const reviewed = await view();
+  assert.equal(reviewed.status, 200);
+  assert.doesNotMatch(JSON.stringify(reviewed), /Moonlight|Private shortcut/);
+  const accept = {
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+    value: {
+      approve: cloud.review,
+      downloadBytes: bytes,
+      deferExports: 1,
+      formats: ['PPTX'],
+    },
+  };
+  assert.equal((await call('/api/shelf', token, accept)).status, 403);
+  assert.deepEqual(fixture.reads, []);
+  const copied = await home.request(accept);
+  assert.ifError(copied.error);
+  assert.equal(
+    (
+      await call('/api/shelf', token, {
+        op: 'driveExports',
+        id,
+        revision: copied.revision,
+        value: { index: 0 },
+      })
+    ).status,
+    403,
+  );
+  const after = await view();
+  assert.doesNotMatch(JSON.stringify(after), forbidden);
+  assert.equal(after.shelf.ids.length, 1);
+  const fid = after.shelf.ids[0];
+  const graph = await call('/api/atlas?compact=1&id=' + fid, token);
+  assert.match(graph.items[0].title, /Moonlight.*pptx$/);
+  assert.equal(graph.detail.size, 4);
+  assert.doesNotMatch(JSON.stringify(graph), forbidden);
+  const saved = await call('/api/shelf', token, {
+    op: 'syncTags',
+    id: fid,
+    parent: graph.items[0].parent,
+    revision: after.revision,
+    text: 'Dawn',
+  });
+  assert.equal(saved.status, 200);
+  await restart();
+  assert.deepEqual(
+    (await call('/api/shelf?view=files&query=%23dawn', token)).shelf.ids,
+    [fid],
+  );
 });

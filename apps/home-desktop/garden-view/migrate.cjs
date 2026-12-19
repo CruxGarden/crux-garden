@@ -15,7 +15,12 @@ const { streamLimit, hashStream, partialSize } = require('./object-store.cjs');
 const exportsInfo = require('./export-context.cjs');
 const { parts: exportParts } = require('./export-parts.cjs');
 const incoming = require('./incoming.cjs');
+const pageStore = require('./cloud-page.cjs');
+const drive = require('./drive.cjs');
 const dropbox = require('./dropbox.cjs');
+const reader = (cloud) => (cloud.provider === 'drive' ? drive : dropbox);
+const label = (cloud) =>
+  cloud.provider === 'drive' ? 'Google Drive' : 'Dropbox';
 const idle = () => {};
 const key = 'files:migrate:1';
 const draftKey = 'files:dropbox:review:1';
@@ -326,10 +331,15 @@ async function inspect(
           source: updates.source,
           object: f.object,
           revision: f.revision,
-          dropboxHash: f.hash,
+          ...(f.versionKey
+            ? {
+                driveVersion: f.versionKey,
+                representation: f.format ?? 'original',
+              }
+            : { dropboxHash: f.hash }),
           // Remember the same portable spelling used for collision checks.
           // A replacement must not bypass a removal by changing case.
-          pathKey: f.path.normalize('NFC').toLowerCase(),
+          pathKey: f.pathKey ?? f.path.normalize('NFC').toLowerCase(),
         };
       } else {
         const source = await checkedPath(root, f.path);
@@ -348,6 +358,10 @@ async function inspect(
       if (updates) {
         if (job.visited % pageSize === 0) progress(job.visited, 0);
         if (!(await updates.include(file))) continue;
+        if (file.format && !job.cloud.formats.includes(file.format)) {
+          job.cloud.formats.push(file.format);
+          job.cloud.formats.sort();
+        }
       }
       job.bytes += file.size;
       const parts = (f.logical ?? f.path).split('/'),
@@ -411,8 +425,10 @@ async function inspect(
         if (remote.outcomes.length)
           job.cloud.outcomes = writePage(stage, 'outcomes', remote.outcomes);
         job.space = budget(profile, job.length, 2 * job.bytes);
-        if ((await dropbox.account(remote.client)) !== job.cloud.source)
-          throw Error('Reconnect Dropbox.');
+        if (
+          (await reader(job.cloud).account(remote.client)) !== job.cloud.source
+        )
+          throw Error('Reconnect ' + label(job.cloud) + '.');
       } else {
         job.watchSource = updates.source;
         job.watchStamp = monitor.hash.digest('hex');
@@ -490,7 +506,7 @@ const receiptKey = (job) => 'files:export:1:' + job.receipt;
 // Keep the approved inventory immutable. Publish a second, byte-verified
 // inventory only when every original and both account checks agree. Until
 // then a restart rechecks the cache against the original approved hashes.
-async function prepareDropbox(job, dir, stage, client, service, signal) {
+async function prepareCloud(job, dir, stage, client, service, signal) {
   let linkBudget = 8 * 1024 * 1024,
     remaining = job.bytes;
   const hashes = [];
@@ -500,7 +516,7 @@ async function prepareDropbox(job, dir, stage, client, service, signal) {
   }
   if (
     job.completed ||
-    job.root !== path.join(stage, 'Dropbox') ||
+    job.root !== path.join(stage, label(job.cloud)) ||
     (await incoming.identity(job.root, true)) !== job.cloud.physical
   )
     throw Error();
@@ -508,7 +524,7 @@ async function prepareDropbox(job, dir, stage, client, service, signal) {
   await fs.promises.rm(path.join(stage, 'download.partial'), { force: true });
   for (const page of pages(job, stage)) {
     for (const { file } of page) {
-      if (file && (await dropbox.cached(job.root, file)))
+      if (file && (await pageStore.cached(job.root, file)))
         remaining -= file.size;
     }
     if (service) await service();
@@ -519,7 +535,7 @@ async function prepareDropbox(job, dir, stage, client, service, signal) {
     for (const { file } of page) {
       if (!file) continue;
       signal?.throwIfAborted();
-      file.sha256 = await dropbox.download(
+      file.sha256 = await reader(job.cloud).download(
         client,
         job.root,
         file,
@@ -538,7 +554,8 @@ async function prepareDropbox(job, dir, stage, client, service, signal) {
     }
     hashes.push(save('ready-page-' + hashes.length, page));
   }
-  if ((await dropbox.account(client)) !== job.cloud.source) throw Error();
+  if ((await reader(job.cloud).account(client)) !== job.cloud.source)
+    throw Error();
   job.manifest = save('ready-manifest', hashes);
   job.cloud.ready = true;
   return true;
@@ -550,8 +567,8 @@ function cloudInventory(stage, cloud) {
     cloud.outcomes ? readPage(stage, 'outcomes', cloud.outcomes) : [],
   ];
 }
-async function finishDropbox(db, scope, dir, job) {
-  await dropbox.finish(
+async function finishCloud(db, scope, dir, job) {
+  await pageStore.finish(
     db,
     scope,
     job.cloud,
@@ -584,14 +601,17 @@ async function transfer({
     await db.removeSetting(draftKey);
     let prepared;
     try {
-      prepared = await prepareDropbox(job, dir, stage, client, service, signal);
+      prepared = await prepareCloud(job, dir, stage, client, service, signal);
     } catch {
       if (signal?.aborted) return false;
       throw Error(
-        'Could not verify this Dropbox download. Retry or cancel and review a fresh page.',
+        'Could not verify this ' +
+          label(job.cloud) +
+          ' download. Retry or cancel and review a fresh page.',
       );
     }
-    if (!prepared) throw Error('Free up space for the Dropbox transfer.');
+    if (!prepared)
+      throw Error('Free up space for the ' + label(job.cloud) + ' transfer.');
   }
   const context = await plan(dir, job, stage, store, service);
   await db.putSetting(key, JSON.stringify(job));
@@ -738,7 +758,7 @@ async function transfer({
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
   if (job.receipt) await db.putSetting(receiptKey(job), job.job);
-  if (job.cloud) await finishDropbox(db, scope, dir, job);
+  if (job.cloud) await finishCloud(db, scope, dir, job);
   await watch?.reviewed(job);
   await db.removeSetting(key);
   cleanup(dir, job);
@@ -753,7 +773,8 @@ function folderWatch(db, scope, settings) {
     return monitor.hash.digest('hex');
   });
 }
-async function inspectDropbox(
+async function inspectCloud(
+  provider,
   client,
   profile,
   destination,
@@ -763,11 +784,18 @@ async function inspectDropbox(
   store,
   options,
 ) {
-  const page = await dropbox.page(client, options.db, options.scope);
+  const page = await reader({ provider }).page(
+    client,
+    options.db,
+    options.scope,
+  );
   const id = randomUUID();
   await options.db.putSetting(draftKey, id);
   try {
-    const folder = path.join(staging(profile, { job: id }), 'Dropbox');
+    const folder = path.join(
+      staging(profile, { job: id }),
+      label(page.checkpoint),
+    );
     await fs.promises.mkdir(folder, { mode: 0o700 });
     return await inspect(
       profile,
@@ -786,8 +814,10 @@ async function inspectDropbox(
   }
 }
 module.exports = {
-  inspectDropbox,
-  finishDropbox,
+  label,
+  reader,
+  inspectCloud,
+  finishCloud,
   draftKey,
   discardDraft,
   key,

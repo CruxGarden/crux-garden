@@ -38,6 +38,28 @@ list keyed by source and original. Only verification of a fresh copy of
 that original clears its entry. Remote removal, an older matching copy
 and local exclusions leave the document visible for follow-up.
 
+## My Drive
+
+The [Drive reader](../../apps/home-desktop/garden-view/drive.cjs) captures
+a change token before listing owned files. Taking it after the scan risks
+missing edits during pagination. Persist the baseline with each approved
+listing page and switch to changes after the last page. A rejected listing
+continuation requires a new review. A failed change check retains the
+previous checkpoint.
+
+Track each Drive object across representations. For ordinary files use
+the provider SHA-256 checksum to recognize repeated content. A generated
+export has no original checksum. Key that version by Drive revision and
+approved format, reserve an upper bound before downloading and verify
+the stored bytes locally. Never infer that a conversion preserves all
+of the provider document. A metadata-only change may cause a second export.
+
+Drive and Dropbox share the [owner transfer code](../../apps/home-desktop/garden-view/cloud-page.cjs)
+and transaction. Keys separate providers, accounts, roots, Homes and
+members. Existing SQLite table names retain the Dropbox prefix. See the
+[isolated trial](../projects/home/import-readiness.md#google-drive-changes-in-an-isolated-home)
+for coverage and limits.
+
 ## Alternatives and limits
 
 Matching on path alone mistakes replacements for edits. Matching on ID

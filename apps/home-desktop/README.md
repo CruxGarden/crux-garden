@@ -359,6 +359,10 @@ files. Reconnect to the same account and open **Pending exports** in
 Migrate to review them. Check each export yourself before leaving Dropbox.
 Home cannot yet match a manually exported document to its original.
 
+For Google Drive, use **Choose export folder** with a downloaded,
+extracted export. The [Drive reader trial](../../docs/projects/home/import-readiness.md#google-drive-changes-in-an-isolated-home)
+uses a simulated connection. Direct Google sign-in is still in development.
+
 **Check for changes** reads every file on each check. It skips previously
 copied versions, including renames on the same drive. Replacing a file or
 moving to a new drive may give it a new identity and create another copy.

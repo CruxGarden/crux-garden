@@ -1,27 +1,11 @@
 // Opt-in rehearsal with the installed Home service and synthetic replies.
 // The only writable profile is a temporary copy of the closed Atlas trial.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const { tmpdir } = require('node:os');
-const { join, resolve, basename } = require('node:path');
+const { join, resolve } = require('node:path');
 const { dropboxFixture } = require('./dropbox-fixture.cjs');
 const runtime = resolve(process.env.HOME_RUNTIME);
 const { startHome } = require(join(runtime, 'home.cjs'));
 
-function copyTrial(trial, dir) {
-  assert.match(basename(trial), /^Garden-Trial-[A-Za-z0-9]+$/);
-  assert.ok(fs.lstatSync(join(trial, 'Sources', 'Expeditions')).isDirectory());
-  const base = join(trial, 'Home-v1');
-  assert.ok(fs.lstatSync(base).isDirectory());
-  assert.ok(!fs.existsSync(join(base, 'owner.lock')));
-  assert.equal(fs.readdirSync(join(base, 'objects')).length, 0);
-  for (const file of ['files.db', 'objects.db', 'files.version']) {
-    const from = join(base, file);
-    assert.ok(fs.lstatSync(from).isFile());
-    assert.ok(!fs.existsSync(from + '-wal'));
-    fs.copyFileSync(from, join(dir, file), fs.constants.COPYFILE_EXCL);
-  }
-}
 async function run(dir) {
   const { client, page, cursors, file, reads } = dropboxFixture();
   let folder;
@@ -179,16 +163,7 @@ async function run(dir) {
     Math.round(process.resourceUsage().maxRSS / 1024),
   );
 }
-async function main() {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'dropbox-rehearsal-'));
-  try {
-    copyTrial(resolve(process.argv[2]), dir);
-    await run(dir);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
-main().catch((e) => {
+require('./cloud-trial.cjs')(run).catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });

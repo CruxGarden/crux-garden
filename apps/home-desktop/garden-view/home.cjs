@@ -219,6 +219,7 @@ async function startHome(
     scheduleFolderCheck = setInterval,
     dropboxClient,
     dropboxSignIn,
+    driveClient,
   } = {},
 ) {
   const assets = new Map(
@@ -252,6 +253,7 @@ async function startHome(
     service,
     dropboxClient,
     connection,
+    driveClient,
   );
   let tail = Promise.resolve();
   function run(task) {
@@ -583,6 +585,7 @@ async function startHome(
       clearInterval(timer);
       connection?.disconnect();
       dropboxClient?.close?.();
+      driveClient?.close?.();
       pairing.stop();
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();
@@ -595,6 +598,7 @@ async function startHome(
 }
 module.exports = {
   startHome,
+  connectDrive: require('./drive-transport.cjs').connectDrive,
   connectDropbox: require('./dropbox-transport.cjs').connectDropbox,
 };
 if (require.main === module) {

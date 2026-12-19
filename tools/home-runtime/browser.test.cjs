@@ -559,3 +559,89 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
   assert.equal(page.url().includes('#'), false);
   assert.deepEqual(errors, []);
 });
+
+test('Drive exports appear in Files on the bundled web app after owner approval, with the Plasma scene intact', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-drive-ui-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { client, pages, file, reads } =
+    require('./drive-fixture.cjs').driveFixture();
+  pages.push({
+    files: [
+      file('a', 'Moonlight', 'words', 'document'),
+      file('b', 'Private alias', 'none', 'shortcut'),
+    ],
+  });
+  const home = await startHome(process.env.HOME_RUNTIME, dir, {
+    driveClient: client,
+  });
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(home.url);
+  await page.getByText('New Garden').waitFor();
+  await page.getByLabel('Lighting').selectOption('Midnight');
+  await page.locator('main[data-light=midnight]').waitFor();
+  const scene = await page.locator('canvas.understory').elementHandle();
+  const initial = await home.request({ op: 'read' });
+  const id = initial.rows[0].id;
+  const review = await home.request({
+    op: 'inspect',
+    id,
+    revision: initial.revision,
+    value: { folder: 'drive' },
+  });
+  assert.ifError(review.error);
+  assert.deepEqual(reads, []);
+  assert.equal(
+    await page.getByText(/Google Drive|Private alias|Moonlight/).count(),
+    0,
+  );
+  const { cloud, bytes } = review.migration;
+  const copied = await home.request({
+    op: 'migrate',
+    id,
+    revision: review.revision,
+    value: {
+      approve: cloud.review,
+      downloadBytes: bytes,
+      formats: cloud.formats,
+      deferExports: 1,
+    },
+  });
+  assert.ifError(copied.error);
+  const files = page.getByRole('region', { name: 'Files' });
+  await files.getByRole('button', { name: 'Google Drive' }).first().click();
+  const exported = files
+    .getByRole('button', { name: /Moonlight.*[.]docx/ })
+    .first();
+  await exported.waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await exported.click();
+  const trail = page.getByRole('navigation', { name: 'Location' });
+  assert.ok(
+    await trail.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    'Drive breadcrumb fits the narrow layout',
+  );
+  assert.equal(
+    await page.getByText(/Private alias|Pending Drive exports/).count(),
+    0,
+  );
+  assert.ok(
+    await scene.evaluate(
+      (el) => el === document.querySelector('canvas.understory'),
+    ),
+  );
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  assert.deepEqual(errors, []);
+});

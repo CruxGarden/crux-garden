@@ -2,15 +2,18 @@
 // migration-engine at 314ee31. The owner supplies a read-only transport.
 // No client request, export manifest or folder can supply one.
 const { createHash } = require('node:crypto');
-const fs = require('node:fs/promises');
-const { constants } = require('node:fs');
-const path = require('node:path');
 const {
   safeName,
-  checkedPath,
   portablePathSet,
 } = require('../../../packages/migration-engine/src/files.ts');
-
+const {
+  digest,
+  key,
+  current,
+  outstanding,
+  exportReport,
+  download,
+} = require('./cloud-page.cjs');
 /** Dropbox hashes the binary SHA-256 digests of consecutive 4 MiB blocks.
  * Stream chunk boundaries have no bearing on provider block boundaries.
  * https://docs.dropboxapi.com/dropbox-api/docs/technical-reference/content-hash
@@ -50,8 +53,6 @@ class DropboxContentHash {
   }
 }
 
-const digest = (...fields) =>
-  createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 function invalid() {
   throw Error('Dropbox returned an incomplete or ambiguous change page.');
 }
@@ -82,39 +83,6 @@ function pinnedSource(client) {
     );
   if (!pinned || client.closed) invalid();
   return digest('dropbox', pinned[1], pinned[2], 'home', 'original');
-}
-function key(scope, source) {
-  return 'files:dropbox:1:' + digest(scope.homeId, scope.authorId, source);
-}
-async function current(db, scope, source) {
-  const row = await db.get('SELECT value FROM settings WHERE key=?', [
-    key(scope, source),
-  ]);
-  return row?.value ?? null;
-}
-async function outstanding(db, owner) {
-  const exists = await db.get(
-    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_dropbox_exports'",
-  );
-  if (!exists) return 0;
-  return (
-    await db.get(
-      'SELECT count(*) n FROM files_dropbox_exports WHERE source=?',
-      [owner],
-    )
-  ).n;
-}
-async function exportReport(db, scope, client, index) {
-  const owner = key(scope, pinnedSource(client));
-  const total = await outstanding(db, owner);
-  if (!Number.isSafeInteger(index) || index < 0 || index >= Math.max(total, 1))
-    invalid();
-  if (!total) return { total };
-  const row = await db.get(
-    'SELECT display,state FROM files_dropbox_exports WHERE source=? ORDER BY location,original LIMIT 1 OFFSET ?',
-    [owner, index],
-  );
-  return { total, issue: { kind: row.state, path: row.display, index, total } };
 }
 // No path from a provider is used as a local filename until the complete
 // page passes the portable path and identity checks.
@@ -259,152 +227,19 @@ function match(v, f) {
   )
     throw Error('A Dropbox file changed. Review the page again.');
 }
-// Completed originals are the only reusable cache entries. A paused stream
-// leaves no reusable prefix and never publishes a partially verified file.
-async function cached(root, file) {
-  const local = await checkedPath(root, file.path, true);
-  const stat = await fs.lstat(local).catch((e) => {
-    if (e.code !== 'ENOENT') throw e;
-  });
-  if (!stat) return false;
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size !== file.size) invalid();
-  return true;
-}
-async function download(client, root, file, service, signal) {
-  signal?.throwIfAborted();
-  match(await client.metadata(file.id), file);
-  const local = await checkedPath(root, file.path, true);
-  const reuse = await cached(root, file);
-  const scratch = path.join(path.dirname(root), 'download.partial');
-  const checksum = new DropboxContentHash(),
-    sha = createHash('sha256');
-  let total = 0,
-    stream,
-    handle;
-  try {
-    try {
-      if (reuse) {
-        handle = await fs.open(
-          local,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.nlink !== 1 || stat.size !== file.size)
-          invalid();
-        stream = handle.createReadStream({ autoClose: false });
-      } else {
-        handle = await fs.open(scratch, 'wx', 0o600);
-        signal?.throwIfAborted();
-        const result = await client.read(
-          { path: file.id, rev: file.revision },
-          signal,
-        );
-        stream = result.body;
-        match(result.metadata, file);
-      }
-      for await (const chunk of stream) {
-        signal?.throwIfAborted();
-        if (
-          !(chunk instanceof Uint8Array) ||
-          (total += chunk.length) > file.size
-        )
-          invalid();
-        checksum.update(chunk);
-        sha.update(chunk);
-        if (!reuse) await handle.writeFile(chunk);
-        if (service) await service();
-      }
-      if (total !== file.size || checksum.digest() !== file.hash) invalid();
-      if (!reuse) await handle.sync();
-    } finally {
-      try {
-        stream?.destroy?.();
-      } finally {
-        await handle?.close();
-      }
-    }
-    signal?.throwIfAborted();
-    match(await client.metadata(file.id), file);
-    if (!reuse) {
-      // Publish exclusively. A concurrent replacement must never be overwritten.
-      if ((await checkedPath(root, file.path)) !== local) invalid();
-      await fs.link(scratch, local);
-    }
-    return sha.digest('hex');
-  } finally {
-    if (!reuse) await fs.rm(scratch, { force: true });
-  }
-}
-// A copied Crux already records its original path. A move with unchanged
-// bytes has no new Crux. Remember only these extra associations, using
-// digests so the index never contains filenames or remote identifiers.
-// An association is an exclusion only while its original is locally held.
-async function pathHistory(db, scope, source) {
-  const owner = key(scope, source);
-  const exists = await db.get(
-    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_dropbox_paths'",
-  );
-  const links = [];
-  return {
-    links,
-    async classify(file, prior, removed) {
-      const { object, pathKey } = file.incoming;
-      const path = digest(owner, 'path', pathKey);
-      const identity = digest(owner, 'object', object);
-      let original = prior.held ? object : removed?.object;
-      if (!original && exists) {
-        const alias = await db.get(
-          `SELECT a.original FROM files_dropbox_paths a
-           WHERE a.source=? AND a.token IN (?,?) AND EXISTS (
-             SELECT 1 FROM temp.incoming_known k
-             WHERE k.object=a.original AND k.held=1
-           ) LIMIT 1`,
-          [owner, path, identity],
-        );
-        original = alias?.original;
-      }
-      if (original) {
-        // If a replacement subsequently moves too, follow its identity back
-        // to the same local removal. Restoring that original clears the hold.
-        if (original !== object) links.push([identity, original]);
-        if (!prior.atPath) links.push([path, original]);
-        return 'held';
-      }
-      if (prior.same && !prior.atPath) {
-        // A full relist can repeat a move that we already acknowledged.
-        if (
-          exists &&
-          (await db.get(
-            'SELECT 1 FROM files_dropbox_paths WHERE source=? AND token=? AND original=?',
-            [owner, path, object],
-          ))
-        )
-          return;
-        links.push([path, object]);
-        return 'moved';
-      }
-    },
-  };
-}
-async function finish(db, scope, checkpoint, links, outcomes) {
-  const { source, previous, cursor, blocked } = checkpoint;
-  if (outcomes.filter((item) => item.kind === 'defer').length !== blocked)
-    invalid();
-  await db.commitDropboxPage(
-    key(scope, source),
-    previous,
-    cursor,
-    links,
-    outcomes,
-  );
-}
+
 module.exports = {
   personalIdentity,
-  exportReport,
   page,
-  cached,
-  download,
   account,
-  pathHistory,
-  finish,
+  exportReport: (db, scope, client, index) =>
+    exportReport(db, key(scope, pinnedSource(client)), index),
+  download: (client, root, file, service, signal) =>
+    download(root, file, service, signal, {
+      verify: async () => match(await client.metadata(file.id), file),
+      read: async () =>
+        client.read({ path: file.id, rev: file.revision }, signal),
+      checkResponse: (result) => match(result.metadata, file),
+      checksum: new DropboxContentHash(),
+    }),
 };
