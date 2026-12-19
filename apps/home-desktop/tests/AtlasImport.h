@@ -29,7 +29,7 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     qInfo()<<"Search start active"<<window->isActive()<<"exposed"<<window->isExposed();
     // Observe a real delegate on the GUI thread. Wait for the next
     // scene synchronization and swap, not a frame already in flight.
-    const auto sample=[&](const QString &term,int expected) {
+    const auto sample=[&](const QString &term,int expected, bool firstPage=false) {
         QEventLoop loop;
         double model=-1;
         struct Probe {
@@ -41,7 +41,11 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         QObject::connect(window,&QQuickWindow::afterAnimating,&loop,[&] {
             if (probe->stage.load()!=0) return;
             const auto hits=map.property("hits");
-            if (hits.property("query").toString()!=term || hits.property("total").toInt()!=expected) return;
+            if (hits.property("query").toString()!=term) return;
+            if (firstPage) {
+                if (!hits.property("counting").toBool() || hits.property("items").property("length").toInt()!=24 ||
+                    !hits.property("total").isUndefined()) return;
+            } else if (hits.property("total").toInt()!=expected) return;
             if (model<0) model=probe->time.nsecsElapsed()/1.e6;
             auto *row=rail->property("currentItem").value<QQuickItem *>();
             if (!row || !row->isVisible() || rail->opacity()<=0 ||
@@ -89,6 +93,26 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         qInfo()<<name<<"median ms"<<(times->at(9)+times->at(10))/2
             <<"p95"<<times->at(18)<<"max"<<times->last()<<"over 100 ms"
             <<std::count_if(times->begin(),times->end(),[](double ms){return ms>100;});
+    }
+    // Keep the existing measurements above inclusive of exact totals.
+    // A different broad term must paint an actionable first page earlier.
+    if (!filters) {
+        const auto ms=sample("First lig",9000*copies,true);
+        if (!ms || !map.property("available").toBool()) return 234;
+        rail->forceActiveFocus(Qt::TabFocusReason);
+        rail->setProperty("currentIndex",16);
+        spin(12);
+        QPointer<QQuickItem> row=rail->property("currentItem").value<QQuickItem *>();
+        if (!row) return 235;
+        const auto y=row->mapToItem(rail,QPointF()).y();
+        QElapsedTimer wait;
+        wait.start();
+        while (map.property("hits").property("counting").toBool() && wait.elapsed()<5000) spin(4);
+        if (map.property("hits").property("total").toInt()!=9000*copies ||
+            !row || !rail->hasActiveFocus() || rail->property("currentIndex").toInt()!=16 ||
+            row!=rail->property("currentItem").value<QQuickItem *>() ||
+            std::abs(row->mapToItem(rail,QPointF()).y()-y)>1) return 236;
+        qInfo()<<"First page swap ms"<<ms<<"retained row and focus through exact count";
     }
     return 0;
 }
@@ -323,7 +347,16 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     if (!item) return 110;
     auto map=engine.newQObject(item);
     auto waitForPage=[&]() {
-        while (!item->property("available").toBool() && timer.elapsed()<10000) spin(4);
+        auto *status=window->findChild<QQuickItem *>("preparingAtlas");
+        bool building=false;
+        while (!item->property("available").toBool()) {
+            if (!building && status && status->isVisible()) {
+                qInfo()<<"Atlas preparation visible ms"<<timer.elapsed();
+                building=true;
+            }
+            if (timer.elapsed()>=(building ? 300000 : 10000)) break;
+            spin(4);
+        }
         return item->property("available").toBool();
     };
     if (!waitForPage()) return 111;
@@ -513,7 +546,9 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     for (auto term : {QStringLiteral("First light"),QStringLiteral("Specimen 9999")}) {
         timer.restart();
         search->setProperty("text",term);
-        while (map.property("hits").property("query").toString()!=term && timer.elapsed()<5000) spin(4);
+        while ((map.property("hits").property("query").toString()!=term ||
+                map.property("hits").property("counting").toBool() ||
+                map.property("hits").property("progress").isObject()) && timer.elapsed()<5000) spin(4);
         const auto hits=map.property("hits");
         const int total=hits.property("total").toInt();
         qInfo()<<term<<"including debounce ms"<<timer.elapsed()<<"matches"<<total;

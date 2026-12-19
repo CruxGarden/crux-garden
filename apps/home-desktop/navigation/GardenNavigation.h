@@ -339,6 +339,12 @@ public:
         timeout.setSingleShot(true);
         timeout.setInterval(10000);
         connect(&timeout, &QTimer::timeout, this, [this] { fail(); });
+        // A cold projection can take longer than a normal navigation.
+        // Bound the exception to an explicit owner signal, including when
+        // Files or another client started the rebuild before this request.
+        connect(&owner,&FileSession::atlasBuildingChanged,this,[this] {
+            timeout.setInterval(session.atlasBuilding() ? 300000 : 10000);
+        });
         connect(&owner,&FileSession::navigationReply,this,&GardenNavigation::receive);
         auto invalidate = [this] { receive({{"v",1},{"event","invalidate"}}); };
         connect(&owner,&FileSession::changed,this,invalidate);

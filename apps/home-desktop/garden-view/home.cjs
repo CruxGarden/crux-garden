@@ -227,6 +227,7 @@ async function startHome(
     demo = false,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
+    building,
     dropboxClient,
     dropboxSignIn,
     driveClient,
@@ -269,6 +270,10 @@ async function startHome(
     connection,
     driveClient,
     driveConnection,
+    (active) => {
+      building?.(active);
+      if (!active) scheduleIndex();
+    },
   );
   // Device grants live outside SQLite. Serialize their changes independently
   // so revocation can overtake a slow inspection, search or import. The last
@@ -665,6 +670,7 @@ if (require.main === module) {
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
   startHome(__dirname, process.argv[2], {
     progress: (done, total) => send({ done, total }),
+    building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
     driveSignIn:
       process.argv[6] === 'drive' && process.argv[4] === 'home'

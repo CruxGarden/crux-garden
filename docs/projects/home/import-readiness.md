@@ -74,7 +74,7 @@ An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 
 | 6.4M | 96.21 | 45.45 | 152.73 | 2.9 | 0.73 | 1.89 | 133 |
 | 10M | 134.45 | 74.48 | 154.8 | 2.92 | 0.74 | 1.76 | 134 |
 
-Each set of 100 pages moves by 96 in the same 10K-child folder. At 10M the first map accounted for 10,102,313 identities with 28 nodes and 10,486 bytes. The first search for a common title on a new index took another 22.97 seconds to finish title indexing in the direct probe. With that index available the slowest of five calls took 192 ms. Warm page timings do not represent a first search, a complex Files filter or a restore in the middle of a long result. The app schedules title indexing in chunks of 4,096 and reports progress. Building the base index still blocks the first open or a forced rebuild.
+Each set of 100 pages moves by 96 in the same 10K-child folder. At 10M the first map accounted for 10,102,313 identities with 28 nodes and 10,486 bytes. The first search for a common title on a new index took another 22.97 seconds to finish title indexing in the direct probe. With that index available the slowest of five calls took 192 ms. Warm page timings do not represent a first search, a complex Files filter or a restore in the middle of a long result. The app schedules title indexing in chunks of 4,096 and reports progress. In this earlier build, the base index blocked startup. The [later route change](#home-before-atlas-is-ready) moves that cost to the first request needing the projection.
 
 The probes above call the map directly. Initial Qt testing exposed a separate Home route that scanned the library even though it requested four children. On the 6.4M fixture the first route took 18.25 seconds. With the same route and authorization checks but children paged from the projection it took 51 ms on a later run. Host load differed. Include the normal route in future checks.
 
@@ -92,7 +92,32 @@ The probes above call the map directly. Initial Qt testing exposed a separate Ho
 
 Launch includes 1.8 seconds of display warmup. The screen was locked, with inactive, exposed windows and other processes running, including concurrent test work. Frame swaps describe short animations. They cannot establish sustained performance on a TV or low-end computer. The 10M trial had one 3D interval above 16.67 ms and none in 2D. The 10M service probe also tested returning to the last file from a different shelf. Counting from the end reduced median last-page anchor time across five calls from 434 ms to 0.92 ms for all files, and from 103 ms to 1.29 ms for CSV.
 
-Two separate 10M Qt trials measured input through the first frame with a correct result and count. Of 40 file-type changes, 39 met 100 ms. The slowest CSV took 114 ms. Of 40 title changes, 39 met 100 ms. The slowest broad search took 250 ms. Repeats can reuse counts. Do not extrapolate these warm results to unseen queries. The next priority is to show the first useful results before the final count when necessary.
+Two separate 10M Qt trials measured input through the first frame with a correct result and count. Of 40 file-type changes, 39 met 100 ms. The slowest CSV took 114 ms. Of 40 title changes, 39 met 100 ms. The slowest broad search took 250 ms. Repeats can reuse counts. Do not extrapolate these warm results to unseen queries. The [next test](#home-before-atlas-is-ready) separates first-page display and exact counts.
+
+### Home before Atlas is ready
+
+**December 19, 2026 · Qt desktop.** Home, Apps and Library can now show their first four direct children before Atlas has a valid index. The local owner checks access to the destination and resolves its children from the live graph. A valid index is still reused. After a miss, the first operation that needs the full projection pays the build cost. This can still stall the owner for tens of seconds. The Qt shell shows **Preparing Atlas…** for a long build and retains its normal 10-second navigation deadline outside that operation.
+
+The [owner probe](../../../apps/home-desktop/tests/atlas-scale.cjs) now accepts `--first-rows` alongside `--type-pages`. It requests 24 results and then checks every returned row against the final page. The first title slice covers 4,096 entries. This trial had enough early matches to establish page one. Sparse searches can require the whole index. The probe drains the remaining slices without the UI's scheduling delays.
+
+| M3 Pro service measurement | 1.6M invalidated | 1.6M reopened | 3.2M reopened |
+|---|---:|---:|---:|
+| Open API, ms | 238.35 | 136.46 | 148.25 |
+| Additional Home route, ms | 5.83 | 1.76 | 1.58 |
+| First Atlas branch, ms | 24,415.13 | 1.60 | 1.86 |
+| First 24 title matches, ms | 3.09 | 1.42 | 1.11 |
+| First 24 CSV matches in pane two, ms | 0.28 | 0.56 | 0.25 |
+| Remaining title slices, ms | 4,789.85 | 0.05 | 0.05 |
+| Exact broad title response, ms | 56.24 | 38.62 | 76.97 |
+| Exact CSV response, ms | 24.60 | 17.49 | 20.52 |
+
+Each row measures its own operation in a single process per column. Node 22 ran with JIT disabled and 128 MiB old space. The invalidated run used 13.86 s of CPU for the branch, peaking at 186 MiB through that point. The same work formerly ran during open. On a separate disposable 1.6M copy, a paused import of 1,000 additional documents survived two restarts. Ten between-write reads saw the expected membership in 0.20–29.50 ms. The two transfer legs took 8.96 and 12.18 s with peak RSS of 173 MiB.
+
+**Release Qt at 3.2M.** On an inactive 1920 × 1080 window, the preparation notice appeared in 433 ms. Atlas took 34.87 s to resolve the first branch after invalidation. Peak combined RSS reached 394 MiB. With a warm projection the separate motion run took 2.81 s from launch through Atlas, including 1.8 s warmup. Peak combined RSS was 342 MiB. Qt and its child used 27.4% and 0.3% of one core during motion. 3D and 2D p95 swap gaps were 9.95 and 10.00 ms with one interval above 16.67 ms across the two modes.
+
+A new broad query painted the first actionable row in 46.46 ms including debounce. Row 17 kept focus, position and its delegate as the count reached 288,000. In the separate 40-edit test that waits for exact counts, broad and single p95 were 58.39 and 55.43 ms. One broad query took 210.55 ms. First-page latency and completed-count latency are different measures.
+
+**Load sensitivity.** The cold filter trial overlapped other builds and Qt windows. It dropped to 5.46 swaps/s and all 40 edits exceeded 100 ms. In a repeat with a warm projection after the other onscreen journey, p95 was 48.67 ms for all files and 50.87 ms for CSV, with one CSV outlier at 121.97 ms. Neither run had focus. These timings cannot isolate the effects of window visibility, indexing and concurrent work. Repeat with focus and a controlled load on modest hardware before claiming sustained performance.
 
 ### Files graph labels
 

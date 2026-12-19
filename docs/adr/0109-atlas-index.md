@@ -16,8 +16,14 @@ Keep the disposable index in the same private SQLite file as the source graph fo
 - Advance title indexing in bounded slices. Store each cursor advance with the corresponding entries in one statement. Until complete, report indexing progress for dependent searches. Other navigation can proceed. Keep separate temporary hit lists for each pane and retain full results for compound queries.
 - Back up the closed profile as a unit. The derived index contains sensitive names, relationships and search data. Keep it local and apply the same storage and deletion policy as the graph. Invalidation is a correctness mechanism and does not erase SQLite pages.
 
+## December 19 amendment
+
+When there is no reusable projection, open Home first. The owner can resolve direct children of authorized built-in destinations using installed placement and current membership. Reject ambiguous parents and omit foreign or deleted rows. Continue using the frozen projection during imports. Build the full projection on demand before exposing any indexed branch or query. Only the private service pipe signals when this longer operation starts and ends.
+
+For an unscoped, unanchored first page of a plain title or original-file type, Qt can request rows before the exact count. The first 25 ordered matches establish 24 visible rows and the availability of Next. As the title cursor advances it cannot insert a match ahead of these rows. Wait for completion before reporting an empty or short page. Discard stale counts on revision, query or pane changes. Preserve full results for Files and complex filters.
+
 ## Trade-offs
 
-This spends disk space to avoid repeated CPU and I/O. Initial construction and rebuilding an invalid index still block startup. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.
+This spends disk space to avoid repeated CPU and I/O. Initial construction and rebuilding an invalid index still block the first dependent operation and other requests queued behind it. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.
 
 See [Home storage](0105-home-storage.md) and [scale tests](../projects/home/import-readiness.md#persistent-atlas-indexes).

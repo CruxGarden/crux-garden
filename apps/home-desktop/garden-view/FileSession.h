@@ -12,6 +12,13 @@
 class FileSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
+    Q_PROPERTY(bool atlasBuilding READ atlasBuilding NOTIFY atlasBuildingChanged)
+    bool indexing = false;
+    void setBuilding(bool active) {
+        if (active == indexing) return;
+        indexing = active;
+        emit atlasBuildingChanged();
+    }
     QProcess child;
     QUrl browserUrl;
     bool launched = false;
@@ -29,6 +36,10 @@ public:
                 const auto end = buffer.indexOf('\n');
                 const auto reply = QJsonDocument::fromJson(buffer.left(end));
                 buffer.remove(0,end+1);
+                if (reply.object().contains("atlasBuilding")) {
+                    setBuilding(reply.object()["atlasBuilding"].toBool());
+                    continue;
+                }
                 if (reply.object().contains("navigation")) {
                     const auto packet = reply.object()["navigation"].toObject();
                     emit navigationReply(packet);
@@ -84,6 +95,7 @@ public:
                 }
             }
         });
+        connect(this,&FileSession::failed,this,[this]{ setBuilding(false); });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
         connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
@@ -105,6 +117,7 @@ public:
         return child.waitForFinished(5000);
     }
 #endif
+    bool atlasBuilding() const { return indexing; }
     QUrl localUrl() const { return browserUrl; }
     bool browserAvailable() const {
 #ifdef HOME_DEVICE
@@ -227,6 +240,7 @@ signals:
     void navigationReply(QJsonObject packet);
     void revisionChanged();
     void browserChanged();
+    void atlasBuildingChanged();
     void changed();
     void failed();
     void progress(int done, int total);

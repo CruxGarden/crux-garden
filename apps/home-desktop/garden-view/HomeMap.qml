@@ -16,6 +16,30 @@ GardenView {
     sidePanel: rail
     searchMatches: query.text.trim() ? results.map(item=>item.index).filter(i=>i>=0) : null
     property var hits: null
+    // Completing a count must not rebuild the rail or reset selection.
+    property var hitRows: null
+    property int countSerial: 0
+    onHitsChanged: {
+        if (hits?.items !== hitRows) hitRows=hits?.items ?? null
+        if (hits?.counting) countLater.restart()
+        else {
+            countLater.stop()
+            countSerial=0
+        }
+    }
+    onEnabledChanged: if (enabled && hits?.counting && !countSerial) countLater.restart()
+    Timer {
+        id:countLater
+        interval:35
+        onTriggered: {
+            if (!atlas.hits?.counting || atlas.hits.query!==query.text ||
+                !atlas.enabled || atlas.awaitingRevision || atlas.loading || atlas.mapSerial) return
+            // Background totals can be superseded by any new navigation.
+            // Never block clicks or drop the current Meta preview for a count.
+            atlas.countSerial=atlas.navigation.mapCommand(
+                {op:"map",windowed:true,query:query.text,offset:0},atlas.paneIndex)
+        }
+    }
     // A topic is a temporary projection. Never pass its hub to navigation or
     // change a real membership edge. Save one bounded branch for the way back.
     property var topicOrigin: null
@@ -166,12 +190,12 @@ GardenView {
     }
     readonly property bool finding: !!query.text.trim()
     readonly property var paging: finding ? hits : branchPage
-    readonly property bool pages: !!paging && paging.total>24
+    readonly property bool pages: !!paging && (paging.counting || paging.total>24)
     readonly property var byIdentity: new Map(rows.map((r,i)=>[r.id,i]))
     function turnPage(direction) {
         if (!available || !paging) return
         const start=Math.max(0,paging.start+24*direction)
-        if (start>=paging.total) return
+        if (!paging.counting && start>=paging.total) return
         if (inTopic && start>=hits.base && start<hits.base+hits.items.length) {
             hits=Object.assign({},hits,{start})
             list.positionViewAtBeginning()
@@ -185,7 +209,7 @@ GardenView {
         if (!remoteSearch) return
         lookupOffset=offset
         if (loading) { lookup.restart(); return }
-        const data={op:"map",windowed:true,query:query.text,topic:true,offset,anchors:returnAnchors()}
+        const data={op:"map",windowed:true,query:query.text,topic:true,offset,firstRows:!returning,anchors:returnAnchors()}
         if (within) data.within=within
         request(data)
     }
@@ -493,7 +517,7 @@ GardenView {
         }
         const topics=(selected.tags||[]).map(label=>tagRow({label}))
         if (branchPage || (q && remoteSearch)) {
-            if (q) return hits?.query===query.text ? hits.items.map(r=>r.label?tagRow(r):({
+            if (q) return hitRows ? hitRows.map(r=>r.label?tagRow(r):({
                 group:r.group,title:r.title,id:r.id,index:byIdentity.get(r.id) ?? -1})) : []
             const pageIds=new Set(branchPage.ids)
             return topics.concat(neighbors.filter(n=>n.index===selected.parent || pageIds.has(rows[n.index]?.id)))
@@ -525,6 +549,8 @@ GardenView {
     // announces the revision change. Retry that destination, never its reply.
     property var branchRead:null
     function request(data) {
+        countLater.stop()
+        countSerial=0
         branchRead=data.op==="map" && !data.query && !data.address ? data : null
         loading=true
         notice.stop()
@@ -666,6 +692,8 @@ GardenView {
         target:atlas.navigation
         function onAtlasInvalidated(droppedRead) {
             atlas.awaitingRevision=true
+            atlas.countSerial=0
+            countLater.stop()
             if (atlas.addressPending) atlas.addressFailed=true
             atlas.addressPending=false
             saved.discard()
@@ -683,6 +711,15 @@ GardenView {
                 atlas.detail=data.detail
         }
         function onMapResult(data) {
+            if (atlas.countSerial && data.requestId===atlas.countSerial) {
+                atlas.countSerial=0
+                if (!atlas.hits?.counting || atlas.awaitingRevision || !atlas.enabled ||
+                    data.revision!==atlas.revision || data.hits?.query!==query.text ||
+                    atlas.hits.query!==query.text || atlas.within) return
+                if (data.hits.progress) countLater.restart()
+                else atlas.hits=Object.assign({},atlas.hits,{counting:false,total:data.hits.total})
+                return
+            }
             if (!atlas.mapSerial || data.requestId!==atlas.mapSerial) return
             atlas.mapSerial=0
             atlas.branchRead=null
@@ -920,9 +957,9 @@ GardenView {
             Action { text:"‹"; Accessible.name:"Previous page"; enabled:atlas.available && atlas.paging?.start>0; onClicked:atlas.turnPage(-1) }
             Caption {
                 width:rail.width-152; height:40; horizontalAlignment:Text.AlignHCenter
-                text:atlas.pages?(atlas.paging.start+1)+"–"+Math.min(atlas.paging.start+24,atlas.paging.total)+" of "+atlas.paging.total:""
+                text:atlas.paging?.counting ? "1–24" : atlas.paging && atlas.pages?(atlas.paging.start+1)+"–"+Math.min(atlas.paging.start+24,atlas.paging.total)+" of "+atlas.paging.total:""
             }
-            Action { text:"›"; Accessible.name:"Next page"; enabled:atlas.available && atlas.paging?.start+24<atlas.paging?.total; onClicked:atlas.turnPage(1) }
+            Action { text:"›"; Accessible.name:"Next page"; enabled:atlas.available && (atlas.paging?.counting || atlas.paging?.start+24<atlas.paging?.total); onClicked:atlas.turnPage(1) }
         }
         ListView {
             id:list

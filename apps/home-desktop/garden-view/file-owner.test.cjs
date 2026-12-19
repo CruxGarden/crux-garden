@@ -2090,7 +2090,21 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   const base = temp(t),
     dir = join(base, 'profile');
   fs.mkdirSync(dir);
-  const open = () => openFiles(api, dir, undefined, undefined, false);
+  const building = [];
+  const open = (service) =>
+    openFiles(
+      api,
+      dir,
+      undefined,
+      undefined,
+      false,
+      service,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (active) => building.push(active),
+    );
   let owner = await open();
   const root = (await owner.request({ op: 'read' })).rows[0].id;
   await owner.close();
@@ -2120,7 +2134,7 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   } finally {
     await db.close();
   }
-  owner = await open();
+  owner = await open(async () => {});
   t.after(() => owner.close());
   let state;
   const send = async (
@@ -2162,7 +2176,69 @@ test('the ordinary owner pages edits, folder destinations and content filters be
     }
     assert.fail('search did not finish');
   };
+  const routes = async () => {
+    const { ids } = await owner.navigate({ op: 'hello', v: 1, id: 1 });
+    const open = async (gardenId, after) =>
+      (await owner.navigate({ op: 'open', v: 1, id: 2, gardenId, after }))
+        .result;
+    const home = await open(ids.home);
+    const apps = await open(ids.apps);
+    const library = await open(ids.library);
+    assert.equal(home.items.length, 4);
+    assert.equal(library.items.length, 4);
+    assert.ok(library.next);
+    return [home, apps, library, await open(ids.library, library.next)];
+  };
+  const coldRoutes = await routes();
+  assert.deepEqual(building, []);
+  await map({ focus: root });
+  assert.deepEqual(building, [true, false]);
+  assert.deepEqual(await routes(), coldRoutes);
+  // A new title can show a complete first page before the owner has
+  // built all title trigrams. There is no invented count or false empty.
+  const first = (await map({ query: 'Item', firstRows: true, offset: 0 })).hits;
+  assert.equal(first.counting, true);
+  assert.equal(first.total, undefined);
+  assert.equal(first.items.length, 24);
+  assert.equal(first.items[0].title, 'Item 0');
+  assert.equal(first.items[23].title, 'Item 23');
+  // The second pane has no early match and must keep indexing. The
+  // exact answer must not get cached as zero from this incomplete slice.
+  const lastQuery = { query: 'Item 9999', firstRows: true, secondPane: true };
+  const waiting = (await map(lastQuery)).hits;
+  assert.ok(waiting.progress.done < waiting.progress.total);
+  assert.deepEqual(waiting.items, []);
+  const exact = (await map({ query: 'Item' })).hits;
+  assert.equal((await map(lastQuery)).hits.total, 1);
+  assert.equal(exact.total, 10029);
+  assert.deepEqual(exact.items, first.items);
+  assert.equal(
+    (await map({ query: 'Item', firstRows: true })).hits.total,
+    exact.total,
+  );
+  const after = (await map({ query: 'tem', firstRows: true, offset: 24 })).hits;
+  assert.equal(after.start, 24);
+  assert.equal(after.total, exact.total);
+  const anchored = (
+    await map({
+      query: 'Item ',
+      firstRows: true,
+      anchors: [after.items[2].id],
+    })
+  ).hits;
+  assert.equal(anchored.start, 24);
+  assert.equal(anchored.items[2].id, after.items[2].id);
+  const sparse = (await map({ query: 'Winter', firstRows: true })).hits;
+  assert.equal(sparse.total, 1);
+  assert.equal(sparse.items[0].title, 'Winter');
+  assert.equal(
+    (await map({ query: 'Missing', firstRows: true })).hits.total,
+    0,
+  );
+  await owner.close();
+  owner = await open();
   await send();
+  assert.deepEqual(building, [true, false]);
   assert.equal(state.shelf.total, 10030);
   const layout = await owner.request({
     op: 'layout',
@@ -2354,6 +2430,49 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   assert.deepEqual(await find('type:note text:spring bud'), [note]);
   await send('undo');
   assert.deepEqual(await find('type:note text:summer leaf'), [note]);
+
+  // Reopen after an out-of-band change invalidates a previously usable
+  // index. Put sentinel names first by ID so any leak reaches the UI.
+  await owner.close();
+  const changed = await require(api).LocalGraphRuntime.open(
+    join(dir, 'files.db'),
+  );
+  const deny = ['trashed', 'other owner', 'other home', 'ambiguous'];
+  try {
+    for (const [n, title] of deny.entries()) {
+      const id = '00000000-0000-4000-8000-00000000000' + n;
+      await changed.run(
+        `INSERT INTO cruxes(id,slug,title,kind,author_id,home_id,created,updated,deleted)
+         SELECT ?,?,?,'page',coalesce(?,author_id),coalesce(?,home_id),created,updated,?
+         FROM cruxes WHERE id=?`,
+        [
+          id,
+          id,
+          title,
+          n === 1 ? randomUUID() : null,
+          n === 2 ? randomUUID() : null,
+          n === 0 ? new Date().toISOString() : null,
+          root,
+        ],
+      );
+      for (const parent of n === 3 ? [root, note] : [root])
+        await changed.run(
+          `INSERT INTO dimensions(id,source_id,target_id,type,kind,home_id,created,updated)
+           SELECT ?,?,?,'garden','membership',home_id,created,updated FROM cruxes WHERE id=?`,
+          [randomUUID(), parent, id, root],
+        );
+    }
+  } finally {
+    await changed.close();
+  }
+  building.length = 0;
+  owner = await open();
+  const deniedRoutes = await routes();
+  assert.ok(deniedRoutes[2].items.every((row) => !deny.includes(row.title)));
+  assert.deepEqual(building, []);
+  await assert.rejects(map({ focus: root }), /UNIQUE constraint/);
+  assert.deepEqual(building, [true, false]);
+  assert.deepEqual(await routes(), deniedRoutes);
 });
 
 test('a hard stop between inventory pages resumes the ordinary folder import exactly once', async (t) => {

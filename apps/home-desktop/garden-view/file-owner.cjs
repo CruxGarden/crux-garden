@@ -91,6 +91,7 @@ async function openFiles(
   connection,
   providedDrive,
   driveConnection,
+  building,
 ) {
   const currentDrive = () =>
     driveConnection ? driveConnection.client : providedDrive;
@@ -262,16 +263,17 @@ async function openFiles(
     // completion. Note saves can change content, never placement or membership.
     let visibleUntil;
     const contentIndex = contentSearch(db, new FileManifest(store));
+    const loadAtlas = (reuseOnly = false) =>
+      atlasPages(db, scope, shell, contentIndex, paged, !!service, reuseOnly);
     async function projection() {
-      indexed ??= await atlasPages(
-        db,
-        scope,
-        shell,
-        contentIndex,
-        paged,
-        !!service,
-      );
-      return indexed;
+      if (indexed) return indexed;
+      if (paged) building?.(true);
+      try {
+        indexed = await loadAtlas();
+        return indexed;
+      } finally {
+        if (paged) building?.(false);
+      }
     }
     const notes = new Map();
     function dropModel() {
@@ -393,10 +395,7 @@ async function openFiles(
     }
     revision = randomUUID();
     if (!paged) await refresh(true);
-    else {
-      // Prime the temporary read model while Home starts, before the first gesture.
-      await projection();
-    }
+    else indexed = await loadAtlas(true);
     function hidden(i) {
       for (; i > 0; i = rows[i].parent) if (rows[i].trashed) return true;
       return false;
@@ -1596,6 +1595,41 @@ async function openFiles(
         dropModel();
       }
     }
+    // A first launch or invalid cache must not hold the Home handshake
+    // behind a full projection. Only direct children of an authorized,
+    // built-in destination qualify. Built-in placement comes from the
+    // shell just as it does in atlasPages. Follow no aliases or links.
+    async function initialChildren(parent, after) {
+      const { authorId, homeId } = scope;
+      return db.all(
+        `WITH builtin(id,parent) AS (
+           SELECT value->>'id',value->>'parentId' FROM json_each(?)
+         ), members(id) AS (
+           SELECT id FROM builtin WHERE parent=?
+           UNION ALL
+           SELECT d.target_id FROM dimensions d INDEXED BY idx_dimensions_source_type
+           WHERE d.source_id=? AND d.type='garden' AND d.kind='membership'
+             AND d.home_id=? AND d.deleted IS NULL
+             AND d.target_id NOT IN (SELECT id FROM builtin)
+             AND NOT EXISTS (
+               SELECT 1 FROM dimensions other WHERE other.target_id=d.target_id
+               AND other.rowid<>d.rowid AND other.home_id=d.home_id AND other.deleted IS NULL
+               AND other.type='garden' AND other.kind='membership')
+         )
+         SELECT c.id,c.slug,c.title,c.kind FROM members m CROSS JOIN cruxes c ON c.id=m.id
+         WHERE c.id>? AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
+           AND c.kind IN ('garden','page') ORDER BY c.id LIMIT 5`,
+        [
+          [...shell.builtins.values()],
+          parent,
+          parent,
+          homeId,
+          after ?? '',
+          authorId,
+          homeId,
+        ],
+      );
+    }
     async function route(packet) {
       const { id, op, gardenId, cruxId, after } = packet;
       const reply = (result) => ({ v: 1, id, result });
@@ -1732,6 +1766,7 @@ async function openFiles(
                   anchors,
                   within,
                   packet.secondPane,
+                  packet.firstRows,
                 );
           if (within !== undefined) hits.within = within;
           return reply({ hits, revision });
@@ -1889,21 +1924,27 @@ async function openFiles(
       // The navigation API resolves authorization and ancestry against the
       // live graph. Page only the membership that existed at import start.
       if (windowed && !page.cruxId) {
-        await projection();
-        const children = await db.all(
-          `SELECT c.id,c.slug,c.title,c.kind
+        const initial =
+          !indexed &&
+          visibleUntil === undefined &&
+          builtins.has(page.garden.id);
+        if (!initial) await projection();
+        const children = initial
+          ? await initialChildren(page.garden.id, after)
+          : await db.all(
+              `SELECT c.id,c.slug,c.title,c.kind
          FROM atlas_nodes n INDEXED BY atlas_parent CROSS JOIN cruxes c ON c.id=n.id
          WHERE n.parent=? AND n.version=0 AND c.id>? AND c.rowid<=?
            AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
          ORDER BY c.id LIMIT 5`,
-          [
-            page.garden.id,
-            after ?? '',
-            visibleUntil ?? Number.MAX_SAFE_INTEGER,
-            scope.authorId,
-            scope.homeId,
-          ],
-        );
+              [
+                page.garden.id,
+                after ?? '',
+                visibleUntil ?? Number.MAX_SAFE_INTEGER,
+                scope.authorId,
+                scope.homeId,
+              ],
+            );
         page.items = children.slice(0, 4);
         page.next = children.length > 4 ? page.items[3].id : null;
       }

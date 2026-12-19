@@ -20,6 +20,7 @@ async function atlasPages(
   content,
   persistent = false,
   background = false,
+  reuseOnly = false,
 ) {
   content ??= contentSearch(db);
   const home = shell.ids.home;
@@ -32,7 +33,8 @@ async function atlasPages(
   const suffix =
     "lower(substr(title,length(rtrim(title,'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))";
   const originals = 'version=0 AND original=1';
-  const cache = await prepareCache(db, persistent, scope, builtins);
+  const cache = await prepareCache(db, persistent, scope, builtins, reuseOnly);
+  if (!cache) return;
   const { schema, saved } = cache;
   let count, originalsCount;
   if (!saved) {
@@ -448,13 +450,16 @@ async function atlasPages(
   async function matchCount(key, sql, args) {
     if (totals.has(key)) return totals.get(key);
     const { total } = await db.get(sql, args);
+    return rememberCount(key, total);
+  }
+  function rememberCount(key, total) {
     if (totals.size >= 16) totals.delete(totals.keys().next().value);
     totals.set(key, total);
     return total;
   }
   // Only unscoped original-file queries can use these indexes directly.
   // Builtins, Notes and versions are excluded by the original file role.
-  async function originalFilter(q) {
+  async function originalFilter(q, firstRows = false) {
     const kind = q.startsWith('type:') && fileKind(q.slice(5));
     if (!kind || kind === 'folder' || kind === 'note') return;
     const all = kind === 'file';
@@ -465,11 +470,13 @@ async function atlasPages(
       : 'atlas_nodes INDEXED BY atlas_suffix';
     const total = all
       ? originalsCount
-      : await matchCount(
-          q,
-          `SELECT count(*) total FROM ${source} WHERE ${where}`,
-          args,
-        );
+      : firstRows
+        ? totals.get(q)
+        : await matchCount(
+            q,
+            `SELECT count(*) total FROM ${source} WHERE ${where}`,
+            args,
+          );
     return { args, where, source, total };
   }
   async function searchWindow(
@@ -479,22 +486,55 @@ async function atlasPages(
     anchors,
     within,
     secondPane,
+    firstRows = false,
   ) {
+    const quick =
+      firstRows === true &&
+      !offset &&
+      !visitAnchors(anchors).length &&
+      within === undefined;
     const q = query.trim().toLowerCase();
     const title =
       !advanced(q) && !q.startsWith('#') && Array.from(q).length >= 3;
     const filter =
-      within === undefined && !title ? await originalFilter(q) : undefined;
+      within === undefined && !title
+        ? await originalFilter(q, quick)
+        : undefined;
     if (within !== undefined || (!title && !filter))
       return search(query, offset, topic, anchors, within, secondPane);
-    if (title) {
-      const progress = await ready(q);
-      if (progress) return { query, start: 0, total: 0, items: [], progress };
-    }
+    const progress = title && (await ready(q));
+    if (progress && !quick)
+      return { query, start: 0, total: 0, items: [], progress };
     const args = title ? ['"' + q.replaceAll('"', '""') + '"'] : filter.args;
     const where = title ? 'atlas_names MATCH ?' : filter.where;
     const source = title ? 'atlas_names' : filter.source;
     const seq = title ? 'rowid' : 'seq';
+    const readPage = (size, skip, reverse = false) =>
+      db.all(
+        `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+       FROM (SELECT ${seq} AS hit FROM ${source} WHERE ${where}
+         ORDER BY ${seq} ${reverse ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?) h
+       CROSS JOIN atlas_nodes a ON a.seq=h.hit
+       LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent
+       ORDER BY a.seq`,
+        [...args, size, skip],
+      );
+    // The FTS cursor advances in sequence order. Later slices can add
+    // matches at the end, never ahead of the first complete page. Check
+    // one extra row before offering Next. Other clients, scoped queries
+    // and Back by identity still receive the exact page and rank.
+    if (quick && (title ? !totals.has(q) : filter.total === undefined)) {
+      const items = await readPage(pageSize + 1, 0);
+      if (items.length > pageSize)
+        return {
+          query,
+          start: 0,
+          items: items.slice(0, pageSize),
+          counting: true,
+        };
+      if (progress) return { query, start: 0, total: 0, items: [], progress };
+      return { query, start: 0, total: rememberCount(q, items.length), items };
+    }
     const total = title
       ? await matchCount(
           q,
@@ -523,15 +563,7 @@ async function atlasPages(
     const size = Math.min(pageSize, total - start);
     const tail = total - start - size;
     const reverse = tail < start;
-    const items = await db.all(
-      `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
-       FROM (SELECT ${seq} AS hit FROM ${source} WHERE ${where}
-         ORDER BY ${seq} ${reverse ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?) h
-       CROSS JOIN atlas_nodes a ON a.seq=h.hit
-       LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent
-       ORDER BY a.seq`,
-      [...args, size, reverse ? tail : start],
-    );
+    const items = await readPage(size, reverse ? tail : start, reverse);
     return { query, start, total, items };
   }
   const searches = new Map();

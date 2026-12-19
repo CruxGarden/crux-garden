@@ -19,7 +19,7 @@ for (const table of ['cruxes', 'dimensions'])
     );
   }
 
-async function prepareCache(db, persistent, scope, builtins) {
+async function prepareCache(db, persistent, scope, builtins, reuseOnly) {
   const schema = persistent ? 'main' : 'temp';
   for (const table of [
     ...tables,
@@ -56,6 +56,9 @@ async function prepareCache(db, persistent, scope, builtins) {
       'SELECT nodes,originals FROM home_atlas_cache WHERE id=1 AND owner=?',
       [key],
     ));
+  // Launch can use live membership for the three built-in destinations.
+  // Leave even the old tables untouched until a caller needs a projection.
+  if (!saved && reuseOnly) return;
   if (!saved) {
     await db.run('DELETE FROM home_atlas_cache');
     for (const [name, sql] of guards) {

@@ -43,8 +43,16 @@ async function bench(name, repeats, fn, prepare) {
 }
 
 async function run() {
+  const firstRows = process.argv.includes('--first-rows');
   const owner = await bench('open', 1, () =>
-    openFiles(resolve(process.env.FILES_API), dir, undefined, undefined, false),
+    openFiles(
+      resolve(process.env.FILES_API),
+      dir,
+      undefined,
+      undefined,
+      false,
+      firstRows ? async () => {} : undefined,
+    ),
   );
   try {
     const map = async (params = {}) =>
@@ -64,6 +72,34 @@ async function run() {
     assert.equal(route.result.role, 'home');
     const home = await bench('first', 1, () => map());
     assert.equal(home.window.count, 13 + 101023 * copies);
+    if (firstRows) {
+      // Use the same 4096-row title slices as the desktop owner. Deliberately
+      // leave the final count outstanding while checking the other pane.
+      const page = await bench('first-title-page', 1, () =>
+        map({ query: 'First light', firstRows: true }),
+      );
+      assert.equal(page.hits.counting, true);
+      assert.equal(page.hits.total, undefined);
+      assert.equal(page.hits.items.length, 24);
+      const csv = await bench('first-csv-page', 1, () =>
+        map({ query: 'type:csv', firstRows: true, secondPane: true }),
+      );
+      assert.equal(csv.hits.counting, true);
+      assert.equal(csv.hits.items.length, 24);
+      await bench('remaining-title-slices', 1, async () => {
+        while (await owner.indexSlice()) {}
+      });
+      for (const sample of [page, csv]) {
+        const exact = await bench('exact-' + sample.hits.query, 1, () =>
+          map({ query: sample.hits.query, secondPane: sample === csv }),
+        );
+        assert.equal(
+          exact.hits.total,
+          (sample === csv ? 25000 : 9000) * copies,
+        );
+        assert.deepEqual(exact.hits.items, sample.hits.items);
+      }
+    }
     const broad = await bench('broad', 5, () => map({ query: 'First light' }));
     assert.equal(broad.hits.total, 9000 * copies);
     const match = await bench('single', 5, () =>

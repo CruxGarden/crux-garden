@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 19 · Home opens before Atlas rebuilds.** See the [measurements](docs/projects/home/import-readiness.md#home-before-atlas-is-ready), [index decision](docs/adr/0109-atlas-index.md) and [Atlas coverage](ROADMAP.md#atlas-design-coverage). The local API can open Home, Apps and Library before a missing index is rebuilt. Desktop Atlas can show the first 24 title or file type matches while counting. A new broad title query painted in 46 ms at 3.2M synthetic files and preserved focus through the exact count. The window was inactive on an M3 Pro.
+
+**Remaining cost.** With 1.6M generated file records and an invalidated index, opening the API and requesting Home took 244 ms in one loaded run. The first Atlas branch still took 24.4 s. In Qt at 3.2M, preparation appeared after 433 ms and the branch took 34.9 s. A concurrent filter test fell to 5.46 swaps/s during other builds and Qt tests. The warm repeat reached 120 swaps/s. Do not infer focused or low-end performance.
+
+**Checks.** Passed 184 owner, browser and service tests, three root checks, 31 Python tests, device configuration offscreen and ad hoc Mac smoke tests. Both photo journeys, collection, folder and graph checks, 100K Files history, real local owner restart, 1.6M pause and resume, 3.2M motion and filtered return passed. Keep both motion modes. No release.
+
+**First page.** Compare open, home-route and first separately with `--first-rows --type-pages`. The base cost moved to first dependent use. Cold Qt must run on a separate closed fixture before the probe populates its cache. Only the private preparation signal extends the normal navigation timeout. Keep the exact-count measurements alongside the new row-first check. Avoid overlapping exposed trials.
+
+**Next.** Finish desktop Atlas and Files before new Parity work. Break up the blocking base build and bound outstanding count work, then check very wide folders, access changes, interrupted edits and focused performance. Continue through the Atlas coverage table before adapting the clients with Parity, finishing Migrate and connecting Gyro AI. Leave live accounts, merges and releases to Daniel.
+
 **December 19 · Atlas collection grids and owner recovery.** See [collection controls](apps/home-desktop/README.md#saved-in-atlas) and [Atlas coverage](ROADMAP.md#atlas-design-coverage). On Qt desktop, Back restores the collection layout, sort, zoom, filter, selection and offset. After a local API exit while browsing, Back exposes Retry. Retry reopens the same Home with fresh panes and clears transient navigation history. It never repeats an uncertain write.
 
 **Return checks.** Both motion settings preserved photo 437 in a 2,000-photo collection on list page 19 and zoomed grid page 66 in newest order. The next Down key moved one grid row. The linked folder journey crossed from split panes to tabs and back. A paired client lost access during a folder read and on return while another authorized client retained access. The 100K trial reopened the last-page document after an actual child exit with AI Off.
@@ -9,8 +19,6 @@
 **Checks.** The owner, service and browser suite passed 184 tests. Root verify passed three checks and desktop Python passed 31. The device configuration ran offscreen and the ad hoc Mac package passed smoke checks. The photo, history, pane, Files layout and graph control checks passed.
 
 **Trial isolation.** Clone only a closed fixture. Copying a busy one can carry its owner lock into the test. Keep the original failure signal check. Run `--atlas-folder-cold --atlas-owner-exit --ai-off` only in a build pinned to a separate disposable 100K copy. Repeat with reduced motion. These are offscreen navigation checks, with no physical controller or frame rate claim.
-
-**Next.** Finish desktop Atlas and Files before new Parity work. Reduce time to first usable results during initial indexing and broad searches. Keep both panes authorized during rebuilds. Test interruption during edits, profile changes, focused frame timing and modest hardware. Then adapt through Parity, finish Migrate and connect Gyro AI. The release goal includes saved conversations, document and code readers, local playback and offline Wikipedia search. Leave merges, releases and live accounts to Daniel.
 
 **December 19 · Reopening Atlas at 10M file records.** See the [capacity report](docs/projects/home/import-readiness.md#persistent-atlas-indexes), [index decision](docs/adr/0109-atlas-index.md), [release checklist](ROADMAP.md#useful-first-release) and [Atlas coverage](ROADMAP.md#atlas-design-coverage). On the M3 Pro, a fresh local API process reopened the indexed trial in 155 ms. Initial index construction under load took 134 s, plus 23 s for the first title search. The original 100K generated documents share bytes across the additional trees. This is a navigation stress test.
 
