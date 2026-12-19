@@ -207,6 +207,16 @@ async function browserCommand(owner, input, tag, shelf) {
   return result.error ? [422] : [200, snapshot(result)];
 }
 
+function serialQueue() {
+  let tail = Promise.resolve();
+  function run(task) {
+    const reply = tail.then(task);
+    tail = reply.catch(() => {});
+    return reply;
+  }
+  return { run, idle: () => tail };
+}
+
 async function startHome(
   runtime,
   directory,
@@ -260,12 +270,12 @@ async function startHome(
     driveClient,
     driveConnection,
   );
-  let tail = Promise.resolve();
-  function run(task) {
-    const reply = tail.then(task);
-    tail = reply.catch(() => {});
-    return reply;
-  }
+  // Device grants live outside SQLite. Serialize their changes independently
+  // so revocation can overtake a slow inspection, search or import. The last
+  // permission check in send() must see that change before any data leaves.
+  const storage = serialQueue();
+  const run = storage.run;
+  const grants = serialQueue();
   function betweenItems(task) {
     if (!queue) return run(task);
     if (queue.length >= 64)
@@ -511,7 +521,7 @@ async function startHome(
         try {
           return send(
             200,
-            JSON.stringify(await run(() => pairing.manage(input))),
+            JSON.stringify(await grants.run(() => pairing.manage(input))),
             'application/json',
           );
         } catch {
@@ -606,8 +616,9 @@ async function startHome(
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();
       await closed;
-      await tail;
+      await grants.idle();
       pairing.stop();
+      await storage.idle();
       await owner.close();
     },
   };

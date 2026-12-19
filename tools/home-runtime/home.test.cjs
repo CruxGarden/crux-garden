@@ -515,6 +515,87 @@ test('Atlas saved pages count only reachable references and stay bounded', async
   });
 });
 
+// A reference can outlive a placement. Only the current Home's relationships
+// may resolve it, even if both endpoint identities still exist locally.
+for (const kind of ['membership', 'growth']) {
+  test(
+    'Home ignores a foreign ' + kind + ' relationship on reopen',
+    async (t) => {
+      const dir = fs.mkdtempSync(join(tmpdir(), 'home-edge-'));
+      let home = await startHome(runtime, dir);
+      t.after(async () => {
+        await home?.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+      });
+      let serial = 0;
+      const send = async (op, fields = {}) =>
+        (await home.navigate({ v: 1, id: ++serial, op, ...fields })).result;
+      const read = () => home.request({ op: 'read' });
+      const initial = await read();
+      const library = initial.rows[0].id;
+      const note = await home.request({
+        op: 'create',
+        revision: initial.revision,
+        id: library,
+        value: { title: 'Arrival', description: 'Only this Home' },
+      });
+      assert.ifError(note.error);
+      const cruxId = note.focus;
+      const { snapshotId } = await send('mark', {
+        cruxId,
+        revision: note.revision,
+        title: 'First',
+      });
+      assert.ok(snapshotId);
+      await home.close();
+      home = null;
+      const db = await require(runtime).LocalGraphRuntime.open(
+        join(dir, 'files.db'),
+      );
+      const uuid = require('node:crypto').randomUUID;
+      try {
+        if (kind === 'growth') {
+          await db.run(
+            "UPDATE dimensions SET home_id=? WHERE target_id=? AND type='growth'",
+            [uuid(), snapshotId],
+          );
+        } else {
+          // A second placement in another Home cannot break a valid local folder.
+          await db.run(
+            `INSERT INTO dimensions(id,source_id,target_id,type,kind,home_id,author_id,created,updated)
+          SELECT ?,source_id,target_id,type,kind,?,author_id,created,updated FROM dimensions
+          WHERE target_id=? AND kind='membership'`,
+            [uuid(), uuid(), cruxId],
+          );
+        }
+      } finally {
+        await db.close();
+      }
+      home = await startHome(runtime, dir);
+      const { revision, rows } = await read();
+      assert.equal(rows.filter((r) => r.id === cruxId).length, 1);
+      const graph = await send('map');
+      assert.equal(
+        graph.edges.filter((e) => e.dst === cruxId && e.placement).length,
+        1,
+      );
+      const args = { revision, cruxId, snapshotId };
+      if (kind === 'growth') {
+        assert.ok(!graph.nodes.some((n) => n.id === snapshotId));
+        for (const op of ['version', 'restoreVersion'])
+          assert.deepEqual(await send(op, args), { status: 'unavailable' });
+        for (const op of ['atlasPreview', 'atlasSaved'])
+          assert.deepEqual(await send(op, { revision, cruxId: snapshotId }), {
+            status: 'unavailable',
+          });
+      } else {
+        assert.equal((await send('version', args)).text, 'Only this Home');
+      }
+      assert.equal((await read()).revision, revision);
+    },
+  );
+}
+
 test('Atlas resolves a saved identity after name reuse and denies it outside its profile or after removal', async (t) => {
   const first = await session(t);
   const initial = await first.get();
@@ -1505,6 +1586,71 @@ async function phoneSession(t, { manage = false, driveClient } = {}) {
     },
   };
 }
+test('revocation takes effect during a paired Atlas inspection', async (t) => {
+  const { devices, call, code, host } = await phoneSession(t);
+  const { token } = await call('/api/pair', code, {});
+  const invite = await devices({
+    op: 'invite',
+    name: 'Other phone',
+    host,
+    edit: false,
+  });
+  const reader = await call('/api/pair', invite.code.split(':').pop(), {});
+  const shelf = await call('/api/shelf', token);
+  const { focus } = await call('/api/shelf', token, {
+    op: 'create',
+    id: shelf.items[0].id,
+    title: 'Private subject',
+    garden: false,
+    text: 'Draft',
+    revision: shelf.revision,
+  });
+  assert.ok(focus);
+  const address = '/api/atlas?compact=1&id=' + focus;
+  const prototype = require(runtime).LocalGraphRuntime.prototype;
+  const get = prototype.get;
+  const started = Promise.withResolvers(),
+    resume = Promise.withResolvers();
+  // Stop after reading the item but before constructing the HTTP response.
+  t.mock.method(prototype, 'get', async function (sql, values) {
+    const row = await get.call(this, sql, values);
+    if (row?.title === 'Private subject' && Object.hasOwn(row, 'descendants')) {
+      started.resolve();
+      await resume.promise;
+    }
+    return row;
+  });
+  const reading = call(address, token);
+  const timeout = AbortSignal.timeout(5000);
+  const deadline = new Promise((_, reject) =>
+    timeout.addEventListener(
+      'abort',
+      () => reject(Error('Revocation blocked by the active read')),
+      { once: true },
+    ),
+  );
+  try {
+    await Promise.race([
+      started.promise,
+      deadline,
+      reading.then(() => assert.fail('Did not hold the inspection')),
+    ]);
+    const result = await Promise.race([
+      devices({ op: 'revoke', id: invite.devices[0].id }),
+      deadline,
+    ]);
+    assert.equal(result.devices.length, 1);
+  } finally {
+    resume.resolve();
+  }
+  assert.deepEqual(await reading, { status: 403 });
+  assert.deepEqual(await call(address, token), { status: 403 });
+  assert.equal(
+    (await call(address, reader.token)).items[0].title,
+    'Private subject',
+  );
+});
+
 test('phone grants are scoped, one-use and revocable across restarts', async (t) => {
   const { devices, call, host, code, restart } = await phoneSession(t);
   const { token } = await call('/api/pair', code, {});

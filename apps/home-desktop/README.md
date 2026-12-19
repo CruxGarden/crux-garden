@@ -93,6 +93,8 @@ In desktop Files choose **More actions → Open in browser**. Home serves this R
 
 These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. A phone displays up to six results at a time in Graph. A parent pearl provides context without taking up a result. Use the arrows to browse or tap the range to jump to another group. Select a pearl and switch to Meta to see its location and details. Open in Files to work there. Search across folders by name, Note content, `#tag`, `type:pdf` or `text:words`. Tap a tag and choose Graph to view matches together. Pages keep large libraries off the phone. Choose **Move**, browse from the root, then **Move here**. **Trash → Restore** returns items to the original folder, including after restarting Home. Restore a deleted parent first. The browser also has a persistent Trash view. Native file payloads, full desktop graph controls, version management and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
 
+Revoking a phone also blocks an Atlas preview that Home is still preparing for it. Revocation cannot erase data already delivered or undo an edit already accepted. The phone may continue showing the current screen until it checks in again.
+
 ### If Home disconnects
 
 - **Home unavailable**. Check the connection and reopen Home on the computer. Choose **Retry connection** on the phone to reload your last Files or Atlas view. When the last grant is removed the sharing service stops, so the phone may also report Home unavailable. If access ended, choose **Forget on this phone** and ask for a fresh code.

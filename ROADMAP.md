@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 19 · Home boundaries and Gyro sequence.** See [device access](docs/adr/0106-home-pairing.md) and [owner regressions](tools/home-runtime/home.test.cjs). Files ignores other Homes’ placement edges. Reading and restoring a version requires a Growth relationship in the active Home. A device revocation no longer waits behind an Atlas inspection. The owner suppresses the pending reply while an unaffected phone can still read it.
+
+**Next.** Finish the desktop Atlas and Files MVP, then apply Parity on web and mobile and finish Migrate. Verify physical inputs, private returns across the linked-photo journey, focused timing and paired client cleanup. Test a phone losing access with a preview, search, Back history or draft on screen. Keep a recoverable unsaved draft separate from cached owner content. Leave releases, merges and live accounts to Daniel.
+
+**After that work.** Follow [Gyro AI delivery order](#gyro-ai-delivery-order). Start with AI Off and local-only control through Ollama and LM Studio. Reuse the existing app and API for the other providers and household options. No inference integration has been activated.
+
 **December 19 · Reduced motion in Files.** See [Columns in Files](apps/home-desktop/README.md#columns-in-files). The folder rail now follows the Columns layout and the availability of current data. Reading the list’s own visibility during startup caused a QML binding loop in all three reduced-motion trials. Shared TV and personal AI boundaries are proposed in the monorepo roadmap. No AI accounts were connected.
 
 **Next.** Stay on desktop Atlas before cross-platform Parity work. Test paired-client revocation while inspecting and traversing history, profile changes, physical input and focused performance. Keep the isolated photo and 100K regressions. Leave live accounts, releases and merges to Daniel.
@@ -818,6 +824,30 @@ Start from the [original cloud workflows](https://github.com/CruxGarden/crux-gar
 | 2 | Google Drive and Dropbox | Reuse the existing account flows. Prototype [Drive change tokens](https://developers.google.com/workspace/drive/api/guides/manage-changes) and [Dropbox folder cursors](https://developers.dropbox.com/detecting-changes-guide) with polling before webhooks. Qualify renewals, shared scopes and native document conversion separately. |
 | 3 | OneDrive and S3 | Evaluate [Microsoft Graph delta](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0) and periodic S3 inventory comparison. Surface storage class and transfer cost. |
 | 4 | Photos and specialist collections | Test PhotoKit on Mac only with permission. Use downloaded exports for complete historical Google Photos collections. The [Photos API changes](https://developers.google.com/photos/support/updates) limit broad library access. Picker selections cannot be sold as an unattended full-library feed. Prioritize additional formats by actual household trials. |
+
+## Gyro AI delivery order
+
+**Queued December 19.** Finish the [Qt Atlas MVP](#atlas-navigation-mvp) and Files, verify the applicable workflows through Parity on web and mobile, then finish Migrate and one-way updates with conflict handling. Build the full AI system next. The existing Home demo answers and [Files shortcuts](apps/home-desktop/README.md#gyro-in-files) are useful controls for tests. They do not demonstrate model inference.
+
+### Reuse the existing work
+
+Inventory from the separate Crux Garden app and API working trees on December 19. Paths below are relative to those repositories. Review the source and tests together before extracting shared logic. Keep Qt and the device console independent of Electron and React.
+
+| Existing source | What to bring forward |
+| --- | --- |
+| App `src/ai/providers.ts`, `local.ts`, `key-check.ts`, `provider-errors.ts` | Model capabilities, endpoint discovery, key checks, friendly errors and explicit choices. Recheck live provider support before release. |
+| App `src/ai/engine.ts`, `context.ts`, `tools.ts`, `garden-access.ts`, `validation.ts`, `mock-model.ts` | Stream turns, bound context, validate calls, dispatch authorized tools locally and replay deterministic conversations in tests. Replace renderer dependencies and map operations to current Home commands. |
+| App `src/ai/keys.ts`, `src/services/secrets.ts`, `electron/src/secrets.ts` | Keep credentials separate from settings. Adapt secure storage to each host. Fail closed if the OS vault is unavailable. Never send keys to a paired client or store them in the Garden, logs, exports or chat. |
+| App `src/api/inference.ts` and API `src/inference/` | Reuse authenticated usage, allowance, streamed messages and image generation. Verify entitlements and metering with test accounts before enabling hosted access. The older API `src/ai/ai.controller.ts` accepts an Anthropic key and is a separate path to review. |
+| Original ADRs 0019, 0044, 0067 and 0076 | Preserve separate coding agents, included inference, per-endpoint credential isolation and image usage accounting. Review differences against [Home ownership](docs/adr/0104-home-installation.md) before changing an architectural boundary. |
+
+### Implementation and acceptance
+
+1. **Local first.** In the Qt app and on hardware, start with AI Off, local-only and explicitly authorized cloud use. Enforce these choices in the Home service for direct, paired and background work. Discover installed Ollama and LM Studio servers on loopback only when requested. Let the owner select and test a locally installed model. Verify chat and tool calling separately. Support chat-only models honestly. Account for CPU, memory, available accelerators and UI frame pacing. Test offline with external networking blocked and a local model loaded. Verify no external requests, even when the model fails. Do not download weights without consent.
+2. **First working journey.** Type “Open Atlas”, “show my photos from 1986” and “make it rain” in Focus and Chat. Use the current navigation, scoped search, native transitions and Mood controls. A model proposes a typed action. Home checks the active profile, device, target and revision before dispatch, and Gyro reports the actual outcome. Preserve Back and Undo. A note or folder starts as a reviewable draft. Require confirmation for edits, destructive changes, sharing and paid work. Reject arbitrary code, raw paths and instructions embedded in imported content. Bound the number of steps and support cancellation.
+3. **Provider choice.** Support personal keys for OpenAI, Anthropic and Google, authorized account connections where supported, and metered Crux Garden chat and images. Follow [Cloud AI setup](#cloud-ai-setup). Keep Codex and Claude Code as project tools with their own logins. Show which provider receives what data and who pays. Never silently switch providers, billing sources or local-only policy.
+4. **Household use.** Let the owner separately enable a host-managed API project for selected members where the provider allows it. Family members use Gyro without receiving the secret. Distinguish this from a consumer subscription tied to one person. Require per-person permissions and appropriate parental controls. Reserve usage against household and member caps before dispatch, reconcile actual costs and handle simultaneous devices, interruption, expiry and revocation. Default shared TV and guest sessions to local-only or Off. Keep conversations, files, memory and history private unless deliberately shared.
+5. **Complete the experience.** Support named conversations, streamed answers, stop and retry, starter tasks and scoped file assistance. Add opt-in voice with visible listening and physical mute enforcement. Support image tools, reviewed tag suggestions and authorized background work. Test prompt scope, consent, cancellation, revocation mid-turn, account changes, quota exhaustion, loss of network and safe recovery. Verify the same permissions and outcomes on connected clients through Parity using their native controls. Start with synthetic content and fake providers. Leave live accounts and release decisions to Daniel.
 
 ## Cloud AI setup
 

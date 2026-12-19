@@ -316,7 +316,8 @@ async function openFiles(
       const edges =
         subset?.edges ??
         (await db.all(
-          "SELECT source_id,target_id FROM dimensions WHERE type='garden' AND kind='membership' AND deleted IS NULL",
+          "SELECT source_id,target_id FROM dimensions WHERE type='garden' AND kind='membership' AND home_id=? AND deleted IS NULL",
+          [scope.homeId],
         ));
       const indices = new Map(raw.map((r, i) => [r.id, i])),
         parents = new Map();
@@ -1825,8 +1826,8 @@ async function openFiles(
         }
         const snapshotId = packet.snapshotId;
         const found = await db.get(
-          "SELECT d.id FROM dimensions d JOIN cruxes c ON c.id=d.target_id WHERE d.source_id=? AND d.target_id=? AND d.type='growth' AND d.deleted IS NULL AND c.kind='snapshot' AND c.deleted IS NULL AND c.home_id=? AND c.author_id=?",
-          [cruxId, snapshotId, scope.homeId, scope.authorId],
+          "SELECT d.id FROM dimensions d JOIN cruxes c ON c.id=d.target_id WHERE d.source_id=? AND d.target_id=? AND d.type='growth' AND d.home_id=? AND d.deleted IS NULL AND c.kind='snapshot' AND c.deleted IS NULL AND c.home_id=? AND c.author_id=?",
+          [cruxId, snapshotId, scope.homeId, scope.homeId, scope.authorId],
         );
         if (!found) return unavailable();
         const expected = await db.fileContentHead(snapshotId);

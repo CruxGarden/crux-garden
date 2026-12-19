@@ -88,8 +88,8 @@ async function installHome(db, scope, home, settings, existingRoot) {
     // Files is another way to work with Library. It is not its parent.
     if (
       !(await db.get(
-        "SELECT id FROM dimensions WHERE source_id=? AND target_id=? AND type='graft'",
-        [ids.files, ids.library],
+        "SELECT id FROM dimensions WHERE source_id=? AND target_id=? AND type='graft' AND home_id=? AND deleted IS NULL",
+        [ids.files, ids.library, scope.homeId],
       ))
     )
       await db.createDimension({
