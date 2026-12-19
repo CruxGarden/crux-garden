@@ -85,6 +85,40 @@ For the phone test, pair a read-only device to the test owner and open **Expedit
 
 The paired API test recorded 19 library responses. The largest serialized result was 21,247 bytes including the test status field. No response contained more than 101 items. The combined Node test client and Home process peaked at 253 MiB. These figures describe this fixture, exclude phone memory and say nothing about Wi-Fi throughput or frame pacing. Long names, tags and Note bodies can increase payload sizes.
 
+### Reviewing a downloaded export
+
+**December 19, desktop preview.** The installed Qt navigation check launches
+[Migrate](../../../apps/home-desktop/README.md#migrate-on-desktop) using
+the Apps keyboard controls. The test supplies a temporary folder directly
+to the file picker's acceptance handler. It checks the review, transfer,
+repeat warning and unchanged source. Choosing a folder in each operating
+system's native dialog still needs a hands-on test.
+
+The SQLite owner records one receipt after verifying all entries. It
+fingerprints the destination ID and the ordered relative names, sizes and
+content hashes of the included files. Folder location, timestamps, hidden
+items and empty directories don't participate. This only detects an exact
+repeat. The receipt cannot prove the current local copy is intact or
+identify a cloud account or object.
+
+Owner tests resumed a 257-file export across the 256-entry checkpoint and
+recovered from a stop after writing the receipt but before checkpoint
+cleanup. The owner rejected a duplicate transfer and exported the original
+bytes after a local rename, source disconnection and restart. An isolated copy of the earlier
+100,000-document library gained the new Apps entry. Reverification matched
+all 100,000 paths and all 7,096,744 bytes. That was an upgrade of an existing
+library. The repeat-import test used the smaller fixture. On the large
+library, copying, trashing and undoing batches of 96 items preserved
+the selected IDs and originals across restart.
+
+Three small synthetic folders used Takeout, iCloud Photos and Flickr naming
+patterns. Each was imported, copied to a new source location and recognized
+on a second review. With the sources gone and the original profile moved
+aside, a separate copy of the closed profile returned all eight files
+byte for byte. Only the matching Takeout sidecar supplied a capture time.
+The CSV, paired video and Flickr JSON were retained as files. These are
+fixture checks, with no real provider access or media decoding.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

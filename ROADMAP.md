@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Review a downloaded export in Migrate.** See [Migrate on desktop](apps/home-desktop/README.md#migrate-on-desktop). Apps now includes Migrate in the Qt preview. An existing Home gets a ninth managed app without changing other IDs. Pick one extracted folder, review the count and available space and copy verified originals into Library. Repeating an identical Migrate import leaves local edits and Trash alone. A changed export still makes a full new copy on confirmation.
+
+**Next.** Continue Migrate with multi-part export review. Start with disjoint and overlapping extracted parts, preserve both originals on a name conflict and rehearse a restart. Follow the Migrate section of the monorepo ROADMAP for watched folders and one-way updates. The exact-match SQLite receipt is a history of successful imports. Never use it as a provider identity or evidence that every local object still exists. Keep the desktop owner, stable provider identity and separate last-applied local content and placement. Preserve both versions on conflict and retain local files on remote deletion. No live account, merge, installer refresh or release. Physical device tests and native picker interaction remain open.
+
 **December 19 · Follow results across Atlas pages.** See [Atlas paging](tools/parity/README.md#check-atlas-return-navigation). Linked iPhone and Android previews now have one pair of Graph arrows and a range menu. A parent pearl stays separate from the six results. The bundled web graph displays the full match count and follows a search beyond the first 96 hits. Back restores the group after inspecting an item.
 
 **Next.** Begin the included Migrate app on the desktop owner. Start with a user-selected extracted export, repeated inventory, a verified offline restore and safe handling of changed local copies. Use the existing Files engine and the port order below. Do not connect live accounts. Physical device and Wi-Fi behavior are still unqualified. The linked phone UI does not provide payload transfer or offline authoring. No merge, release or installer refresh.
@@ -578,7 +582,9 @@ shared behavior checks in each client before claiming parity.
 
 ## Migrate — From the Cloud to the Garden
 
-**Proposed December 18. Start the port after Atlas and Files reach platform parity.** Ship Migrate as an included app. A connection brings work into ordinary, editable Cruxes. Disconnecting the service must leave those Cruxes usable. Every imported item should answer three questions. Where did it come from? Is it up to date? Can I open it without the provider?
+**December 19.** The [first included desktop preview](apps/home-desktop/README.md#migrate-on-desktop) reviews a single extracted export and prevents identical repeat imports. The [rehearsal](docs/projects/home/import-readiness.md#reviewing-a-downloaded-export) covered interruption and offline recovery. Multi-part reconciliation, live providers and incremental updates are still planned.
+
+**Goal.** A connection brings work into ordinary, editable Cruxes. Disconnecting the service must leave those Cruxes usable. Every imported item should answer three questions. Where did it come from? Is it up to date? Can I open it without the provider?
 
 ### Three promises
 

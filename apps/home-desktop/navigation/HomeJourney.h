@@ -2,7 +2,10 @@
 
 #include <QColor>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QKeyEvent>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
 #include <QNetworkAccessManager>
@@ -671,6 +674,50 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     observed.insert("placement",QJsonArray{moved,returned});
     observed.insert("recovery",QJsonArray{hidden,ui.property("rows").property(index).property("id").toString()==note && parentId()==garden});
     observed.insert("collection",QJsonArray{nav.page()["role"].toString(),collection});
+    filesView.property("dismissed").callWithInstance(filesView);
+    const auto migration=ids["migrate"].toString();
+    if(migration.isEmpty() || !call("showSection",{2}) || !settled(2)) return 160;
+    const int last=view.property("apps").property("length").toInt()-1;
+    if(view.property("apps").property(last).property("id").toString()!=migration) return 161;
+    view.setProperty("appIndex",0);
+    if(!call("vertical",{1})) return 162;
+    const int steps=last-view.property("appIndex").toInt();
+    for(int i=0;i<steps;++i) if(!call("horizontal",{1})) return 163;
+    if(view.property("appIndex").toInt()!=last || !call("activateHome") ||
+       !wait([&]{return view.property("filesOpen").toBool() && idle() &&
+                  manager->property("dialogVisible").toBool() &&
+                  manager->property("dialog").toString()=="Migrate";})) return 164;
+    const auto migrationTitle=manager->property("dialog").toString();
+    capture("Migrate.png");
+    ui.property("closeDraft").callWithInstance(ui);
+    if(!wait([&]{return !manager->property("dialogVisible").toBool();})) return 165;
+    // Exercise the native folder picker's continuation with a synthetic export.
+    QTemporaryDir source;
+    if (!source.isValid()) return 166;
+    QFile original(source.filePath("River.txt"));
+    if (!original.open(QIODevice::WriteOnly) || original.write("water")!=5) return 167;
+    original.close();
+    const auto reviewExport=[&](bool previous) {
+        ui.property("reviewExport").callWithInstance(ui,{QUrl::fromLocalFile(source.path()).toString()});
+        return wait([&]{
+            const auto job=ui.property("job");
+            return manager->property("dialogVisible").toBool() && job.property("count").toInt()==1 &&
+                   job.property("previous").isBool() && job.property("previous").toBool()==previous;
+        });
+    };
+    if (!reviewExport(false)) return 168;
+    capture("MigrateReview.png");
+    ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
+    if (!wait([&]{return idle() && !manager->property("importing").toBool() &&
+                        ui.property("job").isNull() && !manager->property("dialogVisible").toBool();})) return 169;
+    if (!reviewExport(true)) return 170;
+    const auto repeated=ui.property("job");
+    observed.insert("migrate",QJsonArray{migrationTitle,repeated.property("names").property(0).toString(),
+                                         repeated.property("previous").toBool()});
+    capture("MigrateRepeat.png");
+    ui.property("apply").callWithInstance(ui,{"cancel",0,QJSValue::NullValue});
+    if (!wait([&]{return idle() && !manager->property("dialogVisible").toBool();})) return 171;
+    if (!original.open(QIODevice::ReadOnly) || original.readAll()!="water") return 172;
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

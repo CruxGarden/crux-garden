@@ -52,10 +52,12 @@ async function checkSource(root, file, reviewing = false) {
 
 // Review one directory at a time. Collision keys are local to each parent.
 // Keep the archive and explicit selection limits in the shared engine intact.
-async function* walk(root, job, prefix = '') {
+async function* walk(root, job, prefix = '', stable = false) {
   const names = await fs.promises.readdir(path.join(root, prefix));
   const seen = new Set();
-  for (const part of names.sort((a, b) => a.localeCompare(b))) {
+  // Receipt order must not depend on the owner's language settings.
+  names.sort(stable ? undefined : (a, b) => a.localeCompare(b));
+  for (const part of names) {
     if (part.startsWith('.')) {
       job.excluded++;
       continue;
@@ -69,7 +71,7 @@ async function* walk(root, job, prefix = '') {
     const stat = await fs.promises.lstat(full);
     if (stat.isDirectory()) {
       const count = job.count;
-      yield* walk(root, job, name + '/');
+      yield* walk(root, job, name + '/', stable);
       if (count === job.count) job.empty = (job.empty || 0) + 1;
     } else if (stat.isFile())
       yield { path: name, size: stat.size, modified: stat.mtimeMs };
@@ -165,9 +167,23 @@ async function inspect(
   progress = idle,
   service,
   store,
+  { db, capacity = limit } = {},
 ) {
-  if (!Number.isSafeInteger(limit) || limit < 1)
+  // Repeating an export needs no new slots. Bound the review by the
+  // whole library, then enforce free slots before staging any new transfer.
+  const reviewLimit = folder === 'export' ? capacity : limit;
+  if (
+    !Number.isSafeInteger(limit) ||
+    !Number.isSafeInteger(reviewLimit) ||
+    reviewLimit < 1
+  )
     throw Error('Library is full.');
+  // An export receipt identifies a complete set of reviewed originals in
+  // this destination. It says nothing about remote identity or local state.
+  const exportHash =
+    folder === 'export'
+      ? createHash('sha256').update(JSON.stringify([destination]))
+      : null;
   const paths = urls.map(fileURLToPath);
   if (folder === 'drop') {
     const directories = paths.filter((p) => fs.lstatSync(p).isDirectory());
@@ -203,7 +219,7 @@ async function inspect(
   };
   let linkBudget = 8 * 1024 * 1024;
   const files = folder
-    ? walk(root, job)
+    ? walk(root, job, '', !!exportHash)
     : await inventory(
         root,
         idle,
@@ -237,7 +253,7 @@ async function inspect(
         depth++;
       parents.length = depth;
       const missing = parts.length - depth;
-      if (job.length + missing + 1 > limit)
+      if (job.length + missing + 1 > reviewLimit)
         throw Error(
           'Not enough room in this library. Each file and folder counts as one item.',
         );
@@ -262,6 +278,7 @@ async function inspect(
             : await hashFile(source, idle),
       };
       await checkSource(root, file, true);
+      exportHash?.update(JSON.stringify([file.path, file.size, file.sha256]));
       if (exportsInfo.possible(file.path)) {
         file.context = exportsInfo.parse(
           file,
@@ -291,7 +308,17 @@ async function inspect(
       flush();
       job.manifest = writePage(stage, 'manifest', hashes);
     } else job.entries = entries;
-    if (store) {
+    if (exportHash) {
+      job.receipt = exportHash.digest('hex');
+      job.previous = !!(await db.get('SELECT 1 FROM settings WHERE key=?', [
+        receiptKey(job),
+      ]));
+      if (!job.previous && job.length > limit)
+        throw Error(
+          'Not enough room in this library. Each file and folder counts as one item.',
+        );
+    }
+    if (store && !job.previous) {
       await plan(profile, job, stage, store, service);
     }
     return job;
@@ -341,6 +368,8 @@ async function readReviewed(root, file) {
     fs.closeSync(fd);
   }
 }
+const receiptKey = (job) => 'files:export:1:' + job.receipt;
+
 async function transfer({
   job,
   db,
@@ -494,6 +523,9 @@ async function transfer({
   }
   if (job.completed !== total(job))
     throw Error('Incomplete migration inventory.');
+  // A crash here leaves the ordinary checkpoint in place. A replay verifies
+  // those same IDs before writing the same receipt and clearing the job.
+  if (job.receipt) await db.putSetting(receiptKey(job), job.job);
   await db.removeSetting(key);
   cleanup(dir, job);
   return true;

@@ -82,7 +82,15 @@
       "require": ["desktop"],
       "test": "map-focus",
       "expect": "Light the selected Crux and its direct children in Home, Apps and Files. Hover previews one distant pearl without moving the selection.",
-      "expected": [4, 8, 0]
+      "expected": [4, 9, 0]
+    },
+    {
+      "id": "AC-home-navigation-9",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "migrate",
+      "expect": "Launch Migrate from Apps, copy a reviewed export into Library, then recognize it on a second review without altering the original.",
+      "expected": ["Migrate", "River.txt", true]
     }
   ]
 }

@@ -211,7 +211,9 @@ The interactive Build view and worker scheduling are still proposals.
 `npm run --silent parity -- check --feature home-navigation` installs a fresh
 service kit on macOS and opens an isolated Garden. The Qt probe reads Home's
 members from the map, visits Apps, returns to the same note and opens it in
-Files. The required target is Qt desktop. The browser Files client and mobile
+Files. It also navigates to Migrate in the second row, reviews a temporary
+export, confirms the copy and recognizes the same export on the next review.
+The required target is Qt desktop. The browser Files client and mobile
 trials do not yet implement this complete journey. Keep the outstanding observations
 planned until there is a runner on each client. The older `garden-view` checks
 exercise the sample and separate mobile logic.

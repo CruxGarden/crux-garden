@@ -247,7 +247,7 @@ async function verify() {
         }),
       );
     const home = await map();
-    assert.equal(home.window.count, 101035);
+    assert.equal(home.window.count, 101036);
     console.log('Atlas first page ms', Math.round(performance.now() - started));
     metrics('Home', home);
     const items = await map({ query: 'First light' });
@@ -266,7 +266,7 @@ async function verify() {
     assert.equal(last.window.ids.length, 16);
     assert.equal(
       last.nodes.reduce((sum, n) => sum + 1 + n.folded, 0),
-      101035,
+      101036,
     );
     metrics('last branch', last);
     const preview = await owner.request({
@@ -337,7 +337,7 @@ async function tagExamples() {
       .result;
   try {
     const home = await map();
-    assert.equal(home.window.count, 101035);
+    assert.equal(home.window.count, 101036);
     assert.equal(
       (await map('#')).hits.total,
       0,
@@ -442,7 +442,7 @@ async function bulk() {
     const wide = (await map({ query: 'Research library 2026' })).hits.items[0]
       .id;
     const some = (await map({ query: 'Aurora' })).hits.items[0].id;
-    assert.equal((await map({})).window.count, 101035);
+    assert.equal((await map({})).window.count, 101036);
     const ids = await read('read', wide);
     assert.equal(state.shelf.total, 10000);
     assert.equal(ids.length, 96);
@@ -478,7 +478,7 @@ async function bulk() {
     state = null;
     assert.deepEqual(await read('read', wide), ids);
     assert.equal(await preview(ids[0]), original);
-    assert.equal((await map({})).window.count, 101035);
+    assert.equal((await map({})).window.count, 101036);
     console.log('OK reopened after 96-item mutations');
   } finally {
     await owner.close();

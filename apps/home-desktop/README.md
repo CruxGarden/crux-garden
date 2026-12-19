@@ -317,8 +317,23 @@ Content search covers notes and readable UTF-8 originals up to 128 KiB. The firs
 
 ### Migrate on desktop
 
-Choose a destination folder, then **+ → Import files** or **Import folder**.
-You can also drop regular files from one folder into Files.
+Unpack a downloaded export on your computer. Open **Apps → Migrate → Choose
+export folder**. Review what will go into Library. This version works offline
+with one extracted folder at a time. You can disconnect the provider before
+starting.
+
+If every relative filename and file's bytes match a previously verified
+Migrate import into Library, choose **Done**. No second copy is added. A
+renamed, moved or trashed local item stays where you left it. This checks a
+receipt, so use **Export copy** to test an actual restore.
+
+**A changed export copies the whole folder again** if you confirm. It does
+not update earlier copies. Automatic sync, signing in to providers and
+combining multiple archive parts are still planned.
+
+For a different destination or a deliberate second copy, open a folder
+in Files, then choose **+ → Import files** or **Import folder**. You can
+also drop regular files from one folder into Files.
 Review the destination and counts, then choose **Copy and verify**. Keep
 the source connected. Folders containing files become Gardens. Files become
 Cruxes with the original bytes. Checkpoints reserve identities and verify the

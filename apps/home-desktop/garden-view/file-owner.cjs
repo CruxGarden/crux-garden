@@ -357,6 +357,7 @@ async function openFiles(
               empty: job.empty || 0,
               reconciliation: job.reconciliation,
               started: !!pending,
+              previous: job.previous,
               destination: rowIds
                 ? rows[byId(job.destination)]?.title
                 : undefined,
@@ -954,6 +955,7 @@ async function openFiles(
             progress,
             service,
             store,
+            { db, capacity },
           );
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
@@ -964,6 +966,7 @@ async function openFiles(
           requireOk(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
+          if (job.previous) throw Error('This export was already imported.');
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;

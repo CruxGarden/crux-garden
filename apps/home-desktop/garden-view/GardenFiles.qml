@@ -137,6 +137,18 @@ Item {
     function hasDraft(title) { return sheet.visible && titleInput.text===title }
     function closeDraft() { sheet.close() }
     property var collection:null
+    // Only a native Apps visit opens this sheet. Text sent to Gyro is
+    // never interpreted as a request to choose a source.
+    property bool waitingForMigration:false
+    function openMigration() {
+        if (offline || importing || sheet.visible) return
+        if (busy) { waitingForMigration=true; return }
+        if (job) { review.open(); return }
+        if (host.expanded) host.showCrux(false)
+        selected()
+        setMode(small?0:1)
+        menu("Migrate",0)
+    }
     function openCollection(app) {
         if (offline || editing || (job && !importing)) return
         if (host.expanded) host.showCrux(false)
@@ -208,7 +220,15 @@ Item {
     property string importStatus:""
     property var deferredImport:null
     property bool busy:false
-    onVisibleChanged: if (visible && job && !importing && !busy) review.open()
+    onVisibleChanged: {
+        if (!visible) waitingForMigration=false
+        else if (job && !importing && !busy) review.open()
+    }
+    onBusyChanged: if (!busy && waitingForMigration) Qt.callLater(function() {
+        if (!ui.waitingForMigration) return
+        ui.waitingForMigration=false
+        if (ui.host.homeScene?.filesOpen) ui.openMigration()
+    })
     property bool pausing:false
     function pauseMigration() {
         if (importOp!=="migrate" || pausing || offline) return
@@ -612,11 +632,13 @@ Item {
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
         if(label==="Import files") importFiles.open()
         if(label==="Import folder") importFolder.open()
+        if(label==="Choose export folder") exportSource.open()
         if(label==="Export copy") exportFile.open()
         if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
+        if(dialog==="Migrate") return ["Choose export folder"]
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -643,6 +665,14 @@ Item {
     Native.FileDialog {
         id:importFiles; fileMode:Native.FileDialog.OpenFiles
         onAccepted:ui.apply("inspect",ui.folder,{urls:selectedFiles.map(u=>u.toString()),folder:false})
+    }
+    function reviewExport(folderUrl) {
+        apply("inspect",0,{urls:[folderUrl],folder:"export"})
+    }
+    Native.FolderDialog {
+        id:exportSource
+        title:"Choose an extracted export"
+        onAccepted:ui.reviewExport(selectedFolder.toString())
     }
     Native.FolderDialog {
         id:importFolder
@@ -1136,6 +1166,18 @@ Item {
                     text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
                 }
                 Column {
+                    visible:ui.dialog==="Migrate"
+                    width:parent.width; spacing:12; bottomPadding:12
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap
+                        text:"Unpack your cloud export first. Choose its folder to review the files before copying them into Library."
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        text:"Your originals stay in place. A changed export makes a new copy of the entire folder."
+                    }
+                }
+                Column {
                     visible:ui.dialog==="Gyro in Files"
                     width:parent.width; spacing:8
                     Ink {
@@ -1254,14 +1296,22 @@ Item {
           Column {
             id:reviewBody; width:review.availableWidth
             spacing:13
-            Ink { text:"Import";font.pixelSize:ui.theme.type.titleSize }
-            Ink { width:review.availableWidth;text:(ui.job?.count||0)+" files into "+(ui.job?.destination||"") }
+            Ink { text:ui.job?.previous?"Already imported":"Import";font.pixelSize:ui.theme.type.titleSize }
+            Ink {
+                visible:!!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
+                text:"This export matches a previous import. We kept your local changes and left Trash untouched. To copy it again, use Import folder in Files."
+            }
+            Ink {
+                width:review.availableWidth; wrapMode:Text.Wrap
+                text:(ui.job?.count||0)+(ui.job?.count===1?" file":" files")
+                     +(ui.job?.previous?" in this export":" into "+(ui.job?.destination||""))
+            }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary
                 text:ui.job?ui.job.names.join("   ·   "):""
             }
             Ink {
-                width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
             Ink {
@@ -1286,6 +1336,7 @@ Item {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
             Btn {
+                visible:!ui.job?.previous
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":ui.job?.space?.required>ui.job?.space?.available?"Recheck space":ui.job?.started?"Resume":"Copy and verify"
                 onClicked:ui.apply("migrate",ui.folder,null)
@@ -1293,7 +1344,7 @@ Item {
             Btn {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
-                text:ui.job?.started?"Keep completed copies":"Cancel"
+                text:ui.job?.previous?"Done":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:ui.apply("cancel",ui.folder,null)
             }
           }

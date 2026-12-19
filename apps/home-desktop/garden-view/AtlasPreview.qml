@@ -35,6 +35,7 @@ Rectangle {
     readonly property var appSummary: ({
         files:"Browse files, organize folders and import from this computer.",
         photos:"Browse photos from your Library.",
+        migrate:"Review and copy an extracted export into your Library.",
         films:"Browse videos from your Library.",
         music:"Browse audio from your Library.",
         books:"Browse books and PDFs from your Library.",

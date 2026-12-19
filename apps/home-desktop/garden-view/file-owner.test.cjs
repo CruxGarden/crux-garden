@@ -2108,3 +2108,274 @@ test('a dropped folder follows native review and a dropped file stays a single f
     true,
   );
 });
+
+test('an existing Home installs Migrate once without adopting a personal namesake', async (t) => {
+  const dir = temp(t);
+  const { LocalGraphRuntime } = require(api);
+  const first = await openFiles(api, dir, undefined, undefined, false);
+  const hello = { v: 1, id: 1, op: 'hello' };
+  const { ids } = await first.navigate(hello);
+  const revision = (await first.request({ op: 'read' })).revision;
+  const created = await first.request({
+    op: 'create',
+    id: ids.library,
+    revision,
+    value: { title: 'Migrate', description: 'Personal note' },
+  });
+  assert.ifError(created.error);
+  await first.close();
+
+  // Recreate the eight-app catalog of an earlier preview, preserving IDs.
+  const db = await LocalGraphRuntime.open(join(dir, 'files.db'));
+  const key = 'home:destinations:1';
+  const plan = JSON.parse(
+    (await db.listSettings()).find((s) => s.key === key).value,
+  );
+  if (plan.ids.migrate) {
+    await db.run('DELETE FROM dimensions WHERE source_id=? OR target_id=?', [
+      plan.ids.migrate,
+      plan.ids.migrate,
+    ]);
+    await db.run('DELETE FROM cruxes WHERE id=?', [plan.ids.migrate]);
+    delete plan.ids.migrate;
+  }
+  await db.putSetting(key, JSON.stringify(plan));
+  await db.close();
+
+  let expected;
+  for (let i = 0; i < 2; i++) {
+    const owner = await openFiles(api, dir, undefined, undefined, false);
+    try {
+      const ready = await owner.navigate(hello);
+      const apps = ready.apps.filter((app) => app.role === 'migrate');
+      assert.equal(apps.length, 1);
+      assert.equal(apps[0].parentId, ids.apps);
+      assert.equal(apps[0].modifiable, false);
+      expected ??= { ...plan.ids, migrate: apps[0].id };
+      assert.deepEqual(ready.ids, expected);
+      const open = async (cruxId) =>
+        (await owner.navigate({ v: 1, id: 2, op: 'open', cruxId })).result;
+      assert.equal((await open(expected.migrate)).role, 'migrate');
+      assert.notEqual((await open(created.focus)).role, 'migrate');
+    } finally {
+      await owner.close();
+    }
+  }
+});
+
+test('Migrate remembers only verified exports, keeps local changes and restores offline', async (t) => {
+  const { base, source, get, send, restart } = await setup(t);
+  const photo = join(source, 'photo.jpg');
+  const bytes = Buffer.from([0xff, 0xd8, 0x01, 0xff, 0xd9]);
+  fs.writeFileSync(photo, bytes);
+  const inspect = (folder = 'export') =>
+    send('inspect', 0, { urls: [url(source)], folder });
+  const plan = await inspect();
+  assert.equal(plan.migration.count, 1);
+  await send('cancel');
+  assert.equal((await inspect()).migration.previous, false);
+  await send('migrate');
+  const id = get(28).id;
+  await send('rename', 28, { title: 'Keep this name.jpg' });
+  await restart();
+  // A fresh extraction time changes neither the name nor the original bytes.
+  fs.utimesSync(photo, new Date(0), new Date(0));
+  const repeat = await inspect();
+  assert.equal(repeat.migration.previous, true);
+  assert.equal(repeat.migration.started, false);
+  const refused = await send('migrate', 0, null, true);
+  assert.match(refused.error, /already imported/i);
+  assert.equal(refused.rows.length, 29);
+  assert.equal(get(28).id, id);
+  assert.equal(get(28).title, 'Keep this name.jpg');
+  await send('cancel');
+  assert.equal((await inspect(true)).migration.previous, undefined);
+  await send('cancel');
+  fs.writeFileSync(photo, Buffer.alloc(bytes.length, 4));
+  assert.equal((await inspect()).migration.previous, false);
+  await send('cancel');
+  fs.renameSync(source, join(base, 'disconnected'));
+  await restart();
+  const copy = join(base, 'restored.jpg');
+  await send('export', 28, url(copy));
+  assert.deepEqual(fs.readFileSync(copy), bytes);
+});
+
+test('Migrate verifies a paged export after interruption and suppresses a second copy', async (t) => {
+  const controller = new AbortController();
+  const { source, send, restart } = await setup(t, (n, total) => {
+    if (total && n === 256) controller.abort();
+  });
+  for (let n = 0; n < 257; n++)
+    fs.writeFileSync(join(source, n + '.txt'), 'hello ' + n);
+  const inspect = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'export' });
+  await inspect();
+  const paused = await send('migrate', 0, null, false, {}, controller.signal);
+  assert.equal(paused.migration.completed, 256);
+  await restart();
+  const done = await send('migrate');
+  assert.equal(done.rows.length, 27 + 258);
+  await restart();
+  assert.equal((await inspect()).migration.previous, true);
+  assert.equal((await send('cancel')).rows.length, done.rows.length);
+});
+
+test('a full library can still recognize a verified export but cannot start a new one', async (t) => {
+  const base = temp(t),
+    profile = join(base, 'profile'),
+    source = join(base, 'export');
+  fs.mkdirSync(profile);
+  fs.mkdirSync(source);
+  fs.writeFileSync(join(source, 'one.txt'), 'one');
+  const { inspect } = require('./migrate.cjs');
+  let receipt;
+  const db = {
+    get: async (_sql, [key]) => {
+      if (receipt === key) return { ok: 1 };
+      receipt = key;
+    },
+  };
+  const review = (limit) =>
+    inspect(
+      profile,
+      [url(source)],
+      'export',
+      'library',
+      limit,
+      undefined,
+      undefined,
+      undefined,
+      { db, capacity: 4 },
+    );
+  assert.equal((await review(2)).previous, false);
+  assert.equal((await review(0)).previous, true);
+  fs.writeFileSync(join(source, 'two.txt'), 'two');
+  await assert.rejects(review(0), /Not enough room/);
+});
+
+test('an interruption between receipt and checkpoint cleanup replays the same identities', async (t) => {
+  const { source, send, restart } = await setup(t);
+  fs.writeFileSync(join(source, 'a.txt'), 'morning');
+  const inspect = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'export' });
+  await inspect();
+  const proto = require(api).LocalGraphRuntime.prototype;
+  const remove = proto.removeSetting;
+  let stopped;
+  try {
+    proto.removeSetting = async function (key) {
+      if (key === require('./migrate.cjs').key)
+        throw Error('stop before cleanup');
+      return remove.call(this, key);
+    };
+    stopped = await send('migrate', 0, null, true);
+  } finally {
+    proto.removeSetting = remove;
+  }
+  assert.equal(stopped.error, 'stop before cleanup');
+  await restart();
+  const done = await send('migrate');
+  assert.deepEqual(
+    done.rows.map((r) => r.id),
+    stopped.rows.map((r) => r.id),
+  );
+  assert.equal((await inspect()).migration.previous, true);
+  await send('cancel');
+});
+
+test('extracted photo exports survive re-extraction and restore from a closed profile', async (t) => {
+  // Synthetic paths only. Unrecognized sidecars must survive verbatim.
+  const sets = [
+    {
+      'Takeout/Google Photos/Dawn/sky.jpg': Buffer.from([1, 2, 3]),
+      'Takeout/Google Photos/Dawn/sky.jpg.supplemental-metadata.json':
+        JSON.stringify({
+          title: 'sky.jpg',
+          photoTakenTime: { timestamp: '1630258942' },
+        }),
+    },
+    {
+      'iCloud Photos/Photos/IMG_001.HEIC': Buffer.from([9, 0, 2]),
+      'iCloud Photos/Photos/IMG_001.MOV': Buffer.from([2, 0, 9]),
+      'iCloud Photos/Photos/Photo Details.csv':
+        'Name,Favorite\nIMG_001.HEIC,Yes\n',
+    },
+    {
+      'data/photo_12345678901.json': JSON.stringify({
+        id: '12345678901',
+        name: 'Dusk',
+      }),
+      'data/albums.json': JSON.stringify({
+        albums: [{ title: 'Evening', photos: ['12345678901'] }],
+      }),
+      'photos/dusk_12345678901_o.jpg': Buffer.from([1, 2, 3]),
+    },
+  ];
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    backup = join(base, 'restored');
+  fs.mkdirSync(dir);
+  const originals = new Map();
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    let state = await owner.request({ op: 'read' });
+    const id = state.rows[0].id;
+    const send = async (op, value) => {
+      state = await owner.request({ op, id, value, revision: state.revision });
+      assert.ifError(state.error);
+    };
+    for (const [i, files] of sets.entries()) {
+      const folder = join(base, 'extract-' + i);
+      for (const [name, bytes] of Object.entries(files)) {
+        const file = join(folder, name);
+        fs.mkdirSync(require('node:path').dirname(file), { recursive: true });
+        fs.writeFileSync(file, bytes);
+      }
+      const inspect = (path) =>
+        send('inspect', { folder: 'export', urls: [url(path)] });
+      await inspect(folder);
+      assert.equal(state.migration.previous, false);
+      assert.equal(state.migration.count, Object.keys(files).length);
+      assert.equal(state.migration.reconciliation.photos, i === 0 ? 1 : 0);
+      await send('migrate');
+      for (const [name, bytes] of Object.entries(files)) {
+        const row = state.rows.find((r) => r.title === name.split('/').at(-1));
+        assert.equal(row.file, 'original');
+        originals.set(row.id, Buffer.from(bytes));
+      }
+      const extracted = join(base, 'another-' + i);
+      fs.cpSync(folder, extracted, { recursive: true });
+      await inspect(extracted);
+      assert.equal(state.migration.previous, true);
+      await send('cancel');
+      assert.equal(
+        state.rows.filter((r) => r.file === 'original').length,
+        originals.size,
+      );
+      fs.rmSync(folder, { recursive: true });
+      fs.rmSync(extracted, { recursive: true });
+    }
+  } finally {
+    await owner.close();
+  }
+  fs.cpSync(dir, backup, { recursive: true });
+  fs.renameSync(dir, join(base, 'unavailable'));
+  const restored = await openFiles(api, backup, undefined, undefined, false);
+  try {
+    let state = await restored.request({ op: 'read' });
+    for (const [id, bytes] of originals) {
+      const file = join(base, 'copy-' + id);
+      state = await restored.request({
+        op: 'export',
+        id,
+        revision: state.revision,
+        value: url(file),
+      });
+      assert.ifError(state.error);
+      assert.deepEqual(fs.readFileSync(file), bytes);
+    }
+  } finally {
+    await restored.close();
+  }
+});

@@ -39,7 +39,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     const int count=map.property("branchPage").property("count").toInt();
     qInfo()<<"Atlas open ms"<<timer.elapsed()<<"identities"<<count
            <<"pixels"<<window->size()*window->devicePixelRatio();
-    if (count!=101035) return 112;
+    if (count!=101036) return 112;
     auto visit=[&](QString title) {
         const auto rows=map.property("rows");
         for(int i=0;i<rows.property("length").toInt();++i) {

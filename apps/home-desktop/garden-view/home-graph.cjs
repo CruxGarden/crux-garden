@@ -14,6 +14,7 @@ const catalog = [
   ['games', 'Games', 'apps'],
   ['books', 'Books', 'apps'],
   ['smartHome', 'Smart Home', 'apps'],
+  ['migrate', 'Migrate', 'apps'],
 ];
 
 // Presentation filters only. An extension never grants permission to execute
@@ -45,6 +46,13 @@ async function installHome(db, scope, home, settings, existingRoot) {
   const { ids, filesRoot } = plan;
   if (ids.home !== home || ![home, ids.library].includes(filesRoot))
     throw Error('Unexpected Home root');
+  // The original catalog shipped with eight apps. Allocate the new
+  // identity once, before creating it, just as on first install.
+  if (!Object.hasOwn(ids, 'migrate')) {
+    ids.migrate = randomUUID();
+    plan.ready = false;
+    await db.putSetting(key, JSON.stringify(plan));
+  }
   const builtins = new Map([
     [home, { id: home, title: 'Home', role: 'home', garden: true }],
   ]);
