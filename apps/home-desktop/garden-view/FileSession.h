@@ -43,6 +43,15 @@ public:
                     }
                     continue;
                 }
+                if (reply.object().contains("authorizeDrive")) {
+#ifdef HOME_GOOGLE_DRIVE
+                    const QUrl url(reply.object()["authorizeDrive"].toString(),QUrl::StrictMode);
+                    if (url.isValid() && url.scheme()=="https" && url.authority()=="accounts.google.com" &&
+                        url.path()=="/o/oauth2/v2/auth" && !url.hasFragment())
+                        QDesktopServices::openUrl(url);
+#endif
+                    continue;
+                }
                 if (reply.object().contains("authorizeDropbox")) {
 #ifdef HOME_DROPBOX_APP_KEY
                     const QUrl url(reply.object()["authorizeDropbox"].toString(),QUrl::StrictMode);
@@ -142,6 +151,14 @@ public:
         QStringList launchArgs{"--jitless",host,directory,access,check ? QString("check") : QString("home")};
 #ifdef HOME_DROPBOX_APP_KEY
         if (!check) launchArgs.append(QStringLiteral(HOME_DROPBOX_APP_KEY));
+#endif
+#ifdef HOME_GOOGLE_DRIVE
+        if (!check) {
+#ifndef HOME_DROPBOX_APP_KEY
+            launchArgs.append(QString()); // reserve the optional Dropbox argument
+#endif
+            launchArgs.append(QStringLiteral("drive"));
+        }
 #endif
         child.start(node,launchArgs);
 #else

@@ -360,8 +360,12 @@ Migrate to review them. Check each export yourself before leaving Dropbox.
 Home cannot yet match a manually exported document to its original.
 
 For Google Drive, use **Choose export folder** with a downloaded,
-extracted export. The [Drive reader trial](../../docs/projects/home/import-readiness.md#google-drive-changes-in-an-isolated-home)
-uses a simulated connection. Direct Google sign-in is still in development.
+extracted export. In the [configured desktop trial](../../docs/projects/home/import-readiness.md#google-drive-changes-in-an-isolated-home),
+choose **Connect Google Drive**, finish in your browser and select
+**Review Google Drive**. Check the export formats and size before approving
+a batch. **Pending Drive exports** lists items that need separate attention.
+Reopen Home and reconnect to the same account to resume. Verification used
+simulated Google replies.
 
 **Check for changes** reads every file on each check. It skips previously
 copied versions, including renames on the same drive. Replacing a file or

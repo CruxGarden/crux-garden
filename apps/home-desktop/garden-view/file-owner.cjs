@@ -57,8 +57,11 @@ async function openFiles(
   service,
   providedDropbox,
   connection,
-  driveClient,
+  providedDrive,
+  driveConnection,
 ) {
+  const currentDrive = () =>
+    driveConnection ? driveConnection.client : providedDrive;
   const currentDropbox = () =>
     connection ? connection.client : providedDropbox;
   // The profile location can vary for isolated tests, never the storage policy.
@@ -351,6 +354,7 @@ async function openFiles(
       return false;
     }
     function answer(focus, error) {
+      const drive = currentDrive();
       const job = pending || staged;
       return {
         rows,
@@ -363,7 +367,8 @@ async function openFiles(
         canRedo: redo.length > 0,
         watch: watch.summary(),
         dropboxConnected: !!currentDropbox(),
-        ...(driveClient && !driveClient.closed ? { driveConnected: true } : {}),
+        driveConnected: !!drive && !drive.closed,
+        driveState: driveConnection?.state,
         dropboxState: connection?.state,
         migration: job
           ? {
@@ -789,7 +794,7 @@ async function openFiles(
       // invalidate a draft or resend the inventory just to page through names.
       if (msg.op === 'dropboxExports' || msg.op === 'driveExports') {
         const provider = msg.op === 'driveExports' ? 'drive' : 'dropbox';
-        const client = provider === 'drive' ? driveClient : currentDropbox();
+        const client = provider === 'drive' ? currentDrive() : currentDropbox();
         if (
           !msg.browser &&
           client &&
@@ -804,7 +809,7 @@ async function openFiles(
               .exportReport(db, scope, client, msg.value?.index);
             if (
               provider === 'drive'
-                ? !client.closed
+                ? currentDrive() === client && !client.closed
                 : currentDropbox() === client
             )
               return { revision, ...report };
@@ -950,7 +955,7 @@ async function openFiles(
         msg.op === 'inspect'
           ? msg.value?.folder
           : (pending ?? staged)?.cloud?.provider;
-      const client = provider === 'drive' ? driveClient : dropboxClient;
+      const client = provider === 'drive' ? currentDrive() : dropboxClient;
       let focus, error, commands;
       try {
         const draft = proposal;
@@ -959,12 +964,29 @@ async function openFiles(
           msg.revision === revision,
           'Files changed. Check the result before trying again.',
         );
-        if (msg.op === 'connectDropbox' || msg.op === 'disconnectDropbox') {
+        if (
+          [
+            'connectDrive',
+            'disconnectDrive',
+            'connectDropbox',
+            'disconnectDropbox',
+          ].includes(msg.op)
+        ) {
+          const target = msg.op.endsWith('Drive')
+            ? driveConnection
+            : connection;
           requireOk(
-            connection && !msg.browser && msg.id === root && msg.value == null,
+            target && !msg.browser && msg.id === root && msg.value == null,
           );
-          if (msg.op === 'connectDropbox') await connection.begin();
-          else connection.disconnect();
+          if (msg.op.startsWith('connect')) {
+            requireOk(
+              ![connection, driveConnection].some(
+                (c) => c?.state === 'waiting',
+              ),
+              'Finish or cancel the pending sign-in first.',
+            );
+            await target.begin();
+          } else target.disconnect();
           return answer(root);
         }
         if (msg.op === 'discardGyro') return answer(root);
@@ -1245,14 +1267,16 @@ async function openFiles(
       }
       if (
         error &&
-        provider !== 'drive' &&
-        dropboxClient?.retrySeconds &&
-        (msg.op === 'migrate' ||
-          (msg.op === 'inspect' && msg.value?.folder === 'dropbox'))
+        client?.retrySeconds &&
+        (msg.op === 'migrate' || msg.op === 'inspect') &&
+        (provider === 'drive' ||
+          provider === 'dropbox' ||
+          (pending ?? staged)?.cloud)
       )
         error =
-          'Dropbox is busy. Try again in ' +
-          dropboxClient.retrySeconds +
+          migration.label({ provider }) +
+          ' is busy. Try again in ' +
+          client.retrySeconds +
           ' seconds.';
       // Note content has no effect on the frozen membership projection.
       // Keep that index alive even on conflicts so no in-flight rows leak.

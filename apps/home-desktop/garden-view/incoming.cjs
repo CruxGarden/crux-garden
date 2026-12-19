@@ -83,6 +83,7 @@ async function review(db, scope, job, remote) {
           scope,
           source,
           job.cloud.provider,
+          counts.initial ? [] : remote.items,
         )
       : null;
     return {

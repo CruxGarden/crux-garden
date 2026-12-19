@@ -220,6 +220,7 @@ async function startHome(
     dropboxClient,
     dropboxSignIn,
     driveClient,
+    driveSignIn,
   } = {},
 ) {
   const assets = new Map(
@@ -242,7 +243,10 @@ async function startHome(
     if (queue?.length) await queue.shift()();
   }
   const connection = dropboxSignIn
-    ? require('./dropbox-signin.cjs').dropboxSession(dropboxSignIn, changed)
+    ? require('./cloud-signin.cjs').dropboxSession(dropboxSignIn, changed)
+    : undefined;
+  const driveConnection = driveSignIn
+    ? require('./cloud-signin.cjs').driveSession(driveSignIn, changed)
     : undefined;
   const owner = await openFiles(
     runtime,
@@ -254,6 +258,7 @@ async function startHome(
     dropboxClient,
     connection,
     driveClient,
+    driveConnection,
   );
   let tail = Promise.resolve();
   function run(task) {
@@ -584,6 +589,7 @@ async function startHome(
     async close() {
       clearInterval(timer);
       connection?.disconnect();
+      driveConnection?.disconnect();
       dropboxClient?.close?.();
       driveClient?.close?.();
       pairing.stop();
@@ -607,6 +613,13 @@ if (require.main === module) {
   startHome(__dirname, process.argv[2], {
     progress: (done, total) => send({ done, total }),
     access: () => process.argv[3],
+    driveSignIn:
+      process.argv[6] === 'drive' && process.argv[4] === 'home'
+        ? require('./cloud-signin.cjs').desktopDrive(
+            process.env.CRUX_GOOGLE_DESKTOP_CLIENT_FILE,
+            (authorizeDrive) => send({ authorizeDrive }),
+          )
+        : undefined,
     dropboxSignIn:
       process.argv[5] && process.argv[4] === 'home'
         ? {

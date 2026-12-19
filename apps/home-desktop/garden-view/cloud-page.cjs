@@ -150,11 +150,46 @@ async function download(
 // bytes has no new Crux. Remember only these extra associations, using
 // digests so the index never contains filenames or remote identifiers.
 // An association is an exclusion only while its original is locally held.
-async function pathHistory(db, scope, source, provider) {
+async function pathHistory(db, scope, source, provider, items) {
   const owner = key(scope, source, provider);
   const exists = await db.get(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_dropbox_paths'",
   );
+  async function heldAlias(path, identity) {
+    if (!exists) return;
+    const alias = await db.get(
+      `SELECT a.original FROM files_dropbox_paths a
+           WHERE a.source=? AND a.token IN (?,?) AND EXISTS (
+             SELECT 1 FROM temp.incoming_known k
+             WHERE k.object=a.original AND k.held=1
+           ) LIMIT 1`,
+      [owner, path, identity],
+    );
+    return alias?.original;
+  }
+  // Drive permits duplicate names. Resolve collisions before classifying
+  // either sibling, even when a replacement sorts before the moved original.
+  // Only this bounded page is in memory. Commit aliases with approval as usual.
+  const pageHolds = new Map();
+  if (provider === 'drive' && items.length) {
+    const counts = new Map();
+    for (const { pathKey } of items)
+      counts.set(pathKey, (counts.get(pathKey) ?? 0) + 1);
+    for (const { pathKey, object } of items) {
+      if (counts.get(pathKey) < 2 || pageHolds.has(pathKey)) continue;
+      const held = await db.get(
+        'SELECT object FROM temp.incoming_known WHERE object=? AND held=1 LIMIT 1',
+        [object],
+      );
+      const original =
+        held?.object ??
+        (await heldAlias(
+          digest(owner, 'path', pathKey),
+          digest(owner, 'object', object),
+        ));
+      if (original) pageHolds.set(pathKey, original);
+    }
+  }
   const links = [];
   return {
     links,
@@ -163,17 +198,7 @@ async function pathHistory(db, scope, source, provider) {
       const path = digest(owner, 'path', pathKey);
       const identity = digest(owner, 'object', object);
       let original = prior.held ? object : removed?.object;
-      if (!original && exists) {
-        const alias = await db.get(
-          `SELECT a.original FROM files_dropbox_paths a
-           WHERE a.source=? AND a.token IN (?,?) AND EXISTS (
-             SELECT 1 FROM temp.incoming_known k
-             WHERE k.object=a.original AND k.held=1
-           ) LIMIT 1`,
-          [owner, path, identity],
-        );
-        original = alias?.original;
-      }
+      original ??= pageHolds.get(pathKey) ?? (await heldAlias(path, identity));
       if (original) {
         // If a replacement subsequently moves too, follow its identity back
         // to the same local removal. Restoring that original clears the hold.

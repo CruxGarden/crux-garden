@@ -2679,3 +2679,465 @@ test('Drive copies can be organized through paired Files and Atlas without grant
     [fid],
   );
 });
+
+async function driveSignIn(t, override = {}) {
+  const fixture = require('./drive-fixture.cjs').driveLogin();
+  const { config } = fixture;
+  Object.assign(config, override);
+  const current = await session(t, { driveSignIn: config });
+  const initial = await current.get(),
+    id = initial.items[0].id;
+  let revision = initial.revision;
+  async function send(op, value, signal) {
+    const result = await current.home.request(
+      { op, id, revision, value },
+      signal,
+    );
+    revision = result.revision;
+    assert.doesNotMatch(
+      JSON.stringify(result),
+      /test-desktop-secret|test-drive-|synthetic\.apps|code_verifier|home_root/,
+    );
+    return result;
+  }
+  async function login() {
+    assert.equal((await send('connectDrive')).driveState, 'waiting');
+    const response = await fetch(fixture.callback());
+    assert.match(await response.text(), /Google Drive connected/);
+    assert.equal((await send('read')).driveState, 'connected');
+  }
+  return { ...fixture, ...current, id, initial, send, login };
+}
+test('Drive sign-in binds the loopback callback to one attempt, keeps grants private and resumes only on the same account', async (t) => {
+  const {
+    id,
+    initial,
+    send,
+    login,
+    post,
+    get,
+    config,
+    urls,
+    callback,
+    calls,
+    state,
+    pages,
+    file,
+    reads,
+    scope,
+  } = await driveSignIn(t);
+  for (const op of ['connectDrive', 'disconnectDrive']) {
+    assert.ok(
+      (await post({ op, id, revision: initial.revision })).status >= 400,
+    );
+  }
+  assert.ok((await send('connectDrive', { clientId: 'other' })).error);
+  assert.deepEqual(urls, []);
+  assert.equal((await send('connectDrive')).driveState, 'waiting');
+  const url = urls[0],
+    params = url.searchParams;
+  assert.equal(
+    url.origin + url.pathname,
+    'https://accounts.google.com/o/oauth2/v2/auth',
+  );
+  assert.equal(params.get('scope'), scope);
+  assert.equal(params.get('client_id'), config.clientId);
+  assert.equal(params.get('response_type'), 'code');
+  assert.equal(params.get('code_challenge_method'), 'S256');
+  assert.match(params.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
+  assert.doesNotMatch(
+    url.href,
+    /test-desktop-secret|code_verifier|test-drive-/,
+  );
+  const valid = callback();
+  assert.equal(valid.hostname, '127.0.0.1');
+  assert.ok(Number(valid.port) > 0);
+  for (const tweak of [
+    (u) => u.searchParams.set('state', 'unrelated'),
+    (u) => u.searchParams.append('state', params.get('state')),
+    (u) => (u.pathname = '/callback/dropbox'),
+  ]) {
+    const bad = new URL(valid);
+    tweak(bad);
+    assert.equal((await fetch(bad)).status, 400);
+  }
+  assert.deepEqual(calls, []);
+  const response = await fetch(valid);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.match(await response.text(), /Google Drive connected/);
+  await assert.rejects(fetch(valid));
+  assert.equal((await send('read')).driveConnected, true);
+  assert.equal(state.count, 1);
+  pages.push({ files: [file('a', 'Journal', 'private words', 'document')] });
+  const review = await send('inspect', { folder: 'drive' });
+  assert.ifError(review.error);
+  const { cloud, bytes } = review.migration;
+  const abort = new AbortController();
+  abort.abort();
+  const paused = await send(
+    'migrate',
+    { approve: cloud.review, formats: cloud.formats, downloadBytes: bytes },
+    abort.signal,
+  );
+  assert.ok(paused.migration.started);
+  assert.equal((await send('disconnectDrive')).driveState, 'available');
+  state.owner = 'another';
+  await login();
+  assert.match((await send('migrate')).error, /original Google Drive/);
+  assert.deepEqual(reads, []);
+  await send('disconnectDrive');
+  state.owner = 'owner';
+  await login();
+  const finished = await send('migrate');
+  assert.ifError(finished.error);
+  assert.equal(finished.migration, null);
+  assert.equal(reads.length, 1);
+  assert.doesNotMatch(
+    JSON.stringify(await get()),
+    /test-desktop-secret|test-drive-|synthetic\.apps|home_root/,
+  );
+});
+
+test('Drive releases the callback on cancellation, rejection, timeout or restart and never accepts a wider grant', async (t) => {
+  const { send, calls, urls, callback, state, scope, restart } =
+    await driveSignIn(t);
+  const begin = async () => {
+    assert.equal((await send('connectDrive')).driveState, 'waiting');
+    return callback();
+  };
+  const cancelled = await begin();
+  assert.equal((await send('disconnectDrive')).driveState, 'available');
+  await assert.rejects(fetch(cancelled));
+  const denied = await begin();
+  denied.searchParams.set('error', 'access_denied');
+  assert.match(await (await fetch(denied)).text(), /incomplete/);
+  assert.deepEqual(calls, []);
+  for (const [status, granted] of [
+    [302, scope],
+    [200, scope + ' extra'],
+    [200, undefined],
+  ]) {
+    state.scope = granted;
+    state.tokenStatus = status;
+    assert.match(await (await fetch(await begin())).text(), /incomplete/);
+    assert.equal((await send('read')).driveState, 'failed');
+  }
+  assert.ok(calls.every(([method]) => method === 'POST'));
+  const pending = await begin();
+  assert.equal(
+    new Set(urls.map((u) => u.searchParams.get('state'))).size,
+    urls.length,
+  );
+  const { home } = await restart();
+  await assert.rejects(fetch(pending));
+  assert.equal((await home.request({ op: 'read' })).driveState, 'available');
+  const short = await driveSignIn(t, { timeout: 50 });
+  await short.send('connectDrive');
+  const late = short.callback();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await assert.rejects(fetch(late));
+  assert.equal((await short.send('read')).driveState, 'failed');
+  assert.deepEqual(short.calls, []);
+});
+
+test(
+  'Drive aborts a pending code exchange when the owner cancels',
+  { timeout: 10000 },
+  async (t) => {
+    const started = Promise.withResolvers();
+    const { send, callback } = await driveSignIn(t, {
+      request: (_, { signal }) => {
+        started.resolve(signal);
+        return new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), {
+            once: true,
+          }),
+        );
+      },
+    });
+    await send('connectDrive');
+    const stopped = assert.rejects(fetch(callback()));
+    const signal = await started.promise;
+    assert.equal((await send('disconnectDrive')).driveState, 'available');
+    assert.ok(signal.aborted);
+    await stopped;
+    assert.equal((await send('read')).driveConnected, false);
+  },
+);
+
+test('Drive refresh checks the account before copying and honors the read cooldown', async (t) => {
+  const { send, login, calls, state, pages, file, reads } =
+    await driveSignIn(t);
+  await login();
+  state.now += 3590000;
+  state.refreshScope = undefined;
+  state.rate = 7;
+  pages.push({ files: [file('a', 'Dawn.txt', 'morning')] });
+  const inspect = () => send('inspect', { folder: 'drive' });
+  assert.match((await inspect()).error, /Google Drive is busy.*7 seconds/);
+  assert.equal(state.renewals, 1);
+  const n = calls.length;
+  state.now += 2000;
+  assert.match((await inspect()).error, /5 seconds/);
+  assert.equal(calls.length, n);
+  state.now += 5001;
+  state.rate = 0;
+  const review = await inspect();
+  assert.ifError(review.error);
+  const { cloud, bytes } = review.migration;
+  state.now += 3600000;
+  state.owner = 'different';
+  const result = await send('migrate', {
+    approve: cloud.review,
+    formats: cloud.formats,
+    downloadBytes: bytes,
+  });
+  assert.ok(result.error);
+  assert.equal(state.renewals, 2);
+  assert.equal(result.driveState, 'failed');
+  assert.deepEqual(reads, []);
+});
+test('Drive rejects a wider scope on renewal before reading the account', async (t) => {
+  const { send, login, calls, state } = await driveSignIn(t);
+  await login();
+  state.now += 3600000;
+  state.refreshScope += ' extra';
+  const before = calls.length;
+  const result = await send('inspect', { folder: 'drive' });
+  assert.ok(result.error);
+  assert.equal(result.driveState, 'failed');
+  assert.deepEqual(calls.slice(before), [['POST', '/token']]);
+});
+
+// Run the actual desktop entry point without the optional Dropbox argument.
+// Stub only https. The supervisor still uses a real local browser callback.
+test(
+  'packaged --jitless Home reads a Google desktop client only on connect and persists no grants',
+  { timeout: 30000 },
+  async (t) => {
+    const base = fs.mkdtempSync(join(tmpdir(), 'drive-launch-'));
+    const dir = join(base, 'home'),
+      file = join(base, 'config.json'),
+      shim = join(base, 'offline.cjs');
+    fs.mkdirSync(dir);
+    const { config } = require('./drive-fixture.cjs').driveLogin();
+    fs.writeFileSync(
+      shim,
+      `
+ const https=require('node:https');
+ const { EventEmitter }=require('node:events');
+ const {config}=require(${JSON.stringify(require.resolve('./drive-fixture.cjs'))}).driveLogin();
+ const write=process.stdout.write.bind(process.stdout);
+ process.stdout.write=(message,...rest)=>{
+   if(typeof message==='string' && message.startsWith('{"authorizeDrive":'))config.open(JSON.parse(message).authorizeDrive);
+   return write(message,...rest);
+ };
+ https.request=(url,options,done)=>{
+   const req=new EventEmitter();
+   req.end=body=>config.request(url,{...options,body}).then(done,e=>req.emit('error',e));
+   return req;
+ };
+ https.get=(url,options,done)=>{
+   const req=https.request(url,options,done);
+   req.end();
+   return req;
+ };
+ `,
+    );
+    const child = require('node:child_process').spawn(
+      process.execPath,
+      [
+        '--jitless',
+        '--require',
+        shim,
+        join(runtime, 'home.cjs'),
+        dir,
+        'off',
+        'home',
+        '',
+        'drive',
+      ],
+      {
+        env: { ...process.env, CRUX_GOOGLE_DESKTOP_CLIENT_FILE: file },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
+    const ended = require('node:events').once(child, 'close');
+    let stderr = '';
+    child.stderr.on('data', (d) => (stderr += d));
+    t.after(async () => {
+      if (child.exitCode === null) child.kill();
+      await ended;
+      fs.rmSync(base, { recursive: true, force: true });
+    });
+    const lines = require('node:readline')
+      .createInterface({ input: child.stdout })
+      [Symbol.asyncIterator]();
+    const forbidden = /test-desktop-secret|test-drive-|code_verifier/;
+    let id, revision, url;
+    async function send(op) {
+      child.stdin.write(JSON.stringify({ op, id, revision }) + '\n');
+      for (;;) {
+        const { done, value } = await lines.next();
+        assert.ok(!done);
+        assert.doesNotMatch(value, forbidden);
+        const packet = JSON.parse(value);
+        if (packet.authorizeDrive) url = new URL(packet.authorizeDrive);
+        if (!packet.rows) continue;
+        id = packet.rows[0].id;
+        revision = packet.revision;
+        return packet;
+      }
+    }
+    const first = await send('read');
+    assert.equal(first.driveState, 'available');
+    assert.equal(first.dropboxState, undefined);
+    for (const invalid of [
+      undefined,
+      '{',
+      '{"web":{}}',
+      '{"installed":{"client_secret":"bad value"}}',
+    ]) {
+      if (invalid) fs.writeFileSync(file, invalid);
+      assert.match(
+        (await send('connectDrive')).error,
+        /desktop client configuration/,
+      );
+      assert.equal(url, undefined);
+    }
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        installed: {
+          client_id: config.clientId,
+          client_secret: config.clientSecret,
+        },
+      }),
+    );
+    assert.equal((await send('connectDrive')).driveState, 'waiting');
+    const callback = new URL(url.searchParams.get('redirect_uri'));
+    assert.equal(callback.hostname, '127.0.0.1');
+    callback.searchParams.set('state', url.searchParams.get('state'));
+    callback.searchParams.set('code', 'test-drive-code');
+    assert.match(
+      await (await fetch(callback)).text(),
+      /Google Drive connected/,
+    );
+    assert.equal((await send('read')).driveState, 'connected');
+    child.stdin.end();
+    assert.equal((await ended)[0], 0);
+    assert.doesNotMatch(stderr, forbidden);
+    for (const name of fs.readdirSync(dir, { recursive: true })) {
+      const path = join(dir, name);
+      if (fs.statSync(path).isFile())
+        assert.doesNotMatch(fs.readFileSync(path, 'latin1'), forbidden);
+    }
+  },
+);
+
+test('Migrate allows only one browser sign-in at a time across providers', async (t) => {
+  const { config } = require('./drive-fixture.cjs').driveLogin();
+  const opened = [];
+  const { home } = await session(t, {
+    driveSignIn: config,
+    dropboxSignIn: {
+      clientId: 'test-key',
+      port: 0,
+      open: (url) => opened.push(url),
+    },
+  });
+  const current = await home.request({ op: 'read' });
+  const id = current.rows[0].id;
+  let revision = current.revision;
+  async function send(op) {
+    const reply = await home.request({ id, op, revision });
+    revision = reply.revision;
+    return reply;
+  }
+  assert.equal((await send('connectDrive')).driveState, 'waiting');
+  assert.match((await send('connectDropbox')).error, /pending sign-in/);
+  assert.deepEqual(opened, []);
+  await send('disconnectDrive');
+  assert.equal((await send('connectDropbox')).dropboxState, 'waiting');
+  assert.equal(opened.length, 1);
+  assert.match((await send('connectDrive')).error, /pending sign-in/);
+  await send('disconnectDropbox');
+});
+
+test('Drive holds same-page name collisions with a moved Trash item in either order, including a previously held replacement', async (t) => {
+  const {
+    file,
+    pages,
+    reads,
+    inspect,
+    copy,
+    approve,
+    restart,
+    delta,
+    id,
+    http,
+  } = await driveSession(t);
+  pages.push({
+    files: [
+      file('one', 'Old.txt', 'first'),
+      file('two', 'Another.txt', 'second'),
+    ],
+  });
+  const initial = await inspect();
+  assert.equal(initial.count, 2);
+  const imported = await copy();
+  const folder = imported.rows.find(
+    (r) => r.garden && r.title === 'Google Drive',
+  ).id;
+  const toggle = async () => {
+    const result = await http().home.request({
+      op: 'trash',
+      id: folder,
+      expectedParent: id,
+      revision: (await http().get()).revision,
+    });
+    assert.ifError(result.error);
+    await restart();
+  };
+  await toggle();
+  const page = (token, ...files) =>
+    pages.push({ ...delta(...files), newStartPageToken: token });
+  // Names sort before the per-object suffix. Both pairs collide on
+  // case-insensitive filesystems. Only the last file can safely be copied.
+  page(
+    'moves',
+    file('one', 'NEW.txt', 'first'),
+    file('three', 'new.txt', 'replacement'),
+    file('four', 'FERN.txt', 'other'),
+    file('two', 'fern.txt', 'second'),
+    file('five', 'Safe.txt', 'safe'),
+  );
+  const review = await inspect();
+  assert.equal(review.incoming.held, 4);
+  assert.equal(review.count, 1);
+  assert.ok((await approve()).error);
+  await copy({ keepLocal: true });
+  assert.equal(reads.length, 3);
+  await restart();
+  page(
+    'replacements',
+    file('three', 'River.txt', 'replacement'),
+    file('six', 'RIVER.txt', 'again'),
+  );
+  const again = await inspect();
+  assert.equal(again.incoming.held, 2);
+  assert.equal(again.count, 0);
+  await copy({ keepLocal: true });
+  await restart();
+  page('another-move', file('six', 'Different.txt', 'again'));
+  assert.equal((await inspect()).incoming.held, 1);
+  await copy({ keepLocal: true });
+  assert.equal(reads.length, 3);
+  await toggle();
+  page('restored', file('six', 'Different.txt', 'again'));
+  const restored = await inspect();
+  assert.equal(restored.incoming.held, 0);
+  assert.equal(restored.count, 1);
+  await copy();
+  assert.equal(reads.length, 4);
+});

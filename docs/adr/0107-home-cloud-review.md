@@ -38,6 +38,21 @@ list keyed by source and original. Only verification of a fresh copy of
 that original clears its entry. Remote removal, an older matching copy
 and local exclusions leave the document visible for follow-up.
 
+## Desktop connections
+
+The [desktop owner](../../apps/home-desktop/garden-view/cloud-signin.cjs)
+handles one sign-in attempt at a time. Use the system browser and a
+single-use loopback callback with state and PKCE. Keep the verifier and
+credentials within the owner. The public client ID and challenge travel
+to the browser. Home reads Google desktop configuration from a separate
+local file on explicit connect. Neither the app bundle nor the published
+Home API supplies that file.
+
+Keep grants in memory. Recheck account and namespace on renewal before
+reading more content. After a restart the user must reconnect to the same
+account to resume. This lets a review survive a restart without giving
+the app persistent access to the cloud account.
+
 ## My Drive
 
 The [Drive reader](../../apps/home-desktop/garden-view/drive.cjs) captures
@@ -53,6 +68,13 @@ export has no original checksum. Key that version by Drive revision and
 approved format, reserve an upper bound before downloading and verify
 the stored bytes locally. Never infer that a conversion preserves all
 of the provider document. A metadata-only change may cause a second export.
+
+A name can refer to multiple Drive objects. When a locally excluded
+original moves, a sibling at that new name might sort first. Resolve
+colliding names against the local exclusions and previously approved
+aliases for the entire page before selecting any downloads. The holds
+use the same transaction and remain tied to the excluded original. A
+later page cannot retroactively exclude an earlier approved copy.
 
 Drive and Dropbox share the [owner transfer code](../../apps/home-desktop/garden-view/cloud-page.cjs)
 and transaction. Keys separate providers, accounts, roots, Homes and

@@ -563,8 +563,8 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
 test('Drive exports appear in Files on the bundled web app after owner approval, with the Plasma scene intact', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-drive-ui-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const { client, pages, file, reads } =
-    require('./drive-fixture.cjs').driveFixture();
+  const { config, callback, pages, file, reads } =
+    require('./drive-fixture.cjs').driveLogin();
   pages.push({
     files: [
       file('a', 'Moonlight', 'words', 'document'),
@@ -572,7 +572,7 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
     ],
   });
   const home = await startHome(process.env.HOME_RUNTIME, dir, {
-    driveClient: client,
+    driveSignIn: config,
   });
   t.after(() => home.close());
   const browser = await chromium.launch({ headless: true });
@@ -591,10 +591,20 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   const scene = await page.locator('canvas.understory').elementHandle();
   const initial = await home.request({ op: 'read' });
   const id = initial.rows[0].id;
+  const waiting = await home.request({
+    op: 'connectDrive',
+    id,
+    revision: initial.revision,
+  });
+  assert.equal(waiting.driveState, 'waiting');
+  const login = await browser.newPage();
+  await login.goto(callback().href);
+  await login.getByText('Google Drive connected.').waitFor({ timeout: 5000 });
+  await login.close();
   const review = await home.request({
     op: 'inspect',
     id,
-    revision: initial.revision,
+    revision: waiting.revision,
     value: { folder: 'drive' },
   });
   assert.ifError(review.error);

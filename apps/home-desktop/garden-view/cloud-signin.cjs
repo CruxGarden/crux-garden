@@ -5,16 +5,87 @@ const { createServer } = require('node:http');
 const { randomBytes, createHash } = require('node:crypto');
 const { exchangeDropbox, access } = require('./dropbox-transport.cjs');
 
-function dropboxSession(
-  { clientId, open, request, port = 53683, timeout = 300000 },
+const { exchangeDrive, scope } = require('./drive-transport.cjs');
+
+function dropboxSession(config, changed) {
+  return session(config, changed, {
+    name: 'Dropbox',
+    endpoint: 'https://www.dropbox.com/oauth2/authorize',
+    port: 53683,
+    path: '/callback/dropbox',
+    exchange: exchangeDropbox,
+    valid: (id) => /^[a-zA-Z0-9_-]{1,256}$/.test(id),
+    parameters: { scope: access.join(' '), token_access_type: 'offline' },
+  });
+}
+
+function driveSession(config, changed) {
+  return session(config, changed, {
+    name: 'Google Drive',
+    endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    port: 0,
+    path: '/',
+    exchange: exchangeDrive,
+    valid: (id) =>
+      /^[a-zA-Z0-9_-]{1,256}\.apps\.googleusercontent\.com$/.test(id),
+    parameters: { scope, access_type: 'offline', prompt: 'consent' },
+  });
+}
+
+// A configured desktop reads the downloaded client JSON only on explicit
+// sign-in. The file, secret and authorization grants stay out of Qt messages.
+function desktopDrive(file, open) {
+  if (!file) return;
+  return {
+    open,
+    credentials() {
+      const fs = require('node:fs');
+      let fd;
+      try {
+        if (
+          !require('node:path').isAbsolute(file) ||
+          !fs.lstatSync(file).isFile()
+        )
+          throw Error();
+        fd = fs.openSync(
+          file,
+          fs.constants.O_RDONLY |
+            fs.constants.O_NOFOLLOW |
+            fs.constants.O_NONBLOCK,
+        );
+        const st = fs.fstatSync(fd);
+        if (!st.isFile() || st.size < 2 || st.size > 65536) throw Error();
+        const data = Buffer.alloc(st.size);
+        if (fs.readSync(fd, data, 0, st.size, 0) !== st.size) throw Error();
+        const { client_id: clientId, client_secret: clientSecret } = JSON.parse(
+          data.toString('utf8'),
+        ).installed;
+        if (
+          clientSecret !== undefined &&
+          (typeof clientSecret !== 'string' ||
+            !/^[!-~]{1,1024}$/.test(clientSecret))
+        )
+          throw Error();
+        return { clientId, clientSecret };
+      } catch {
+        throw Error('Check the Google desktop client configuration.');
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+    },
+  };
+}
+function session(
+  { open, request, port, timeout = 300000, now, credentials, ...fixed },
   changed,
+  provider,
 ) {
   if (
-    typeof clientId !== 'string' ||
-    !/^[a-zA-Z0-9_-]{1,256}$/.test(clientId) ||
-    typeof open !== 'function'
+    typeof open !== 'function' ||
+    (!credentials &&
+      (typeof fixed.clientId !== 'string' || !provider.valid(fixed.clientId)))
   )
-    throw Error('Invalid Dropbox configuration.');
+    throw Error('Invalid ' + provider.name + ' configuration.');
   let active,
     reader,
     failed = false;
@@ -27,8 +98,11 @@ function dropboxSession(
 
   async function begin() {
     if (active || (reader && !reader.closed))
-      throw Error('Finish the current Dropbox connection first.');
+      throw Error('Finish the current ' + provider.name + ' connection first.');
     disconnect();
+    const { clientId, clientSecret } = credentials ? credentials() : fixed;
+    if (typeof clientId !== 'string' || !provider.valid(clientId))
+      throw Error('Invalid ' + provider.name + ' client ID.');
     const verifier = randomBytes(32).toString('base64url');
     const state = randomBytes(32).toString('hex');
     const control = new AbortController();
@@ -77,7 +151,9 @@ function dropboxSession(
             path.searchParams.has('error')
           )
             throw Error();
-          const result = await exchangeDropbox({
+          const result = await provider.exchange({
+            clientSecret,
+            now,
             clientId,
             request,
             code: codes[0],
@@ -90,7 +166,10 @@ function dropboxSession(
             return;
           }
           reader = result;
-          res.end('Dropbox connected. Return to Migrate to review your files.');
+          res.end(
+            provider.name +
+              ' connected. Return to Migrate to review your files.',
+          );
         } catch {
           if (active !== attempt) return;
           failed = true;
@@ -119,14 +198,14 @@ function dropboxSession(
     try {
       await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, '127.0.0.1', resolve);
+        server.listen(port ?? provider.port, '127.0.0.1', resolve);
       });
       if (active !== attempt) {
         server.close();
         return;
       }
       redirect = new URL(
-        'http://127.0.0.1:' + server.address().port + '/callback/dropbox',
+        'http://127.0.0.1:' + server.address().port + provider.path,
       );
       timer = setTimeout(() => {
         attempt.cancel();
@@ -134,14 +213,13 @@ function dropboxSession(
         changed();
       }, timeout);
       timer.unref();
-      const url = new URL('https://www.dropbox.com/oauth2/authorize');
+      const url = new URL(provider.endpoint);
       url.search = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirect.href,
         response_type: 'code',
         state,
-        scope: access.join(' '),
-        token_access_type: 'offline',
+        ...provider.parameters,
         code_challenge_method: 'S256',
         code_challenge: createHash('sha256')
           .update(verifier)
@@ -152,7 +230,9 @@ function dropboxSession(
       attempt.cancel();
       failed = true;
       throw Error(
-        'Could not start Dropbox sign-in. Close any pending sign-in and retry.',
+        'Could not start ' +
+          provider.name +
+          ' sign-in. Close any pending sign-in and retry.',
       );
     }
   }
@@ -173,4 +253,4 @@ function dropboxSession(
     },
   };
 }
-module.exports = { dropboxSession };
+module.exports = { dropboxSession, driveSession, desktopDrive };

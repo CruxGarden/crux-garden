@@ -249,15 +249,22 @@ Item {
     property string notice:""
     property var job:null
     property bool driveConnected:false
+    property string driveState:""
+    readonly property bool driveWaiting:driveState==="waiting"
+    readonly property string driveLabel:driveWaiting?"Cancel Google sign-in":driveConnected?"Disconnect Google Drive":"Connect Google Drive"
+    function toggleDrive(){
+        apply(driveWaiting || driveConnected ? "disconnectDrive":"connectDrive",0,null)
+    }
     readonly property bool reviewingDrive:job?.cloud?.provider==="Google Drive"
     readonly property string cloudName:reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
     property bool dropboxConnected:false
     property string dropboxState:""
     readonly property bool signingIn:dropboxState==="waiting"
     readonly property string signInLabel:signingIn?"Cancel sign-in":dropboxConnected?"Disconnect Dropbox":"Connect Dropbox"
-    readonly property string connectionNote:signingIn?"Finish signing in through your browser. No files will download yet.":
+    readonly property string connectionNote:(signingIn || driveWaiting)?"Finish signing in through your browser. No files will download yet.":
+        driveState==="failed"?"Google sign-in ended. Connect again to continue.":
         dropboxState==="failed"?"Dropbox sign-in ended. Connect again to continue.":
-        dropboxConnected?"Connected until you quit. Local copies stay here.":
+        (driveConnected || dropboxConnected)?"Connected for this session. Local copies stay here.":
         "Allow read access in your browser. Review files here before downloading."
     function toggleDropbox(){
         apply(signingIn || dropboxConnected ? "disconnectDropbox":"connectDropbox",0,null)
@@ -413,7 +420,7 @@ Item {
     }
     // Never replace an open draft. The owner checks its original revision on save.
     property bool externalChange:false
-    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && (!sheet.visible || dialog==="Migrate") && ((!job && !review.visible) || (!!job?.cloud && signingIn)) && !selecting
+    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && (!sheet.visible || dialog==="Migrate") && ((!job && !review.visible) || (!!job?.cloud && (signingIn || driveWaiting))) && !selecting
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -488,6 +495,7 @@ Item {
             if (reply.resumeSearch) refreshPage.restart()
             ui.watchedFolder=reply.watch || null
             ui.driveConnected=!!reply.driveConnected
+            ui.driveState=reply.driveState || ""
             ui.dropboxConnected=!!reply.dropboxConnected
             ui.dropboxState=reply.dropboxState || ""
             ui.gyroAccess=reply.gyroAccess
@@ -586,7 +594,7 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
-            if (["discardGyro","connectDropbox","disconnectDropbox"].includes(ui.command)) return
+            if (["discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive"].includes(ui.command)) return
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
@@ -673,6 +681,7 @@ Item {
     }
     function action(label) {
         const i=subject
+        if(dialog==="Migrate" && driveState && label===driveLabel) {toggleDrive();return}
         if(dialog==="Migrate" && dropboxState && label===signInLabel) {toggleDropbox();return}
         if(label==="Gyro in Files") {menu(label,0);return}
         if (["New note","New folder","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
@@ -711,10 +720,18 @@ Item {
         if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
     }
+    function cloudActions(){
+        if(driveWaiting)return [driveLabel]
+        if(signingIn)return [signInLabel]
+        return (driveConnected?["Review Google Drive","Pending Drive exports"]:[])
+            .concat(driveState?[driveLabel]:[])
+            .concat(dropboxConnected?["Review Dropbox","Pending exports"]:[])
+            .concat(dropboxState?[signInLabel]:[])
+    }
     function actions(){
         if(dialog==="Migrate") return (watchedFolder ?
             ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
-            ["Choose export folder","Choose split export","Check for changes"]).concat(driveConnected?["Review Google Drive","Pending Drive exports"]:[]).concat(dropboxConnected?["Review Dropbox","Pending exports"]:[]).concat(dropboxState?[signInLabel]:[])
+            ["Choose export folder","Choose split export","Check for changes"])
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -1230,7 +1247,9 @@ Item {
                 ui.apply("discardGyro",0,null)
             }
         }
-        width:Math.min(ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
+        readonly property bool cloudOptions:ui.dialog==="Migrate" && (!!ui.driveState || !!ui.dropboxState || ui.driveConnected || ui.dropboxConnected)
+        readonly property bool split:cloudOptions && ui.width>=640
+        width:Math.min(split?680:ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         contentItem:Flickable {
@@ -1351,21 +1370,42 @@ Item {
                         }
                     }
                 }
-                Repeater {
-                    model:sheet.visible && !form.visible && ui.dialog!=="Move" && ui.dialog!=="Gyro in Files"?ui.actions():[]
-                    delegate:Btn {
-                        required property string modelData
-                        text:modelData; width:parent.width
-                        active:modelData==="Review changes"
-                        quiet:modelData==="Stop watching" || modelData==="Disconnect Dropbox"
-                        enabled:!ui.busy
-                        onClicked:ui.action(modelData)
+                Flow {
+                    width:parent.width; spacing:14
+                    readonly property real groupWidth:sheet.split ? (width-spacing)/2 : width
+                    Column {
+                        width:parent.groupWidth; spacing:5
+                        Repeater {
+                            model:sheet.visible && !form.visible && ui.dialog!=="Move" && ui.dialog!=="Gyro in Files"?ui.actions():[]
+                            delegate:Btn {
+                                required property string modelData
+                                text:modelData; width:parent.width
+                                active:modelData==="Review changes"
+                                quiet:modelData==="Stop watching"
+                                enabled:!ui.busy
+                                onClicked:ui.action(modelData)
+                            }
+                        }
                     }
-                }
-                Ink {
-                    visible:ui.dialog==="Migrate" && !!ui.dropboxState
-                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                    text:ui.connectionNote
+                    Column {
+                        visible:sheet.cloudOptions
+                        width:parent.groupWidth; spacing:5
+                        Repeater {
+                            model:sheet.visible && sheet.cloudOptions?ui.cloudActions():[]
+                            delegate:Btn {
+                                required property string modelData
+                                text:modelData; width:parent.width
+                                quiet:modelData.startsWith("Disconnect ")
+                                enabled:!ui.busy
+                                onClicked:ui.action(modelData)
+                            }
+                        }
+                        Ink {
+                            visible:!!ui.dropboxState || !!ui.driveState
+                            width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                            text:ui.connectionNote
+                        }
+                    }
                 }
                 Btn { text:ui.dialog==="Migrate"?"Close":"Cancel"; width:parent.width; quiet:true; onClicked:sheet.close() }
             }
@@ -1536,15 +1576,17 @@ Item {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
             Ink {
-                visible:!!ui.job?.cloud && !ui.reviewingDrive && !!ui.dropboxState && !ui.dropboxConnected
+                visible:!!ui.job?.cloud && (ui.reviewingDrive ? !!ui.driveState && !ui.driveConnected : !!ui.dropboxState && !ui.dropboxConnected)
                 width:review.availableWidth; wrapMode:Text.Wrap; color:ui.theme.secondary
                 text:ui.connectionNote
             }
             Btn {
-                visible:!!ui.job?.cloud && !ui.reviewingDrive && !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice)
+                visible:!!ui.job?.cloud && (ui.reviewingDrive ?
+                    !!ui.driveState && (!ui.driveConnected || !!ui.notice) :
+                    !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice))
                 enabled:!ui.busy
-                width:review.availableWidth; text:ui.signInLabel
-                onClicked:ui.toggleDropbox()
+                width:review.availableWidth; text:ui.reviewingDrive?ui.driveLabel:ui.signInLabel
+                onClicked:ui.reviewingDrive?ui.toggleDrive():ui.toggleDropbox()
             }
             Btn {
                 objectName:"confirmMigration"

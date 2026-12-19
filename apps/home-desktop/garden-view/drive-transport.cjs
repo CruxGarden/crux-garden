@@ -25,28 +25,132 @@ async function parse(res, limit) {
     res.destroy();
   }
 }
-async function connectDrive({ grant, request = get, now = Date.now }) {
-  if (
-    grant?.scope !== scope ||
-    typeof grant.access_token !== 'string' ||
-    !/^[!-~]{1,16384}$/.test(grant.access_token) ||
-    String(grant.token_type).toLowerCase() !== 'bearer' ||
-    !Number.isSafeInteger(grant.expires_in) ||
-    grant.expires_in <= 0 ||
-    grant.expires_in > 86400
-  )
-    throw denied();
-  let token = grant.access_token,
-    identity;
-  const expiry = now() + grant.expires_in * 1000;
+const endpoint = 'https://oauth2.googleapis.com/token';
+function post(url, { body, ...options }) {
+  return new Promise((resolve, reject) => {
+    const req = require('node:https').request(url, options, resolve);
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+async function exchangeDrive({
+  clientId,
+  clientSecret,
+  request,
+  code,
+  verifier,
+  redirect,
+  signal,
+  now,
+}) {
+  async function exchange(params, stop) {
+    const body = new URLSearchParams({
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      ...params,
+    }).toString();
+    const res = await (request ?? post)(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(body),
+      },
+      body,
+      signal: AbortSignal.any([stop, AbortSignal.timeout(30000)]),
+    });
+    if (stop.aborted || res.statusCode !== 200) {
+      res.destroy();
+      throw denied();
+    }
+    return parse(res, 65536);
+  }
+  const grant = await exchange(
+    {
+      code,
+      code_verifier: verifier,
+      redirect_uri: redirect,
+      grant_type: 'authorization_code',
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  return connectDrive({
+    grant,
+    request,
+    now,
+    setupSignal: signal,
+    renew: (refresh, stop) =>
+      exchange({ refresh_token: refresh, grant_type: 'refresh_token' }, stop),
+  });
+}
+
+async function connectDrive({
+  grant,
+  request = get,
+  now = Date.now,
+  renew,
+  setupSignal,
+}) {
+  let token,
+    refresh,
+    expiry,
+    renewing,
+    identity,
+    retryAt = 0;
   const controller = new AbortController();
   const close = () => {
-    token = undefined;
+    token = refresh = undefined;
     controller.abort();
   };
-  const expired = () => controller.signal.aborted || now() >= expiry;
-  async function open(path, params, media, signal) {
-    if (expired()) {
+  const valid = (value) =>
+    typeof value === 'string' && /^[!-~]{1,16384}$/.test(value);
+  function accept(next, first) {
+    if (
+      controller.signal.aborted ||
+      !valid(next?.access_token) ||
+      ((first || next.scope !== undefined) && next.scope !== scope) ||
+      (next.refresh_token !== undefined && !valid(next.refresh_token)) ||
+      String(next.token_type).toLowerCase() !== 'bearer' ||
+      !Number.isSafeInteger(next.expires_in) ||
+      next.expires_in <= 0 ||
+      next.expires_in > 86400
+    )
+      throw denied();
+    token = next.access_token;
+    if (renew) refresh = next.refresh_token ?? refresh;
+    expiry = now() + next.expires_in * 1000;
+  }
+  accept(grant, true);
+  const expired = () =>
+    controller.signal.aborted || (!refresh && now() >= expiry);
+  const retrySeconds = () => Math.max(0, Math.ceil((retryAt - now()) / 1000));
+  async function identify() {
+    const about = await json('/about', { fields: 'user(permissionId)' }, true);
+    const root = await json('/files/root', { fields: 'id,mimeType' }, true);
+    return require('./drive.cjs').personalIdentity(about, root);
+  }
+  async function authorize() {
+    if (renewing) return renewing;
+    if (!refresh || now() < expiry - 60000) return;
+    // Keep every other request behind the account and root checks. Never
+    // issue a content request with a grant for a different identity.
+    renewing = (async () => {
+      try {
+        accept(await renew(refresh, controller.signal), false);
+        if ((await identify()) !== identity) throw denied();
+      } catch {
+        close();
+        throw denied();
+      }
+    })().finally(() => {
+      renewing = undefined;
+    });
+    return renewing;
+  }
+  async function open(path, params, media, signal, checking = false) {
+    if (retrySeconds()) throw invalid();
+    if (!checking) await authorize();
+    if (controller.signal.aborted || now() >= expiry) {
       close();
       throw denied();
     }
@@ -58,6 +162,7 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
       AbortSignal.timeout(media ? 3600000 : 30000),
     ];
     if (signal) signals.push(signal);
+    if (!identity && setupSignal) signals.push(setupSignal);
     const res = await request(url.href, {
       method: 'GET',
       headers: {
@@ -70,6 +175,17 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
       close();
       res.destroy();
       throw denied();
+    }
+    if (res.statusCode === 429 || res.statusCode === 503) {
+      const delay = res.headers['retry-after'];
+      retryAt =
+        now() +
+        1000 *
+          (typeof delay === 'string' && /^\d{1,9}$/.test(delay)
+            ? Math.min(86400, Math.max(1, Number(delay)))
+            : 30);
+      res.destroy();
+      throw invalid();
     }
     if (res.statusCode === 400 && path === '/files' && params.pageToken) {
       const reply = await parse(res, 32768);
@@ -91,7 +207,7 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
     }
     return res;
   }
-  async function json(path, params) {
+  async function json(path, params, checking = false) {
     if (
       !/^\/(?:about|files(?:\/[A-Za-z0-9_-]{1,256})?|changes(?:\/startPageToken)?)$/.test(
         path,
@@ -99,7 +215,7 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
       params.alt !== undefined
     )
       throw invalid();
-    const res = await open(path, params, false);
+    const res = await open(path, params, false, undefined, checking);
     return parse(res, 8 * 1024 * 1024);
   }
   async function read(path, params, signal) {
@@ -121,9 +237,8 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
     };
   }
   try {
-    const about = await json('/about', { fields: 'user(permissionId)' });
-    const root = await json('/files/root', { fields: 'id,mimeType' });
-    identity = require('./drive.cjs').personalIdentity(about, root);
+    identity = await identify();
+    setupSignal?.throwIfAborted();
     return {
       get identity() {
         return identity;
@@ -131,7 +246,10 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
       get closed() {
         return expired();
       },
-      json,
+      get retrySeconds() {
+        return retrySeconds();
+      },
+      json: (path, params) => json(path, params),
       read,
       close,
     };
@@ -140,4 +258,4 @@ async function connectDrive({ grant, request = get, now = Date.now }) {
     throw denied();
   }
 }
-module.exports = { connectDrive };
+module.exports = { connectDrive, exchangeDrive, scope };

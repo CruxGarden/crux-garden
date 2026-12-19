@@ -209,7 +209,7 @@ The desktop owner accepts a public app key at build time through
 `-DHOME_DROPBOX_APP_KEY=<public-key>`. Leave it unset for normal builds.
 Device builds reject it. Never put an app secret or grant there. Register
 the exact callback `http://127.0.0.1:53683/callback/dropbox` with Dropbox
-before an authorized trial. The [sign-in flow](../../../apps/home-desktop/garden-view/dropbox-signin.cjs)
+before an authorized trial. The [sign-in flow](../../../apps/home-desktop/garden-view/cloud-signin.cjs)
 uses the system browser, a single-use state and an S256 challenge, following
 the [Dropbox OAuth guide](https://developers.dropbox.com/oauth-guide) and
 [native app loopback pattern](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3).
@@ -367,12 +367,34 @@ Keep credentials on the owner and out of inventories and browser replies.
 ### Google Drive changes in an isolated Home
 
 **Engineering trial only.** Published builds accept extracted folders.
+In a desktop build with `-DHOME_GOOGLE_DRIVE=ON`, the Home owner
+can connect to personal My Drive. This option requires the Home service.
+Device builds reject it. For an authorized trial, set
+`CRUX_GOOGLE_DESKTOP_CLIENT_FILE` in the launching process to the
+absolute path of Google's downloaded **Desktop app** JSON file. Keep
+it private, outside the repo, shared folders and app bundle. Leave the
+variable unset to hide the control. Home reads the file only when you
+choose **Apps → Migrate → Connect Google Drive**.
+
+The [desktop sign-in flow](../../../apps/home-desktop/garden-view/cloud-signin.cjs)
+opens the [Google authorization page](https://developers.google.com/identity/protocols/oauth2/native-app?hl=en)
+in the system browser. It uses a fresh loopback port, a one-use state
+and a PKCE challenge. Only one provider can be signing in at a time.
+**Cancel Google sign-in** closes the listener and aborts a pending
+exchange. The attempt expires after five minutes. Connecting alone
+downloads no files. Use **Review Google Drive** to inspect a page.
+
 The [Drive reader](../../../apps/home-desktop/garden-view/drive.cjs) uses
-an owner-supplied session. The [HTTPS transport](../../../apps/home-desktop/garden-view/drive-transport.cjs)
-accepts only the [read-only Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
-uses fixed Google endpoints and rejects redirects. No Google sign-in,
-renewal or background sync is available in the app yet. All trials used
-simulated replies with synthetic bytes.
+the [owner transport](../../../apps/home-desktop/garden-view/drive-transport.cjs).
+It requires the exact [read-only Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
+uses fixed Google endpoints and rejects redirects. When Google provides a
+refresh token, Home can renew access during the session. It checks the
+account and My Drive root again before reading more files. A failed
+renewal requires reconnecting. Home pauses on [rate limits or temporary
+unavailability](https://developers.google.com/workspace/drive/api/guides/handle-errors)
+during reads. Retry manually after the delay. **Disconnect Google Drive**
+or quitting drops the in-memory grants. Local copies remain. This does
+not revoke the grant at Google. Background cloud copying is still off.
 
 1. Home pins the account and My Drive root. It requests a
    [change token](https://developers.google.com/workspace/drive/api/guides/manage-changes)
@@ -400,9 +422,13 @@ simulated replies with synthetic bytes.
 5. Home reads [changes](https://developers.google.com/workspace/drive/api/reference/rest/v3/changes/list)
    after the last listing page. Changed versions go into separate folders.
    Remote removal leaves local files intact. Putting the original or its
-   folder in Trash holds replacements. When multiple names match, Home
-   can hold more than one item for review. A verified transfer and the
-   change checkpoint follow [ADR 0107](../../adr/0107-home-cloud-review.md).
+   folder in Trash holds replacements. If that original moves in Drive,
+   Home checks the full page for matching names before presenting a review.
+   It can hold several items, even if they differ in case. It remembers
+   approved holds across pages. Restoring the original locally can clear
+   the hold on the next observation. Home cannot predict a move that
+   appears only on a future page. Check ambiguous replacements before
+   approving a batch. See [ADR 0107](../../adr/0107-home-cloud-review.md).
 
 Run the [Drive trial](../../../tools/home-runtime/drive-load.cjs) against
 the same kind of closed, generated packed Atlas fixture as the Dropbox
@@ -421,8 +447,14 @@ reviews took 462–818 ms each and the service peaked at 300 MiB RSS.
 This measures local processing of small fixtures. It does not predict
 provider latency, throughput or rendering speed.
 
-The isolated Qt trial approved two files and deferred a shortcut.
-Chromium opened an exported document entry in the bundled web Files view
+**Offline verification.** All trials used synthetic files and simulated
+provider replies. The [service tests](../../../tools/home-runtime/home.test.cjs)
+exercise the packaged `--jitless` entry point, external client file,
+callback, cancelled exchange, expiry, renewal and account mismatch.
+The isolated Qt trial intercepted browser launch, connected through the
+loopback handler, approved two files, deferred a shortcut and disconnected.
+[Chromium](../../../tools/home-runtime/browser.test.cjs) visited the local
+callback and opened an exported document entry in the bundled web Files view
 after confirmation. The same Plasma canvas stayed mounted across desktop
 and narrow layouts. The browser could neither approve transfers nor read
 the deferred list. A [paired client test](../../../tools/home-runtime/home.test.cjs)
