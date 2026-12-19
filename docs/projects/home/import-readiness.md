@@ -163,8 +163,36 @@ restarting at a page boundary.
 The filesystem must provide reliable identifiers. Replacements and
 copies across volumes can look new. This manual check reads all source
 bytes, even for an unchanged library, and may trigger a provider download
-for a placeholder. It does not watch folders, consume a remote change
-feed or infer a deletion from absence. Keep the provider copy.
+for a placeholder. A manual check works independently of a saved folder.
+Keep the provider copy.
+
+### Watching one folder on the owner
+
+Monitoring is opt-in. The owner records one absolute folder path, its
+physical identity and the reviewed metadata digest in a local setting
+scoped to the author and Home. A startup check and a 15-minute timer
+compare visible names, identifiers, sizes and timestamps without reading
+file contents. A changed digest prompts review in Migrate. This is a hint.
+An unchanged digest cannot prove that every byte is unchanged. Review
+always computes content hashes. The timer skips active transfers and never
+copies or deletes files. The owner must be running.
+
+The [installed service test](../../../tools/home-runtime/home.test.cjs)
+drives the timer callback directly. It checks overlapping ticks, review
+after relaunch, an unavailable directory and a symlink substitution.
+Neither HTTP watch controls nor a saved location are exposed to the web
+client. Disconnect removes the active setting and cancels an in-flight
+scan. It preserves receipts, copied files and existing backups.
+
+With 100,000 files in Library, the updated incoming trial checked a watched
+source of 1,000 small files in 52 and 59 ms. The full content reviews took
+818 and 857 ms. In a separate APFS trial, we watched an empty folder,
+cloned the synthetic 100,000-file source into it, then polled once. The
+metadata walk detected the change in 8.8 seconds. During that walk, 176
+in-process Library reads at 50 ms intervals took 0.46 ms at p95. The
+owner process peaked at 184 MiB RSS. These timings exclude the folder
+clone, network activity and UI rendering. The latter trial did not copy
+the 100,000 files into Library a second time.
 
 ## Before trusting a complete cloud exit
 

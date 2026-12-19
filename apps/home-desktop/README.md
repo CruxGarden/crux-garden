@@ -351,6 +351,16 @@ copied versions, including renames on the same drive. Replacing a file or
 moving to a new drive may give it a new identity and create another copy.
 Use a one-time import if the drive cannot identify files reliably.
 
+To keep checking one folder, choose **Copy and watch**, or **Watch folder**
+if there is nothing to copy. Home remembers the folder on this device. It
+checks file metadata at startup and every 15 minutes while running. Checks
+can wait during a transfer. They never trigger a copy.
+
+Open **Migrate → Review changes** for a fresh content check and confirm
+the copies you want to bring in as a batch. If the folder was replaced,
+reconnect the original. **Stop watching** forgets the location and leaves
+your files and import history in Library. No account sign-in is required.
+
 For a different destination or a deliberate second copy, open a folder
 in Files, then choose **+ → Import files** or **Import folder**. You can
 also drop regular files from one folder into Files.
@@ -479,7 +489,8 @@ The harness pins a disposable profile and adds measurement commands. It uses the
 To test incremental copies on a disposable 100,000-file trial, run
 `node apps/home-desktop/tests/atlas-import.cjs "$trial" incoming` after
 verification. This last step adds 1,000 files and two updates, reopening the
-owner between checks. The original exact-count verifier expects the earlier
+owner between checks. It enables folder monitoring, checks that an edit
+is detected and disconnects after a clean final review. The original exact-count verifier expects the earlier
 state. Use a separate trial for bulk changes.
 
 After verification, optionally run `node apps/home-desktop/tests/atlas-import.cjs "$trial" bulk` on a disposable fixture. It moves, duplicates and trashes 96 files, undoes the operations and reopens the database. The duplicate records remain in Trash. The Home build applies a [small API extension](../../tools/home-runtime/batch-trash.patch) to verified private copies of two pinned modules. It checks protected references together before grouped Trash writes in the same owner transaction. The original package remains untouched. Retire the patch when the upstream API supplies a batch command.

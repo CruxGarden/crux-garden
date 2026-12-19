@@ -60,12 +60,16 @@ async function checkSource(root, file, reviewing = false) {
 
 // Review one directory at a time. Collision keys are local to each parent.
 // Keep the archive and explicit selection limits in the shared engine intact.
-async function* walk(root, job, prefix = '', stable = false) {
+async function* walk(root, job, prefix = '', stable = false, monitor) {
+  monitor?.signal?.throwIfAborted();
   const names = await fs.promises.readdir(path.join(root, prefix));
   const seen = new Set();
   // Receipt order must not depend on the owner's language settings.
   names.sort(stable ? undefined : (a, b) => a.localeCompare(b));
   for (const part of names) {
+    monitor?.signal?.throwIfAborted();
+    if (monitor && ++monitor.entries > 500000)
+      throw Error('Too many entries to monitor.');
     if (part.startsWith('.')) {
       job.excluded++;
       continue;
@@ -79,12 +83,23 @@ async function* walk(root, job, prefix = '', stable = false) {
     const stat = await fs.promises.lstat(full);
     if (stat.isDirectory()) {
       const count = job.visited ?? job.count;
-      yield* walk(root, job, name + '/', stable);
+      yield* walk(root, job, name + '/', stable, monitor);
       if (count === (job.visited ?? job.count))
         job.empty = (job.empty || 0) + 1;
-    } else if (stat.isFile())
+    } else if (stat.isFile()) {
+      monitor?.hash.update(
+        JSON.stringify([
+          name,
+          stat.dev,
+          stat.ino,
+          stat.size,
+          stat.mtimeMs,
+          stat.ctimeMs,
+          stat.birthtimeMs,
+        ]),
+      );
       yield { path: name, size: stat.size, modified: stat.mtimeMs };
-    else throw Error('Links and special files are not supported.');
+    } else throw Error('Links and special files are not supported.');
   }
 }
 
@@ -176,7 +191,7 @@ async function inspect(
   progress = idle,
   service,
   store,
-  { db, capacity = limit, scope } = {},
+  { db, capacity = limit, scope, expectedSource } = {},
 ) {
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
@@ -231,10 +246,11 @@ async function inspect(
     length: 0,
   };
   let linkBudget = 8 * 1024 * 1024;
+  const monitor = checking ? { hash: createHash('sha256'), entries: 0 } : null;
   const files = combined
     ? exportParts(root, job, service)
     : folder
-      ? walk(root, job, '', !!exportHash)
+      ? walk(root, job, '', !!exportHash || checking, monitor)
       : await inventory(
           root,
           idle,
@@ -253,6 +269,8 @@ async function inspect(
   let reviewedBytes = 0;
   if (updates) job.visited = 0;
   try {
+    if (expectedSource && updates?.source !== expectedSource)
+      throw Error('Reconnect the original folder.');
     for await (const next of files) {
       const f = combined ? next.entry : next;
       if (service) await service();
@@ -348,7 +366,11 @@ async function inspect(
       if (!updates && job.count % pageSize === 0) progress(job.count, 0);
       if (job.names.length < 4) job.names.push(title);
     }
-    if (updates) await updates.finish();
+    if (updates) {
+      await updates.finish();
+      job.watchSource = updates.source;
+      job.watchStamp = monitor.hash.digest('hex');
+    }
     if (!job.count && !updates) throw Error('Choose at least one file.');
     if (stage) {
       flush();
@@ -428,6 +450,7 @@ async function transfer({
   progress,
   signal,
   service,
+  watch,
 }) {
   const through = job.completed;
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
@@ -578,8 +601,26 @@ async function transfer({
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
   if (job.receipt) await db.putSetting(receiptKey(job), job.job);
+  await watch?.reviewed(job);
   await db.removeSetting(key);
   cleanup(dir, job);
   return true;
 }
-module.exports = { key, total, inspect, transfer, inside, cleanup };
+function folderWatch(db, scope, settings) {
+  return incoming.watcher(db, scope, settings, async (root, signal) => {
+    const monitor = { hash: createHash('sha256'), entries: 0, signal };
+    for await (const _ of walk(root, { excluded: 0 }, '', true, monitor)) {
+      // walk feeds the same metadata digest used by a manual review.
+    }
+    return monitor.hash.digest('hex');
+  });
+}
+module.exports = {
+  key,
+  total,
+  inspect,
+  transfer,
+  inside,
+  cleanup,
+  folderWatch,
+};

@@ -2,7 +2,7 @@
 // its full surface to HTTP. File URLs come from the native pickers.
 const fs = require('node:fs');
 const path = require('node:path');
-const { fileURLToPath } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
@@ -88,6 +88,7 @@ async function openFiles(
       authorId: settings['cruxgarden:local:authorId'],
       homeId: settings['cruxgarden:local:homeId'],
     };
+    const watch = migration.folderWatch(db, scope, settings);
     const seedKey = 'files:seed:1';
     const seed = settings[seedKey] && JSON.parse(settings[seedKey]);
     const shell = demo
@@ -348,6 +349,7 @@ async function openFiles(
         gyroLimit: levels[allowedLevel()],
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
+        watch: watch.summary(),
         migration: job
           ? {
               count: job.count,
@@ -360,6 +362,7 @@ async function openFiles(
               previous: job.previous,
               parts: job.parts,
               incoming: job.incoming,
+              follow: job.follow,
               destination: rowIds
                 ? rows[byId(job.destination)]?.title
                 : undefined,
@@ -943,24 +946,31 @@ async function openFiles(
             return { revision, focus: r.id, contentOnly: true, text };
           return { ...answer(r.id), text };
         }
-        if (msg.op === 'inspect') {
+        if (msg.op === 'unwatch') {
+          requireOk(!msg.browser && msg.id === root && !pending && !staged);
+          await watch.forget();
+          focus = root;
+        } else if (msg.op === 'inspect') {
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
-          if (msg.value.folder === 'incoming')
+          const watched = msg.value.folder === 'watched';
+          if (watched || msg.value.folder === 'incoming')
             requireOk(!msg.browser && msg.id === root);
+          const saved = watched ? await watch.source() : null;
           if (service && scoped) dropModel();
           staged = await migration.inspect(
             dir,
-            msg.value.urls,
-            msg.value.folder,
+            saved ? [pathToFileURL(saved.root).href] : msg.value.urls,
+            saved ? 'incoming' : msg.value.folder,
             msg.id,
             capacity - (await size()),
             progress,
             service,
             store,
-            { db, capacity, scope },
+            { db, capacity, scope, expectedSource: saved?.source },
           );
+          if (staged.incoming && !staged.count) await watch.reviewed(staged);
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
           if (pending || staged) migration.cleanup(dir, pending || staged);
@@ -971,8 +981,19 @@ async function openFiles(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
           if (job.previous) throw Error('This export was already imported.');
-          if (job.incoming && !job.count)
-            throw Error('No new files to import.');
+          if (msg.value?.watch === true) {
+            requireOk(
+              !msg.browser && !pending && job.incoming && !watch.summary(),
+            );
+            job.follow = true;
+          }
+          if (job.incoming && !job.count) {
+            requireOk(job.follow && !pending, 'No new files to import.');
+            await watch.reviewed(job);
+            migration.cleanup(dir, job);
+            staged = null;
+            return answer(root);
+          }
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;
@@ -985,6 +1006,7 @@ async function openFiles(
           try {
             finished = await migration.transfer({
               job,
+              watch,
               db,
               dir,
               scope,
@@ -1368,6 +1390,7 @@ async function openFiles(
       });
     }
     return {
+      pollFolder: watch.poll,
       currentRevision: () => revision,
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
@@ -1404,6 +1427,7 @@ async function openFiles(
       gyro,
       close: async () => {
         try {
+          await watch.close();
           await db.close();
         } finally {
           store.close();

@@ -126,4 +126,101 @@ async function review(db, scope, job) {
   }
 }
 
-module.exports = { identity, review };
+// Only the native owner gets this handle. A poll touches file metadata, never
+// file contents or the graph. Its result is a hint. Review always re-hashes.
+function watcher(db, scope, settings, scan) {
+  const key = 'files:watch:1:' + scope.homeId + ':' + scope.authorId;
+  let active = settings[key] ? JSON.parse(settings[key]) : null;
+  let state = 'checking',
+    checked = null,
+    running,
+    control;
+  function replace(record) {
+    control?.abort();
+    active = record;
+    state = 'current';
+    checked = record?.reviewed;
+  }
+  async function validate(record) {
+    if (
+      !record ||
+      (await fs.realpath(record.root)) !== record.root ||
+      (await identity(record.root, true)) !== record.source
+    )
+      throw Error('Folder changed.');
+  }
+  return {
+    summary() {
+      return active
+        ? { name: require('node:path').basename(active.root), state, checked }
+        : null;
+    },
+    async source() {
+      try {
+        await validate(active);
+        return active;
+      } catch {
+        state = 'unavailable';
+        throw Error('Reconnect the original folder or stop watching it.');
+      }
+    },
+    async forget() {
+      await db.removeSetting(key);
+      replace(null);
+    },
+    async reviewed(job) {
+      if (
+        !job?.watchStamp ||
+        (!job.follow &&
+          (active?.source !== job.watchSource || active?.root !== job.root))
+      )
+        return;
+      const record = {
+        root: job.root,
+        source: job.watchSource,
+        stamp: job.watchStamp,
+        reviewed: Date.now(),
+      };
+      if (active && active.source !== record.source)
+        throw Error('Stop watching the other folder first.');
+      // A moved root cannot transfer consent to its replacement.
+      await validate(record);
+      await db.putSetting(key, JSON.stringify(record));
+      replace(record);
+    },
+    async poll() {
+      if (!active || running) return false;
+      const record = active;
+      control = new AbortController();
+      const signal = control.signal;
+      running = (async () => {
+        let next;
+        try {
+          await validate(record);
+          const digest = await scan(record.root, signal);
+          await validate(record);
+          next = digest === record.stamp ? 'current' : 'changed';
+        } catch {
+          next = 'unavailable';
+        }
+        if (signal.aborted || active !== record) return false;
+        const changed = next !== state;
+        state = next;
+        if (next !== 'unavailable') checked = Date.now();
+        return changed;
+      })();
+      try {
+        return await running;
+      } finally {
+        running = null;
+        control = null;
+      }
+    },
+    async close() {
+      control?.abort();
+      await running;
+    },
+  };
+}
+
+module.exports = { identity, review, watcher };

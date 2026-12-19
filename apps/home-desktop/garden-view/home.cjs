@@ -216,6 +216,7 @@ async function startHome(
     changed = () => {},
     demo = false,
     loopbackPairing = false,
+    scheduleFolderCheck = setInterval,
   } = {},
 ) {
   const assets = new Map(
@@ -549,6 +550,12 @@ async function startHome(
     await owner.close();
     throw e;
   }
+  const checkFolder = async () => {
+    if (!queue && !uploading && (await owner.pollFolder())) changed();
+  };
+  const timer = scheduleFolderCheck(checkFolder, 15 * 60 * 1000);
+  timer.unref?.();
+  void checkFolder();
   return {
     url: origin + '/#' + key,
     request,
@@ -566,6 +573,7 @@ async function startHome(
     },
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
+      clearInterval(timer);
       pairing.stop();
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();

@@ -216,7 +216,10 @@ export, confirms the copy and recognizes the same export on the next review.
 It then combines two part folders whose River.txt files have different
 contents and checks the collision count before confirming. Finally, it
 checks a local folder, copies a changed file into a second batch and
-verifies that the next review finds nothing new. The required
+verifies that the next review finds nothing new. The watch check opts in,
+revisits the folder after an edit and stops watching it. The separate
+[service tests](../home-runtime/home.test.cjs) exercise the timer,
+relaunch, lost access and the HTTP boundary. The required
 target is Qt desktop. The browser Files client and mobile
 trials do not yet implement this complete journey. Keep the outstanding observations
 planned until there is a runner on each client. The older `garden-view` checks

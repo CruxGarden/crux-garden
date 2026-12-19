@@ -759,8 +759,29 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const auto known=ui.property("job").property("incoming").property("unchanged").toInt();
     observed.insert("check-folder",QJsonArray{known,ui.property("job").property("count").toInt()});
     capture("MigrateCurrent.png");
-    ui.property("apply").callWithInstance(ui,{"cancel",0,QJSValue::NullValue});
-    if(!wait([&]{return idle() && !manager->property("dialogVisible").toBool();})) return 182;
+    ui.property("copyAndWatch").callWithInstance(ui);
+    const auto watched=[&]{return ui.property("watchedFolder");};
+    if(!wait([&]{return idle() && !manager->property("dialogVisible").toBool() &&
+                        watched().property("state").toString()=="current";})) return 182;
+    const bool linked=watched().property("name").toString()==QFileInfo(source.path()).fileName();
+    const auto openWatch=[&]{
+        ui.property("openMigration").callWithInstance(ui);
+        return wait([&]{return manager->property("dialogVisible").toBool() &&
+                               manager->property("dialog").toString()=="Migrate";});
+    };
+    if(!openWatch()) return 183;
+    capture("MigrateWatch.png");
+    if(!original.open(QIODevice::WriteOnly) || original.write("river again")!=11) return 184;
+    original.close();
+    ui.property("action").callWithInstance(ui,{"Review changes"});
+    if(!wait([&]{return idle() && manager->property("dialogVisible").toBool() &&
+                        ui.property("job").property("incoming").property("changed").toInt()==1;})) return 185;
+    const auto changes=ui.property("job").property("count").toInt();
+    if(!finishCopy() || !openWatch()) return 186;
+    ui.property("action").callWithInstance(ui,{"Stop watching"});
+    if(!wait([&]{return idle() && !manager->property("dialogVisible").toBool() &&
+                        watched().isNull();})) return 187;
+    observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

@@ -1349,3 +1349,122 @@ test('browser drop imports binary trees from bytes only and rejects stale or uns
   assert.equal(state.rows.find((x) => x.title === 'empty.txt').size, 0);
   assert.equal(state.migration, null);
 });
+
+test('the Home clock watches metadata on the owner without auto-copying or exposing a folder to HTTP', async (t) => {
+  const base = fs.mkdtempSync(join(tmpdir(), 'watch-test-'));
+  const dir = join(base, 'owner'),
+    folder = join(base, 'watched-location'),
+    file = join(folder, 'A.txt');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(file, 'river');
+  let home,
+    tick,
+    updates = 0;
+  const open = async () => {
+    home = await startHome(runtime, dir, {
+      scheduleFolderCheck: (fn, ms) => {
+        assert.equal(ms, 900000);
+        tick = fn;
+        return { unref() {} };
+      },
+      changed: () => updates++,
+    });
+  };
+  t.after(async () => {
+    await home?.close();
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  await open();
+  const read = () => home.request({ op: 'read', windowed: true });
+  const id = (await read()).rows[0].id;
+  const send = async (op, value) => {
+    const state = await home.request({
+      op,
+      id,
+      windowed: true,
+      revision: (await read()).revision,
+      value,
+    });
+    assert.ifError(state.error);
+    return state;
+  };
+  const review = () => send('inspect', { folder: 'watched' });
+  const waitStatus = async (state) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await read()).watch?.state === state) return;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.fail('Did not reach ' + state);
+  };
+  await tick();
+  assert.equal((await read()).watch, null);
+  await send('inspect', {
+    folder: 'incoming',
+    urls: [require('node:url').pathToFileURL(folder).href],
+  });
+  const first = await send('migrate', { watch: true });
+  assert.equal(first.watch.state, 'current');
+  await tick();
+  assert.equal(updates, 0);
+  fs.writeFileSync(file, 'changed');
+  await Promise.all([tick(), tick()]);
+  assert.equal(updates, 1);
+  await waitStatus('changed');
+  const status = await read();
+  assert.equal(status.revision, first.revision);
+  assert.equal(status.migration, null);
+  assert.deepEqual(status.rows, first.rows);
+  const url = new URL(home.url),
+    headers = { Authorization: 'Bearer ' + url.hash.slice(1) };
+  const web = await fetch(url.origin + '/api/files', { headers }).then((r) =>
+    r.json(),
+  );
+  assert.ok(!('watch' in web));
+  assert.ok(!JSON.stringify(web).includes(base));
+  for (const op of ['unwatch', 'inspect', 'migrate']) {
+    const denied = await fetch(url.origin + '/api/files', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        op,
+        id,
+        revision: web.revision,
+        value: { folder: 'watched' },
+      }),
+    });
+    assert.ok(denied.status >= 400);
+  }
+  await home.close();
+  await open();
+  await waitStatus('changed');
+  assert.equal((await review()).migration.incoming.changed, 1);
+  await send('cancel');
+  await tick();
+  await waitStatus('changed');
+  await review();
+  await send('migrate');
+  await tick();
+  await waitStatus('current');
+  fs.renameSync(folder, join(base, 'before'));
+  await tick();
+  await waitStatus('unavailable');
+  fs.symlinkSync(join(base, 'before'), folder, 'dir');
+  await tick();
+  await waitStatus('unavailable');
+  fs.unlinkSync(folder);
+  fs.renameSync(join(base, 'before'), folder);
+  await tick();
+  await waitStatus('current');
+  fs.writeFileSync(file, 'later');
+  await Promise.all([tick(), send('unwatch')]);
+  assert.equal((await read()).watch, null);
+  await home.close();
+  await open();
+  await tick();
+  assert.equal((await read()).watch, null);
+  assert.equal(
+    (await read()).rows.filter((r) => r.title === 'A.txt').length,
+    2,
+  );
+});

@@ -2680,3 +2680,57 @@ test('folder checks resume across inventory pages and preserve committed links a
   assert.equal((await inspect()).migration.incoming.unchanged, 260);
   await send('cancel');
 });
+
+test('a watched folder needs explicit consent, survives restart and disconnects without losing receipts', async (t) => {
+  const { send, source, restart } = await setup(t);
+  const review = () => send('inspect', 0, { folder: 'watched' });
+  const scan = () =>
+    send('inspect', 0, { folder: 'incoming', urls: [url(source)] });
+  fs.writeFileSync(join(source, 'a'), 'one');
+  await scan();
+  assert.equal((await send('migrate')).watch, null);
+  await send('inspect', 0, { folder: 'watched' }, true);
+  const empty = await scan();
+  assert.equal(empty.migration.count, 0);
+  const enabled = await send('migrate', 0, { watch: true });
+  assert.equal(enabled.watch.name, 'samples');
+  assert.equal(enabled.watch.state, 'current');
+  assert.ok(!JSON.stringify(enabled).includes(source));
+  await restart();
+  fs.writeFileSync(join(source, 'a'), 'two');
+  const update = await review();
+  assert.equal(update.migration.incoming.changed, 1);
+  await send('cancel');
+  assert.equal((await review()).migration.count, 1);
+  const copied = await send('migrate');
+  assert.equal(copied.watch.state, 'current');
+  assert.equal((await send('unwatch')).watch, null);
+  await restart();
+  assert.equal((await send('read')).watch, null);
+  assert.equal((await scan()).migration.count, 0);
+});
+test('a watched folder refuses another folder at its old path and ignores unauthorized controls', async (t) => {
+  const { send, source, restart, base } = await setup(t);
+  const inspect = () =>
+    send('inspect', 0, { folder: 'incoming', urls: [url(source)] });
+  fs.writeFileSync(join(source, 'first'), 'first');
+  await inspect();
+  await send('migrate', 0, { watch: true }, true, { browser: true });
+  assert.equal((await send('read')).watch, null);
+  const result = await send('migrate', 0, { watch: true });
+  assert.equal(result.watch.name, 'samples');
+  await restart();
+  await send('unwatch', 0, null, true, { browser: true });
+  await send('inspect', 0, { folder: 'watched' }, true, { browser: true });
+  fs.renameSync(source, join(base, 'old'));
+  fs.mkdirSync(source);
+  fs.writeFileSync(join(source, 'private'), 'do not open');
+  const refused = await send('inspect', 0, { folder: 'watched' }, true);
+  assert.equal(refused.migration, null);
+  assert.equal(refused.watch.state, 'unavailable');
+  assert.ok(!JSON.stringify(refused).includes('private'));
+  await inspect();
+  await send('migrate', 0, { watch: true }, true);
+  await send('cancel');
+  await send('unwatch');
+});

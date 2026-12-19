@@ -107,6 +107,14 @@
       "test": "check-folder",
       "expect": "Check a local folder, add the changed original in a separate batch and see no pending copies on the next check.",
       "expected": [1, 0]
+    },
+    {
+      "id": "AC-home-navigation-12",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "watch-folder",
+      "expect": "Opt in to watching one downloaded folder, review an edit without picking the folder again, copy it and disconnect.",
+      "expected": [true, 1, true]
     }
   ]
 }

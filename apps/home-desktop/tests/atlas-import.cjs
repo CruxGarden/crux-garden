@@ -548,11 +548,33 @@ async function incoming() {
         fs.unlinkSync(file(6));
         fs.writeFileSync(file(1000), 'new');
       }
-      await send('inspect', { urls: [url], folder: 'incoming' });
+      if (round) {
+        const started = performance.now();
+        await service.pollFolder();
+        console.log(
+          round,
+          'poll',
+          Math.round(performance.now() - started) + 'ms',
+        );
+        await send('read');
+        assert.equal(state.watch.state, round === 1 ? 'changed' : 'current');
+        assert.equal(state.migration, null);
+      }
+      await send(
+        'inspect',
+        round ? { folder: 'watched' } : { urls: [url], folder: 'incoming' },
+      );
       assert.equal(state.migration.count, [1000, 2, 0][round]);
       assert.equal(state.migration.incoming.changed, [0, 1, 0][round]);
       assert.equal(state.migration.incoming.missing, round ? 1 : 0);
-      await send(round === 2 ? 'cancel' : 'migrate');
+      await send(
+        round === 2 ? 'cancel' : 'migrate',
+        round === 0 ? { watch: true } : null,
+      );
+      if (round === 2) {
+        await send('unwatch');
+        assert.equal(state.watch, null);
+      }
     } finally {
       await service.close();
     }

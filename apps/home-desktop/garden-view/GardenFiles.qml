@@ -248,6 +248,17 @@ Item {
     property point dragPoint
     property string notice:""
     property var job:null
+    property var watchedFolder:null
+    property bool justWatched:false
+    function copyAndWatch() { apply("migrate",0,{watch:true}) }
+    function folderStatus() {
+        const saved=watchedFolder
+        if (!saved) return ""
+        if (saved.state==="unavailable") return "Reconnect the original folder or stop watching it."
+        if (saved.state==="checking") return "Checking folder…"
+        if (saved.state==="changed") return "Changes detected. Review before copying."
+        return "No changes detected. Checking every 15 minutes while Home runs."
+    }
     property string command:""
     property int subject:0
     property int picker:0
@@ -363,6 +374,7 @@ Item {
         if (page) msg.shelf=scope(remembered>=0 ? rows[remembered]?.id : "",page.start)
         if (op==="preview") msg.contentOnly=true
         if (op==="inspect" || op==="migrate") {
+            justWatched=!!value?.watch
             importOp=op
             importStatus=op==="inspect"?"Reviewing files…":"Verifying files…"
             busy=false
@@ -372,7 +384,7 @@ Item {
     }
     // Never replace an open draft. The owner checks its original revision on save.
     property bool externalChange:false
-    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && !sheet.visible && !job && !review.visible && !selecting
+    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && (!sheet.visible || dialog==="Migrate") && !job && !review.visible && !selecting
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -429,6 +441,7 @@ Item {
             }
             ui.scan=null
             if (reply.resumeSearch) refreshPage.restart()
+            ui.watchedFolder=reply.watch || null
             ui.gyroAccess=reply.gyroAccess
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
@@ -528,7 +541,8 @@ Item {
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
-            if (ui.command==="migrate") ui.toast("Import verified")
+            if (ui.command==="unwatch") {ui.toast("Stopped watching. Your files stay in Library.");return}
+            if (ui.command==="migrate") ui.toast(reply.watch && ui.justWatched?"Watching folder":"Import verified")
             if (ui.command==="move" && ui.cutting) ui.clipboard=null
             if (["layout","before","star","cancel","syncTags"].includes(ui.command)) return
             if (ui.command==="read") {
@@ -630,10 +644,12 @@ Item {
         if(label==="Favorites") {selected(); favorites=true}
         if(label==="Trash") {selected(); trash=true}
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
+        if(label==="Review changes") apply("inspect",0,{folder:"watched"})
+        if(label==="Stop watching") apply("unwatch",0,null)
         if(label==="Import files") importFiles.open()
         if(label==="Import folder") importFolder.open()
-        if (["Choose export folder","Choose split export","Check for changes"].includes(label)) {
-            exportSource.kind=label==="Choose split export"?"parts":label==="Check for changes"?"incoming":"export"
+        if (["Choose export folder","Choose split export","Check for changes","Check another folder"].includes(label)) {
+            exportSource.kind=label==="Choose split export"?"parts":label==="Choose export folder"?"export":"incoming"
             exportSource.open()
         }
         if(label==="Export copy") exportFile.open()
@@ -641,7 +657,9 @@ Item {
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
-        if(dialog==="Migrate") return ["Choose export folder","Choose split export","Check for changes"]
+        if(dialog==="Migrate") return watchedFolder ?
+            ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
+            ["Choose export folder","Choose split export","Check for changes"]
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -1175,11 +1193,14 @@ Item {
                     width:parent.width; spacing:12; bottomPadding:12
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap
-                        text:"Unpack your export first. For a split export, unpack each part into its own folder and select the folder that holds them all."
+                        text:ui.watchedFolder ? "Watching “"+ui.watchedFolder.name+"”" :
+                            "Unpack your export first. Put each part of a split export in a separate folder inside one parent folder."
+                        maximumLineCount:2
                     }
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                        text:"Exports copy the whole set. To bring in changes over time, check the same downloaded folder each time."
+                        text:ui.watchedFolder ? ui.folderStatus() :
+                            "To copy only new and changed files, choose Check for changes. You can watch one downloaded folder."
                     }
                 }
                 Column {
@@ -1281,6 +1302,8 @@ Item {
                     delegate:Btn {
                         required property string modelData
                         text:modelData; width:parent.width
+                        active:modelData==="Review changes"
+                        quiet:modelData==="Stop watching"
                         onClicked:ui.action(modelData)
                     }
                 }
@@ -1377,8 +1400,22 @@ Item {
             Btn {
                 visible:!reviewBody.done
                 active:true; enabled:!ui.busy; width:review.availableWidth
-                text:ui.busy?"Verifying…":ui.job?.space?.required>ui.job?.space?.available?"Recheck space":ui.job?.started?"Resume":"Copy and verify"
+                text:ui.busy?"Verifying…":ui.job?.space?.required>ui.job?.space?.available?"Recheck space":
+                     ui.job?.started?(ui.job?.follow?"Resume and watch":"Resume"):"Copy and verify"
                 onClicked:ui.apply("migrate",ui.folder,null)
+            }
+            Column {
+                visible:!!ui.job?.incoming && !ui.job?.started && !ui.watchedFolder
+                width:review.availableWidth; spacing:7
+                Btn {
+                    width:parent.width; enabled:!ui.offline && !ui.busy
+                    text:reviewBody.done?"Watch folder":"Copy and watch"
+                    onClicked:ui.copyAndWatch()
+                }
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    text:"Home remembers this folder on this device and checks it every 15 minutes while running. Review before copying updates."
+                }
             }
             Btn {
                 enabled:!ui.offline && !ui.busy
