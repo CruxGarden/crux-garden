@@ -25,11 +25,15 @@ Item {
     property string requestedId:""
     property var page:null
     readonly property string filterKey: JSON.stringify([find.text,trash,favorites,collection?.role,sortByName])
-    onFilterKeyChanged: if (page) refreshPage.restart()
+    property var scan:null
+    onFilterKeyChanged: {
+        scan=null
+        if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
+    }
     Timer {
-        id:refreshPage; interval:100
+        id:refreshPage; interval:ui.scan?12:150
         onTriggered: {
-            if (!ui.page || ui.offline || ui.job) return
+            if ((!ui.page && !filters.filtering) || ui.offline || ui.job || !ui.visible || ui.draftToken) return
             if (ui.busy) {restart(); return}
             ui.loadPage(host.currentId,0)
         }
@@ -46,13 +50,29 @@ Item {
         busy=true
         if (!fileSession.send({op:"read",revision:revision,shelf:scope(id,start)})) unavailable()
     }
+    // Shelf positions change on every fetch. Keep history by stable identity.
+    property var visits:[]
+    property int location:-1
+    function rememberPage(id,start) {
+        if (visits[location]?.id!==id) {
+            visits=visits.slice(0,location+1).concat({id,start}).slice(-50)
+            location=visits.length-1
+        } else if (!searching && !trash && !favorites) visits[location].start=start
+    }
+    function stepPage(direction) {
+        const entry=visits[location+direction]
+        if (!entry || busy || offline) return
+        location+=direction
+        selected()
+        loadPage(entry.id,entry.start)
+    }
     function goTo(id) {
         if (busy || offline) return
         selected()
         loadPage(id,0)
     }
     readonly property var items: {
-        if (host.navigator) return []
+        if (host.navigator || scan) return []
         if (page) {
             const positions=new Map(rows.map((r,i)=>[r.id,i]))
             return page.ids.map(id=>positions.get(id)).filter(i=>i!==undefined)
@@ -149,12 +169,15 @@ Item {
     function showShortcut(reply) {
         if (reply.error) { toast(reply.error); return }
         setMode(small?0:1)
-        visit(0)
+        // A paged visit starts a new read. Keep a draft in the current
+        // revision until the owner has consumed its confirmation token.
+        if (!page) visit(0)
+        else selected()
         if (reply.action==="find") {
             find.text=reply.title
             find.forceActiveFocus()
         } else if (reply.action==="draft") {
-            menu(reply.garden?"New Garden":"New Crux",0)
+            menu(reply.garden?"New folder":"New note",0)
             draftToken=reply.token
             titleInput.text=reply.title
         }
@@ -182,6 +205,28 @@ Item {
     property string command:""
     property int subject:0
     property int picker:0
+    property var directory:null
+    readonly property bool livePicker:host.embedded && !fixedClock
+    function loadFolders(id,start=0) {
+        if (busy || offline) return
+        command="folders"
+        busy=true
+        const exclude=selecting?selection.map(i=>rows[i].id):[rows[subject].id]
+        if (!fileSession.send({op:"folders",revision,id,start,exclude})) unavailable()
+    }
+    function placeHere() {
+        if (busy || !directory) return
+        const to=directory.id
+        const op=selecting?"batch":"move"
+        const value=selecting?{op:batchOp,ids:selection.map(i=>rows[i].id),to}:to
+        const item=rows[selecting?folder:subject]
+        sheet.close()
+        busy=true
+        command=op
+        remembered=-1
+        if (!fileSession.send({op,id:item.id,revision,value,expectedParent:rows[item.parent]?.id,
+                              shelf:scope(to,0)})) unavailable()
+    }
     property string dialog:""
     property int remembered:0
     property var previewText:null
@@ -274,10 +319,15 @@ Item {
         target:host.navigator?null:fileSession
         function onChanged(){ui.externalChange=true}
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
-        function onProgress(done,total){ui.notice="Verifying  "+done+" of "+total}
+        function onProgress(done,total){ui.notice=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
         function onResult(reply) {
             ui.busy=false
             ui.pausing=false
+            if (ui.command==="folders") {
+                if (reply.error) { sheet.close(); ui.toast(reply.error); ui.externalChange=true }
+                else { ui.directory=reply.directory; optionsView.contentY=0 }
+                return
+            }
             if (ui.command==="gyro") { ui.showShortcut(reply); return }
             if (ui.command==="preview" && reply.contentOnly) {
                 if (reply.error) { ui.toast(reply.error); return }
@@ -285,6 +335,14 @@ Item {
                     ui.previewText=reply.text ?? null
                 return
             }
+            if (reply.progress && ui.command==="read") {
+                if (!filters.filtering) {ui.scan=null;return}
+                ui.scan=reply.progress
+                refreshPage.restart()
+                return
+            }
+            ui.scan=null
+            if (reply.resumeSearch) refreshPage.restart()
             ui.gyroAccess=reply.gyroAccess
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
@@ -327,8 +385,10 @@ Item {
                 host.branchPage=ui.page
                 host.branchVisit=id=>ui.goTo(id)
                 host.current=Math.max(0,records.findIndex(r=>r.id===reply.focus))
+                ui.rememberPage(host.currentId,ui.page.start)
                 host.journal=[host.current]; host.cursor=0
-                host.resetCamera()
+                if (find.text.trim()) host.fitAll()
+                else host.resetCamera()
                 ui.finishSelection()
                 shelf.positionViewAtBeginning()
                 shelfMotion.replay()
@@ -339,6 +399,13 @@ Item {
                     if (ui.command==="read" && ui.requestedId===wanted) ui.toast("Item unavailable")
                     else Qt.callLater(()=>ui.openDestination(wanted))
                 }
+            } else if(ui.page) {
+                ui.page=null
+                ui.visits=[]; ui.location=-1
+                host.branchPage=null
+                host.current=0
+                host.rows=records
+                host.choose(Math.max(0,previousIndex),false)
             } else host.rows=records
             if (lost) {
                 let at=previousIndex
@@ -369,10 +436,11 @@ Item {
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
-            if (ui.command==="migrate") ui.toast("Migration verified")
+            if (ui.command==="migrate") ui.toast("Import verified")
             if (ui.command==="move" && ui.cutting) ui.clipboard=null
             if (["layout","before","star","cancel","syncTags"].includes(ui.command)) return
             if (ui.command==="read") {
+                if(reply.shelf?.notice) ui.toast(reply.shelf.notice)
                 if (host.expanded) ui.preview(ui.chosen)
                 return
             }
@@ -385,6 +453,8 @@ Item {
         if (busy || offline) return
         notice=""
         subject=i; dialog=name; picker=0
+        directory=null
+        if (name==="Move" && livePicker) loadFolders(rows[selecting?folder:0].id)
         titleInput.text=name==="Tags"?(rows[i].tags||[]).join(", "):name==="Rename"?rows[i].title:""
         noteInput.text=name==="Edit note"?rows[i].description:""
         sheet.open()
@@ -399,7 +469,7 @@ Item {
             apply("syncTags",subject,{labels},chosen)
             return
         }
-        if (dialog==="Edit note" || dialog==="New Crux") {
+        if (dialog==="Edit note" || dialog==="New note") {
             if (noteInput.text.length>12000) return
             if (dialog==="Edit note") {
                 sheet.close()
@@ -412,12 +482,12 @@ Item {
         draftToken=""
         sheet.close()
         if (token) {
-            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New Garden",description:noteInput.text},-1)
+            apply("confirmGyro",0,{token:token,title:title,garden:dialog==="New folder",description:noteInput.text},-1)
             return
         }
         if (dialog==="Rename") apply("rename",subject,{title:title},chosen)
-        else apply("create",folder,{title:title,garden:dialog==="New Garden",
-                          type:dialog==="New Garden"?"":"Note",description:noteInput.text,art:12},-1)
+        else apply("create",folder,{title:title,garden:dialog==="New folder",
+                          type:dialog==="New folder"?"":"Note",description:noteInput.text,art:12},-1)
     }
     function paste() {
         if (!clipboard || busy || offline) return
@@ -431,13 +501,13 @@ Item {
     function action(label) {
         const i=subject
         if(label==="Gyro in Files") {menu(label,0);return}
-        if (["New Crux","New Garden","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
+        if (["New note","New folder","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
-        if(label==="Show in Garden") revealInGarden()
+        if(label==="Show in Library") revealInGarden()
         if(label==="Growth") host.homeScene.openMap(false,rows[i].id)
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
-        if(label==="Make Garden") apply("grow",i,true,i)
+        if(label==="Convert to Garden") apply("grow",i,true,i)
         if(label==="Move to Trash" || label==="Restore") apply("trash",i,null,-1)
         if(label==="Duplicate") apply("duplicate",i,rows[i].parent,-1)
         if(label==="Favorite" || label==="Unfavorite") apply("star",i,null,chosen)
@@ -446,24 +516,24 @@ Item {
         if(label==="Select") selecting=true
         if(label==="Move earlier") apply("before",i,items[items.indexOf(i)-1],chosen)
         if(label==="Move later") apply("before",items[items.indexOf(i)+1],i,chosen)
-        if(label==="Copy" || label==="Cut") {copyItem(i,label==="Cut");toast("Choose a Garden, then Paste")}
+        if(label==="Copy" || label==="Cut") {copyItem(i,label==="Cut");toast("Choose a folder, then Paste")}
         if(label==="Paste") paste()
         if(label==="Favorites") {selected(); favorites=true}
         if(label==="Trash") {selected(); trash=true}
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
-        if(label==="Migrate files") importFiles.open()
-        if(label==="Migrate folder") importFolder.open()
+        if(label==="Import files") importFiles.open()
+        if(label==="Import folder") importFolder.open()
         if(label==="Export copy") exportFile.open()
         if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
-        if(dialog==="New") return ["New Crux","New Garden","Migrate files","Migrate folder"]
+        if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
               .concat(fixedClock?[]:["Gyro in Files"])
-              .concat(host.embedded && host.homeScene.linked && !trash?["Show in Garden"]:[])
+              .concat(host.embedded && host.homeScene.linked && !trash?["Show in Library"]:[])
               .concat(fileSession.browserAvailable?["Open in browser"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
@@ -471,7 +541,7 @@ Item {
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
         if(!fixedClock) choices.splice(1,0,"Tags")
         choices.splice(1,0,"Duplicate","Copy")
-        if(!r.garden) choices.splice(1,0,"Make Garden")
+        if(!r.garden) choices.splice(1,0,"Convert to Garden")
         if(r.file==="note.txt") choices.splice(1,0,"Edit note","Load edited copy")
         if(r.file==="note.txt" && host.embedded && host.homeScene.linked) choices.splice(2,0,"Growth")
         if(r.file) choices.push("Export copy")
@@ -612,20 +682,30 @@ Item {
         Rectangle {
             id:searchBar; visible:!ui.selecting
             x:pane.margin; y:heading.y+heading.height+10
-            width:pane.width-2*x-views.width-10; height:44; radius:22; color:ui.theme.well
+            width:pane.width-2*x-(views.width+10)*viewMotion.progress; height:44; radius:22; color:ui.theme.well
             border.width:find.activeFocus?1:0; border.color:ui.theme.focus
             C.TextField {
-                id:find; objectName:"filesSearch"; x:12; width:parent.width-48; height:parent.height; background:null
+                id:find; objectName:"filesSearch"; maximumLength:320; x:12; width:parent.width-(text?85:50); height:parent.height; background:null
                 placeholderText:"Search or #tag"; color:ui.theme.ink; placeholderTextColor:ui.theme.secondary
                 font.family:ui.theme.family; font.pixelSize:16
                 onTextEdited:ui.trash=false
                 onAccepted:if(ui.items.length)ui.visit(ui.items[0])
                 Keys.onEscapePressed:ui.selected()
             }
-            Btn { anchors.right:parent.right; quiet:true; visible:!!find.text; text:"×"; onClicked:ui.selected() }
+            LibraryFilters {
+                id:filters; host:ui.host; field:find; visible:host.embedded && !fixedClock && !ui.trash
+                anchors.right:parent.right; anchors.rightMargin:3; anchors.verticalCenter:parent.verticalCenter
+            }
+            Btn { anchors.right:filters.left; quiet:true; visible:!!find.text; text:"×"; onClicked:ui.selected() }
+        }
+        RouteMotion {
+            id:viewMotion; kind:RouteMotion.Page
+            presented:!find.text.trim() || pane.width>=580
+            instant:host.immediate
         }
         Row {
-            id:views; visible:!ui.selecting; y:searchBar.y; anchors.right:parent.right; anchors.rightMargin:pane.margin
+            id:views; visible:!ui.selecting && opacity>0; enabled:viewMotion.presented
+            opacity:viewMotion.progress; y:searchBar.y; anchors.right:parent.right; anchors.rightMargin:pane.margin
             Repeater {
                 model:["Grid","List","Gallery"]
                 delegate:Btn {
@@ -669,12 +749,12 @@ Item {
                 text:ui.rows[ui.chosen].garden?(ui.rows[ui.chosen].type || ""):ui.rows[ui.chosen].title
                 style:Text.Outline;styleColor:host.sw[1]
             }
-            Btn { anchors.right:parent.right; anchors.rightMargin:7; y:4; text:"•••"; hint:"Crux actions"
+            Btn { anchors.right:parent.right; anchors.rightMargin:7; y:4; text:"•••"; hint:"Item actions"
                   onClicked:ui.menu("Crux",ui.chosen) }
             Row {
                 x:12; y:parent.height-55; spacing:6
                 Btn { text:"Open";active:true;onClicked:host.showCrux(true) }
-                Btn { text:"Make Garden"; visible:!ui.rows[ui.chosen].garden; onClicked:ui.apply("grow",ui.chosen,true,ui.chosen) }
+                Btn { text:"Convert to Garden"; visible:!ui.rows[ui.chosen].garden; onClicked:ui.apply("grow",ui.chosen,true,ui.chosen) }
             }
         }
         Row {
@@ -827,7 +907,7 @@ Item {
                 Ink {
                     x:caption.x; y:caption.y+23; width:caption.width; font.pixelSize:14; color:ui.theme.secondary
                     text:ui.searching?ui.rows[tile.item.parent]?.title || "":
-                         tile.item.garden?tile.childrenIds.length+(tile.childrenIds.length===1?" Crux":" Cruxes"):tile.item.type||""
+                         tile.item.garden?(tile.item.children ?? tile.childrenIds.length)+((tile.item.children ?? tile.childrenIds.length)===1?" item":" items"):tile.item.type||""
                 }
                 MouseArea {
                     id:hit
@@ -880,7 +960,7 @@ Item {
             }
         }
         Ink {
-            anchors.centerIn:shelf; text:ui.trash?"Trash is empty":ui.collection && !find.text?"Add files with + to see them here":ui.searching?"No results":ui.favorites?"No favorites":"No Cruxes yet"
+            anchors.centerIn:shelf; text:ui.scan?"Searching  "+ui.scan.done+" of "+ui.scan.total:ui.trash?"Trash is empty":ui.collection && !find.text?"Add files with + to see them here":ui.searching?"No results":ui.favorites?"No favorites":"This folder is empty"
             visible:!ui.items.length; color:ui.theme.secondary
         }
         MouseArea {
@@ -944,13 +1024,14 @@ Item {
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         contentItem:Flickable {
+            id:optionsView
             clip:true; contentHeight:body.implicitHeight; boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
             Column {
                 id:body; width:parent.width; spacing:5
                 Ink {
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
-                    text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+ui.rows[ui.picker].title:ui.dialog
+                    text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
                 }
                 Column {
                     visible:ui.dialog==="Gyro in Files"
@@ -974,7 +1055,7 @@ Item {
                     }
                 }
                 Column {
-                    id:form; visible:["New Crux","Rename","Tags","New Garden","Edit note"].includes(ui.dialog)
+                    id:form; visible:["New note","Rename","Tags","New folder","Edit note"].includes(ui.dialog)
                     width:parent.width;spacing:10
                     Ink { visible:!!ui.draftToken; text:"Gyro draft in "+ui.rows[0].title; width:parent.width }
                     C.TextField {
@@ -986,7 +1067,7 @@ Item {
                         onAccepted:ui.save()
                     }
                     C.ScrollView {
-                        visible:ui.dialog==="New Crux" || ui.dialog==="Edit note";width:parent.width;height:125
+                        visible:ui.dialog==="New note" || ui.dialog==="Edit note";width:parent.width;height:125
                         C.TextArea {
                             id:noteInput; objectName:"cruxNote"; wrapMode:TextEdit.Wrap; padding:12
                             font.family:ui.theme.family;font.pixelSize:16
@@ -1003,10 +1084,34 @@ Item {
                     Btn { text:["Rename","Tags","Edit note"].includes(ui.dialog)?"Save":"Create"; active:true;width:parent.width;onClicked:ui.save() }
                 }
                 Column {
-                    visible:ui.dialog==="Move"; width:parent.width
+                    visible:ui.dialog==="Move" && ui.livePicker; width:parent.width
+                    enabled:!ui.busy
+                    Btn {
+                        visible:!!ui.directory && (ui.batchOp==="duplicate" ||
+                            ui.directory.id!==(ui.selecting?ui.rows[ui.folder]:ui.rows[ui.rows[ui.subject]?.parent])?.id)
+                        width:parent.width; active:true
+                        text:ui.batchOp==="duplicate"?"Copy here":"Move here"; onClicked:ui.placeHere()
+                    }
+                    Btn { visible:!!ui.directory?.parent; text:"‹  Up"; quiet:true; onClicked:ui.loadFolders(ui.directory.parent) }
+                    Row {
+                        visible:(ui.directory?.total ?? 0)>24
+                        Btn { text:"Previous"; enabled:!!ui.directory?.start; onClicked:ui.loadFolders(ui.directory.id,ui.directory.start-24) }
+                        Btn { text:"Next"; enabled:(ui.directory?.start ?? 0)+24<(ui.directory?.total ?? 0); onClicked:ui.loadFolders(ui.directory.id,ui.directory.start+24) }
+                    }
+                    Repeater {
+                        model:ui.directory?.items || []
+                        delegate:Btn {
+                            required property var modelData
+                            text:modelData.title+"   ›"; quiet:true; width:parent.width
+                            onClicked:ui.loadFolders(modelData.id)
+                        }
+                    }
+                }
+                Column {
+                    visible:ui.dialog==="Move" && !ui.livePicker; width:parent.width
                     Btn { visible:ui.picker!==0; text:"‹  Up";quiet:true;onClicked:ui.picker=ui.rows[ui.picker].parent }
                     Repeater {
-                        model:ui.dialog==="Move"?Lib.members(ui.rows,ui.picker).filter(i=>ui.rows[i].garden && (ui.selecting?!ui.selection.includes(i):i!==ui.subject)):[]
+                        model:ui.dialog==="Move" && !ui.livePicker?Lib.members(ui.rows,ui.picker).filter(i=>ui.rows[i].garden && (ui.selecting?!ui.selection.includes(i):i!==ui.subject)):[]
                         delegate:Btn {
                             required property int modelData
                             text:ui.rows[modelData].title+"   ›"; quiet:true; width:parent.width;onClicked:ui.picker=modelData
@@ -1042,7 +1147,7 @@ Item {
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
         contentItem:Column {
             spacing:13
-            Ink { text:"Migrate";font.pixelSize:ui.theme.type.titleSize }
+            Ink { text:"Import";font.pixelSize:ui.theme.type.titleSize }
             Ink { width:review.availableWidth;text:(ui.job?.count||0)+" files into "+(ui.job?.destination||"") }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary
@@ -1080,7 +1185,7 @@ Item {
     Shortcut { sequences:[StandardKey.SelectAll]; enabled:ui.visible && ui.enabled && ui.canSelect && !ui.editing && !host.expanded;onActivated:ui.selectAll() }
     Shortcut { sequences:[StandardKey.Redo]; enabled:ui.visible && ui.enabled && ui.canRedo && !ui.selecting && !ui.editing && !host.expanded;onActivated:ui.apply("redo",ui.folder,null,-1) }
     Shortcut { sequences:[StandardKey.Find]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !host.expanded && !ui.editing;onActivated:{if(!ui.paneShown)ui.setMode(ui.small?0:1);find.forceActiveFocus()} }
-    Shortcut { sequences:[StandardKey.New]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !ui.editing && !host.expanded;onActivated:ui.menu("New Crux",ui.folder) }
+    Shortcut { sequences:[StandardKey.New]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !ui.editing && !host.expanded;onActivated:ui.menu("New note",ui.folder) }
     Shortcut { sequences:[StandardKey.Copy]; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:{ui.copyItem(ui.actionItem,false)} }
     Shortcut { sequences:[StandardKey.Cut]; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:{ui.copyItem(ui.actionItem,true)} }
     Shortcut { sequences:[StandardKey.Paste]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !ui.editing && !host.expanded && !!ui.clipboard;onActivated:ui.paste() }

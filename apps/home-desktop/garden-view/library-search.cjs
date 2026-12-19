@@ -1,0 +1,193 @@
+// Both desktop search boxes use the same, literal query grammar. Dates are
+// local calendar days. Only the part after text: searches file contents.
+const advanced = (text) =>
+  typeof text === 'string' &&
+  /(?:^|\s)(?:type:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
+    text.trim(),
+  );
+
+function filters(query) {
+  const conditions = ['n.version=0'],
+    args = [];
+  let body;
+  const split = query.match(/(?:^|\s)text:/);
+  if (split) {
+    body = query.slice(split.index + split[0].length).trim();
+    query = query.slice(0, split.index);
+    if (!body) return { hint: 'Enter words after text:' };
+  }
+  const title = [];
+  for (const part of query.split(/\s+/)) {
+    if (!part) continue;
+    if (part.startsWith('#')) {
+      conditions.push(
+        'n.seq IN (SELECT seq FROM temp.atlas_tags WHERE label=?)',
+      );
+      args.push(part.slice(1));
+    } else if (part.startsWith('type:')) {
+      const kind = part.slice(5).replace(/^\./, '');
+      const original = "json_extract(c.meta,'$.files.file')='original'";
+      if (kind === 'folder') conditions.push('n.garden=1');
+      else if (kind === 'note') conditions.push('n.note=1');
+      else if (kind === 'file') conditions.push(original);
+      else if (/^[a-z0-9_-]{1,24}$/.test(kind)) {
+        conditions.push(original, 'substr(lower(n.title),-length(?))=?');
+        args.push('.' + kind, '.' + kind);
+      } else return { hint: 'Try type:note, type:folder or type:pdf' };
+    } else if (/^(before|after):/.test(part)) {
+      const date = part.split(':')[1];
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0, 10) !== date
+      )
+        return { hint: 'Use a date like 2026-12-18' };
+      const op = part.startsWith('before:') ? '<' : '>=';
+      conditions.push(
+        `coalesce(date(json_extract(c.meta,'$.files.modified')/1000,'unixepoch','localtime'),date(c.updated,'localtime')) ${op} ?`,
+      );
+      args.push(date);
+    } else title.push(part);
+  }
+  if (title.length) {
+    const phrase = title.join(' ');
+    if (Array.from(phrase).length >= 3) {
+      conditions.push(
+        'n.seq IN (SELECT rowid FROM temp.atlas_names WHERE atlas_names MATCH ?)',
+      );
+      args.push('"' + phrase.replaceAll('"', '""') + '"');
+    } else {
+      conditions.push('instr(lower(n.title),?)>0');
+      args.push(phrase);
+    }
+  }
+  if (body)
+    conditions.push(
+      "(n.note=1 OR (json_extract(c.meta,'$.files.file')='original' AND json_extract(c.meta,'$.files.size')<=131072))",
+    );
+  if (conditions.length > 32) return { hint: 'Use fewer filters' };
+  return { where: conditions.join(' AND '), args, body };
+}
+
+function contentSearch(db, manifest) {
+  // Derived text lives only for this owner session. Join through the
+  // authorized projection and current immutable head on every new search.
+  let cacheBytes = 0;
+  const cacheLimit = 32 * 1024 * 1024;
+  async function begin(query) {
+    const { where, args, body, hint } = filters(query);
+    if (hint) return { hint, total: 0 };
+    const from = `FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id WHERE ${where}`;
+    if (!body) {
+      const result = await db.run(
+        'INSERT INTO temp.atlas_hits(seq) SELECT n.seq ' +
+          from +
+          ' ORDER BY n.seq',
+        args,
+      );
+      return { total: result.changes };
+    }
+    await db.run(
+      'CREATE TEMP TABLE IF NOT EXISTS library_text(id TEXT PRIMARY KEY,root TEXT,body TEXT)',
+    );
+    await db.run('DROP TABLE IF EXISTS temp.library_candidates');
+    await db.run(
+      'CREATE TEMP TABLE library_candidates(seq INTEGER PRIMARY KEY)',
+    );
+    const { changes } = await db.run(
+      'INSERT INTO temp.library_candidates SELECT n.seq ' + from,
+      args,
+    );
+    // Cache reads are matched in SQLite. Do not send file bodies to the UI.
+    await db.run(
+      `INSERT INTO temp.atlas_hits(seq)
+      SELECT a.seq FROM temp.library_candidates a JOIN temp.atlas_nodes n ON n.seq=a.seq
+      JOIN file_content_heads f ON f.crux_id=n.id JOIN temp.library_text t ON t.id=n.id AND t.root=f.root
+      WHERE instr(t.body,?)>0`,
+      [body],
+    );
+    await db.run(`DELETE FROM temp.library_candidates WHERE seq IN (
+      SELECT n.seq FROM temp.library_text t JOIN file_content_heads f ON f.crux_id=t.id AND f.root=t.root
+      JOIN temp.atlas_nodes n ON n.id=t.id)`);
+    const { remaining } = await db.get(
+      'SELECT count(*) remaining FROM temp.library_candidates',
+    );
+    return {
+      body,
+      amount: changes,
+      done: changes - remaining,
+      last: 0,
+      skipped: 0,
+    };
+  }
+  async function step(scan) {
+    if (!scan.body) return scan;
+    const until = performance.now() + 65;
+    const cached = [],
+      hits = [];
+    while (scan.done < scan.amount && performance.now() < until) {
+      const batch = await db.all(
+        `SELECT n.id,n.seq,n.note,f.root
+        FROM temp.library_candidates a CROSS JOIN temp.atlas_nodes n ON n.seq=a.seq LEFT JOIN file_content_heads f ON f.crux_id=n.id
+        WHERE a.seq>? ORDER BY a.seq LIMIT 256`,
+        [scan.last],
+      );
+      if (!batch.length) throw Error('Search index changed.');
+      for (const r of batch) {
+        scan.last = r.seq;
+        scan.done++;
+        try {
+          // Batch the current roots with their authorized IDs, then use the
+          // runtime's verified manifest reader without a transaction per file.
+          const content =
+            r.root &&
+            (await manifest.readFile(r.root, r.note ? 'note.txt' : 'original'));
+          if (!content || content.bytes.length > 131072) {
+            scan.skipped++;
+            continue;
+          }
+          const bytes = Buffer.from(content.bytes);
+          const text = bytes.includes(0)
+            ? ''
+            : new TextDecoder('utf-8', { fatal: true })
+                .decode(bytes)
+                .toLowerCase();
+          if (text.includes(scan.body)) hits.push(r.seq);
+          const size = Buffer.byteLength(text) + 128;
+          if (cacheBytes + size <= cacheLimit) {
+            cacheBytes += size;
+            cached.push([r.id, r.root, text]);
+          }
+        } catch {
+          scan.skipped++;
+        }
+        if (performance.now() >= until) break;
+      }
+    }
+    if (cached.length)
+      await db.run(
+        'INSERT OR REPLACE INTO temp.library_text SELECT value->>0,value->>1,value->>2 FROM json_each(?)',
+        [cached],
+      );
+    if (hits.length)
+      await db.run(
+        'INSERT INTO temp.atlas_hits(seq) SELECT value FROM json_each(?)',
+        [hits],
+      );
+    if (scan.done < scan.amount)
+      return { total: 0, progress: { done: scan.done, total: scan.amount } };
+    // Keep a stable order across warm and cold searches.
+    await db.run('DELETE FROM temp.library_candidates');
+    await db.run(
+      'INSERT INTO temp.library_candidates SELECT seq FROM temp.atlas_hits',
+    );
+    await db.run('DELETE FROM temp.atlas_hits');
+    const { changes } = await db.run(
+      'INSERT INTO temp.atlas_hits(seq) SELECT seq FROM temp.library_candidates ORDER BY seq',
+    );
+    await db.run('DROP TABLE temp.library_candidates');
+    return { total: changes, skipped: scan.skipped };
+  }
+  return { begin, step };
+}
+module.exports = { advanced, contentSearch, filters };

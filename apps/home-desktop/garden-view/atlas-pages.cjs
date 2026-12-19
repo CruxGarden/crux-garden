@@ -1,13 +1,15 @@
 // A disposable read model on the owner's single SQLite connection. Only TEMP
 // objects are written here. Source identities, membership and content remain
 // owned by LocalGraphRuntime. Rebuild on revision change, never on camera ticks.
+const { advanced, contentSearch } = require('./library-search.cjs');
 const { searchRange } = require('./map-window.cjs');
 const pageSize = 24;
 const budget = 144;
 const offsetOf = (offset, total) =>
   Number.isSafeInteger(offset) && offset >= 0 && offset < total ? offset : 0;
 
-async function atlasPages(db, scope, shell) {
+async function atlasPages(db, scope, shell, content) {
+  content ??= contentSearch(db);
   const home = shell.ids.home;
   const { authorId, homeId } = scope;
   const run = (sql, args = []) => db.run(sql, args);
@@ -91,13 +93,20 @@ async function atlasPages(db, scope, shell) {
   await run(`INSERT INTO temp.atlas_slots
     SELECT parent,row_number() OVER(PARTITION BY parent ORDER BY seq)-1,seq
     FROM temp.atlas_nodes WHERE parent IS NOT NULL`);
-  await run(`WITH peers(id,peer) AS (
-    SELECT src,dst FROM temp.atlas_links UNION SELECT dst,src FROM temp.atlas_links
+  async function appendLinks(parent) {
+    await run(
+      `WITH peers(id,peer) AS (
+    SELECT src,dst FROM temp.atlas_links ${parent ? 'WHERE src=?' : ''}
+    UNION SELECT dst,src FROM temp.atlas_links ${parent ? 'WHERE dst=?' : ''}
   ) INSERT INTO temp.atlas_slots
     SELECT p.id,coalesce(s.children,0)+row_number() OVER(PARTITION BY p.id ORDER BY b.seq)-1,b.seq
     FROM peers p JOIN temp.atlas_nodes a ON a.id=p.id JOIN temp.atlas_nodes b ON b.id=p.peer
     LEFT JOIN temp.atlas_summary s ON s.id=p.id
-    WHERE a.parent IS NOT b.id AND b.parent IS NOT a.id AND a.id<>b.id`);
+    WHERE a.parent IS NOT b.id AND b.parent IS NOT a.id AND a.id<>b.id`,
+      parent ? [parent, parent] : [],
+    );
+  }
+  await appendLinks();
   // Only index reachable identities. Tags are an alternate way in, never edges.
   await run(
     'CREATE TEMP TABLE atlas_tags(label TEXT,seq INTEGER,PRIMARY KEY(label,seq)) WITHOUT ROWID',
@@ -117,9 +126,43 @@ async function atlasPages(db, scope, shell) {
     );
     return { start, total, items };
   }
-  const { count } = await db.get('SELECT count(*) count FROM temp.atlas_nodes');
+  let { count } = await db.get('SELECT count(*) count FROM temp.atlas_nodes');
   const visible = async (id) =>
     !!(await db.get('SELECT 1 FROM temp.atlas_nodes WHERE id=?', [id]));
+  // A move is independent of the visible shelf. Only folders on a reachable
+  // membership path are destinations. The write still checks its revision,
+  // expected parent and cycle constraints when the user confirms.
+  async function folders(id, offset, excluded = []) {
+    const root = shell.filesRoot;
+    const parent = await db.get(
+      'SELECT id,parent,title FROM temp.atlas_nodes WHERE id=? AND garden=1',
+      [id],
+    );
+    if (!parent || !shell.capabilities(id, true).canCreate) return null;
+    const denied = [...excluded, ...shell.builtins.keys()].filter(
+      (key) => key !== root && key !== shell.ids.library,
+    );
+    const where =
+      'FROM temp.atlas_nodes WHERE parent=? AND garden=1 AND id NOT IN (SELECT value FROM json_each(?))';
+    const { total } = await db.get('SELECT count(*) total ' + where, [
+      id,
+      denied,
+    ]);
+    const start = offsetOf(offset, total);
+    const items = await db.all(
+      'SELECT id,title ' +
+        where +
+        ' ORDER BY title COLLATE NOCASE,seq LIMIT 24 OFFSET ?',
+      [id, denied, start],
+    );
+    return {
+      ...parent,
+      parent: id === root ? null : parent.parent,
+      items,
+      start,
+      total,
+    };
+  }
   async function branch(id, offset) {
     if (typeof id !== 'string' || !(await visible(id))) id = home;
     const { total } = await db.get(
@@ -209,13 +252,16 @@ async function atlasPages(db, scope, shell) {
     'CREATE TEMP TABLE atlas_hits(pos INTEGER PRIMARY KEY,seq INTEGER)',
   );
   let previous,
+    scan,
     total = 0;
   async function search(query, offset, topic) {
     const q = query.trim().toLowerCase();
     if (previous !== q) {
       previous = undefined;
       await run('DELETE FROM temp.atlas_hits');
-      if (!q) total = 0;
+      scan = undefined;
+      if (advanced(q)) scan = await content.begin(q);
+      else if (!q) total = 0;
       else if (q.startsWith('#')) {
         total = (
           await run(
@@ -238,8 +284,21 @@ async function atlasPages(db, scope, shell) {
       }
       previous = q;
     }
+    if (scan) {
+      const state = await content.step(scan);
+      if (state.progress)
+        return {
+          query,
+          start: 0,
+          total: 0,
+          items: [],
+          progress: state.progress,
+        };
+      scan = state;
+      total = state.total;
+    }
     const start = offsetOf(offset, total);
-    const { base, size } = searchRange(q, start, topic);
+    const { base, size } = searchRange(q, start, topic && !scan);
     const items = await db.all(
       `SELECT a.id,a.title,${size > pageSize ? 'a.garden,' : ''}coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
       FROM temp.atlas_hits h JOIN temp.atlas_nodes a ON a.seq=h.seq
@@ -247,7 +306,14 @@ async function atlasPages(db, scope, shell) {
       WHERE h.pos>? ORDER BY h.pos LIMIT ?`,
       [base, size],
     );
-    return { query, start, total, items, ...(size > pageSize ? { base } : {}) };
+    return {
+      query,
+      start,
+      total,
+      items,
+      ...scan,
+      ...(size > pageSize ? { base } : {}),
+    };
   }
   // A single identity, scoped by the same reachable set used for search.
   // Never ship source paths, manifests or unbounded lists to the inspector.
@@ -275,11 +341,179 @@ async function atlasPages(db, scope, shell) {
         )
       : [];
     return {
-      id, ...row, role, items,
+      id,
+      ...row,
+      role,
+      items,
       tags: JSON.parse(row.tags).slice(0, 12),
       description: row.file || row.version ? undefined : row.description,
     };
   }
-  return { branch, search, tagIndex, visible, count, detail };
+  // Maintain a warm projection for common edits. Any unsupported change
+  // discards this disposable index and rebuilds from the authoritative DB.
+  async function update(commands, focus) {
+    previous = undefined;
+    if (commands.length === 1) {
+      const { op, id, value } = commands[0];
+      if (
+        [
+          'star',
+          'layout',
+          'before',
+          'prefs',
+          'gyroAccess',
+          'export',
+          'inspect',
+          'cancel',
+          'edit',
+        ].includes(op)
+      )
+        return true;
+      if (op === 'syncTags' || op === 'rename') {
+        const node = await db.get(
+          'SELECT seq,title FROM temp.atlas_nodes WHERE id=?',
+          [id],
+        );
+        if (!node) return false;
+        if (op === 'rename') {
+          const { title } = await db.get(
+            'SELECT title FROM cruxes WHERE id=?',
+            [id],
+          );
+          await run(
+            "INSERT INTO temp.atlas_names(atlas_names,rowid,title) VALUES('delete',?,?)",
+            [node.seq, node.title],
+          );
+          await run('UPDATE temp.atlas_nodes SET title=? WHERE seq=?', [
+            title,
+            node.seq,
+          ]);
+          await run('INSERT INTO temp.atlas_names(rowid,title) VALUES(?,?)', [
+            node.seq,
+            title,
+          ]);
+        } else {
+          await run(
+            "UPDATE temp.atlas_nodes SET tags=(SELECT json_extract(meta,'$.tags') FROM cruxes WHERE id=?) WHERE seq=?",
+            [id, node.seq],
+          );
+          await run('DELETE FROM temp.atlas_tags WHERE seq=?', [node.seq]);
+          await run(
+            'INSERT INTO temp.atlas_tags SELECT j.value,n.seq FROM temp.atlas_nodes n,json_each(n.tags) j WHERE n.seq=?',
+            [node.seq],
+          );
+        }
+        return true;
+      }
+      if (op === 'batch' && ['move', 'trash'].includes(value.op))
+        commands = value.ids.map((key) => ({
+          op: value.op,
+          id: key,
+          value: value.to,
+        }));
+    }
+    const op = commands[0]?.op;
+    if (
+      !['create', 'move', 'trash'].includes(op) ||
+      commands.some((c) => c.op !== op)
+    )
+      return false;
+    const ids = commands.map((c) => c.id);
+    const parents = new Set();
+    if (op === 'create') {
+      parents.add(ids[0]);
+      const node = await db.get(
+        "SELECT title,kind='garden' garden,json_extract(meta,'$.files.file')='note.txt' note FROM cruxes WHERE id=?",
+        [focus],
+      );
+      await run(
+        'INSERT INTO temp.atlas_nodes(id,parent,title,garden,note) VALUES(?,?,?,?,?)',
+        [focus, ids[0], node.title, node.garden, node.note],
+      );
+      await run(
+        'INSERT INTO temp.atlas_names(rowid,title) SELECT seq,title FROM temp.atlas_nodes WHERE id=?',
+        [focus],
+      );
+      count++;
+    } else {
+      const affected = await db.all(
+        `SELECT n.id,n.parent,n.seq,n.title,coalesce(s.descendants,0) descendants
+        FROM json_each(?) j CROSS JOIN temp.atlas_nodes n ON n.id=j.value
+        LEFT JOIN temp.atlas_summary s ON s.id=n.id`,
+        [ids],
+      );
+      // Restore can bring back arbitrary descendants and links. Re-project.
+      if (affected.length !== ids.length) return false;
+      for (const row of affected) parents.add(row.parent);
+      if (
+        await db.get(
+          `SELECT 1 FROM json_each(?) j
+          WHERE EXISTS (SELECT 1 FROM temp.atlas_links WHERE src=j.value OR dst=j.value) LIMIT 1`,
+          [ids],
+        )
+      )
+        return false;
+      if (op === 'move') {
+        const to = commands[0].value;
+        if (commands.some((c) => c.value !== to)) return false;
+        parents.add(to);
+        await run(
+          'UPDATE temp.atlas_nodes SET parent=? WHERE id IN (SELECT value FROM json_each(?))',
+          [to, ids],
+        );
+      } else {
+        if (affected.some((r) => r.descendants)) return false;
+        await run(
+          `INSERT INTO temp.atlas_names(atlas_names,rowid,title)
+          SELECT 'delete',seq,title FROM temp.atlas_nodes WHERE id IN (SELECT value FROM json_each(?))`,
+          [ids],
+        );
+        await run(
+          'DELETE FROM temp.atlas_tags WHERE seq IN (SELECT value FROM json_each(?))',
+          [affected.map((r) => r.seq)],
+        );
+        await run(
+          'DELETE FROM temp.atlas_nodes WHERE id IN (SELECT value FROM json_each(?))',
+          [ids],
+        );
+        count -= ids.length;
+      }
+    }
+    // Rebuild the affected siblings, then append cross-links as at startup.
+    for (const parent of parents) {
+      await run('DELETE FROM temp.atlas_slots WHERE parent=?', [parent]);
+      await run(
+        `INSERT INTO temp.atlas_slots SELECT parent,row_number() OVER(ORDER BY seq)-1,seq
+        FROM temp.atlas_nodes WHERE parent=?`,
+        [parent],
+      );
+      let id = parent;
+      while (id) {
+        await run(
+          `INSERT OR REPLACE INTO temp.atlas_summary
+          SELECT ?,count(*),count(*)+coalesce(sum(s.descendants),0)
+          FROM temp.atlas_nodes n LEFT JOIN temp.atlas_summary s ON s.id=n.id WHERE n.parent=?`,
+          [id, id],
+        );
+        id = (
+          await db.get('SELECT parent FROM temp.atlas_nodes WHERE id=?', [id])
+        ).parent;
+      }
+      await appendLinks(parent);
+    }
+    return true;
+  }
+  return {
+    branch,
+    folders,
+    search,
+    tagIndex,
+    visible,
+    get count() {
+      return count;
+    },
+    detail,
+    update,
+  };
 }
 module.exports = { atlasPages };

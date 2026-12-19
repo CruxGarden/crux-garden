@@ -667,3 +667,54 @@ test('Growth restores only the reviewed note, with undo, redo and durable conten
     'unavailable',
   );
 });
+
+test('bulk Trash rejects the entire selection for protected entries, history or a selected Mood', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-batch-'));
+  const db = await require(runtime).LocalGraphRuntime.create(
+    join(dir, 'files.db'),
+  );
+  t.after(async () => {
+    await db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const root = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((s) => [s.key, s.value]),
+  );
+  const scope = {
+    homeId: settings['cruxgarden:local:homeId'],
+    authorId: settings['cruxgarden:local:authorId'],
+  };
+  const make = async (title, meta = {}) =>
+    db.createCrux({
+      ...scope,
+      slug: title,
+      title,
+      kind: 'page',
+      gardenId: root,
+      meta,
+    });
+  const a = await make('first'),
+    b = await make('second'),
+    protectedItem = await make('keep');
+  const trash = (...ids) =>
+    db.execute(({ lifecycle }) => lifecycle.trashMany(ids));
+  const count = async () =>
+    (await db.get('SELECT count(*) n FROM cruxes WHERE deleted IS NOT NULL')).n;
+  await assert.rejects(trash(a, root), /entry cannot be deleted/);
+  await assert.rejects(trash(a, a), /distinct/);
+  await assert.rejects(trash(a, 'missing'), /live Crux/);
+  const derived = await make('derived', { parentCruxId: protectedItem });
+  await make('recovery', { merge: { baseId: derived } });
+  await assert.rejects(trash(a, b, protectedItem), /recovery copy/);
+  await db.run(
+    `INSERT INTO dimensions(id,source_id,target_id,type,kind,home_id,author_id,created,updated)
+   SELECT ?,id,?,'graft','mood',home_id,author_id,created,updated FROM cruxes WHERE id=?`,
+    [require('node:crypto').randomUUID(), b, root],
+  );
+  await assert.rejects(trash(a, b), /Mood/);
+  assert.equal(await count(), 0);
+  const c = await make('third');
+  await trash(a, c);
+  assert.equal(await count(), 2);
+});

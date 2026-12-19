@@ -332,6 +332,13 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const int appChildren=focusCheck(map);
     if (appChildren<1) return 112;
     capture("AppsFocus.png");
+    auto *filters=atlas->findChild<QObject *>("atlasFilters");
+    if (!filters || !QMetaObject::invokeMethod(filters,"click") ||
+        !wait([&]{return filters->property("showing").toBool();})) return 154;
+    capture("Filters.png");
+    auto filter=engine.newQObject(filters);
+    filter.property("insert").callWithInstance(filter,{""});
+    if (!wait([&]{return !filters->property("showing").toBool();})) return 155;
     const auto inspect=[&](QString id) {
         return wait([&]{return map.property("detail").property("id").toString()==id;});
     };
@@ -411,7 +418,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     search->setProperty("text","#dawn");
     if (ui.property("items").property("length").toInt()!=1) return 128;
     search->setProperty("text","");
-    if(!mutate("move",0) || !ui.property("canUndo").toBool()) return 66;
+    ui.property("menu").callWithInstance(ui,{"Move",index});
+    if(!wait([&]{return idle() && ui.property("directory").property("id").toString()==ids["library"].toString();})) return 153;
+    capture("MoveFolder.png");
+    const auto beforeMove=ui.property("revision").toString();
+    ui.property("placeHere").callWithInstance(ui);
+    if(!wait([&]{return idle() && ui.property("revision").toString()!=beforeMove && ui.property("canUndo").toBool();})) return 66;
     const auto parentId=[&]{
         const auto rows=ui.property("rows");
         return rows.property(rows.property(index).property("parent").toInt()).property("id").toString();
@@ -437,6 +449,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         map.property("rows").property(1).property("id").toString()!=note) return 131;
     map.property("choose").callWithInstance(map,{1});
     if (map.property("inTopic").toBool() || map.property("currentId").toString()!=note) return 132;
+    query->setProperty("text","type:note #dawn text:morning");
+    if (!wait([&]{return map.property("hits").property("items").property(0).property("id").toString()==note;})) return 152;
+    capture("AtlasFilters.png");
     query->setProperty("text","FIRST LIGHT");
     const auto matches=map.property("results");
     if(matches.property("length").toInt()!=1 ||
@@ -515,10 +530,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     // Go through the same + menu and note form a first-time user sees.
     ui.property("visit").callWithInstance(ui,{index});
     ui.property("menu").callWithInstance(ui,{"New",ui.property("folder")});
-    ui.property("action").callWithInstance(ui,{"New Crux"});
+    ui.property("action").callWithInstance(ui,{"New note"});
     auto *nameInput=manager->findChild<QObject *>("cruxTitle");
     auto *noteInput=manager->findChild<QObject *>("cruxNote");
-    if (!nameInput || !noteInput || ui.property("dialog").toString()!="New Crux") return 92;
+    if (!nameInput || !noteInput || ui.property("dialog").toString()!="New note") return 92;
     nameInput->setProperty("text","Watching the sky");
     noteInput->setProperty("text","Bring the telescope up before sunrise.");
     capture("NewCrux.png");

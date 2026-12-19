@@ -6,6 +6,8 @@ const { fileURLToPath } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
+const { advanced, contentSearch } = require('./library-search.cjs');
+const { editContext } = require('./edit-context.cjs');
 const { filesPage } = require('./files-page.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
@@ -87,11 +89,11 @@ async function openFiles(
   progress = () => {},
   gyroLimit = () => 'off',
   demo = true,
-  largeTrial = false,
 ) {
-  const capacity = largeTrial ? 120000 : 1024;
+  // The profile location can vary for isolated tests, never the storage policy.
+  const capacity = 250_000;
   const maximum = capacity.toLocaleString('en-US');
-  const { LocalGraphRuntime } = require(runtime);
+  const { LocalGraphRuntime, FileManifest } = require(runtime);
   const filename = path.join(dir, 'files.db'),
     marker = path.join(dir, 'files.version');
   if (!fs.existsSync(marker)) {
@@ -221,18 +223,40 @@ async function openFiles(
       ));
     }
     let paged = await largeCollection();
+    const contentIndex = contentSearch(db, new FileManifest(store));
     async function projection() {
-      indexed ??= await atlasPages(db, scope, shell);
+      indexed ??= await atlasPages(db, scope, shell, contentIndex);
       return indexed;
     }
     const notes = new Map();
-    async function refresh(initial = false) {
+    async function size() {
+      if (!paged) return rows.length;
+      const { n } = await db.get(
+        "SELECT count(*) n FROM cruxes WHERE author_id=? AND home_id=? AND kind IN ('garden','page') AND id NOT IN (SELECT value FROM json_each(?))",
+        [
+          scope.authorId,
+          scope.homeId,
+          [...shell.builtins.keys()].filter(
+            (id) => id !== root && id !== shell.ids.library,
+          ),
+        ],
+      );
+      return n;
+    }
+    function dropModel() {
+      rowIds = undefined;
+      rows = [];
+      notes.clear();
+    }
+    async function refresh(initial = false, subset = null) {
       // Read-only projection of this installation. Keep deleted records and
       // incoming placement to restore subtrees without recreating identities.
-      let raw = await db.all(
-        'SELECT id,title,description,meta,kind,deleted FROM cruxes WHERE author_id=? AND home_id=? AND kind IN (?,?) ORDER BY rowid',
-        [scope.authorId, scope.homeId, 'garden', 'page'],
-      );
+      let raw =
+        subset?.raw ??
+        (await db.all(
+          'SELECT id,title,description,meta,kind,deleted FROM cruxes WHERE author_id=? AND home_id=? AND kind IN (?,?) ORDER BY rowid',
+          [scope.authorId, scope.homeId, 'garden', 'page'],
+        ));
       if (shell) {
         raw = raw.filter(
           (r) =>
@@ -248,9 +272,11 @@ async function openFiles(
           ),
         );
       }
-      const edges = await db.all(
-        "SELECT source_id,target_id FROM dimensions WHERE type='garden' AND kind='membership' AND deleted IS NULL",
-      );
+      const edges =
+        subset?.edges ??
+        (await db.all(
+          "SELECT source_id,target_id FROM dimensions WHERE type='garden' AND kind='membership' AND deleted IS NULL",
+        ));
       const indices = new Map(raw.map((r, i) => [r.id, i])),
         parents = new Map();
       requireOk(raw[0]?.id === root);
@@ -281,6 +307,7 @@ async function openFiles(
           collection:
             info.file === 'original' ? collectionFor(r.title) : undefined,
           size: info.size,
+          useIds: subset ? info.uses : undefined,
           uses: (info.uses || [])
             .map((x) => indices.get(x))
             .filter(Number.isInteger),
@@ -323,7 +350,7 @@ async function openFiles(
         indexed = memoryMap = listFiles = undefined;
         revision = randomUUID();
       }
-      paged = !!shell && rows.length > graphLimit;
+      if (!subset) paged = !!shell && rows.length > graphLimit;
       rowIds = indices;
     }
     revision = randomUUID();
@@ -387,6 +414,12 @@ async function openFiles(
       requireOk(rows[dest]?.garden && !hidden(dest));
       const order = [],
         ids = new Map();
+      const childrenByParent = new Map();
+      for (const [i, r] of rows.entries()) {
+        if (r.trashed) continue;
+        if (!childrenByParent.has(r.parent)) childrenByParent.set(r.parent, []);
+        childrenByParent.get(r.parent).push(i);
+      }
       function include(i) {
         requireOk(
           i > 0 && !hidden(i) && !ids.has(i) && rows[i].modifiable !== false,
@@ -394,9 +427,7 @@ async function openFiles(
         order.push(i);
         ids.set(i, randomUUID());
         if (rows[i].garden) {
-          const children = rows
-            .map((_, j) => j)
-            .filter((j) => rows[j].parent === i && !rows[j].trashed);
+          const children = childrenByParent.get(i) ?? [];
           children
             .sort((a, b) => (rows[a].order ?? a) - (rows[b].order ?? b))
             .forEach(include);
@@ -404,13 +435,14 @@ async function openFiles(
       }
       roots.forEach(include);
       requireOk(
-        rows.length + order.length <= capacity,
+        (await size()) + order.length <= capacity,
         `That copy exceeds the ${maximum} item limit.`,
       );
       requireOk(
         !ids.has(dest),
         'Choose a location outside the selected Gardens.',
       );
+      const topLevel = new Set(roots);
       const created = roots.map((i) => ids.get(i));
       // A single owner transaction covers identities, memberships and file
       // heads. Only immutable, unreferenced blob data can outlive a rollback.
@@ -418,14 +450,16 @@ async function openFiles(
         for (const i of order) {
           const r = rows[i],
             id = ids.get(i),
-            top = roots.includes(i);
+            top = topLevel.has(i);
           const info = {
             type: r.type,
             art: r.art,
             file: r.file,
             size: r.size,
             initialLayout: r.layout,
-            uses: r.uses.map((k) => ids.get(k) || rows[k].id),
+            uses: (r.useIds ?? r.uses.map((k) => rows[k].id)).map(
+              (key) => ids.get(byId(key)) ?? key,
+            ),
           };
           await lifecycle.create({
             ...scope,
@@ -508,8 +542,8 @@ async function openFiles(
       if (op === 'create') {
         requireOk(r.garden);
         requireOk(
-          rows.length < capacity,
-          `This preview holds up to ${maximum} items including Trash.`,
+          (await size()) < capacity,
+          `This library holds up to ${maximum} items including Trash.`,
         );
         const uuid = randomUUID(),
           title = nameOf(value.title),
@@ -673,6 +707,12 @@ async function openFiles(
         };
       });
       await db.execute(async ({ garden, lifecycle }) => {
+        if (
+          prepared.length > 1 &&
+          lifecycle.trashMany &&
+          prepared.every((item) => item.trashed)
+        )
+          return lifecycle.trashMany(prepared.map((item) => item.id));
         for (const item of prepared) {
           if (item.move) await garden.move(item.move);
           else await lifecycle.setTrashed(item.id, item.trashed);
@@ -713,9 +753,25 @@ async function openFiles(
       redo.length = 0;
     }
     async function request(msg, signal) {
-      // Qt asks for a bounded shelf. Existing editor commands still validate
-      // against the complete model, but plain navigation never hydrates it.
+      // Desktop reads and edits stay scoped even when a browser has also
+      // requested a complete snapshot from this owner.
       if (!msg.windowed) return edit(msg, signal);
+      if (msg.op === 'folders') {
+        if (
+          shell &&
+          msg.revision === revision &&
+          Array.isArray(msg.exclude) &&
+          msg.exclude.length <= 1024
+        ) {
+          const atlas = await projection();
+          const directory = await atlas.folders(msg.id, msg.start, msg.exclude);
+          if (directory) return { revision, directory };
+        }
+        return {
+          revision,
+          error: 'The folder changed. Reopen Files to try again.',
+        };
+      }
       if (paged && msg.op === 'preview' && msg.contentOnly) {
         try {
           const atlas = await projection();
@@ -747,16 +803,29 @@ async function openFiles(
           };
         }
       }
-      const result =
-        paged && msg.op === 'read' ? answer(root) : await edit(msg, signal);
-      if (!paged || !result.rows) return result;
+      let result;
+      try {
+        result =
+          paged && msg.op === 'read' ? answer(root) : await edit(msg, signal);
+      } finally {
+        if (paged) dropModel();
+      }
+      if ((!paged && !(shell && advanced(msg.shelf?.query))) || !result.rows)
+        return result;
       const atlas = await projection();
       listFiles ??= filesPage(db, scope, shell, prefs, store, atlas);
       const spec = { ...msg.shelf };
       if (!result.error && msg.op !== 'read' && !spec.id)
         spec.id = result.focus;
       if (spec.start && msg.revision !== revision) spec.start = 0;
+      // Always deliver the result of a write. A content scan may need
+      // several reads, so let the UI resume it after applying the revision.
+      const resume = msg.op !== 'read' && /(?:^|\s)text:/i.test(spec.query);
+      if (resume) spec.query = '';
       const page = await listFiles(spec);
+      if (resume) page.resumeSearch = true;
+      if (page.progress && msg.op === 'read')
+        return { revision, progress: page.progress };
       if (result.migration && !result.migration.destination) {
         const job = pending || staged;
         result.migration.destination = (
@@ -776,11 +845,10 @@ async function openFiles(
       }
     }
     async function edit(msg, signal) {
-      // A single tag edit can validate against the scoped read index.
-      const tagOnly = msg.windowed && paged && msg.op === 'syncTags';
-      if (!rowIds && !tagOnly) await refresh(true);
+      const scoped = msg.windowed && paged;
+      if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
-      let focus, error;
+      let focus, error, commands;
       try {
         const draft = proposal;
         proposal = undefined;
@@ -800,6 +868,7 @@ async function openFiles(
             'This draft is no longer available. Check Gyro access and try again.',
           );
           msg = {
+            windowed: msg.windowed,
             op: 'create',
             id: root,
             value: {
@@ -808,6 +877,22 @@ async function openFiles(
               description: msg.value.description,
             },
           };
+        }
+        if (scoped) {
+          dropModel();
+          commands =
+            msg.op === 'undo'
+              ? undo.at(-1)
+              : msg.op === 'redo'
+                ? redo.at(-1)
+                : msg.op === 'migrate'
+                  ? [{ op: 'migrate', id: (pending || staged)?.destination }]
+                  : [msg];
+          const subset = await editContext(db, scope, root, [
+            { id: shell.ids.library },
+            ...(commands ?? []),
+          ]);
+          await refresh(true, subset);
         }
         if (msg.op === 'draft') {
           const i = byId(msg.id);
@@ -857,24 +942,7 @@ async function openFiles(
             return { revision, focus: r.id, contentOnly: true, text };
           return { ...answer(r.id), text };
         }
-        if (tagOnly) {
-          requireOk(
-            !pending &&
-              !staged &&
-              !shell.builtins.has(msg.id) &&
-              msg.id !== root,
-          );
-          await projection();
-          const item = await db.get(
-            'SELECT tags FROM temp.atlas_nodes WHERE id=? AND version=0',
-            [msg.id],
-          );
-          requireOk(item);
-          recordUndo([
-            await syncTags(msg.id, msg.value, JSON.parse(item.tags)),
-          ]);
-          focus = msg.id;
-        } else if (msg.op === 'inspect') {
+        if (msg.op === 'inspect') {
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
@@ -883,8 +951,8 @@ async function openFiles(
             msg.value.urls,
             msg.value.folder,
             msg.id,
-            capacity - rows.length,
-            largeTrial ? capacity : 500,
+            capacity - (await size()),
+            progress,
           );
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
@@ -963,13 +1031,22 @@ async function openFiles(
       if (
         msg.windowed &&
         shell &&
-        (paged || (msg.op === 'migrate' && (await largeCollection())))
+        (paged ||
+          (['migrate', 'create', 'batch', 'duplicate'].includes(msg.op) &&
+            (await largeCollection())))
       ) {
         // Drop the mutation model before rebuilding the read projection.
         // A subsequent write revalidates against a fresh owner snapshot.
-        indexed = memoryMap = listFiles = rowIds = undefined;
-        rows = [];
-        notes.clear();
+        listFiles = memoryMap = undefined;
+        // A projection failure must never report a committed edit as failed.
+        if (
+          indexed &&
+          (error ||
+            !commands?.length ||
+            !(await indexed.update(commands, focus).catch(() => false)))
+        )
+          indexed = undefined;
+        dropModel();
         revision = randomUUID();
         paged = true;
       } else await refresh();
@@ -978,6 +1055,24 @@ async function openFiles(
     // The shelf and Files share this profile, scope, revision and undo history.
     // Resolve placement on every visit, including Back and Forward.
     async function navigate(packet) {
+      if (
+        !paged ||
+        !['create', 'mark', 'version', 'restoreVersion'].includes(packet.op)
+      )
+        return route(packet);
+      dropModel();
+      try {
+        const subset = await editContext(db, scope, root, [
+          { id: shell.ids.library },
+          { id: packet.op === 'create' ? packet.gardenId : packet.cruxId },
+        ]);
+        await refresh(true, subset);
+        return await route(packet);
+      } finally {
+        dropModel();
+      }
+    }
+    async function route(packet) {
       const { id, op, gardenId, cruxId, after } = packet;
       const reply = (result) => ({ v: 1, id, result });
       const unavailable = () => reply({ status: 'unavailable' });
@@ -1004,8 +1099,13 @@ async function openFiles(
         const original = detail.file === 'original';
         // A metadata-only response is always useful, including for a large
         // import. Only read small originals or a managed text note on demand.
-        if (note || (original && Number.isSafeInteger(detail.size) &&
-            detail.size >= 0 && detail.size <= 128 * 1024)) {
+        if (
+          note ||
+          (original &&
+            Number.isSafeInteger(detail.size) &&
+            detail.size >= 0 &&
+            detail.size <= 128 * 1024)
+        ) {
           try {
             const expected = await db.fileContentHead(cruxId);
             const saved = await db.readFileContent(
@@ -1015,10 +1115,14 @@ async function openFiles(
             const bytes = Buffer.from(saved.bytes);
             detail.size = bytes.length;
             const format = bytes.subarray(0, 8).toString('hex');
-            if (original && bytes.length <= 128 * 1024 &&
-                (format === '89504e470d0a1a0a' || format.startsWith('ffd8ff'))) {
+            if (
+              original &&
+              bytes.length <= 128 * 1024 &&
+              (format === '89504e470d0a1a0a' || format.startsWith('ffd8ff'))
+            ) {
               const mime = format.startsWith('ff') ? 'jpeg' : 'png';
-              detail.image = 'data:image/' + mime + ';base64,' + bytes.toString('base64');
+              detail.image =
+                'data:image/' + mime + ';base64,' + bytes.toString('base64');
             } else {
               const text = previewText(bytes);
               if (text !== null) {
@@ -1032,7 +1136,7 @@ async function openFiles(
         }
         return reply({ revision, detail });
       }
-      if (op === 'map' && paged) {
+      if (op === 'map' && (paged || advanced(packet.query))) {
         const atlas = await projection();
         if (typeof packet.query === 'string')
           return reply({
@@ -1050,7 +1154,7 @@ async function openFiles(
           revision,
         });
       }
-      if (!rowIds && op !== 'open') await refresh(true);
+      if (!rowIds && !paged && op !== 'open') await refresh(true);
       if (op === 'map' && packet.windowed && rows.length > 1024) {
         memoryMap ??= indexMap(
           await mapHome(db, scope, shell, rows, hidden, true),
@@ -1089,10 +1193,13 @@ async function openFiles(
         const created = await request({
           op: 'create',
           id: gardenId,
+          windowed: true,
           revision,
           value: { garden: true, title: packet.title },
         });
-        return created.error ? unavailable() : reply({ id: created.focus });
+        return created.error
+          ? unavailable()
+          : reply({ id: created.commandFocus ?? created.focus });
       }
       if (op === 'mark' || op === 'version' || op === 'restoreVersion') {
         if (
@@ -1154,7 +1261,10 @@ async function openFiles(
         proposal = undefined;
         notes.delete(cruxId);
         recordUndo([{ op: 'edit', id: cruxId, value: current.text }]);
-        await refresh();
+        if (paged) {
+          indexed = memoryMap = listFiles = undefined;
+          revision = randomUUID();
+        } else await refresh();
         return reply({ id: cruxId, revision });
       }
       const target = cruxId ?? gardenId ?? ids.home;

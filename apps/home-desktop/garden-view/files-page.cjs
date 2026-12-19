@@ -2,12 +2,13 @@
 // Page positions refer to the current authorized revision. Never send a raw
 // database cursor or a source path to the renderer.
 const { collectionFor } = require('./home-graph.cjs');
+const { advanced } = require('./library-search.cjs');
 const limit = 96;
 
 function filesPage(db, scope, shell, prefs, store, atlas) {
   const root = shell.filesRoot,
     builtin = [...shell.builtins.keys()];
-  let cached, total;
+  let cached, total, notice;
   async function note(id) {
     const expected = await db.fileContentHead(id);
     const result = await db.readFileContent(
@@ -39,6 +40,17 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     ]);
     if (cached !== key) {
       cached = undefined;
+      notice = undefined;
+      const refined = advanced(query) && !trash;
+      if (refined) {
+        const hits = await atlas.search(query, 0);
+        if (hits.progress) return { progress: hits.progress };
+        notice =
+          hits.hint ??
+          (hits.skipped
+            ? hits.skipped + ' unreadable or non-text items skipped'
+            : undefined);
+      }
       await db.run('DROP TABLE IF EXISTS temp.files_results');
       await db.run(
         'CREATE TEMP TABLE files_results(pos INTEGER PRIMARY KEY,id TEXT,parent TEXT,trashed INTEGER)',
@@ -67,14 +79,15 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
           !favorites &&
           !sort &&
           noPrefs &&
-          (query.startsWith('#') ||
+          (refined ||
+            query.startsWith('#') ||
             !(await db.get(
               'SELECT 1 FROM temp.atlas_nodes WHERE note=1 LIMIT 1',
             )))
         ) {
           // The common imports-only case can share Atlas's literal title
           // index. Notes also match body text and need the richer filter.
-          await atlas.search(input.query, 0);
+          if (!refined) await atlas.search(input.query, 0);
           total = (
             await db.run(
               `INSERT INTO temp.files_results(id,parent,trashed)
@@ -97,14 +110,14 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
           await db.run(
             'CREATE TEMP TABLE files_filtered(seq INTEGER PRIMARY KEY,id TEXT,parent TEXT,title TEXT,rank INTEGER)',
           );
-          const byTag = query.startsWith('#');
-          if (byTag) await atlas.search(query, 0);
+          const byTag = query.startsWith('#') || refined;
+          if (query && !refined) await atlas.search(query, 0);
           let after = 0;
           for (;;) {
             const part = await db.all(
               `SELECT seq,id,parent,title,note FROM temp.atlas_nodes
            WHERE seq>? AND version=0 AND id NOT IN (SELECT value FROM json_each(?))
-           ${byTag ? 'AND seq IN (SELECT seq FROM temp.atlas_hits)' : ''}
+           ${byTag ? 'AND seq IN (SELECT seq FROM temp.atlas_hits)' : query ? 'AND (note=1 OR seq IN (SELECT seq FROM temp.atlas_hits))' : ''}
            ${filtered ? '' : 'AND parent=?'} ORDER BY seq LIMIT 512`,
               filtered ? [after, builtin] : [after, builtin, folder],
             );
@@ -169,8 +182,8 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     const order = new Map(chain.map((r, i) => [r.id, i]));
     if (chain[0]?.id !== root) throw Error('Invalid Files root.');
     const raw = await db.all(
-      `SELECT c.id,c.title,c.description,c.kind,c.meta
-     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=j.value
+      `SELECT c.id,c.title,c.description,c.kind,c.meta,coalesce(s.children,0) children
+     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=j.value LEFT JOIN temp.atlas_summary s ON s.id=c.id
      WHERE c.author_id=? AND c.home_id=?`,
       [[...order.keys()], scope.authorId, scope.homeId],
     );
@@ -190,6 +203,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         title: c.title,
         ...(Array.isArray(meta?.tags) ? { tags: meta.tags } : {}),
         garden,
+        ...(garden ? { children: c.children } : {}),
         ...shell.capabilities(r.id, garden),
         description,
         trashed: !!r.trashed,
@@ -211,7 +225,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     return {
       rows,
       focus: id,
-      shelf: { start, total, limit, ids: page.map((r) => r.id) },
+      shelf: { start, total, limit, notice, ids: page.map((r) => r.id) },
     };
   }
   return list;

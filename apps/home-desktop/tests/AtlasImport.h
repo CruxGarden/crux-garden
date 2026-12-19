@@ -186,5 +186,27 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     spin(700);
     if (files.property("items").property("length").toInt()!=16) return 124;
     capture("Files");
+    files.property("up").callWithInstance(files);
+    spin(600);
+    if (files.property("host").property("currentId").toString()==wide.toString()) return 131;
+    files.property("stepPage").callWithInstance(files,{-1});
+    spin(600);
+    if (files.property("host").property("currentId").toString()!=wide.toString() ||
+        files.property("page").property("start").toInt()!=9984) return 132;
+    auto *field=manager->findChild<QObject *>("filesSearch");
+    if (!field) return 133;
+    field->setProperty("text","type:csv");
+    timer.restart();
+    while(files.property("page").property("total").toInt()!=25000 && timer.elapsed()<5000) spin(10);
+    if (files.property("page").property("total").toInt()!=25000) return 134;
+    if (QCoreApplication::arguments().contains("--atlas-tags")) {
+        field->setProperty("text","type:md #field-notes text:garden");
+        timer.restart();
+        while(files.property("page").property("total").toInt()!=1 && timer.elapsed()<5000) spin(10);
+        if (files.property("page").property("total").toInt()!=1 ||
+            files.property("items").property("length").toInt()!=1) return 135;
+        spin(500);
+        capture("Filtered");
+    }
     return 0;
 }

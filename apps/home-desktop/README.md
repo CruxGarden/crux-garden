@@ -46,7 +46,7 @@ Home is the installation's root Garden. The API supplies identities for Library,
 
 Try a note without an account or another device.
 
-1. Open **Apps → Files → + → New Crux**. Give it a name, write a note and choose **Create**. To organize several Cruxes, use **+ → New Garden**.
+1. Open **Apps → Files → + → New note**. Give it a name, write a note and choose **Create**. To organize several Cruxes, use **+ → New folder**.
 2. Open the note’s **… → Growth → Mark version**. Give the version a name and save it. Close the map, then use the note’s **… → Edit note** to make a change.
 3. Return to **Growth**, select the named version and choose **Read version**. Switch between **View current** and **View saved**. Choose **Restore → Restore note** to replace the text in the same Crux. If someone edits the note in the meantime, reopen the version and review the changes first.
 4. In Files, **More actions → Undo** reverses the restore during this session. The note and its marked versions survive restarts. Keep a separate backup of important work.
@@ -210,7 +210,7 @@ opens a draft at the root and waits for confirmation. No model runs.
 1. Open Films and select Across the Stillwater. Follow a gold line to the score.
    Use Back to return. Try finding Estuary through search and through Music.
 2. From **+**, create a Crux with a short note. Open it, edit it via **•••**
-   and choose **Make Garden**. Move another Crux inside. Open the first note
+   and choose **Convert to Garden**. Move another Crux inside. Open the first note
    again. Its contents and identity stay intact. Quit and reopen to verify.
 3. Pick Grid, List or Gallery for each Garden. Drag to order siblings, or use
    Move earlier and Move later. Drop onto an existing Garden to move inside.
@@ -279,9 +279,19 @@ can remain on disk after rollback. Physical power loss, storage exhaustion
 and collection of unused objects still require testing. Migrate uses the
 separate checkpoints described below.
 
+### Search in Atlas and Files
+
+Use the filter button beside the search field. The same text can combine several filters. Use `#field-notes` by itself in Atlas to explore a tag as a graph.
+
+- `type:folder`, `type:note`, `type:file` or an extension such as `type:csv` narrows the results.
+- `after:2026-01-01 before:2026-02-01` covers January in local time. The first date is inclusive. The second is exclusive. Use the imported modification date when available and the record update otherwise.
+- `type:md #field-notes text:garden` searches inside tagged Markdown files. Put `text:` last. Everything after it is one literal phrase, ignoring case.
+
+Content search covers notes and readable UTF-8 originals up to 128 KiB. The first scan reads verified content in short batches. Narrow the search first for faster results. A session cache holds up to 32 MiB of derived text and checks each current content root on reuse. Clearing the field stops requesting new batches. Files can select a page of siblings and move or copy them to a folder outside the page. Back and Forward use folder IDs and page offsets.
+
 ### Migrate on desktop
 
-Choose a destination Garden, then **+ → Migrate files** or **Migrate folder**.
+Choose a destination folder, then **+ → Import files** or **Import folder**.
 You can also drop regular files from one folder into Files.
 Review the destination and counts, then choose **Copy and verify**. Keep
 the source connected. Folders containing files become Gardens. Files become
@@ -309,8 +319,10 @@ folder checks, choose **Keep completed copies**. Review the destination,
 then select only the remaining files for a new job. Starting a new job
 reserves new identities.
 
-Use test copies. Limit each batch to 500 regular files from one folder or one
-folder tree, 32 MiB each. The profile holds 1,024 items including Trash. Empty
+Use test copies. **Import folder** walks an entire tree. **Import files**
+accepts up to 500 individual files from one directory. The current review
+limits are 32 MiB per file and 1 TiB per job. The desktop profile counts
+up to 250,000 entries including the Files root, folders and Trash. Empty
 folders, links, attributes, resource forks and permissions are outside this
 preview. Folder import skips dot-prefixed entries before descending into them.
 A skipped folder counts once. Individual files can be selected explicitly. Use a local
@@ -376,7 +388,7 @@ The script imports ten folders through the desktop migration service, closes the
 
 Append `10000` to the seed command to import 9,000 files and 1,000 Gardens. Use the new printed path in a separate trial build. The profile also contains 13 built-ins. Open **Atlas → Library**, try **Field recordings 2017 → Aurora**, and search **First light**. Expect 891 hits with their containing folders. **Specimen 99** takes you to a different branch. **Research library 2026** contains 99 files directly. **Workshops 2026** adds another level.
 
-For profiles above 1,024 personal rows, Atlas asks the local service for a branch by identity. The [index](garden-view/map-window.cjs) retains the path back, nearby branches and counts. A halo of small dots represents unopened contents. Select the parent pearl to explore them. The rail pages through 24 connections or search hits at a time. A parent can appear as an additional Gate. Turning a page keeps the camera fixed when all the siblings fit.
+For profiles above 1,024 personal rows, Atlas asks the local service for a branch by identity. The [index](garden-view/map-window.cjs) retains the path back, nearby branches and counts. A halo of small dots represents unopened contents. Select the parent pearl to explore them. The rail pages through 24 connections or search hits at a time. The parent appears separately under Up. Turning a page keeps the camera fixed when all the siblings fit.
 
 On the GPU, nearby pearls use individual controls. A shared mesh draws distant points. The simulation runs on hubs. Smaller profiles keep their full graph in Atlas. Software rendering and very complex layouts fall back to a smaller neighborhood.
 
@@ -394,7 +406,11 @@ done
 
 Use the same CMake steps above with this new trial path, in a fresh build directory. Launch with `--check-atlas-import --atlas-grabs --atlas-tags --midnight --calm --silent` from a writable output directory. Omit `--atlas-tags` if you skipped the tags step. The [native check](tests/AtlasImport.h) measures frame swaps separately from captures. Allow the window to stay visible. Press **B → Library → Expeditions** for normal exploration. Try **Research library 2026** for 10,000 siblings or search **First light** for 9,000 hits.
 
-Trial mode allows 120,000 total rows. Normal previews retain the 500-file review and 1,024-row limits. The folder trial bounds individual files at 32 MiB and their total at 1 TiB. Above 10,000 personal rows, the local service primes temporary SQLite indexes. Qt requests 24 Atlas results or 96 Files entries plus context, resolving selection by identity. This is a desktop trial. Large edits can still hydrate the full model and rebuild indexes. Check physical hardware, failures during import and larger media before raising public limits.
+The harness pins a disposable profile and adds measurement commands. It uses the same storage limits and packaged local service as ordinary Home. Above 10,000 personal rows the owner primes temporary SQLite indexes. Qt requests 24 Atlas results or 96 Files entries plus context. Move and copy destinations page separately. Common edits refresh affected entries. Complex changes can rebuild the projection. Copying a tree still loads that subtree.
+
+After verification, optionally run `node apps/home-desktop/tests/atlas-import.cjs "$trial" bulk` on a disposable fixture. It moves, duplicates and trashes 96 files, undoes the operations and reopens the database. The duplicate records remain in Trash. The Home build applies a [small API extension](../../tools/home-runtime/batch-trash.patch) to verified private copies of two pinned modules. It checks protected references together before grouped Trash writes in the same owner transaction. The original package remains untouched. Retire the patch when the upstream API supplies a batch command.
+
+On macOS a regular profile lives in `~/Library/Application Support/Crux Garden Home/Home-v1/`. `files.db` stores the library and its content references. The `objects/` directory holds hash-named content and manifests. Import copies originals. Use **Export copy** to retrieve named files. Close Home and back up the whole profile together. Editing or deleting individual objects can break multiple files or versions.
 
 ### Navigate by tag
 

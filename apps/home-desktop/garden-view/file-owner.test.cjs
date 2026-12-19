@@ -322,7 +322,11 @@ async function interruptedOwner() {
       const garden = Object.create(services.garden);
       const lifecycle = Object.create(services.lifecycle);
       interrupt(garden, 'move');
-      interrupt(lifecycle, 'setTrashed');
+      // Stop on the first actual write inside either Trash path.
+      if (lifecycle.trashMany) {
+        lifecycle.repository = Object.create(services.lifecycle.repository);
+        interrupt(lifecycle.repository, 'setTrashed');
+      } else interrupt(lifecycle, 'setTrashed');
       interrupt(lifecycle, 'create');
       return operation({ ...services, garden, lifecycle });
     });
@@ -1221,9 +1225,12 @@ test('paged migration persists one compact checkpoint and detects changed invent
       'Same bytes',
     );
   const pause = new AbortController();
-  const open = (large, progress) =>
-    openFiles(api, dir, progress, undefined, false, large);
-  let owner = await open(false);
+  const open = (progress) => openFiles(api, dir, progress, undefined, false);
+  const reviewed = [];
+  let owner = await open((n, total) => {
+    if (!total) reviewed.push(n);
+    else if (n === 256) pause.abort();
+  });
   let state = await owner.request({ op: 'read' });
   const id = state.rows[0].id;
   const send = async (op, signal) => {
@@ -1239,15 +1246,10 @@ test('paged migration persists one compact checkpoint and detects changed invent
     return state;
   };
   try {
-    assert.match((await send('inspect')).error, /500/);
-    await owner.close();
-    owner = await open(true, (n) => {
-      if (n === 256) pause.abort();
-    });
-    await send('read');
     await send('inspect');
     assert.ifError(state.error);
     assert.equal(state.migration.count, 515);
+    assert.deepEqual(reviewed, [256, 512]);
     assert.equal(state.migration.names.length, 4);
     await send('migrate', pause.signal);
     assert.ifError(state.error);
@@ -1270,7 +1272,7 @@ test('paged migration persists one compact checkpoint and detects changed invent
       next = join(stage, 'page-1');
     const saved = fs.readFileSync(next);
     fs.writeFileSync(next, '[]');
-    owner = await open(true);
+    owner = await open();
     await send('read');
     assert.match((await send('migrate')).error, /inventory changed/);
     assert.equal(state.migration.completed, 256);
@@ -1461,4 +1463,280 @@ test('Atlas indexes shared tags across parents and pages the tag directory', () 
   assert.deepEqual(atlas.tagIndex(0).items[0], { label: 'shared', uses: 30 });
   assert.equal(atlas.search('#SHARED', 24).items.length, 6);
   assert.equal(atlas.search('#share', 0).total, 0);
+});
+
+test('the ordinary owner pages edits, folder destinations and content filters beyond 10,000 items', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const base = temp(t),
+    dir = join(base, 'profile');
+  fs.mkdirSync(dir);
+  const open = () => openFiles(api, dir, undefined, undefined, false);
+  let owner = await open();
+  const root = (await owner.request({ op: 'read' })).rows[0].id;
+  await owner.close();
+  // Fixture only: use the same pinned schema as atlas-scale.cjs. All subsequent
+  // creates, imports, reads and mutations use the regular owner and real bytes.
+  const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  try {
+    const now = new Date().toISOString();
+    const rows = Array.from({ length: 10030 }, (_, i) => [
+      randomUUID(),
+      randomUUID(),
+      'Item ' + i,
+      i < 30 ? 'garden' : 'page',
+    ]);
+    await db.run(
+      `INSERT INTO cruxes(id,slug,title,kind,author_id,home_id,meta,created,updated)
+      SELECT j.value->>0,j.value->>0,j.value->>2,j.value->>3,c.author_id,c.home_id,'{}',?,?
+      FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
+      [now, now, rows, root],
+    );
+    await db.run(
+      `INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,created,updated)
+      SELECT j.value->>1,c.id,j.value->>0,'garden','membership',c.author_id,c.home_id,?,?
+      FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
+      [now, now, rows, root],
+    );
+  } finally {
+    await db.close();
+  }
+  owner = await open();
+  t.after(() => owner.close());
+  let state;
+  const send = async (
+    op = 'read',
+    id = root,
+    value,
+    shelf = {},
+    extra = {},
+  ) => {
+    const reply = await owner.request({
+      op,
+      id,
+      value,
+      shelf,
+      revision: state?.revision,
+      windowed: true,
+      ...extra,
+    });
+    assert.ifError(reply.error);
+    assert.ok(reply.shelf && reply.rows.length < 150);
+    state = reply;
+    return reply.commandFocus;
+  };
+  const map = async (params) =>
+    (
+      await owner.navigate({
+        op: 'map',
+        id: 1,
+        v: 1,
+        windowed: true,
+        ...params,
+      })
+    ).result;
+  const find = async (query) => {
+    let hits;
+    for (let i = 0; i < 100; i++) {
+      hits = (await map({ query })).hits;
+      if (!hits.progress) return hits.items.map((r) => r.id);
+    }
+    assert.fail('search did not finish');
+  };
+  await send();
+  assert.equal(state.shelf.total, 10030);
+  const folders = async (start) =>
+    (
+      await owner.request({
+        op: 'folders',
+        id: root,
+        windowed: true,
+        revision: state.revision,
+        start,
+        exclude: [],
+      })
+    ).directory;
+  const a = (await folders(0)).items[0].id,
+    b = (await folders(24)).items[0].id;
+  assert.notEqual(a, b);
+  const note = await send('create', a, {
+    garden: false,
+    title: 'Red wood',
+    description: 'Amber needle',
+  });
+  assert.deepEqual(await find('text:amber needle'), [note]);
+  await send('syncTags', note, { labels: ['cedar', 'green'] });
+  assert.deepEqual(await find('type:note #cedar #green text:needle'), [note]);
+  await send('edit', note, 'Spring bud');
+  assert.deepEqual(await find('text:amber needle'), []);
+  await send('rename', note, { title: 'Old trees' });
+  assert.deepEqual(await find('Red wood'), []);
+  assert.deepEqual(await find('old trees'), [note]);
+  await send('read', root, null, { query: '#green type:note text:spring' });
+  assert.deepEqual(state.shelf.ids, [note]);
+  assert.equal((await map({ focus: a })).window.total, 1);
+  const second = await send('create', a, {
+    garden: false,
+    title: 'Second',
+    description: 'Fern',
+  });
+  const group = [note, second];
+  await send('batch', a, { op: 'move', ids: group, to: b });
+  assert.equal((await map({ focus: a })).window.total, 0);
+  assert.deepEqual((await map({ focus: b })).window.ids, group);
+  const stale = state.revision;
+  await send('undo');
+  assert.deepEqual((await map({ focus: a })).window.ids, group);
+  await send('redo');
+  const rejected = await owner.request({
+    op: 'trash',
+    id: b,
+    revision: stale,
+    windowed: true,
+  });
+  assert.match(rejected.error, /changed/);
+  state = rejected;
+  await send('batch', b, { op: 'duplicate', ids: group, to: a });
+  assert.equal((await find('text:spring')).length, 2);
+  await send('undo');
+  assert.deepEqual(await find('text:spring'), [note]);
+  await send('trash', b);
+  assert.deepEqual(await find('#green type:note'), []);
+  assert.deepEqual(await find('text:spring'), []);
+  await send('undo');
+  assert.deepEqual(await find('text:spring'), [note]);
+  const path = join(base, 'sample.md');
+  fs.writeFileSync(path, 'Remember the orchard.');
+  await send('inspect', a, { urls: [url(path)], folder: false });
+  assert.equal(state.migration.count, 1);
+  await send('migrate', a);
+  const items = await find(
+    'type:md after:2000-01-01 before:2100-01-01 text:orchard',
+  );
+  assert.equal(items.length, 1);
+  assert.deepEqual(await find('type:pdf text:orchard'), []);
+  await owner.close();
+  owner = await open();
+  await send();
+  assert.deepEqual(await find('text:orchard'), items);
+  assert.deepEqual(await find('type:note #cedar text:spring'), [note]);
+  assert.deepEqual((await map({ focus: b })).window.ids, group);
+  const route = async (op, args) =>
+    (
+      await owner.navigate({
+        id: 2,
+        v: 1,
+        op,
+        revision: state.revision,
+        ...args,
+      })
+    ).result;
+  const created = await route('create', {
+    gardenId: root,
+    title: 'New canopy',
+  });
+  assert.ok(created.id);
+  await send();
+  assert.deepEqual(await find('new canopy'), [created.id]);
+  const { snapshotId } = await route('mark', {
+    cruxId: note,
+    title: 'First bud',
+  });
+  assert.ok(snapshotId);
+  await send('edit', note, 'Summer leaf');
+  const version = await route('version', { cruxId: note, snapshotId });
+  assert.equal(version.text, 'Spring bud');
+  assert.equal(version.current, 'Summer leaf');
+  assert.equal(
+    (await route('restoreVersion', { cruxId: note, snapshotId })).id,
+    note,
+  );
+  await send();
+  assert.deepEqual(await find('type:note text:spring bud'), [note]);
+  await send('undo');
+  assert.deepEqual(await find('type:note text:summer leaf'), [note]);
+});
+
+test('a hard stop between inventory pages resumes the ordinary folder import exactly once', async (t) => {
+  const dir = temp(t),
+    source = temp(t);
+  for (let i = 0; i < 520; i++)
+    fs.writeFileSync(
+      join(source, String(i).padStart(3, '0') + '.txt'),
+      'seed ' + i,
+    );
+  async function interruptedPage() {
+    const [, runtime, code, folder, path] = process.argv;
+    const owner = await require(code).openFiles(
+      runtime,
+      folder,
+      undefined,
+      undefined,
+      false,
+    );
+    const { LocalGraphRuntime } = require(runtime);
+    const state = await owner.request({ op: 'read', windowed: true });
+    const id = state.rows[0].id;
+    const plan = await owner.request({
+      op: 'inspect',
+      windowed: true,
+      id,
+      revision: state.revision,
+      value: {
+        folder: true,
+        urls: [require('node:url').pathToFileURL(path).href],
+      },
+    });
+    if (plan.error) throw Error(plan.error);
+    const original = LocalGraphRuntime.prototype.createCrux;
+    let count = 0;
+    LocalGraphRuntime.prototype.createCrux = async function (...args) {
+      const result = await original.apply(this, args);
+      if (++count === 257) process.kill(process.pid, 'SIGKILL');
+      return result;
+    };
+    await owner.request({
+      op: 'migrate',
+      id,
+      revision: plan.revision,
+      windowed: true,
+    });
+    throw Error('Expected an interruption');
+  }
+  const child = require('node:child_process').spawnSync(
+    process.execPath,
+    [
+      '-e',
+      '(' +
+        interruptedPage.toString() +
+        ')().catch(e=>{console.error(e);process.exit(1)})',
+      api,
+      require.resolve('./file-owner.cjs'),
+      dir,
+      source,
+    ],
+    { timeout: 60000, encoding: 'utf8' },
+  );
+  assert.ifError(child.error);
+  assert.ok(
+    child.signal === 'SIGKILL' ||
+      (process.platform === 'win32' && child.status === 1),
+    child.stderr,
+  );
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  t.after(() => owner.close());
+  const state = await owner.request({ op: 'read', windowed: true });
+  assert.equal(state.migration.completed, 256);
+  const done = await owner.request({
+    op: 'migrate',
+    windowed: true,
+    id: state.rows[0].id,
+    revision: state.revision,
+  });
+  assert.ifError(done.error);
+  assert.equal(done.migration, null);
+  const imported = done.rows.filter((r) => r.file === 'original');
+  assert.equal(new Set(imported.map((item) => item.title)).size, 520);
+  assert.equal(imported.length, 520);
+  assert.equal(fs.readdirSync(source).length, 520);
+  assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
 });

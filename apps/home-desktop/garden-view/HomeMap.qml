@@ -68,6 +68,7 @@ GardenView {
             garden:r.garden,group:source[r.parent]?.title || "Home"}))
         projectTopic({query:query.text,start:offset,base,total:matches.length,items})
     }
+    readonly property bool remoteSearch: !!branchPage || filters.filtering
     readonly property bool finding: !!query.text.trim()
     readonly property var paging: finding ? hits : branchPage
     readonly property bool pages: !!paging && paging.total>24
@@ -84,11 +85,12 @@ GardenView {
         else browse(currentId,start)
     }
     function searchPage(offset) {
-        if (!branchPage || !finding) return
+        if (!finding || !enabled) return
+        if (!remoteSearch) return
         if (loading) { lookup.restart(); return }
         request({op:"map",windowed:true,query:query.text,topic:true,offset})
     }
-    Timer { id:lookup; interval:100; onTriggered:atlas.searchPage(0) }
+    Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 140; onTriggered:atlas.searchPage(0) }
     function selectResult(item) {
         if (!item || !available) return
         if (item.label) {
@@ -191,7 +193,7 @@ GardenView {
                 group:r.group,title:r.title,id:r.id,index:first+i+1}))
         }
         const topics=(selected.tags||[]).map(label=>tagRow({label}))
-        if (branchPage) {
+        if (branchPage || (q && filters.filtering)) {
             if (q) return hits?.query===query.text ? hits.items.map(r=>r.label?tagRow(r):({
                 group:r.group,title:r.title,id:r.id,index:byIdentity.get(r.id) ?? -1})) : []
             const pageIds=new Set(branchPage.ids)
@@ -301,7 +303,8 @@ GardenView {
         // Let the next display tick advance it, once, alongside the scene.
         if (!retained || immediate) tick(0)
         const q=query.text.trim()
-        if (!branchPage && q.startsWith("#") && q.length>1) localTopic(0)
+        if (q && remoteSearch) lookup.restart()
+        else if (!branchPage && q.startsWith("#") && q.length>1) localTopic(0)
     }
     function refreshBranch() {
         const id=inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId
@@ -361,7 +364,11 @@ GardenView {
             if(data.hits) {
                 if (data.hits.query===query.text && atlas.revision===data.revision) {
                     if(data.hits.base!==undefined) atlas.projectTopic(data.hits)
-                    else atlas.hits=data.hits
+                    else {
+                        atlas.hits=data.hits
+                        if (data.hits.progress) lookup.restart()
+                        else if (data.hits.skipped) atlas.feedback=data.hits.skipped+" unreadable or non-text items skipped"
+                    }
                     list.positionViewAtBeginning()
                 } else if (atlas.revision!==data.revision) atlas.refreshBranch()
             }
@@ -460,7 +467,11 @@ GardenView {
             placeholderText:"Find or #tag"; Accessible.name:placeholderText
             font.family:atlas.mood.family; font.pixelSize:16
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
-            leftPadding:14; rightPadding:14
+            leftPadding:14; rightPadding:40; maximumLength:320
+            LibraryFilters {
+                id:filters; objectName:"atlasFilters"; host:atlas; field:query
+                anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter
+            }
             background:Rectangle {
                 radius:height/2; color:atlas.mood.well
                 border.width:query.activeFocus?1:0; border.color:atlas.mood.focus
@@ -468,19 +479,17 @@ GardenView {
             onTextChanged: {
                 atlas.leaveTopic()
                 atlas.hits=null
-                if (atlas.branchPage && query.text.trim()) lookup.restart()
-                else {
-                    lookup.stop()
-                    if (!atlas.branchPage && text.trim().length>1 && text.trim().startsWith("#"))
-                        atlas.localTopic(0)
-                }
+                lookup.stop()
+                if (!atlas.branchPage && /^#[a-z0-9-]+$/i.test(text.trim())) atlas.localTopic(0)
+                else if (text.trim()) lookup.restart()
             }
             onAccepted:atlas.activate(atlas.results[0])
         }
         Caption {
             x:22; y:98; height:36; width:parent.width-44
-            visible:atlas.available && atlas.finding && (!atlas.branchPage || !!atlas.hits) && !atlas.results.length
-            text:query.text.trim()==="#"?"Add tags in Files":"No matches"
+            visible:atlas.finding && (!atlas.remoteSearch || !!atlas.hits) && !atlas.results.length
+            text:atlas.hits?.progress ? "Searching  "+atlas.hits.progress.done+" of "+atlas.hits.progress.total :
+                atlas.hits?.hint || (query.text.trim()==="#"?"Add tags in Files":"No matches")
         }
         Row {
             id: pager

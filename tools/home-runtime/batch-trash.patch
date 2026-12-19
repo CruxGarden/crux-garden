@@ -1,0 +1,64 @@
+--- a/crux-lifecycle.repository.js
++++ b/crux-lifecycle.repository.js
+@@ -86,6 +86,8 @@
+     }
+     async references(id) {
+         try {
++            // Each query only needs to find one protected member to reject the batch.
++            const selection = JSON.stringify(Array.isArray(id) ? id : [id]);
+             const history = await this.db.query().raw(`
+     WITH RECURSIVE roots(id) AS (
+       SELECT json_extract(p.value, '$.workspace.parentId') FROM edit_history h, json_each(h.checkpoints) p
+@@ -109,9 +111,9 @@
+     ), ancestry(id) AS (
+       SELECT id FROM roots WHERE id IS NOT NULL
+       UNION SELECT links.parent FROM links JOIN ancestry ON links.child = ancestry.id WHERE links.parent IS NOT NULL
+-    ) SELECT id FROM ancestry WHERE id = ? LIMIT 1`, [id]);
++    ) SELECT id FROM ancestry WHERE id IN (SELECT value FROM json_each(?)) LIMIT 1`, [selection]);
+             const shared = await this.db.query().raw(`WITH refs(origin, target) AS (${historyReferences})
+-    SELECT c.id FROM cruxes c WHERE c.id = ? AND c.kind = 'snapshot' AND (
++    SELECT c.id FROM cruxes c WHERE c.id IN (SELECT value FROM json_each(?)) AND c.kind = 'snapshot' AND (
+       (SELECT COUNT(DISTINCT source_id) FROM dimensions
+         WHERE target_id = c.id AND type = 'growth') > 1
+       OR EXISTS (SELECT 1 FROM dimensions d WHERE d.target_id = c.id AND (
+@@ -120,12 +122,12 @@
+       OR EXISTS (SELECT 1 FROM refs r WHERE r.target = c.id AND r.origin != c.id
+         AND r.origin NOT IN (SELECT source_id FROM dimensions
+           WHERE target_id = c.id AND type = 'growth'))
+-    )`, [id]);
++    ) LIMIT 1`, [selection]);
+             const mood = await this.db
+                 .query()('dimensions as d')
+                 .join('cruxes as c', 'c.id', 'd.source_id')
++                .whereRaw('d.target_id IN (SELECT value FROM json_each(?))', [selection])
+                 .where({
+-                'd.target_id': id,
+                 'd.type': 'graft',
+                 'd.kind': 'mood',
+                 'c.kind': 'garden',
+--- a/crux-lifecycle.service.js
++++ b/crux-lifecycle.service.js
+@@ -70,6 +70,23 @@
+         if (refs.shared)
+             throw new common_1.ConflictException('This snapshot is shared or referenced by other work.');
+     }
++    // Called only inside one LocalGraphRuntime transaction. No writes
++    // until every identity and the complete reference set have passed.
++    async trashMany(selection) {
++        const ids = [...selection];
++        if (!ids.length || ids.some(id => typeof id !== 'string' || !id)
++            || new Set(ids).size !== ids.length)
++            throw new common_1.BadRequestException('Expected distinct Crux identities');
++        await this.protectEntry(ids);
++        for (const id of ids) {
++            const state = this.unwrap(await this.repository.inspect(id));
++            if (state.copy || !state.crux || state.crux.deleted !== null)
++                throw new common_1.ConflictException('Expected a live Crux');
++        }
++        await this.assertUnreferenced(ids);
++        for (const id of ids)
++            this.unwrap(await this.repository.setTrashed(id, true));
++    }
+     async setTrashed(id, trashed) {
+         if (trashed)
+             await this.protectEntry([id]);

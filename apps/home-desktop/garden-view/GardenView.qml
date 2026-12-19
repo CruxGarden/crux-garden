@@ -274,6 +274,7 @@ Rectangle {
     }
     function step(direction) {
         if (expanded) { showCrux(false); return }
+        if (fileMode && !navigator && files.page) { files.stepPage(direction); return }
         if (cursor+direction<0 || cursor+direction>=journal.length) return
         let at=cursor+direction
         while(at>=0 && at<journal.length && Library.hidden(rows,journal[at])) at+=direction

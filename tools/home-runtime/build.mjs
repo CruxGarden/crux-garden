@@ -1,6 +1,11 @@
 // Built once on the source runner. CMake installs the target's native addon.
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import {
+  mkdtempSync,
+  rmSync,
   cpSync,
   readFileSync,
   readdirSync,
@@ -27,7 +32,47 @@ const common = {
   keepNames: true,
   metafile: true,
 };
+// Temporary Home extension to the pinned local API. Patch private copies
+// only, retaining the package's imports and original dependency provenance.
+const patch = join(import.meta.dirname, 'batch-trash.patch');
+const scratch = mkdtempSync(join(tmpdir(), 'home-runtime-'));
+const overrides = new Map();
+try {
+  for (const name of [
+    'crux-lifecycle.repository.js',
+    'crux-lifecycle.service.js',
+  ]) {
+    const file = join(api, 'dist/src/local', name);
+    if (
+      createHash('sha256').update(readFileSync(file)).digest('hex') !==
+      provenance.files['src/local/' + name]
+    )
+      throw Error('Local API source changed: ' + name);
+    cpSync(file, join(scratch, name));
+    overrides.set(file, join(scratch, name));
+  }
+  execFileSync('git', ['apply', '--no-index', patch], { cwd: scratch });
+  for (const [file, copy] of overrides)
+    overrides.set(file, readFileSync(copy, 'utf8'));
+  cpSync(patch, join(out, 'batch-trash.patch'));
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
 const backend = await build({
+  plugins: [
+    {
+      name: 'home-batch-trash',
+      setup(builder) {
+        builder.onLoad(
+          { filter: /crux-lifecycle\.(repository|service)\.js$/ },
+          ({ path }) =>
+            overrides.has(path)
+              ? { contents: overrides.get(path), loader: 'js' }
+              : undefined,
+        );
+      },
+    },
+  ],
   ...common,
   entryPoints: [join(api, 'dist/src/local/index.js')],
   outfile: join(out, 'index.js'),

@@ -16,6 +16,8 @@ The 40 selected images are HTML/CSS design mockups using native Gyro artwork and
 
 ## Decisions to carry forward
 
+- **Files and Atlas.** Use familiar file and folder language for managing documents. Keep Convert to Garden as an explicit action. Atlas retains Graph and Meta. Keep filters discoverable beside search in both places, with a visible editable query and one way to clear it. Preserve the current folder and page through navigation. Let the query use the full width on a narrow Files shelf.
+
 - **A quiet place.** Keep the camera close to the growths, with soft foreground shapes, a few sharply resolved petals and no visible horizon. Leave room for text and Gyro. Keep leaves off the rings. Omit clouds, rays and stars.
 - **One Gyro.** The animated Gyro is the only mark on Home. Keep the clock, settings and search together at upper right. Omit the additional mark and wordmark in that group. Reserve the Cormorant Garamond wordmark for brand lockups. Replacing the installed app icon is a separate decision.
 - **Atlas.** The round globe is a global overlay button. Keep it visually separate from the current location. Keep the sidebar stable when switching between Graph and Meta. Only Graph shows the 2D and 3D switch. Preserve that choice when returning from Meta. Meta shows details and a preview when available.

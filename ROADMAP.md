@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Desktop first](apps/home-desktop/README.md#atlas-with-100000-files).** The normal Qt owner completed the 100,000-file import. Atlas and Files now share filters, paged destinations and scoped edits. Keep Parity feature work on hold until the desktop experience is complete. Address [storage efficiency and remaining checks](#large-personal-imports) first. Local builds only.
+
 **December 18 · [Location trial](apps/home-desktop/README.md#one-home-installation).** The Qt header keeps the Atlas globe and shows at most a parent and current location. Choose the parent to go up. The frosted name opens Home, Library, Apps and further ancestors. Atlas calls the two directions Up and Contents. Keep the API vocabulary and the Files workflow intact.
 
 **December 18 · [Atlas views](apps/home-desktop/README.md#meta-in-atlas).** A globe left of Home opens Atlas across the primary tabs. Graph and Meta are the two Atlas views. Only Graph shows the 2D and 3D switch. Meta shows details and previews while keeping the graph camera, dimension and branch. Browse changes branch. Open visits the destination.
@@ -230,7 +232,11 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 
 ## Large personal imports
 
-**Current trial.** [Migration](apps/home-desktop/garden-view/migrate.cjs) reviews a directory at a time and stores checksummed inventory pages and a progress checkpoint. The [owner](apps/home-desktop/garden-view/file-owner.cjs) primes temporary SQLite indexes for large collections. The isolated 100,000-file test passed a clean interruption, restart, path and byte checks, paging and exact tag navigation. Still test loss of power, space exhaustion, large media, concurrent browsing, permission changes, client cancellation, deep trees, less capable hardware and sustained edits.
+**Desktop checkpoint, December 18.** Use the same owner policy in a normal installation and an isolated test. 250,000 Files entries including Trash is a preview safeguard, not a verified capacity. Standard import, restart, exact content checks, grouped edits, scoped Growth, multi-tag, type, date and text filters, and page history now have local coverage. Keep the desktop as the reference. Daniel explicitly deferred cross-platform feature work in Parity until Atlas and file management are fully implemented. No public release.
+
+**Storage study.** 100,000 tiny generated documents used 964.8 MB allocated for the current library alone on APFS. In a separate database, a WITHOUT ROWID table with a binary SHA-256 primary key and blob payload reduced the equivalent total to 201.3 MB including the unchanged metadata DB. All 199,001 hashes checked after reopening. This is an experiment only. Evaluate a small-object store, keeping large objects as files. Preserve content hashes, immutable histories, owner-only access and the ability to back up and restore. Test durability across blob publication, owner commits, low disk, interrupted writes and updates, including existing profiles, before changing the format. Revisit the remaining 149.7 MB metadata footprint and measure mixed media. Do not infer savings for large media from this fixture.
+
+**Earlier trial.** [Migration](apps/home-desktop/garden-view/migrate.cjs) reviews a directory at a time and stores checksummed inventory pages and a progress checkpoint. The [owner](apps/home-desktop/garden-view/file-owner.cjs) primes temporary SQLite indexes for large collections. The isolated 100,000-file test passed a clean interruption, restart, path and byte checks, paging and exact tag navigation. Still test loss of power, space exhaustion, large media, concurrent browsing, permission changes, client cancellation, deep trees, less capable hardware and sustained edits.
 
 **Tags as personal navigation.** Store tags on the Crux regardless of content type. Preserve identity, placement and explicit Grafts. Use one label vocabulary across notes, file imports, Gardens and future user-owned apps. Respect permissions on managed destinations. Atlas lists tags, counts and results. A tag opens a temporary graph with the tag at the center. Follow a pearl back to the corresponding Crux or return to the prior branch. Saved multi-tag views, backlinks and curated reading paths are potential next steps for personal knowledge management, Zettelkasten and digital gardens.
 

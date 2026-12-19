@@ -128,12 +128,7 @@ public:
                              args.contains("--gyro-files-read-only") ? "search" : "drafts";
 #ifdef HOME_SERVICE
         const bool check=args.contains("--files-check") || args.contains("--home-files-check");
-#ifdef HOME_GARDEN_TRIAL
-        const QString mode="large-trial";
-#else
-        const QString mode="home";
-#endif
-        child.start(node,{"--jitless",host,directory,access,check ? QString("check") : mode});
+        child.start(node,{"--jitless",host,directory,access,check ? QString("check") : QString("home")});
 #else
         child.start(node,{host,runtime,directory,access});
 #endif

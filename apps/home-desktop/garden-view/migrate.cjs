@@ -114,9 +114,11 @@ async function inspect(
   urls,
   folder,
   destination,
-  limit = 1024,
-  fileLimit = 500,
+  limit,
+  progress = idle,
 ) {
+  if (!Number.isSafeInteger(limit) || limit < 1)
+    throw Error('Library is full.');
   const paths = urls.map(fileURLToPath);
   if (
     !paths.length ||
@@ -160,8 +162,6 @@ async function inspect(
   }
   try {
     for await (const f of files) {
-      if (job.count >= fileLimit)
-        throw Error('Choose up to ' + fileLimit + ' files for this preview.');
       if (f.size > 32 * 1024 * 1024)
         throw Error('Choose files up to 32 MiB each.');
       job.bytes += f.size;
@@ -175,7 +175,9 @@ async function inspect(
       parents.length = depth;
       const missing = parts.length - depth;
       if (job.length + missing + 1 > limit)
-        throw Error('That exceeds the item preview limit.');
+        throw Error(
+          'Not enough room in this library. Each file and folder counts as one item.',
+        );
       // Keep each new ancestor together with its first leaf.
       if (entries.length + missing + 1 > pageSize) flush();
       while (depth < parts.length) {
@@ -202,6 +204,7 @@ async function inspect(
       });
       job.length += missing + 1;
       job.count++;
+      if (job.count % pageSize === 0) progress(job.count, 0);
       if (job.names.length < 4) job.names.push(title);
     }
     if (!job.count) throw Error('Choose at least one file.');
