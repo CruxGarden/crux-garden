@@ -18,7 +18,8 @@ Rectangle {
     readonly property real routeOffset: (1-routeProgress)*Palette.daylight.lift
     readonly property bool immediate: systemStill || fixedClock
     component PaneMotion: RouteMotion { kind: RouteMotion.Pane; instant: win.immediate }
-    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 }
+    property bool showPreview: false
+    PaneMotion { id: graphMotion; presented: win.layoutMode!==0 && !win.showPreview }
     PaneMotion { id: browserMotion; presented: win.layoutMode!==2 }
     PaneMotion { id: sideMotion; presented: win.reversed }
     readonly property real graphReveal: graphMotion.progress
@@ -154,6 +155,8 @@ Rectangle {
         dirty=true
     }
     function switchView(d) {
+        showPreview=navigator && d===0
+        if (showPreview) { releaseNode(); hot=-1; return }
         if (dimensions===d || (d!==2 && d!==3)) return
         const wasOverview=overview
         stopOrbit()
@@ -311,7 +314,7 @@ Rectangle {
     onHeightChanged:dirty=true
     function tick(delta) {
         if (!paused) seconds+=delta
-        if (fileMode && graphReveal===0) return
+        if ((fileMode || navigator) && graphReveal===0) return
         if (!mapIds.includes(current)) return
         updateGeometry()
         if (!flat && !paused && !expanded) {

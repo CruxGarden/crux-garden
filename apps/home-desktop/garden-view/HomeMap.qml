@@ -125,7 +125,54 @@ GardenView {
     readonly property var neighbors: selected.neighbors || []
     readonly property bool narrow: width<800
     readonly property bool available: !!revision && !loading
+    // Preview keeps the current branch and camera intact. The highlighted row
+    // can even be a search hit outside the loaded graph.
+    property string highlightedId: ""
+    property var detail: null
+    property bool previewFailed: false
+    readonly property string previewId: {
+        if (!showPreview || !enabled || !available) return ""
+        if (highlightedId) return highlightedId
+        if (inTopic || finding && query.text.trim()!=="#") return rowId(results[0])
+        return currentId
+    }
+    readonly property string previewKey: previewId ? revision+"|"+previewId : ""
+    function rowId(item) {
+        return !item || item.label ? "" : item.id || rows[item.index]?.id || ""
+    }
+    function highlight(item) {
+        if (!showPreview || !item) return
+        if (item.label) { highlightedId=""; return }
+        const index=results.indexOf(item)
+        if (index>=0 && list.currentIndex!==index) list.currentIndex=index
+        highlightedId=rowId(item)
+    }
+    function activate(item) {
+        if (!showPreview || item?.label) { selectResult(item); return }
+        highlight(item)
+        if (detail?.id===previewId) openSelection()
+    }
+    onResultsChanged: highlightedId=""
+    onShowPreviewChanged: if (!showPreview) highlightedId=""
+    onPreviewKeyChanged: {
+        detail=null
+        previewFailed=false
+        inspectDelay.stop()
+        if (previewKey) inspectDelay.restart()
+    }
+    Timer {
+        id:inspectDelay
+        interval:atlas.immediate ? 0 : 65
+        onTriggered:if (atlas.previewId) atlas.navigation.inspectCrux(atlas.previewId,atlas.revision)
+    }
+    function browsePreview() {
+        if (!showPreview || !detail?.garden || !available) return
+        const id=detail.id
+        highlightedId=""
+        jump(id)
+    }
     function begin(id,search) {
+        highlightedId=""
         lookup.stop()
         query.clear()
         hits=null
@@ -281,6 +328,13 @@ GardenView {
     }
     function openSelection() {
         if(!available) return
+        if (showPreview) {
+            if (!detail || detail.id!==previewId) return
+            if (detail.version)
+                request({op:"version",revision,cruxId:detail.parent,snapshotId:detail.id})
+            else opened(detail.id,!!detail.garden)
+            return
+        }
         if(inTopic) { query.clear(); return }
         if(selected.version)
             request({op:"version",revision,cruxId:selected.parentId,snapshotId:selected.id})
@@ -295,6 +349,12 @@ GardenView {
     RouteMotion { id: neighborsMotion; kind: RouteMotion.Page; instant: atlas.immediate }
     Connections {
         target:atlas.navigation
+        function onPreviewResult(data) {
+            if (!atlas.previewKey) return
+            if (!data.detail) { atlas.previewFailed=true; return }
+            if (data.revision===atlas.revision && data.detail.id===atlas.previewId)
+                atlas.detail=data.detail
+        }
         function onMapResult(data) {
             atlas.loading=false
             if(data.hits) {
@@ -342,15 +402,16 @@ GardenView {
             keyboard:button.visualFocus
         }
     }
+    AtlasPreview { host:atlas; z:2 }
     Row {
         z:4
         transform: Translate { y: -atlas.routeOffset }
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { id:exitMap; text:"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
         GraphMode { host:atlas }
-        Action { text:"Fit"; visible:atlas.width-atlas.gutter>330; onClicked:atlas.fitAll() }
-        Action { text:"Home"; onClicked:{atlas.inspect(0); atlas.fitAll()} }
-        Action { visible:!atlas.flat && atlas.width-atlas.gutter>435; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
+        Action { text:"Fit"; visible:!atlas.showPreview && atlas.width-atlas.gutter>435; onClicked:atlas.fitAll() }
+        Action { text:"Home"; visible:atlas.width-atlas.gutter>365; onClicked:{atlas.inspect(0); atlas.fitAll()} }
+        Action { visible:!atlas.showPreview && !atlas.flat && atlas.width-atlas.gutter>520; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
     }
     Rectangle {
         id:rail
@@ -401,7 +462,7 @@ GardenView {
                         atlas.localTopic(0)
                 }
             }
-            onAccepted:atlas.selectResult(atlas.results[0])
+            onAccepted:atlas.activate(atlas.results[0])
         }
         Caption {
             x:22; y:98; height:36; width:parent.width-44
@@ -429,8 +490,10 @@ GardenView {
             transform: Translate { y: neighborsMotion.offset }
             x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-(atlas.pages?104:60))
             clip:true; model:atlas.results
-            Keys.onReturnPressed:if(currentItem)atlas.selectResult(currentItem.modelData)
-            Keys.onEnterPressed:if(currentItem)atlas.selectResult(currentItem.modelData)
+            onCurrentIndexChanged:if(activeFocus && currentIndex>=0 && atlas.showPreview)
+                atlas.highlight(atlas.results[currentIndex])
+            Keys.onReturnPressed:if(currentItem)atlas.activate(currentItem.modelData)
+            Keys.onEnterPressed:if(currentItem)atlas.activate(currentItem.modelData)
             KeyNavigation.right:openAction
             Keys.onUpPressed:event=>{
                 if(currentIndex<=0) query.forceActiveFocus(Qt.TabFocusReason)
@@ -448,8 +511,16 @@ GardenView {
             delegate:C.Button {
                 id:neighbor
                 required property var modelData
+                required property int index
                 width:list.width; height:39; horizontalPadding:10
-                text:modelData.title; onClicked:atlas.selectResult(modelData)
+                text:modelData.title
+                onClicked:{
+                    if (!atlas.showPreview || modelData.label) { atlas.selectResult(modelData); return }
+                    list.currentIndex=index
+                    atlas.highlight(modelData)
+                    list.forceActiveFocus(Qt.MouseFocusReason)
+                }
+                onDoubleClicked:if(atlas.showPreview && !modelData.label) atlas.activate(modelData)
                 readonly property bool previewing: hovered && !neighborScroll.scrolling
                 onPreviewingChanged: {
                     if (previewing) atlas.hot=modelData.index
@@ -465,8 +536,10 @@ GardenView {
                     }
                 }
                 background:ControlFrost {
+                    chosen:atlas.showPreview && !!atlas.previewId && atlas.rowId(neighbor.modelData)===atlas.previewId
                     bright:false; mood:atlas.finishColors; hovered:neighbor.previewing; pressed:neighbor.down
-                    keyboard:neighbor.visualFocus || (list.activeFocus && neighbor.ListView.isCurrentItem)
+                    keyboard:neighbor.visualFocus || (list.activeFocus && neighbor.ListView.isCurrentItem &&
+                        (!atlas.showPreview || chosen || !!neighbor.modelData.label))
                 }
             }
             C.ScrollBar.vertical:C.ScrollBar {}
@@ -475,11 +548,17 @@ GardenView {
             x:14; y:parent.height-54; spacing:6
             Action {
                 id:openAction
-                text:atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"; enabled:atlas.available; onClicked:atlas.openSelection()
+                text:atlas.showPreview ? (atlas.detail?.version?"Read version":"Open") : atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"
+                enabled:atlas.available && (!atlas.showPreview || !!atlas.detail)
+                onClicked:atlas.openSelection()
                 KeyNavigation.up:list; KeyNavigation.left:list; KeyNavigation.right:markAction
             }
             Action {
-                id:markAction; visible:!!atlas.selected.note
+                text:"Browse"; visible:atlas.showPreview && !!atlas.detail?.garden && atlas.previewId!==atlas.currentId
+                onClicked:atlas.browsePreview()
+            }
+            Action {
+                id:markAction; visible:!!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
                 KeyNavigation.up:list; KeyNavigation.left:openAction
                 text:"Mark version"; enabled:atlas.available
                 onClicked:atlas.markVersion()

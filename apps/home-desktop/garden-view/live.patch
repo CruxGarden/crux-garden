@@ -277,16 +277,36 @@
 +        }
          if(showingDemo) demoTick(dt)
          chatTick(dt)
-@@ -914,6 +967,6 @@
+@@ -914,6 +967,26 @@
      }
      readonly property real railInset: 60
 -    readonly property var tabs: ["Home","Library","Apps"]
 -    readonly property bool headerEnabled: preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
++    // Use the same mask, pigment, finish and weather as the Apps shelf.
++    readonly property Component atlasArtwork: Component {
++        Item {
++            id: artworkHost
++            property string role: ""
++            Image {
++                id: mask
++                visible: false; mipmap: true
++                source: win.icons.apps[artworkHost.role] || ""
++            }
++            Silver {
++                origin: Qt.point(0,0); corner: 0; artwork: 20
++                panorama: mask
++                pearl: win.icons.pigments[artworkHost.role] || win.mint
++                edgeMix: win.glassLight
++                sheen: win.icons.strength[win.finish]
++            }
++        }
++    }
++    readonly property real tabStart: railInset+(linked ? railHeight+14 : 0)
 +    readonly property var tabs: linked && gardenNav.destinations.tabs ? gardenNav.destinations.tabs : ["Home","Library","Apps"]
 +    readonly property bool headerEnabled: !filesOpen && !mapOpen && preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
      property int activeTab: startTab
      property real highlightPosition: startTab
-@@ -921,17 +974,112 @@
+@@ -921,17 +994,112 @@
      readonly property real railHeight: 38
      readonly property real railWidth: 74
 -    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
@@ -406,7 +426,7 @@
 +        visible: filesPane.opacity<1 && atlas.opacity<1
          width: 960; height: 540
          anchors.centerIn: parent
-@@ -1279,5 +1427,6 @@
+@@ -1280,5 +1448,6 @@
      PlasmaProvider {
          id: board
 -        opacity: win.homeLevel*win.panelReveal
@@ -414,7 +434,52 @@
 +        transform: Translate { y: -win.sky.lift*win.cover }
          anchors.fill: parent
          sourceItem: vista
-@@ -1655,8 +1804,7 @@
+@@ -1313,5 +1482,29 @@
+         anchors.fill: parent
+         visible: !unframed
+-        // Only the moving selection has a frosted background in the header.
++        ControlFrost {
++            id: atlasButton
++            objectName: "atlasButton"
++            visible: win.linked
++            enabled: win.linked && win.headerEnabled && !win.changingGarden && !gardenNav.error
++            x: win.railInset; y: selection.y
++            width: win.railHeight; height: width
++            mood: win.finishColors; bright: false; resting: true
++            hovered: globeTap.containsMouse; pressed: globeTap.pressed; keyboard: globeTap.activeFocus
++            Icon {
++                anchors.centerIn: parent; width: 21; inkColor: atlasButton.ink
++                pathData: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5C6.6 7 6.6 17 12 21.5C17.4 17 17.4 7 12 2.5Z"
++            }
++            Tap {
++                id: globeTap
++                label: "Atlas"
++                Controls.ToolTip.text: "Atlas  (B)"
++                Controls.ToolTip.visible: containsMouse && win.headerEnabled
++                Controls.ToolTip.delay: 600
++                activeFocusOnTab: true
++                onClicked: win.openMap()
++                Keys.onReturnPressed: win.openMap()
++                Keys.onSpacePressed: win.openMap()
++            }
++        }
+         ControlFrost {
+             id: selection
+@@ -1319,5 +1512,5 @@
+             chosen: true
+             width: win.railWidth; height: win.railHeight
+-            x: win.railInset+win.tabPitch*win.highlightPosition
++            x: win.tabStart+win.tabPitch*win.highlightPosition
+             y: win.headerCenter-height/2-100*win.navTravel
+         }
+@@ -1330,5 +1523,5 @@
+                 horizontalAlignment: Text.AlignHCenter
+                 verticalAlignment: Text.AlignVCenter
+-                x: win.railInset+index*win.tabPitch
++                x: win.tabStart+index*win.tabPitch
+                 y: selection.y
+                 width: selection.width; height: selection.height
+@@ -1656,8 +1849,7 @@
          readonly property var page: win.linked ? gardenNav.page : ({})
          readonly property bool detail: !!page.cruxId
 -        readonly property int sampleIndex: page.item?.sample ?? -1
@@ -425,44 +490,43 @@
 +        transform: Translate { y: -win.sky.lift*win.cover }
          enabled: win.headerEnabled && !win.changingGarden && win.activeTab===1 && win.shelfAlpha===1
          Item {
-@@ -1670,5 +1818,5 @@
+@@ -1671,5 +1863,5 @@
              Label {
                  x: 96; width: actions.x-x-12; anchors.verticalCenter: parent.verticalCenter
 -                text: destinations.page.breadcrumb || ""; elide: Text.ElideLeft
 +                textFormat: Text.PlainText; text: destinations.page.breadcrumb || ""; elide: Text.ElideLeft
                  font.pixelSize: win.sky.railLabelSize
              }
-@@ -1676,5 +1824,7 @@
+@@ -1677,5 +1869,6 @@
                  id: actions
                  anchors.right: parent.right; spacing: 8
 -                NavAction { text: "New Garden"; visible: !destinations.detail && destinations.page.status==="ready"; onTriggered: win.newGarden() }
-+                NavAction { text: "Atlas"; onTriggered: win.openMap() }
 +                NavAction { text: "Files"; visible: destinations.page.status==="ready"; onTriggered: win.openDestination() }
 +                NavAction { text: "New Garden"; visible: !!destinations.page.canCreate; onTriggered: win.newGarden() }
                  NavAction { text: "Up"; visible: !!destinations.page.up || !!destinations.page.chooseUp; onTriggered: gardenNav.up() }
                  NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
-@@ -1695,5 +1845,5 @@
+@@ -1696,5 +1889,5 @@
                  Silver {
                      origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
 -                    artwork: tile.card.sample>=0 ? win.examples[tile.card.sample][3] : tile.card.lake ? 5 : 0
 +                    artwork: tile.card.kind==="garden" ? 5 : 12
                      corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
                      gauge: win.sky.railGauge
-@@ -1701,5 +1851,5 @@
+@@ -1702,5 +1895,5 @@
                  Label {
                      x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
 -                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "GARDEN" : "CRUX"
 +                    text: tile.card.kind==="garden" ? "GARDEN" : "CRUX"
                      color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
                      font.letterSpacing: win.sky.coverTracking
-@@ -1708,5 +1858,5 @@
+@@ -1709,5 +1902,5 @@
                      x: tile.index===0 ? 31 : 19; y: tile.index===0 ? 76 : 88
                      width: parent.width-2*x; elide: Text.ElideRight
 -                    text: tile.card.title || "Untitled"
 +                    textFormat: Text.PlainText; text: tile.card.title || "Untitled"
                      font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
-@@ -1731,19 +1881,20 @@
+@@ -1732,19 +1925,20 @@
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
                  corner: win.sky.displayRadius; gauge: win.sky.railGauge
 -                artwork: destinations.example ? destinations.example[3] : 0
@@ -487,23 +551,20 @@
 +                text: destinations.detail ? destinations.page.teaser || "" : "New Gardens and creations will appear here."
              }
          }
-@@ -1761,9 +1912,11 @@
-     NavAction {
-         anchors.horizontalCenter: parent.horizontalCenter
+@@ -1759,12 +1953,4 @@
+         Label { id: caption; text: action.text; anchors.centerIn: parent; font.pixelSize: win.sky.railLabelSize }
+         Tap { id: tap; label: action.text; onClicked: action.triggered() }
+-    }
+-    NavAction {
+-        anchors.horizontalCenter: parent.horizontalCenter
 -        visible: win.linked && win.headerEnabled && !gardenNav.error && win.shownTab!==1 && opacity>0
 -        opacity: win.tabAlpha
-+        visible: win.linked && !gardenNav.error && win.shownTab!==1 && opacity>0
-+        enabled: win.headerEnabled
-+        RouteMotion { id: mapActionMotion; presented: win.headerEnabled }
-+        opacity: win.tabAlpha*mapActionMotion.progress
-         y: 492+win.sky.lift*(1-opacity)
+-        y: 492+win.sky.lift*(1-opacity)
 -        text: "Browse"
 -        onTriggered: gardenNav.contents()
-+        text: "Atlas"
-+        onTriggered: win.openMap()
      }
      NavAction {
-@@ -1820,5 +1973,6 @@
+@@ -1821,5 +2007,6 @@
          }
          id: card
 -        readonly property var entry: win.examples[retained]
@@ -511,7 +572,7 @@
 +            [win.apps[retained-4]?.title || "", "App", "This app is still in development.", 12] : win.examples[retained]
          Rectangle { anchors.fill: parent; color: win.sky.surface }
          Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
-@@ -1854,6 +2008,6 @@
+@@ -1855,6 +2042,6 @@
                  hovered: discussTap.containsMouse
                  pressed: discussTap.pressed
 -                Label { anchors.centerIn: parent; text: "Open sample chat"; color: parent.ink }
@@ -520,21 +581,28 @@
 +                Tap { id: discussTap; label: win.linked?"Ask Gyro":"Open sample chat"; onClicked: win.discuss() }
              }
          }
-@@ -1909,5 +2063,5 @@
+@@ -1885,5 +2072,5 @@
+             required property int index
+             required property string modelData
+-            x: win.railInset+index*win.tabPitch
++            x: win.tabStart+index*win.tabPitch
+             y: selection.y; width: selection.width; height: selection.height
+             enabled: win.headerEnabled
+@@ -1910,5 +2097,5 @@
          x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
 -        onClicked: win.enter()
 +        onClicked: win.visitView("gyro")
          Accessible.role: Accessible.Button
          Accessible.name: "Talk to Gyro"
-@@ -1920,5 +2074,5 @@
+@@ -1921,5 +2108,5 @@
          Accessible.name: "Ask Gyro or search"
          cursorShape: Qt.PointingHandCursor
 -        onClicked: win.enter()
 +        onClicked: win.visitView("gyro")
      }
      MouseArea {
-@@ -1937,6 +2091,6 @@
+@@ -1938,6 +2125,6 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Customize Home"
 -        Accessible.onPressAction: win.customizing=true
@@ -543,7 +611,7 @@
 +        onClicked: win.visitView("settings")
      }
      MouseArea {
-@@ -2179,9 +2333,9 @@
+@@ -2180,9 +2367,9 @@
                      }
                      Shortcut {
 -                        sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen

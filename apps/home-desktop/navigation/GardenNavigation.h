@@ -36,7 +36,7 @@ class GardenNavigation final : public QAbstractListModel {
     int choiceStart = 0;
     QJsonArray rows, shortcuts;
     QJsonObject shown, staged, catalog;
-    int mapRequest = 0;
+    int mapRequest = 0, previewRequest = 0;
     QString message, film, films;
 #ifdef HOME_SERVICE
     FileSession &session;
@@ -52,7 +52,7 @@ class GardenNavigation final : public QAbstractListModel {
     static constexpr int maxBytes = 256 * 1024;
 
     void fail(QString text = QStringLiteral("Garden unavailable")) {
-        pending = edit = mapRequest = 0;
+        pending = edit = mapRequest = previewRequest = 0;
         staged = {};
         timeout.stop();
         message = text;
@@ -133,9 +133,15 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
+        if (previewRequest && id == previewRequest) {
+            previewRequest = 0;
+            if (!pending && !edit && !mapRequest) timeout.stop();
+            emit previewResult(result);
+            return;
+        }
         if (mapRequest && id == mapRequest) {
             mapRequest = 0;
-            if (!pending && !edit) timeout.stop();
+            if (!pending && !edit && !previewRequest) timeout.stop();
             emit mapResult(result);
             return;
         }
@@ -329,6 +335,11 @@ public:
         target.filesIntent=filesIntent;
         request(target,Push);
     }
+    // Browsing quickly may supersede an inspection, never a map operation.
+    Q_INVOKABLE void inspectCrux(QString id, QString revision) {
+        if (connected)
+            previewRequest=send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
+    }
     Q_INVOKABLE void mapCommand(QVariantMap query) {
         const auto op=query.value("op").toString();
         if (connected && (op=="map" || op=="mark" || op=="version" || op=="restoreVersion"))
@@ -485,6 +496,7 @@ public:
 signals:
     void changed();
     void mapResult(QJsonObject result);
+    void previewResult(QJsonObject result);
     void launchView(QString role, QString filesIntent);
     void ready(int tab);
     void cancelled();

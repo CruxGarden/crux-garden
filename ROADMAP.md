@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Atlas Preview](apps/home-desktop/README.md#preview-in-atlas).** A globe left of Home opens Atlas across the primary tabs. Preview keeps the graph camera and branch while browsing notes, versions, Gardens, apps and imported files. Browse changes branch. Open visits the destination.
+
 **December 18 · [Native typography](docs/projects/home/design/README.md#decisions-to-carry-forward).** Home, Atlas, Files, the OS menu and Installer use Outfit for interface text. Reserve Cormorant Garamond for the Crux Garden wordmark.
 
 **December 18 · Atlas tag graphs.** [Choose a tag](apps/home-desktop/README.md#navigate-by-tag) to place it in the center and bring matching Cruxes together in 2D or 3D. Preserve original placement. The graph keeps up to 144 matches in view together, with 24 per list page and access to later groups. This is a Qt feature.

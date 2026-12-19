@@ -292,6 +292,23 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const int appChildren=focusCheck(map);
     if (appChildren<1) return 112;
     capture("AppsFocus.png");
+    const auto inspect=[&](QString id) {
+        return wait([&]{return map.property("detail").property("id").toString()==id;});
+    };
+    const auto beforeRoute=nav.route();
+    const auto beforePan=atlas->property("panX");
+    map.property("switchView").callWithInstance(map,{0});
+    if (!inspect(ids["apps"].toString()) || !map.property("detail").property("children").toInt()) return 133;
+    capture("PreviewGarden.png");
+    const auto options=map.property("results");
+    for(int i=0;i<options.property("length").toInt();++i)
+        if(options.property(i).property("title").toString()=="Calendar")
+            map.property("highlight").callWithInstance(map,{options.property(i)});
+    if (!inspect(ids["calendar"].toString()) || nav.route()!=beforeRoute) return 134;
+    capture("PreviewApp.png");
+    map.property("switchView").callWithInstance(map,{3});
+    if (!wait([&]{return atlas->property("graphReveal").toReal()==1;}) ||
+        atlas->property("panX")!=beforePan || atlas->property("currentId").toString()!=ids["apps"].toString()) return 135;
     if (QCoreApplication::arguments().contains("--screenshots")) {
         map.property("switchView").callWithInstance(map,{2});
         capture("Apps2D.png",85);
@@ -378,6 +395,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     map.property("inspect").callWithInstance(map,{matches.property(0).property("index")});
     if(atlas->property("currentId").toString()!=note) return 73;
     capture("Found.png",50);
+    map.property("switchView").callWithInstance(map,{0});
+    if (!inspect(note) || map.property("detail").property("text").toString()!="Morning in the Garden") return 136;
+    capture("PreviewNote.png");
+    map.property("switchView").callWithInstance(map,{3});
     // Mark in the real map, change the same note in Files, then review and
     // restore through the same dialog on desktop and in the device shell.
     map.property("markVersion").callWithInstance(map);

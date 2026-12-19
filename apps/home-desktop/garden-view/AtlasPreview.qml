@@ -1,0 +1,174 @@
+import QtQuick
+import QtQuick.Controls as C
+import "Palettes.js" as Palette
+
+Rectangle {
+    id: pane
+    required property var host
+    readonly property var item: host.detail || ({})
+    readonly property bool small: width<450 || height<300
+    readonly property int pad: small ? 16 : 26
+    x: host.narrow ? 14 : host.gutter+8
+    y: 66
+    width: parent.width-x-14
+    height: Math.max(0,(host.narrow ? host.sidePanel.y-10 : parent.height-14)-y)
+    color: host.mood.panel; radius: host.mood.radius; border.color: host.mood.rule
+    visible: opacity>0; enabled: host.showPreview
+    opacity: motion.progress
+    transform: Translate { y: motion.offset+pane.host.routeOffset }
+    RouteMotion { id: motion; kind: RouteMotion.Pane; presented: pane.host.showPreview; instant: pane.host.immediate }
+    RouteMotion { id: contentMotion; kind: RouteMotion.Page; instant: pane.host.immediate }
+    onItemChanged: if (item.id) { view.contentY=0; contentMotion.replay() }
+
+    readonly property string category: item.version ? "Saved version" : item.note ? "Note" :
+        item.garden ? "Garden" : item.role ? "App" : item.type || "Crux"
+    function dateText(value) {
+        if (!value) return ""
+        const dt=new Date(value)
+        return isNaN(dt.getTime()) ? "" : Qt.formatDateTime(dt,"MMM d, yyyy  ·  h:mm AP")
+    }
+    function sizeText(bytes) {
+        if (typeof bytes!=="number") return ""
+        if (bytes<1024) return bytes+(bytes===1?" byte":" bytes")
+        return bytes<1048576 ? (bytes/1024).toFixed(1)+" KB" : (bytes/1048576).toFixed(1)+" MB"
+    }
+    readonly property var appSummary: ({
+        files:"Browse files, organize Gardens and import from this computer.",
+        photos:"Browse photos from your Library.",
+        films:"Browse videos from your Library.",
+        music:"Browse audio from your Library.",
+        books:"Browse books and PDFs from your Library.",
+        calendar:"Browse calendar files from your Library.",
+        settings:"Adjust lighting, weather, icons and the Home layout.",
+        gyro:"Talk with Gyro or revisit a conversation.",
+        games:"This app is still in development.",
+        smartHome:"This app is still in development."
+    })
+    readonly property var metadata: [
+        [item.version ? "Note" : "Location", item.location],
+        ["Size",sizeText(item.size)],
+        ["Modified",dateText(item.modified || (!item.role && !item.version ? item.updated : ""))],
+        [item.version ? "Saved" : "Created", !item.role && !item.modified && (item.version || item.created!==item.updated) ? dateText(item.created) : ""],
+        ["Tags",(item.tags||[]).map(tag=>"#"+tag).join("   ")]
+    ].filter(entry=>!!entry[1])
+    component Ink: Text {
+        font.family:pane.host.mood.family; font.pixelSize:16
+        color:pane.host.mood.ink; textFormat:Text.PlainText; wrapMode:Text.Wrap
+    }
+    Ink {
+        visible: !pane.item.id
+        anchors.centerIn:parent; width:parent.width-2*pane.pad; horizontalAlignment:Text.AlignHCenter
+        text: pane.host.previewFailed ? "Preview unavailable" : !pane.host.previewId ? "Select a Crux" : ""
+        color:pane.host.mood.secondary
+    }
+    Flickable {
+        id:view
+        anchors.fill:parent; anchors.margins:pane.pad
+        contentWidth:width; contentHeight:body.height
+        visible:!!pane.item.id; clip:true
+        boundsBehavior:Flickable.StopAtBounds
+        flickableDirection:Flickable.VerticalFlick
+        C.ScrollBar.vertical:C.ScrollBar {}
+        PanelScroll { view:view }
+        Column {
+            id:body
+            width:view.width; spacing:pane.small?12:20
+            opacity:contentMotion.progress
+            transform:Translate { y:contentMotion.offset }
+            Row {
+                width:parent.width; spacing:16
+                Rectangle {
+                    id:badge
+                    width:pane.small?46:64; height:width; radius:host.mood.radius
+                    color:appIcon.active ? "transparent" : host.mood.well
+                    Loader {
+                        id:appIcon
+                        anchors.fill:parent
+                        active:!!pane.item.role && !!Palette.daylight.icons.apps[pane.item.role]
+                        sourceComponent:host.homeScene?.atlasArtwork ?? null
+                        Binding {
+                            target:appIcon.item; property:"role"; value:pane.item.role || ""
+                            when:!!appIcon.item
+                        }
+                    }
+                    Image {
+                        visible:!appIcon.active
+                        anchors.centerIn:parent; width:parent.width*.56; height:width
+                        sourceSize:Qt.size(128,128); mipmap:true
+                        readonly property string glyph: pane.item.garden ?
+                            "M3 7Q3 5 5 5H10L12 7H19Q21 7 21 9V17Q21 19 19 19H5Q3 19 3 17Z M3 10H21" :
+                            pane.item.version ? Palette.daylight.icons.controls.history :
+                            pane.item.role==="settings" ? Palette.daylight.icons.controls.settings :
+                            pane.item.role==="gyro" ? Palette.daylight.icons.controls.chat :
+                            pane.item.role ? "M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z" :
+                            "M5 3H14L19 8V21H5Z M14 3V8H19 M9 12H15 M9 16H14"
+                        source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
+                            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="'+glyph+
+                            '" fill="none" stroke="'+host.mood.secondary+'" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/></svg>')
+                    }
+                }
+                Column {
+                    width:parent.width-badge.width-parent.spacing
+                    spacing:3
+                    Ink { text:pane.category; color:host.mood.secondary; font.pixelSize:14 }
+                    Ink {
+                        objectName:"atlasPreviewTitle"
+                        text:pane.item.title||""; width:parent.width
+                        font.pixelSize:pane.small ? host.mood.type.topicTitle : host.mood.type.titleSize
+                    }
+                }
+            }
+            Image {
+                width:parent.width; height:Math.min(240,view.height*.53)
+                visible:status===Image.Ready
+                source:pane.item.image||""; asynchronous:true; cache:false
+                sourceSize:Qt.size(960,540); fillMode:Image.PreserveAspectFit; autoTransform:true
+            }
+            Rectangle {
+                width:parent.width; height:excerpt.height+32
+                visible:!!excerpt.text
+                radius:host.mood.radius; color:host.mood.well
+                Ink {
+                    id:excerpt
+                    x:18; y:16; width:parent.width-36; lineHeight:1.3
+                    text:pane.item.unreadable ? "Content unavailable" :
+                        pane.item.text!==undefined ? (pane.item.text || "Empty")+(pane.item.truncated?"…":"") :
+                        pane.appSummary[pane.item.role] || pane.item.description || ""
+                }
+            }
+            Column {
+                visible:!!pane.item.garden || !!pane.item.note && !!pane.item.children
+                width:parent.width; spacing:10
+                Ink {
+                    width:parent.width; color:host.mood.secondary
+                    text:(pane.item.children>5 ? "Showing 5 of " : "")+(pane.item.children||0).toLocaleString(Qt.locale(),"f",0)+
+                        (pane.item.note ? (pane.item.children===1?" version":" versions") :
+                         (pane.item.children===1?" item":" items"))
+                }
+                Repeater {
+                    model:pane.item.items || []
+                    delegate:Row {
+                        required property var modelData
+                        width:parent.width
+                        Ink {width:parent.width-94; text:modelData.title; maximumLineCount:1; elide:Text.ElideRight}
+                        Ink {width:94; horizontalAlignment:Text.AlignRight; color:host.mood.secondary
+                            text:modelData.garden?"Garden":modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Crux" }
+                    }
+                }
+            }
+            Rectangle { width:parent.width; height:1; visible:pane.metadata.length>0; color:host.mood.rule }
+            Column {
+                width:parent.width; spacing:12
+                Repeater {
+                    model:pane.metadata
+                    delegate:Row {
+                        required property var modelData
+                        width:parent.width; spacing:10
+                        Ink { id:fieldName; width:Math.min(106,parent.width*.32); text:modelData[0]; color:host.mood.secondary }
+                        Ink { width:parent.width-parent.spacing-fieldName.width; text:modelData[1] }
+                    }
+                }
+            }
+        }
+    }
+}

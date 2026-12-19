@@ -249,6 +249,37 @@ async function atlasPages(db, scope, shell) {
     );
     return { query, start, total, items, ...(size > pageSize ? { base } : {}) };
   }
-  return { branch, search, tagIndex, visible, count };
+  // A single identity, scoped by the same reachable set used for search.
+  // Never ship source paths, manifests or unbounded lists to the inspector.
+  async function detail(id) {
+    const row = await db.get(
+      `SELECT n.title,n.note,n.version,n.garden,n.tags,n.parent,p.title location,
+        c.created,c.updated,substr(c.description,1,480) description,
+        json_extract(c.meta,'$.files.file') file,json_extract(c.meta,'$.files.size') size,
+        json_extract(c.meta,'$.files.modified') modified,json_extract(c.meta,'$.files.type') type,
+        coalesce(s.children,0) children,coalesce(s.descendants,0) descendants
+       FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id
+       LEFT JOIN temp.atlas_nodes p ON p.id=n.parent
+       LEFT JOIN temp.atlas_summary s ON s.id=n.id
+       WHERE n.id=? AND c.deleted IS NULL AND c.author_id=? AND c.home_id=?`,
+      [id, authorId, homeId],
+    );
+    if (!row) return;
+    const role = shell.builtins.get(id)?.role;
+    const items = row.children
+      ? await db.all(
+          `SELECT n.title,n.garden,n.note,n.version FROM temp.atlas_slots a
+           JOIN temp.atlas_nodes n ON n.seq=a.seq
+           WHERE a.parent=? AND a.pos<? ORDER BY a.pos LIMIT 5`,
+          [id, row.children],
+        )
+      : [];
+    return {
+      id, ...row, role, items,
+      tags: JSON.parse(row.tags).slice(0, 12),
+      description: row.file || row.version ? undefined : row.description,
+    };
+  }
+  return { branch, search, tagIndex, visible, count, detail };
 }
 module.exports = { atlasPages };

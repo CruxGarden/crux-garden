@@ -18,7 +18,15 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 ## One Home installation
 
-Open **Atlas** from Home, Library or Apps. Press **B** for the same view. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+Select the **globe** to the left of Home or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+
+### Preview in Atlas
+
+Choose **Preview** beside **2D** and **3D**. Select a sidebar row or use the arrow keys. **Browse** steps into a Garden within Atlas. **Open** visits the selected destination. Choose **Read version** to compare a saved version. Return to the graph to resume the same view. Choosing a different Garden with **Browse** changes the branch.
+
+A Garden shows its item count and the first five entries. Apps have their own artwork or symbol and a short description. Notes, saved versions and small text files show an excerpt. Location, tags, dates and size appear when available. Atlas can show PNG and JPEG thumbnails for originals up to 128 KiB. Larger imports and unsupported formats show metadata. Only the selected identity requests content from the local service. Map and search results carry no file bodies.
+
+### Graph controls
 
 In Atlas and Files choose **3D** to explore depth or **2D** to trace connections on a plane. Switch views to follow the same selection. Drag a pearl to pull on its connections and release it to let them settle. This changes the view only. Use Files to change where a Crux lives.
 

@@ -209,7 +209,7 @@ async function openFiles(
     let staged = null;
     let rows = [],
       revision;
-    let indexed, rowIds, listFiles;
+    let indexed, memoryMap, rowIds, listFiles;
     // Avoid building the editor's full mutable model just to launch Home or
     // navigate Atlas. Check the threshold without reading file metadata.
     const graphLimit = 10000;
@@ -320,7 +320,7 @@ async function openFiles(
       // A reply can disappear after COMMIT. Never reuse a snapshot revision
       // on restart, even when the same rows and parents still exist.
       if (!initial) {
-        indexed = listFiles = undefined;
+        indexed = memoryMap = listFiles = undefined;
         revision = randomUUID();
       }
       paged = !!shell && rows.length > graphLimit;
@@ -967,7 +967,7 @@ async function openFiles(
       ) {
         // Drop the mutation model before rebuilding the read projection.
         // A subsequent write revalidates against a fresh owner snapshot.
-        indexed = listFiles = rowIds = undefined;
+        indexed = memoryMap = listFiles = rowIds = undefined;
         rows = [];
         notes.clear();
         revision = randomUUID();
@@ -995,6 +995,43 @@ async function openFiles(
           ),
           apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
         };
+      if (op === 'atlasPreview') {
+        if (typeof cruxId !== 'string' || packet.revision !== revision)
+          return unavailable();
+        const detail = await (await projection()).detail(cruxId);
+        if (!detail) return unavailable();
+        const note = detail.note || detail.version;
+        const original = detail.file === 'original';
+        // A metadata-only response is always useful, including for a large
+        // import. Only read small originals or a managed text note on demand.
+        if (note || (original && Number.isSafeInteger(detail.size) &&
+            detail.size >= 0 && detail.size <= 128 * 1024)) {
+          try {
+            const expected = await db.fileContentHead(cruxId);
+            const saved = await db.readFileContent(
+              { cruxId, expected, path: note ? 'note.txt' : 'original' },
+              store,
+            );
+            const bytes = Buffer.from(saved.bytes);
+            detail.size = bytes.length;
+            const format = bytes.subarray(0, 8).toString('hex');
+            if (original && bytes.length <= 128 * 1024 &&
+                (format === '89504e470d0a1a0a' || format.startsWith('ffd8ff'))) {
+              const mime = format.startsWith('ff') ? 'jpeg' : 'png';
+              detail.image = 'data:image/' + mime + ';base64,' + bytes.toString('base64');
+            } else {
+              const text = previewText(bytes);
+              if (text !== null) {
+                detail.text = text.slice(0, 4096);
+                detail.truncated = text.length > detail.text.length;
+              }
+            }
+          } catch {
+            detail.unreadable = true;
+          }
+        }
+        return reply({ revision, detail });
+      }
       if (op === 'map' && paged) {
         const atlas = await projection();
         if (typeof packet.query === 'string')
@@ -1015,19 +1052,19 @@ async function openFiles(
       }
       if (!rowIds && op !== 'open') await refresh(true);
       if (op === 'map' && packet.windowed && rows.length > 1024) {
-        indexed ??= indexMap(
+        memoryMap ??= indexMap(
           await mapHome(db, scope, shell, rows, hidden, true),
         );
         if (typeof packet.query === 'string')
           return reply({
             hits:
               packet.query.trim() === '#'
-                ? { query: packet.query, ...indexed.tagIndex(packet.offset) }
-                : indexed.search(packet.query, packet.offset, packet.topic),
+                ? { query: packet.query, ...memoryMap.tagIndex(packet.offset) }
+                : memoryMap.search(packet.query, packet.offset, packet.topic),
             revision,
           });
         return reply({
-          ...indexed.branch(packet.focus, packet.offset),
+          ...memoryMap.branch(packet.focus, packet.offset),
           revision,
         });
       }
@@ -1080,7 +1117,7 @@ async function openFiles(
             },
             store,
           );
-          indexed = listFiles = undefined;
+          indexed = memoryMap = listFiles = undefined;
           return reply({ snapshotId });
         }
         const snapshotId = packet.snapshotId;

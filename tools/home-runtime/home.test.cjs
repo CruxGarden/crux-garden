@@ -389,6 +389,61 @@ test('native and web writes respect installation-owned Crux identities', async (
   assert.equal((await get()).items.length, 1);
 });
 
+test('Atlas inspects one reachable item without opening, mutating or disclosing source paths', async (t) => {
+  const { home, get, changes } = await session(t);
+  const initial = await get();
+  const library = initial.items[0].id;
+  const folder = await home.request({
+    op: 'create', id: library, revision: initial.revision,
+    value: { title: 'Tide pools', garden: true },
+  });
+  const note = await home.request({
+    op: 'create', id: folder.focus, revision: folder.revision,
+    value: { title: 'Observation', description: 'Sea stars' },
+  });
+  let serial = 0;
+  const inspect = async (cruxId, revision = note.revision) =>
+    (await home.navigate({ v: 1, id: ++serial, op: 'atlasPreview', cruxId, revision })).result;
+  const before = changes();
+  const detail = (await inspect(note.focus)).detail;
+  assert.equal(detail.text, 'Sea stars');
+  assert.equal(detail.location, 'Tide pools');
+  assert.equal(detail.size, 9);
+  const garden = (await inspect(folder.focus)).detail;
+  assert.equal(garden.children, 1);
+  assert.equal(garden.items[0].title, 'Observation');
+  assert.equal((await inspect(library)).detail.role, 'library');
+  assert.equal((await inspect(note.focus, folder.revision)).status, 'unavailable');
+  assert.equal((await inspect('unknown')).status, 'unavailable');
+  assert.equal(changes(), before);
+  assert.equal((await get()).revision, note.revision);
+  const trash = await home.request({ op: 'trash', id: folder.focus, revision: note.revision });
+  assert.ifError(trash.error);
+  assert.equal((await inspect(note.focus, trash.revision)).status, 'unavailable');
+
+  const dir = fs.mkdtempSync(join(tmpdir(), 'atlas-preview-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const urls = ['photo.png', 'large.txt', 'binary'].map((name, i) => {
+    const file = join(dir, name);
+    fs.writeFileSync(file, [Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+      Buffer.alloc(131073, 97), Buffer.from([0, 1])][i]);
+    return require('node:url').pathToFileURL(file).href;
+  });
+  const plan = await home.request({ op: 'inspect', id: library, revision: trash.revision, value: { folder: false, urls } });
+  const result = await home.request({ op: 'migrate', id: library, revision: plan.revision });
+  assert.ifError(result.error);
+  for (const title of ['photo.png', 'large.txt', 'binary']) {
+    const row = result.rows.find((item) => item.title === title);
+    const { detail } = await inspect(row.id, result.revision);
+    assert.equal(detail.text, undefined);
+    assert.equal(detail.size, row.size);
+    assert.equal(detail.source, undefined);
+    assert.equal(JSON.stringify(detail).includes(dir), false);
+    if (title === 'photo.png') assert.match(detail.image, /^data:image\/png;base64,/);
+    else assert.equal(detail.image, undefined);
+  }
+});
+
 test('Home routes address real imported media only, regardless of personal titles', async (t) => {
   const { home } = await session(t);
   const { ids, apps } = await home.navigate({ id: 1, v: 1, op: 'hello' });
@@ -549,6 +604,9 @@ test('Growth restores only the reviewed note, with undo, redo and durable conten
   const earlier = await edit('Working draft');
   const preview = await send('version', { revision: earlier, snapshotId });
   assert.equal(preview.text, 'First draft');
+  const snapshot = await send('atlasPreview', { revision: earlier, cruxId: snapshotId });
+  assert.equal(snapshot.detail.text, 'First draft');
+  assert.equal(snapshot.detail.parent, note);
   const revision = await edit('Newer browser edit');
   const restore = { revision, snapshotId };
   for (const invalid of [
