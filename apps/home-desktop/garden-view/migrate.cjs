@@ -169,6 +169,14 @@ async function inspect(
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw Error('Library is full.');
   const paths = urls.map(fileURLToPath);
+  if (folder === 'drop') {
+    const directories = paths.filter((p) => fs.lstatSync(p).isDirectory());
+    if (directories.length && paths.length !== 1)
+      throw Error(
+        'Drop one folder at a time, or select files from one folder.',
+      );
+    folder = directories.length === 1;
+  }
   if (
     !paths.length ||
     (folder && (paths.length !== 1 || !fs.lstatSync(paths[0]).isDirectory()))
@@ -223,7 +231,7 @@ async function inspect(
       if (job.bytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
       const parts = f.path.split('/'),
         title = parts.pop();
-      if (folder) parts.unshift(path.basename(root));
+      if (folder && folder !== 'upload') parts.unshift(path.basename(root));
       let depth = 0;
       while (depth < parts.length && parents[depth]?.title === parts[depth])
         depth++;

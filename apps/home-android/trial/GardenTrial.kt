@@ -6,9 +6,10 @@ import android.os.Bundle
 import android.view.*
 import android.widget.*
 import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.*
 
-/** Offline compact interaction trial. All data comes from the bundled Qt sample. */
+/** The sample stays separate from the paired, API-owned library. */
 class GardenTrial : Activity() {
     private data class State(val nav: GardenNavigation, var map: Boolean = false)
     private lateinit var state: State
@@ -44,7 +45,8 @@ class GardenTrial : Activity() {
         }
         root.addView(stage, full, full)
         setContentView(root)
-        render()
+        link=HomeLink.load(this)
+        if(link!=null)connect() else render()
     }
 
     override fun onRetainNonConfigurationInstance(): Any = state
@@ -53,6 +55,7 @@ class GardenTrial : Activity() {
     override fun onBackPressed() = back()
 
     private fun back() {
+        if(connected){if(!pending){connected=false;render()};return}
         when {
             nav.canGoBack -> nav.back()
             state.map -> state.map = false
@@ -145,6 +148,7 @@ class GardenTrial : Activity() {
     private fun actions(anchor: View) {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
         PopupMenu(this, anchor).apply {
+            menu.add("Connect to Home").setOnMenuItemClickListener {connect();true}
             menu.add("Search Files").setOnMenuItemClickListener {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
@@ -280,9 +284,147 @@ class GardenTrial : Activity() {
         stage.addView(ScrollView(this).apply { addView(page, full, wrap) }, full, full)
     }
 
+    private var link:HomeLink?=null
+    private var connected=false
+    private var liveMode="Files"
+    private var snapshot:JSONObject?=null
+    private var liveId=""
+    private var at=0
+    private var pending=false
+    private var group=0
+
+    private fun exchange(task:()->Unit) {
+        if(pending)return
+        pending=true
+        Thread {
+            val result=runCatching(task)
+            runOnUiThread {
+                pending=false
+                if(isDestroyed || isFinishing)return@runOnUiThread
+                val error=result.exceptionOrNull()
+                if(error!=null){
+                    val message=when((error as? HomeLink.Failure)?.status){
+                        403->"Access expired or revoked. Pair again from Home."
+                        409->"Files changed. Copy your draft and refresh before trying again."
+                        422->"Check your changes and try again."
+                        else->"Couldn’t reach Home. Check the code, Wi-Fi and desktop app."
+                    }
+                    Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                    if(snapshot==null && link!=null)showLive()
+                }else showLive()
+            }
+        }.start()
+    }
+    private fun readLive(id:String="",start:Int=0) {
+        val data=link!!.call("/api/shelf?id="+android.net.Uri.encode(id)+"&start="+start)
+        data.getJSONArray("items")
+        snapshot=data;liveId=id;at=start;group=0
+    }
+    private fun connect() {
+        if(link!=null){connected=true;exchange{readLive()};return}
+        val code=EditText(this).apply {
+            hint="Pairing code"
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            isSaveEnabled=false
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Connect to Home")
+            .setMessage("On the same Wi-Fi, open Home in your desktop browser. Choose Devices and paste your private code here.")
+            .setView(code).setNegativeButton("Cancel",null)
+            .setPositiveButton("Pair device"){_,_->val value=code.text.toString()
+                exchange { link=HomeLink.pair(this,value);connected=true;readLive() }
+            }.show()
+    }
+    private fun editLive(item:GardenItem,op:String) {
+        val revision=snapshot!!.getString("revision")
+        val title=EditText(this).apply {hint="Name"}
+        val text=EditText(this).apply {
+            hint=if(op=="syncTags")"Tags, separated by commas" else "Note"
+            setText(when(op){"edit"->item.text;"syncTags"->item.tags.joinToString(", ");else->""})
+            minLines=3
+        }
+        val form=column()
+        if(op=="create")form.addView(title)
+        form.addView(text)
+        val dialog=android.app.AlertDialog.Builder(this).setView(form)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val input=JSONObject().put("op",op).put("id",item.id).put("parent",item.parent)
+                .put("text",text.text.toString()).put("revision",revision)
+                .put("garden",false).put("title",title.text.toString())
+            exchange {
+                link!!.call("/api/shelf",input)
+                runOnUiThread { if(!isDestroyed)dialog.dismiss() }
+                snapshot=null
+                readLive(item.id)
+            }
+        }
+    }
+    private fun showLive() {
+        val page=column().apply {setPadding(dp(20),dp(16),dp(20),dp(28))}
+        fun control(name:String,action:()->Unit) = page.addView(pill(name,true,action),full,dp(50))
+        fun gap()=page.addView(Space(this),full,dp(15))
+        val data=snapshot
+        if(data!=null){
+            val rows=data.getJSONArray("items")
+            val all=List(rows.length()){i->
+                val o=rows.getJSONObject(i)
+                val tags=o.optJSONArray("tags")?:JSONArray()
+                GardenItem(o.getString("id"),o.getString("title"),if(o.isNull("parent"))null else o.getString("parent"),
+                    o.getBoolean("garden"),emptyList(),if(o.isNull("text"))null else o.getString("text"),
+                    o.optBoolean("modifiable"),o.optBoolean("canCreate"),List(tags.length()){tags.getString(it)})
+            }
+            val item=all.find{it.id==liveId}?:all.first()
+            val children=all.filter{it.parent==item.id}
+            val head=row()
+            if(item.parent!=null) head.addView(pill("Up"){exchange{readLive(item.parent)}},wrap,dp(48))
+            for(mode in listOf("Files","Graph","Meta")){
+                head.addView(pill(mode,mode==liveMode){if(!pending){liveMode=mode;showLive()}},LinearLayout.LayoutParams(0,dp(48),1f))
+            }
+            page.addView(head)
+            gap();page.addView(label(item.title,30));gap()
+            if(liveMode=="Graph"){
+                val nearby=all.filter{it.id==item.parent}+children
+                page.addView(neighborhood(item,nearby.drop(group).take(6)){next->
+                    if(next==item) {liveMode="Meta";showLive()}else exchange{readLive(next.id)}
+                },full,dp(380))
+                if(group>0)control("Previous group"){group-=6;showLive()}
+                if(group+6<nearby.size)control("Next group"){group+=6;showLive()}
+            }else{
+                if(liveMode=="Meta")page.addView(label(if(item.garden)"Folder" else if(item.text!=null)"Note" else "File",17))
+                if(item.tags.isNotEmpty())page.addView(label(item.tags.joinToString(" "){"#"+it},16,Plasma.muted))
+                if(item.text!=null)page.addView(label(item.text,19).apply{setTextIsSelectable(true)})
+                gap()
+                if(link?.edit==true){
+                    if(item.canCreate)control("New note"){editLive(item,"create")}
+                    if(item.modifiable && item.text!=null)control("Edit note"){editLive(item,"edit")}
+                    if(item.modifiable){gap();control("Tags"){editLive(item,"syncTags")}}
+                }
+                if(liveMode=="Files")for(child in children){
+                    gap()
+                    val cell=row().apply{
+                        background=Plasma.fill(Plasma.panel,dp(20).toFloat())
+                        addView(pearl(child,10f),dp(48),dp(52))
+                        addView(label(child.title,18))
+                        action(child.title){exchange{readLive(child.id)}}
+                    }
+                    page.addView(cell,full,wrap)
+                }
+            }
+            data.optJSONObject("shelf")?.let{p->
+                val step=p.getInt("limit")
+                if(item.garden && at>0)control("Previous"){exchange{readLive(item.id,maxOf(0,at-step))}}
+                if(item.garden && at+step<p.getInt("total"))control("Next"){exchange{readLive(item.id,at+step)}}
+            }
+        }
+        gap();control("Refresh"){exchange{readLive(liveId,at)}}
+        gap();control("Forget on this phone"){if(!pending){HomeLink.forget(this);link=null;snapshot=null;connected=false;render()}}
+        stage.removeAllViews()
+        stage.addView(ScrollView(this).apply {addView(page,full,wrap)},full,full)
+    }
+
     /** One hop, with a distinct line for references across branches. */
-    private fun neighborhood(center: GardenItem): View {
-        val nearby = nav.neighborhood
+    private fun neighborhood(center: GardenItem, nearby:List<GardenItem> = nav.neighborhood,
+                             tap:((GardenItem)->Unit)?=null): View {
         val nodes = nearby + center
         // Project a tilted circle. Depth affects both the projected position and pearl size.
         val points = nodes.indices.map { i ->
@@ -308,7 +450,7 @@ class GardenTrial : Activity() {
                             LinearLayout.LayoutParams(full,wrap))
                     }
                     node.action(item.title) {
-                        if (active) { state.map=false; render() } else select(item)
+                        if(tap!=null)tap(item) else if (active) { state.map=false; render() } else select(item)
                     }
                     node.isSelected = active
                     addView(node)

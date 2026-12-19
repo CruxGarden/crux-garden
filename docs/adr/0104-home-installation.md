@@ -12,6 +12,10 @@ The API bundle contains the actual [LocalGraphRuntime](https://github.com/CruxGa
 
 Separate databases would need reconciliation whenever a user moved between the two views. Giving a web page the entire desktop command channel would also give it native file import and export capabilities. A shared command layer with an explicit browser allowlist keeps those operations behind the desktop file pickers. Stale writes require review. Clients must preserve unsaved text.
 
+## Follow-up
+
+[ADR 0106](0106-home-pairing.md) adds an opt-in separate listener for personal devices and permits byte-only imports from the loopback client. The original boundary below still applies to other members and remote connections.
+
 ## Boundaries
 
 Home starts and stops with the desktop process in this preview. A fresh launch gives the browser a new grant. The service accepts only the exact loopback host and port. The browser removes the grant from its URL and retains it in session storage. Treat the launch URL like a credential. The OS console uses the same owner and hides the browser action.

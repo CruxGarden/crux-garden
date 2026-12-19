@@ -43,9 +43,9 @@ private struct Sample {
     }
 }
 
-private let ink = Color(red: 0.89, green: 0.98, blue: 0.95)
+let ink = Color(red: 0.89, green: 0.98, blue: 0.95)
 private let well = Color(red: 0.035, green: 0.109, blue: 0.11)
-private let glass = Color(red: 0.13, green: 0.251, blue: 0.237).opacity(0.75)
+let glass = Color(red: 0.13, green: 0.251, blue: 0.237).opacity(0.75)
 private let active = Color(red: 0.247, green: 0.404, blue: 0.37)
 
 private let hues = [
@@ -54,7 +54,7 @@ private let hues = [
     Color(red: 0.91, green: 0.60, blue: 0.56), Color(red: 0.67, green: 0.89, blue: 0.61)
 ]
 
-private struct Pearl: View {
+struct Pearl: View {
     let item: GardenItem
     let diameter: CGFloat
 
@@ -83,6 +83,7 @@ private struct Explorer: View {
     @State private var tagging = false
     @State private var tagDraft = ""
     @State private var tagError = false
+    @State private var connected = LinkedHome.paired
     @State private var confirmTrash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -131,6 +132,7 @@ private struct Explorer: View {
                     Spacer()
                     if !nav.previewing {
                         Menu {
+                            Button("Connect to Home",systemImage:"house"){connected=true}
                             Button("Search Files", systemImage: "magnifyingglass") { searching = true }
                             if nav.current.modifiable {
                                 Button("Tags",systemImage:"tag") {
@@ -207,6 +209,7 @@ private struct Explorer: View {
             }
             .padding(.horizontal, 19).padding(.top, 10)
         }
+        .fullScreenCover(isPresented:$connected){LinkedHome().preferredColorScheme(.dark)}
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role:.destructive) { nav.trashCurrent() }
         }
@@ -284,42 +287,7 @@ private struct Explorer: View {
     }
 
     private var graph: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            let center = CGPoint(x: size.width / 2, y: size.height * 0.46)
-            let nodes = neighbors
-            let points = nodes.indices.map { index in
-                let angle = 2 * CGFloat.pi * CGFloat(index) / CGFloat(nodes.count) - .pi / 2
-                let scale = 1 / (1 - 0.13 * sin(angle))
-                return CGPoint(x: center.x + cos(angle) * size.width * 0.32 * scale,
-                               y: center.y + sin(angle) * size.height * 0.336 * scale)
-            }
-            Path { path in
-                for point in points {
-                    path.move(to: center)
-                    path.addLine(to: point)
-                }
-            }.stroke(ink.opacity(0.26), lineWidth: 1)
-            Pearl(item: nav.current, diameter: 49).position(center)
-                .accessibilityHidden(true)
-            ForEach(nodes.indices, id: \.self) { index in
-                let point = points[index]
-                let node = nodes[index]
-                Button { nav.select(node.id) } label: {
-                    Pearl(item: node, diameter: 26)
-                        .frame(width: 52, height: 52).contentShape(Circle())
-                        .overlay {
-                            Text(node.title).font(.footnote.weight(.medium))
-                                .multilineTextAlignment(.center).frame(width: size.width * 0.33)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .offset(y: point.y < center.y - 1 ? -42 : 42)
-                        }
-                }
-                .accessibilityLabel(node.title)
-                .accessibilityIdentifier("pearl-" + node.id)
-                .position(point)
-            }
-        }
+        PearlGraph(current:nav.current,neighbors:neighbors,select:{nav.select($0)})
     }
 
     private var preview: some View {
@@ -340,7 +308,7 @@ private struct Explorer: View {
     }
 }
 
-private struct GardenSky: View {
+struct GardenSky: View {
     var body: some View {
         Canvas { context, size in
             let w = size.width, h = size.height
@@ -425,4 +393,49 @@ private struct Waves: View {
             }
         }.background(well)
     }
+}
+
+struct PearlGraph: View {
+    let current:GardenItem
+    let neighbors:[GardenItem]
+    let select:(String)->Void
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let center = CGPoint(x: size.width / 2, y: size.height * 0.46)
+            let nodes = neighbors
+            let points = nodes.indices.map { index in
+                let angle = 2 * CGFloat.pi * CGFloat(index) / CGFloat(nodes.count) - .pi / 2
+                let scale = 1 / (1 - 0.13 * sin(angle))
+                return CGPoint(x: center.x + cos(angle) * size.width * 0.32 * scale,
+                               y: center.y + sin(angle) * size.height * 0.336 * scale)
+            }
+            Path { path in
+                for point in points {
+                    path.move(to: center)
+                    path.addLine(to: point)
+                }
+            }.stroke(ink.opacity(0.26), lineWidth: 1)
+            Pearl(item: current, diameter: 49).position(center)
+                .accessibilityHidden(true)
+            ForEach(nodes.indices, id: \.self) { index in
+                let point = points[index]
+                let node = nodes[index]
+                Button { select(node.id) } label: {
+                    Pearl(item: node, diameter: 26)
+                        .frame(width: 52, height: 52).contentShape(Circle())
+                        .overlay {
+                            Text(node.title).lineLimit(2).font(.footnote.weight(.medium))
+                                .multilineTextAlignment(.center).frame(width: size.width * 0.33)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .offset(y: point.y < center.y - 1 ? -42 : 42)
+                        }
+                }
+                .accessibilityLabel(node.title)
+                .accessibilityIdentifier("pearl-" + node.id)
+                .position(point)
+            }
+        }
+    }
+
 }

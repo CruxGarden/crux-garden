@@ -394,16 +394,28 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
   const initial = await get();
   const library = initial.items[0].id;
   const folder = await home.request({
-    op: 'create', id: library, revision: initial.revision,
+    op: 'create',
+    id: library,
+    revision: initial.revision,
     value: { title: 'Tide pools', garden: true },
   });
   const note = await home.request({
-    op: 'create', id: folder.focus, revision: folder.revision,
+    op: 'create',
+    id: folder.focus,
+    revision: folder.revision,
     value: { title: 'Observation', description: 'Sea stars' },
   });
   let serial = 0;
   const inspect = async (cruxId, revision = note.revision) =>
-    (await home.navigate({ v: 1, id: ++serial, op: 'atlasPreview', cruxId, revision })).result;
+    (
+      await home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'atlasPreview',
+        cruxId,
+        revision,
+      })
+    ).result;
   const before = changes();
   const detail = (await inspect(note.focus)).detail;
   assert.equal(detail.text, 'Sea stars');
@@ -413,24 +425,52 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
   assert.equal(garden.children, 1);
   assert.equal(garden.items[0].title, 'Observation');
   assert.equal((await inspect(library)).detail.role, 'library');
-  assert.equal((await inspect(note.focus, folder.revision)).status, 'unavailable');
+  assert.equal(
+    (await inspect(note.focus, folder.revision)).status,
+    'unavailable',
+  );
   assert.equal((await inspect('unknown')).status, 'unavailable');
   assert.equal(changes(), before);
   assert.equal((await get()).revision, note.revision);
-  const trash = await home.request({ op: 'trash', id: folder.focus, revision: note.revision });
+  const trash = await home.request({
+    op: 'trash',
+    id: folder.focus,
+    revision: note.revision,
+  });
   assert.ifError(trash.error);
-  assert.equal((await inspect(note.focus, trash.revision)).status, 'unavailable');
+  assert.equal(
+    (await inspect(note.focus, trash.revision)).status,
+    'unavailable',
+  );
 
   const dir = fs.mkdtempSync(join(tmpdir(), 'atlas-preview-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const urls = ['photo.png', 'large.txt', 'binary'].map((name, i) => {
     const file = join(dir, name);
-    fs.writeFileSync(file, [Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
-      Buffer.alloc(131073, 97), Buffer.from([0, 1])][i]);
+    fs.writeFileSync(
+      file,
+      [
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        ),
+        Buffer.alloc(131073, 97),
+        Buffer.from([0, 1]),
+      ][i],
+    );
     return require('node:url').pathToFileURL(file).href;
   });
-  const plan = await home.request({ op: 'inspect', id: library, revision: trash.revision, value: { folder: false, urls } });
-  const result = await home.request({ op: 'migrate', id: library, revision: plan.revision });
+  const plan = await home.request({
+    op: 'inspect',
+    id: library,
+    revision: trash.revision,
+    value: { folder: false, urls },
+  });
+  const result = await home.request({
+    op: 'migrate',
+    id: library,
+    revision: plan.revision,
+  });
   assert.ifError(result.error);
   for (const title of ['photo.png', 'large.txt', 'binary']) {
     const row = result.rows.find((item) => item.title === title);
@@ -439,7 +479,8 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
     assert.equal(detail.size, row.size);
     assert.equal(detail.source, undefined);
     assert.equal(JSON.stringify(detail).includes(dir), false);
-    if (title === 'photo.png') assert.match(detail.image, /^data:image\/png;base64,/);
+    if (title === 'photo.png')
+      assert.match(detail.image, /^data:image\/png;base64,/);
     else assert.equal(detail.image, undefined);
   }
 });
@@ -604,7 +645,10 @@ test('Growth restores only the reviewed note, with undo, redo and durable conten
   const earlier = await edit('Working draft');
   const preview = await send('version', { revision: earlier, snapshotId });
   assert.equal(preview.text, 'First draft');
-  const snapshot = await send('atlasPreview', { revision: earlier, cruxId: snapshotId });
+  const snapshot = await send('atlasPreview', {
+    revision: earlier,
+    cruxId: snapshotId,
+  });
   assert.equal(snapshot.detail.text, 'First draft');
   assert.equal(snapshot.detail.parent, note);
   const revision = await edit('Newer browser edit');
@@ -1061,4 +1105,156 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
     revision: trash.revision,
   });
   assert.deepEqual((await request('shelf?query=%23dawn')).shelf.ids, [id]);
+});
+
+test('phone grants are scoped, one-use and revocable across restarts', async (t) => {
+  const https = require('node:https');
+  const { createHash } = require('node:crypto');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-pair-'));
+  let home;
+  t.after(async () => {
+    await home?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const launch = async () => {
+    home = await startHome(runtime, dir, { loopbackPairing: true });
+  };
+  await launch();
+  async function devices(body) {
+    const url = new URL(home.url);
+    const res = await fetch(url.origin + '/api/devices', {
+      method: body ? 'POST' : 'GET',
+      body: body && JSON.stringify(body),
+      headers: {
+        Authorization: 'Bearer ' + url.hash.slice(1),
+        'Content-Type': 'application/json',
+      },
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  }
+  const invite = await devices({
+    op: 'invite',
+    host: '127.0.0.1',
+    name: 'Phone',
+    edit: true,
+  });
+  const [, host, port, pin, code] = invite.code.split(':');
+  function call(path, token, data) {
+    return new Promise((resolve, reject) => {
+      const r = https.request(
+        {
+          host,
+          port,
+          path,
+          method: data ? 'POST' : 'GET',
+          rejectUnauthorized: false,
+          agent: false,
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+          },
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (c) => (body += c));
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode,
+              ...(body ? JSON.parse(body) : {}),
+            }),
+          );
+        },
+      );
+      r.on('error', reject);
+      r.on('socket', (s) =>
+        s.once('secureConnect', () => {
+          if (
+            createHash('sha256')
+              .update(s.getPeerCertificate().raw)
+              .digest('hex') !== pin
+          )
+            return r.destroy(Error('wrong certificate'));
+          r.end(data ? JSON.stringify(data) : undefined);
+        }),
+      );
+    });
+  }
+  const { token } = await call('/api/pair', code, {});
+  assert.ok(token);
+  assert.equal((await call('/api/pair', code, {})).status, 403);
+  assert.equal((await call('/api/devices', token)).status, 403);
+  assert.equal((await call('/api/drop', token, {})).status, 403);
+  const shelf = await call('/api/shelf', token);
+  const make = {
+    op: 'create',
+    id: shelf.items[0].id,
+    title: 'Moon',
+    garden: false,
+    text: 'first',
+    revision: shelf.revision,
+  };
+  const created = await call('/api/shelf', token, make);
+  assert.equal(created.status, 200);
+  const edit = {
+    op: 'edit',
+    id: created.focus,
+    text: 'second',
+    revision: created.revision,
+  };
+  assert.equal((await call('/api/shelf', token, edit)).status, 200);
+  assert.equal((await call('/api/shelf', token, edit)).status, 409);
+  await home.close();
+  await launch();
+  assert.equal((await call('/api/shelf', token)).items[1].text, 'second');
+  const second = await devices({
+    op: 'invite',
+    name: 'Reader',
+    host,
+    edit: false,
+  });
+  const reader = await call('/api/pair', second.code.split(':').pop(), {});
+  assert.equal((await call('/api/shelf', reader.token, edit)).status, 403);
+  await devices({ op: 'revoke', id: second.devices[0].id });
+  assert.equal((await call('/api/shelf', token)).status, 403);
+  assert.equal((await call('/api/shelf', reader.token)).status, 200);
+  await devices({ op: 'stop' });
+  assert.equal((await devices()).active, false);
+});
+
+test('browser drop imports binary trees from bytes only and rejects stale or unsafe paths', async (t) => {
+  const { url, headers, get, home } = await session(t);
+  const { revision, items } = await get();
+  const drop = (path, rev = revision) =>
+    fetch(url.origin + '/api/drop', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+      body: Buffer.concat([
+        Buffer.from(
+          JSON.stringify({
+            id: items[0].id,
+            revision: rev,
+            files: [
+              { path, size: 4 },
+              { path: 'empty.txt', size: 0 },
+            ],
+          }) + '\n',
+        ),
+        Buffer.from([0, 255, 60, 10]),
+      ]),
+    });
+  for (const path of [
+    '../outside',
+    '/abs',
+    'dir/../../x',
+    '.hidden',
+    'file://host',
+  ])
+    assert.equal((await drop(path)).status, 400);
+  assert.equal((await drop('Film/Light.bin')).status, 201);
+  assert.equal((await drop('Again')).status, 409);
+  const state = await home.request({ op: 'read' });
+  assert.equal(state.rows.find((x) => x.title === 'Light.bin').size, 4);
+  assert.equal(state.rows.find((x) => x.title === 'empty.txt').size, 0);
+  assert.equal(state.migration, null);
 });

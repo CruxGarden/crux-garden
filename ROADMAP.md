@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Paired Home](docs/adr/0106-home-pairing.md).** Personal iOS and Android previews now browse the live local Home library and save Notes and tags with per-device permission. Desktop and the bundled local browser accept drops. The initial Parity contract is narrower than the full Atlas and Files experience. Finish the connected workflows and physical-device tests before porting [Migrate](#migrate--from-the-cloud-to-the-garden). Investigate one-way imports only.
+
 **December 18 · [Atlas and Files](tools/parity/README.md#start-on-one-client).** The initial desktop test gates passed. Parity now checks search, move, recovery, Graph and Meta selection, and tags on four clients. Web uses the local Home API with paged results. Native phone control trials still use a bundled sample. Keep migration on desktop. Next cover persistent mobile changes, authorized pairing, advanced filters and the larger interactive graph on each suitable platform. See [large personal imports](#large-personal-imports).
 
 **December 18 · [Personal library readiness](docs/projects/home/import-readiness.md).** Desktop now packs small objects in SQLite and streams larger originals. Browsing and existing Note saves continue through import. Partial media copies resume after verification. Review checks space and matches common export metadata. The [storage decision](docs/adr/0105-home-storage.md) covers compatibility. Retain originals and back up closed profiles. Use the verified desktop behaviors as the Parity reference. Keep migration desktop-only. Local build only.
@@ -527,7 +529,7 @@ using the preview. The five sample collections have authored links.
 | Qt desktop | Lost replies after grouped commits are covered. Check physical storage exhaustion and unused object cleanup. Add conflict choices, media previews, drag out, native clipboard, reveal and external editor watching. Check the Finder drop path. Verify with VoiceOver, keyboard, mouse and touch. |
 | Windows and Linux | Repeat storage and packaging checks. Exercise reserved filenames, mounted volumes, symbolic links, native pickers, file locks, trash behavior and shortcuts. |
 | iOS and Android | List, preview and Map have passed on the Android emulator and iPhone Simulator. Test grid layout, promotion and rotation. Add from device via Files, Photos and the share sheet. Validate permission expiry, background suspension, offline edits, readable labels, touch sizes and reduced motion. |
-| Web | Scope public browsing, download and sharing first. Respect capabilities and the browser authoring decision. Resolve permissions and persistent recovery before considering editing. |
+| Web | The local Home client supports Note edits and imports. Test dropped directories across browsers, interrupted uploads and export. Keep the public website separate. |
 | TV | Browse results with directional focus, Select and Back. Test from the couch. Avoid bulk administration in the TV UI. |
 
 **Sequencing.** Keep bulk Migrate on desktop. Stabilize the workflow and
@@ -547,6 +549,58 @@ positions on large collections. Extend the API projection to eliminate
 preview-specific SQL reads and establish household authorization. Add the
 shared behavior checks in each client before claiming parity.
 
+
+## Migrate — From the Cloud to the Garden
+
+**Proposed December 18. Start the port after Atlas and Files reach platform parity.** Ship Migrate as an included app. A connection brings work into ordinary, editable Cruxes. Disconnecting the service must leave those Cruxes usable. Every imported item should answer three questions. Where did it come from? Is it up to date? Can I open it without the provider?
+
+### Three promises
+
+- **Bring it home once.** Review a whole account, selected collections, exports or a shared link. Copy originals and useful context. Verify, report gaps, disconnect. A user cleaning out a student account may only get one chance to export.
+- **Keep bringing changes home.** Follow a folder or account. Offer new items only for an inbox, or new and changed items for an archive. Offer manual, scheduled and supported near-live checks. Show the last successful check and any delay. Nothing in Home writes back to the provider.
+- **Leave with confidence.** Run a final incremental check, verify local opens and exports offline, reconcile every missing item, and test a separate restored backup. Produce a portable receipt. Never delete a cloud original, cancel a subscription or declare a safe exit with unresolved omissions. A one-way copy on one disk is still vulnerable to disk failure.
+
+### Who would use it
+
+| Situation | Desired behavior |
+|---|---|
+| A household has years of documents across several accounts | Inventory everything before transfer. Show size and cost by source, pick a private destination per owner, offer a single import, and queue smaller jobs automatically. Keep source accounts distinguishable. |
+| A phone keeps adding photos, audio and video | Bring new originals into a timeline without duplicating album membership. Preserve edits, motion pairs, capture times, location privacy, captions, playlists and sidecars. Keep RAW and rendered derivatives distinct. |
+| Someone wants a shared family album | Import into the owner’s private space first. Let them explicitly share a selection. Do not infer household access from the provider’s sharing list. |
+| A creator uses cloud tools at work | Subscribe to one project folder. Follow new revisions. Keep native documents where obtainable plus readable or editable exports, stable source links, relationships, credits and known conversion losses. |
+| A student, contractor or employee is losing access | Prioritize expiring, owned and permitted material. Distinguish shared, restricted and inaccessible content. Retain provenance and avoid copying material the user lacks permission to keep. |
+| A researcher builds a knowledge base | Bring notes, bookmarks, PDFs, attachments and cross-links into Atlas. Preserve source IDs, tag relationships and broken links. Keep provider labels separate from personal tags. AI classification remains opt-in. |
+| A person has years of mail, calendars, contacts or social posts | Preserve the raw archive, threads, identities, timestamps, time zones and attachments. Make supported types searchable. Importing must never send mail, notify contacts, RSVP or republish. |
+| An artist has a NAS, S3 bucket or split cloud export | Preview transfer and retrieval costs, archive tiers and missing parts. Verify large objects as streams. Resume across sleep and restarts. Support a watched download folder where no provider API is available. |
+| Several services contain the same files | Reuse verified bytes. Keep distinct source relationships and intentional copies, including same-name files with different content. Show merge suggestions separately. |
+| Someone reorganizes, edits or deletes a local copy | Follow source identity through renames. Respect local organization. Preserve conflicting versions and local removal decisions. Never resurrect a trashed file on the next poll without consent. |
+| A provider account is compromised or removed | Pause on mass change, suspicious replacement, lost access or unexpected scope changes. Preserve last known good bytes and request review. Avoid copying destructive changes through automatically. |
+| A low-storage laptop connects to a larger Home | The Home host performs the transfer. A paired client may review progress and authorized decisions without downloading the archive or acquiring provider credentials. |
+
+### Interaction and ownership
+
+Use **Sources**, **Activity** and **Review** in Migrate. A source card opens its destination in Atlas, the last good checkpoint and the next check. Make pause, resume, retry failed items, change schedule, reconnect, disconnect and export report accessible. Show settled counts for copied, unchanged, converted, skipped, inaccessible, conflicting and failed items, with byte totals and actionable examples. Separate discovered inventory from completed transfers. Let a user stop and keep verified items. Offer bandwidth, metered connection, quiet hours, battery and disk reserve controls. Show a catch-up plan after long offline periods. Disconnect cancels future runs, clears authorization and leaves imported content and provenance intact.
+
+Run credentials and jobs on the Home owner. Keep per-member scope, local OS credential storage, explicit read-only consent, token renewal, revocation and account identity checks. Support downloaded exports without sign-in. A desktop window closing and a host going offline are different events. Decide separately whether to install an opt-in background service. Never promise unattended sync while Home is stopped. Support an always-on device without requiring a Crux-hosted relay.
+
+### One-way change handling
+
+1. Bind provider, account, namespace, stable remote object ID and representation to a local Crux ID. Track remote revision and path, last imported local content head, last applied placement, provenance and last successful observation. Separate links from content. Do not use a path, title or content hash as the identity.
+2. Establish a consistent inventory and catch changes during the scan. Persist pending pages and a transfer journal in SQLite. Advance the durable cursor only once the corresponding changes are applied or durably queued. Retry idempotently after interruptions. Reconcile periodically, especially after cursor expiry or a missing page. Never infer deletion from a partial scan.
+3. Recheck revision around downloads, stream into verified storage, then commit the mapping with the visible change. Preserve history. If only the source changed, update the existing Crux. If both changed, keep local work intact and stage the incoming revision for comparison. Keep identical revisions quiet. For new-only sources, never replace existing content.
+4. A remote move within scope follows an unchanged local placement. Preserve a custom local move. Mark out-of-scope, removed or permission-lost items for review and retain the local content. Treat provider-native exports and shortcuts explicitly. Track local exclusions by source identity. No automatic propagation of deletes in either direction.
+5. Test pagination, repeated events, OAuth expiry, revoked shares, wrong-account reconnects, quota and rate limits, crash between bytes and database commit, changed content during transfer, duplicate names, corrupted media, mass deletions, clock skew, offline edits, large batches and restoration. Verify the provider receives zero content mutations.
+
+### Port order and provider evidence
+
+Start from the [original cloud workflows](https://github.com/CruxGarden/crux-garden/blob/314ee31bc0171b7203be820c77a80b504e8b245c/docs/cloud-services.md) and [lifecycle notes](https://github.com/CruxGarden/crux-garden/blob/314ee31bc0171b7203be820c77a80b504e8b245c/docs/background-lifecycle.md). Recover the contracts, providers, fixtures and verification logic onto the current SQLite owner. Keep current Qt, its shared Files engine and the bundled web app. Retire duplicate hosts and consent UI. The older branch includes Google Drive and Dropbox account workflows, S3, public Bluesky archives, downloaded export parts and photo metadata work. Requalify each provider before advertising it.
+
+| Priority | Route | Qualification |
+|---|---|---|
+| 1 | Extracted exports, multiple archive parts and a watched local folder | Rehearse a full import, a second run with zero duplicates and one offline restore before live OAuth. Include Takeout, iCloud exports and Flickr. |
+| 2 | Google Drive and Dropbox | Reuse the existing account flows. Prototype [Drive change tokens](https://developers.google.com/workspace/drive/api/guides/manage-changes) and [Dropbox folder cursors](https://developers.dropbox.com/detecting-changes-guide) with polling before webhooks. Qualify renewals, shared scopes and native document conversion separately. |
+| 3 | OneDrive and S3 | Evaluate [Microsoft Graph delta](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0) and periodic S3 inventory comparison. Surface storage class and transfer cost. |
+| 4 | Photos and specialist collections | Test PhotoKit on Mac only with permission. Use downloaded exports for complete historical Google Photos collections. The [Photos API changes](https://developers.google.com/photos/support/updates) limit broad library access. Picker selections cannot be sold as an unattended full-library feed. Prioritize additional formats by actual household trials. |
 
 ## Remote access to Home
 

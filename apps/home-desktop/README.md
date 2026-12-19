@@ -59,6 +59,23 @@ In the local browser choose **Atlas**. Select a pearl to explore connections, sw
 
 In the browser, search titles and note text, create Gardens, write notes, rename personal items or move them to another Garden. Back and Forward follow your visits. After a move to Trash, use **Restore** before the next change or reload. The desktop Trash keeps the recovery path after that. The browser never receives hidden descendants or a list of deleted notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
+## Pair a personal phone
+
+In desktop Files choose **More actions → Open in browser**. Home serves this React app and the real local API from the installed bundle. There is no web development server to launch. Keep Home running.
+
+1. On a trusted private network open **Devices** in the local browser. Name your own device, select the computer's Wi-Fi address and choose read-only or enable edits. Select **Create pairing code**.
+2. In the native phone preview, choose **… → Connect to Home**. Privately transfer and paste the whole code within two minutes. It works once. Anyone who receives it before you do could redeem it. Allow local network access when prompted.
+3. Browse Files, Graph or Meta. With edit permission, create a Note or open one and choose **Edit note**. Save and look for the same text on desktop. Return to the phone, refresh and check the result. Changes require a live connection. If a save conflicts, copy your draft before cancelling, refresh and review the newer text.
+4. Close and reopen the phone app to reconnect. **Forget on this phone** removes the local credential. In desktop **Devices**, use **Revoke** to invalidate a lost device or **Disconnect all** to stop sharing. Re-pair after changing address. Keep the pairing file out of restored profiles.
+
+These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. The connected Graph shows immediate relationships. Native file payloads, full desktop graph controls, live moves, Trash, advanced filters, Growth and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
+
+## Drop files into Home
+
+- **Desktop** — Open Files and drop either files from one directory or one folder onto the current folder view. Check the destination and review the import before copying. Normal migration limits and recovery apply.
+- **Local browser** — Open the destination in Files, drop files or a folder and confirm the count and name. Keep the tab open. Empty folders are skipped. Hidden entries, unsafe names, unsupported browser folder APIs or a changed destination can prevent import. Check Files before repeating an interrupted drop.
+- **Larger jobs** — Use desktop review and resume. Web drops stage bytes locally and need additional free space. Per drop the browser accepts up to 500 files, 4 GiB total, a 64 KiB manifest and a five-minute HTTP request. No cloud account is involved.
+
 ## Shared device build
 
 [Crux Garden OS](../../docs/projects/os/README.md#shared-native-home) compiles this same CMake target from the [device source archive](../../os/poc/README.md#rebuild-the-source-kit) with `HOME_DEVICE=ON`. Shared scene changes belong here or in [Plasma Garden](../../experiments/plasma-garden/README.md). Keep system power and session hooks in the device build. Its executable retains the name `gyro` for the update health service.

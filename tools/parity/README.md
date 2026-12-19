@@ -101,8 +101,8 @@ emulator. These observations cover model state.
 
 The optional [Android trial](../../apps/home-android/trial/GardenTrial.kt)
 uses native controls and draws a projected one-hop map with straight lines
-and tappable pearls. It reads only the bundled sample. The local APK asks
-for no permissions and has a temporary signing key. Each build has a new
+and tappable pearls. Navigation tests use the bundled sample. The APK has
+the internet permission for opt-in [personal phone pairing](../../apps/home-desktop/README.md#pair-a-personal-phone) and a temporary signing key. Each build has a new
 identity for signing. Use a disposable emulator and keep this out of releases.
 
 On an Apple silicon Mac, set ANDROID_HOME and JAVA_HOME. Install Android
@@ -136,7 +136,7 @@ and uses the [Swift navigation model](../../apps/home-ios/GardenNavigation.swift
 Browse a film, open its illustrated preview, go back, switch to Atlas, tap
 the Tidal Forms pearl and open the score. Back twice restores the film
 in Atlas. Browse keeps that selection. The images are generated cover art.
-The sample has no account, network client, AI or access to personal files.
+The sample stays offline. The separate Connect to Home view can use a personal phone grant.
 
 Use an Apple silicon Mac with Xcode, the iPhone 17 device type and the
 iOS 26.5 Simulator runtime installed. Run `npm ci` and supply
@@ -256,7 +256,11 @@ receive disposable Home snapshots through a local test harness. The harness
 submits their placement proposals to the actual loopback API and reads back
 the results. No session grant is passed to either phone model. This checks
 logic. The separate compact trials use local sample state that resets on app
-restart. Their file menus support search, tags, move, Trash and restore. They do
-not pair with a household or access its data. Use the optional simulator jobs
+restart. Their file menus support search, tags, move, Trash and restore. They never pair during these sample checks.
+Test the connected view separately against a disposable owner. Use an
+editable device grant to save a Note, force-stop the app, reopen it and
+verify both the phone text and the desktop copy. Revoke the grant and
+confirm that a subsequent refresh fails. Never put a pairing code in a
+screenshot, test fixture, commit or log. Use the optional simulator jobs
 above to exercise the native controls. Leave complete map and device checks
 open until they run at those levels.

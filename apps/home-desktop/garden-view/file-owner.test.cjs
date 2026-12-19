@@ -2082,3 +2082,29 @@ test('export review matches exact photo dates and relative playlist entries with
     await owner.close();
   }
 });
+
+test('a dropped folder follows native review and a dropped file stays a single file', async (t) => {
+  const { source, send } = await setup(t);
+  const audio = join(source, 'rain.wav');
+  fs.writeFileSync(audio, 'sound');
+  const inspected = await send('inspect', 1, {
+    folder: 'drop',
+    urls: [url(source)],
+  });
+  assert.equal(inspected.migration.count, 1);
+  const imported = await send('migrate', 1);
+  const track = imported.rows.find((row) => row.title === 'rain.wav');
+  assert.equal(imported.rows[track.parent].title, 'samples');
+  const reviewed = await send('inspect', 1, {
+    folder: 'drop',
+    urls: [url(audio)],
+  });
+  assert.equal(reviewed.migration.total, 1);
+  await send('cancel', 1);
+  await send(
+    'inspect',
+    1,
+    { folder: 'drop', urls: [url(audio), url(source)] },
+    true,
+  );
+});

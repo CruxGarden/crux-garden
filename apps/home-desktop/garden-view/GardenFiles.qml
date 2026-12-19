@@ -626,8 +626,9 @@ Item {
     }
 
     DropArea {
+        id:dropTarget
         anchors.fill:parent
-        enabled:fileMode && !fixedClock && !ui.busy && !ui.importing && !ui.offline && !ui.editing && !ui.selecting && !ui.trash && !ui.searching && !ui.favorites && !host.expanded
+        enabled:fileMode && !fixedClock && !ui.job && !ui.busy && !ui.importing && !ui.offline && !ui.editing && !ui.selecting && !ui.trash && !ui.searching && !ui.favorites && !host.expanded
         onEntered:drag=>{
             drag.accepted=drag.hasUrls && (drag.supportedActions & Qt.CopyAction) !== 0 &&
                 Array.from(drag.urls).every(url=>url.toString().startsWith("file:"))
@@ -637,8 +638,18 @@ Item {
             const urls=Array.from(drop.urls).map(url=>url.toString())
             if(!urls.every(url=>url.startsWith("file:")))return
             drop.accept(Qt.CopyAction)
-            ui.apply("inspect",ui.folder,{urls:urls,folder:false})
+            ui.apply("inspect",ui.folder,{urls:urls,folder:"drop"})
         }
+    }
+    Rectangle {
+        visible:dropTarget.containsDrag
+        z:100
+        anchors.centerIn:parent
+        color:ui.theme.panel
+        radius:height/2
+        width:Math.min(parent.width,dropLabel.implicitWidth+52)
+        height:60
+        Ink { id:dropLabel; anchors.centerIn:parent; width:parent.width-36; horizontalAlignment:Text.AlignHCenter; text:"Import into "+ui.rows[ui.folder].title }
     }
     component Ink: Text {
         color:ui.theme.ink; font.family:ui.theme.family; font.pixelSize:16

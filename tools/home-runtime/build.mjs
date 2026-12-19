@@ -98,8 +98,9 @@ const backend = await build({
     'tedious',
   ],
 });
-await build({
+const service = await build({
   ...common,
+  nodePaths: [modules],
   entryPoints: ['apps/home-desktop/garden-view/home.cjs'],
   outfile: join(out, 'home.cjs'),
 });
@@ -124,7 +125,7 @@ const fonts = join(kit, 'plasma-src/plasma-native/qml/fonts');
 cpSync(join(fonts, 'Outfit-Regular.ttf'), join(web, 'face.ttf'));
 cpSync(join(fonts, 'CormorantGaramond-Latin.ttf'), join(web, 'title.ttf'));
 const packages = new Set([api, join(modules, 'better-sqlite3')]);
-for (const meta of [backend.metafile, client.metafile]) {
+for (const meta of [backend.metafile, service.metafile, client.metafile]) {
   for (const file of Object.keys(meta.inputs)) {
     let dir = dirname(resolve(file));
     while (

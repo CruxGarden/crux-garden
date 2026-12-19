@@ -45,6 +45,7 @@ for n in 16 32 128 256 512; do
   magick "$out/icon.png" -resize "$((2*n))x$((2*n))" "$out/Gyro.iconset/icon_${n}x${n}@2x.png"
 done
 iconutil -c icns -o "$resources/Gyro.icns" "$out/Gyro.iconset"
+plutil -replace NSLocalNetworkUsageDescription -string "Connect your paired personal devices to your local Crux Garden library." "$app/Contents/Info.plist"
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"
 python3 -B "$root/experiments/home-audit/sources/bundle.py" Home macos \
   "$app" "${CMAKE_PREFIX_PATH:?Set the Qt SDK prefix}/sbom" "$out/qt"

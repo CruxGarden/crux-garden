@@ -142,7 +142,13 @@ async function browserCommand(owner, input, tag, shelf) {
 async function startHome(
   runtime,
   directory,
-  { progress, access, changed = () => {}, demo = false } = {},
+  {
+    progress,
+    access,
+    changed = () => {},
+    demo = false,
+    loopbackPairing = false,
+  } = {},
 ) {
   const assets = new Map(
     Object.entries({
@@ -202,6 +208,9 @@ async function startHome(
     if (queue)
       return Promise.resolve({ error: 'Finish the active import first.' });
     if (!['inspect', 'migrate'].includes(msg.op)) return run(task);
+    return importTask(task);
+  }
+  function importTask(task) {
     queue = [];
     return run(async () => {
       try {
@@ -215,107 +224,193 @@ async function startHome(
   }
   const key = randomBytes(32).toString('hex');
   let origin;
-  const server = createServer(
-    { requestTimeout: 10000, headersTimeout: 10000 },
-    async (req, res) => {
-      function send(status, body = '', type = 'text/plain') {
-        res.writeHead(status, {
-          'Content-Type': type,
-          'Cache-Control': 'no-store',
-          'Referrer-Policy': 'no-referrer',
-          'Content-Security-Policy':
-            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-          'X-Content-Type-Options': 'nosniff',
-          'Cross-Origin-Resource-Policy': 'same-origin',
-        });
-        res.end(body);
+  let uploading = false;
+  async function handle(req, res, phone) {
+    function send(status, body = '', type = 'text/plain') {
+      res.writeHead(status, {
+        'Content-Type': type,
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy':
+          "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      res.end(body);
+    }
+    if (
+      !phone &&
+      ('http://' + req.headers.host !== origin ||
+        (req.headers.origin !== undefined && req.headers.origin !== origin))
+    )
+      return send(403);
+    if (!phone && req.method === 'GET' && assets.has(req.url))
+      return send(200, ...assets.get(req.url));
+    const path = req.url.split('?')[0];
+    if (phone && (path !== '/api/shelf' || !phone.allowed())) return send(403);
+    if (
+      ![
+        '/api/devices',
+        '/api/drop',
+        '/api/files',
+        '/api/shelf',
+        '/api/atlas',
+        '/api/destinations',
+      ].includes(path)
+    )
+      return send(404);
+    if (!phone && req.headers.authorization !== 'Bearer ' + key)
+      return send(401);
+    if (path === '/api/drop') {
+      if (
+        req.method !== 'POST' ||
+        req.headers['content-type'] !== 'application/octet-stream'
+      )
+        return send(415);
+      if (uploading || queue) return send(409);
+      uploading = true;
+      try {
+        const status = await require('./drop.cjs').receiveDrop(
+          req,
+          async ({ id, revision }, url) => {
+            if (queue) return 409;
+            return importTask(async () => {
+              if (owner.currentRevision() !== revision) return 409;
+              const state = await owner.browserContext({ id });
+              if (
+                state.migration ||
+                !snapshot(state).items.some((i) => i.id === id && i.canCreate)
+              )
+                return 409;
+              const args = { id, windowed: true, browser: true };
+              const inspect = await owner.request({
+                ...args,
+                op: 'inspect',
+                revision,
+                value: { urls: [url], folder: 'upload' },
+              });
+              changed();
+              if (inspect.error || !inspect.migration) return 422;
+              try {
+                const copied = await owner.request({
+                  ...args,
+                  op: 'migrate',
+                  revision: inspect.revision,
+                });
+                if (!copied.error && !copied.migration) return 201;
+                return 422;
+              } finally {
+                if ((await owner.browserContext({ id })).migration)
+                  await owner.request({
+                    ...args,
+                    op: 'cancel',
+                    revision: owner.currentRevision(),
+                  });
+                changed();
+              }
+            });
+          },
+        );
+        return send(status);
+      } catch {
+        return send(500);
+      } finally {
+        uploading = false;
       }
-      if (
-        'http://' + req.headers.host !== origin ||
-        (req.headers.origin !== undefined && req.headers.origin !== origin)
-      )
-        return send(403);
-      if (req.method === 'GET' && assets.has(req.url))
-        return send(200, ...assets.get(req.url));
-      const path = req.url.split('?')[0];
-      if (
-        ![
-          '/api/files',
-          '/api/shelf',
-          '/api/atlas',
-          '/api/destinations',
-        ].includes(path)
-      )
-        return send(404);
-      if (req.headers.authorization !== 'Bearer ' + key) return send(401);
-      const params = new URLSearchParams(req.url.split('?')[1]);
-      const id = params.get('id') || undefined;
-      const start = Number(params.get('start') || 0);
-      const query = params.get('query') || '';
-      if (
-        (id && id.length > 128) ||
-        query.length > 256 ||
-        !Number.isSafeInteger(start) ||
-        start < 0
-      )
-        return send(400);
-      if (path === '/api/atlas' || path === '/api/destinations') {
-        if (req.method !== 'GET') return send(405);
-        try {
-          const result = await betweenItems(() =>
-            path === '/api/atlas'
-              ? owner.atlasPage(id, start)
-              : owner.request({
-                  op: 'folders',
-                  id,
-                  start,
-                  windowed: true,
-                  revision: owner.currentRevision(),
-                  exclude: [params.get('exclude')].filter(Boolean),
-                }),
-          );
-          return send(200, JSON.stringify(result), 'application/json');
-        } catch {
-          return send(500);
+    }
+    const params = new URLSearchParams(req.url.split('?')[1]);
+    const id = params.get('id') || undefined;
+    const start = Number(params.get('start') || 0);
+    const query = params.get('query') || '';
+    if (
+      (id && id.length > 128) ||
+      query.length > 256 ||
+      !Number.isSafeInteger(start) ||
+      start < 0
+    )
+      return send(400);
+    if (path === '/api/atlas' || path === '/api/destinations') {
+      if (req.method !== 'GET') return send(405);
+      try {
+        const result = await betweenItems(() =>
+          path === '/api/atlas'
+            ? owner.atlasPage(id, start)
+            : owner.request({
+                op: 'folders',
+                id,
+                start,
+                windowed: true,
+                revision: owner.currentRevision(),
+                exclude: [params.get('exclude')].filter(Boolean),
+              }),
+        );
+        return send(200, JSON.stringify(result), 'application/json');
+      } catch {
+        return send(500);
+      }
+    }
+    let input;
+    if (req.method === 'POST') {
+      if (req.headers['content-type'] !== 'application/json') return send(415);
+      const chunks = [];
+      let size = 0;
+      try {
+        for await (const chunk of req) {
+          if ((size += chunk.length) > 81920) return send(413);
+          chunks.push(chunk);
         }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!input || typeof input !== 'object') return send(400);
+      } catch {
+        return send(400);
       }
-      let input;
-      if (req.method === 'POST') {
-        if (req.headers['content-type'] !== 'application/json')
-          return send(415);
-        const chunks = [];
-        let size = 0;
+    } else if (req.method !== 'GET') return send(405);
+    try {
+      if (path === '/api/devices') {
         try {
-          for await (const chunk of req) {
-            if ((size += chunk.length) > 81920) return send(413);
-            chunks.push(chunk);
-          }
-          input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (!input || typeof input !== 'object') return send(400);
+          return send(
+            200,
+            JSON.stringify(await run(() => pairing.manage(input))),
+            'application/json',
+          );
         } catch {
           return send(400);
         }
-      } else if (req.method !== 'GET') return send(405);
-      try {
-        if (input && queue && input.op !== 'edit') return send(409);
-        const [status, data] = await (
-          input && input.op !== 'edit' ? run : betweenItems
-        )(async () => {
-          const result = await browserCommand(
-            owner,
-            input,
-            req.headers['if-none-match'],
-            path === '/api/shelf' ? { id, start, query } : undefined,
-          );
-          // Even a rejected owner mutation advances its revision.
-          if (input && [200, 422].includes(result[0])) changed();
-          return result;
-        });
-        send(status, JSON.stringify(data), 'application/json');
-      } catch {
-        send(500);
       }
-    },
+      if (
+        phone &&
+        input &&
+        (!phone.edit || !['create', 'edit', 'syncTags'].includes(input.op))
+      )
+        return send(403);
+      if (input && queue && input.op !== 'edit') return send(409);
+      const [status, data] = await (
+        input && input.op !== 'edit' ? run : betweenItems
+      )(async () => {
+        if (phone && !phone.allowed()) return [403];
+        const result = await browserCommand(
+          owner,
+          input,
+          req.headers['if-none-match'],
+          path === '/api/shelf' ? { id, start, query } : undefined,
+        );
+        // Even a rejected owner mutation advances its revision.
+        if (input && [200, 422].includes(result[0])) changed();
+        return result;
+      });
+      send(status, JSON.stringify(data), 'application/json');
+    } catch {
+      send(500);
+    }
+  }
+  const pairing = await require('./devices.cjs').devices(
+    directory,
+    handle,
+    loopbackPairing,
+  );
+  const server = createServer(
+    { requestTimeout: 300000, headersTimeout: 10000 },
+    (req, res) => handle(req, res).catch(() => res.destroy()),
   );
   try {
     await new Promise((resolve, reject) => {
@@ -324,6 +419,7 @@ async function startHome(
     });
     origin = 'http://127.0.0.1:' + server.address().port;
   } catch (e) {
+    pairing.stop();
     await owner.close();
     throw e;
   }
@@ -344,10 +440,12 @@ async function startHome(
     },
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
+      pairing.stop();
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();
       await closed;
       await tail;
+      pairing.stop();
       await owner.close();
     },
   };

@@ -12,6 +12,7 @@
 		3517770A6EA59444EAC76AB2 /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069784A31EDFF02A15BFF1EE /* NavigationTests.swift */; };
 		521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */ = {isa = PBXBuildFile; fileRef = E2193B1ADB46981781C9E4A4 /* sample.json */; };
 		BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 430349860A7294141878D398 /* GardenTrial.swift */; };
+		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
 		D74E9FA3BC0ECBDD1AF3CAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -31,6 +32,7 @@
 		30F2D53072CE1091839FFA02 /* GardenTrial.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GardenTrial.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GardenNavigation.swift; path = ../GardenNavigation.swift; sourceTree = "<group>"; };
 		430349860A7294141878D398 /* GardenTrial.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenTrial.swift; sourceTree = "<group>"; };
+		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
 		6F72B274597A8425C3C625A4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		E2193B1ADB46981781C9E4A4 /* sample.json */ = {isa = PBXFileReference; includeInIndex = 1; name = sample.json; path = "../../home-desktop/garden-view/sample.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -79,6 +81,7 @@
 				B971A9AF26F4EC4F8EC266D7 /* Frameworks */,
 				3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */,
 				430349860A7294141878D398 /* GardenTrial.swift */,
+				990349860A7294141878D398 /* LinkedHome.swift */,
 				E2193B1ADB46981781C9E4A4 /* sample.json */,
 				069784A31EDFF02A15BFF1EE /* NavigationTests.swift */,
 			);
@@ -191,6 +194,7 @@
 			files = (
 				0893AC7473071DCE739D2AF1 /* GardenNavigation.swift in Sources */,
 				BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */,
+				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,6 +281,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your paired Crux Garden Home to browse and edit your files.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = garden.crux.trial.GardenTrial;
@@ -330,6 +335,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your paired Crux Garden Home to browse and edit your files.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = garden.crux.trial.GardenTrial;

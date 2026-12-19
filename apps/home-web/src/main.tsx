@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
 import { Atlas, Destination } from './Atlas';
 import './home.css';
+import { Connections, dropped, upload } from './Connections';
 
 type Item = {
   id: string;
@@ -37,7 +38,7 @@ type Draft = {
   text: string;
   revision: string;
 };
-const key = location.hash.slice(1) || sessionStorage.getItem('home');
+const key = location.hash.slice(1) || sessionStorage.getItem('home') || '';
 history.replaceState(location.hash ? null : history.state, '', '/');
 if (key) sessionStorage.setItem('home', key);
 
@@ -84,6 +85,10 @@ function period(mode: Lighting) {
           : 'night';
 }
 function App() {
+  const [over, drag] = useState(false);
+  const [dropStatus, noteDrop] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [reload, bump] = useState(0);
   const [mode, setMode] = useState<Lighting>('Local time');
   const [garden, setGarden] = useState<Garden>();
   const [selected, setSelected] = useState<string>(history.state?.item ?? '');
@@ -165,7 +170,7 @@ function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [editing, selected, query, start]);
+  }, [editing, selected, query, start, reload]);
   const items = garden?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0];
   const folder = current?.garden
@@ -256,12 +261,70 @@ function App() {
     }
   }
   return (
-    <main data-light={light}>
+    <main
+      data-light={light}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect =
+            folder?.canCreate && !editing && !uploading && !atlas
+              ? 'copy'
+              : 'none';
+          drag(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          drag(false);
+      }}
+      onDrop={async (e) => {
+        e.preventDefault();
+        drag(false);
+        if (!folder?.canCreate || !garden || editing || uploading || atlas)
+          return;
+        setUploading(true);
+        noteDrop('Preparing files…');
+        try {
+          const parts = await dropped(e.dataTransfer);
+          noteDrop('Importing into ' + folder.title + '…');
+          if (
+            await upload(key, folder.id, folder.title, garden.revision, parts)
+          ) {
+            noteDrop(
+              'Imported ' +
+                parts.length +
+                (parts.length === 1 ? ' file' : ' files') +
+                ' into ' +
+                folder.title,
+            );
+            bump((n) => n + 1);
+          } else noteDrop('');
+        } catch (e) {
+          noteDrop(message(e));
+        } finally {
+          setUploading(false);
+        }
+      }}
+    >
+      {over && (
+        <div className="drop-hint">
+          {folder?.canCreate && !editing && !atlas && !uploading
+            ? 'Import into ' + folder.title
+            : 'Open a writable folder in Files to import'}
+        </div>
+      )}
       <header>
         <img src="/mark.png" alt="" />
         <span>Crux Garden</span>
         <LightingPicker mode={mode} onChange={setMode} />
+        {garden && <Connections token={key} />}
       </header>
+      {dropStatus && (
+        <p className="notice" role="status">
+          {dropStatus}{' '}
+          {!uploading && <button onClick={() => noteDrop('')}>Dismiss</button>}
+        </p>
+      )}
       {error && (
         <p className="notice" role="alert">
           {error}

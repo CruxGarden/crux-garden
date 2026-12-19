@@ -410,3 +410,65 @@ article:has(.atlas) {
     max-height: 24dvh;
   }
 }
+header .devices {
+  font: 1rem var(--font);
+  color: var(--ink);
+  background: var(--frost);
+}
+.connections,
+.drop-hint {
+  background: var(--frost);
+  color: var(--ink);
+  font: 1rem var(--font);
+  border: 0;
+  border-radius: var(--corner);
+  padding: 1.5rem;
+  max-width: min(30rem, 92vw);
+}
+.connections::backdrop {
+  background: var(--deep);
+  opacity: 0.7;
+}
+.connections fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+.connections form,
+.connections label {
+  display: grid;
+  gap: 0.7rem;
+}
+.connections label:has([type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.connections input[type='checkbox'] {
+  width: 1.25rem;
+}
+.connections textarea {
+  height: 10rem;
+  min-height: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.connections button {
+  margin-block: 0.35rem;
+}
+.drop-hint {
+  position: fixed;
+  z-index: 5;
+  top: 45%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--action);
+}
+@media (max-width: 620px) {
+  header {
+    flex-wrap: wrap;
+  }
+  header .devices {
+    padding: 0.5rem 0.75rem;
+  }
+}

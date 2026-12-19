@@ -77,3 +77,33 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
     await browser.close();
   }
 });
+
+test('served Home can import a browser drop and manage a phone invitation', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-drop-ui-'));
+  const home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  const browser = await chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    await home.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  await page.getByText('New Garden').waitFor();
+  page.on('dialog', (dialog) => dialog.accept());
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['garden'], 'Sunlight.txt'));
+    return data;
+  });
+  await page.dispatchEvent('main', 'drop', { dataTransfer });
+  await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
+  await page.getByRole('button', { name: 'Devices' }).click();
+  await page.getByText('Create pairing code').click();
+  await page.getByLabel('Pairing code').waitFor();
+  await page.getByText('Cancel invitation').click();
+  await page.getByText('Create pairing code').waitFor();
+});
