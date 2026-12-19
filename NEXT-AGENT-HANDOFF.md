@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 19 · App integration framework planned.** [Jellyfin and Kiwix](ROADMAP.md#app-integration-framework) come first on Crux Garden OS and standalone Home. Open their existing interfaces. Keep Back inside the app and provide a separate way to return to the same place in Home. No launcher, viewer or service ships with this change. The desktop Atlas and Files work remains first.
+**December 19 · App integration framework planned.** [Jellyfin and Kiwix](ROADMAP.md#app-integration-framework) come first on Crux Garden OS and standalone Home. Later, [test Steam](ROADMAP.md#owner-installed-desktop-apps-and-games) as a shortcut to an owner-installed app. Keep the Steam client out of our installers and hardware images. Open their existing interfaces. Keep Back inside the app and provide a separate way to return to the same place in Home. No launcher, viewer or service ships with this change. The desktop Atlas and Files work remains first.
 
 **Integration checks.** Root `npm run verify`, relative links and staged whitespace passed for this documentation change. The first proof still needs a real remote in the [OS session](os/poc/session) and a desktop test of full-screen focus and return. Keep Jellyfin Web unmodified and verify the same behavior with Kiwix.
 

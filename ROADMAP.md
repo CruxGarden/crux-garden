@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 19 · App integration framework planned.** [Jellyfin and Kiwix](ROADMAP.md#app-integration-framework) come first on Crux Garden OS and standalone Home. Open their existing interfaces. Keep Back inside the app and provide a separate way to return to the same place in Home. No launcher, viewer or service ships with this change. The desktop Atlas and Files work remains first.
+**December 19 · App integration framework planned.** [Jellyfin and Kiwix](ROADMAP.md#app-integration-framework) come first on Crux Garden OS and standalone Home. Later, [test Steam](ROADMAP.md#owner-installed-desktop-apps-and-games) as a shortcut to an owner-installed app. Keep the Steam client out of our installers and hardware images. Open their existing interfaces. Keep Back inside the app and provide a separate way to return to the same place in Home. No launcher, viewer or service ships with this change. The desktop Atlas and Files work remains first.
 
 **December 19 · Home opens before Atlas rebuilds.** See the [measurements](docs/projects/home/import-readiness.md#home-before-atlas-is-ready), [index decision](docs/adr/0109-atlas-index.md) and [Atlas coverage](ROADMAP.md#atlas-design-coverage). The local API can open Home, Apps and Library before a missing index is rebuilt. Desktop Atlas can show the first 24 title or file type matches while counting. A new broad title query painted in 46 ms at 3.2M synthetic files and preserved focus through the exact count. The window was inactive on an M3 Pro.
 
@@ -924,6 +924,14 @@ Returning leaves the service running. For supported clients, pause video on retu
 - **Distribution.** Start with owner-configured services or installed clients on both targets. Evaluate optional managed installation separately. Review licensing, notices, source obligations, codecs, metadata providers and archive rights before bundling. Supervise managed services independently with health checks and updates. Keep Home's SQLite database, Blob Store and credentials private.
 
 **Acceptance on each target.** With AI Off and no internet, launch from a filtered Atlas view. Play a local Jellyfin title with subtitles, return during playback and resume. Open a Kiwix article, follow a link, use Back to reach the first article, then return to the same Atlas selection. Repeat from Apps and later through Gyro. Test cancellation, invalid destinations, server offline, client failure, profile switch and revocation. Qualify one-press TV return separately from desktop app switching.
+
+### Owner-installed desktop apps and games
+
+**Later trial on OS and standalone Home.** After Jellyfin and Kiwix, use Steam to test the same Apps and Atlas flow with a native client and a full-screen game. Let people add a shortcut to a trusted application already installed on their own computer. Resolve it through the platform launcher. If missing, offer setup guidance and a link to the [publisher](https://store.steampowered.com/about/). Recheck the registered app on launch and handle moved or uninstalled apps. Keep installation, updates, account sign-in, purchases and game licensing with the user and publisher. Gyro may request the registered launch by ID under the same member and device rules.
+
+Keep the Steam client, installer and games out of our downloads and hardware images. [Valve’s client terms](https://store.steampowered.com/steamos/download/?l=en&ver=steamdeck) require a separate license for redistribution or preinstallation. Check the [subscriber agreement](https://store.steampowered.com/subscriber_agreement/) and any applicable publisher terms before expanding scope. Review logos, catalog art, account data and API or SDK access separately. Make the first shortcut work with a user label and generic icon.
+
+Prove the controller can switch from the game back to Home and let the player resume through the active client. Preserve running processes, return input focus and avoid duplicate launches. Never imply a game is paused without confirmation. Test multiplayer, a separate game window, controller conflicts, client exit and service failure. Use the desktop switcher where necessary. Qualify OS graphics, runtime dependencies and return controls before listing support.
 
 ### Search offline Wikipedia with Gyro
 
