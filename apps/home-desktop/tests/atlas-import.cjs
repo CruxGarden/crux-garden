@@ -1,0 +1,384 @@
+// Isolated end-to-end trial. No database seeding or existing user profile.
+const fs = require('node:fs');
+const { join, resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { performance } = require('node:perf_hooks');
+const assert = require('node:assert/strict');
+const { openFiles } = require('../garden-view/file-owner.cjs');
+
+const base = resolve(process.argv[2]);
+assert.match(
+  require('node:path').basename(base),
+  /^Garden-Trial-[A-Za-z0-9]+$/,
+);
+assert.ok(['generate', 'import', 'verify', 'tags'].includes(process.argv[3]));
+const root = join(base, 'Sources', 'Expeditions');
+const dir = join(base, 'Home-v1');
+const locations = [
+  'Aurora',
+  'Cove',
+  'Estuary',
+  'Glacier',
+  'Lagoon',
+  'Mesa',
+  'Observatory',
+  'Rainforest',
+  'Wetlands',
+  'Delta',
+];
+const titles = [
+  'Arrival',
+  'First light',
+  'Still water',
+  'Swallows',
+  'Crossing',
+  'Shelter',
+  'West wind',
+  'After rain',
+  'Blue hour',
+  'Last light',
+];
+function sample(i) {
+  const region = Math.floor(i / 1000);
+  const path =
+    i >= 90000
+      ? 'Research library 2026'
+      : [
+          'Field recordings ' + (2017 + region),
+          locations[Math.floor(i / 100) % 10],
+          region === 89 ? 'Journal/Station/Archive' : '',
+        ]
+          .filter(Boolean)
+          .join('/');
+  const title =
+    i >= 90000
+      ? 'Specimen ' + (i - 90000)
+      : titles[i % 10] + ' ' + ((Math.floor(i / 10) % 10) + 1);
+  const ext = ['txt', 'md', 'csv', 'txt'][i % 4];
+  const name = path + '/' + title + '.' + ext;
+  const body =
+    i % 100 === 0
+      ? 'Shared field notes.\n'
+      : ext === 'csv'
+        ? 'id,title\n' + i + ',' + title + '\n'
+        : '# ' +
+          title +
+          '\n\n' +
+          path +
+          '\nField sample ' +
+          i +
+          ' · Garden exploration.\n';
+  return { name, body };
+}
+function generate() {
+  assert.ok(!fs.existsSync(dir));
+  fs.mkdirSync(root, { recursive: true });
+  let bytes = 0;
+  for (let i = 0; i < 100000; i++) {
+    const { name, body } = sample(i);
+    const path = join(root, name);
+    if (i % 100 === 0)
+      fs.mkdirSync(require('node:path').dirname(path), { recursive: true });
+    fs.writeFileSync(path, body, { flag: 'wx' });
+    bytes += Buffer.byteLength(body);
+  }
+  console.log({ files: 100000, bytes });
+}
+if (process.argv[3] === 'generate') generate();
+
+async function ingest() {
+  const started = performance.now();
+  const timing = (phase) =>
+    console.log(
+      phase,
+      Math.round(performance.now() - started) + ' ms',
+      Math.round(process.memoryUsage().rss / 1048576) + ' MiB',
+    );
+  const api = resolve(
+    process.env.FILES_API ||
+      'tools/home-runtime/node_modules/@cruxgarden/local-api',
+  );
+  const pause = new AbortController();
+  const progress = (done, total) => {
+    if (done === 1 || done % 1000 === 0 || done === total)
+      timing(done + '/' + total);
+    if (done === 1000) pause.abort();
+  };
+  const open = () => openFiles(api, dir, progress, undefined, false, true);
+  fs.mkdirSync(dir);
+  let owner = await open();
+  try {
+    let data = await owner.request({ op: 'read' });
+    const id = data.rows[0].id;
+    const send = async (op, signal) => {
+      data = await owner.request(
+        {
+          op,
+          windowed: true,
+          id,
+          revision: data.revision,
+          value: { folder: true, urls: [pathToFileURL(root).href] },
+        },
+        signal,
+      );
+      assert.ifError(data.error);
+    };
+    await send('inspect');
+    timing('review');
+    assert.equal(data.migration.count, 100000);
+    await send('migrate', pause.signal);
+    assert.equal(data.migration.completed, 1000);
+    await owner.close();
+    owner = await open();
+    data = await owner.request({ op: 'read' });
+    assert.equal(data.migration.completed, 1000);
+    timing('reopened');
+    await send('migrate');
+    assert.equal(data.migration, null);
+    timing('complete');
+  } finally {
+    await owner.close();
+  }
+}
+if (process.argv[3] === 'import')
+  ingest().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+
+// Check every source identity, its parent chain and its stored bytes again
+// after the writer has closed. The import itself reads back each API head.
+async function verify() {
+  const { createHash } = require('node:crypto');
+  const api = resolve(
+    process.env.FILES_API ||
+      'tools/home-runtime/node_modules/@cruxgarden/local-api',
+  );
+  const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  try {
+    const summary =
+      await db.get(`SELECT count(*) n,count(distinct json_extract(meta,'$.files.source')) paths
+      FROM cruxes WHERE deleted IS NULL AND json_extract(meta,'$.files.file')='original'`);
+    assert.deepEqual(summary, { n: 100000, paths: 100000 });
+    const parents = await db.all(`SELECT c.id,c.title,d.source_id parent
+      FROM cruxes c JOIN dimensions d ON c.id=d.target_id
+      WHERE c.deleted IS NULL AND c.kind='garden' AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL`);
+    const folders = new Map(parents.map((r) => [r.id, r]));
+    const library = JSON.parse(
+      (await db.listSettings()).find((s) => s.key === 'home:destinations:1')
+        .value,
+    ).ids.library;
+    let after = 0,
+      count = 0,
+      bytes = 0;
+    for (;;) {
+      const part = await db.all(
+        `SELECT c.rowid seq,c.id,c.title,c.meta,d.source_id parent
+       FROM cruxes c JOIN dimensions d ON d.target_id=c.id WHERE c.rowid>?
+       AND c.deleted IS NULL AND c.kind='page' AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL
+       AND json_extract(c.meta,'$.files.file')='original' ORDER BY c.rowid LIMIT 512`,
+        [after],
+      );
+      if (!part.length) break;
+      for (const r of part) {
+        const file = JSON.parse(r.meta).files;
+        const path = [r.title];
+        let parent = r.parent;
+        while (parent !== library) {
+          const f = folders.get(parent);
+          assert.ok(f && path.length <= 33);
+          path.unshift(f.title);
+          parent = f.parent;
+        }
+        assert.equal(path.shift(), 'Expeditions');
+        assert.equal(path.join('/'), file.source);
+        const source = fs.readFileSync(join(root, ...path));
+        const hash = createHash('sha256').update(source).digest('hex');
+        assert.equal(hash, file.sha256);
+        assert.ok(source.equals(fs.readFileSync(join(dir, 'objects', hash))));
+        count++;
+        bytes += source.length;
+      }
+      after = part.at(-1).seq;
+    }
+    assert.equal(count, 100000);
+    assert.equal(bytes, 7096744);
+    console.log(
+      'Verified',
+      count,
+      'unique source paths and byte-for-byte copies,',
+      bytes,
+      'bytes',
+    );
+  } finally {
+    await db.close();
+  }
+  const startup = performance.now();
+  const owner = await openFiles(api, dir, undefined, undefined, false, true);
+  console.log('Service startup ms', Math.round(performance.now() - startup));
+  const started = performance.now();
+  try {
+    const map = async (params = {}) =>
+      (
+        await owner.navigate({
+          v: 1,
+          id: 1,
+          op: 'map',
+          windowed: true,
+          ...params,
+        })
+      ).result;
+    const metrics = (name, data) =>
+      console.log(
+        name,
+        JSON.stringify({
+          nodes:
+            data.nodes?.length ?? data.rows?.length ?? data.hits.items.length,
+          bytes: Buffer.byteLength(JSON.stringify(data)),
+          rssMiB: Math.round(process.memoryUsage().rss / 1048576),
+        }),
+      );
+    const home = await map();
+    assert.equal(home.window.count, 101035);
+    console.log('Atlas first page ms', Math.round(performance.now() - started));
+    metrics('Home', home);
+    const items = await map({ query: 'First light' });
+    assert.equal(items.hits.total, 9000);
+    metrics('search', items);
+    const one = await map({ query: 'Specimen 9999' });
+    assert.equal(one.hits.total, 1);
+    const leaf = one.hits.items[0];
+    const selection = await map({ focus: leaf.id });
+    const wide = selection.nodes.find(
+      (r) => r.title === 'Research library 2026',
+    );
+    assert.ok(wide);
+    const last = await map({ focus: wide.id, offset: 9984 });
+    assert.equal(last.window.total, 10000);
+    assert.equal(last.window.ids.length, 16);
+    assert.equal(
+      last.nodes.reduce((sum, n) => sum + 1 + n.folded, 0),
+      101035,
+    );
+    metrics('last branch', last);
+    const preview = await owner.request({
+      op: 'preview',
+      id: leaf.id,
+      windowed: true,
+      contentOnly: true,
+      revision: home.revision,
+    });
+    assert.equal(preview.text, sample(99999).body);
+    const folder = await map({ query: 'Field recordings 2017' });
+    const branch = await map({ focus: folder.hits.items[0].id });
+    metrics('branch', branch);
+    const read = async (start) =>
+      owner.request({
+        op: 'read',
+        windowed: true,
+        revision: home.revision,
+        shelf: { id: wide.id, start },
+      });
+    const first = await read(0);
+    metrics('Files', first);
+    assert.equal(first.shelf.total, 10000);
+    const seen = new Set();
+    for (let i = 0; i < 10000; i += first.shelf.limit) {
+      const page = await read(i);
+      assert.ok(page.rows.length < 110);
+      for (const id of page.shelf.ids) seen.add(id);
+    }
+    assert.equal(seen.size, 10000);
+    const times = [];
+    for (let i = 0; i < 100; i++) {
+      const t = performance.now();
+      const result = await map({ focus: wide.id, offset: i * 96 });
+      assert.equal(result.window.start, i * 96);
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    console.log(
+      '100 branch pages ms p50',
+      times[49].toFixed(2),
+      'p95',
+      times[94].toFixed(2),
+      'peak process MiB',
+      Math.round(process.resourceUsage().maxRSS / 1024),
+    );
+  } finally {
+    await owner.close();
+  }
+}
+if (process.argv[3] === 'verify')
+  verify().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+
+// Optional sample topics in an untouched disposable trial. Exercise the same
+// shelf command Qt sends and verify the cross-folder index after reopening.
+async function tagExamples() {
+  const api = resolve(
+    process.env.FILES_API ||
+      'tools/home-runtime/node_modules/@cruxgarden/local-api',
+  );
+  const open = () => openFiles(api, dir, undefined, undefined, false, true);
+  let owner = await open();
+  const map = async (query) =>
+    (await owner.navigate({ v: 1, id: 1, op: 'map', windowed: true, query }))
+      .result;
+  try {
+    const home = await map();
+    assert.equal(home.window.count, 101035);
+    assert.equal(
+      (await map('#')).hits.total,
+      0,
+      'Use a fresh, untagged trial.',
+    );
+    const files = [];
+    for (const [term, labels] of [
+      ['First light 1.md', ['field-notes', 'light']],
+      ['After rain 1.txt', ['field-notes', 'weather']],
+      ['Blue hour 1.txt', ['field-notes', 'light']],
+      ['Specimen 9999.txt', ['field-notes', 'research']],
+    ]) {
+      const { hits } = await map(term);
+      assert.ok(hits.total, term);
+      files.push({ id: hits.items[0].id, labels });
+    }
+    let revision = home.revision;
+    for (const { id, labels } of files) {
+      const result = await owner.request({
+        op: 'syncTags',
+        id,
+        revision,
+        windowed: true,
+        value: { labels },
+        shelf: { query: '#field-notes' },
+      });
+      assert.ifError(result.error);
+      assert.ok(result.shelf.ids.includes(id));
+      assert.ok(result.rows.length < 32);
+      revision = result.revision;
+    }
+    await owner.close();
+    owner = await open();
+    const topics = (await map('#')).hits;
+    assert.equal(topics.total, 4);
+    assert.equal(topics.items[0].uses, 4);
+    const hits = (await map('#field-notes')).hits;
+    assert.deepEqual(
+      new Set(hits.items.map((r) => r.id)),
+      new Set(files.map((r) => r.id)),
+    );
+    assert.ok(new Set(hits.items.map((r) => r.group)).size > 1);
+    console.log('Reopened topics', topics.items);
+  } finally {
+    await owner.close();
+  }
+}
+if (process.argv[3] === 'tags')
+  tagExamples().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

@@ -150,6 +150,7 @@ public:
     }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
+        request.insert("windowed",true);
         auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
         pending=child.write(data)==data.size();
         if (pending && request.value("op").toString()=="migrate")

@@ -26,7 +26,13 @@ GardenView {
     }
     Timer { id:lookup; interval:100; onTriggered:atlas.searchPage(0) }
     function selectResult(item) {
-        if (!item || !available || (!item.id && item.index<0)) return
+        if (!item || !available) return
+        if (item.label) {
+            query.text="#"+item.label
+            list.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        if (!item.id && item.index<0) return
         if (branchPage && item.id) jump(item.id)
         else inspect(item.index)
     }
@@ -60,19 +66,29 @@ GardenView {
         browse(id)
         if(search) query.forceActiveFocus()
     }
+    function tagRow(tag) {
+        return {group:"Tags",label:tag.label,title:"#"+tag.label,index:-1,uses:tag.uses}
+    }
     readonly property var results: {
         const q=query.text.trim().toLowerCase()
+        const topics=(selected.tags||[]).map(label=>tagRow({label}))
         if (branchPage) {
-            if (q) return hits?.query===query.text ? hits.items.map(r=>({
+            if (q) return hits?.query===query.text ? hits.items.map(r=>r.label?tagRow(r):({
                 group:r.group,title:r.title,id:r.id,index:byIdentity.get(r.id) ?? -1})) : []
             const pageIds=new Set(branchPage.ids)
-            return neighbors.filter(n=>n.index===selected.parent || pageIds.has(rows[n.index]?.id))
+            return topics.concat(neighbors.filter(n=>n.index===selected.parent || pageIds.has(rows[n.index]?.id)))
         }
-        if(!q) return neighbors
+        if(!q) return topics.concat(neighbors)
         if(!available) return []
+        if(q==="#") {
+            const counts=new Map()
+            for (const row of rows)
+                for (const label of new Set(row.tags||[])) counts.set(label,(counts.get(label)||0)+1)
+            return Array.from(counts.keys()).sort().map(label=>tagRow({label,uses:counts.get(label)}))
+        }
         const found=[]
         rows.forEach((row,index)=>{
-            if(!row.title.toLowerCase().includes(q)) return
+            if(q.startsWith("#") ? !row.tags?.includes(q.slice(1)) : !row.title.toLowerCase().includes(q)) return
             const parent=rows[row.parent]
             found.push({group:parent?.title || "Home",index,title:row.title})
         })
@@ -270,11 +286,19 @@ GardenView {
             text:atlas.selected.title || "Atlas"
             font.family:atlas.mood.display; font.pixelSize:32
         }
+        Action {
+            id:tagButton; objectName:"atlasTags"; y:56; height:38; anchors.right:parent.right; anchors.rightMargin:14
+            text:"Tags"; Accessible.name:"Browse tags"
+            onClicked:{
+                query.text=query.text==="#"?"":"#"
+                list.forceActiveFocus(Qt.TabFocusReason)
+            }
+        }
         C.TextField {
             id:query; objectName:"mapSearch"
-            x:14; y:56; width:parent.width-28; height:38
+            x:14; y:56; width:parent.width-36-tagButton.width; height:38
             KeyNavigation.down:list; KeyNavigation.up:exitMap
-            placeholderText:"Find in Garden"; Accessible.name:placeholderText
+            placeholderText:"Find or #tag"; Accessible.name:placeholderText
             font.family:atlas.mood.family; font.pixelSize:16
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
             leftPadding:14; rightPadding:14
@@ -292,7 +316,7 @@ GardenView {
         Caption {
             x:22; y:98; height:36; width:parent.width-44
             visible:atlas.available && atlas.finding && (!atlas.branchPage || !!atlas.hits) && !atlas.results.length
-            text:"No matches"
+            text:query.text.trim()==="#"?"Add tags in Files":"No matches"
         }
         Row {
             id: pager
@@ -342,7 +366,7 @@ GardenView {
                     else if (atlas.hot===modelData.index) atlas.hot=-1
                 }
                 contentItem:Item {
-                    readonly property int count:atlas.rows[neighbor.modelData.index]?.descendants || 0
+                    readonly property int count:neighbor.modelData.uses || atlas.rows[neighbor.modelData.index]?.descendants || 0
                     Caption {height:parent.height; width:parent.width-total.width; text:neighbor.text}
                     Caption {
                         id:total; anchors.right:parent.right; height:parent.height

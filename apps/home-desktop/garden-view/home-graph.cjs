@@ -117,6 +117,7 @@ async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
         ...shell.capabilities(r.id, r.garden),
         id: r.id,
         title: r.title,
+        ...(r.tags?.length ? { tags: r.tags } : {}),
         garden: r.garden,
         note: r.file === 'note.txt',
         parentId: rows[r.parent].id,

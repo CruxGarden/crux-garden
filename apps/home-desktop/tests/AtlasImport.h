@@ -1,0 +1,165 @@
+#pragma once
+// Compiled only for an explicitly pinned, isolated trial. Exercise the real
+// display clock and service. Image capture is outside the measured intervals.
+#include <algorithm>
+#include <cmath>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QMutex>
+#include <QQuickWindow>
+#include <QQmlApplicationEngine>
+#include <QTimer>
+
+inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window) {
+    auto spin=[](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms,&loop,&QEventLoop::quit);
+        loop.exec();
+    };
+    window->show();
+    window->raise();
+    window->requestActivate();
+    spin(1800);
+    auto view=engine.newQObject(window);
+    QElapsedTimer timer;
+    timer.start();
+    view.property("openMap").callWithInstance(view);
+    auto *item=window->findChild<QObject *>("homeMap");
+    if (!item) return 110;
+    auto map=engine.newQObject(item);
+    auto waitForPage=[&]() {
+        while (!item->property("available").toBool() && timer.elapsed()<10000) spin(4);
+        return item->property("available").toBool();
+    };
+    if (!waitForPage()) return 111;
+    const int count=map.property("branchPage").property("count").toInt();
+    qInfo()<<"Atlas open ms"<<timer.elapsed()<<"identities"<<count
+           <<"pixels"<<window->size()*window->devicePixelRatio();
+    if (count!=101035) return 112;
+    auto visit=[&](QString title) {
+        const auto rows=map.property("rows");
+        for(int i=0;i<rows.property("length").toInt();++i) {
+            if (rows.property(i).property("title").toString()!=title) continue;
+            timer.restart();
+            map.property("inspect").callWithInstance(map,{i});
+            if (!waitForPage()) return false;
+            qInfo()<<title<<"ms"<<timer.elapsed()<<"loaded"<<map.property("rows").property("length").toInt();
+            spin(680);
+            return map.property("selected").property("title").toString()==title;
+        }
+        return false;
+    };
+    spin(600);
+    if(!visit("Library") || !visit("Expeditions")) return 113;
+    auto capture=[&](QString name) {
+        if (QCoreApplication::arguments().contains("--atlas-grabs"))
+            window->grabWindow().save(name+".png");
+    };
+    capture("Atlas");
+    QElapsedTimer clock;
+    clock.start();
+    QVector<double> swaps;
+    QMutex mutex;
+    QObject listener;
+    QObject::connect(window,&QQuickWindow::frameSwapped,&listener,[&]{
+        QMutexLocker guard(&mutex);
+        swaps.push_back(clock.nsecsElapsed()/1.e6);
+    },Qt::DirectConnection);
+    auto reset=[&] { QMutexLocker guard(&mutex); swaps.clear(); };
+    auto report=[&](const char *label) {
+        QMutexLocker guard(&mutex);
+        if (swaps.size()<2) return false;
+        QVector<double> gaps;
+        for (int i=1;i<swaps.size();++i) gaps.push_back(swaps[i]-swaps[i-1]);
+        std::sort(gaps.begin(),gaps.end());
+        qInfo()<<label<<"FPS"<<gaps.size()*1000./(swaps.last()-swaps.first())
+               <<"p95"<<gaps[int(.95*gaps.size())]<<"p99"<<gaps[int(.99*gaps.size())]
+               <<"max"<<gaps.last()<<"over 16.67"
+               <<std::count_if(gaps.begin(),gaps.end(),[](double x){return x>1000./60;})<<"of"<<gaps.size();
+        return true;
+    };
+    reset();
+    for (int i=0;i<2;i++) {
+        if (!visit("Field recordings 2017") || !visit("Aurora") ||
+            !visit("Field recordings 2017") || !visit("Expeditions")) return 114;
+    }
+    if (!report("Branch changes")) return 115;
+    for (int dimensions : {3,2}) {
+        map.property("switchView").callWithInstance(map,{dimensions});
+        spin(700);
+        capture(dimensions==3 ? "Orbit" : "Flat");
+        QElapsedTimer motion;
+        motion.start();
+        bool dragging=false;
+        int ticks=0;
+        auto drive=QObject::connect(window,&QQuickWindow::afterAnimating,&listener,[&] {
+            const auto seconds=motion.elapsed()/1000.;
+            if (dimensions==3) map.setProperty("yaw",seconds*.65);
+            else map.setProperty("panX",75*std::sin(seconds*1.5));
+            map.setProperty("zoom",1.4+.4*std::sin(2*seconds));
+            if (seconds>1 && seconds<5.5) {
+                map.property("dragNode").callWithInstance(map,{0,.55*std::cos(seconds*1.4),.45*std::sin(seconds*1.4)});
+                dragging=true;
+            } else if (dragging) {
+                map.property("releaseNode").callWithInstance(map);
+                dragging=false;
+            }
+            ++ticks;
+        });
+        reset();
+        spin(7100);
+        QObject::disconnect(drive);
+        qInfo()<<"Interaction updates"<<ticks;
+        if (!ticks || !report(dimensions==3 ? "3D" : "2D")) return 116;
+    }
+    auto *search=window->findChild<QObject *>("mapSearch");
+    if (!search) return 117;
+    if (QCoreApplication::arguments().contains("--atlas-tags")) {
+        search->setProperty("text","#");
+        spin(550);
+        if (!map.property("results").property("length").toInt()) return 125;
+        capture("Tags");
+        map.property("selectResult").callWithInstance(map,{map.property("results").property(0)});
+        spin(550);
+        if (!map.property("results").property("length").toInt() ||
+            !search->property("text").toString().startsWith('#') ||
+            search->property("text").toString().size()<2) return 126;
+        capture("Topic");
+    }
+    for (auto term : {QStringLiteral("First light"),QStringLiteral("Specimen 9999")}) {
+        timer.restart();
+        search->setProperty("text",term);
+        while (map.property("hits").property("query").toString()!=term && timer.elapsed()<5000) spin(4);
+        const auto hits=map.property("hits");
+        const int total=hits.property("total").toInt();
+        qInfo()<<term<<"including debounce ms"<<timer.elapsed()<<"matches"<<total;
+        if (hits.property("query").toString()!=term || total!=(term.startsWith("First")?9000:1)) return 118;
+        spin(500);
+        if (total>1) capture("Search");
+    }
+    map.property("selectResult").callWithInstance(map,{map.property("results").property(0)});
+    timer.restart();
+    if (!waitForPage() || !visit("Research library 2026")) return 119;
+    if (map.property("paging").property("total").toInt()!=10000) return 120;
+    capture("Wide");
+    map.property("turnPage").callWithInstance(map,{1});
+    spin(500);
+    if (map.property("paging").property("start").toInt()!=24) return 121;
+    const auto wide=map.property("selected").property("id");
+    view.setProperty("mapOpen",false);
+    view.property("openFiles").callWithInstance(view,{QString()});
+    spin(600);
+    QObject *manager=nullptr;
+    for(auto *candidate : window->findChildren<QObject *>("fileManager"))
+        if (candidate->property("page").isValid() && !candidate->property("page").isNull()) manager=candidate;
+    if(!manager) return 122;
+    auto files=engine.newQObject(manager);
+    files.property("openDestination").callWithInstance(files,{wide});
+    spin(1200);
+    if (files.property("page").property("total").toInt()!=10000) return 123;
+    files.property("loadPage").callWithInstance(files,{wide,9984});
+    spin(700);
+    if (files.property("items").property("length").toInt()!=16) return 124;
+    capture("Files");
+    return 0;
+}

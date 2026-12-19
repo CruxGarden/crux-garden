@@ -1,0 +1,252 @@
+// A disposable read model on the owner's single SQLite connection. Only TEMP
+// objects are written here. Source identities, membership and content remain
+// owned by LocalGraphRuntime. Rebuild on revision change, never on camera ticks.
+const pageSize = 24;
+const budget = 144;
+const offsetOf = (offset, total) =>
+  Number.isSafeInteger(offset) && offset >= 0 && offset < total ? offset : 0;
+
+async function atlasPages(db, scope, shell) {
+  const home = shell.ids.home;
+  const { authorId, homeId } = scope;
+  const run = (sql, args = []) => db.run(sql, args);
+  const builtins = [...shell.builtins.values()];
+  for (const table of [
+    'atlas_tags',
+    'atlas_hits',
+    'atlas_names',
+    'atlas_slots',
+    'atlas_summary',
+    'atlas_links',
+    'atlas_nodes',
+  ])
+    await run('DROP TABLE IF EXISTS temp.' + table);
+  await run(`CREATE TEMP TABLE atlas_nodes(
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, parent TEXT,
+    title TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', garden INTEGER, note INTEGER, version INTEGER DEFAULT 0)`);
+  await run(
+    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note)
+    SELECT value->>'id',value->>'parentId',value->>'title',value->>'garden',0
+    FROM json_each(?)`,
+    [builtins],
+  );
+  // Only allow the installation's own membership edges. A second parent is
+  // ambiguous and fails the unique constraint rather than exposing the node.
+  await run(
+    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note,tags)
+    SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file')='note.txt',
+      CASE WHEN json_type(c.meta,'$.tags')='array' THEN json_extract(c.meta,'$.tags') ELSE '[]' END
+    FROM cruxes c JOIN dimensions d ON d.target_id=c.id
+    WHERE c.author_id=? AND c.home_id=? AND c.deleted IS NULL
+      AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
+      AND d.type='garden' AND d.kind='membership'
+      AND c.id NOT IN (SELECT value->>'id' FROM json_each(?))
+    ORDER BY c.rowid`,
+    [authorId, homeId, homeId, builtins],
+  );
+  await run('CREATE INDEX temp.atlas_parent ON atlas_nodes(parent)');
+  // Starting at Home excludes detached branches, cycles, and all descendants
+  // of trashed or inaccessible parents before search or totals are built.
+  await run(
+    `WITH RECURSIVE reachable(id) AS (
+    SELECT ? UNION ALL SELECT a.id FROM temp.atlas_nodes a
+    JOIN reachable r ON r.id=a.parent WHERE a.garden=1
+  ) DELETE FROM temp.atlas_nodes WHERE id<>? AND parent NOT IN (SELECT id FROM reachable)`,
+    [home, home],
+  );
+  await run(
+    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note,version)
+    SELECT c.id,d.source_id,c.title,0,0,1
+    FROM dimensions d JOIN temp.atlas_nodes n ON n.id=d.source_id AND n.note=1
+    JOIN cruxes c ON c.id=d.target_id WHERE d.type='growth' AND d.home_id=?
+      AND c.kind='snapshot' AND c.author_id=? AND c.home_id=?
+      AND d.deleted IS NULL AND c.deleted IS NULL ORDER BY d.rowid`,
+    [homeId, authorId, homeId],
+  );
+  await run(
+    `CREATE TEMP TABLE atlas_links AS
+    SELECT d.source_id src,d.target_id dst,d.type FROM dimensions d
+    JOIN temp.atlas_nodes a ON a.id=d.source_id JOIN temp.atlas_nodes b ON b.id=d.target_id
+    WHERE d.home_id=? AND d.deleted IS NULL AND
+      (d.type IN ('gate','graft') OR (d.type='garden' AND d.kind IS NOT 'membership'))
+    ORDER BY d.rowid`,
+    [homeId],
+  );
+  await run('CREATE INDEX temp.atlas_src ON atlas_links(src)');
+  await run('CREATE INDEX temp.atlas_dst ON atlas_links(dst)');
+  await run(
+    `CREATE TEMP TABLE atlas_summary(id TEXT PRIMARY KEY,children INTEGER,descendants INTEGER)`,
+  );
+  // Propagate one count per branch, never one path per leaf.
+  await run(`WITH RECURSIVE sizes(id,n,direct) AS (
+    SELECT parent,count(*),1 FROM temp.atlas_nodes WHERE parent IS NOT NULL GROUP BY parent
+    UNION ALL SELECT a.parent,s.n,0 FROM sizes s JOIN temp.atlas_nodes a ON a.id=s.id WHERE a.parent IS NOT NULL
+  ) INSERT INTO temp.atlas_summary SELECT id,sum(n*direct),sum(n) FROM sizes GROUP BY id`);
+  // Number once so the final page costs the same as the first. Grafts follow
+  // children, with duplicate/reverse links collapsed for paging only.
+  await run(
+    `CREATE TEMP TABLE atlas_slots(parent TEXT,pos INTEGER,seq INTEGER,PRIMARY KEY(parent,pos)) WITHOUT ROWID`,
+  );
+  await run(`INSERT INTO temp.atlas_slots
+    SELECT parent,row_number() OVER(PARTITION BY parent ORDER BY seq)-1,seq
+    FROM temp.atlas_nodes WHERE parent IS NOT NULL`);
+  await run(`WITH peers(id,peer) AS (
+    SELECT src,dst FROM temp.atlas_links UNION SELECT dst,src FROM temp.atlas_links
+  ) INSERT INTO temp.atlas_slots
+    SELECT p.id,coalesce(s.children,0)+row_number() OVER(PARTITION BY p.id ORDER BY b.seq)-1,b.seq
+    FROM peers p JOIN temp.atlas_nodes a ON a.id=p.id JOIN temp.atlas_nodes b ON b.id=p.peer
+    LEFT JOIN temp.atlas_summary s ON s.id=p.id
+    WHERE a.parent IS NOT b.id AND b.parent IS NOT a.id AND a.id<>b.id`);
+  // Only index reachable identities. Tags are an alternate way in, never edges.
+  await run(
+    'CREATE TEMP TABLE atlas_tags(label TEXT,seq INTEGER,PRIMARY KEY(label,seq)) WITHOUT ROWID',
+  );
+  await run(`INSERT OR IGNORE INTO temp.atlas_tags
+    SELECT j.value,n.seq FROM temp.atlas_nodes n,json_each(n.tags) j
+    WHERE j.type='text' AND length(j.value) BETWEEN 1 AND 50 AND j.value NOT GLOB '*[^a-z0-9-]*'`);
+  await run('CREATE INDEX temp.atlas_tag_node ON atlas_tags(seq)');
+  async function tagIndex(offset) {
+    const { total } = await db.get(
+      'SELECT count(DISTINCT label) total FROM temp.atlas_tags',
+    );
+    const start = offsetOf(offset, total);
+    const items = await db.all(
+      `SELECT label,count(*) AS uses FROM temp.atlas_tags GROUP BY label ORDER BY label LIMIT ? OFFSET ?`,
+      [pageSize, start],
+    );
+    return { start, total, items };
+  }
+  const { count } = await db.get('SELECT count(*) count FROM temp.atlas_nodes');
+  const visible = async (id) =>
+    !!(await db.get('SELECT 1 FROM temp.atlas_nodes WHERE id=?', [id]));
+  async function branch(id, offset) {
+    if (typeof id !== 'string' || !(await visible(id))) id = home;
+    const { total } = await db.get(
+      'SELECT coalesce(max(pos)+1,0) total FROM temp.atlas_slots WHERE parent=?',
+      [id],
+    );
+    const start = offsetOf(offset, total),
+      showAll = total <= budget - 8;
+    const slots = await db.all(
+      `SELECT a.id FROM temp.atlas_slots s JOIN temp.atlas_nodes a ON a.seq=s.seq
+      WHERE s.parent=? AND s.pos>=? ORDER BY s.pos LIMIT ?`,
+      [id, showAll ? 0 : start, showAll ? budget : pageSize],
+    );
+    const nearby = slots.map((r) => r.id);
+    const ids = showAll ? nearby.slice(start, start + pageSize) : nearby;
+    const selected = new Set([id, ...nearby]);
+    if (total <= pageSize) {
+      // Round robin across branches, just as in the small in-memory map.
+      const children = await db.all(
+        `SELECT a.id FROM json_each(?) j
+        JOIN temp.atlas_nodes p ON p.id=j.value AND p.parent=?
+        JOIN temp.atlas_slots s ON s.parent=p.id AND s.pos<?
+        JOIN temp.atlas_nodes a ON a.seq=s.seq AND a.parent=p.id
+        ORDER BY s.pos,j.key LIMIT ?`,
+        [nearby, id, budget, budget - 8 - selected.size],
+      );
+      for (const row of children) selected.add(row.id);
+    }
+    const siblings = await db.all(
+      `SELECT b.id FROM temp.atlas_nodes a
+      JOIN temp.atlas_summary s ON s.id=a.parent AND s.children<=12
+      JOIN temp.atlas_nodes b ON b.parent=a.parent WHERE a.id=? ORDER BY b.seq LIMIT 12`,
+      [id],
+    );
+    for (const row of siblings)
+      if (selected.size < budget - 8) selected.add(row.id);
+    const rows = await db.all(
+      `WITH RECURSIVE chain(id) AS (
+        SELECT value FROM json_each(?) UNION SELECT a.parent FROM chain c
+        JOIN temp.atlas_nodes a ON a.id=c.id WHERE a.parent IS NOT NULL
+      ) SELECT a.id,a.title,a.tags,a.parent parentId,a.garden,a.note,a.version,coalesce(s.descendants,0) descendants
+      FROM chain c JOIN temp.atlas_nodes a ON a.id=c.id LEFT JOIN temp.atlas_summary s ON s.id=c.id ORDER BY a.seq`,
+      [[...selected]],
+    );
+    const nodes = rows.map((r) => ({
+      ...(shell.builtins.get(r.id) ?? {
+        id: r.id,
+        title: r.title,
+        ...(r.tags === '[]' ? {} : { tags: JSON.parse(r.tags) }),
+        parentId: r.parentId,
+        garden: !!r.garden,
+        note: !!r.note,
+        ...shell.capabilities(r.id, !!r.garden),
+        ...(r.version
+          ? { version: true, modifiable: false, canCreate: false }
+          : {}),
+      }),
+      descendants: r.descendants,
+      folded: r.descendants,
+    }));
+    const shown = new Map(nodes.map((r) => [r.id, r]));
+    const edges = [];
+    for (const r of nodes)
+      if (r.parentId) {
+        shown.get(r.parentId).folded -= r.descendants + 1;
+        edges.push({
+          src: r.parentId,
+          dst: r.id,
+          type: r.version ? 'growth' : 'garden',
+          placement: !r.version,
+        });
+      }
+    const links = await db.all(
+      'SELECT src,dst,type FROM temp.atlas_links WHERE src IN (SELECT value FROM json_each(?))',
+      [[...shown.keys()]],
+    );
+    for (const link of links)
+      if (shown.has(link.dst)) edges.push({ ...link, placement: false });
+    return { nodes, edges, window: { focus: id, count, start, total, ids } };
+  }
+  // The name index never contains hidden rows. Build it once per revision.
+  await run(
+    "CREATE VIRTUAL TABLE temp.atlas_names USING fts5(title,content='atlas_nodes',content_rowid='seq',tokenize='trigram')",
+  );
+  await run("INSERT INTO temp.atlas_names(atlas_names) VALUES('rebuild')");
+  await run(
+    'CREATE TEMP TABLE atlas_hits(pos INTEGER PRIMARY KEY,seq INTEGER)',
+  );
+  let previous,
+    total = 0;
+  async function search(query, offset) {
+    const q = query.trim().toLowerCase();
+    if (previous !== q) {
+      previous = undefined;
+      await run('DELETE FROM temp.atlas_hits');
+      if (!q) total = 0;
+      else if (q.startsWith('#')) {
+        total = (
+          await run(
+            'INSERT INTO temp.atlas_hits(seq) ' +
+              (q === '#'
+                ? 'SELECT DISTINCT seq FROM temp.atlas_tags ORDER BY seq'
+                : 'SELECT seq FROM temp.atlas_tags WHERE label=? ORDER BY seq'),
+            q === '#' ? [] : [q.slice(1)],
+          )
+        ).changes;
+      } else {
+        // Bind literal substrings. Neither FTS syntax nor SQL wildcards are user commands.
+        const trigram = Array.from(q).length >= 3;
+        const params = trigram ? ['"' + q.replaceAll('"', '""') + '"'] : [q];
+        const from = trigram
+          ? 'SELECT rowid FROM temp.atlas_names WHERE atlas_names MATCH ? ORDER BY rowid'
+          : 'SELECT seq FROM temp.atlas_nodes WHERE instr(lower(title),?) ORDER BY seq';
+        total = (await run('INSERT INTO temp.atlas_hits(seq) ' + from, params))
+          .changes;
+      }
+      previous = q;
+    }
+    const start = offsetOf(offset, total);
+    const items = await db.all(
+      `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+      FROM temp.atlas_hits h JOIN temp.atlas_nodes a ON a.seq=h.seq
+      LEFT JOIN temp.atlas_nodes p ON p.id=a.parent LEFT JOIN temp.atlas_nodes g ON g.id=p.parent
+      WHERE h.pos>? ORDER BY h.pos LIMIT ?`,
+      [start, pageSize],
+    );
+    return { query, start, total, items };
+  }
+  return { branch, search, tagIndex, visible, count };
+}
+module.exports = { atlasPages };

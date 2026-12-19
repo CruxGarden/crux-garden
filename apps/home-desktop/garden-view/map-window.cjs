@@ -53,14 +53,31 @@ function indexMap({ nodes, edges }) {
   // This index lives for one authorized revision. Retain a position per page
   // for just the active query, never a second array of all matching rows.
   let previous;
+  function tagIndex(offset) {
+    const counts = new Map();
+    for (const { node } of order)
+      for (const label of new Set(node.tags || []))
+        counts.set(label, (counts.get(label) || 0) + 1);
+    const total = counts.size,
+      start = startOf(offset, total);
+    const items = [...counts.keys()]
+      .sort()
+      .slice(start, start + pageSize)
+      .map((label) => ({ label, uses: counts.get(label) }));
+    return { start, total, items };
+  }
   function search(text, offset) {
     const q = text.trim().toLowerCase();
+    const matches = (entry) =>
+      q.startsWith('#')
+        ? entry.node.tags?.includes(q.slice(1))
+        : entry.name.includes(q);
     if (previous?.q !== q) {
       const starts = [];
       let total = 0;
       if (q) {
         for (let i = 0; i < order.length; i++) {
-          if (!order[i].name.includes(q)) continue;
+          if (!matches(order[i])) continue;
           if (total % pageSize === 0) starts.push(i);
           total++;
         }
@@ -77,7 +94,7 @@ function indexMap({ nodes, edges }) {
       i < order.length && items.length < limit;
       i++
     ) {
-      if (!order[i].name.includes(q)) continue;
+      if (!matches(order[i])) continue;
       if (skip > 0) skip--;
       else items.push(order[i]);
     }
@@ -193,6 +210,6 @@ function indexMap({ nodes, edges }) {
       },
     };
   }
-  return { branch, search };
+  return { branch, search, tagIndex };
 }
 module.exports = { indexMap };

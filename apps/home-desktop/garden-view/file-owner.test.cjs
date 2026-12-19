@@ -1208,3 +1208,217 @@ test('Atlas pages across child and Graft boundaries and reuses only the current 
     .items.concat(map.search('Aurora', 24).items);
   assert.deepEqual(map.search('Aurora', 21).items, ordered.slice(21, 45));
 });
+
+test('paged migration persists one compact checkpoint and detects changed inventory after reopen', async (t) => {
+  const base = temp(t),
+    source = join(base, 'Album'),
+    dir = join(base, 'profile');
+  fs.mkdirSync(source);
+  fs.mkdirSync(dir);
+  for (let i = 0; i < 515; i++)
+    fs.writeFileSync(
+      join(source, 'Frame ' + String(i).padStart(3, '0') + '.txt'),
+      'Same bytes',
+    );
+  const pause = new AbortController();
+  const open = (large, progress) =>
+    openFiles(api, dir, progress, undefined, false, large);
+  let owner = await open(false);
+  let state = await owner.request({ op: 'read' });
+  const id = state.rows[0].id;
+  const send = async (op, signal) => {
+    state = await owner.request(
+      {
+        op,
+        id,
+        revision: state.revision,
+        value: { folder: true, urls: [url(source)] },
+      },
+      signal,
+    );
+    return state;
+  };
+  try {
+    assert.match((await send('inspect')).error, /500/);
+    await owner.close();
+    owner = await open(true, (n) => {
+      if (n === 256) pause.abort();
+    });
+    await send('read');
+    await send('inspect');
+    assert.ifError(state.error);
+    assert.equal(state.migration.count, 515);
+    assert.equal(state.migration.names.length, 4);
+    await send('migrate', pause.signal);
+    assert.ifError(state.error);
+    assert.equal(state.migration.completed, 256);
+    await owner.close();
+    const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+    let job;
+    try {
+      const value = (await db.listSettings()).find(
+        (x) => x.key === require('./migrate.cjs').key,
+      ).value;
+      assert.ok(value.length < 2048);
+      job = JSON.parse(value);
+      assert.equal(job.entries, undefined);
+      assert.equal(job.completed, 256);
+    } finally {
+      await db.close();
+    }
+    const stage = join(dir, 'staging', job.job),
+      next = join(stage, 'page-1');
+    const saved = fs.readFileSync(next);
+    fs.writeFileSync(next, '[]');
+    owner = await open(true);
+    await send('read');
+    assert.match((await send('migrate')).error, /inventory changed/);
+    assert.equal(state.migration.completed, 256);
+    assert.equal(state.rows.length, 257);
+    fs.writeFileSync(next, saved);
+    await send('migrate');
+    assert.ifError(state.error);
+    assert.equal(state.migration, null);
+    assert.equal(new Set(state.rows.map((r) => r.id)).size, 517);
+    assert.equal(fs.existsSync(stage), false);
+    assert.equal(fs.readdirSync(source).length, 515);
+  } finally {
+    await owner.close();
+  }
+});
+
+test('SQLite Atlas and Files pages agree on placement, literal search, Grafts and hidden ancestors', async (t) => {
+  const dir = temp(t);
+  const { randomUUID } = require('node:crypto');
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { filesPage } = require('./files-page.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const db = await require(api).LocalGraphRuntime.create(join(dir, 'test.db'));
+  t.after(() => db.close());
+  const root = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    homeId: settings['cruxgarden:local:homeId'],
+    authorId: settings['cruxgarden:local:authorId'],
+  };
+  const shell = await installHome(db, scope, root, settings);
+  async function add(parent, title, kind = 'page') {
+    const id = randomUUID();
+    await db.createCrux({
+      ...scope,
+      id,
+      slug: id,
+      gardenId: parent,
+      kind,
+      title,
+    });
+    return id;
+  }
+  const album = await add(shell.filesRoot, 'Photos', 'garden');
+  const other = await add(shell.filesRoot, 'Other', 'garden');
+  const hidden = await add(other, 'Hidden specimen');
+  const expected = [];
+  for (let i = 0; i < 201; i++)
+    expected.push(await add(album, 'Specimen "_%" ' + i));
+  await db.createDimension({
+    sourceId: album,
+    targetId: other,
+    homeId: scope.homeId,
+    type: 'graft',
+  });
+  await db.mergeCruxMeta(expected[0], { tags: ['field-notes', 'ideas'] });
+  await db.mergeCruxMeta(hidden, { tags: ['field-notes', 'private'] });
+  const first = await atlasPages(db, scope, shell);
+  assert.equal((await first.search('#FIELD-NOTES', 0)).total, 2);
+  assert.equal((await first.tagIndex(0)).total, 3);
+  const branch = await first.branch(album, 192);
+  assert.equal(branch.window.total, 202);
+  assert.deepEqual(branch.window.ids, [...expected.slice(192), other]);
+  assert.equal(
+    branch.nodes.reduce((n, r) => n + 1 + r.folded, 0),
+    first.count,
+  );
+  assert.equal((await first.search('SPECIMEN', 0)).total, 202);
+  assert.equal((await first.search('"_%"', 0)).total, 201);
+  assert.equal((await first.search('_%', 0)).total, 201);
+  await db.setCruxTrashed(other, true);
+  const atlas = await atlasPages(db, scope, shell);
+  assert.equal(await atlas.visible(hidden), false);
+  assert.equal((await atlas.search('hidden', 0)).total, 0);
+  assert.equal((await atlas.search('Specimen', 192)).items.length, 9);
+  assert.equal((await atlas.branch(hidden)).window.focus, root);
+  assert.equal((await atlas.branch(album)).window.total, 201);
+  assert.deepEqual((await atlas.tagIndex(0)).items, [
+    { label: 'field-notes', uses: 1 },
+    { label: 'ideas', uses: 1 },
+  ]);
+  assert.equal((await atlas.search('#private', 0)).total, 0);
+  const list = filesPage(db, scope, shell, {}, null, atlas);
+  const tagged = await list({ query: '#FIELD-NOTES' });
+  assert.deepEqual(tagged.shelf.ids, [expected[0]]);
+  assert.deepEqual(tagged.rows.at(-1).tags, ['field-notes', 'ideas']);
+  assert.deepEqual((await list({ query: '#ideas', sort: true })).shelf.ids, [
+    expected[0],
+  ]);
+  assert.equal((await list({ query: '#', sort: true })).shelf.total, 1);
+  const entries = [];
+  for (let start = 0; start < 201; start += 96) {
+    const res = await list({ id: album, start });
+    assert.ok(res.rows.length <= 98);
+    assert.equal(res.shelf.total, 201);
+    entries.push(...res.shelf.ids);
+  }
+  assert.deepEqual(entries, expected);
+  assert.deepEqual((await list({ trash: true })).shelf.ids, [other]);
+  assert.equal((await list({ id: hidden })).focus, shell.filesRoot);
+  assert.equal((await list({ query: 'hidden' })).shelf.total, 0);
+  assert.equal((await list({ query: 'specimen' })).shelf.total, 201);
+  assert.equal(
+    (await list({ query: 'specimen', start: 192 })).shelf.ids.length,
+    9,
+  );
+});
+
+test('Crux tags follow identity across edits, undo and restart without replacing file metadata', async (t) => {
+  const { send, get, restart } = await setup(t);
+  const before = get(7);
+  await send('syncTags', 7, {
+    labels: ['#Ecology', 'ecology', 'reading-list'],
+  });
+  assert.deepEqual(get(7).tags, ['ecology', 'reading-list']);
+  await send('undo');
+  assert.deepEqual(get(7).tags, []);
+  await send('redo');
+  await send('syncTags', 7, { labels: ['bad tag'] }, true);
+  await send('syncTags', 7, { labels: ['x'.repeat(51)] }, true);
+  await send('syncTags', 0, { labels: ['system'] }, true);
+  await send('grow', 2);
+  await send('move', 7, 2);
+  await send('rename', 7, { title: 'New title' });
+  await restart();
+  assert.equal(get(7).id, before.id);
+  assert.equal(get(7).file, before.file);
+  assert.equal(get(7).description, before.description);
+  assert.deepEqual(get(7).tags, ['ecology', 'reading-list']);
+  await send('syncTags', 7, { labels: [] });
+  assert.deepEqual(get(7).tags, []);
+});
+test('Atlas indexes shared tags across parents and pages the tag directory', () => {
+  const { indexMap } = require('./map-window.cjs');
+  const nodes = [
+    { id: 'root', title: 'Home' },
+    ...Array.from({ length: 30 }, (_, i) => ({
+      id: 'item' + i,
+      title: 'Item',
+      parentId: 'root',
+      tags: ['shared', 'topic-' + i],
+    })),
+  ];
+  const atlas = indexMap({ nodes, edges: [] });
+  assert.equal(atlas.tagIndex(24).items.length, 7);
+  assert.deepEqual(atlas.tagIndex(0).items[0], { label: 'shared', uses: 30 });
+  assert.equal(atlas.search('#SHARED', 24).items.length, 6);
+  assert.equal(atlas.search('#share', 0).total, 0);
+});

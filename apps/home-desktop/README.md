@@ -370,4 +370,24 @@ For profiles above 1,024 personal rows, Atlas asks the local service for a branc
 
 On the GPU, nearby pearls use individual controls. A shared mesh draws distant points. The simulation runs on hubs. Smaller profiles keep their full graph in Atlas. Software rendering and very complex layouts fall back to a smaller neighborhood.
 
-The 12,000-row allowance belongs to trial builds only. Normal previews keep the 500-file review and 1,024-row limits. The service still indexes the full metadata set in memory and Files requests a full listing. File previews can request just the selected content. Test full migration recovery and hardware timing before raising public limits.
+### Atlas with 100,000 files
+
+Use an isolated directory on a drive with several GiB free. From the repository root with the kit above, run the [real import trial](tests/atlas-import.cjs). It generates small text, Markdown and CSV files, including repeated content. It stops after 1,000 entries, closes the owner, resumes, then checks the paths and bytes after another restart. The optional last step labels four sample Cruxes and checks that the topics survive reopening.
+
+```sh
+export FILES_API="$out/kit/src/runtime"
+trial=$(mktemp -d "$HOME/Downloads/Garden-Trial-XXXXXX")
+for step in generate import verify tags; do
+  node apps/home-desktop/tests/atlas-import.cjs "$trial" "$step" || break
+done
+```
+
+Use the same CMake steps above with this new trial path, in a fresh build directory. Launch with `--check-atlas-import --atlas-grabs --atlas-tags --midnight --calm --silent` from a writable output directory. Omit `--atlas-tags` if you skipped the tags step. The [native check](tests/AtlasImport.h) measures frame swaps separately from captures. Allow the window to stay visible. Press **B → Library → Expeditions** for normal exploration. Try **Research library 2026** for 10,000 siblings or search **First light** for 9,000 hits.
+
+Trial mode allows 120,000 total rows. Normal previews retain the 500-file review and 1,024-row limits. The folder trial bounds individual files at 32 MiB and their total at 1 TiB. Above 10,000 personal rows, the local service primes temporary SQLite indexes. Qt requests 24 Atlas results or 96 Files entries plus context, resolving selection by identity. This is a desktop trial. Large edits can still hydrate the full model and rebuild indexes. Check physical hardware, failures during import and larger media before raising public limits.
+
+### Navigate by tag
+
+In Files, open a personal Crux’s **••• → Tags**, enter comma-separated labels such as `field-notes, light`, and save. Clear the field to remove all tags. Each label accepts 1–50 lowercase ASCII letters, digits or hyphens. Input also accepts capitals and an optional leading #. Tags live on the Crux in `meta.tags`. Editing them locally does not publish anything.
+
+In Atlas choose **Tags** to browse topics and counts. Pick a topic to see matching Cruxes across folders, then select one to explore its surroundings. A tagged Crux also lists its topics above its neighbors. Search `#light` in Atlas or Files for the exact label. In Files, `#` finds every tagged item. Hidden subtrees stay out of results. Built-in destinations and Growth snapshots are read-only.

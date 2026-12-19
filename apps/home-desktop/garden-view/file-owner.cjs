@@ -6,6 +6,8 @@ const { fileURLToPath } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
+const { filesPage } = require('./files-page.cjs');
+const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
@@ -61,6 +63,11 @@ function blobStore(folder) {
         throw e;
       }
     },
+    async publish(key, tmp) {
+      requireOk(hash(fs.readFileSync(tmp)) === key);
+      if (await this.read(key)) fs.rmSync(tmp, { force: true });
+      else fs.renameSync(tmp, location(key));
+    },
     async write(key, bytes) {
       requireOk(hash(bytes) === key);
       if (await this.read(key)) return;
@@ -82,7 +89,7 @@ async function openFiles(
   demo = true,
   largeTrial = false,
 ) {
-  const capacity = largeTrial ? 12000 : 1024;
+  const capacity = largeTrial ? 120000 : 1024;
   const maximum = capacity.toLocaleString('en-US');
   const { LocalGraphRuntime } = require(runtime);
   const filename = path.join(dir, 'files.db'),
@@ -202,9 +209,24 @@ async function openFiles(
     let staged = null;
     let rows = [],
       revision;
-    let indexed, rowIds;
+    let indexed, rowIds, listFiles;
+    // Avoid building the editor's full mutable model just to launch Home or
+    // navigate Atlas. Check the threshold without reading file metadata.
+    const graphLimit = 10000;
+    async function largeCollection() {
+      if (!shell) return false;
+      return !!(await db.get(
+        "SELECT 1 FROM cruxes WHERE author_id=? AND home_id=? AND kind IN ('garden','page') LIMIT 1 OFFSET ?",
+        [scope.authorId, scope.homeId, graphLimit + shell.builtins.size - 1],
+      ));
+    }
+    let paged = await largeCollection();
+    async function projection() {
+      indexed ??= await atlasPages(db, scope, shell);
+      return indexed;
+    }
     const notes = new Map();
-    async function refresh() {
+    async function refresh(initial = false) {
       // Read-only projection of this installation. Keep deleted records and
       // incoming placement to restore subtrees without recreating identities.
       let raw = await db.all(
@@ -241,12 +263,14 @@ async function openFiles(
         parents.set(edge.target_id, indices.get(edge.source_id));
       }
       rows = raw.map((r, i) => {
-        const info = JSON.parse(r.meta || '{}')?.files || {};
+        const meta = JSON.parse(r.meta || '{}'),
+          info = meta?.files || {};
         const p = prefs[r.id] || {};
         return {
           id: r.id,
           ...shell?.capabilities(r.id, r.kind === 'garden'),
           title: r.title,
+          ...(Array.isArray(meta?.tags) ? { tags: meta.tags } : {}),
           description: r.description || '',
           garden: r.kind === 'garden',
           parent: i ? parents.get(r.id) : -1,
@@ -295,11 +319,19 @@ async function openFiles(
       }
       // A reply can disappear after COMMIT. Never reuse a snapshot revision
       // on restart, even when the same rows and parents still exist.
-      indexed = undefined;
+      if (!initial) {
+        indexed = listFiles = undefined;
+        revision = randomUUID();
+      }
+      paged = !!shell && rows.length > graphLimit;
       rowIds = indices;
-      revision = randomUUID();
     }
-    await refresh();
+    revision = randomUUID();
+    if (!paged) await refresh(true);
+    else {
+      // Prime the temporary read model while Home starts, before the first gesture.
+      await projection();
+    }
     function hidden(i) {
       for (; i > 0; i = rows[i].parent) if (rows[i].trashed) return true;
       return false;
@@ -321,13 +353,17 @@ async function openFiles(
               excluded: job.excluded || 0,
               bytes: job.bytes,
               started: !!pending,
-              destination: rows[byId(job.destination)]?.title,
+              destination: rowIds
+                ? rows[byId(job.destination)]?.title
+                : undefined,
               completed: job.completed,
-              total: job.entries.length,
-              names: job.entries
-                .filter((e) => e.file)
-                .slice(0, 4)
-                .map((e) => e.title),
+              total: migration.total(job),
+              names:
+                job.names ??
+                job.entries
+                  .filter((e) => e.file)
+                  .slice(0, 4)
+                  .map((e) => e.title),
             }
           : null,
       };
@@ -398,7 +434,7 @@ async function openFiles(
             title: top ? r.title.slice(0, 114) + ' copy' : r.title,
             description: r.description,
             kind: r.garden ? 'garden' : 'page',
-            meta: { files: info },
+            meta: { files: info, ...(r.tags?.length ? { tags: r.tags } : {}) },
           });
           if (r.file) {
             // Use only an owner-verified entry. Share its immutable bytes,
@@ -433,6 +469,26 @@ async function openFiles(
       };
     }
 
+    // Reuse desktop Crux metadata and the hosted SyncTagsDto label contract.
+    // Updating a private Garden does not publish anything.
+    async function syncTags(id, value, previous) {
+      requireOk(Array.isArray(value?.labels), 'Provide a list of tags.');
+      const tags = [
+        ...new Set(
+          value.labels.map((label) => {
+            requireOk(typeof label === 'string');
+            const tag = label.trim().replace(/^#/, '').toLowerCase();
+            requireOk(
+              /^[a-z0-9-]{1,50}$/.test(tag),
+              'Use 1–50 letters, numbers or hyphens per tag.',
+            );
+            return tag;
+          }),
+        ),
+      ];
+      await db.mergeCruxMeta(id, { tags });
+      return { op: 'syncTags', id, value: { labels: previous || [] } };
+    }
     async function commit(
       { op, id, value, expectedParent },
       reversing = false,
@@ -525,6 +581,9 @@ async function openFiles(
         } finally {
           fs.rmSync(tmp, { force: true });
         }
+      } else if (op === 'syncTags') {
+        requireOk(index > 0);
+        inverse = await syncTags(id, value, r.tags);
       } else if (op === 'rename') {
         requireOk(index > 0);
         await db.updateCrux(id, { title: nameOf(value.title) });
@@ -654,6 +713,72 @@ async function openFiles(
       redo.length = 0;
     }
     async function request(msg, signal) {
+      // Qt asks for a bounded shelf. Existing editor commands still validate
+      // against the complete model, but plain navigation never hydrates it.
+      if (!msg.windowed) return edit(msg, signal);
+      if (paged && msg.op === 'preview' && msg.contentOnly) {
+        try {
+          const atlas = await projection();
+          requireOk(msg.revision === revision && (await atlas.visible(msg.id)));
+          const row = await db.get(
+            'SELECT meta FROM cruxes WHERE id=? AND deleted IS NULL AND author_id=? AND home_id=?',
+            [msg.id, scope.authorId, scope.homeId],
+          );
+          const info = JSON.parse(row?.meta || '{}').files;
+          requireOk(info?.file);
+          if (info.file === 'original' && info.size > 128 * 1024)
+            return { revision, focus: msg.id, contentOnly: true, text: null };
+          const expected = await db.fileContentHead(msg.id);
+          const saved = await db.readFileContent(
+            { cruxId: msg.id, path: info.file, expected },
+            store,
+          );
+          return {
+            revision,
+            focus: msg.id,
+            contentOnly: true,
+            text: previewText(Buffer.from(saved.bytes)),
+          };
+        } catch {
+          return {
+            revision,
+            contentOnly: true,
+            error: 'Could not preview this file.',
+          };
+        }
+      }
+      const result =
+        paged && msg.op === 'read' ? answer(root) : await edit(msg, signal);
+      if (!paged || !result.rows) return result;
+      const atlas = await projection();
+      listFiles ??= filesPage(db, scope, shell, prefs, store, atlas);
+      const spec = { ...msg.shelf };
+      if (!result.error && msg.op !== 'read' && !spec.id)
+        spec.id = result.focus;
+      if (spec.start && msg.revision !== revision) spec.start = 0;
+      const page = await listFiles(spec);
+      if (result.migration && !result.migration.destination) {
+        const job = pending || staged;
+        result.migration.destination = (
+          await db.get('SELECT title FROM temp.atlas_nodes WHERE id=?', [
+            job.destination,
+          ])
+        )?.title;
+      }
+      return { ...result, ...page, commandFocus: result.focus };
+    }
+    function previewText(bytes) {
+      if (bytes.length > 128 * 1024 || bytes.includes(0)) return null;
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        return null;
+      }
+    }
+    async function edit(msg, signal) {
+      // A single tag edit can validate against the scoped read index.
+      const tagOnly = msg.windowed && paged && msg.op === 'syncTags';
+      if (!rowIds && !tagOnly) await refresh(true);
       if (msg.op === 'read') return answer(root);
       let focus, error;
       try {
@@ -726,38 +851,44 @@ async function openFiles(
           const i = byId(msg.id),
             r = rows[i];
           requireOk(r?.file && !hidden(i));
-          let text = null;
-          if (r.size <= 128 * 1024) {
-            const bytes = await content(r.id);
-            if (!bytes.includes(0)) {
-              try {
-                text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-              } catch {
-                /* Opaque files only show their metadata. */
-              }
-            }
-          }
+          const text =
+            r.size <= 128 * 1024 ? previewText(await content(r.id)) : null;
           if (msg.contentOnly)
             return { revision, focus: r.id, contentOnly: true, text };
           return { ...answer(r.id), text };
         }
-        if (msg.op === 'inspect') {
+        if (tagOnly) {
+          requireOk(
+            !pending &&
+              !staged &&
+              !shell.builtins.has(msg.id) &&
+              msg.id !== root,
+          );
+          await projection();
+          const item = await db.get(
+            'SELECT tags FROM temp.atlas_nodes WHERE id=? AND version=0',
+            [msg.id],
+          );
+          requireOk(item);
+          recordUndo([
+            await syncTags(msg.id, msg.value, JSON.parse(item.tags)),
+          ]);
+          focus = msg.id;
+        } else if (msg.op === 'inspect') {
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
-          const plan = await migration.inspect(
+          requireOk(!staged);
+          staged = await migration.inspect(
             dir,
             msg.value.urls,
             msg.value.folder,
             msg.id,
+            capacity - rows.length,
+            largeTrial ? capacity : 500,
           );
-          requireOk(
-            rows.length + plan.entries.length <= capacity,
-            `That exceeds the ${maximum} item preview limit.`,
-          );
-          staged = plan;
         } else if (msg.op === 'cancel') {
-          if (pending) migration.cleanup(dir, pending);
           await db.removeSetting(migration.key);
+          if (pending || staged) migration.cleanup(dir, pending || staged);
           pending = staged = null;
         } else if (msg.op === 'migrate') {
           const job = pending || staged;
@@ -829,7 +960,19 @@ async function openFiles(
                 ? 'Could not complete the file operation.'
                 : e.message;
       }
-      await refresh();
+      if (
+        msg.windowed &&
+        shell &&
+        (paged || (msg.op === 'migrate' && (await largeCollection())))
+      ) {
+        // Drop the mutation model before rebuilding the read projection.
+        // A subsequent write revalidates against a fresh owner snapshot.
+        indexed = listFiles = rowIds = undefined;
+        rows = [];
+        notes.clear();
+        revision = randomUUID();
+        paged = true;
+      } else await refresh();
       return answer(focus, error);
     }
     // The shelf and Files share this profile, scope, revision and undo history.
@@ -852,13 +995,35 @@ async function openFiles(
           ),
           apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
         };
+      if (op === 'map' && paged) {
+        const atlas = await projection();
+        if (typeof packet.query === 'string')
+          return reply({
+            hits:
+              packet.query.trim() === '#'
+                ? {
+                    query: packet.query,
+                    ...(await atlas.tagIndex(packet.offset)),
+                  }
+                : await atlas.search(packet.query, packet.offset),
+            revision,
+          });
+        return reply({
+          ...(await atlas.branch(packet.focus, packet.offset)),
+          revision,
+        });
+      }
+      if (!rowIds && op !== 'open') await refresh(true);
       if (op === 'map' && packet.windowed && rows.length > 1024) {
         indexed ??= indexMap(
           await mapHome(db, scope, shell, rows, hidden, true),
         );
         if (typeof packet.query === 'string')
           return reply({
-            hits: indexed.search(packet.query, packet.offset),
+            hits:
+              packet.query.trim() === '#'
+                ? { query: packet.query, ...indexed.tagIndex(packet.offset) }
+                : indexed.search(packet.query, packet.offset),
             revision,
           });
         return reply({
@@ -915,7 +1080,7 @@ async function openFiles(
             },
             store,
           );
-          indexed = undefined;
+          indexed = listFiles = undefined;
           return reply({ snapshotId });
         }
         const snapshotId = packet.snapshotId;
@@ -956,7 +1121,13 @@ async function openFiles(
         return reply({ id: cruxId, revision });
       }
       const target = cruxId ?? gardenId ?? ids.home;
-      if (op !== 'open' || (!builtins.has(target) && !visible(target)))
+      if (
+        op !== 'open' ||
+        (!builtins.has(target) &&
+          !(rowIds
+            ? visible(target)
+            : await (await projection()).visible(target)))
+      )
         return unavailable();
       const page = await db.navigateGarden(
         { gardenId, cruxId, after, limit: 4 },
@@ -966,7 +1137,22 @@ async function openFiles(
         return unavailable();
       const destination = builtins.get(page.item.id);
       if (destination) page.item.title = destination.title;
-      const item = rows[byId(page.item.id)] ?? {};
+      let item = rowIds ? rows[byId(page.item.id)] : null;
+      if (!rowIds && !destination) {
+        item = await db.get(
+          "SELECT description,json_extract(meta,'$.files.type') type,json_extract(meta,'$.files.file') file FROM cruxes WHERE id=? AND author_id=? AND home_id=? AND deleted IS NULL",
+          [page.item.id, scope.authorId, scope.homeId],
+        );
+        if (item?.file === 'note.txt') {
+          const expected = await db.fileContentHead(page.item.id);
+          const saved = await db.readFileContent(
+            { cruxId: page.item.id, path: item.file, expected },
+            store,
+          );
+          item.description = Buffer.from(saved.bytes).toString('utf8');
+        }
+      }
+      item ??= {};
       page.role = destination?.role;
       Object.assign(
         page,

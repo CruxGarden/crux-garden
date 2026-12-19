@@ -15,6 +15,9 @@
 #include "idle.h"
 #include "FrameStats.h"
 #include "DisplayClock.h"
+#ifdef HOME_GARDEN_TRIAL
+#include "tests/AtlasImport.h"
+#endif
 #include "demo-check.h"
 #ifdef HOME_SERVICE
 #include <QShortcut>
@@ -262,6 +265,9 @@ int main(int argc, char **argv) {
     if (recording) return recordJourney(window, navigation.get());
 #endif
     if (!capture) followDisplay(window);
+#ifdef HOME_GARDEN_TRIAL
+    if (args.contains("--check-atlas-import")) return checkAtlasImport(engine, window);
+#endif
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");
     if (!panel) {

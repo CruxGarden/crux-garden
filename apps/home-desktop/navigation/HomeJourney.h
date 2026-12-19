@@ -332,6 +332,19 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         return wait([&]{return idle() && ui.property("revision").toString()!=before;}) &&
                ui.property("notice").toString().isEmpty();
     };
+    // Use the real tag editor. Identity and labels must survive moves and Trash.
+    const auto beforeTags=ui.property("revision").toString();
+    ui.property("menu").callWithInstance(ui,{"Crux",index});
+    if (!ui.property("actions").callWithInstance(ui).toVariant().toStringList().contains("Tags")) return 125;
+    ui.property("action").callWithInstance(ui,{"Tags"});
+    auto *tagInput=manager->findChild<QObject *>("cruxTitle");
+    if (!tagInput) return 126;
+    tagInput->setProperty("text","#Dawn, field-notes");
+    ui.property("save").callWithInstance(ui);
+    if (!wait([&]{return idle() && ui.property("revision").toString()!=beforeTags;})) return 127;
+    search->setProperty("text","#dawn");
+    if (ui.property("items").property("length").toInt()!=1) return 128;
+    search->setProperty("text","");
     if(!mutate("move",0) || !ui.property("canUndo").toBool()) return 66;
     const auto parentId=[&]{
         const auto rows=ui.property("rows");
@@ -348,6 +361,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     filesView.property("revealInGarden").callWithInstance(filesView);
     if(!settled(1) || view.property("filesOpen").toBool() || nav.page()["cruxId"].toString()!=note) return 70;
     if(!call("openMap",{true}) || !wait([&]{return atlas->property("available").toBool();})) return 71;
+    query->setProperty("text","#");
+    const auto topics=map.property("results");
+    if (topics.property("length").toInt()!=2 || topics.property(0).property("uses").toInt()!=1) return 129;
+    map.property("selectResult").callWithInstance(map,{topics.property(0)});
+    if (query->property("text").toString()!="#dawn" || map.property("results").property("length").toInt()!=1) return 130;
     query->setProperty("text","FIRST LIGHT");
     const auto matches=map.property("results");
     if(matches.property("length").toInt()!=1 ||
