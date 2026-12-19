@@ -241,7 +241,8 @@ GardenView {
         }
         const ids=new Map()
         nodes.forEach((node,i)=>ids.set(node.id,i))
-        const groups=["Gates","Gardens","Growth","Grafts"]
+        // Keep relationship types in the API. The rail describes where each link goes.
+        const groups=["Up","Contents","Growth","Grafts"]
         // The signal delivers a detached JSON value. Use one JS object per row.
         const model=nodes
         for (const node of model) {
@@ -377,7 +378,7 @@ GardenView {
                 restored.restart()
             } else {
                 if (version.visible) version.close()
-                atlas.feedback="Garden changed. Reopen Atlas."
+                atlas.feedback="Contents changed. Reopen Atlas."
             }
         }
         function onChanged() {
@@ -635,7 +636,7 @@ GardenView {
             Caption {
                 width:parent.width; height:42; wrapMode:Text.WordWrap
                 color:atlas.mood.secondary
-                text:atlas.stale?"Garden changed. Close and review the version again.":
+                text:atlas.stale?"This note changed. Close and review the version again.":
                      version.confirming?"This replaces the note text. You can undo it in Files.":
                      atlas.review?.text===atlas.review?.current?"Already matches the current note.":
                      atlas.rows[atlas.selected.parent]?.title || ""

@@ -18,13 +18,15 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 ## One Home installation
 
-Select the **globe** to the left of Home or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+The upper left shows where you are. **Library › Observatory** becomes **Observatory › First light** when you open that note. Select the left name to go up one level. Select the frosted name or press **Alt+Down** to jump to Home, Library, Apps or a Garden higher in the path. Back and Forward retrace visits independently of the current path.
+
+Select the **globe** beside the current path or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
 
 ### Preview in Atlas
 
 Choose **Preview** beside **2D** and **3D**. Select a sidebar row or use the arrow keys. **Browse** steps into a Garden within Atlas. **Open** visits the selected destination. Choose **Read version** to compare a saved version. Return to the graph to resume the same view. Choosing a different Garden with **Browse** changes the branch.
 
-A Garden shows its item count and the first five entries. Apps have their own artwork or symbol and a short description. Notes, saved versions and small text files show an excerpt. Location, tags, dates and size appear when available. Atlas can show PNG and JPEG thumbnails for originals up to 128 KiB. Larger imports and unsupported formats show metadata. Only the selected identity requests content from the local service. Map and search results carry no file bodies.
+A collection or folder shows its item count and the first five entries. Apps have their own artwork or symbol and a short description. Notes, saved versions and small text files show an excerpt. Location, tags, dates and size appear when available. Atlas can show PNG and JPEG thumbnails for originals up to 128 KiB. Larger imports and unsupported formats show metadata. Only the selected identity requests content from the local service. Map and search results carry no file bodies.
 
 ### Graph controls
 
@@ -36,7 +38,7 @@ The selected pearl has the strongest glow. Its direct children and their connect
 
 Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch direction during a move to reverse it. On a narrow window, **Map** and **Browse** switch between full-width views. See [route motion](../../docs/projects/home/design/motion.md#route-motion) for the shared timing and verification steps.
 
-- **Gates** lead to origins, including a containing Garden. **Gardens** lead to contents and creations.
+- **Up** leads to the containing location. **Contents** lists what is inside. The API keeps the Gate and Garden relationship types.
 - **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
 - **Grafts** connect related Cruxes across branches. Files links to Library.
 

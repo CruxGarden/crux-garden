@@ -50,6 +50,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+    auto *trail=window->findChild<QQuickItem *>("gardenTrail");
+    auto *locations=window->findChild<QObject *>("gardenLocations");
+    auto *globe=window->findChild<QQuickItem *>("atlasButton");
+    const auto at=[&](QString owner,QString title) {
+        return trail && trail->isVisible() && globe && globe->isVisible() &&
+            trail->property("currentTitle").toString()==title &&
+            trail->property("parentTitle").toString()==owner;
+    };
+    if (!locations || !at({},"Home")) return 137;
+    capture("TrailHome.png");
     auto *settings=window->findChild<QQuickItem *>("settingsRoute");
     if (!settings || !window->setProperty("customizing",true) ||
         !wait([&]{return settings->opacity()==1 && settings->height()>0;})) return 105;
@@ -58,7 +68,23 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("Settings.png");
     if (!call("backHome") || !call("backHome") ||
         !wait([&]{return settings->opacity()==0 && !settings->isEnabled();})) return 107;
-    if (!call("showSection",{1}) || !settled(1) || nav.count()) return 51;
+    // Send pointer events through the actual header and its hit layers.
+    const auto click=[&](QQuickItem *control) {
+        if (!control || !control->isEnabled() || !control->isVisible()) return false;
+        const auto point=control->mapToScene(control->boundingRect().center());
+        for (const auto kind:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            QMouseEvent event(kind,point,point,window->mapToGlobal(point),Qt::LeftButton,
+                kind==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&event);
+        }
+        return true;
+    };
+    if (!click(trail->findChild<QQuickItem *>("trailCurrent"))) return 144;
+    if (!wait([&]{return locations->property("opened").toBool();})) return 138;
+    capture("TrailMenu.png");
+    auto chooser=engine.newQObject(trail);
+    chooser.property("visit").callWithInstance(chooser,{1});
+    if (!settled(1) || nav.count() || !at({},"Library")) return 51;
     nav.change(false,"Observatory");
     if (!settled(1) || !nav.page()["breadcrumb"].toString().endsWith("Observatory")) return 52;
     const auto garden = nav.page()["garden"].toMap()["id"].toString();
@@ -66,13 +92,20 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                      {"value",QVariantMap{{"garden",false},{"title","First light"},
                                           {"description","Morning in the Garden"}}}}) ||
         !wait([&]{ return nav.count()==1; })) return 53;
+    if (!at("Library","Observatory")) return 139;
     if (!call("activateHome") || !settled(1) ||
         nav.page()["teaser"].toString()!="Morning in the Garden") return 54;
     const auto note = nav.page()["cruxId"].toString();
+    if (!at("Observatory","First light")) return 140;
+    capture("TrailCrux.png");
+    if (!click(trail->findChild<QQuickItem *>("trailParent"))) return 145;
+    if (!settled(1) || !at("Library","Observatory")) return 141;
+    nav.back();
+    if (!settled(1) || !at("Observatory","First light")) return 142;
     if (!call("backHome") || !settled(1) || nav.count()!=1 || !nav.canForward()) return 55;
     capture("Library.png",0);
     nav.forward();
-    if (!settled(1) || nav.page()["cruxId"].toString()!=note || !call("openMap")) return 56;
+    if (!settled(1) || nav.page()["cruxId"].toString()!=note || !click(globe)) return 56;
     auto *atlas=window->findChild<QObject *>("homeMap");
     if (!atlas || !wait([&]{return atlas->property("currentId").toString()==note;})) return 58;
     const bool immediate=atlas->property("immediate").toBool();
@@ -285,10 +318,13 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     QStringList members;
     for (const auto &entry : map.property("neighbors").toVariant().toList()) {
         const auto row=entry.toMap();
-        if (row["group"]=="Gardens") members << row["title"].toString();
+        if (row["group"]=="Contents") members << row["title"].toString();
     }
     members.sort();
     if (!choose(ids["apps"].toString())) return 60;
+    const auto parent=map.property("neighbors").property(0);
+    if (parent.property("group").toString()!="Up" || parent.property("title").toString()!="Home" ||
+        !members.contains("Library") || !members.contains("Apps")) return 146;
     const int appChildren=focusCheck(map);
     if (appChildren<1) return 112;
     capture("AppsFocus.png");
@@ -318,6 +354,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     map.property("openSelection").callWithInstance(map);
     if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;
     const auto section=nav.page()["role"].toString();
+    if (!at({},"Apps")) return 143;
+    capture("TrailApps.png");
     if (!call("backHome") || !settled(1) ||
         nav.page()["cruxId"].toString()!=note || !call("openDestination")) return 61;
     if (!wait([&]{

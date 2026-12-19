@@ -21,7 +21,7 @@ Rectangle {
     onItemChanged: if (item.id) { view.contentY=0; contentMotion.replay() }
 
     readonly property string category: item.version ? "Saved version" : item.note ? "Note" :
-        item.garden ? "Garden" : item.role ? "App" : item.type || "Crux"
+        item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Crux"
     function dateText(value) {
         if (!value) return ""
         const dt=new Date(value)
@@ -33,7 +33,7 @@ Rectangle {
         return bytes<1048576 ? (bytes/1024).toFixed(1)+" KB" : (bytes/1048576).toFixed(1)+" MB"
     }
     readonly property var appSummary: ({
-        files:"Browse files, organize Gardens and import from this computer.",
+        files:"Browse files, organize folders and import from this computer.",
         photos:"Browse photos from your Library.",
         films:"Browse videos from your Library.",
         music:"Browse audio from your Library.",
@@ -152,7 +152,8 @@ Rectangle {
                         width:parent.width
                         Ink {width:parent.width-94; text:modelData.title; maximumLineCount:1; elide:Text.ElideRight}
                         Ink {width:94; horizontalAlignment:Text.AlignRight; color:host.mood.secondary
-                            text:modelData.garden?"Garden":modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Crux" }
+                            text:modelData.garden ? (pane.item.role==="home"?"Collection":"Folder") :
+                                modelData.note?"Note":modelData.version?"Version":pane.item.role==="apps"?"App":"Crux" }
                     }
                 }
             }
