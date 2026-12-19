@@ -19,13 +19,23 @@ These are test goals. The large-file ceiling is a validation rule. The largest f
 
 ### Why those numbers
 
-A [study of 348 collections](https://arxiv.org/pdf/2402.06421) reported roughly 45,000–85,000 files in typical personal collections. Only 39 collections were classified as personal. That sample cannot establish the 95th percentile for modern cloud accounts. [Apple offers up to 12 TB](https://support.apple.com/en-us/108047), [OneDrive supports 250 GB files](https://support.microsoft.com/en-us/onedrive/restrictions-and-limitations-in-onedrive-and-sharepoint), and [Google Drive allows some files up to 5 TB](https://support.google.com/drive/answer/37603?hl=en). These limits help size stress tests. They say little about typical usage.
+**Use 100,000 entries as a personal test case.** For a family of four, exercise 400,000 entries before allowing for growth. Keep the one-million-file target with separate capacity for folders, notes, other Cruxes and history. These are engineering scenarios. The studies below measure different slices of a person's digital life, with overlap between devices and services.
+
+| Evidence | What it measures | Implication for Atlas |
+|---|---|---|
+| [Dinneen and Julien, 2019, pp. 5–6](https://arxiv.org/pdf/2402.06421#page=5) | Of 348 computer collections, 39 were classed as personal. The authors report typical values of 45,000–85,000 files and 7,000–21,000 folders using log-normal summaries after removing outliers. | One Crux per file and folder gives roughly 52,000–106,000 entries by adding the endpoints. These are illustrative totals. The study cannot establish a whole-person 95th percentile. |
+| [Khan et al., CHI 2018, Table 3](https://www.cs.uic.edu/~ckanich/papers/khan2018forgotten.pdf#page=6) | In a 100-person study, median file counts were 424 in Google Drive and 514 in Dropbox. Maxima were 22,163 and 66,604 respectively. | A single account can be small. Plan for multiple sources, including files already synced locally. |
+| [Mixbook, US smartphone survey](https://www.mixbook.com/inspiration/survey-overwhelmed-photo-clutter) | Of over 2,000 adults surveyed, 48% reported over 1,000 photos on their phones and 4% reported at least 15,000. | A phone count can omit years of archived media. Summing it with a synced photo account can count the same pictures twice. |
+
+To evaluate the 95% goal, count whole proposed imports **before** applying admission limits, including those that would be rejected. With consent, measure aggregate counts locally across all selected sources. Separate people from households. Record files, folders, metadata sidecars, duplicate identities, bytes, largest file and widest folder separately. Report percentiles for the resulting visible Cruxes and bytes independently. Include messages or email only when the import policy defines which items become navigable. A shared blob can still have multiple visible entries. Keep names, paths and contents private.
+
+[Apple offers up to 12 TB](https://support.apple.com/en-us/108047), [OneDrive supports 250 GB files](https://support.microsoft.com/en-us/onedrive/restrictions-and-limitations-in-onedrive-and-sharepoint), and [Google Drive allows some files up to 5 TB](https://support.google.com/drive/answer/37603?hl=en). These limits help size stress tests. They say little about typical usage.
 
 An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 MB, 10,000 audio files at 20 MB and 40,000 documents at 1 MB has **178,000 originals totaling 1.92 TB**. A sidecar for every photo would put that household above the current entry limit. An external drive, a home server or several source accounts make much larger collections plausible.
 
 ## Atlas navigation at scale
 
-**December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the first opening missed its deadline and the trial measured interaction after recovery. Keep the 250,000-entry admission limit while we validate real imports, writes, restart, recovery and slower hardware.
+**December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the initial trial measured interaction after a timeout and recovery. A [later trial](#indexed-atlas-file-types) opened on its first attempt. Keep the 250,000-entry admission limit while we validate real imports, writes, restart, recovery and slower hardware.
 
 [Repeat the test](../../../apps/home-desktop/README.md#scaling-atlas-navigation) with the Release Qt build. The 100K seed was an actual import of generated documents. Each additional tree added distinct Crux IDs, membership edges and file heads pointing to the same immutable originals. The fixture keeps 10,000 children in the widest folder, a small set of tags, and similar titles across trees. It bypasses the importer for the extra trees. No personal content was used.
 
@@ -92,7 +102,37 @@ December 19, M3 Pro, Qt Release at 1920 × 1080. The [scale monitor](../../../ap
 
 The app reached Atlas about 8.44 seconds after launch, including 5.12 seconds measured inside the open check. The first Library and Expeditions branch reads took 32 and 21 ms. Peak sampled simultaneous RSS was 403 MiB. Qt and child processes averaged 23% and 84% of a core during launch, then 10% and 43% over the filter loop including pauses. Sampling ended just before process exit. No concurrent emulator test. The window was exposed but inactive on the locked Mac. The loop averaged 119.95 swaps/s with a median interval of 8.32 ms, p95 of 9.93 ms and one gap above 16.67 ms in 2,073 intervals. The worst gap was 19.35 ms.
 
-All 40 searches missed the target even with regular swaps. The current owner materializes all matching IDs before returning a page. Investigate returning an authorized first page before finishing the count. Protect stable order, history anchors, independent panes and cancellation before changing that contract. Repeat with a focused window on target hardware.
+The earlier owner populated every matching ID before returning the first Atlas page. All 40 searches above missed the target. The following comparison repeats that workload at the same display cadence for both builds.
+
+### Indexed Atlas file types
+
+December 19 on the same M3 Pro, Qt Release, 1920 × 1080. The [owner](../../../apps/home-desktop/garden-view/atlas-pages.cjs) now counts authorized originals and reads one ordered page for a global file type. Two temporary indexes cover sequence and literal extension. The branch reader uses existing child order and numbers only extra linked peers. Files retains full results for sorting and filtering. Scoped and compound queries still use the full search path. The [tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) compare the two paths, including hidden descendants, extension boundaries, renamed items and anchors in separate panes.
+
+| File records | Query | Median ms | p95 ms | Worst ms | Over 100 ms |
+|---|---|---:|---:|---:|---:|
+| 1M before | All files | 265.19 | 281.05 | 281.46 | 20/20 |
+| 1M before | CSV | 198.53 | 214.65 | 215.45 | 20/20 |
+| 1M after | All files | 63.79 | 66.90 | 80.66 | 0/20 |
+| 1M after | CSV | 63.29 | 66.94 | 78.69 | 0/20 |
+| 1M after | First light (90K) | 80.87 | 100.19 | 116.26 | 2/20 |
+| 1M after | Specimen 9999 (one) | 47.94 | 58.17 | 61.44 | 0/20 |
+| 1.6M after | All files | 81.17 | 93.82 | 98.05 | 0/20 |
+| 1.6M after | CSV | 64.58 | 68.75 | 81.24 | 0/20 |
+
+The [Qt checks](../../../apps/home-desktop/README.md#scaling-atlas-navigation) include the exact total, first visible row, debounce and next swap. The locked Mac reported an inactive, exposed window throughout. No concurrent emulator ran. CPU below is percent of one core over each search sequence including pauses. RSS combines the Qt and owner processes at the same sample.
+
+| Run | Launch to Atlas s | Peak MiB | Qt CPU % | Owner CPU % | Swaps/s | Gap p95 ms | Worst ms | Gaps over 16.67 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1M filters before | 9.56 | 383 | 9.7 | 42.3 | 60.01 | 18.48 | 25.93 | 502/1051 |
+| 1M filters after | 8.85 | 394 | 15.2 | 4.7 | 60.00 | 18.84 | 23.59 | 324/636 |
+| 1M titles after | 7.18 | 397 | 14.5 | 7.6 | 60.00 | 18.74 | 25.63 | 329/651 |
+| 1.6M filters after | 11.45 | 402 | 14.2 | 8.2 | 60.02 | 18.61 | 23.43 | 344/662 |
+
+At 60 Hz even small timing variations cross 16.67 ms. This counts intervals and cannot establish a dropped-frame rate. Repeat with a focused window and on target hardware. The 1.6M trial opened on the first attempt this time. The earlier timeout and the variation between the two 1M launches make startup a continuing risk.
+
+Fresh owner processes with warm filesystem caches ran in pairs in both orders. Median open at 1M across three launches each moved from 6.03 to 5.85 s (CPU 6.01 to 5.85 s). In a separate timed run the initial node projection took 2.63 s, title indexing 0.80 s and the two new indexes 0.88 s together. The global CSV probe's median across the three ten-call medians fell from 130.22 to 5.16 ms. At 1.6M one fresh open took 9.68 s (9.65 CPU seconds), with 100 warm branch pages at 0.80 ms p95 and Files at 1.30 ms p95.
+
+With `--type-pages`, five service calls per measurement checked the final page and return by ID after a search in the other pane. At 1M the two medians were 21.90 and 39.85 ms for all files, 10.49 and 16.29 ms for CSV. At 1.6M they were 42.49 and 78.09 ms for all files, 17.01 and 27.13 ms for CSV. Deep return cost still grows with position. These calls exclude Qt. Neither scale trial raises the real import limit.
 
 ### Scoped search costs
 

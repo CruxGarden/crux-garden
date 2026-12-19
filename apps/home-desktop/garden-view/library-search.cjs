@@ -13,6 +13,11 @@ const modified =
   "coalesce(n.modified,(SELECT unixepoch(updated, 'subsec')*1000 FROM cruxes WHERE id=n.id))";
 const midnight = (day) => Date.parse(day + 'T00:00:00');
 
+function fileKind(value) {
+  const kind = value.replace(/^\./, '');
+  return /^[a-z0-9_-]{1,24}$/.test(kind) ? kind : undefined;
+}
+
 function filters(query) {
   const conditions = ['n.version=0'],
     args = [];
@@ -32,12 +37,12 @@ function filters(query) {
       );
       args.push(part.slice(1));
     } else if (part.startsWith('type:')) {
-      const kind = part.slice(5).replace(/^\./, '');
+      const kind = fileKind(part.slice(5));
       const original = 'n.original=1';
       if (kind === 'folder') conditions.push('n.garden=1');
       else if (kind === 'note') conditions.push('n.note=1');
       else if (kind === 'file') conditions.push(original);
-      else if (/^[a-z0-9_-]{1,24}$/.test(kind)) {
+      else if (kind) {
         // Reject nonmatching titles before reading the file role. SQLite
         // LIKE folds ASCII case. The grammar allows a literal underscore.
         conditions.push("n.title LIKE ? ESCAPE '!'", original);
@@ -220,4 +225,4 @@ function contentSearch(db, manifest) {
   }
   return { begin, step };
 }
-module.exports = { advanced, contentSearch, filters, searchTables };
+module.exports = { advanced, fileKind, contentSearch, filters, searchTables };

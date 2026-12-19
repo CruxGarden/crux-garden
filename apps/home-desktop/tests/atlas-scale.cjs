@@ -95,6 +95,29 @@ async function run() {
     assert.ok(newest);
     const newestPage = await map({ focus: newest.id });
     assert.ok(newestPage.window.ids.length);
+    if (process.argv.includes('--type-pages')) {
+      // The last item is both a deep page and a history anchor. A query
+      // in the other pane cannot displace the authorized return target.
+      for (const [query, total] of [
+        ['type:file', count],
+        ['type:csv', count / 4],
+      ]) {
+        const offset = total - 1 - ((total - 1) % 24);
+        const last = await bench(query + '-last', 5, () =>
+          map({ query, offset }),
+        );
+        assert.equal(last.hits.total, total);
+        assert.equal(last.hits.start, offset);
+        assert.equal(last.hits.items.length, total - offset);
+        const target = last.hits.items.at(-1).id;
+        const other = await map({ query: 'Specimen 9999', secondPane: true });
+        assert.equal(other.hits.total, 1);
+        const back = await bench(query + '-return', 5, () =>
+          map({ query, anchors: ['missing', target] }),
+        );
+        assert.deepEqual(back.hits, last.hits);
+      }
+    }
     if (process.argv.includes('--scope-search')) {
       // Alternate away from the measured term to evict only the last result.
       // Reuse the loaded owner, SQLite indexes and OS filesystem cache.

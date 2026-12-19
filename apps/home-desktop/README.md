@@ -646,7 +646,7 @@ The same check starts from page two of sorted CSV results and uses Atlas to find
 
 Swap reports include whether the window was active throughout the measured interval. Keep runs that lost focus separate from focused measurements. Offscreen checks exercise input and state only.
 
-Use `--atlas-filter-frames` in a separate run to alternate between all files and CSV matches. The scale monitor accepts the same option. See [populated filter timings](../../docs/projects/home/import-readiness.md#populated-filters-at-one-million-files). The test needs an exposed Qt window with frame swaps.
+Use `--atlas-filter-frames` in a separate run to alternate between all files and CSV matches. The scale monitor accepts the same option. Use `--atlas-search-frames` instead for broad and single title matches. See [populated filter timings](../../docs/projects/home/import-readiness.md#populated-filters-at-one-million-files). The test needs an exposed Qt window with frame swaps.
 
 Add `--atlas-search-frames` to measure the time from setting the search field to a window swap with the first matching row visible. This replaces the later navigation checks, so also run the regular check. It alternates 20 broad and 20 single-result searches. Add `--atlas-search-delay` for a separate run with a 35-second wait in the same branch before testing. Compare activity, exposure and swap cadence alongside the query timings. See the [100K measurements](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result).
 
@@ -694,6 +694,8 @@ node_modules/.bin/esbuild "$tests/atlas-scale.cjs" --bundle --platform=node --ou
 The optional `--atlas-after-startup` logs a missed opening deadline and keeps checking for recovery. A successful exit in that mode only says the later interactions completed. Omit it to fail on the initial deadline. The standard check begins after 1.8 seconds of display warmup. The app's own navigation timer is unchanged. Exits 115 and 116 can indicate an obscured window with no frame swaps. Check the log and rerun that size before expanding.
 
 Add `--scope-search` to the `node --jitless` command to compare title, CSV type and modification year across the whole collection and inside the original 10K research folder. Each of ten samples starts after an unrelated query clears the last result. Timing excludes that reset. This exercises the authorized owner with warm indexes. Keep the [first visible result measurement](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result) separate.
+
+Use `--type-pages` on a separate probe run to measure last-page and identity-based return costs for global `type:file` and `type:csv` searches. This exercises the second Atlas pane. Use the same file count as the pinned fixture. The probe times service calls only.
 
 The API probe reports fresh process startup, then 100 distinct Atlas and Files page requests each. Times are in milliseconds. The repeated search samples include cached results. Use the Qt logs for search latency including debounce. Save the logs and sample CSVs you need, then remove only the generated scratch directory after the owner exits.
 

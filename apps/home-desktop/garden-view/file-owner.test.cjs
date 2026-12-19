@@ -1414,6 +1414,140 @@ test('two Atlas panes finish interleaved content scans without resetting each ot
   }
 });
 
+test('Atlas type pages agree with Files without replacing either pane’s results', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { filesPage } = require('./files-page.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'types.db'),
+  );
+  t.after(() => db.close());
+  const root = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    homeId: settings['cruxgarden:local:homeId'],
+    authorId: settings['cruxgarden:local:authorId'],
+  };
+  const shell = await installHome(db, scope, root, settings);
+  const add = async (title, file = 'original', gardenId = shell.filesRoot) => {
+    const id = randomUUID();
+    await db.createCrux({
+      ...scope,
+      id,
+      slug: id,
+      title,
+      gardenId,
+      kind: file ? 'page' : 'garden',
+      meta: file ? { files: { file } } : {},
+    });
+    return id;
+  };
+  const album = await add('Subfolder.csv', null);
+  const hidden = await add('Private', null);
+  const lost = await add('Hidden.csv', 'original', hidden);
+  await db.setCruxTrashed(hidden, true);
+  await add('Note.csv', 'note.txt');
+  const csv = [];
+  for (let i = 0; i < 101; i++)
+    csv.push(
+      await add(
+        'Row ' + i + '.CsV',
+        'original',
+        i % 2 ? album : shell.filesRoot,
+      ),
+    );
+  const max = 'a'.repeat(24);
+  for (const title of [
+    '.A_B',
+    '岩.℗.a_b',
+    'Title.axb',
+    'One.A-b',
+    'test.7',
+    'a_b',
+    'missing.',
+    'two.' + max,
+    'long.' + max + 'x',
+    'file.csv.txt',
+    'No extension',
+  ])
+    await add(title);
+  const atlas = await atlasPages(db, scope, shell);
+  const page = (q, start = 0, anchors, within, second = false) =>
+    atlas.searchWindow(q, start, true, anchors, within, second);
+  const list = filesPage(db, scope, shell, {}, null, atlas);
+  for (const q of [
+    'TYPE:FILE',
+    'type:.CSV',
+    'type:a_b',
+    'type:a-b',
+    'type:7',
+    'type:' + max,
+    'type:' + max + 'x',
+    'type:unknown',
+    'type:note',
+    'type:folder',
+    'type:csv type:txt',
+    'Row type:csv',
+    'type:..csv',
+  ]) {
+    for (const start of [0, 24, 96, 999]) {
+      assert.deepEqual(
+        await page(q, start),
+        await atlas.search(q, start, true),
+        q,
+      );
+    }
+  }
+  assert.deepEqual(
+    (await page('type:csv', 0, [lost, csv[99]])).items.map((r) => r.id),
+    csv.slice(96),
+  );
+  assert.equal((await page('type:csv', 0, [album, csv[27]])).start, 24);
+  assert.equal((await page('type:file', 0, [csv[100]])).start, 96);
+  assert.equal((await page('type:csv', 0, [], album)).total, 50);
+  assert.equal((await page('type:csv', 0, [], hidden)).total, 0);
+  const ids = async (table) =>
+    (await db.all('SELECT seq FROM temp.' + table + ' ORDER BY pos')).map(
+      (x) => x.seq,
+    );
+  await atlas.search('row 1', 0);
+  await atlas.search('row 2', 0, false, [], undefined, true);
+  const first = await ids('atlas_hits'),
+    second = await ids('atlas_hits_second');
+  assert.ok(first.length && second.length);
+  assert.equal((await page('type:file')).total, 112);
+  assert.equal(
+    (await page('type:csv', 0, [], undefined, true)).total,
+    csv.length,
+  );
+  assert.deepEqual(await ids('atlas_hits'), first);
+  assert.deepEqual(await ids('atlas_hits_second'), second);
+  assert.deepEqual(
+    (await list({ query: 'type:csv', start: 96 })).shelf.ids,
+    csv.slice(96),
+  );
+  assert.equal(
+    (await list({ query: 'type:csv', sort: true })).shelf.total,
+    101,
+  );
+  // Renaming and then removing a matching file must update the counts in
+  // the same session. A search in the other pane must see both edits.
+  await db.run('UPDATE cruxes SET title=? WHERE id=?', ['Renamed.wav', csv[0]]);
+  assert.ok(await atlas.update([{ op: 'rename', id: csv[0] }], csv[0]));
+  assert.equal((await page('type:csv')).total, 100);
+  assert.equal(
+    (await page('type:wav', 0, [], undefined, true)).items[0].id,
+    csv[0],
+  );
+  await db.setCruxTrashed(csv[0], true);
+  assert.ok(await atlas.update([{ op: 'trash', id: csv[0] }], shell.filesRoot));
+  assert.equal((await page('type:wav')).total, 0);
+  assert.equal((await page('type:file', 0, [], undefined, true)).total, 111);
+});
+
 test('Atlas uses local calendar boundaries, original times and fresh note dates after edits', async (t) => {
   const { randomUUID } = require('node:crypto');
   const { atlasPages } = require('./atlas-pages.cjs');
@@ -1797,6 +1931,20 @@ test('SQLite Atlas and Files pages agree on placement, literal search, Grafts an
   const branch = await first.branch(album, 192);
   assert.equal(branch.window.total, 202);
   assert.deepEqual(branch.window.ids, [...expected.slice(192), other]);
+  assert.deepEqual(
+    (await first.branch(album, 0, [other])).window.ids,
+    branch.window.ids,
+  );
+  // Skip a visible identity outside this branch and fall back to a real child.
+  assert.equal(
+    (await first.branch(album, 0, [hidden, expected[100]])).window.start,
+    96,
+  );
+  assert.deepEqual((await first.branch(album, 201)).window.ids, [other]);
+  assert.deepEqual(
+    (await first.detail(album)).items.map((r) => r.title),
+    expected.slice(0, 5).map((_, i) => 'Specimen "_%" ' + i),
+  );
   assert.equal(
     branch.nodes.reduce((n, r) => n + 1 + r.folded, 0),
     first.count,

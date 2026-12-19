@@ -8,7 +8,7 @@ import sys
 import time
 
 
-def measure(build, trial, count, after_startup, filter_frames=False):
+def measure(build, trial, count, after_startup, filter_frames=False, search_frames=False):
     prefix = Path(build)
     cache = (prefix / 'CMakeCache.txt').read_text().splitlines()
     pinned = next(line.split('=', 1)[1] for line in cache if line.startswith('HOME_GARDEN_TRIAL:PATH='))
@@ -21,6 +21,8 @@ def measure(build, trial, count, after_startup, filter_frames=False):
         command.append('--atlas-after-startup')
     if filter_frames:
         command.append('--atlas-filter-frames')
+    elif search_frames:
+        command.append('--atlas-search-frames')
     with open(f'{count}-qt.log', 'wb') as log, open(f'{count}-stats.csv', 'w') as stats:
         rows = csv.writer(stats)
         rows.writerow(['seconds', 'qt_cpu_s', 'children_cpu_s', 'qt_rss', 'children_rss', 'log_bytes'])
@@ -83,7 +85,7 @@ def report(count):
         filter_end = data[-1]
     for phase, start, end in [
         ('Launch', [0, 0, 0], first),
-        ('Filters', sample(b'Search start active'), filter_end),
+        ('Search', sample(b'Search start active'), filter_end),
         ('Branches', sample(b'"Expeditions"'), sample(b'Branch changes FPS')),
         ('Motion', sample(b'Branch changes FPS'), sample(b'2D FPS')),
     ]:
@@ -101,9 +103,11 @@ if __name__ == '__main__':
     parser.add_argument('trial', type=Path)
     parser.add_argument('count', type=int)
     parser.add_argument('--atlas-after-startup', action='store_true')
-    parser.add_argument('--atlas-filter-frames', action='store_true')
+    tests = parser.add_mutually_exclusive_group()
+    tests.add_argument('--atlas-filter-frames', action='store_true')
+    tests.add_argument('--atlas-search-frames', action='store_true')
     args = parser.parse_args()
     status = measure(args.build.resolve(), args.trial.resolve(), args.count,
-                     args.atlas_after_startup, args.atlas_filter_frames)
+                     args.atlas_after_startup, args.atlas_filter_frames, args.atlas_search_frames)
     report(args.count)
     sys.exit(status)

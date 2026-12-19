@@ -1728,7 +1728,7 @@ async function openFiles(
           const hits =
             query.trim() === '#'
               ? { query, ...(await atlas.tagIndex(offset, anchors, within)) }
-              : await atlas.search(
+              : await atlas.searchWindow(
                   query,
                   offset,
                   topic,

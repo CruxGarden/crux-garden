@@ -4,6 +4,7 @@
 const {
   advanced,
   contentSearch,
+  fileKind,
   searchTables,
 } = require('./library-search.cjs');
 const { searchRange, visitAnchors, pageOf } = require('./map-window.cjs');
@@ -68,17 +69,22 @@ async function atlasPages(db, scope, shell, content) {
   // of trashed or inaccessible parents before search or totals are built.
   // Force the parent lookup. SQLite can otherwise build an automatic index
   // on the garden flag and revisit every folder for each reachable folder.
+  // Find the missing parents once in the index, then delete their children.
   await run(
     `WITH RECURSIVE reachable(id) AS (
     SELECT ? UNION ALL SELECT a.id FROM temp.atlas_nodes a INDEXED BY atlas_parent
     JOIN reachable r ON r.id=a.parent WHERE a.garden=1
-  ) DELETE FROM temp.atlas_nodes WHERE id<>? AND parent NOT IN (SELECT id FROM reachable)`,
+  ) DELETE FROM temp.atlas_nodes WHERE id<>? AND parent IN (
+    SELECT DISTINCT parent FROM temp.atlas_nodes WHERE parent IS NOT NULL
+    EXCEPT SELECT id FROM reachable
+  )`,
     [home, home],
   );
+  // Start with reachable notes and look up their Growth edges by source.
   await run(
     `INSERT INTO temp.atlas_nodes(id,parent,title,garden,file,version)
     SELECT c.id,d.source_id,c.title,0,NULL,1
-    FROM dimensions d JOIN temp.atlas_nodes n ON n.id=d.source_id AND n.note=1
+    FROM temp.atlas_nodes n CROSS JOIN dimensions d ON n.id=d.source_id AND n.note=1
     JOIN cruxes c ON c.id=d.target_id WHERE d.type='growth' AND d.home_id=?
       AND c.kind='snapshot' AND c.author_id=? AND c.home_id=?
       AND d.deleted IS NULL AND c.deleted IS NULL ORDER BY d.rowid`,
@@ -103,14 +109,11 @@ async function atlasPages(db, scope, shell, content) {
     SELECT parent,count(*),1 FROM temp.atlas_nodes WHERE parent IS NOT NULL GROUP BY parent
     UNION ALL SELECT a.parent,s.n,0 FROM sizes s JOIN temp.atlas_nodes a ON a.id=s.id WHERE a.parent IS NOT NULL
   ) INSERT INTO temp.atlas_summary SELECT id,sum(n*direct),sum(n) FROM sizes GROUP BY id`);
-  // Number once so the final page costs the same as the first. Grafts follow
-  // children, with duplicate/reverse links collapsed for paging only.
+  // The parent index already orders children by seq. Number only the
+  // extra peers that follow them, collapsing reciprocal links for paging.
   await run(
     `CREATE TEMP TABLE atlas_slots(parent TEXT,pos INTEGER,seq INTEGER,PRIMARY KEY(parent,pos)) WITHOUT ROWID`,
   );
-  await run(`INSERT INTO temp.atlas_slots
-    SELECT parent,row_number() OVER(PARTITION BY parent ORDER BY seq)-1,seq
-    FROM temp.atlas_nodes WHERE parent IS NOT NULL`);
   async function appendLinks(parent) {
     await run(
       `WITH peers(id,peer) AS (
@@ -129,7 +132,8 @@ async function atlasPages(db, scope, shell, content) {
   async function seek(offset, total, anchors, lookup) {
     for (const id of visitAnchors(anchors)) {
       const row = await lookup(id);
-      if (row && row.pos >= 0 && row.pos < total) return pageOf(row.pos);
+      if (row && Number.isInteger(row.pos) && row.pos >= 0 && row.pos < total)
+        return pageOf(row.pos);
     }
     return offsetOf(offset, total);
   }
@@ -279,36 +283,54 @@ async function atlasPages(db, scope, shell, content) {
   }
   async function branch(id, offset, anchors) {
     if (typeof id !== 'string' || !(await visible(id))) id = home;
-    const { total } = await db.get(
-      'SELECT coalesce(max(pos)+1,0) total FROM temp.atlas_slots WHERE parent=?',
-      [id],
+    const { children, total } = await db.get(
+      `SELECT children,coalesce((SELECT max(pos)+1 FROM temp.atlas_slots WHERE parent=?), children) total
+        FROM (SELECT coalesce((SELECT children FROM temp.atlas_summary WHERE id=?),0) children)`,
+      [id, id],
     );
     const start = await seek(offset, total, anchors, (key) =>
         db.get(
-          'SELECT pos FROM temp.atlas_slots WHERE parent=? AND seq=(SELECT seq FROM temp.atlas_nodes WHERE id=?)',
-          [id, key],
+          `SELECT CASE WHEN a.parent=? THEN
+             (SELECT count(*) FROM temp.atlas_nodes WHERE parent=? AND seq<a.seq)
+           ELSE (SELECT pos FROM temp.atlas_slots WHERE parent=? AND seq=a.seq) END pos
+           FROM temp.atlas_nodes a WHERE a.id=?`,
+          [id, id, id, key],
         ),
       ),
       showAll = total <= budget - 8;
-    const slots = await db.all(
-      `SELECT a.id FROM temp.atlas_slots s JOIN temp.atlas_nodes a ON a.seq=s.seq
-      WHERE s.parent=? AND s.pos>=? ORDER BY s.pos LIMIT ?`,
-      [id, showAll ? 0 : start, showAll ? budget : pageSize],
-    );
+    const first = showAll ? 0 : start;
+    const limit = showAll ? budget : pageSize;
+    const slots =
+      first < children
+        ? await db.all(
+            'SELECT id FROM temp.atlas_nodes WHERE parent=? ORDER BY seq LIMIT ? OFFSET ?',
+            [id, limit, first],
+          )
+        : [];
+    if (total > children && slots.length < limit) {
+      slots.push(
+        ...(await db.all(
+          `SELECT a.id FROM temp.atlas_slots s JOIN temp.atlas_nodes a ON a.seq=s.seq
+        WHERE s.parent=? AND s.pos>=? ORDER BY s.pos LIMIT ?`,
+          [id, first, limit - slots.length],
+        )),
+      );
+    }
     const nearby = slots.map((r) => r.id);
     const ids = showAll ? nearby.slice(start, start + pageSize) : nearby;
     const selected = new Set([id, ...nearby]);
     if (total <= pageSize) {
       // Round robin across branches, just as in the small in-memory map.
-      const children = await db.all(
-        `SELECT a.id FROM json_each(?) j
+      const grandchildren = await db.all(
+        `SELECT a.value id FROM json_each(?) j
         JOIN temp.atlas_nodes p ON p.id=j.value AND p.parent=?
-        JOIN temp.atlas_slots s ON s.parent=p.id AND s.pos<?
-        JOIN temp.atlas_nodes a ON a.seq=s.seq AND a.parent=p.id
-        ORDER BY s.pos,j.key LIMIT ?`,
+        CROSS JOIN json_each((SELECT json_group_array(id) FROM (
+          SELECT id FROM temp.atlas_nodes WHERE parent=p.id ORDER BY seq LIMIT ?
+        ))) a
+        ORDER BY a.key,j.key LIMIT ?`,
         [nearby, id, budget, budget - 8 - selected.size],
       );
-      for (const row of children) selected.add(row.id);
+      for (const row of grandchildren) selected.add(row.id);
     }
     const siblings = await db.all(
       `SELECT b.id FROM temp.atlas_nodes a
@@ -369,6 +391,66 @@ async function atlasPages(db, scope, shell, content) {
     "CREATE VIRTUAL TABLE temp.atlas_names USING fts5(title,content='atlas_nodes',content_rowid='seq',tokenize='trigram',columnsize=0)",
   );
   await run("INSERT INTO temp.atlas_names(atlas_names) VALUES('rebuild')");
+  // The suffix includes the dot and one extra character beyond the
+  // 24-character grammar limit. A longer extension cannot match a prefix.
+  // Only original files in the authorized projection enter this index.
+  const suffix =
+    "lower(substr(title,length(rtrim(title,'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))";
+  const originals = 'version=0 AND original=1';
+  await run(
+    `CREATE INDEX temp.atlas_suffix ON atlas_nodes(${suffix}) WHERE ${originals}`,
+  );
+  await run(
+    `CREATE INDEX temp.atlas_original_seq ON atlas_nodes(seq) WHERE ${originals}`,
+  );
+  // Files consumes the complete hit table. Atlas can read an exact count
+  // and one ordered page for a global file type without replacing that table.
+  async function searchWindow(
+    query,
+    offset,
+    topic,
+    anchors,
+    within,
+    secondPane,
+  ) {
+    const q = query.trim().toLowerCase();
+    const kind =
+      within === undefined && q.startsWith('type:') && fileKind(q.slice(5));
+    if (!kind || kind === 'folder' || kind === 'note')
+      return search(query, offset, topic, anchors, within, secondPane);
+    const all = kind === 'file';
+    const args = all ? [] : ['.' + kind];
+    const where = all ? originals : `${originals} AND ${suffix}=?`;
+    const { total } = await db.get(
+      'SELECT count(*) total FROM temp.atlas_nodes WHERE ' + where,
+      args,
+    );
+    if (!total) return { query, start: 0, total, items: [] };
+    const start = await seek(offset, total, anchors, async (id) => {
+      // A physical row only anchors this particular result if it still
+      // matches the filter on this revision.
+      const hit = await db.get(
+        `SELECT seq FROM temp.atlas_nodes WHERE id=? AND ${where}`,
+        [id, ...args],
+      );
+      if (!hit) return;
+      return db.get(
+        `SELECT count(*) pos FROM temp.atlas_nodes WHERE ${where} AND seq<?`,
+        [...args, hit.seq],
+      );
+    });
+    // For all originals scan the compact sequence index. For an extension the
+    // equality range of the suffix index is already in the same order.
+    const items = await db.all(
+      `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+       FROM (SELECT id,title,parent,seq FROM temp.atlas_nodes ${all ? 'INDEXED BY atlas_original_seq' : ''}
+       WHERE ${where} ORDER BY seq LIMIT ? OFFSET ?) a
+       LEFT JOIN temp.atlas_nodes p ON p.id=a.parent LEFT JOIN temp.atlas_nodes g ON g.id=p.parent
+       ORDER BY a.seq`,
+      [...args, pageSize, start],
+    );
+    return { query, start, total, items };
+  }
   const searches = new Map();
   async function search(
     query,
@@ -502,10 +584,8 @@ async function atlasPages(db, scope, shell, content) {
       : [];
     const items = row.children
       ? await db.all(
-          `SELECT n.title,n.garden,n.note,n.version FROM temp.atlas_slots a
-           JOIN temp.atlas_nodes n ON n.seq=a.seq
-           WHERE a.parent=? AND a.pos<? ORDER BY a.pos LIMIT 5`,
-          [id, row.children],
+          'SELECT title,garden,note,version FROM temp.atlas_nodes WHERE parent=? ORDER BY seq LIMIT 5',
+          [id],
         )
       : [];
     return {
@@ -648,14 +728,9 @@ async function atlasPages(db, scope, shell, content) {
         count -= ids.length;
       }
     }
-    // Rebuild the affected siblings, then append cross-links as at startup.
+    // Refresh child counts before numbering links after the last child.
     for (const parent of parents) {
       await run('DELETE FROM temp.atlas_slots WHERE parent=?', [parent]);
-      await run(
-        `INSERT INTO temp.atlas_slots SELECT parent,row_number() OVER(ORDER BY seq)-1,seq
-        FROM temp.atlas_nodes WHERE parent=?`,
-        [parent],
-      );
       let id = parent;
       while (id) {
         await run(
@@ -676,6 +751,7 @@ async function atlasPages(db, scope, shell, content) {
     branch,
     folders,
     search,
+    searchWindow,
     tagIndex,
     savedPage,
     resolveAddress,
