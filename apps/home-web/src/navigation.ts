@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState } from 'react';
+
+export type Projection = {
+  focus?: string;
+  group: number;
+  meta: boolean;
+  spatial: boolean;
+};
+
+type Visit = {
+  selected: string;
+  start: number;
+  query: string;
+  atlas: boolean;
+  graph: Projection;
+  previous?: string;
+};
+
+function initial(): Visit {
+  return {
+    selected: history.state?.item ?? '',
+    start: 0,
+    query: '',
+    atlas: false,
+    graph: { group: 0, meta: false, spatial: true },
+  };
+}
+
+// Keep search terms, graph navigation and filters local to this document.
+// Browser history stores only a location key and the Files ID for reload.
+// Returning always fetches current data and permissions from Home.
+export function useHomeNavigation() {
+  const cache = useRef(new Map<string, Visit>());
+  const [current, show] = useState(initial);
+  useEffect(() => {
+    function restore() {
+      show(cache.current.get(history.state?.visit) ?? initial());
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+  function remember(visit: string, entry: Visit) {
+    const places = cache.current;
+    places.delete(visit);
+    places.set(visit, entry);
+    if (places.size > 50) places.delete(places.keys().next().value!);
+  }
+  function navigate(next: Visit, follow = false) {
+    let visit = history.state?.visit ?? crypto.randomUUID();
+    if (follow) {
+      remember(visit, current);
+      history.replaceState({ item: current.selected, visit }, '', '/');
+      next = { ...next, previous: visit };
+      visit = crypto.randomUUID();
+      history.pushState({ item: next.selected, visit }, '', '/');
+    } else if (!history.state?.visit || history.state.item !== next.selected) {
+      history.replaceState({ item: next.selected, visit }, '', '/');
+    }
+    remember(visit, next);
+    show(next);
+  }
+  const graph = { group: 0, meta: false, spatial: current.graph.spatial };
+  function select(id: string, atlas = current.atlas) {
+    navigate(
+      { ...current, selected: id, start: 0, query: '', atlas, graph },
+      current.selected !== id ||
+        current.query !== '' ||
+        current.atlas !== atlas ||
+        !!current.graph.focus,
+    );
+  }
+  return {
+    ...current,
+    select,
+    setAtlas: (atlas: boolean) => navigate({ ...current, atlas }),
+    page: (start: number) => navigate({ ...current, start, graph }),
+    search: (query: string, follow = false) =>
+      navigate({ ...current, query, start: 0, graph }, follow),
+    project: (change: Partial<Projection>, follow = false) =>
+      navigate({ ...current, graph: { ...current.graph, ...change } }, follow),
+    back:
+      current.previous && cache.current.get(current.previous)?.atlas
+        ? () => history.back()
+        : undefined,
+  };
+}

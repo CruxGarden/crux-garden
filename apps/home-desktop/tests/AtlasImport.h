@@ -23,7 +23,11 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     auto view=engine.newQObject(window);
     QElapsedTimer timer;
     timer.start();
-    view.property("openMap").callWithInstance(view);
+    // A cold owner may still be opening the large fixture after first paint.
+    while (!view.property("mapOpen").toBool() && timer.elapsed()<10000) {
+        view.property("openMap").callWithInstance(view);
+        if (!view.property("mapOpen").toBool()) spin(50);
+    }
     auto *item=window->findChild<QObject *>("homeMap");
     if (!item) return 110;
     auto map=engine.newQObject(item);
@@ -150,6 +154,13 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         timer.restart();
         if (!waitForPage() || map.property("currentId").toString()!=member ||
             map.property("inTopic").toBool()) return 130;
+        map.property("step").callWithInstance(map,{-1});
+        spin(700);
+        if (!map.property("inTopic").toBool() || map.property("currentId").toString()!="#field-notes" ||
+            map.property("rows").property(4).property("id").toString()!=member) return 136;
+        map.property("step").callWithInstance(map,{1});
+        spin(600);
+        if (map.property("currentId").toString()!=member || map.property("inTopic").toBool()) return 137;
     }
     for (auto term : {QStringLiteral("First light"),QStringLiteral("Specimen 9999")}) {
         timer.restart();
@@ -160,7 +171,20 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         qInfo()<<term<<"including debounce ms"<<timer.elapsed()<<"matches"<<total;
         if (hits.property("query").toString()!=term || total!=(term.startsWith("First")?9000:1)) return 118;
         spin(500);
-        if (total>1) capture("Search");
+        if (total>1) {
+            capture("Search");
+            map.property("turnPage").callWithInstance(map,{1});
+            spin(500);
+            auto entry=map.property("results").property(0);
+            if (map.property("paging").property("start").toInt()!=24) return 138;
+            map.property("selectResult").callWithInstance(map,{entry});
+            spin(600);
+            if (map.property("currentId").toString()!=entry.property("id").toString()) return 139;
+            map.property("step").callWithInstance(map,{-1});
+            spin(700);
+            if (map.property("paging").property("start").toInt()!=24 ||
+                map.property("results").property(0).property("id").toString()!=entry.property("id").toString()) return 140;
+        }
     }
     map.property("selectResult").callWithInstance(map,{map.property("results").property(0)});
     timer.restart();
@@ -199,6 +223,20 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     timer.restart();
     while(files.property("page").property("total").toInt()!=25000 && timer.elapsed()<5000) spin(10);
     if (files.property("page").property("total").toInt()!=25000) return 134;
+    files.property("loadPage").callWithInstance(files,{wide,96});
+    spin(600);
+    auto firstMatch=files.property("page").property("ids").property(0).toString();
+    if (firstMatch.isEmpty()) return 141;
+    files.property("visit").callWithInstance(files,{files.property("items").property(0)});
+    spin(600);
+    if (files.property("host").property("currentId").toString()!=firstMatch ||
+        !field->property("text").toString().isEmpty()) return 143;
+    files.property("back").callWithInstance(files);
+    spin(700);
+    if (field->property("text").toString()!="type:csv" ||
+        files.property("page").property("start").toInt()!=96 ||
+        files.property("page").property("ids").property(0).toString()!=firstMatch) return 142;
+    qInfo()<<"Atlas and Files restored topic, result pages and stable identities";
     if (QCoreApplication::arguments().contains("--atlas-tags")) {
         field->setProperty("text","type:md #field-notes text:garden");
         timer.restart();

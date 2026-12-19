@@ -176,7 +176,16 @@ private struct Bin: Decodable {
   let shelf: Shelf.Page
   let revision: String
 }
-private struct Saved: Decodable { let revision: String }
+private struct Saved: Decodable {
+  let revision: String
+  let focus: String?
+}
+
+// Keep identifiers and viewport state, never a cached page or write revision.
+private struct Visit: Equatable {
+  let id, query, lastFile: String
+  let page, mode, group: Int
+}
 
 private struct PlasmaButton: ButtonStyle {
   let style: LightingStyle
@@ -199,7 +208,7 @@ struct LinkedHome: View {
   private var route: String {
     if bin != nil { return "trash" }
     if let destination { return "move-" + destination.id }
-    return op.isEmpty ? "view-" + String(mode) + (data?.focus ?? "") + query : op
+    return op.isEmpty ? "view-\(mode)-\(data?.focus ?? "")-\(query)-\(data?.shelf?.start ?? 0)" : op
   }
 
   static var paired: Bool { Link.load() != nil }
@@ -220,6 +229,25 @@ struct LinkedHome: View {
   @State private var bin: Bin?
   @State private var confirming = false
   @State private var lastFile = ""
+  @State private var trail: [Visit] = []
+  private var location: Visit? {
+    guard let data else { return nil }
+    return Visit(
+      id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
+      group: graphStart)
+  }
+  private func remember(_ visit: Visit?) {
+    guard let visit, visit != location, trail.last != visit else { return }
+    trail = Array(trail.suffix(49)) + [visit]
+  }
+  private func back() {
+    guard let target = trail.last, let link else { return }
+    perform {
+      try await read(link, target.id, target.page, target.query, target.mode, target.group)
+      if target.mode != 0 { lastFile = target.lastFile }
+      trail.removeLast()
+    }
+  }
 
   private func perform(_ task: @escaping () async throws -> Void) {
     guard !busy else { return }
@@ -231,22 +259,32 @@ struct LinkedHome: View {
     }
   }
   private func read(
-    _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0
+    _ home: Link, _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0,
+    _ group: Int = 0
   ) async throws {
     let q = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1"
     let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
     let next: Shelf = try await home.call(path)
     data = next
-    graphStart = 0
+    graphStart =
+      next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
+      ? group : 0
     term = filter
     query = filter
     mode = view
     if view == 0 { lastFile = next.focus }
   }
-  private func browse(_ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0) {
+  private func browse(
+    _ id: String, _ start: Int = 0, _ filter: String = "", _ view: Int = 0, follow: Bool = false,
+    group: Int = 0
+  ) {
     guard let link else { return }
-    perform { try await read(link, id, start, filter, view) }
+    let previous = location
+    perform {
+      try await read(link, id, start, filter, view, group)
+      if follow { remember(previous) }
+    }
   }
   private func folders(_ item: Shelf.Row, _ id: String, _ start: Int = 0) {
     guard let link else { return }
@@ -269,14 +307,17 @@ struct LinkedHome: View {
       "to": destination?.id ?? "",
     ]
     perform {
-      let _: Saved = try await link.call("/api/shelf", body: body)
+      let previous = location
+      let saved: Saved = try await link.call("/api/shelf", body: body)
       op = ""
       title = ""
       draft = ""
       destination = nil
       bin = nil
       data = nil
-      try await read(link, action == "trash" ? parent ?? "" : id)
+      let created = action == "create" || action == "folder"
+      try await read(link, created ? saved.focus ?? id : action == "trash" ? parent ?? "" : id)
+      if created { remember(previous) }
     }
   }
   @ViewBuilder private func editor(_ item: Shelf.Row, _ revision: String) -> some View {
@@ -394,10 +435,10 @@ struct LinkedHome: View {
       }
       if let album = meta.album { Text(album) }
       if item.garden { Text(String(meta.children ?? 0) + " items") }
-      if item.openable == true { Button("Open in Files") { browse(item.id) } }
+      if item.openable == true { Button("Open in Files") { browse(item.id, follow: true) } }
     }
     ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
-      Button("#" + tag) { browse(lastFile, 0, "#" + tag) }
+      Button("#" + tag) { browse(lastFile, 0, "#" + tag, follow: true) }
     }
     if query.isEmpty, let text = item.text {
       Text(text).font(.title3).lineSpacing(5).textSelection(.enabled).padding(.vertical, 12)
@@ -409,8 +450,8 @@ struct LinkedHome: View {
           TextField("Search files or #tags", text: $term).padding(13).background(
             well, in: Capsule()
           )
-          .onSubmit { browse(item.id, 0, term) }
-          Button("Search") { browse(item.id, 0, term) }
+          .onSubmit { browse(item.id, 0, term, follow: true) }
+          Button("Search") { browse(item.id, 0, term, follow: true) }
           if !query.isEmpty {
             Button("Clear") {
               searching = false
@@ -422,7 +463,7 @@ struct LinkedHome: View {
       if !query.isEmpty && data.results.isEmpty { Text("No matches") }
       ForEach(item.garden || !query.isEmpty ? data.results : []) { child in
         Button {
-          browse(child.id)
+          browse(child.id, follow: true)
         } label: {
           HStack {
             Pearl(item: child.pearl, diameter: 18)
@@ -445,7 +486,7 @@ struct LinkedHome: View {
       HStack {
         if let parent = item.parent {
           Button {
-            browse(parent, 0, "", mode)
+            browse(parent, 0, "", mode, follow: true)
           } label: {
             Image(systemName: "chevron.left").frame(width: 44, height: 44).background(
               glass, in: Circle())
@@ -467,10 +508,11 @@ struct LinkedHome: View {
         ForEach(0..<3, id: \.self) { view in
           Button {
             if view == 0 {
-              browse(item.openable == false ? lastFile : item.id, 0, query)
+              browse(
+                item.openable == false ? lastFile : item.id,
+                query.isEmpty ? 0 : data.shelf?.start ?? 0, query, group: graphStart)
             } else if view == 1 && !query.isEmpty {
               mode = view
-              graphStart = 0
             } else if data.detail != nil {
               mode = view
             } else {
@@ -490,11 +532,15 @@ struct LinkedHome: View {
           : GardenItem(id: "search", title: query, parent: nil, garden: true, links: [])
         PearlGraph(
           current: center, neighbors: Array(near.dropFirst(graphStart).prefix(6)).map(\.pearl),
-          select: { browse($0, 0, "", 1) },
+          select: { browse($0, 0, "", 1, follow: true) },
           inspect: {
-            if !query.isEmpty { mode = 0 }
-            else if data.detail != nil { mode = 2 }
-            else { browse(item.id, 0, "", 2) }
+            if !query.isEmpty {
+              mode = 0
+            } else if data.detail != nil {
+              mode = 2
+            } else {
+              browse(item.id, 0, "", 2)
+            }
           }, style: style
         ).id(graphStart).frame(height: 430).buttonStyle(.plain)
         HStack {
@@ -525,6 +571,11 @@ struct LinkedHome: View {
         Label("Home", systemImage: "chevron.left")
       }
       .accessibilityLabel("Close").disabled(!op.isEmpty || busy)
+      if browsing && !trail.isEmpty {
+        Button(action: back) {
+          Image(systemName: "arrow.uturn.backward").frame(minWidth: 44, minHeight: 44)
+        }.accessibilityLabel("Back").disabled(busy)
+      }
       Spacer()
       if busy { ProgressView() }
       if link != nil && browsing {
@@ -537,7 +588,7 @@ struct LinkedHome: View {
             }
           }
           Button("Refresh", systemImage: "arrow.clockwise") {
-            browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode)
+            browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
           }
           if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
           Button("Forget on this phone", role: .destructive) {
@@ -545,6 +596,8 @@ struct LinkedHome: View {
             link = nil
             data = nil
             notice = ""
+            trail.removeAll()
+            graphStart = 0
             lastFile = ""
             term = ""
             query = ""

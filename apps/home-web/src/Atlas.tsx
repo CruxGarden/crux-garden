@@ -1,3 +1,4 @@
+import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
 import { useState, useEffect } from 'react';
 
@@ -28,6 +29,9 @@ type Branch = {
   };
 };
 type Props = {
+  graph: Projection;
+  project: (change: Partial<Projection>, follow?: boolean) => void;
+  back?: () => void;
   token: string;
   selected: string;
   results?: { title: string; items: Node[] };
@@ -37,6 +41,9 @@ type Props = {
 };
 
 export function Atlas({
+  graph,
+  project,
+  back,
   token,
   selected,
   revision,
@@ -44,21 +51,21 @@ export function Atlas({
   search,
   results,
 }: Props) {
-  const [trail, visit] = useState<string[]>([]);
-  const focus = trail.at(-1) ?? selected;
-  const [spatial, setSpatial] = useState(true);
-  const [meta, inspect] = useState(false);
-  const [start, page] = useState(0);
+  const { meta, spatial, group: requested } = graph;
+  const focus = graph.focus ?? selected;
+  const inspect = (meta: boolean) => project({ meta });
+  const page = (group: number) => project({ group });
+  const setSpatial = (spatial: boolean) => project({ spatial });
   const [branch, show] = useState<Branch>();
   const [failed, fail] = useState(false);
   // A filter is a temporary center. Clicking through follows the real
   // relationships and Back returns to this search without moving any files.
-  const matches = trail.length === 0 ? results : undefined;
+  const matches = !graph.focus ? results : undefined;
   useEffect(() => {
     if (matches) return;
     const controller = new AbortController();
     fail(false);
-    const params = new URLSearchParams({ id: focus, start: String(start) });
+    const params = new URLSearchParams({ id: focus, start: String(requested) });
     fetch('/api/atlas?' + params, {
       headers: { Authorization: 'Bearer ' + token },
       signal: controller.signal,
@@ -74,7 +81,7 @@ export function Atlas({
         if (!controller.signal.aborted) fail(true);
       });
     return () => controller.abort();
-  }, [token, focus, revision, start, matches]);
+  }, [token, focus, revision, requested, matches]);
   if (failed) return <p role="alert">Reopen Atlas to reconnect to Home.</p>;
   const source: Branch | undefined = matches
     ? {
@@ -103,9 +110,7 @@ export function Atlas({
   if (!item || !detail || detail.id !== item.id)
     return <p>Selection unavailable.</p>;
   const go = (id: string) => {
-    page(0);
-    show(undefined);
-    visit((old) => [...old.slice(-63), id]);
+    project({ focus: id, group: 0, meta: false }, true);
   };
   const linked = edges
     .filter((e) => !e.placement && (e.src === item.id || e.dst === item.id))
@@ -114,6 +119,8 @@ export function Atlas({
     (id): id is string => !!id && id !== item.id,
   );
   const extra = context.filter((id) => !range.ids.includes(id));
+  // Another client may have removed the last page while we were away.
+  const start = requested < range.total ? requested : 0;
   const section = range.start + range.ids.length;
   const group = range.ids.slice(
     Math.max(0, start - range.start),
@@ -126,17 +133,7 @@ export function Atlas({
   return (
     <div className="atlas" role="region" aria-label="Atlas">
       <div className="actions">
-        {trail.length > 0 && (
-          <button
-            onClick={() => {
-              page(0);
-              show(undefined);
-              visit((t) => t.slice(0, -1));
-            }}
-          >
-            Back
-          </button>
-        )}
+        {back && <button onClick={back}>Back</button>}
         <div className="switch" role="group" aria-label="Atlas view">
           <button aria-pressed={!meta} onClick={() => inspect(false)}>
             Graph

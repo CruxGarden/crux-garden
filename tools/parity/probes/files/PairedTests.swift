@@ -21,6 +21,18 @@ final class NavigationTests: XCTestCase {
     library.name = "library"
     library.lifetime = .keepAlways
     add(library)
+    // Following a connection, even through Meta, preserves the group.
+    try tap("Observatory")
+    try tap("Graph")
+    try tap("Next group")
+    try tap("Trail 7")
+    try tap("Meta")
+    XCTAssertTrue(app.staticTexts["In Observatory"].waitForExistence(timeout: 10))
+    try tap("Back")
+    XCTAssertTrue(app.buttons["Previous group"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Trail 7"].exists)
+    try tap("Back")
+    XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 10))
     try tap("Dewdrop")
     try tap("Edit note")
     let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
@@ -94,6 +106,16 @@ final class NavigationTests: XCTestCase {
     graph.name = "tags"
     graph.lifetime = .keepAlways
     add(graph)
+    match.tap()
+    try tap("Meta")
+    XCTAssertTrue(app.staticTexts["In Library"].waitForExistence(timeout: 10))
+    try tap("Open in Files")
+    XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
+    try tap("Back")
+    XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
+    try tap("Back")
+    XCTAssertTrue(app.staticTexts["#dawn"].waitForExistence(timeout: 10))
+    XCTAssertTrue(match.waitForExistence(timeout: 8))
     try tap("Home options")
     try tap("Lighting")
     try tap("Dawn")

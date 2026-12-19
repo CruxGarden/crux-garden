@@ -232,3 +232,89 @@ test('Home keeps one scene across Atlas, lighting changes and reduced motion', a
     ),
   );
 });
+
+test('Atlas restores filtered groups, current metadata and Files history without exposing searches', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-trail-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    reducedMotion: 'reduce',
+    viewport: { width: 390, height: 790 },
+  });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let data = await home.request({ op: 'read' });
+  const id = data.rows[0].id;
+  for (let i = 1; i <= 7; i++) {
+    data = await home.request({
+      op: 'create',
+      id,
+      revision: data.revision,
+      value: {
+        garden: false,
+        title: 'Trail ' + i,
+        description: 'Moorland bloom ' + i,
+      },
+    });
+    assert.ok(!data.error);
+  }
+  await page.goto(home.url);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search Files' });
+  await search.fill('moorland');
+  await button('Atlas').click();
+  const atlas = page.getByRole('region', { name: 'Atlas' });
+  await atlas.getByRole('heading', { name: 'moorland' }).waitFor();
+  await atlas.getByRole('button', { name: 'Next', exact: true }).click();
+  const target = atlas
+    .locator('.sky')
+    .getByRole('button', { name: 'Trail 7', exact: true });
+  await target.waitFor();
+  await button('2D').click();
+  await target.click();
+  await atlas.getByRole('heading', { name: 'Trail 7' }).waitFor();
+  await button('Meta').click();
+  await button('Open in Files').click();
+  await page.getByText('Moorland bloom 7', { exact: true }).waitFor();
+  assert.equal(await search.inputValue(), '');
+  await page.goBack();
+  await atlas.locator('.facts').waitFor();
+  await atlas.getByRole('heading', { name: 'Trail 7' }).waitFor();
+  await button('Back').click();
+  await target.waitFor();
+  assert.equal(await button('2D').getAttribute('aria-pressed'), 'true');
+  assert.equal(await search.inputValue(), 'moorland');
+  assert.ok(!page.url().includes('moorland'));
+  assert.ok(
+    !JSON.stringify(await page.evaluate(() => history.state)).includes(
+      'moorland',
+    ),
+  );
+  await page.goForward();
+  await atlas.locator('.facts').waitFor();
+  await page.goForward();
+  await page.getByText('Moorland bloom 7', { exact: true }).waitFor();
+  // Truncate that result group from the owner while the browser is in Files.
+  const item = data.rows.find((row) => row.title === 'Trail 7');
+  const result = await home.request({
+    op: 'edit',
+    id: item.id,
+    revision: data.revision,
+    value: 'Moved on',
+  });
+  assert.ok(!result.error);
+  await page.getByText('Moved on', { exact: true }).waitFor();
+  await page.goBack();
+  await atlas.locator('.facts').waitFor();
+  await page.goBack();
+  await atlas
+    .locator('.sky')
+    .getByRole('button', { name: 'Trail 1', exact: true })
+    .waitFor();
+  assert.equal(await target.count(), 0);
+  assert.deepEqual(errors, []);
+});

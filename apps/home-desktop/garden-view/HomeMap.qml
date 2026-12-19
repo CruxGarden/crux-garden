@@ -84,13 +84,15 @@ GardenView {
         else if (finding) searchPage(start)
         else browse(currentId,start)
     }
+    property int lookupOffset:0
     function searchPage(offset) {
         if (!finding || !enabled) return
         if (!remoteSearch) return
+        lookupOffset=offset
         if (loading) { lookup.restart(); return }
         request({op:"map",windowed:true,query:query.text,topic:true,offset})
     }
-    Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 140; onTriggered:atlas.searchPage(0) }
+    Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 140; onTriggered:atlas.searchPage(atlas.lookupOffset) }
     function selectResult(item) {
         if (!item || !available) return
         if (item.label) {
@@ -103,11 +105,50 @@ GardenView {
         if ((inTopic || branchPage) && item.id) jump(item.id)
         else inspect(item.index)
     }
-    function jump(id) {
-        if (inTopic && id===currentId) { fitAll(); return }
-        lookup.stop()
+    // A page of graph nodes is disposable. Record the real branch underneath a
+    // tag projection and re-read it before resolving the saved result offset.
+    property var backTrail:[]
+    property var forwardTrail:[]
+    function position() {
+        return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
+                start:branchPage?.start || 0, query:query.text, result:hits?.start ?? lookupOffset,
+                mode:showPreview ? 0 : dimensions}
+    }
+    readonly property bool canStep: enabled && visible && available && !reviewing && !marking
+    branchStep: direction=>{
+        if (!canStep) return
+        const back=direction<0
+        const from=back ? backTrail : forwardTrail
+        if (!from.length) return
+        const to=from[from.length-1]
+        if (back) {
+            forwardTrail=forwardTrail.concat(position()).slice(-50)
+            backTrail=from.slice(0,-1)
+        } else {
+            backTrail=backTrail.concat(position()).slice(-50)
+            forwardTrail=from.slice(0,-1)
+        }
         query.clear()
-        hits=null
+        switchView(to.mode)
+        if (!branchPage) choose(byIdentity.get(to.id) ?? 0,false)
+        query.text=to.query
+        lookupOffset=to.result
+        if (branchPage) {
+            lookup.stop()
+            browse(to.id,to.start)
+        } else if (inTopic && to.result) localTopic(to.result)
+        list.forceActiveFocus(Qt.TabFocusReason)
+    }
+    Shortcut { sequences:[StandardKey.Back]; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
+    Shortcut { sequences:[StandardKey.Forward]; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
+    function jump(id) {
+        if (!available) return
+        if (inTopic && id===currentId) { fitAll(); return }
+        if (id!==currentId || finding) {
+            backTrail=backTrail.concat(position()).slice(-50)
+            forwardTrail=[]
+        }
+        query.clear()
         if (branchPage) browse(id)
         else choose(byIdentity.get(id) ?? 0,false)
         list.forceActiveFocus(Qt.TabFocusReason)
@@ -174,6 +215,7 @@ GardenView {
         jump(id)
     }
     function begin(id,search) {
+        backTrail=[]; forwardTrail=[]
         highlightedId=""
         lookup.stop()
         query.clear()
@@ -216,8 +258,9 @@ GardenView {
         return found
     }
     function inspect(index) {
-        query.clear()
-        choose(index)
+        const source=topicOrigin?.rows || rows
+        if (!source[index]) return
+        jump(source[index].id)
         if (selected.version) openAction.forceActiveFocus(Qt.TabFocusReason)
         else list.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -292,7 +335,6 @@ GardenView {
             movingView=true
         }
         list.positionViewAtBeginning()
-        if (branchPage && finding) lookup.restart()
         if (!reviewing && !marking) {
             if (searching) query.forceActiveFocus()
             else if (selected.note) markAction.forceActiveFocus(Qt.TabFocusReason)
@@ -304,13 +346,14 @@ GardenView {
         if (!retained || immediate) tick(0)
         const q=query.text.trim()
         if (q && remoteSearch) lookup.restart()
-        else if (!branchPage && q.startsWith("#") && q.length>1) localTopic(0)
+        else if (!branchPage && q.startsWith("#") && q.length>1) localTopic(lookupOffset)
     }
     function refreshBranch() {
-        const id=inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId
+        const place=position()
+        lookupOffset=place.result
         hits=null
         leaveTopic()
-        browse(id,branchPage?.start || 0)
+        browse(place.id,place.start)
     }
     function markVersion() {
         if (!available || !selected.note) return
@@ -444,9 +487,21 @@ GardenView {
         width:atlas.narrow ? parent.width-28 : atlas.gutter-20
         height:atlas.narrow ? Math.min(270,parent.height*.44) : parent.height-28
         radius:atlas.mood.radius; color:atlas.mood.panel; border.color:atlas.mood.rule
+        Row {
+            id:historyButtons
+            anchors.right:parent.right; anchors.rightMargin:14; y:13; spacing:5
+            Action {
+                objectName:"atlasBack"; text:"‹"; Accessible.name:"Back"; width:40
+                visible:atlas.backTrail.length>0; enabled:atlas.canStep; onClicked:atlas.step(-1)
+            }
+            Action {
+                objectName:"atlasForward"; text:"›"; Accessible.name:"Forward"; width:40
+                visible:atlas.forwardTrail.length>0; enabled:atlas.canStep; onClicked:atlas.step(1)
+            }
+        }
         Caption {
             id:title
-            x:18; y:12; width:parent.width-36; height:42
+            x:18; y:12; width:parent.width-36-historyButtons.width; height:42
             text:atlas.inTopic && atlas.hits ?
                 atlas.hits.total.toLocaleString(Qt.locale(),"f",0)+(atlas.hits.total===1?" Crux":" Cruxes") :
                 atlas.selected.title || "Atlas"
@@ -478,6 +533,7 @@ GardenView {
             }
             onTextChanged: {
                 atlas.leaveTopic()
+                atlas.lookupOffset=0
                 atlas.hits=null
                 lookup.stop()
                 if (!atlas.branchPage && /^#[a-z0-9-]+$/i.test(text.trim())) atlas.localTopic(0)

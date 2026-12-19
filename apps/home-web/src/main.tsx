@@ -1,3 +1,4 @@
+import { useHomeNavigation } from './navigation';
 import { Plasma, type Light } from './Plasma';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -92,26 +93,20 @@ function App() {
   const [reload, bump] = useState(0);
   const [mode, setMode] = useState<Lighting>('Local time');
   const [garden, setGarden] = useState<Garden>();
-  const [selected, setSelected] = useState<string>(history.state?.item ?? '');
-  const [atlas, setAtlas] = useState(false);
-  const [start, page] = useState(0);
-  const [query, setQuery] = useState('');
+  const {
+    selected,
+    atlas,
+    start,
+    query,
+    select,
+    search,
+    setAtlas,
+    page,
+    graph,
+    project,
+    back,
+  } = useHomeNavigation();
   const [restore, setRestore] = useState<Draft>();
-  function select(id: string) {
-    if (history.state?.item !== id) history.pushState({ item: id }, '', '/');
-    page(0);
-    setSelected(id);
-    setQuery('');
-  }
-  useEffect(() => {
-    const back = () => {
-      page(0);
-      setSelected(history.state?.item ?? '');
-      setQuery('');
-    };
-    window.addEventListener('popstate', back);
-    return () => window.removeEventListener('popstate', back);
-  }, []);
   const [draft, edit] = useState<Draft>();
   const editing = !!draft;
   const [error, report] = useState('');
@@ -244,14 +239,13 @@ function App() {
     try {
       const next = await files(draft);
       if (next) {
-        setAtlas(false);
         setGarden(next);
         setRestore(
           draft.op === 'trash'
             ? { ...draft, op: 'restore', revision: next.revision }
             : undefined,
         );
-        select(next.focus);
+        select(next.focus, false);
         report('');
         edit(undefined);
       }
@@ -399,8 +393,7 @@ function App() {
                 value={query}
                 maxLength={256}
                 onChange={(e) => {
-                  page(0);
-                  setQuery(e.target.value);
+                  search(e.target.value);
                 }}
               />
               {shelf?.notice && <p>{shelf.notice}</p>}
@@ -460,19 +453,22 @@ function App() {
             <article>
               {atlas && !draft ? (
                 <Atlas
-                  key={JSON.stringify([current.id, term, start])}
+                  key={JSON.stringify([
+                    current.id,
+                    term,
+                    start,
+                    graph.focus,
+                    graph.group,
+                  ])}
                   results={term ? { title: term, items: children } : undefined}
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}
-                  open={(id) => {
-                    select(id);
-                    setAtlas(false);
-                  }}
-                  search={(tag) => {
-                    page(0);
-                    setQuery(tag);
-                  }}
+                  graph={graph}
+                  project={project}
+                  back={back}
+                  open={(id) => select(id, false)}
+                  search={(tag) => search(tag, true)}
                 />
               ) : (
                 <>
@@ -625,8 +621,7 @@ function App() {
                         <button
                           key={tag}
                           onClick={() => {
-                            page(0);
-                            setQuery('#' + tag);
+                            search('#' + tag, true);
                           }}
                         >
                           #{tag}
@@ -648,8 +643,7 @@ function App() {
                         <button
                           key={tag}
                           onClick={() => {
-                            page(0);
-                            setQuery('#' + tag);
+                            search('#' + tag, true);
                           }}
                         >
                           #{tag}

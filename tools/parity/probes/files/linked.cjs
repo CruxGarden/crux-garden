@@ -32,7 +32,7 @@ async function main() {
       title: 'Dewdrop',
       text: 'Golden',
     });
-    await api('shelf', {
+    const folder = await api('shelf', {
       op: 'create',
       id,
       garden: true,
@@ -40,6 +40,17 @@ async function main() {
       title: 'Observatory',
       text: '',
     });
+    let revision = folder.revision;
+    for (let i = 1; i <= 7; i++) {
+      ({ revision } = await api('shelf', {
+        op: 'create',
+        id: folder.focus,
+        garden: false,
+        revision,
+        title: 'Trail ' + i,
+        text: 'Observation ' + i,
+      }));
+    }
     const invite = await api('devices', {
       op: 'invite',
       name: 'Trial',

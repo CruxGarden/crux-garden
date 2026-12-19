@@ -10,6 +10,7 @@ Rectangle {
     property bool navigator: false
     property var branchPage:null
     property var branchVisit:null
+    property var branchStep:null
     objectName: navigator ? "homeMap" : "homeFiles"
     readonly property string currentId: rows[current]?.id || ""
     property var homeScene: null
@@ -25,7 +26,7 @@ Rectangle {
     readonly property real graphReveal: graphMotion.progress
     readonly property real paneReveal: browserMotion.progress
     readonly property real paneSide: sideMotion.progress
-    function goBack() { files.up() }
+    function goBack() { files.back() }
     function checkShortcut() {
         if (files.busy || files.importing) return "waiting"
         if (files.gyroLimit==="off") return !files.searching && files.notice.includes("off") ? "ok" : "Gyro Off"
@@ -253,7 +254,7 @@ Rectangle {
     }
     function choose(i, remember=true) {
         if (i<0 || i>=rows.length || Library.hidden(rows,i)) return
-        if (remember && branchVisit && (branchPage || rows[0]?.topic)) { branchVisit(rows[i].id); return }
+        if (remember && branchVisit && (navigator || branchPage || rows[0]?.topic)) { branchVisit(rows[i].id); return }
         if (remember && current!==i) {
             journal=journal.slice(0,cursor+1).concat(i)
             ++cursor
@@ -273,6 +274,7 @@ Rectangle {
         if (at>=0) browser.positionViewAtIndex(at,ListView.Contain)
     }
     function step(direction) {
+        if (branchStep) { branchStep(direction); return }
         if (expanded) { showCrux(false); return }
         if (fileMode && !navigator && files.page) { files.stepPage(direction); return }
         if (cursor+direction<0 || cursor+direction>=journal.length) return

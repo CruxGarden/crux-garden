@@ -26,6 +26,7 @@ Item {
     property var page:null
     readonly property string filterKey: JSON.stringify([find.text,trash,favorites,collection?.role,sortByName])
     property var scan:null
+    property int requestedStart:0
     onFilterKeyChanged: {
         scan=null
         if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
@@ -35,7 +36,7 @@ Item {
         onTriggered: {
             if ((!ui.page && !filters.filtering) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return
             if (ui.busy) {restart(); return}
-            ui.loadPage(host.currentId,0)
+            ui.loadPage(ui.scan ? ui.requestedId : host.currentId,ui.scan ? ui.requestedStart : 0)
         }
     }
     function scope(id,start) {
@@ -47,6 +48,7 @@ Item {
         refreshPage.stop()
         command="read"
         requestedId=id
+        requestedStart=start
         busy=true
         if (!fileSession.send({op:"read",revision:revision,shelf:scope(id,start)})) unavailable()
     }
@@ -54,16 +56,23 @@ Item {
     property var visits:[]
     property int location:-1
     function rememberPage(id,start) {
+        const entry=scope(id,start)
+        entry.collection=collection ? {role:collection.role,title:collection.title} : null
         if (visits[location]?.id!==id) {
-            visits=visits.slice(0,location+1).concat({id,start}).slice(-50)
+            visits=visits.slice(0,location+1).concat(entry).slice(-50)
             location=visits.length-1
-        } else if (!searching && !trash && !favorites) visits[location].start=start
+        } else visits[location]=entry
     }
     function stepPage(direction) {
         const entry=visits[location+direction]
         if (!entry || busy || offline) return
         location+=direction
         selected()
+        find.text=entry.query
+        trash=entry.trash
+        favorites=entry.favorites
+        collection=entry.collection
+        sortByName=entry.sort
         loadPage(entry.id,entry.start)
     }
     function goTo(id) {
@@ -276,7 +285,17 @@ Item {
     function visit(i) {
         if (i<0 || !rows[i] || Lib.hidden(rows,i)) return
         if (page && rows[i].garden) goTo(rows[i].id)
-        else host.choose(i,!page)
+        else {
+            host.choose(i,!page)
+            // A file already in memory is selected synchronously. Keep its
+            // own visit before the unfiltered shelf replaces the results.
+            if (page) rememberPage(host.currentId,page.start)
+        }
+    }
+    function back() {
+        if (page && location>0 && !selecting && !searching && !favorites && !trash && paneShown)
+            stepPage(-1)
+        else up()
     }
     function up() {
         if (selecting) {finishSelection();return}
@@ -725,7 +744,7 @@ Item {
             x:pane.margin; y:16; spacing:5
             Btn {
                 visible:!ui.selecting && (host.embedded || ui.chosen>0 || ui.trash || ui.favorites || ui.searching)
-                vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.up()
+                vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.back()
             }
             Btn {
                 id:more; visible:!ui.selecting && !ui.importing; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"

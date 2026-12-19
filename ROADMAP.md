@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Returning to a result in Atlas and Files.** See [Atlas return navigation](tools/parity/README.md#check-atlas-return-navigation). The bundled web app restores Graph, Meta, filtered groups and Files through browser history. Paired iOS and Android trials restore the previous group, page and tag when following connections. Qt Atlas can retrace searches and tag visits in both directions. Paged Qt Files restores its filter and shelf position when returning from a file. Visits are bounded, local to the session and resolved against Home.
+
+**Next.** Exercise conflicting edits on the connected phones, interruption and reauthorization before the included Migrate app. Keep physical performance, real networks, packaging and release checks separate. Existing local preview packages predate these changes. No merge, release or live account use.
+
 **December 19 · Atlas camera on the web and phones.** See [Atlas camera controls](tools/parity/README.md#exercise-atlas-camera-controls). The bundled React browser and the iOS and Android trials now orbit in 3D, pan in 2D, zoom and reset inside Graph. A drag leaves the selection intact. A tap follows a connection. Meta still inspects the selection. These views project a small group of neighbors. The desktop Qt force layout remains separate.
 
 **Next.** Preserve the paired identity and page when navigating away from search results and back. Review large-library traversal and stale edits before starting the included Migrate app. The existing one-way cloud plan still applies. Hardware frame times, native pinch feel, rotation and real-network behavior need physical checks. No release, merge or real cloud access.

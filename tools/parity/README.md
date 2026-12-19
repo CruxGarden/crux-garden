@@ -351,3 +351,19 @@ separately from the five shared Files logic checks. The projection uses a
 tilted ring of neighbors. Qt still has the larger force layout. On devices
 check two-finger gestures, page scrolling outside the graph, large type
 and rotation before claiming touch or frame-rate parity.
+
+### Check Atlas return navigation
+
+Use the connected trials above with a disposable owner. Open Observatory,
+choose Graph, go to the next group, select Trail 7 and open Meta. Back
+should show Trail 7 in the second group. Another Back returns to Library.
+After tagging Dewdrop, follow its pearl from #dawn and open Meta, then
+Files. Going back twice should restore Meta and then the tag graph.
+
+The [browser test](../home-runtime/browser.test.cjs) also shrinks a search
+while Files is open. Returning should show current results. Searches stay
+in memory and disappear on reload. The browser can retain the Files ID.
+The [large Qt trial](../../apps/home-desktop/tests/AtlasImport.h) follows a
+tag member, goes back and forward, and checks the first identity on a
+later page after leaving Atlas search or a filtered Files shelf. Use
+`--atlas-tags` with the tagged test garden only.
