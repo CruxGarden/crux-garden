@@ -1700,7 +1700,14 @@ async function openFiles(
           const hits =
             query.trim() === '#'
               ? { query, ...(await atlas.tagIndex(offset, anchors, within)) }
-              : await atlas.search(query, offset, topic, anchors, within);
+              : await atlas.search(
+                  query,
+                  offset,
+                  topic,
+                  anchors,
+                  within,
+                  packet.secondPane,
+                );
           if (within !== undefined) hits.within = within;
           return reply({ hits, revision });
         }

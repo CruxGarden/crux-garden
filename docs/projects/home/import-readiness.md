@@ -121,6 +121,19 @@ A separate paired 100K experiment alternated five fresh process runs per build o
 
 In the updated 100K Qt Release trial, 40 **title** queries reached a swap in 54.90 ms median for broad matches (58.33 p95) and 49.58 ms for a single match (52.84 p95). Two later searches in the longer journey took 217 and 216 ms through debounce. The Mac was locked and the window inactive. Repeat with focus before claiming visible latency. Branch changes averaged 119.67 swaps/s with two of 673 intervals over 16.67 ms, p95 11.56 and worst 21.10 ms. 3D and 2D averaged 119.97 and 120.09 with no such gaps. Combined sampled peak RSS was 406 MiB and CPU 92% of one core. The command used 19.04 s user and 2.38 s system in 58.91 s including waits.
 
+### Two Atlas panes
+
+On December 19 the [100,000-file Qt Release trial](../../../apps/home-desktop/README.md#atlas-with-100000-files) opened two places in one session with 101,036 identities. The graphs loaded 139 and 94 nodes respectively. A second pane needs its own search results and scan position. It shares the authorized navigation index and bounded content cache. A separate owner test interleaves two partial content searches and repeats after an edit.
+
+| Moving cameras | Swaps per second | p95 gap | Longest gap | Gaps above 16.67 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 3D and 3D | 120.02 | 10.99 ms | 14.30 ms | 0 of 847 |
+| 3D and 2D | 119.99 | 11.40 ms | 13.75 ms | 0 of 849 |
+
+The M3 Pro rendered a 3200 × 1840 surface in an exposed, inactive window on a locked Mac. Each interval lasted about seven seconds and excluded screenshots. Combined app and service RSS sampled every half second peaked at 468 MiB. Peak sampled CPU was 92% of one core. The run took 24.16 seconds including waits and captures, with 9.14 seconds of user CPU time and 1.27 seconds of system time. Swaps measure frame delivery by Qt. Focused interaction, GPU utilization, slower devices and sustained thermal performance need separate checks.
+
+A second run swapped the two searches between panes and paged the 9,000 matches while keeping the single match intact. It passed in both directions. The two camera tests again averaged 120 swaps per second with no intervals over 16.67 ms. Sampled peak RSS was 465 MiB and CPU peaked at 108% of one core during startup. The two runs together cover 3,354 measured camera intervals.
+
 ### Where scale hurts
 
 The owner creates temporary SQLite indexes before the first map request. Initially the Qt check missed the opening deadline at 800K and 1M. The old API took 3.63 s at 400K, 11.53 s at 800K, 17.27 s at 1M and 37.02 s at 1.6M. Building the unique identity index after bulk insertion and using the parent index for reachability preserved the ambiguity check and avoided repeated scans of folders. At 1.6M, loading identities including the unique index went from 19.9 s to 5.4 s and the reachability check went from 12.1 s to 0.58 s. Peak combined RSS rose from 397 to 418 MiB. The app's 10-second navigation timeout is unchanged.

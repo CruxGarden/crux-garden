@@ -73,7 +73,7 @@ The sidebar and the large view answer different questions. The sidebar identifie
 | Open a different place or follow a relationship | Record one visit. Back returns to the previous place and view. |
 | Open a second independent pane | Start a separate history. Navigating in that pane leaves the first alone. |
 
-Keep the existing sidebar and Graph together as the Atlas starting point. Try replacing the large view when switching modes. Let Columns use the width when another tree would duplicate it, and let small screens swap views without losing the selection. These are proposed layouts. They do not add another permanent pane or put People and Timeline in the first release.
+Qt starts with one coordinated sidebar and main view. [Opening a second pane](../../../../apps/home-desktop/README.md#two-atlas-panes) creates a separate visit. Each pane keeps its own sidebar and can show Graph or Meta. Narrow windows show one pane at a time. The optional split is useful for comparison. For the proposed Columns layout, let columns use the width when another tree would duplicate them. People and Timeline remain outside the first release.
 
 ## Compare the key states
 

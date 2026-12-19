@@ -5,6 +5,13 @@ import QtQuick.Controls as C
 // Files. Only the trusted owner resolves an identity to a native destination.
 GardenView {
     id: atlas
+    property int paneIndex:0
+    property int mapSerial:0
+    property bool selectedPane:true
+    property bool pairedPane:false
+    readonly property bool blocked:reviewing || marking || saved.visible || filters.showing
+    signal newPane()
+    function railFocus() { list.forceActiveFocus(Qt.TabFocusReason) }
     navigator: true
     sidePanel: rail
     searchMatches: query.text.trim() ? results.map(item=>item.index).filter(i=>i>=0) : null
@@ -96,7 +103,7 @@ GardenView {
         request({op:"map",revision,address})
     }
     Shortcut {
-        sequence:"Ctrl+L"; enabled:atlas.canStep && !filters.showing
+        sequence:"Ctrl+L"; enabled:atlas.selectedPane && atlas.canStep && !filters.showing
         onActivated:{ query.forceActiveFocus(Qt.ShortcutFocusReason); query.selectAll() }
     }
     property bool focusResults:false
@@ -139,7 +146,7 @@ GardenView {
         if (!results.length) return
         list.currentIndex=0
         list.positionViewAtBeginning()
-        list.forceActiveFocus(Qt.TabFocusReason)
+        if (selectedPane) railFocus()
         if (showPreview) highlight(results[0])
     }
     readonly property string matchReason: {
@@ -238,13 +245,13 @@ GardenView {
         panX=to.panX; panY=to.panY; yaw=to.yaw; pitch=to.pitch
         zoom=to.zoom; orbit=to.orbit; overview=to.overview
         dirty=true
-        if (!to.anchor) { list.forceActiveFocus(Qt.TabFocusReason); return }
+        if (!to.anchor) { if (selectedPane) railFocus(); return }
         let index=-1
         for (const key of [to.anchor,to.next,to.previous]) {
             if (key) index=results.findIndex((_,i)=>anchorAt(i)===key)
             if (index>=0) break
         }
-        if (!results.length) { query.forceActiveFocus(Qt.TabFocusReason); return }
+        if (!results.length) { if (selectedPane) query.forceActiveFocus(Qt.TabFocusReason); return }
         list.cancelFlick()
         list.forceLayout()
         list.currentIndex=Math.max(0,index)
@@ -256,7 +263,7 @@ GardenView {
             const bottom=list.originY+Math.max(0,list.contentHeight-list.height)
             list.contentY=Math.max(list.originY,Math.min(bottom,row.y-y))
         }
-        list.forceActiveFocus(Qt.TabFocusReason)
+        if (selectedPane) railFocus()
         if (showPreview && to.highlighted) highlight(results[list.currentIndex])
     }
     readonly property bool canStep: enabled && visible && available && !reviewing && !marking && !saved.visible
@@ -281,6 +288,20 @@ GardenView {
         restored.stop()
         returning=state.place
         browse(state.place.id,state.place.start)
+    }
+    // The sibling never reopens the shell or inherits its Forward action.
+    function resumePeer(state,forward) {
+        resumed=false; pendingResume=null
+        highlightedId=""
+        clearSearch()
+        backTrail=state.trail
+        forwardTrail=forward
+        const to=state.place
+        switchView(to.mode)
+        if (to.meta) switchView(0)
+        returning=to
+        awaitingRevision=true
+        browse(to.id,to.start)
     }
     function finishResume() {
         const state=pendingResume
@@ -348,8 +369,8 @@ GardenView {
         }
         if (returning) list.forceActiveFocus(Qt.TabFocusReason)
     }
-    Shortcut { sequences:atlas.navigation?.backKeys || []; autoRepeat:false; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
-    Shortcut { sequences:atlas.navigation?.forwardKeys || []; autoRepeat:false; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
+    Shortcut { sequences:atlas.navigation?.backKeys || []; autoRepeat:false; enabled:atlas.selectedPane && atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
+    Shortcut { sequences:atlas.navigation?.forwardKeys || []; autoRepeat:false; enabled:atlas.selectedPane && atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
     function jump(id) {
         if (!available) return
         returning=null
@@ -426,7 +447,7 @@ GardenView {
         id:inspectDelay
         interval:atlas.immediate ? 0 : 65
         onTriggered:if (atlas.previewId) {
-            atlas.inspection=atlas.navigation.inspectCrux(atlas.previewId,atlas.revision)
+            atlas.inspection=atlas.navigation.inspectCrux(atlas.previewId,atlas.revision,atlas.paneIndex)
             if (!atlas.inspection) atlas.previewFailed=true
         }
     }
@@ -497,7 +518,7 @@ GardenView {
         loading=true
         notice.stop()
         feedback=""
-        navigation.mapCommand(data)
+        mapSerial=navigation.mapCommand(data,paneIndex)
     }
     function browse(id,offset=0) {
         targetId=id
@@ -570,7 +591,7 @@ GardenView {
             movingView=true
         }
         list.positionViewAtBeginning()
-        if (!reviewing && !marking) {
+        if (selectedPane && !reviewing && !marking) {
             if (searching) query.forceActiveFocus()
             else if (selected.note) markAction.forceActiveFocus(Qt.TabFocusReason)
             else if (selected.version) openAction.forceActiveFocus(Qt.TabFocusReason)
@@ -638,7 +659,7 @@ GardenView {
             atlas.addressPending=false
             saved.discard()
             lookup.stop()
-            if (droppedRead) atlas.loading=false
+            if (droppedRead & (1<<atlas.paneIndex)) { atlas.mapSerial=0; atlas.loading=false }
             if (version.visible) version.close()
             atlas.review=null
         }
@@ -650,6 +671,8 @@ GardenView {
                 atlas.detail=data.detail
         }
         function onMapResult(data) {
+            if (!atlas.mapSerial || data.requestId!==atlas.mapSerial) return
+            atlas.mapSerial=0
             atlas.branchRead=null
             atlas.loading=false
             if (data.resolved!==undefined) {
@@ -748,6 +771,13 @@ GardenView {
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { id:exitMap; text:"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
         GraphMode { host:atlas; atlasViews:true }
+        Action {
+            objectName:"atlasAddPane"; text:"+"; width:40
+            visible:!atlas.pairedPane; enabled:atlas.canStep
+            Accessible.name:"Open a second Atlas pane"
+            C.ToolTip.text:Accessible.name; C.ToolTip.visible:hovered; C.ToolTip.delay:600
+            onClicked:atlas.newPane()
+        }
         Action { text:"Home"; visible:atlas.width-atlas.gutter>440; onClicked:{atlas.inspect(0); atlas.fitAll()} }
     }
     Row {
@@ -806,6 +836,7 @@ GardenView {
                 atlas.hits.total.toLocaleString(Qt.locale(),"f",0)+(atlas.hits.total===1?" Crux":" Cruxes") :
                 atlas.selected.title || "Atlas"
             font.pixelSize:atlas.mood.type.titleSize
+            fontSizeMode:Text.HorizontalFit; minimumPixelSize:16
         }
         Action {
             id:tagButton; objectName:"atlasTags"; y:56; height:38; anchors.right:parent.right; anchors.rightMargin:14
@@ -830,7 +861,8 @@ GardenView {
             id:query; objectName:"mapSearch"
             x:14; y:56; width:parent.width-36-tagButton.width; height:38
             KeyNavigation.down:list; KeyNavigation.up:savedButton
-            placeholderText:notice.running ? "Location unavailable" : "Find or paste address"
+            placeholderText:notice.running ? (width<222 ? "Unavailable" : "Location unavailable") :
+                width<222 ? "Find or paste" : "Find or paste address"
             Accessible.name:placeholderText
             font.family:atlas.mood.family; font.pixelSize:16
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
@@ -1088,5 +1120,5 @@ GardenView {
             }
         }
     }
-    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible && !mark.visible && !saved.visible; onActivated:(query.text || atlas.within)?atlas.clearSearch():atlas.dismissed()}
+    Shortcut {sequence:"Escape";enabled:atlas.selectedPane && atlas.enabled && !version.visible && !mark.visible && !saved.visible; onActivated:(query.text || atlas.within)?atlas.clearSearch():atlas.dismissed()}
 }

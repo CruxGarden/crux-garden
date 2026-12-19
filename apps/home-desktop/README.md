@@ -39,6 +39,14 @@ Choose a parent above the preview to browse that location. Meta shows up to thre
 
 These addresses work within this Home. They contain no file paths, names, history or credentials and grant no access. An invalid, removed or inaccessible destination shows **Address unavailable**. Pasted addresses stay out of the search history. Cross-Home links remain future work.
 
+### Two Atlas panes
+
+Use **+** beside Graph and Meta to open the selected Crux in a second pane. Each pane has its own selection, search, camera, preview and Back and Forward history. Both use the same Home and see the same edits. Try following a link on one side while keeping the original photo in Meta on the other.
+
+- Choose a numbered title to work in that pane. **Tabs** and **Split** switch layouts. Below 1180 × 630 logical pixels Atlas switches to tabs automatically and keeps both places.
+- **Open** takes you into the selected item. **Back** from there restores the pair. **×** closes the second pane. **Close** leaves Atlas.
+- The shortcuts are Ctrl+T to add the second pane, Ctrl+Tab to change panes and Ctrl+W to close the active second pane. Qt maps Ctrl to Command on macOS. These visits last for the current session.
+
 ### Graph controls
 
 In Atlas, open **Graph** to find the dimension switch at the upper right. In both Atlas and Files, choose **3D** to explore depth or **2D** to trace connections on a plane. Switch views to follow the same selection. Drag a pearl to pull on its connections and release it to let them settle. This changes the view only. Use Files to change where a Crux lives.
@@ -573,6 +581,8 @@ The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation
 
 Run the same photo check separately with the following options.
 
+- Add `--atlas-history` to isolate the last privacy check. Back must discard the unavailable visit’s scoped query and ignore a late preview. Forward should still work.
+- Add `--atlas-panes` in a separate run for two independent visits, two previews, Open and Back, split and narrow layouts, and removal while the other tab is hidden. Include `--atlas-grabs` for images or use the offscreen keyboard setup below to test switching tabs.
 - For keyboard coverage, set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software` and add `--atlas-keys`. Qt Test sends Back, Forward and Alt+Left to the window. Run the visible check without this option to exercise the onscreen controls. A physical remote still needs testing.
 - For [frame timings](../../docs/projects/home/import-readiness.md#files-graph-labels), keep the window visible, omit `--atlas-grabs` and add `--atlas-photo-frames`. This replaces the navigation test with five seconds of 3D movement in Camera. Record the pixel size, row and visible node counts with the results. Compare the same viewport and refresh rate. The output counts window swaps and intervals above 1/60 second.
 
@@ -599,6 +609,8 @@ done
 ```
 
 Use the same CMake steps above with this new trial path, in a fresh build directory. Launch with `--check-atlas-import --atlas-grabs --atlas-tags --midnight --calm --silent` from a writable output directory. Omit `--atlas-tags` if you skipped the tags step. The [native check](tests/AtlasImport.h) measures frame swaps separately from captures. Allow the window to stay visible. Press **B → Library → Expeditions** for normal exploration. Try **Research library 2026** for 10,000 siblings or search **First light** for 9,000 hits.
+
+Run `--check-atlas-import --atlas-panes --atlas-grabs --midnight --calm --silent` separately to [measure two panes](../../docs/projects/home/import-readiness.md#two-atlas-panes). This path moves both cameras, first with two 3D graphs and then with one in 2D. It also alternates the broad and single-result searches between panes and advances the broad results to page two.
 
 Add `--atlas-search-frames` to measure the time from setting the search field to a window swap with the first matching row visible. This replaces the later navigation checks, so also run the regular check. It alternates 20 broad and 20 single-result searches. Add `--atlas-search-delay` for a separate run with a 35-second wait in the same branch before testing. Compare activity, exposure and swap cadence alongside the query timings. See the [100K measurements](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result).
 

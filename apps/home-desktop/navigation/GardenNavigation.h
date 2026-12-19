@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <QAbstractListModel>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -60,7 +61,17 @@ class GardenNavigation final : public QAbstractListModel {
     int choiceStart = 0;
     QJsonArray rows, shortcuts;
     QJsonObject shown, staged, catalog;
-    int mapRequest = 0, previewRequest = 0, savedRequest = 0;
+    // Both Atlas panes share one owner, one revision, and one request serial.
+    // Supersede reads only in their originating pane.
+    struct AtlasRequests {
+        int map = 0, preview = 0, saved = 0;
+        bool reading = false;
+        bool idle() const { return !map && !preview && !saved; }
+    };
+    std::array<AtlasRequests,2> atlas{};
+    void checkTimeout() {
+        if (!pending && !edit && atlas[0].idle() && atlas[1].idle()) timeout.stop();
+    }
     QString message, film, films;
 #ifdef HOME_SERVICE
     FileSession &session;
@@ -72,11 +83,12 @@ class GardenNavigation final : public QAbstractListModel {
 #endif
     QTimer timeout;
     int serial = 0, pending = 0, edit = 0;
-    bool connected = false, dirty = false, readingMap = false;
+    bool connected = false, dirty = false;
     static constexpr int maxBytes = 256 * 1024;
 
     void fail(QString text = QStringLiteral("Garden unavailable")) {
-        pending = edit = mapRequest = previewRequest = savedRequest = 0;
+        pending = edit = 0;
+        atlas = {};
         staged = {};
         timeout.stop();
         message = text;
@@ -149,9 +161,15 @@ class GardenNavigation final : public QAbstractListModel {
         if (packet["event"] == "invalidate") {
             if (!connected) return;
             // Never deliver a label or preview from a superseded revision.
-            savedRequest = previewRequest = 0;
-            const bool dropped = readingMap && mapRequest;
-            if (dropped) mapRequest = 0;
+            int dropped = 0;
+            for (int i=0;i<int(atlas.size());++i) {
+                auto &pane = atlas[i];
+                pane.saved = pane.preview = 0;
+                if (pane.reading && pane.map) {
+                    pane.map = 0;
+                    dropped |= 1 << i;
+                }
+            }
             emit atlasInvalidated(dropped);
             if (!staged.isEmpty())
                 request(requested, mode, pendingOrigin);
@@ -163,25 +181,23 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
-        if (savedRequest && id == savedRequest) {
-            savedRequest = 0;
-            if (!pending && !edit && !mapRequest && !previewRequest) timeout.stop();
-            result.insert("requestId",id);
-            emit savedResult(result);
-            return;
-        }
-        if (previewRequest && id == previewRequest) {
-            previewRequest = 0;
-            if (!pending && !edit && !mapRequest && !savedRequest) timeout.stop();
-            result.insert("requestId",id);
-            emit previewResult(result);
-            return;
-        }
-        if (mapRequest && id == mapRequest) {
-            mapRequest = 0;
-            if (!pending && !edit && !previewRequest && !savedRequest) timeout.stop();
-            emit mapResult(result);
-            return;
+        if (id > 0) {
+            for (auto &pane : atlas) {
+                if (id != pane.saved && id != pane.preview && id != pane.map) continue;
+                result.insert("requestId",id);
+                if (id == pane.saved) {
+                    pane.saved = 0;
+                    emit savedResult(result);
+                } else if (id == pane.preview) {
+                    pane.preview = 0;
+                    emit previewResult(result);
+                } else {
+                    pane.map = 0;
+                    emit mapResult(result);
+                }
+                checkTimeout();
+                return;
+            }
         }
         if (edit && id == edit) {
             edit = 0;
@@ -389,23 +405,23 @@ public:
         board->setText(route);
         return true;
     }
-    Q_INVOKABLE int savedPlaces(QVariantMap fields) {
-        if (!connected) return 0;
+    Q_INVOKABLE int savedPlaces(QVariantMap fields, int index) {
+        if (!connected || index < 0 || index >= int(atlas.size())) return 0;
         fields.insert("op","atlasSaved");
-        savedRequest = send(QJsonObject::fromVariantMap(fields));
-        return savedRequest;
+        return atlas[index].saved = send(QJsonObject::fromVariantMap(fields));
     }
-    Q_INVOKABLE int inspectCrux(QString id, QString revision) {
-        if (!connected) return 0;
-        previewRequest=send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
-        return previewRequest;
+    Q_INVOKABLE int inspectCrux(QString id, QString revision, int index) {
+        if (!connected || index < 0 || index >= int(atlas.size())) return 0;
+        return atlas[index].preview = send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
     }
-    Q_INVOKABLE void mapCommand(QVariantMap query) {
+    Q_INVOKABLE int mapCommand(QVariantMap query, int index) {
         const auto op=query.value("op").toString();
-        if (connected && (op=="map" || op=="mark" || op=="version" || op=="restoreVersion")) {
-            readingMap=op=="map" || op=="version";
-            mapRequest=send(QJsonObject::fromVariantMap(query));
-        }
+        if (!connected || index < 0 || index >= int(atlas.size())) return 0;
+        if (op!="map" && op!="mark" && op!="version" && op!="restoreVersion") return 0;
+        auto &pane = atlas[index];
+        pane.reading=op=="map" || op=="version";
+        if (op=="map" && index==1) query.insert("secondPane",true);
+        return pane.map = send(QJsonObject::fromVariantMap(query));
     }
     QVariantMap page() const { return shown.toVariantMap(); }
     int count() const { return rows.size(); }
@@ -568,7 +584,7 @@ signals:
     void mapResult(QJsonObject result);
     void previewResult(QJsonObject result);
     void savedResult(QJsonObject result);
-    void atlasInvalidated(bool droppedRead);
+    void atlasInvalidated(int droppedReads);
     void launchView(QString role, QString filesIntent);
     void ready(int tab);
     void cancelled();

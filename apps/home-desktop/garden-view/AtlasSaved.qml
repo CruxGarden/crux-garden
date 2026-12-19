@@ -42,7 +42,7 @@ C.Popup {
         const data={revision:base,offset}
         if (target) data.cruxId=target
         if (save!==undefined) data.saved=save
-        requestId=host.navigation.savedPlaces(data)
+        requestId=host.navigation.savedPlaces(data,host.paneIndex)
         if (!requestId) page=null
     }
     function resetPage() {

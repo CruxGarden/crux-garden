@@ -2,6 +2,14 @@
 
 ## TL;DR
 
+**December 19 · Two Atlas panes.** See [controls](apps/home-desktop/README.md#two-atlas-panes) and [measurements](docs/projects/home/import-readiness.md#two-atlas-panes). Use + to compare two places in the same Home. Each has its own history, search, selection, camera and preview. Tabs keep both places on narrower screens. Opening the second item and returning restores both panes.
+
+**Checks.** The 2,000-photo tests cover both return paths, two independent previews, hidden tab removal, stale results and simulated keyboard switching. The 100K trial moves both cameras, then alternates and pages two simultaneous searches. All 174 service tests passed, including partial content scans across a mutation and paired owner revocation. The 31 desktop Python checks, root verify, offscreen device and ad hoc Mac package passed.
+
+**Timing.** Two moving 3D views and a 3D plus 2D pair each averaged 120 swaps per second in the first 100K run. The app and owner together peaked at 468 MiB sampled RSS and 92% of one CPU core. The single-pane run peaked at 410 MiB and 96% of a core. Four of 671 branch intervals exceeded 16.67 ms. All 40 early title queries reached a visible row swap within 66 ms, while two later queries took 225 and 199 ms through debounce. The locked Mac’s inactive window cannot establish focused latency.
+
+**Next.** Stay on Qt. Test and preserve the active tile and scroll position through Grid, List, Gallery and the planned Columns view. Check privacy across profiles, revoked clients, pointer, keyboard, reduced motion and physical controls. Keep the 2,000-photo and 100K trials isolated. Defer Parity until the desktop MVP passes. Leave merges, releases and live accounts to Daniel.
+
 **December 19 · Private Atlas returns.** See [local addresses](apps/home-desktop/README.md#local-atlas-addresses). Back previously replayed a query from an inaccessible visit against Home. Qt now waits for the authorized branch and search root. A missing location clears the query and shows a neutral notice. Forward still works.
 
 **Checks.** Both 2,000-photo Qt journeys passed. The new trial removes photo 437 after a scoped search, returns by Back, injects the old preview, returns by Forward, then undoes removal. The same test exposed both early and retained query text before the fix. 173 service tests, 31 desktop Python checks, root verify, offscreen device and ad hoc macOS package passed.

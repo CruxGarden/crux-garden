@@ -167,6 +167,71 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     capture("Atlas");
     AtlasFrames frames(window);
     QObject listener;
+    if (QCoreApplication::arguments().contains("--atlas-panes")) {
+        window->resize(1600,920);
+        spin(400);
+        auto *desk=window->findChild<QQuickItem *>("atlasWorkspace");
+        if (!desk) return 163;
+        auto workspace=engine.newQObject(desk);
+        workspace.property("addPane").callWithInstance(workspace);
+        auto other=workspace.property("currentPane");
+        timer.restart();
+        while (!other.property("available").toBool() && timer.elapsed()<5000) spin(10);
+        if (!workspace.property("divided").toBool() ||
+            other.property("currentId").toString()!=map.property("currentId").toString()) return 164;
+        if (!visit("Field recordings 2017") ||
+            other.property("selected").property("title").toString()!="Expeditions") return 165;
+        spin(700);
+        qInfo()<<"Split Atlas pixels"<<window->size()*window->devicePixelRatio()
+               <<"active"<<window->isActive()<<"exposed"<<window->isExposed()
+               <<"loaded"<<map.property("rows").property("length").toInt()
+               <<other.property("rows").property("length").toInt();
+        capture("TwoGraphs");
+        for (int dimension : {3,2}) {
+            other.property("switchView").callWithInstance(other,{dimension});
+            spin(700);
+            QElapsedTimer motion;
+            motion.start();
+            auto drive=QObject::connect(window,&QQuickWindow::afterAnimating,&listener,[&] {
+                const double t=motion.elapsed()/1000.;
+                map.setProperty("yaw",.65*t);
+                map.setProperty("zoom",1.35+.25*std::sin(t));
+                if (dimension==3) other.setProperty("yaw",-.48*t);
+                else other.setProperty("panX",70*std::sin(t));
+                other.setProperty("zoom",1.25+.2*std::cos(2*t));
+            });
+            frames.reset();
+            spin(7100);
+            QObject::disconnect(drive);
+            if (!frames.report(dimension==3?"Split 3D and 3D":"Split 3D and 2D")) return 166;
+            capture(dimension==3?"TwoOrbits":"TwoModes");
+        }
+        // The independent owner cursors must survive a page request from
+        // one pane while the other still displays a different result set.
+        auto *left=item->findChild<QQuickItem *>("mapSearch");
+        auto *right=other.toQObject()->findChild<QQuickItem *>("mapSearch");
+        if (!left || !right || left==right) return 167;
+        auto matched=[](const QJSValue &pane,const QString &term,int total,int start) {
+            const auto hits=pane.property("hits");
+            return hits.property("query").toString()==term && hits.property("total").toInt()==total &&
+                hits.property("start").toInt()==start && hits.property("items").property("length").toInt()>0;
+        };
+        for (bool swap : {false,true}) {
+            const auto broad=swap?other:map, single=swap?map:other;
+            (swap?right:left)->setProperty("text","First light");
+            (swap?left:right)->setProperty("text","Specimen 9999");
+            for (int page : {0,24}) {
+                if (page) broad.property("turnPage").callWithInstance(broad,{1});
+                timer.restart();
+                while (!matched(broad,"First light",9000*copies,page) || !matched(single,"Specimen 9999",1,0)) {
+                    if (timer.elapsed()>=5000) return 168;
+                    spin(8);
+                }
+            }
+        }
+        qInfo()<<"Both panes returned independent results and paged the broad search";
+        return 0;
+    }
     frames.reset();
     for (int i=0;i<2;i++) {
         if (!visit("Field recordings 2017") || !visit("Aurora") ||

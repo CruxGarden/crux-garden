@@ -1346,6 +1346,74 @@ test('paged migration persists one compact checkpoint and detects changed invent
   }
 });
 
+test('two Atlas panes finish interleaved content scans without resetting each other', async (t) => {
+  const owner = await openFiles(api, temp(t), undefined, undefined, false);
+  t.after(() => owner.close());
+  let page = await owner.request({ op: 'read' });
+  const root = page.rows[0].id,
+    ids = [];
+  for (const description of [
+    'fern',
+    'moss',
+    'fern moss',
+    'fern again',
+    'moss again',
+  ]) {
+    page = await owner.request({
+      op: 'create',
+      id: root,
+      revision: page.revision,
+      value: { title: 'Note ' + ids.length, garden: false, description },
+    });
+    assert.ifError(page.error);
+    ids.push(page.focus);
+  }
+  // Make the first read in each pane exceed the 65 ms scan slice. The
+  // normal owner still opens the manifest and reads the real note bytes.
+  const { FileManifest } = require(api);
+  const read = FileManifest.prototype.readFile;
+  let waits = 2;
+  t.mock.method(FileManifest.prototype, 'readFile', async function (...args) {
+    if (waits-- > 0) await new Promise((resolve) => setTimeout(resolve, 85));
+    return read.apply(this, args);
+  });
+  const run = async (secondPane) =>
+    (
+      await owner.navigate({
+        v: 1,
+        id: 1,
+        op: 'map',
+        windowed: true,
+        secondPane,
+        query: secondPane ? 'type:note text:moss' : 'type:note text:fern',
+        within: root,
+      })
+    ).result.hits;
+  assert.ok((await run(false)).progress);
+  assert.ok((await run(true)).progress);
+  for (const pane of [false, true, false, true]) {
+    let hits = await run(pane);
+    for (let i = 0; hits.progress && i < 6; i++) hits = await run(pane);
+    assert.equal(hits.total, 3);
+    assert.deepEqual(
+      hits.items.map((r) => r.id),
+      (pane ? [1, 2, 4] : [0, 2, 3]).map((i) => ids[i]),
+    );
+  }
+  const edit = await owner.request({
+    op: 'edit',
+    id: ids[2],
+    revision: page.revision,
+    value: 'orchid',
+  });
+  assert.ifError(edit.error);
+  for (const pane of [true, false]) {
+    const hits = await run(pane);
+    assert.equal(hits.total, 2);
+    assert.ok(hits.items.every((row) => row.id !== ids[2]));
+  }
+});
+
 test('Atlas uses local calendar boundaries, original times and fresh note dates after edits', async (t) => {
   const { randomUUID } = require('node:crypto');
   const { atlasPages } = require('./atlas-pages.cjs');

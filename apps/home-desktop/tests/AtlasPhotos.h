@@ -104,6 +104,107 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         while (!ready() && wait.elapsed()<5000) spin(15);
         return ready();
     };
+    if (QCoreApplication::arguments().contains("--atlas-panes")) {
+        auto *desk=window->findChild<QQuickItem *>("atlasWorkspace");
+        if (!desk) return 111;
+        const auto workspace=engine.newQObject(desk);
+        const auto trigger=[&](const char *name) {
+            auto *control=desk->findChild<QQuickItem *>(name);
+            if (!control || !control->isEnabled() || !control->isVisible()) return false;
+            return QMetaObject::invokeMethod(control,"click");
+        };
+        const auto at=[](const QJSValue &pane,const QString &id,int depth) {
+            return pane.property("available").toBool() && pane.property("currentId").toString()==id &&
+                pane.property("backTrail").property("length").toInt()==depth;
+        };
+        const auto jump=[](const QJSValue &pane,const QString &id) {
+            pane.property("jump").callWithInstance(pane,{id});
+        };
+        window->resize(1600,920);
+        spin(350);
+        jump(map,photo);
+        if (!until([&]{return at(map,photo,1) &&
+            map.property("detail").property("id").toString()==photo;})) return 112;
+        if (!trigger("atlasAddPane")) return 113;
+        const auto right=workspace.property("currentPane");
+        qInfo()<<"Two panes"<<desk->size()<<workspace.property("activeIndex").toInt();
+        if (!until([&]{return at(right,photo,0) && workspace.property("divided").toBool();})) return 114;
+        // Two owner reads outstanding in the same event turn must both finish.
+        jump(map,camera);
+        jump(right,next);
+        if (!until([&]{return at(map,camera,2) && at(right,next,1);})) return 115;
+        map.property("step").callWithInstance(map,{-1});
+        right.property("step").callWithInstance(right,{-1});
+        if (!until([&]{return at(map,photo,1) && at(right,photo,0);})) return 116;
+        right.property("step").callWithInstance(right,{1});
+        if (!until([&]{return at(map,photo,1) && at(right,next,1) &&
+            map.property("detail").property("id").toString()==photo;})) return 117;
+        if (map.property("forwardTrail").property("length").toInt()!=1) return 118;
+        // A second independent preview must not cancel the first. The
+        // owner can deliver both responses after focus has changed.
+        right.property("switchView").callWithInstance(right,{0});
+        if (!until([&]{return right.property("detail").property("id").toString()==next &&
+            map.property("detail").property("id").toString()==photo;})) return 126;
+        workspace.property("activate").callWithInstance(workspace,{1});
+        right.property("openSelection").callWithInstance(right);
+        if (!until([&]{return !view.property("mapOpen").toBool() &&
+            view.property("headerEnabled").toBool() &&
+            nav.property("page").property("cruxId").toString()==next;})) return 127;
+        nav.property("back").callWithInstance(nav);
+        if (!until([&]{return view.property("mapOpen").toBool() && at(map,photo,1) &&
+            at(right,next,1) && workspace.property("activeIndex").toInt()==1 &&
+            map.property("detail").property("id").toString()==photo &&
+            right.property("detail").property("id").toString()==next &&
+            map.property("forwardTrail").property("length").toInt()==1;})) {
+            qWarning()<<"Two-pane resume failed"<<view.property("mapOpen").toBool()
+                       <<map.property("available").toBool()<<right.property("available").toBool()
+                       <<workspace.property("activeIndex").toInt();
+            return 128;
+        }
+        spin(500);
+        capture("Compare");
+        right.property("switchView").callWithInstance(right,{3});
+        spin(700);
+        capture("Split");
+        if (!trigger("toggleAtlasSplit") || workspace.property("divided").toBool()) return 119;
+        workspace.property("activate").callWithInstance(workspace,{0});
+        if (!until([&]{return workspace.property("activeIndex").toInt()==0 &&
+            at(map,photo,1) && at(right,next,1);})) return 120;
+        spin(400);
+        capture("Tabs");
+        if (!trigger("toggleAtlasSplit")) return 121;
+        window->resize(840,570);
+        spin(500);
+        if (workspace.property("divided").toBool() || !workspace.property("paired").toBool()) return 122;
+        if (QGuiApplication::platformName()=="offscreen") key(Qt::Key_Tab,Qt::ControlModifier);
+        else workspace.property("activate").callWithInstance(workspace,{1});
+        if (!until([&]{return workspace.property("activeIndex").toInt()==1 && at(right,next,1);})) return 123;
+        spin(400);
+        capture("Narrow");
+        if (!trigger("closeSecondPane") || !until([&]{return !workspace.property("paired").toBool() &&
+            at(map,photo,1);})) return 124;
+        map.property("step").callWithInstance(map,{1});
+        if (!until([&]{return at(map,camera,2);})) return 125;
+        if (!trigger("atlasAddPane")) return 129;
+        const auto sibling=workspace.property("currentPane");
+        if (!until([&]{return at(sibling,camera,0);})) return 130;
+        jump(sibling,photo);
+        sibling.property("switchView").callWithInstance(sibling,{0});
+        if (!until([&]{return at(sibling,photo,1) &&
+            sibling.property("detail").property("id").toString()==photo;})) return 131;
+        workspace.property("activate").callWithInstance(workspace,{0});
+        const auto old=map.property("revision").toString();
+        if (!mutate("trash",files.property("items").property(436).toInt(),QJSValue::NullValue)) return 132;
+        const bool clean=until([&]{return map.property("revision").toString()!=old && at(map,camera,2) &&
+            sibling.property("available").toBool() && sibling.property("revision").toString()!=old &&
+            sibling.property("currentId").toString()!=photo &&
+            sibling.property("detail").property("id").toString()!=photo &&
+            workspace.property("activeIndex").toInt()==0;});
+        if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 133;
+        if (!clean) return 134;
+        qInfo()<<"Split, independent Back and Forward, Open, tabs, resize and hidden pane removal passed";
+        return 0;
+    }
     // An active visit and a trail entry must both lose their search, label
     // and preview when the owner stops returning the underlying identity.
     const auto historyPrivacy=[&]() -> int {
@@ -118,7 +219,7 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
             map.property("detail").property("id").toString()==photo;})) return 102;
         const auto previous=map.property("detail");
         auto late=engine.newObject();
-        late.setProperty("requestId",nav.property("inspectCrux").callWithInstance(nav,{photo,map.property("revision")}));
+        late.setProperty("requestId",nav.property("inspectCrux").callWithInstance(nav,{photo,map.property("revision"),0}));
         if (late.property("requestId").toInt()<=0) return 110;
         late.setProperty("detail",previous);
         late.setProperty("revision",map.property("revision"));
@@ -147,7 +248,7 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         const bool safe=settled && !early && !exposed && field->property("text").toString().isEmpty() &&
             map.property("within").toString().isEmpty() && map.property("hits").isNull() &&
             map.property("detail").property("id").toString()!=photo &&
-            map.property("previewId").toString()!=photo && field->property("placeholderText").toString()=="Location unavailable";
+            map.property("previewId").toString()!=photo && field->property("placeholderText").toString().endsWith("unavailable",Qt::CaseInsensitive);
         qInfo()<<"Removed visit on Back, early query"<<early<<"settled"<<settled
                <<"retained query"<<map.property("finding").toBool()<<"safe"<<safe;
         capture("UnavailableVisit");

@@ -87,12 +87,21 @@ function filters(query) {
   return { where: conditions.join(' AND '), args, body };
 }
 
+// Only select from fixed internal names. A second pane shares verified
+// text and the memory budget, but must never restart the other pane's scan.
+function searchTables(secondPane) {
+  return secondPane === true
+    ? { results: 'atlas_hits_second', candidates: 'library_candidates_second' }
+    : { results: 'atlas_hits', candidates: 'library_candidates' };
+}
+
 function contentSearch(db, manifest) {
   // Derived text lives only for this owner session. Join through the
   // authorized projection and current immutable head on every new search.
   let cacheBytes = 0;
   const cacheLimit = 32 * 1024 * 1024;
-  async function begin(query, scoped = false) {
+  async function begin(query, scoped = false, secondPane = false) {
+    const { results, candidates } = searchTables(secondPane);
     const { where, args, body, hint } = filters(query);
     if (hint) return { hint, total: 0 };
     // Restrict candidates before inspecting any content or reporting progress.
@@ -101,7 +110,7 @@ function contentSearch(db, manifest) {
     const from = `FROM temp.atlas_nodes n${source} WHERE ${where}${scope}`;
     if (!body) {
       const result = await db.run(
-        'INSERT INTO temp.atlas_hits(seq) SELECT n.seq ' +
+        `INSERT INTO temp.${results}(seq) SELECT n.seq ` +
           from +
           ' ORDER BY n.seq',
         args,
@@ -111,27 +120,25 @@ function contentSearch(db, manifest) {
     await db.run(
       'CREATE TEMP TABLE IF NOT EXISTS library_text(id TEXT PRIMARY KEY,root TEXT,body TEXT)',
     );
-    await db.run('DROP TABLE IF EXISTS temp.library_candidates');
-    await db.run(
-      'CREATE TEMP TABLE library_candidates(seq INTEGER PRIMARY KEY)',
-    );
+    await db.run(`DROP TABLE IF EXISTS temp.${candidates}`);
+    await db.run(`CREATE TEMP TABLE ${candidates}(seq INTEGER PRIMARY KEY)`);
     const { changes } = await db.run(
-      'INSERT INTO temp.library_candidates SELECT n.seq ' + from,
+      `INSERT INTO temp.${candidates} SELECT n.seq ` + from,
       args,
     );
     // Cache reads are matched in SQLite. Do not send file bodies to the UI.
     await db.run(
-      `INSERT INTO temp.atlas_hits(seq)
-      SELECT a.seq FROM temp.library_candidates a JOIN temp.atlas_nodes n ON n.seq=a.seq
+      `INSERT INTO temp.${results}(seq)
+      SELECT a.seq FROM temp.${candidates} a JOIN temp.atlas_nodes n ON n.seq=a.seq
       JOIN file_content_heads f ON f.crux_id=n.id JOIN temp.library_text t ON t.id=n.id AND t.root=f.root
       WHERE instr(t.body,?)>0`,
       [body],
     );
-    await db.run(`DELETE FROM temp.library_candidates WHERE seq IN (
+    await db.run(`DELETE FROM temp.${candidates} WHERE seq IN (
       SELECT n.seq FROM temp.library_text t JOIN file_content_heads f ON f.crux_id=t.id AND f.root=t.root
       JOIN temp.atlas_nodes n ON n.id=t.id)`);
     const { remaining } = await db.get(
-      'SELECT count(*) remaining FROM temp.library_candidates',
+      `SELECT count(*) remaining FROM temp.${candidates}`,
     );
     return {
       body,
@@ -141,7 +148,8 @@ function contentSearch(db, manifest) {
       skipped: 0,
     };
   }
-  async function step(scan) {
+  async function step(scan, secondPane = false) {
+    const { results, candidates } = searchTables(secondPane);
     if (!scan.body) return scan;
     const until = performance.now() + 65;
     const cached = [],
@@ -149,7 +157,7 @@ function contentSearch(db, manifest) {
     while (scan.done < scan.amount && performance.now() < until) {
       const batch = await db.all(
         `SELECT n.id,n.seq,n.note,f.root
-        FROM temp.library_candidates a CROSS JOIN temp.atlas_nodes n ON n.seq=a.seq LEFT JOIN file_content_heads f ON f.crux_id=n.id
+        FROM temp.${candidates} a CROSS JOIN temp.atlas_nodes n ON n.seq=a.seq LEFT JOIN file_content_heads f ON f.crux_id=n.id
         WHERE a.seq>? ORDER BY a.seq LIMIT 256`,
         [scan.last],
       );
@@ -192,23 +200,23 @@ function contentSearch(db, manifest) {
       );
     if (hits.length)
       await db.run(
-        'INSERT INTO temp.atlas_hits(seq) SELECT value FROM json_each(?)',
+        `INSERT INTO temp.${results}(seq) SELECT value FROM json_each(?)`,
         [hits],
       );
     if (scan.done < scan.amount)
       return { total: 0, progress: { done: scan.done, total: scan.amount } };
     // Keep a stable order across warm and cold searches.
-    await db.run('DELETE FROM temp.library_candidates');
+    await db.run(`DELETE FROM temp.${candidates}`);
     await db.run(
-      'INSERT INTO temp.library_candidates SELECT seq FROM temp.atlas_hits',
+      `INSERT INTO temp.${candidates} SELECT seq FROM temp.${results}`,
     );
-    await db.run('DELETE FROM temp.atlas_hits');
+    await db.run(`DELETE FROM temp.${results}`);
     const { changes } = await db.run(
-      'INSERT INTO temp.atlas_hits(seq) SELECT seq FROM temp.library_candidates ORDER BY seq',
+      `INSERT INTO temp.${results}(seq) SELECT seq FROM temp.${candidates} ORDER BY seq`,
     );
-    await db.run('DROP TABLE temp.library_candidates');
+    await db.run(`DROP TABLE temp.${candidates}`);
     return { total: changes, skipped: scan.skipped };
   }
   return { begin, step };
 }
-module.exports = { advanced, contentSearch, filters };
+module.exports = { advanced, contentSearch, filters, searchTables };

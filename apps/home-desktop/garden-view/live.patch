@@ -399,7 +399,7 @@
 +        RouteMotion { id: atlasMotion; presented: win.mapOpen }
 +        opacity: atlasMotion.progress
 +        sourceComponent: Component {
-+            HomeMap {
++            AtlasWorkspace {
 +                navigation:gardenNav
 +                routeProgress: atlasMotion.progress
 +                homeScene:win

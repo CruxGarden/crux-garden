@@ -1,7 +1,11 @@
 // A disposable read model on the owner's single SQLite connection. Only TEMP
 // objects are written here. Source identities, membership and content remain
 // owned by LocalGraphRuntime. Rebuild on revision change, never on camera ticks.
-const { advanced, contentSearch } = require('./library-search.cjs');
+const {
+  advanced,
+  contentSearch,
+  searchTables,
+} = require('./library-search.cjs');
 const { searchRange, visitAnchors, pageOf } = require('./map-window.cjs');
 const pageSize = 24;
 const budget = 144;
@@ -18,6 +22,9 @@ async function atlasPages(db, scope, shell, content) {
     'atlas_folders',
     'atlas_tags',
     'atlas_hits',
+    'atlas_hits_second',
+    'library_candidates',
+    'library_candidates_second',
     'atlas_names',
     'atlas_slots',
     'atlas_summary',
@@ -362,23 +369,37 @@ async function atlasPages(db, scope, shell, content) {
     "CREATE VIRTUAL TABLE temp.atlas_names USING fts5(title,content='atlas_nodes',content_rowid='seq',tokenize='trigram',columnsize=0)",
   );
   await run("INSERT INTO temp.atlas_names(atlas_names) VALUES('rebuild')");
-  await run(
-    'CREATE TEMP TABLE atlas_hits(pos INTEGER PRIMARY KEY,seq INTEGER)',
-  );
-  await run('CREATE INDEX temp.atlas_hit_node ON atlas_hits(seq)');
-  let previous,
-    scan,
-    total = 0;
-  async function search(query, offset, topic, anchors, within) {
+  const searches = new Map();
+  async function search(
+    query,
+    offset,
+    topic,
+    anchors,
+    within,
+    secondPane = false,
+  ) {
+    const second = secondPane === true;
+    const { results } = searchTables(second);
+    let cursor = searches.get(second);
+    if (!cursor) {
+      await run(
+        `CREATE TEMP TABLE IF NOT EXISTS ${results}(pos INTEGER PRIMARY KEY,seq INTEGER)`,
+      );
+      await run(
+        `CREATE INDEX IF NOT EXISTS temp.${results}_node ON ${results}(seq)`,
+      );
+      cursor = { total: 0 };
+      searches.set(second, cursor);
+    }
     const q = query.trim().toLowerCase();
     const key = JSON.stringify([q, within]);
     const scoped = await restrictTo(within);
-    if (previous !== key) {
-      previous = undefined;
-      await run('DELETE FROM temp.atlas_hits');
-      scan = undefined;
-      if (advanced(q)) scan = await content.begin(q, scoped);
-      else if (!q) total = 0;
+    if (cursor.previous !== key) {
+      cursor.previous = undefined;
+      await run(`DELETE FROM temp.${results}`);
+      cursor.scan = undefined;
+      if (advanced(q)) cursor.scan = await content.begin(q, scoped, second);
+      else if (!q) cursor.total = 0;
       else {
         // Bind literal substrings. Neither FTS syntax nor SQL wildcards are user commands.
         let source, args;
@@ -400,17 +421,17 @@ async function atlasPages(db, scope, shell, content) {
         if (scoped)
           source = `SELECT m.seq AS seq FROM (${source}) m
           JOIN temp.atlas_nodes n ON n.seq=m.seq WHERE n.parent IN temp.atlas_folders`;
-        total = (
+        cursor.total = (
           await run(
-            'INSERT INTO temp.atlas_hits(seq) ' + source + ' ORDER BY seq',
+            `INSERT INTO temp.${results}(seq) ` + source + ` ORDER BY seq`,
             args,
           )
         ).changes;
       }
-      previous = key;
+      cursor.previous = key;
     }
-    if (scan) {
-      const state = await content.step(scan);
+    if (cursor.scan) {
+      const state = await content.step(cursor.scan, second);
       if (state.progress)
         return {
           query,
@@ -419,20 +440,21 @@ async function atlasPages(db, scope, shell, content) {
           items: [],
           progress: state.progress,
         };
-      scan = state;
-      total = state.total;
+      cursor.scan = state;
+      cursor.total = state.total;
     }
-    // atlas_hits uses SQLite rowids starting at one. Branch slots start at zero.
+    const { total } = cursor;
+    // Each hit table uses SQLite rowids starting at one. Branch slots start at zero.
     const start = await seek(offset, total, anchors, (key) =>
       db.get(
-        'SELECT pos-1 pos FROM temp.atlas_hits WHERE seq=(SELECT seq FROM temp.atlas_nodes WHERE id=?)',
+        `SELECT pos-1 pos FROM temp.${results} WHERE seq=(SELECT seq FROM temp.atlas_nodes WHERE id=?)`,
         [key],
       ),
     );
-    const { base, size } = searchRange(q, start, topic && !scan);
+    const { base, size } = searchRange(q, start, topic && !cursor.scan);
     const items = await db.all(
       `SELECT a.id,a.title,${size > pageSize ? 'a.garden,' : ''}coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
-      FROM temp.atlas_hits h JOIN temp.atlas_nodes a ON a.seq=h.seq
+      FROM temp.${results} h JOIN temp.atlas_nodes a ON a.seq=h.seq
       LEFT JOIN temp.atlas_nodes p ON p.id=a.parent LEFT JOIN temp.atlas_nodes g ON g.id=p.parent
       WHERE h.pos>? ORDER BY h.pos LIMIT ?`,
       [base, size],
@@ -442,7 +464,7 @@ async function atlasPages(db, scope, shell, content) {
       start,
       total,
       items,
-      ...scan,
+      ...cursor.scan,
       ...(size > pageSize ? { base } : {}),
     };
   }
@@ -500,7 +522,7 @@ async function atlasPages(db, scope, shell, content) {
   // discards this disposable index and rebuilds from the authoritative DB.
   async function update(commands, focus) {
     folderRoot = undefined;
-    previous = undefined;
+    searches.clear();
     if (commands.length === 1) {
       const { op, id, value } = commands[0];
       if (

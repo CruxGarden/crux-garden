@@ -64,7 +64,11 @@ Rectangle {
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
         family:outfitFamily, wordmark:wordmarkFamily, type:Palette.daylight, speed:.145, fade:220
     })
-    color: sw[1]
+    // Use one continuous forest across split panes. The second pane needs
+    // only its transparent graph, controls and preview.
+    property Item backdropParent:null
+    property bool paintsBackdrop:true
+    color:backdropParent ? "transparent" : sw[1]
     property bool displayClock: false
     property bool paused: systemStill
     property bool clockPaused: false
@@ -578,33 +582,37 @@ Rectangle {
         lamp: Qt.vector4d(win.origin.x,win.origin.y,.86,1)
         resolution: Qt.vector2d(backdrop.textureSize.width,backdrop.textureSize.height)
     }
-    Forest { id:deep; rear:1 }
-    ShaderEffectSource {
-        id: distant
-        visible:false; sourceItem:deep; hideSource:true; smooth:true
-        textureSize: Qt.size(Math.round(backdrop.textureSize.width/4), Math.round(backdrop.textureSize.height/4))
-    }
-    Forest { id: understory; objectName: "gardenForest"; farField:distant }
-    ShaderEffectSource {
-        id: backdrop
-        anchors.fill:parent; sourceItem:understory; hideSource:true; smooth:true
-        visible: false
-        readonly property int pixels: Math.max(1,Math.round(Math.min(maxGardenWidth,width*Screen.devicePixelRatio)))
-        textureSize: Qt.size(pixels,Math.max(1,Math.round(pixels*height/Math.max(1,width))))
-    }
-    // Home applies the weather grade in Gyro's final composite. Graph routes
-    // have no Gyro. Grade only the forest here, leaving preview textures raw.
-    ShaderEffect {
-        objectName: "gardenAtmosphere"
-        anchors.fill: parent
-        property variant panorama: backdrop
-        property vector4d weatherLight: win.finishColors.light
-        fragmentShader: "qrc:/atmosphere.frag.qsb"
-    }
-    Rectangle {
-        anchors.fill:parent
-        color:win.mood.well
-        opacity:win.mood.graph.veil*win.graphReveal
+    Item {
+        parent:win.backdropParent || win
+        z:-1; anchors.fill:parent; visible:win.paintsBackdrop
+        Forest { id:deep; rear:1 }
+        ShaderEffectSource {
+            id: distant
+            visible:false; sourceItem:deep; hideSource:true; smooth:true
+            textureSize: Qt.size(Math.round(backdrop.textureSize.width/4), Math.round(backdrop.textureSize.height/4))
+        }
+        Forest { id: understory; objectName: "gardenForest"; farField:distant }
+        ShaderEffectSource {
+            id: backdrop
+            anchors.fill:parent; sourceItem:understory; hideSource:true; smooth:true
+            visible: false
+            readonly property int pixels: Math.max(1,Math.round(Math.min(maxGardenWidth,width*Screen.devicePixelRatio)))
+            textureSize: Qt.size(pixels,Math.max(1,Math.round(pixels*height/Math.max(1,width))))
+        }
+        // Home applies the weather grade in Gyro's final composite. Graph routes
+        // have no Gyro. Grade only the forest here, leaving preview textures raw.
+        ShaderEffect {
+            objectName: "gardenAtmosphere"
+            anchors.fill: parent
+            property variant panorama: backdrop
+            property vector4d weatherLight: win.finishColors.light
+            fragmentShader: "qrc:/atmosphere.frag.qsb"
+        }
+        Rectangle {
+            anchors.fill:parent
+            color:win.mood.well
+            opacity:win.mood.graph.veil*win.graphReveal
+        }
     }
     component Label: Text {
         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:16
