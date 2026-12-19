@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Media discovery.** [Discover](ROADMAP.md#discover-media-to-keep) is planned inside each media area on OS and standalone Home, starting with [GOG](ROADMAP.md#gog-games-in-the-garden). Feature titles people can keep, back up and use after the store disappears. Separate independent downloads from installed app shortcuts. No store account, live catalog or installation is connected yet.
+
 **December 19 · Navigation during Atlas preparation.** The [exclusive owner](docs/adr/0109-atlas-index.md) can serve Home, Apps and Library between batches of 4,096 source rows. At [1.6M synthetic files](docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild), 270 private pipe requests completed during a rebuild. Median 22 ms, p95 69 ms, worst 1.05 s. Dependent operations still wait. Inactive Qt took 25.35 s for the branch and dropped to 6.21 swaps/s under load. Warm repeats reached 120 swaps/s. No focused or modest hardware claim.
 
 **Next.** Reduce long statements in cold rebuilds and bound outstanding counts. Check a wide Library, focus, authorization and interrupted edits. Complete the [desktop Atlas coverage](ROADMAP.md#atlas-design-coverage) and Files before Parity, Migrate and Gyro AI. Leave merges and releases to Daniel.
