@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 19 · Atlas at one million files.** See [navigation measurements](docs/projects/home/import-readiness.md#atlas-navigation-at-scale) and [reproduction](apps/home-desktop/README.md#scaling-atlas-navigation). The M3 Pro desktop trial navigated 1,010,243 identities after an API startup of 6.62 s, down from 17.27 s. Bulk identity indexing and indexed parent traversal also brought 1.6M from 37.02 s to 10.46 s. The 1.6M desktop missed the initial deadline and recovered. The importer still admits 250,000 entries. These are navigation measurements on fresh IDs sharing a 100K test import.
+
+**Checks.** Native Qt Release and local API runs from 100K through 1.6M, 169 Node tests, 31 desktop Python tests, root verification and formatting. At 1M the service returned Atlas pages in 0.65 ms p95. Qt and the service peaked together at 414 MiB RSS. Ordinary focus changes skipped original content. Keep the display awake for frame measurement and bundle the probe before running Node with `--jitless`.
+
+**Next.** Test index reuse or branch-first opening before raising admission limits. Validate slower devices, larger folders and real concurrent writes. Continue the desktop Atlas navigation MVP with the photo 437 grid, person, conversation and three Back steps before new Parity work.
+
 **December 19 · Find the right page on return.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). Desktop Atlas and paged Files now ask the local Home API service to find the focused identity or a recorded neighbor in the current results. The service owns visibility and result ordering. Qt retains the private scroll and camera state. The roadmap records coordinated views, existing local URL forms and a proposal for persistent History. No permanent visits are recorded.
 
 **Checks.** Passed 168 owner, service and browser tests, 31 Python tests, root verification, formatting and offscreen Qt. A Mac navigation run timed out on the Settings height check (106) while other builds ran. Two reruns of the same ad hoc package passed. Cause unconfirmed. An isolated SQLite test used 2,000 metadata records with linked person and conversation records. It checked 437 after ten earlier records returned, rename, name reuse, removal, sorted Files and a different author scope. This is not a complete photo UI or household revocation test.

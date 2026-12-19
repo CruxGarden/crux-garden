@@ -23,6 +23,45 @@ A [study of 348 collections](https://arxiv.org/pdf/2402.06421) reported roughly 
 
 An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 MB, 10,000 audio files at 20 MB and 40,000 documents at 1 MB has **178,000 originals totaling 1.92 TB**. A sidecar for every photo would put that household above the current entry limit. An external drive, a home server or several source accounts make much larger collections plausible.
 
+## Atlas navigation at scale
+
+**December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the first opening missed its deadline and the trial measured interaction after recovery. Keep the 250,000-entry admission limit while we validate real imports, writes, restart, recovery and slower hardware.
+
+[Repeat the test](../../../apps/home-desktop/README.md#scaling-atlas-navigation) with the Release Qt build. The 100K seed was an actual import of generated documents. Each additional tree added distinct Crux IDs, membership edges and file heads pointing to the same immutable originals. The fixture keeps 10,000 children in the widest folder, a small set of tags, and similar titles across trees. It bypasses the importer for the extra trees. No personal content was used.
+
+| Files | Cruxes | API open s | API CPU s to open | Launch to Atlas s | Atlas p95 ms | Files p95 ms | Qt branch median ms | Qt broad and single search ms |
+|---|---|---|---|---|---|---|---|---|
+| 100K | 101,036 | 0.69 | 0.65 | 2.43 | 0.67 | 1.3 | 45.0 | 46 and 54 |
+| 200K | 202,059 | 1.18 | 1.14 | 2.45 | 0.58 | 1.22 | 38.0 | 66 and 66 |
+| 400K | 404,105 | 2.38 | 2.38 | 3.37 | 0.56 | 1.29 | 38.0 | 90 and 67 |
+| 800K | 808,197 | 4.98 | 4.98 | 6.24 | 0.77 | 1.67 | 44.0 | 117 and 65 |
+| 1M | 1,010,243 | 6.62 | 6.59 | 7.92 | 0.65 | 1.5 | 46.0 | 90 and 66 |
+| 1.6M | 1,616,381 | 10.46 | 10.43 | 13.31 | 0.71 | 1.61 | 42.5 | 93 and 67 |
+
+| Files | Qt peak MiB | API peak MiB | Simultaneous peak MiB | Qt motion CPU % | API motion CPU % | Branch FPS | 3D FPS | 2D FPS | Slower motion p95 ms | Motion gaps over 16.67 ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100K | 233 | 161 | 385 | 76.3 | 0.2 | 118.0 | 119.9 | 120.0 | 10.38 | 0 of 1680 |
+| 200K | 231 | 180 | 400 | 76.8 | 0.1 | 118.1 | 119.6 | 120.0 | 11.06 | 1 of 1733 |
+| 400K | 232 | 190 | 411 | 75.4 | 0.2 | 117.8 | 119.9 | 120.0 | 10.98 | 0 of 1736 |
+| 800K | 232 | 190 | 412 | 77.6 | 0.2 | 118.1 | 119.2 | 120.0 | 10.96 | 1 of 1664 |
+| 1M | 235 | 191 | 414 | 77.5 | 0.3 | 118.3 | 119.7 | 119.9 | 10.71 | 2 of 1716 |
+| 1.6M | 236 | 195 | 418 | 77.8 | 0.1 | 118.3 | 120.0 | 119.9 | 10.43 | 1 of 1732 |
+
+- Apple M3 Pro, 12 cores, 36 GiB, APFS, 1920 × 1080. Each row is a single successful interaction run, with filesystem caches available. The 1.6M run needed extra time before interaction. A trial opening starts after 1.8 seconds of display warmup. Launch time includes that delay and comes from the first sample after the Atlas page appears. This is separate from the service-only fresh process measurement.
+- The bundled Node probe uses the same local API under `--jitless`. Each p95 covers 100 distinct pages in the 10K folder without Qt, transport or rendering. In all six runs the sampled Atlas page contained 28 nodes and about 10.5 kB. The API caps the window at 144 nodes. Files pages request 96 entries. The desktop also checked the last page, tags, search, Back, keyboard focus and scroll position. The branch figure uses ten visits. Title searches include debounce and returned 9% of the file count and one result respectively.
+- macOS `ps` sampled the Qt process and its direct service child roughly every quarter second. CPU uses the change in cumulative CPU time over both motion segments and the view switch. 100% is one core. RSS is resident memory. The simultaneous peak can differ from the sum of the individual peaks. Shared pages may count twice. Filesystem caches, graphics memory, temporary disk use and the rest of the OS are outside this estimate.
+- FPS counts Qt frame swaps during eight branch changes and approximately seven seconds per mode with pan or orbit, zoom and dragging. Frame gaps include occasional misses. The averages do not guarantee uninterrupted 60 FPS. Early 100K and 200K captures lost frame swaps. Those were repeated with the display kept awake. At 800K with a separate test suite running, launch took about 9.7 s and 3D averaged 119.7 FPS. The table uses the repeat after that suite finished.
+
+### Where scale hurts
+
+The owner creates temporary SQLite indexes before the first map request. Initially the Qt check missed the opening deadline at 800K and 1M. The old API took 3.63 s at 400K, 11.53 s at 800K, 17.27 s at 1M and 37.02 s at 1.6M. Building the unique identity index after bulk insertion and using the parent index for reachability preserved the ambiguity check and avoided repeated scans of folders. At 1.6M, loading identities including the unique index went from 19.9 s to 5.4 s and the reachability check went from 12.1 s to 0.58 s. Peak combined RSS rose from 397 to 418 MiB. The app's 10-second navigation timeout is unchanged.
+
+At 1M, three additional service launches with macOS background priority, normal priority and background priority took 24.28, 6.41, 31.17 seconds respectively. Their Atlas page p95 values were 1.68, 0.68, 4.5 ms. This is a scheduling comparison within one Mac. It does not simulate a particular processor or RAM limit. Faster single-core work and storage should matter most at startup. Warm browsing and drawing are much less sensitive to total count for this library shape.
+
+A separate import used 64-byte, 128 KiB and 16 MiB originals. Three hundred map requests made no original content reads. Explicit previews read the first two files and returned metadata only for the last. Original size matters for import, integrity checks, storage and playback. Full-text search has separate limits.
+
+**Next tests.** Explore reusing a validated index across restarts or loading the current branch first. Recheck access, Trash and stale results after edits. Test a much wider folder, deep hierarchies, diverse names, dense tags, a low-memory device and real concurrent imports before raising the cap. The 1.6M metadata database alone was 2.40 GB, excluding temporary indexes and the object store.
+
 ## What passed
 
 | Workload | Result |

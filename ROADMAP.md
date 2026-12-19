@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Atlas at one million files.** See [navigation measurements](docs/projects/home/import-readiness.md#atlas-navigation-at-scale) and [reproduction](apps/home-desktop/README.md#scaling-atlas-navigation). The M3 Pro desktop trial navigated 1,010,243 identities after an API startup of 6.62 s, down from 17.27 s. Bulk identity indexing and indexed parent traversal also brought 1.6M from 37.02 s to 10.46 s. The 1.6M desktop missed the initial deadline and recovered. The importer still admits 250,000 entries. These are navigation measurements on fresh IDs sharing a 100K test import.
+
+**Next.** Test index reuse or branch-first opening before raising admission limits. Validate slower devices, larger folders and real concurrent writes. Continue the desktop Atlas navigation MVP with the photo 437 grid, person, conversation and three Back steps before new Parity work.
+
 **December 19 · Find the right page on return.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). Desktop Atlas and paged Files now ask the local Home API service to find the focused identity or a recorded neighbor in the current results. The service owns visibility and result ordering. Qt retains the private scroll and camera state. The roadmap records coordinated views, existing local URL forms and a proposal for persistent History. No permanent visits are recorded.
 
 **Next.** Finish the Qt desktop navigation MVP before new Parity work. Connect shell, Atlas and Files for the three-Back photo 437 journey using a real grid and safe previews, including keyboard and simulated remote. Check stale requests, removal, denied returns and profile changes. Show a counterpart when focus moves between a file and its graph without steering the camera. Track selection separately from focus. Leave account access, merges and releases to Daniel.

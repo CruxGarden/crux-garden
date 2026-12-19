@@ -36,6 +36,18 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         view.property("openMap").callWithInstance(view);
         if (!view.property("mapOpen").toBool()) spin(50);
     }
+    // Preserve the regular deadline. A diagnostic run can still measure
+    // interaction if the service eventually responds to the original hello.
+    if (!view.property("mapOpen").toBool() &&
+        QCoreApplication::arguments().contains("--atlas-after-startup")) {
+        qWarning()<<"Atlas missed initial open deadline";
+        while (!view.property("mapOpen").toBool() && timer.elapsed()<90000) {
+            spin(100);
+            view.property("openMap").callWithInstance(view);
+        }
+        qInfo()<<"Atlas delayed open requested ms"<<timer.elapsed();
+        timer.restart();
+    }
     auto *item=window->findChild<QObject *>("homeMap");
     if (!item) return 110;
     auto map=engine.newQObject(item);
@@ -47,7 +59,14 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     const int count=map.property("branchPage").property("count").toInt();
     qInfo()<<"Atlas open ms"<<timer.elapsed()<<"identities"<<count
            <<"pixels"<<window->size()*window->devicePixelRatio();
-    if (count!=101036) return 112;
+    int copies=1;
+    for (const auto &arg : QCoreApplication::arguments()) {
+        if (!arg.startsWith("--atlas-files=")) continue;
+        const int files=arg.section('=',1).toInt();
+        if (files<100000 || files%100000 || files>1600000) return 112;
+        copies=files/100000;
+    }
+    if (count!=13+101023*copies) return 112;
     auto visit=[&](QString title) {
         const auto rows=map.property("rows");
         for(int i=0;i<rows.property("length").toInt();++i) {
@@ -177,7 +196,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         const auto hits=map.property("hits");
         const int total=hits.property("total").toInt();
         qInfo()<<term<<"including debounce ms"<<timer.elapsed()<<"matches"<<total;
-        if (hits.property("query").toString()!=term || total!=(term.startsWith("First")?9000:1)) return 118;
+        if (hits.property("query").toString()!=term || total!=(term.startsWith("First")?9000*copies:1)) return 118;
         spin(500);
         if (total>1) {
             capture("Search");
@@ -265,8 +284,8 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     if (!field) return 133;
     field->setProperty("text","type:csv");
     timer.restart();
-    while(files.property("page").property("total").toInt()!=25000 && timer.elapsed()<5000) spin(10);
-    if (files.property("page").property("total").toInt()!=25000) return 134;
+    while(files.property("page").property("total").toInt()!=25000*copies && timer.elapsed()<5000) spin(10);
+    if (files.property("page").property("total").toInt()!=25000*copies) return 134;
     files.property("loadPage").callWithInstance(files,{wide,96});
     spin(600);
     auto *shelf=manager->findChild<QQuickItem *>("filesShelf");

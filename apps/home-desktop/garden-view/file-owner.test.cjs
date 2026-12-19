@@ -1530,6 +1530,62 @@ test('Atlas memory windows resolve only matching anchors, including tags and lin
   assert.equal(atlas.branch('folder', 24, 'p189').window.start, 24);
 });
 
+test('Atlas navigation skips original bytes and only small previews fetch them', async (t) => {
+  const base = temp(t);
+  const dir = join(base, 'profile');
+  const source = join(base, 'originals');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(source);
+  const sizes = [64, 128 * 1024, 128 * 1024 + 1];
+  for (const size of sizes)
+    fs.writeFileSync(join(source, size + '.txt'), Buffer.alloc(size, 65));
+  let owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    let state = await owner.request({ op: 'read', windowed: true });
+    const id = state.rows[0].id;
+    for (const op of ['inspect', 'migrate']) {
+      state = await owner.request({
+        op,
+        id,
+        windowed: true,
+        revision: state.revision,
+        value: { folder: true, urls: [url(source)] },
+      });
+      assert.ifError(state.error);
+    }
+  } finally {
+    await owner.close();
+  }
+
+  const open = t.mock.method(require(api).LocalGraphRuntime, 'open');
+  owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    const db = await open.mock.calls[0].result;
+    const reads = t.mock.method(db, 'readFileContent');
+    const navigate = async (params) =>
+      (await owner.navigate({ v: 1, id: 1, windowed: true, ...params })).result;
+    const home = await navigate({ op: 'map' });
+    const ids = sizes.map(
+      (size) => home.nodes.find((n) => n.title === size + '.txt').id,
+    );
+    for (const focus of ids) await navigate({ op: 'map', focus });
+    assert.equal(reads.mock.callCount(), 0);
+    for (const [i, cruxId] of ids.entries()) {
+      reads.mock.resetCalls();
+      const { detail } = await navigate({
+        op: 'atlasPreview',
+        cruxId,
+        revision: home.revision,
+      });
+      assert.equal(detail.size, sizes[i]);
+      assert.equal(reads.mock.callCount(), i === 2 ? 0 : 1);
+      assert.equal(detail.text?.length, [64, 4096, undefined][i]);
+    }
+  } finally {
+    await owner.close();
+  }
+});
+
 test('SQLite Atlas and Files pages agree on placement, literal search, Grafts and hidden ancestors', async (t) => {
   const dir = temp(t);
   const { randomUUID } = require('node:crypto');
@@ -1627,6 +1683,19 @@ test('SQLite Atlas and Files pages agree on placement, literal search, Grafts an
     await db.mergeCruxMeta(id, { tags: ['field-notes'] });
   const taggedAtlas = await atlasPages(db, scope, shell);
   await checkTagWindows(taggedAtlas, expected);
+
+  // Even a second membership under a hidden folder must fail the bulk
+  // identity check before an ambiguous graph is traversed or indexed.
+  await db.run(
+    `INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,meta,created,updated)
+     SELECT ?,?,target_id,type,kind,author_id,home_id,meta,created,updated
+     FROM dimensions WHERE source_id=? AND target_id=? AND type='garden'`,
+    [randomUUID(), other, album, expected[0]],
+  );
+  await assert.rejects(
+    atlasPages(db, scope, shell),
+    /UNIQUE constraint failed: atlas_nodes.id/,
+  );
 });
 
 async function checkTagWindows(atlas, expected) {

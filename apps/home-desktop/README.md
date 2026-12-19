@@ -564,6 +564,38 @@ After verification, optionally run `node apps/home-desktop/tests/atlas-import.cj
 
 On macOS a regular profile lives in `~/Library/Application Support/Crux Garden Home/Home-v1/`. `files.db` stores the library and its content references. New objects up to 64 KiB go into `objects.db`. Larger objects and existing loose data live in `objects/`. Files over 1 MiB stream in 1 MiB chunks. **Back up the closed profile before trying this build.** Its first new packed write upgrades an existing profile to version 2. Older builds cannot open that profile. Existing objects stay in place. See [storage and recovery](../../docs/adr/0105-home-storage.md). Import copies originals. Use **Export copy** to retrieve named files. Close Home and back up the whole profile together. Editing or deleting individual objects can break multiple files or versions.
 
+### Scaling Atlas navigation
+
+Use the closed, tagged 100K trial above before running incoming or bulk changes. This test grows a separate database in place. It bypasses admission limits for measurement only. Each tree adds 100,000 file identities and 1,023 folders with new membership edges, sharing the original immutable file contents. The measurement cannot certify an import at that scale. See the [navigation results](../../docs/projects/home/import-readiness.md#atlas-navigation-at-scale).
+
+On macOS with the same service kit, Node 22, Python 3 with SQLite JSON support and Qt libraries available, run from the monorepo root. Keep the window visible and awake. The monitor samples the installed process and its direct children using macOS `ps`. Allow several GiB of free space for SQLite and builds.
+
+```sh
+export FILES_API="$out/kit/src/runtime"
+tests="$PWD/apps/home-desktop/tests"
+scratch=$(mktemp -d)
+copy=$(python3 "$tests/scale-atlas.py" "$trial" --create-in "$scratch")
+build="$scratch/build"
+cmake -S apps/home-desktop -B "$build" -G Ninja -DKIT="$out/kit/src" \
+  -DCMAKE_BUILD_TYPE=Release -DHOME_GARDEN_TRIAL="$copy"
+cmake --build "$build" --target crux-home --parallel 4
+cmake --install "$build" --prefix "$build/installed"
+node_modules/.bin/esbuild "$tests/atlas-scale.cjs" --bundle --platform=node --outfile="$scratch/bench.cjs"
+(
+  set -e
+  cd "$scratch"
+  for count in 100000 200000 400000 800000 1000000 1600000; do
+    python3 "$tests/scale-atlas.py" "$copy" --files "$count"
+    python3 "$tests/atlas-monitor.py" "$build" "$copy" "$count" --atlas-after-startup
+    node --jitless bench.cjs "$copy" "$count" > "$count-api.log"
+  done
+)
+```
+
+The optional `--atlas-after-startup` logs a missed opening deadline and keeps checking for recovery. A successful exit in that mode only says the later interactions completed. Omit it to fail on the initial deadline. The standard check begins after 1.8 seconds of display warmup. The app's own navigation timer is unchanged. Exits 115 and 116 can indicate an obscured window with no frame swaps. Check the log and rerun that size before expanding.
+
+The API probe reports fresh process startup, then 100 distinct Atlas and Files page requests each. Times are in milliseconds. The repeated search samples include cached results. Use the Qt logs for search latency including debounce. Save the logs and sample CSVs you need, then remove only the generated scratch directory after the owner exits.
+
 ### Testing mixed media
 
 See the [import readiness report](../../docs/projects/home/import-readiness.md). The [media exercise](../../tools/home-runtime/library-load.cjs) measures reads through the bundled service while importing. Use a small generated fixture with visible regular files and enough free space for copies and one additional export. The first mode exports and hashes every file after reopening. The second copies the closed, packed 100K fixture from the previous section into temporary storage, imports media and checks the new folder. Both modes remove their temporary profiles. Use the built runtime with the [streaming patch](../../tools/home-runtime/stream-import.patch).

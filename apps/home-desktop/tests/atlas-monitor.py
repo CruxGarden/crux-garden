@@ -1,0 +1,99 @@
+"""Run an isolated Qt Atlas check, sampling CPU seconds and concurrent RSS on macOS."""
+import argparse
+import csv
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+def measure(build, trial, count, after_startup):
+    prefix = Path(build)
+    cache = (prefix / 'CMakeCache.txt').read_text().splitlines()
+    pinned = next(line.split('=', 1)[1] for line in cache if line.startswith('HOME_GARDEN_TRIAL:PATH='))
+    if not pinned or Path(pinned).resolve() != trial or not (trial / '.scale-atlas').is_file():
+        raise ValueError('The Qt build must be pinned to this scratch database')
+    exe = prefix / 'installed/Crux Garden Home.app/Contents/MacOS/Crux Garden Home'
+    command = [str(exe), '--check-atlas-import', f'--atlas-files={count}', '--atlas-tags',
+               '--midnight', '--calm', '--silent']
+    if after_startup:
+        command.append('--atlas-after-startup')
+    with open(f'{count}-qt.log', 'wb') as log, open(f'{count}-stats.csv', 'w') as stats:
+        rows = csv.writer(stats)
+        rows.writerow(['seconds', 'qt_cpu_s', 'children_cpu_s', 'qt_rss', 'children_rss', 'log_bytes'])
+        start = time.monotonic()
+        proc = subprocess.Popen(command, stdout=log, stderr=log)
+        times = {}
+        while proc.poll() is None:
+            rss = [0, 0]
+            # ps reports cumulative CPU seconds on macOS. The API is a direct
+            # child. Store log byte offsets to locate the frame test intervals.
+            sample = subprocess.check_output(
+                ['ps', '-axo', 'pid=,ppid=,time=,rss='], text=True)
+            for line in sample.splitlines():
+                pid, parent, elapsed, kib = line.split()
+                if proc.pid not in (int(pid), int(parent)):
+                    continue
+                seconds = 0
+                for component in elapsed.split(':'):
+                    seconds = seconds * 60 + float(component)
+                times[int(pid)] = seconds
+                rss[int(int(pid) != proc.pid)] += int(kib) * 1024
+            if not rss[0]:
+                time.sleep(0.2)
+                continue
+            main = times.get(proc.pid, 0)
+            rows.writerow([time.monotonic() - start, main, sum(times.values()) - main,
+                           *rss, os.fstat(log.fileno()).st_size])
+            stats.flush()
+            time.sleep(0.2)
+        return proc.wait()
+
+
+def report(count):
+    log = Path(f'{count}-qt.log').read_bytes()
+    with open(f'{count}-stats.csv') as stats:
+        rows = csv.reader(stats)
+        next(rows)
+        data = [list(map(float, r)) for r in rows]
+    if not data:
+        return
+
+    def sample(marker):
+        offset = log.find(marker)
+        if offset >= 0:
+            return next((r for r in data if r[-1] > offset), None)
+
+    def mib(peak):
+        return round(peak / 2**20)
+
+    print('Peak RSS MiB (Qt, children, simultaneous total)',
+          mib(max(r[3] for r in data)), mib(max(r[4] for r in data)),
+          mib(max(r[3] + r[4] for r in data)))
+    first = sample(b'Atlas open ms')
+    if first:
+        print('Approximate launch to Atlas seconds', round(first[0], 2))
+    for phase, start, end in [
+        ('Launch', [0, 0, 0], first),
+        ('Branches', sample(b'"Expeditions"'), sample(b'Branch changes FPS')),
+        ('Motion', sample(b'Branch changes FPS'), sample(b'2D FPS')),
+    ]:
+        if start and end and end[0] > start[0]:
+            elapsed = end[0] - start[0]
+            print(phase, 'CPU % of one core (Qt, children)',
+                  *(round(100 * (end[i] - start[i]) / elapsed, 1) for i in (1, 2)))
+    if b'Atlas missed initial open deadline' in log:
+        print('Missed initial deadline. Later measurements describe recovery only.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('build', type=Path)
+    parser.add_argument('trial', type=Path)
+    parser.add_argument('count', type=int)
+    parser.add_argument('--atlas-after-startup', action='store_true')
+    args = parser.parse_args()
+    status = measure(args.build.resolve(), args.trial.resolve(), args.count, args.atlas_after_startup)
+    report(args.count)
+    sys.exit(status)

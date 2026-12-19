@@ -25,7 +25,7 @@ async function atlasPages(db, scope, shell, content) {
   ])
     await run('DROP TABLE IF EXISTS temp.' + table);
   await run(`CREATE TEMP TABLE atlas_nodes(
-    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, parent TEXT,
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL, parent TEXT,
     title TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', garden INTEGER, note INTEGER, version INTEGER DEFAULT 0)`);
   await run(
     `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note)
@@ -47,12 +47,17 @@ async function atlasPages(db, scope, shell, content) {
     ORDER BY c.rowid`,
     [authorId, homeId, homeId, builtins],
   );
+  // Bulk-sort UUIDs instead of doing a random index write for every file.
+  // Keep the uniqueness check before traversal or any results can be read.
+  await run('CREATE UNIQUE INDEX temp.atlas_identity ON atlas_nodes(id)');
   await run('CREATE INDEX temp.atlas_parent ON atlas_nodes(parent)');
   // Starting at Home excludes detached branches, cycles, and all descendants
   // of trashed or inaccessible parents before search or totals are built.
+  // Force the parent lookup. SQLite can otherwise build an automatic index
+  // on the garden flag and revisit every folder for each reachable folder.
   await run(
     `WITH RECURSIVE reachable(id) AS (
-    SELECT ? UNION ALL SELECT a.id FROM temp.atlas_nodes a
+    SELECT ? UNION ALL SELECT a.id FROM temp.atlas_nodes a INDEXED BY atlas_parent
     JOIN reachable r ON r.id=a.parent WHERE a.garden=1
   ) DELETE FROM temp.atlas_nodes WHERE id<>? AND parent NOT IN (SELECT id FROM reachable)`,
     [home, home],
