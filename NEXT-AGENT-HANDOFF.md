@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 19 · Reduced motion in Files.** See [Columns in Files](apps/home-desktop/README.md#columns-in-files). The folder rail now follows the Columns layout and the availability of current data. Reading the list’s own visibility during startup caused a QML binding loop in all three reduced-motion trials. Shared TV and personal AI boundaries are proposed in the monorepo roadmap. No AI accounts were connected.
+
+**Checks.** The 2,000-photo Files, split panes and removed-history trials passed offscreen with reduced motion and synthetic keys, without the original warning. Normal macOS Files kept photo 437 at 226 logical pixels across four layouts. The 100K Mac regression restored pages and sibling navigation. Graph motion averaged 120 swaps/s in 2D and 3D. Branch changes exceeded 16.67 ms on 4 of 672 frames. Peak sampled process sums reached 428 MiB RSS and 106% of one CPU core. macOS time reported 709 MiB peak footprint separately. Trials overlapped and focus was uncontrolled. These are regression checks, not a focused benchmark. Root verify passed 3/3 and 31 desktop Python tests passed.
+
+**Next.** Stay on desktop Atlas before cross-platform Parity work. Test paired-client revocation while inspecting and traversing history, profile changes, physical input and focused performance. Keep the isolated photo and 100K regressions. Leave live accounts, releases and merges to Daniel.
+
 **December 19 · Keep your place in Files.** See [Columns in Files](apps/home-desktop/README.md#columns-in-files). The Qt desktop has a session-wide Columns view next to Grid, List and Gallery. It adapts to the panel width and uses the Atlas inspector’s authorized preview endpoint. Layout changes keep the selected file, filter, camera and scroll position. A successful native preference write no longer returns a whole page.
 
 **Checks.** Before the fix, List moved photo 437 from 226 to 943 logical pixels. All four views now keep it at 226 in both visible and offscreen trials. The checks use pointer input, arrows, two images and a narrower viewport. Both full 2,000-photo journeys and the independent panes trial passed. Root verify, 31 desktop Python checks, 174 service tests, offscreen device and ad hoc Mac package passed.

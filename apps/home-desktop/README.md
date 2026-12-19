@@ -591,6 +591,7 @@ The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation
 Run the same photo check separately with the following options.
 
 - Add `--files-views` for a separate pointer and keyboard check that follows photo 437 across layouts, inspects 438, and resizes the window. Use `--atlas-grabs` for comparison images.
+- Repeat each of these three checks with `--reduce-motion` and verify the log contains no QML binding loops. The Files check also verifies that the shelf is opaque immediately after switching layouts and that only Columns populates the folder rail.
 - Add `--atlas-history` to isolate the last privacy check. Back must discard the unavailable visit’s scoped query and ignore a late preview. Forward should still work.
 - Add `--atlas-panes` in a separate run for two independent visits, two previews, Open and Back, split and narrow layouts, and removal while the other tab is hidden. Include `--atlas-grabs` for images or use the offscreen keyboard setup below to test switching tabs.
 - For keyboard coverage, set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software` and add `--atlas-keys`. Qt Test sends Back, Forward and Alt+Left to the window. Run the visible check without this option to exercise the onscreen controls. A physical remote still needs testing.

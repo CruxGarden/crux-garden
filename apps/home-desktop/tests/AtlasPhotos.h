@@ -91,6 +91,9 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         spin(350);
         const auto oldY=offset();
         const int depth=files.property("host").property("cursor").toInt();
+        auto *places=manager->findChild<QQuickItem *>("filesPlaces");
+        const bool still=QCoreApplication::arguments().contains("--reduce-motion");
+        if (!places || (still && !files.property("host").property("immediate").toBool())) return 185;
         bool ok=oldY>=0 && oldY<shelf->height();
         for (const auto &mode : {QString("List"),QString("Gallery"),QString("Columns"),QString("Grid")}) {
             const auto name="filesView"+mode;
@@ -104,7 +107,9 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
             if (!button || !button->isVisible() || !button->isEnabled()) return 185;
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,button->mapToScene(button->boundingRect().center()).toPoint());
             for (int i=0;i<100 && files.property("busy").toBool();i++) spin(50);
+            if (still && !qFuzzyCompare(shelf->opacity(),1.0)) return 185;
             spin(600);
+            if (places->property("populated").toBool()!=(mode=="Columns")) return 185;
             const auto index=shelf->property("currentIndex").toInt();
             const auto y=offset();
             qInfo()<<"Files view"<<mode<<files.property("mode").toString()<<"index"<<index<<"offset"<<oldY<<y<<"focus"<<shelf->hasActiveFocus();

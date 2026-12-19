@@ -1293,7 +1293,9 @@ Item {
             objectName:"filesPlaces"
             x:pane.margin; y:shelf.y; height:shelf.height; width:pane.sideWidth
             visible:width>0
-            enabled:visible && !ui.selecting && !ui.offline && !ui.externalChange
+            // A delegate can change effective visibility while ListView installs its model.
+            readonly property bool populated:pane.sideWidth>0 && !ui.offline && !ui.externalChange
+            enabled:visible && populated
             readonly property int parentIndex:ui.rows[ui.folder]?.parent ?? -1
             readonly property var chain:host.route.filter(i=>ui.rows[i]?.garden)
             readonly property string parentId:ui.rows[parentIndex]?.id || ""
@@ -1317,7 +1319,7 @@ Item {
                 list.positionViewAtBeginning()
             }
             readonly property var peers: {
-                if (!visible || parentIndex<0) return []
+                if (!populated || parentIndex<0) return []
                 if (ui.page) return (page?.items || []).filter(r=>r.id!==ui.rows[ui.folder]?.id)
                 return Lib.members(ui.rows,parentIndex).filter(i=>i!==ui.folder && ui.rows[i].garden).map(i=>ui.rows[i])
             }
@@ -1333,7 +1335,7 @@ Item {
             ListView {
                 id:list; clip:true
                 anchors.fill:parent; anchors.margins:10; anchors.bottomMargin:turn.visible?56:10
-                model:visible ? places.chain.map(i=>ui.rows[i]).concat(places.peers) : []
+                model:places.populated ? places.chain.map(i=>ui.rows[i]).concat(places.peers) : []
                 boundsBehavior:Flickable.StopAtBounds
                 C.ScrollBar.vertical:C.ScrollBar {}
                 PanelScroll { view:list }
