@@ -5091,7 +5091,31 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   await add(album, shell.filesRoot, 'My photos', true);
   await add(photo, album, 'Beach.csv');
   const open = async () => atlasPages(db, scope, shell, undefined, true, true);
+  // Lose the owner between a membership batch and publication. A restart
+  // must reject the partial projection and re-evaluate current membership.
+  const removed = uuid();
+  await add(removed, album, 'Before restart.jpg');
+  await assert.rejects(
+    atlasPages(db, scope, shell, undefined, true, true, false, async () => {
+      assert.ok(
+        await db.get('SELECT 1 FROM atlas_nodes WHERE id=?', [removed]),
+      );
+      throw Error('interrupted before seal');
+    }),
+    /interrupted before seal/,
+  );
+  await db.close();
+  db = await LocalGraphRuntime.open(file);
+  assert.equal(
+    await atlasPages(db, scope, shell, undefined, true, true, true),
+    undefined,
+  );
+  await db.run(
+    'UPDATE dimensions SET deleted=CURRENT_TIMESTAMP WHERE target_id=?',
+    [removed],
+  );
   let atlas = await open();
+  assert.equal(await atlas.visible(removed), false);
   const count = atlas.count;
   assert.equal(await atlas.indexSlice(), false);
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);

@@ -22,8 +22,14 @@ When there is no reusable projection, open Home first. The owner can resolve dir
 
 For an unscoped, unanchored first page of a plain title or original-file type, Qt can request rows before the exact count. The first 25 ordered matches establish 24 visible rows and the availability of Next. As the title cursor advances it cannot insert a match ahead of these rows. Wait for completion before reporting an empty or short page. Discard stale counts on revision, query or pane changes. Preserve full results for Files and complex filters.
 
+### Servicing shell navigation during a rebuild
+
+Use one connection and keep the exclusive owner. For a large projection, walk at most 4,096 source rows at a time in rowid order. Build the parent and original-file indexes as rows arrive. Between statements, let the private Qt pipe request the built-in Home, Apps or Library route through the existing navigation and live membership checks. Bound pending reads, admit no Crux targets or mutations, and disable this path during a frozen transfer. Tagged replies can arrive before the original request.
+
+Keep the uniqueness check, reachability pruning and completion record. Intermediate rows are private working data. An interruption before publication leaves the projection unsealed. A restart must build it again from current permissions. A separate graph writer or independent authorization cache would complicate this guarantee.
+
 ## Trade-offs
 
-This spends disk space to avoid repeated CPU and I/O. Initial construction and rebuilding an invalid index still block the first dependent operation and other requests queued behind it. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.
+This spends disk space to avoid repeated CPU and I/O. Building an index still blocks dependent operations. UUID sorting and whole-table checks can delay even independent reads. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.
 
 See [Home storage](0105-home-storage.md) and [scale tests](../projects/home/import-readiness.md#persistent-atlas-indexes).

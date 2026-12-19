@@ -21,6 +21,7 @@ async function atlasPages(
   persistent = false,
   background = false,
   reuseOnly = false,
+  checkpoint,
 ) {
   content ??= contentSearch(db);
   const home = shell.ids.home;
@@ -51,27 +52,59 @@ async function atlasPages(
     FROM json_each(?)`,
       [builtins],
     );
-    // Only allow the installation's own membership edges. A second parent is
-    // ambiguous and fails the unique constraint rather than exposing the node.
+    await run(`CREATE INDEX ${schema}.atlas_parent ON atlas_nodes(parent)`);
     await run(
-      `INSERT INTO atlas_nodes(id,parent,title,garden,file,tags,modified)
+      `CREATE INDEX ${schema}.atlas_suffix ON atlas_nodes(${suffix}) WHERE ${originals}`,
+    );
+    await run(
+      `CREATE INDEX ${schema}.atlas_original_seq ON atlas_nodes(seq) WHERE ${originals}`,
+    );
+
+    // Walk by rowid in the same order as the bulk projection. Choose the
+    // upper bound from source rows, even if an entire slice is inaccessible.
+    // Keep 64-bit rowids as decimal strings across the JS boundary.
+    const members = async (range, params) =>
+      run(
+        `INSERT INTO atlas_nodes(id,parent,title,garden,file,tags,modified)
     SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),
       CASE WHEN json_type(c.meta,'$.tags')='array' THEN json_extract(c.meta,'$.tags') ELSE '[]' END,
       json_extract(c.meta,'$.files.modified')
-    FROM cruxes c JOIN dimensions d ON d.target_id=c.id
+    FROM cruxes c NOT INDEXED CROSS JOIN dimensions d INDEXED BY idx_dimensions_target ON d.target_id=c.id
     WHERE c.author_id=? AND c.home_id=? AND c.deleted IS NULL
       AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
       AND d.type='garden' AND d.kind='membership'
       AND c.id NOT IN (SELECT value->>'id' FROM json_each(?))
+      ${range}
     ORDER BY c.rowid`,
-      [authorId, homeId, homeId, builtins],
-    );
+        [authorId, homeId, homeId, builtins, ...params],
+      );
+    if (!persistent) await members('', []);
+    else {
+      let after;
+      for (;;) {
+        const where = after === undefined ? '' : 'WHERE rowid>?';
+        const args = after === undefined ? [] : [after];
+        const { last } = await db.get(
+          `SELECT CAST(max(rowid) AS TEXT) last FROM (
+             SELECT rowid FROM cruxes ${where} ORDER BY rowid LIMIT 4096
+           )`,
+          args,
+        );
+        if (last === null) break;
+        await members(
+          (after === undefined ? '' : 'AND c.rowid>? ') + 'AND c.rowid<=?',
+          [...args, last],
+        );
+        after = last;
+        await checkpoint?.();
+      }
+    }
     // Bulk-sort UUIDs instead of doing a random index write for every file.
     // Keep the uniqueness check before traversal or any results can be read.
     await run(
       `CREATE UNIQUE INDEX ${schema}.atlas_identity ON atlas_nodes(id)`,
     );
-    await run(`CREATE INDEX ${schema}.atlas_parent ON atlas_nodes(parent)`);
+    await checkpoint?.();
     // Starting at Home excludes detached branches, cycles, and all descendants
     // of trashed or inaccessible parents before search or totals are built.
     // Force the parent lookup. SQLite can otherwise build an automatic index
@@ -87,6 +120,7 @@ async function atlasPages(
   )`,
       [home, home],
     );
+    await checkpoint?.();
     // Start with reachable notes and look up their Growth edges by source.
     await run(
       `INSERT INTO atlas_nodes(id,parent,title,garden,file,version)
@@ -97,6 +131,7 @@ async function atlasPages(
       AND d.deleted IS NULL AND c.deleted IS NULL ORDER BY d.rowid`,
       [homeId, authorId, homeId],
     );
+    await checkpoint?.();
     await run(
       `CREATE TABLE ${schema}.atlas_links AS
     SELECT d.source_id src,d.target_id dst,d.type FROM dimensions d
@@ -106,6 +141,7 @@ async function atlasPages(
     ORDER BY d.rowid`,
       [homeId],
     );
+    await checkpoint?.();
     await run(`CREATE INDEX ${schema}.atlas_src ON atlas_links(src)`);
     await run(`CREATE INDEX ${schema}.atlas_dst ON atlas_links(dst)`);
     await run(
@@ -116,6 +152,7 @@ async function atlasPages(
     SELECT parent,count(*),1 FROM atlas_nodes WHERE parent IS NOT NULL GROUP BY parent
     UNION ALL SELECT a.parent,s.n,0 FROM sizes s JOIN atlas_nodes a ON a.id=s.id WHERE a.parent IS NOT NULL
   ) INSERT INTO atlas_summary SELECT id,sum(n*direct),sum(n) FROM sizes GROUP BY id`);
+    await checkpoint?.();
     // The parent index already orders children by seq. Number only the
     // extra peers that follow them, collapsing reciprocal links for paging.
     await run(
@@ -142,13 +179,7 @@ async function atlasPages(
     if (!persistent)
       await run("INSERT INTO atlas_names(atlas_names) VALUES('rebuild')");
     else await cache.startTitles();
-    await run(
-      `CREATE INDEX ${schema}.atlas_suffix ON atlas_nodes(${suffix}) WHERE ${originals}`,
-    );
-    await run(
-      `CREATE INDEX ${schema}.atlas_original_seq ON atlas_nodes(seq) WHERE ${originals}`,
-    );
-
+    await checkpoint?.();
     count = (await db.get('SELECT count(*) n FROM atlas_nodes')).n;
     originalsCount = (
       await db.get('SELECT count(*) n FROM atlas_nodes WHERE ' + originals)

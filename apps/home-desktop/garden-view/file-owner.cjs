@@ -263,15 +263,60 @@ async function openFiles(
     // completion. Note saves can change content, never placement or membership.
     let visibleUntil;
     const contentIndex = contentSearch(db, new FileManifest(store));
+    // Only independent, read-only shell destinations may overtake a cold
+    // projection. Service them at statement boundaries on the same owner.
+    // Never admit arbitrary IDs, edits, partial Atlas pages or import reads.
+    let buildReads;
+    function openDuringBuild(packet) {
+      if (
+        !buildReads ||
+        visibleUntil !== undefined ||
+        packet.op !== 'open' ||
+        packet.cruxId !== undefined ||
+        ![shell.ids.home, shell.ids.apps, shell.ids.library].includes(
+          packet.gardenId ?? shell.ids.home,
+        )
+      )
+        return;
+      const { id, v, gardenId, after } = packet;
+      if (buildReads.length >= 16)
+        return Promise.resolve({ v: 1, id, result: { status: 'unavailable' } });
+      return new Promise((resolve, reject) => {
+        buildReads.push(async () => {
+          try {
+            resolve(await route({ op: 'open', id, v, gardenId, after }));
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+    }
+    async function checkpoint() {
+      await new Promise((resolve) => setImmediate(resolve));
+      for (const read of buildReads.splice(0)) await read();
+    }
     const loadAtlas = (reuseOnly = false) =>
-      atlasPages(db, scope, shell, contentIndex, paged, !!service, reuseOnly);
+      atlasPages(
+        db,
+        scope,
+        shell,
+        contentIndex,
+        paged,
+        !!service,
+        reuseOnly,
+        buildReads && checkpoint,
+      );
     async function projection() {
       if (indexed) return indexed;
-      if (paged) building?.(true);
+      if (paged && service) buildReads = [];
       try {
+        if (paged) building?.(true);
         indexed = await loadAtlas();
         return indexed;
       } finally {
+        const pending = buildReads;
+        buildReads = undefined;
+        for (const read of pending ?? []) await read();
         if (paged) building?.(false);
       }
     }
@@ -1994,6 +2039,7 @@ async function openFiles(
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.
       pairingScope: Object.freeze({ ...scope }),
+      openDuringBuild,
       currentRevision: () => revision,
       indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept
@@ -2059,6 +2105,14 @@ async function serve(owner) {
     failure,
     importing = false;
   let response = Promise.resolve();
+  const replyToNavigation = async (packet, task) => {
+    const navigation = await task.catch(() => ({
+      v: 1,
+      id: packet.id,
+      result: { status: 'error' },
+    }));
+    process.stdout.write(JSON.stringify({ navigation }) + '\n');
+  };
   try {
     for await (const line of lines) {
       const msg = JSON.parse(line);
@@ -2066,6 +2120,15 @@ async function serve(owner) {
         if (transfer && transfer.revision === msg.revision)
           transfer.control.abort();
         continue;
+      }
+      // A tagged reply can pass a waiting map or Files request only when
+      // the owner explicitly accepts this destination between build slices.
+      if (msg.navigation && !importing) {
+        const early = owner.openDuringBuild?.(msg.navigation);
+        if (early) {
+          await replyToNavigation(msg.navigation, early);
+          continue;
+        }
       }
       // Qt sends only one foreground Files command, separately from the
       // tagged import reply. Navigation already has its own request IDs.
@@ -2082,12 +2145,12 @@ async function serve(owner) {
         await response;
       if (failure) break;
       if (msg.navigation && owner.navigate) {
-        const navigation = await owner.navigate(msg.navigation).catch(() => ({
-          v: 1,
-          id: msg.navigation.id,
-          result: { status: 'error' },
-        }));
-        process.stdout.write(JSON.stringify({ navigation }) + '\n');
+        const reply = replyToNavigation(
+          msg.navigation,
+          owner.navigate(msg.navigation),
+        );
+        if (importing || !owner.concurrent) await reply;
+        else response = reply;
         continue;
       }
       if (msg.op === 'gyro') {

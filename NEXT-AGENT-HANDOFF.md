@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 19 · Navigation during Atlas preparation.** The [exclusive owner](docs/adr/0109-atlas-index.md) can serve Home, Apps and Library between batches of 4,096 source rows. At [1.6M synthetic files](docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild), 270 private pipe requests completed during a rebuild. Median 22 ms, p95 69 ms, worst 1.05 s. Dependent operations still wait. Inactive Qt took 25.35 s for the branch and dropped to 6.21 swaps/s under load. Warm repeats reached 120 swaps/s. No focused or modest hardware claim.
+
+**Next.** Reduce long statements in cold rebuilds and bound outstanding counts. Check a wide Library, focus, authorization and interrupted edits. Complete the [desktop Atlas coverage](ROADMAP.md#atlas-design-coverage) and Files before Parity, Migrate and Gyro AI. Leave merges and releases to Daniel.
+
+**Checks.** Passed 185 owner, browser and service tests, 31 desktop Python tests, root verification, private pipe interleaving, interruption before publication with revoked membership, both search and filter frame checks and 1.6M first-page, type-page and independent append trials. Keep the explicit preparation signal and run the cold Qt trial on a separate closed fixture. No release.
+
 **December 19 · App integration framework planned.** [Jellyfin and Kiwix](ROADMAP.md#app-integration-framework) come first on Crux Garden OS and standalone Home. Later, [test Steam](ROADMAP.md#owner-installed-desktop-apps-and-games) as a shortcut to an owner-installed app. Keep the Steam client out of our installers and hardware images. Open their existing interfaces. Keep Back inside the app and provide a separate way to return to the same place in Home. No launcher, viewer or service ships with this change. The desktop Atlas and Files work remains first.
 
 **Integration checks.** Root `npm run verify`, relative links and staged whitespace passed for this documentation change. The first proof still needs a real remote in the [OS session](os/poc/session) and a desktop test of full-screen focus and return. Keep Jellyfin Web unmodified and verify the same behavior with Kiwix.
@@ -13,8 +19,6 @@
 **Checks.** Passed 184 owner, browser and service tests, three root checks, 31 Python tests, device configuration offscreen and ad hoc Mac smoke tests. Both photo journeys, collection, folder and graph checks, 100K Files history, real local owner restart, 1.6M pause and resume, 3.2M motion and filtered return passed. Keep both motion modes. No release.
 
 **First page.** Compare open, home-route and first separately with `--first-rows --type-pages`. The base cost moved to first dependent use. Cold Qt must run on a separate closed fixture before the probe populates its cache. Only the private preparation signal extends the normal navigation timeout. Keep the exact-count measurements alongside the new row-first check. Avoid overlapping exposed trials.
-
-**Next.** Finish desktop Atlas and Files before new Parity work. Break up the blocking base build and bound outstanding count work, then check very wide folders, access changes, interrupted edits and focused performance. Continue through the Atlas coverage table before adapting the clients with Parity, finishing Migrate and connecting Gyro AI. Leave live accounts, merges and releases to Daniel.
 
 **December 19 · Atlas collection grids and owner recovery.** See [collection controls](apps/home-desktop/README.md#saved-in-atlas) and [Atlas coverage](ROADMAP.md#atlas-design-coverage). On Qt desktop, Back restores the collection layout, sort, zoom, filter, selection and offset. After a local API exit while browsing, Back exposes Retry. Retry reopens the same Home with fresh panes and clears transient navigation history. It never repeats an uncertain write.
 

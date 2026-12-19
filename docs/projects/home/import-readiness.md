@@ -96,7 +96,7 @@ Two separate 10M Qt trials measured input through the first frame with a correct
 
 ### Home before Atlas is ready
 
-**December 19, 2026 · Qt desktop.** Home, Apps and Library can now show their first four direct children before Atlas has a valid index. The local owner checks access to the destination and resolves its children from the live graph. A valid index is still reused. After a miss, the first operation that needs the full projection pays the build cost. This can still stall the owner for tens of seconds. The Qt shell shows **Preparing Atlas…** for a long build and retains its normal 10-second navigation deadline outside that operation.
+**December 19, 2026 · Qt desktop.** Home, Apps and Library can now show their first four direct children before Atlas has a valid index. The local owner checks access to the destination and resolves its children from the live graph. A valid index is still reused. After a miss, the first operation that needs the full projection pays the build cost. Dependent requests can still wait tens of seconds. The [subsequent build changes](#shell-navigation-during-an-atlas-rebuild) let some other requests proceed. The Qt shell shows **Preparing Atlas…** for a long build and retains its normal 10-second navigation deadline outside that operation.
 
 The [owner probe](../../../apps/home-desktop/tests/atlas-scale.cjs) now accepts `--first-rows` alongside `--type-pages`. It requests 24 results and then checks every returned row against the final page. The first title slice covers 4,096 entries. This trial had enough early matches to establish page one. Sparse searches can require the whole index. The probe drains the remaining slices without the UI's scheduling delays.
 
@@ -118,6 +118,17 @@ Each row measures its own operation in a single process per column. Node 22 ran 
 A new broad query painted the first actionable row in 46.46 ms including debounce. Row 17 kept focus, position and its delegate as the count reached 288,000. In the separate 40-edit test that waits for exact counts, broad and single p95 were 58.39 and 55.43 ms. One broad query took 210.55 ms. First-page latency and completed-count latency are different measures.
 
 **Load sensitivity.** The cold filter trial overlapped other builds and Qt windows. It dropped to 5.46 swaps/s and all 40 edits exceeded 100 ms. In a repeat with a warm projection after the other onscreen journey, p95 was 48.67 ms for all files and 50.87 ms for CSV, with one CSV outlier at 121.97 ms. Neither run had focus. These timings cannot isolate the effects of window visibility, indexing and concurrent work. Repeat with focus and a controlled load on modest hardware before claiming sustained performance.
+
+### Shell navigation during an Atlas rebuild
+
+**December 19 · 1.6M synthetic file records on an M3 Pro.** Separate closed copies of the expanded 100K fixture contained 1,616,381 identities each. These runs test navigation. Only the additional 1,000-document trial below exercised the importer.
+
+- **During construction.** After the bundled owner's preparation signal, a local client alternated Home, Apps and Library over the private pipe, waiting 35 ms after each reply. All 270 completed before the branch. Median response was 22.45 ms, p95 68.53 ms, worst 1,053.67 ms. The branch took 20.56 s. The process used 13.20 CPU seconds and peaked at 145 MiB. This overlapped other testing. The [pipe regression](../../../tools/home-runtime/home.test.cjs) checks reply order and sparse row IDs. The [owner regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) interrupts construction and removes access before reopening.
+- **Separate API probe.** With `--first-rows --type-pages`, the first branch took 12.08 s, 11.28 CPU seconds and 132 MiB peak through that stage. On reopening, that branch took 1.31 ms. After the cold branch the first 24 title and CSV matches took 2.72 and 0.24 ms. Title indexing took another 2.81 s. Exact counts then took 31.79 and 10.42 ms. Cache and load differed between runs.
+- **Release Qt.** The locked, inactive window showed preparation at 453 ms and the branch at 25.35 s. Combined peak was 349 MiB. Qt and its child used 13.7% and 49.3% of one core during launch. During concurrent testing the first type-filter run fell to **6.21 swaps/s**. A warm repeat reached **120.01 swaps/s**, with p95 10.06 ms between swaps. Warm title search reached 120.01 swaps/s, p95 10.01 ms, with the first row visible at 47.89 ms and focus preserved. These runs do not establish a 60 fps floor or isolate the cause of the cold slowdown.
+- **Independent append trial.** Ten reads during the 1,000-document transfer saw the frozen membership. Pause at 500, restart, resume, title lookup and another restart passed. Peak RSS reached 193 MiB.
+
+The new path serves three built-in destinations between batches. Atlas, Files and edits still need an authorized complete projection. Reduce the remaining long statements and test a wide Library with focus on modest hardware.
 
 ### Files graph labels
 

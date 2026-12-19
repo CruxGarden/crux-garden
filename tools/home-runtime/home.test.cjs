@@ -5006,3 +5006,79 @@ test('source review interrupted during a Dropbox list survives a process exit wi
     await home.close();
   }
 });
+test(
+  'the Qt pipe returns Home and Apps while a cold Atlas build keeps dependent reads waiting',
+  { timeout: 30000 },
+  async (t) => {
+    const dir = fs.mkdtempSync(join(tmpdir(), 'build-pipe-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const home = await startHome(runtime, dir);
+    const { ids } = await home.navigate({ op: 'hello', id: 1, v: 1 });
+    await home.close();
+    const db = await require(runtime).LocalGraphRuntime.open(
+      join(dir, 'files.db'),
+    );
+    try {
+      // A sparse rowid sequence exercises keyset boundaries in both directions.
+      await db.run(
+        `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<13000)
+ INSERT INTO cruxes(rowid,id,slug,title,kind,author_id,home_id,meta,created,updated)
+ SELECT 100000+i*5, 'item-'||i,'item-'||i,'Title '||i,'page',author_id,home_id,'{}',created,updated
+ FROM n CROSS JOIN cruxes WHERE id=?`,
+        [ids.library],
+      );
+      await db.run(
+        `INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,created,updated)
+ SELECT 'edge-'||id,?,id,'garden','membership',author_id,home_id,created,updated FROM cruxes WHERE rowid>100000`,
+        [ids.library],
+      );
+    } finally {
+      await db.close();
+    }
+    const child = require('node:child_process').spawn(
+      process.execPath,
+      ['--jitless', join(runtime, 'home.cjs'), dir, 'off', 'home'],
+      { stdio: ['pipe', 'pipe', 'ignore'] },
+    );
+    const closed = require('node:events').once(child, 'close');
+    t.after(async () => {
+      child.stdin.end();
+      await closed;
+    });
+    const stream = require('node:readline')
+      .createInterface({ input: child.stdout })
+      [Symbol.asyncIterator]();
+    const next = async () => JSON.parse((await stream.next()).value);
+    const send = (id, op, extra = {}) =>
+      child.stdin.write(
+        JSON.stringify({ navigation: { op, id, v: 1, ...extra } }) + '\n',
+      );
+    assert.ok((await next()).web);
+    send(1, 'map', { windowed: true, focus: ids.library });
+    assert.equal((await next()).atlasBuilding, true);
+    send(2, 'open', { gardenId: ids.home });
+    send(3, 'open', { gardenId: ids.apps });
+    send(4, 'map', { windowed: true, focus: ids.library, offset: 12984 });
+    for (const [id, role] of [
+      [2, 'home'],
+      [3, 'apps'],
+    ]) {
+      const { navigation } = await next();
+      assert.equal(navigation?.id, id);
+      assert.equal(navigation.result.role, role);
+      assert.equal(navigation.result.status, 'ready');
+    }
+    assert.equal((await next()).atlasBuilding, false);
+    const first = (await next()).navigation;
+    assert.equal(first.id, 1);
+    // The existing Files link follows the 13,000 membership rows.
+    assert.equal(first.result.window.total, 13001);
+    assert.equal(first.result.window.ids[0], 'item-1');
+    const last = (await next()).navigation;
+    assert.equal(last.id, 4);
+    assert.deepEqual(last.result.window.ids.slice(-2), [
+      'item-13000',
+      ids.files,
+    ]);
+  },
+);

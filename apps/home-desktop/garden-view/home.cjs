@@ -624,7 +624,10 @@ async function startHome(
     url: origin + '/#' + key,
     request,
     concurrent: true,
+    openDuringBuild: owner.openDuringBuild,
     navigate: (packet) => {
+      const early = owner.openDuringBuild(packet);
+      if (early) return early;
       if (
         ['hello', 'open', 'map', 'atlasPreview'].includes(packet.op) ||
         (packet.op === 'atlasSaved' &&
