@@ -19,7 +19,7 @@ async function identity(path, directory = false) {
     .digest('hex');
 }
 
-async function review(db, scope, job) {
+async function review(db, scope, job, remote) {
   const physical = await identity(job.root, true);
   const source = job.cloud?.source ?? physical;
   const counts = (job.incoming = {
@@ -77,7 +77,11 @@ async function review(db, scope, job) {
         [job.destination, scope.homeId, scope.authorId, scope.homeId],
       );
     }
+    const history = job.cloud
+      ? await require('./dropbox.cjs').pathHistory(db, scope, source)
+      : null;
     return {
+      links: history?.links,
       async include(file) {
         const object = file.incoming.object;
         const inserted = await db.run(
@@ -88,17 +92,22 @@ async function review(db, scope, job) {
           throw Error(
             'The same file has multiple links in this folder. Use a one-time import.',
           );
+        const path = file.incoming.pathKey ?? file.path;
         const prior = await db.get(
-          'SELECT count(*) n, max(version=?) same, max(held) held FROM temp.incoming_known WHERE object=?',
-          [file.incoming.dropboxHash ?? file.sha256, object],
+          'SELECT count(*) n, max(version=?) same, max(held) held, max(path=?) atPath FROM temp.incoming_known WHERE object=?',
+          [file.incoming.dropboxHash ?? file.sha256, path, object],
         );
-        if (
+        const removed =
           prior.held ||
           (await db.get(
-            'SELECT 1 FROM temp.incoming_known WHERE path=? AND held=1 LIMIT 1',
-            [file.incoming.pathKey ?? file.path],
-          ))
-        ) {
+            'SELECT object FROM temp.incoming_known WHERE path=? AND held=1 LIMIT 1',
+            [path],
+          ));
+        const issue = history
+          ? await history.classify(file, prior, removed)
+          : undefined;
+        if (issue) remote.issues.push({ kind: issue, path: file.path });
+        if (removed || issue === 'held') {
           counts.held++;
           return false;
         }
@@ -106,8 +115,10 @@ async function review(db, scope, job) {
           counts.unchanged++;
           return false;
         }
-        if (prior.n) counts.changed++;
-        else counts.added++;
+        if (prior.n) {
+          remote?.issues.push({ kind: 'changed', path: file.path });
+          counts.changed++;
+        } else counts.added++;
         return true;
       },
       source,

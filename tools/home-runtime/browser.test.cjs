@@ -451,6 +451,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
   batch('private-cursor', [
     file('d', 'Dawn.txt', 'First light'),
     file('r', 'Rain.txt', 'Water on the leaves'),
+    { '.tag': 'deleted', path_lower: '/private-deletion.txt' },
   ]);
   const home = await startHome(process.env.HOME_RUNTIME, dir, {
     dropboxSignIn: config,
@@ -493,10 +494,13 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
     value: { folder: 'dropbox' },
   });
   assert.ifError(plan.error);
+  assert.equal(plan.migration.cloud.issue.path, 'private-deletion.txt');
   const files = page.getByRole('region', { name: 'Files' });
   const open = (name) => files.getByRole('button', { name }).first().click();
   assert.equal(
-    await page.getByText(/Dropbox|Dawn[.]txt|Rain[.]txt/).count(),
+    await page
+      .getByText(/Dropbox|Dawn[.]txt|Rain[.]txt|private-deletion/)
+      .count(),
     0,
   );
   assert.deepEqual(reads, []);
@@ -508,6 +512,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
     value: {
       approve: plan.migration.cloud.review,
       downloadBytes: plan.migration.bytes,
+      keepLocal: true,
     },
   });
   assert.ifError(copied.error);

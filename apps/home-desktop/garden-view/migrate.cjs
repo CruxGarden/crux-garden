@@ -297,7 +297,9 @@ async function inspect(
     hashes.push(writePage(stage, 'page-' + hashes.length, entries));
     entries = [];
   }
-  const updates = checking ? await incoming.review(db, scope, job) : null;
+  const updates = checking
+    ? await incoming.review(db, scope, job, remote)
+    : null;
   let reviewedBytes = 0;
   if (updates) job.visited = 0;
   try {
@@ -402,6 +404,10 @@ async function inspect(
       if (remote) {
         stage ??= staging(profile, job);
         job.cloud.physical = updates.physical;
+        // Keep issue names out of persistent checkpoints. Commit only the
+        // verified digest pairs, without rewriting them for every copied file.
+        Object.defineProperty(job, 'issues', { value: remote.issues });
+        job.cloud.links = writePage(stage, 'links', updates.links);
         job.space = budget(profile, job.length, 2 * job.bytes);
         if ((await dropbox.account(remote.client)) !== job.cloud.source)
           throw Error('Reconnect Dropbox.');
@@ -536,6 +542,11 @@ async function prepareDropbox(job, dir, stage, client, service, signal) {
   return true;
 }
 
+async function finishDropbox(db, scope, dir, job) {
+  const links = readPage(staging(dir, job), 'links', job.cloud.links);
+  await dropbox.finish(db, scope, job.cloud, links);
+}
+
 async function transfer({
   job,
   db,
@@ -553,6 +564,9 @@ async function transfer({
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
     throw Error('Invalid migration checkpoint.');
   const stage = staging(dir, job);
+  // Refuse a damaged review before downloading or publishing any originals.
+  // Recheck at commit as well, since transfers can span several launches.
+  if (job.cloud) readPage(stage, 'links', job.cloud.links);
   if (job.cloud && !job.cloud.ready) {
     await db.putSetting(key, JSON.stringify(job));
     await db.removeSetting(draftKey);
@@ -712,7 +726,7 @@ async function transfer({
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
   if (job.receipt) await db.putSetting(receiptKey(job), job.job);
-  if (job.cloud) await dropbox.finish(db, scope, job.cloud);
+  if (job.cloud) await finishDropbox(db, scope, dir, job);
   await watch?.reviewed(job);
   await db.removeSetting(key);
   cleanup(dir, job);
@@ -761,6 +775,7 @@ async function inspectDropbox(
 }
 module.exports = {
   inspectDropbox,
+  finishDropbox,
   draftKey,
   discardDraft,
   key,

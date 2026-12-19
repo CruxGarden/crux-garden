@@ -384,6 +384,12 @@ async function openFiles(
                     more: job.cloud.more,
                     restarted: job.cloud.restarted,
                     removed: job.cloud.removed,
+                    ...(job.cloud.blocked
+                      ? { blocked: job.cloud.blocked }
+                      : {}),
+                    ...(!pending && job.issues?.length
+                      ? { issue: issueAt(job, 0) }
+                      : {}),
                   }
                 : undefined,
               destination: rowIds
@@ -767,7 +773,31 @@ async function openFiles(
       if (undo.length > 50) undo.shift();
       redo.length = 0;
     }
+    function issueAt(job, index) {
+      return { ...job.issues[index], index, total: job.issues.length };
+    }
     async function request(msg, signal) {
+      // One private review entry per request. Never refresh the file tree,
+      // invalidate a draft or resend the inventory just to page through names.
+      if (msg.op === 'dropboxIssue') {
+        const index = msg.value?.index;
+        if (
+          msg.browser ||
+          msg.id !== root ||
+          msg.revision !== revision ||
+          pending ||
+          !staged?.cloud ||
+          msg.value?.review !== staged.job ||
+          !Number.isSafeInteger(index) ||
+          index < 0 ||
+          index >= staged.issues.length
+        )
+          return {
+            revision,
+            error: 'This review is unavailable. Check Dropbox again.',
+          };
+        return { revision, review: staged.job, issue: issueAt(staged, index) };
+      }
       // Desktop reads and edits stay scoped even when a browser has also
       // requested a complete snapshot from this owner.
       if (!msg.windowed) return edit(msg, signal);
@@ -1006,11 +1036,7 @@ async function openFiles(
                 store,
                 { db, capacity, scope },
               );
-            } catch (e) {
-              if (e?.code === 'DROPBOX_EXPORT_REQUIRED')
-                throw Error(
-                  'This Dropbox batch includes a document that needs a separate export. No files were copied. Try a downloaded folder instead.',
-                );
+            } catch {
               throw Error(
                 'Could not verify the Dropbox page. Check the connection, source and free space, then try again.',
               );
@@ -1041,6 +1067,10 @@ async function openFiles(
           if (job.previous) throw Error('This export was already imported.');
           if (job.cloud) {
             requireOk(!msg.browser && dropboxClient && !msg.value?.watch);
+            requireOk(
+              !job.cloud.blocked,
+              'These documents need a separate export. Cancel and choose a downloaded folder.',
+            );
             try {
               requireOk(
                 (await dropbox.account(dropboxClient)) === job.cloud.source,
@@ -1060,7 +1090,7 @@ async function openFiles(
                 'Review removals and keep local copies before continuing.',
               );
             if (!job.count) {
-              await dropbox.finish(db, scope, job.cloud);
+              await migration.finishDropbox(db, scope, dir, job);
               await migration.discardDraft(db, dir, job.job);
               staged = null;
               return answer(root);

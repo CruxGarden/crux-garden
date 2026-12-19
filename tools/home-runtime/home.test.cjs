@@ -1496,7 +1496,10 @@ test('a reviewed Dropbox page becomes ordinary Library files in the packaged Hom
     async list() {
       calls++;
       return {
-        entries: [entry],
+        entries: [
+          entry,
+          { '.tag': 'deleted', path_lower: '/only-for-owner.txt' },
+        ],
         has_more: false,
         cursor: 'unpublished-cursor',
       };
@@ -1521,9 +1524,21 @@ test('a reviewed Dropbox page becomes ordinary Library files in the packaged Hom
   assert.ifError(reviewed.error);
   assert.equal(reviewed.migration.cloud.provider, 'Dropbox');
   assert.equal((await get()).items.length, initial.items.length);
+  assert.equal(reviewed.migration.cloud.issue.path, 'only-for-owner.txt');
+  const detail = await post({
+    ...request,
+    op: 'dropboxIssue',
+    value: { review: reviewed.migration.cloud.review, index: 0 },
+  });
+  assert.ok(detail.status >= 400);
+  assert.doesNotMatch(
+    JSON.stringify(await get()),
+    /only-for-owner|unpublished-cursor|privateAccount/,
+  );
   const value = {
     approve: reviewed.migration.cloud.review,
     downloadBytes: body.length,
+    keepLocal: true,
   };
   assert.ok((await post({ ...request, op: 'migrate', value })).status >= 400);
   assert.equal(reads, 0);

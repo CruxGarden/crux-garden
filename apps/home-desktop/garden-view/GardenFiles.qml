@@ -260,7 +260,13 @@ Item {
         apply(signingIn || dropboxConnected ? "disconnectDropbox":"connectDropbox",0,null)
     }
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
+    readonly property var reviewIssue:job?.cloud?.issue ?? null
+    function showIssue(index) {
+        if(reviewIssue && index>=0 && index<reviewIssue.total)
+            apply("dropboxIssue",0,{review:job.cloud.review,index:index})
+    }
     function confirmCopy() {
+        if(job?.cloud?.blocked) return
         const approval=job?.cloud && !job.started ?
             {approve:job.cloud.review,downloadBytes:job.bytes,keepLocal:keepLocal} : null
         apply("migrate",folder,approval)
@@ -442,6 +448,12 @@ Item {
             if (ui.command==="folders") {
                 if (reply.error) { sheet.close(); ui.toast(reply.error); ui.externalChange=true }
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
+                return
+            }
+            if (ui.command==="dropboxIssue") {
+                if (reply.error) ui.notice=reply.error
+                else if (reply.review===ui.job?.cloud?.review && reply.revision===ui.revision)
+                    ui.job=Object.assign({},ui.job,{cloud:Object.assign({},ui.job.cloud,{issue:reply.issue})})
                 return
             }
             if (ui.command==="gyro") { ui.showShortcut(reply); return }
@@ -1364,9 +1376,10 @@ Item {
                     if(!s)return ""
                     if(ui.job.cloud) {
                         const c=ui.job.cloud
+                        if (c.blocked) return "Some documents need a separate export. Nothing in this batch will download. Choose an extracted export folder instead."
                         return (c.restarted?"The previous check expired. We rescanned from the beginning.\n":"")+
                             s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied."+
-                            (c.removed?"\nRemoved in Dropbox · "+c.removed+". Local copies stay in Library.":"")+
+                            (c.removed?"\n"+c.removed+" removed in Dropbox. Local copies stay.":"")+
                             (s.held?"\nSkipped after local removal · "+s.held+". Trash stays untouched.":"")+
                             (c.more?"\nMore files remain. Review Dropbox again after this batch.":"")
                     }
@@ -1377,11 +1390,55 @@ Item {
                         (ui.job.count?"\nNew and changed files go in a separate folder. Nothing is overwritten.":"")
                 }
             }
+            Rectangle {
+                visible:!!ui.reviewIssue; width:review.availableWidth
+                radius:ui.theme.radius; color:ui.theme.well
+                height:issueBody.implicitHeight+28
+                Column {
+                    id:issueBody; x:14; y:14; width:parent.width-28; spacing:6
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        text:ui.reviewIssue ? ({
+                            held:"Skipped after local removal",
+                            changed:"Changed in Dropbox · Copy separately",
+                            moved:"Moved in Dropbox · Keep local name",
+                            removed:"Removed in Dropbox · No local deletion",
+                            export:"Separate export required"
+                        })[ui.reviewIssue.kind] : ""
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.WrapAnywhere
+                        text:ui.reviewIssue?.path ?? ""
+                    }
+                    Row {
+                        visible:(ui.reviewIssue?.total ?? 0)>1
+                        width:parent.width
+                        Btn {
+                            objectName:"previousDropboxIssue"
+                            id:earlierIssue; hint:"Previous change"; text:parent.width<290?"Prev":"Previous"
+                            enabled:!ui.busy && (ui.reviewIssue?.index ?? 0)>0
+                            quiet:!enabled
+                            onClicked:ui.showIssue(ui.reviewIssue.index-1)
+                        }
+                        Ink {
+                            width:parent.width-earlierIssue.width-laterIssue.width; height:44; horizontalAlignment:Text.AlignHCenter
+                            text:ui.reviewIssue ? (ui.reviewIssue.index+1)+" of "+ui.reviewIssue.total : ""
+                        }
+                        Btn {
+                            objectName:"nextDropboxIssue"
+                            id:laterIssue; hint:"Next change"; text:"Next"; width:earlierIssue.width
+                            enabled:!ui.busy && !!ui.reviewIssue && ui.reviewIssue.index+1<ui.reviewIssue.total
+                            quiet:!enabled
+                            onClicked:ui.showIssue(ui.reviewIssue.index+1)
+                        }
+                    }
+                }
+            }
             Ink {
                 visible:!!ui.job?.cloud && !!ui.job?.count
                 width:review.availableWidth; wrapMode:Text.Wrap
-                text:ui.job?.cloud ? "Download · "+(ui.job.bytes<1048576 ? ui.job.bytes.toLocaleString(Qt.locale(),"f",0)+" bytes" : ui.spaceLabel(ui.job.bytes))+
-                    " in this batch. Data charges may apply. New copies go in a separate folder. Nothing is overwritten." : ""
+                text:ui.job?.cloud ? "Download "+(ui.job.bytes<1048576 ? ui.job.bytes.toLocaleString(Qt.locale(),"f",0)+" bytes" : ui.spaceLabel(ui.job.bytes))+
+                    " to a new folder in Library. Data charges may apply." : ""
             }
             Ink {
                 visible:!!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
@@ -1389,14 +1446,14 @@ Item {
             }
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap
-                visible:!ui.job?.incoming || !!ui.job?.count
+                visible:!ui.job?.incoming || (!ui.job?.cloud && !!ui.job?.count)
                 text:(ui.job?.count||0)+(ui.job?.count===1?" file":" files")
                      +(ui.job?.previous?" in this export":" into "+(ui.job?.destination||""))
             }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary
                 wrapMode:Text.WrapAnywhere
-                visible:!!text
+                visible:!!text && !ui.reviewIssue
                 text:ui.job?ui.job.names.join("   ·   "):""
             }
             Ink {
@@ -1415,7 +1472,8 @@ Item {
             }
             Ink {
                 visible:!reviewBody.done && !!ui.job?.count; width:review.availableWidth; wrapMode:Text.Wrap
-                text:ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
+                text:ui.job?.cloud && ui.job.space ? ui.spaceLabel(ui.job.space.required)+" required, "+ui.spaceLabel(ui.job.space.available)+" free" :
+                     ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
             Ink {
                 visible:!!ui.job?.excluded; width:review.availableWidth; wrapMode:Text.Wrap
@@ -1450,7 +1508,7 @@ Item {
                 onClicked:ui.toggleDropbox()
             }
             Btn {
-                visible:!reviewBody.done && (!ui.job?.cloud || ui.dropboxConnected)
+                visible:!reviewBody.done && !ui.job?.cloud?.blocked && (!ui.job?.cloud || ui.dropboxConnected)
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":
                      ui.job?.cloud && !ui.job.started ?
@@ -1476,7 +1534,7 @@ Item {
             Btn {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
-                text:reviewBody.done?"Done":ui.job?.started?"Keep completed copies":"Cancel"
+                text:reviewBody.done || ui.job?.cloud?.blocked?"Done":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:ui.apply("cancel",ui.folder,null)
             }
           }

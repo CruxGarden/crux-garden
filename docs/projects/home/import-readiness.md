@@ -253,10 +253,16 @@ Missing entries in a partial page never imply deletion.
 
 A local removal also blocks a replacement with a different provider ID
 at the same imported path. This check ignores case and normalizes Unicode,
-including when a parent folder is in Trash. It covers paths recorded on
-copies. A remote rename without a new copy currently leaves no record
-of the new path. A later replacement at that new path may be offered as
-a new file. Review the proposed additions before approving a copy.
+including when a parent folder is in Trash. An approved rename with
+unchanged bytes records the new path without creating a duplicate. If
+a blocked replacement moves again, Home follows its identity. Restoring
+the original can clear the hold when the provider reports the file again.
+
+The [owner transaction](../../../tools/home-runtime/dropbox-page.patch)
+saves these associations with the cursor. A cancelled review, a damaged
+inventory or a failed cursor write cannot publish them. The index holds
+scoped digests and can grow as paths change. See [ADR 0107](../../adr/0107-home-cloud-review.md)
+for the trade-offs. Local restoration does not request a new provider scan.
 
 **Review before downloading.** The owner reads account and listing
 metadata, finds already copied versions and writes a private, bounded
@@ -266,6 +272,13 @@ the batch size, estimated space for staging and storage, and whether
 there are more pages. It distinguishes new and changed files, local
 exclusions and remote removals. The native approval must identify the
 review and its exact byte count. A changed review needs a new decision.
+
+Use **Previous** and **Next** to inspect remote removals, changed
+versions, moves without content changes and local exclusions. A blocked
+page lists the documents that need a separate export. **Done** dismisses
+the review without acknowledging that page. Imported folders and direct
+Dropbox checks have separate histories. Copying a downloaded export
+does not advance the Dropbox cursor.
 
 - **Download and copy** verifies each revision before and after the
   download, the response metadata, the Dropbox block digest and the
@@ -309,8 +322,29 @@ during download 301, before the first Library copy. Restart reused all
 These Mac trials used in-memory provider replies. Internet performance
 remains unmeasured.
 
-Before enabling sign-in for public builds, reconcile move events, unsupported
-formats and ambiguous replacements. Test the registered callback, actual
+Run the [move and replacement trial](../../../tools/home-runtime/dropbox-load.cjs)
+against a closed [100,000-file Atlas fixture](../../../apps/home-desktop/README.md#atlas-with-100000-files)
+with packed objects, before any other Dropbox trials. The script copies
+the fixture into a temporary profile. Use only generated data.
+
+```sh
+HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/dropbox-load.cjs "$trial"
+```
+
+With 100,000 existing originals on the Mac, the packaged service reviewed
+500 synthetic originals in 238 ms. After copying them, the next review
+detected 500 moves in 592 ms. We trashed the local folder. The next two
+reviews held all 500 replacements, including after reopening the service.
+Restoring the folder and replaying the original moves produced no further
+copies. These four follow-up reviews fetched zero payloads. One detail
+reply measured 176–177 bytes. Peak process RSS was 296 MiB. This run used
+the Home API and simulated Dropbox responses. It did not time Qt rendering
+or an internet connection.
+
+Before enabling sign-in for public builds, reconcile unsupported formats,
+ambiguous replacements and out-of-order events across pages. A blocked
+document can currently prevent the account from advancing past that page.
+Test the registered callback, actual
 browser launch and real provider behavior with an authorized test account.
 Keep credentials on the owner and out of inventories and browser replies.
 

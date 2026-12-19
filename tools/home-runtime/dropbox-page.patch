@@ -1,0 +1,33 @@
+--- a/graph-runtime.js
++++ b/graph-runtime.js
+@@ -817,6 +817,30 @@
+             .prepare('SELECT key, value FROM settings ORDER BY key')
+             .all().filter((row) => !(0, installation_settings_1.isCredentialSetting)(row.key))));
+     }
++    // Migrate publishes the path history and cursor in one owned transaction.
++    // Only scoped digests cross this boundary. Never load path history through listSettings.
++    commitDropboxPage(key, previous, cursor, links) {
++        const hash = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
++        if (typeof key !== 'string' || !/^files:dropbox:1:[0-9a-f]{64}$/.test(key) ||
++            typeof cursor !== 'string' || !cursor || cursor.length > 8192 ||
++            !Array.isArray(links) || links.length > 4000 ||
++            !links.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(hash)))
++            throw new Error('Invalid Dropbox checkpoint.');
++        const captured = structuredClone(links);
++        return this.enqueue(() => this.withConnection(connection => connection.transaction(() => {
++            const last = connection.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? null;
++            if (last === cursor) return;
++            if (last !== previous) throw new Error('Another Dropbox check completed. Review the page again.');
++            if (captured.length) {
++                connection.exec(`CREATE TABLE IF NOT EXISTS files_dropbox_paths (
++                    source TEXT NOT NULL, token TEXT NOT NULL, original TEXT NOT NULL,
++                    PRIMARY KEY (source, token, original)) WITHOUT ROWID`);
++                const insert = connection.prepare('INSERT OR IGNORE INTO files_dropbox_paths(source,token,original) VALUES (?,?,?)');
++                for (const [token, original] of captured) insert.run(key, token, original);
++            }
++            connection.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, cursor);
++        }).immediate()));
++    }
+     putSetting(key, value) {
+         if (typeof key !== 'string' || !key || typeof value !== 'string')
+             return Promise.reject(new Error('Use a setting key and a text value'));

@@ -34,9 +34,11 @@ const common = {
 };
 // Temporary Home extension to the pinned local API. Patch private copies
 // only, retaining the package's imports and original dependency provenance.
-const patches = ['batch-trash.patch', 'stream-import.patch'].map((name) =>
-  join(import.meta.dirname, name),
-);
+const patches = [
+  'batch-trash.patch',
+  'stream-import.patch',
+  'dropbox-page.patch',
+].map((name) => join(import.meta.dirname, name));
 const scratch = mkdtempSync(join(tmpdir(), 'home-runtime-'));
 const overrides = new Map();
 try {

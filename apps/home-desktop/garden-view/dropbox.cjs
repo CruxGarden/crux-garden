@@ -128,7 +128,10 @@ async function page(client, db, scope) {
     invalid();
   const portable = portablePathSet('Dropbox');
   const items = [],
-    seen = new Set();
+    issues = [],
+    blocked = [],
+    seen = new Set(),
+    live = new Set();
   let bytes = 0,
     removed = 0;
   for (const v of data.entries) {
@@ -140,6 +143,11 @@ async function page(client, db, scope) {
         v.path_lower.length > 2048
       )
         invalid();
+      const path = safeName(v.path_lower.slice(1));
+      // A delete followed by an addition can be a replacement. The opposite
+      // order would publish a file that is already gone. Do not guess.
+      if (live.has(path.normalize('NFC').toLowerCase())) invalid();
+      issues.push({ kind: 'removed', path });
       removed++;
       continue;
     }
@@ -156,11 +164,15 @@ async function page(client, db, scope) {
     seen.add(v.id);
     const name = safeName(v.path_display.slice(1));
     portable(name, tag === 'file');
+    // A later tombstone for an ancestor also invalidates its live children.
+    const segments = name.normalize('NFC').toLowerCase().split('/');
+    for (let i = 1; i <= segments.length; i++)
+      live.add(segments.slice(0, i).join('/'));
     if (tag === 'folder') continue;
-    if (v.is_downloadable === false)
-      throw Object.assign(Error('Separate export required.'), {
-        code: 'DROPBOX_EXPORT_REQUIRED',
-      });
+    if (v.is_downloadable === false) {
+      blocked.push({ kind: 'export', path: name });
+      continue;
+    }
     if (
       (v.is_downloadable !== undefined && v.is_downloadable !== true) ||
       typeof v.rev !== 'string' ||
@@ -185,8 +197,12 @@ async function page(client, db, scope) {
   }
   items.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
-    items,
+    // Keep the page atomic. An unsupported document never silently vanishes
+    // behind a successful download of its neighbors.
+    items: blocked.length ? [] : items,
+    issues: blocked.length ? blocked : issues,
     checkpoint: {
+      blocked: blocked.length,
       source,
       previous,
       cursor: data.cursor,
@@ -283,14 +299,68 @@ async function download(client, root, file, service, signal) {
     if (!reuse) await fs.rm(scratch, { force: true });
   }
 }
-// The serialized Home writer reaches here after read-back of the entire
-// page. A crash between this commit and clearing files:migrate:1 is safe.
-async function finish(db, scope, checkpoint) {
-  const { source, previous, cursor } = checkpoint;
-  const last = await current(db, scope, source);
-  if (last === cursor) return;
-  if (last !== previous)
-    throw Error('Another Dropbox check completed. Review the page again.');
-  await db.putSetting(key(scope, source), cursor);
+// A copied Crux already records its original path. A move with unchanged
+// bytes has no new Crux. Remember only these extra associations, using
+// digests so the index never contains filenames or remote identifiers.
+// An association is an exclusion only while its original is locally held.
+async function pathHistory(db, scope, source) {
+  const owner = key(scope, source);
+  const exists = await db.get(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_dropbox_paths'",
+  );
+  const links = [];
+  return {
+    links,
+    async classify(file, prior, removed) {
+      const { object, pathKey } = file.incoming;
+      const path = digest(owner, 'path', pathKey);
+      const identity = digest(owner, 'object', object);
+      let original = prior.held ? object : removed?.object;
+      if (!original && exists) {
+        const alias = await db.get(
+          `SELECT a.original FROM files_dropbox_paths a
+           WHERE a.source=? AND a.token IN (?,?) AND EXISTS (
+             SELECT 1 FROM temp.incoming_known k
+             WHERE k.object=a.original AND k.held=1
+           ) LIMIT 1`,
+          [owner, path, identity],
+        );
+        original = alias?.original;
+      }
+      if (original) {
+        // If a replacement subsequently moves too, follow its identity back
+        // to the same local removal. Restoring that original clears the hold.
+        if (original !== object) links.push([identity, original]);
+        if (!prior.atPath) links.push([path, original]);
+        return 'held';
+      }
+      if (prior.same && !prior.atPath) {
+        // A full relist can repeat a move that we already acknowledged.
+        if (
+          exists &&
+          (await db.get(
+            'SELECT 1 FROM files_dropbox_paths WHERE source=? AND token=? AND original=?',
+            [owner, path, object],
+          ))
+        )
+          return;
+        links.push([path, object]);
+        return 'moved';
+      }
+    },
+  };
 }
-module.exports = { personalIdentity, page, cached, download, account, finish };
+async function finish(db, scope, checkpoint, links) {
+  const { source, previous, cursor, blocked } = checkpoint;
+  if (blocked) throw Error('Export these documents before continuing.');
+  await db.commitDropboxPage(key(scope, source), previous, cursor, links);
+}
+module.exports = {
+  personalIdentity,
+  page,
+  cached,
+  download,
+  account,
+  pathHistory,
+  finish,
+};
