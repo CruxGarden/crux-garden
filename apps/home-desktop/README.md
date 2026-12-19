@@ -208,7 +208,7 @@ opens a draft at the root and waits for confirmation. No model runs.
    top menu for Favorites, sorting, Trash, Undo, Paste and Swap sides.
 4. Slide two fingers to pan, pinch to zoom and twist to orbit. Try Pause,
    Reset, Map only and Expand. Below 910 logical pixels use Map and Browse.
-   A large Garden shows a neighborhood of up to 80 pearls, 36 when compact.
+   The [large Garden trial](#large-garden-trial) uses lighter points for distant files.
    Search and browsing still reach the whole collection.
 5. Use the system shortcuts for New, Find, Copy, Cut, Paste, Undo and history.
    Arrow keys navigate the grid. Space previews a Crux. F2 renames it.
@@ -343,5 +343,23 @@ The separate graphical checks use a fixed, disposable sample. In scratch,
 `--view-check --files` saves eight PNGs. Add `--compact-check` for 390 × 740.
 `--view-tour --files` streams 900 silent 1440 × 900 RGBA frames for 60 fps
 encoding. Omit `--files` to exercise the earlier tree demonstration. Keep
-generated media outside Git. Regular desktop, OS and Installer builds leave
-`HOME_GARDEN_VIEW` off.
+generated media outside Git. Service builds enable Garden View automatically.
+
+## Large Garden trial
+
+Use a separate desktop build directory and the service kit from the build instructions. Run from the monorepo root with Node 22.19 and Qt on the path. Keep the directory the [seed script](tests/seed-garden.cjs) prints. It creates a new private trial every time. The generated text files contain no personal content.
+
+```sh
+FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/seed-garden.cjs "$out"
+# Set trial to the printed absolute Garden-Trial-… directory.
+cmake -S apps/home-desktop -B "$out/atlas" -G Ninja -DKIT="$out/kit/src" \
+  -DCMAKE_BUILD_TYPE=Release -DHOME_GARDEN_TRIAL="$trial"
+cmake --build "$out/atlas" --target crux-home --parallel 4
+cmake --install "$out/atlas" --prefix "$out/atlas/installed"
+```
+
+Run the installed executable with the Qt libraries available. The test build pins the local directory at compile time. Keep it out of release packages. Press **B**, choose **Library → Field recordings → Aurora**, then **Fit**. Switch between 2D and 3D, pan, pinch and drag individual dots. Search for **First light** to find the same filename in 90 different folders. Try **Apps → Files** to preview a text file. Changes in this profile persist between launches.
+
+The script imports ten folders through the desktop migration service, closes the owner, reopens it and verifies 900 files, 100 Gardens, map identities and one file preview. Each file has a Crux, with its bytes stored as content. Directories on imported paths become Garden Cruxes. Empty directories are skipped. Home adds 13 protected destinations. A filter can refer to existing identities.
+
+The GPU view keeps a point per visible identity up to 1,536 rows with at most 128 branching or built-in nodes. It uses full delegates for up to 32 items near the selection, 16 in compact Files. Larger or more complex graphs and software rendering use a neighborhood of up to 80 pearls, 36 compact. The Files preview still accepts at most 500 files per review and 1,024 rows including the root. The owner and clients still load the full metadata projection. This trial tests drawing and navigation, not cloud-scale ingestion.

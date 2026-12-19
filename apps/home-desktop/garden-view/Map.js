@@ -117,7 +117,8 @@ function advance(s,dt) {
     while (s.elapsed>=1) {
         s.elapsed--
         if (s.held<0 && s.alpha<.001) { s.elapsed=0; break }
-        stepForce(s)
+        if (s.core) stepCluster(s)
+        else stepForce(s)
         changed=true
     }
     return changed
@@ -167,11 +168,12 @@ function neighborhood(rows,edges,focus,limit) {
 function project(s, yaw, pitch) {
     if (s.flat) yaw=pitch=0
     const ca=Math.cos(yaw), sa=Math.sin(yaw), cb=Math.cos(pitch), sb=Math.sin(pitch)
+    const distance=s.core || s.large ? 820 : 270
     const out=[]
     for (const p of s.nodes) {
         const x=p.x*ca+p.z*sa, z=p.z*ca-p.x*sa
         const depth=z*cb+p.y*sb
-        const k=270/(270-Math.min(150,depth))
+        const k=distance/(distance-Math.min(distance*5/9,depth))
         out[p.id]={x:x*k, y:(p.y*cb-z*sb)*k, z:depth*3, k}
     }
     return out
@@ -242,4 +244,87 @@ function labelSlots(nodes, focus, hover, width, height) {
         }
     }
     return result
+}
+
+// Keep the expensive force calculation on the branching structure. Each
+// terminal item still has its own position and hit target. Layout and colour
+// are independent of selection, so inspecting a leaf doesn't reshuffle Home.
+function topology(rows,edges,limit) {
+    if (rows.length<=limit || rows.length>1536) return null
+    const children=rows.map(()=>[]), ids=[0]
+    for (const e of edges) if (!e.link) children[e.from].push(e.to)
+    for (let k=0;k<ids.length;k++) for(const child of children[ids[k]]) ids.push(child)
+    if (ids.length<=limit) return null
+    const hubs=ids.filter(i=>children[i].length || rows[i].role)
+    if (!hubs.length || hubs.length>128) return null
+    const hubSet=new Set(hubs)
+    return {ids,edges,children,hubs,hubEdges:edges.filter(e=>hubSet.has(e.from)&&hubSet.has(e.to))}
+}
+
+function clustered(graph,dimensions,seed) {
+    const core=simulation(graph.hubs,graph.hubEdges,dimensions,seed)
+    core.large=true
+    for(let n=0;n<72;n++) stepForce(core)
+    const points=core.points.slice(), nodes=core.nodes.slice(), leaves=[]
+    for (const id of graph.hubs) {
+        const parent=points[id]
+        const group=graph.children[id].filter(i=>!points[i])
+        group.forEach((i,j)=>{
+            const a=j*Math.PI*(3-Math.sqrt(5))+id
+            const z=core.flat ? 0 : 1-2*(j+.5)/group.length
+            const r=core.flat ? 6*Math.sqrt(j+2) : 18*Math.max(1,Math.cbrt(group.length/14))
+            const t=r*Math.sqrt(1-z*z)
+            const dx=t*Math.cos(a), dy=t*Math.sin(a), dz=r*z
+            const p={id:i,x:parent.x+dx,y:parent.y+dy,z:parent.z+dz,
+                     dx,dy,dz,parent,vx:0,vy:0,vz:0}
+            nodes.push(p)
+            points[i]=p
+            leaves.push(p)
+        })
+    }
+    core.alpha=0
+    return {core,nodes,points,leaves,flat:core.flat,alpha:0,held:-1,elapsed:0}
+}
+
+function stepCluster(s) {
+    s.alpha=s.held<0 ? s.alpha*.93 : .12
+    s.core.held=s.held
+    if (s.held>=0 && !s.points[s.held].parent) s.core.alpha=Math.max(.12,s.core.alpha)
+    if (s.core.alpha>.001) {
+        stepForce(s.core)
+        s.alpha=Math.max(s.alpha,s.core.alpha)
+    }
+    for(const p of s.leaves) {
+        if(p.id===s.held) { p.vx=p.vy=p.vz=0; continue }
+        p.x+=(p.vx=.65*p.vx+.09*(p.parent.x+p.dx-p.x))
+        p.y+=(p.vy=.65*p.vy+.09*(p.parent.y+p.dy-p.y))
+        p.z+=(p.vz=.65*p.vz+.09*(p.parent.z+p.dz-p.z))
+    }
+}
+
+function detailIds(graph,current,matches,limit) {
+    const ids=new Set([current])
+    for (const e of graph.edges) {
+        if (e.to===current && !e.link) ids.add(e.from)
+    }
+    for (const e of graph.edges) {
+        if (ids.size>=limit) break
+        if (e.link && (e.to===current || e.from===current)) ids.add(e.to===current ? e.from : e.to)
+    }
+    for (const i of matches || graph.children[current] || []) {
+        if(ids.size>=limit) break
+        if (graph.ids.includes(i)) ids.add(i)
+    }
+    return Array.from(ids)
+}
+
+function closest(points,x,y,radius) {
+    let hit=-1, best=radius*radius
+    for (let i=0;i<points.length;i++) {
+        const p=points[i]
+        if (!p) continue
+        const dx=p.x-x,dy=p.y-y,d=dx*dx+dy*dy
+        if (d<best) { hit=i; best=d }
+    }
+    return hit
 }

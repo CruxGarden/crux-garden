@@ -137,3 +137,37 @@ test('the placement tree matches upstream d3-force-3d in both dimensions',()=>{
     assert.ok(Math.hypot(p.x-x,p.y-y,p.z-z)<1e-6);
   }
 });
+
+test('large map projects every visible identity while bounding forces and labels',()=>{
+  const {topology,clustered,detailIds,closest}=runInNewContext(readFileSync(dir+'Map.js','utf8')+
+    ';({topology,clustered,detailIds,closest})');
+  const many=[{parent:-1,garden:true}];
+  for(let i=0;i<100;i++) many.push({parent:i<10?0:1+i%10,garden:true});
+  for(let i=0;i<900;i++) many.push({parent:11+i%90});
+  many.push({parent:1,trashed:true},{parent:1001});
+  many[999].uses=[10];
+  const graph=topology(many,g.edges(many),80);
+  assert.equal(graph.ids.length,1001);
+  assert.equal(graph.hubs.length,101);
+  assert.equal(detailIds(graph,0,graph.ids,32).length,32);
+  assert.deepEqual([...detailIds(graph,999,null,32)],[999,many[999].parent,10]);
+  for(const dim of [2,3]) {
+    const sim=clustered(graph,dim);
+    assert.equal(sim.core.nodes.length,101);
+    const points=g.project(sim,.4,.3);
+    assert.equal(points.filter(Boolean).length,1001);
+    for(const id of graph.ids) assert.ok(Number.isFinite(points[id].x));
+    const target=points[999];
+    assert.equal(closest(points,target.x,target.y,8),999);
+    assert.equal(closest(points,1e6,1e6,8),-1);
+    g.pullNode(sim,999,40,30,.4,.3,target.k);
+    g.advance(sim,1/60);
+    assert.ok(Math.abs(g.project(sim,.4,.3)[999].x-target.x-40)<.001);
+    sim.held=-1;
+    for(let i=0;i<100;i++)g.advance(sim,1/60);
+    assert.ok(Math.abs(g.project(sim,.4,.3)[999].x-target.x)<.01);
+    assert.equal(g.advance(sim,1/60),false);
+  }
+  const deep=Array.from({length:200},(_,i)=>({parent:i-1}));
+  assert.equal(topology(deep,g.edges(deep),80),null);
+});

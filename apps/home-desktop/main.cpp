@@ -24,6 +24,7 @@
 #endif
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
+#include "garden-view/PearlField.h"
 #endif
 #ifdef HOME_NAVIGATION
 #include "navigation/GardenNavigation.h"
@@ -80,7 +81,14 @@ int main(int argc, char **argv) {
     if (qEnvironmentVariableIsEmpty("QSG_DISTANCEFIELD_ANTIALIASING"))
         qputenv("QSG_DISTANCEFIELD_ANTIALIASING", "gray");
     QGuiApplication app(argc, argv);
+#ifdef HOME_GARDEN_VIEW
+    qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
+#endif
+#ifdef HOME_GARDEN_TRIAL
+    app.setApplicationName("Crux Garden Atlas");
+#else
     app.setApplicationName("Crux Garden Home");
+#endif
     app.setApplicationVersion(HOME_VERSION);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
@@ -203,7 +211,7 @@ int main(int argc, char **argv) {
         || args.contains("--garden-view") || args.contains("--view-check")
         || args.contains("--view-tour") || args.contains("--files") || args.contains("--files-check"))
         return runGardenView(app, engine, args, controls);
-    const auto location=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto location=gardenDataLocation();
     const bool checkingNavigation=args.contains("--check-home-navigation");
     std::unique_ptr<QTemporaryDir> disposable;
     if (checkingNavigation) {
@@ -235,6 +243,9 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+#ifdef HOME_GARDEN_TRIAL
+    window->setTitle(QStringLiteral("Crux Garden Atlas · Test Garden"));
+#endif
 #ifdef HOME_SERVICE
     if (checkingNavigation) return checkHomeNavigation(engine, window, *navigation, session);
 #endif

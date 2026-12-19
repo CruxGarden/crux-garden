@@ -6,6 +6,15 @@
 #include <QThread>
 #include <memory>
 
+static QString gardenDataLocation() {
+#ifdef HOME_GARDEN_TRIAL
+    const QString path=QString::fromUtf8(HOME_GARDEN_TRIAL);
+    return QFile::exists(path+"/Home-v1/files.version") ? path : QString();
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+#endif
+}
+
 static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, const QStringList &args, FrameStats &controls)
 {
     QFile file(":/sample.json");
@@ -21,7 +30,7 @@ static int runGardenView(QGuiApplication &app, QQmlApplicationEngine &engine, co
     engine.rootContext()->setContextProperty("testWidth", compact ? 390 : 1440);
     engine.rootContext()->setContextProperty("testHeight", compact ? 740 : 900);
     const bool files = args.contains("--files");
-    const auto location = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto location = gardenDataLocation();
     const bool embedded = !files && !film && !check && !args.contains("--files-check")
                           && !args.contains("--garden-view");
     const bool verify = args.contains("--files-check") || args.contains("--home-files-check");

@@ -1,4 +1,5 @@
 import QtQuick
+import Crux.Map 1.0
 import QtQuick.Controls as C
 import "Map.js" as Graph
 import "Library.js" as Library
@@ -87,7 +88,9 @@ Rectangle {
     readonly property var route: Graph.path(rows,current)
     readonly property var tree: Graph.tree(rows,opened,search.text)
     readonly property var allEdges: Graph.edges(rows)
-    readonly property var nearbyMap: Graph.neighborhood(rows,allEdges,
+    readonly property var cluster: GraphicsInfo.api===GraphicsInfo.Software ? null :
+        Graph.topology(rows,allEdges,compactView?36:80)
+    readonly property var nearbyMap: cluster || Graph.neighborhood(rows,allEdges,
         rows.length<=(compactView?36:80)?0:current,compactView?36:80)
     readonly property var edges: nearbyMap.edges
     readonly property var mapIds: nearbyMap.ids
@@ -125,13 +128,14 @@ Rectangle {
             plane=space=null
         }
         const seed=flat && space ? Graph.project(space,yaw,pitch) : null
-        const next=Graph.simulation(mapIds,edges,dimensions,seed)
+        const next=cluster ? Graph.clustered(cluster,dimensions,seed) :
+                           Graph.simulation(mapIds,edges,dimensions,seed)
         // Start beyond the tightly packed initial spiral. Let the rest
         // converge in real time, except in fixed captures and reduced motion.
-        const warm=immediate || paused ? 120 : 55
+        const warm=cluster ? 0 : immediate || paused ? 120 : 55
         for (let n=0;n<warm;n++) Graph.stepForce(next)
         if (!flat && !oriented && mapIds.length>1) {
-            const start=Graph.opening(next,(width-gutter)/Math.max(1,height-150))
+            const start=Graph.opening(next.core || next,(width-gutter)/Math.max(1,height-150))
             yaw=start.yaw
             pitch=start.pitch
             oriented=true
@@ -157,7 +161,7 @@ Rectangle {
     }
     function zoomAt(factor,x=centerX,y=centerY) {
         if (!isFinite(factor) || factor<=0) return
-        const next=Math.max(.3,Math.min(8,zoom*factor))
+        const next=Math.max(.3,Math.min(cluster ? 24 : 8,zoom*factor))
         if (next===zoom) return
         const ratio=next/zoom
         moveCamera((1-ratio)*x,(1-ratio)*y,ratio)
@@ -320,21 +324,23 @@ Rectangle {
         if (!bounds) {
             const all=Graph.frame(projected,mapIds)
             pivot=overview || current===0 || flat ? null : {
-                nodes:[Object.assign({},layout.points[current])],
+                large:!!cluster, nodes:[Object.assign({},layout.points[current])],
                 origin:Qt.point(projected[current].x,projected[current].y)
             }
             if (overview || current===0) bounds=all
             else {
                 // On selection, fit this branch, its way back and any
                 // visible Grafts. Freeze the frame until the next action.
-                const ids=mapIds.filter(i=>directChild(i) || i===current || i===rows[current].parent)
+                const parent=rows[current].parent
+                const includeParent=!cluster || !cluster.children[current]?.length
+                const ids=mapIds.filter(i=>directChild(i) || i===current || (includeParent && i===parent))
                 if (links) for (const e of relations) ids.push(e.from===current ? e.to : e.from)
                 const local=Graph.frame(projected,ids)
                 const x=.75*local.x+.25*projected[current].x
                 const y=.75*local.y+.25*projected[current].y
                 // Limit the approach on a leaf and leave room for labels.
-                bounds={x,y, w:Math.max(all.w*.64,zoom*(local.w+2*Math.abs(local.x-x))),
-                             h:Math.max(all.h*.64,zoom*(local.h+2*Math.abs(local.y-y)))}
+                bounds={x,y, w:Math.max(all.w*(cluster ? .075 : .64),zoom*(local.w+2*Math.abs(local.x-x))),
+                             h:Math.max(all.h*(cluster ? .075 : .64),zoom*(local.h+2*Math.abs(local.y-y)))}
             }
         }
         unit=zoom*Math.min(6*Math.max(.55,fit),roomX/Math.max(1,bounds.w),roomY/Math.max(1,bounds.h))
@@ -345,18 +351,21 @@ Rectangle {
         const framingY=unit*((aim ? pivot.origin.y-aim.y : 0)-bounds.y)
         const blend=movingView && !immediate && delta>0 && grabbed<0 ?
             1-Math.exp(-delta/mood.speed) : 1
-        movingView=false
+        const last=screenPoints, factor=unit, cx=centerX+panX+framingX, cy=centerY+panY+framingY
+        let moving=false
         for (const i of mapIds) {
             const p=projected[i]
-            p.x=p.x*unit+centerX+panX+framingX
-            p.y=p.y*unit+centerY+panY+framingY
-            const from=screenPoints[i] || screenPoints[rows[i].parent]
-            if (blend===1 || !from) continue
+            p.x=p.x*factor+cx
+            p.y=p.y*factor+cy
+            if (blend===1) continue
+            const from=last[i] || last[rows[i].parent]
+            if (!from) continue
             if (Math.abs(p.x-from.x)+Math.abs(p.y-from.y)>.25 || Math.abs(p.z-from.z)>.25) {
-                movingView=true
+                moving=true
                 for (const k of ["x","y","k","z"]) p[k]=from[k]+(p[k]-from[k])*blend
             }
         }
+        movingView=moving
         screenPoints=projected
     }
     Component.onCompleted: {
@@ -607,6 +616,39 @@ Rectangle {
             const panel=win.sidePanel
             return panel && panel.visible && panel.contains(panel.mapFromItem(mapArea,x,y))
         }
+        readonly property var detail: win.cluster ?
+            Graph.detailIds(win.cluster,win.current,win.searchMatches,win.compactView?16:32) : win.mapIds
+        readonly property var threads: win.cluster ? win.edges.filter(e=>
+            (e.from===win.current || e.to===win.current) && detail.includes(e.from) && detail.includes(e.to)) : win.edges
+        // All distant items share a drawing surface. Only nearby names, pearl
+        // shaders and interactive controls need individual scene objects.
+        PearlField {
+            id:field
+            anchors.fill:parent
+            visible:!!win.cluster
+            function refresh() {
+                const graph=win.cluster, pts=win.screenPoints, rows=win.rows
+                if (!graph || pts.length!==rows.length) return
+                const matches=win.searchMatches ? new Set(win.searchMatches) : null
+                const scale=Math.sqrt(win.zoom), data=[], children=graph.children
+                for (let i=0;i<pts.length;i++) {
+                    const p=pts[i]
+                    if (!p) { data.push(0,0,0,-1,0); continue }
+                    const level=matches?.has(i) ? 2 : children[i].length ? 1 : 0
+                    const radius=(level===0 ? 2.2 : 4)*Math.max(.75,Math.min(1.6,p.k*scale))
+                    data.push(p.x,p.y,radius,rows[i].parent,level)
+                }
+                const ink=win.tones[1], light=win.tones[0], style=win.mood.graph
+                draw(data,Qt.alpha(ink,style.veil),Qt.alpha(ink,style.context),
+                     Qt.alpha(light,style.child),Qt.alpha(light,style.selected))
+            }
+            Connections {
+                target:win
+                function onScreenPointsChanged() { field.refresh() }
+                function onTonesChanged() { field.refresh() }
+                function onSearchMatchesChanged() { field.refresh() }
+            }
+        }
         PinchHandler {
             id:pinch
             target:null
@@ -623,6 +665,9 @@ Rectangle {
         }
         MouseArea {
             anchors.fill: parent
+            hoverEnabled:!!win.cluster
+            property int picked:-1
+            property bool hauling:false
             property real startX
             property real startY
             property bool pan
@@ -630,16 +675,32 @@ Rectangle {
             property real vx:0
             property real vy:0
             acceptedButtons:Qt.LeftButton|Qt.RightButton
-            cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            cursorShape:pressed ? Qt.ClosedHandCursor : win.hot>=0 ? Qt.PointingHandCursor : Qt.OpenHandCursor
+            onExited:if (win.cluster && !pressed) win.hot=-1
+            onCanceled:{ if (hauling) win.releaseNode(); picked=-1; hauling=false }
+            onClicked:if (picked>=0 && !hauling) win.choose(picked)
             onPressed: mouse=>{
                 win.stopOrbit()
+                hauling=false
+                picked=win.cluster && mouse.button===Qt.LeftButton ? Graph.closest(win.screenPoints,mouse.x,mouse.y,9) : -1
                 lastMove=Date.now(); vx=vy=0
                 startX=mouse.x; startY=mouse.y
                 pan=win.flat || (mouse.modifiers & Qt.ShiftModifier)!==0 || mouse.button===Qt.RightButton
             }
             onPositionChanged: mouse=>{
-                if (!pressed) return
+                if (!pressed) {
+                    if (win.cluster && !pinch.active && win.grabbed<0) win.hot=Graph.closest(win.screenPoints,mouse.x,mouse.y,9)
+                    return
+                }
+                if (pinch.active) return
                 const dx=mouse.x-startX, dy=mouse.y-startY
+                if (picked>=0) {
+                    if (!hauling && Math.hypot(dx,dy)<Qt.styleHints.startDragDistance) return
+                    hauling=true
+                    win.dragNode(picked,dx,dy)
+                    startX=mouse.x; startY=mouse.y
+                    return
+                }
                 if (pan) win.moveCamera(dx,dy)
                 else {
                     const now=Date.now(), dt=Math.max(8,now-lastMove)
@@ -652,7 +713,8 @@ Rectangle {
                 startX=mouse.x; startY=mouse.y
             }
             onReleased: {
-                if (!pan && !win.immediate && !win.paused && Date.now()-lastMove<64) {
+                if (hauling) win.releaseNode()
+                if (picked<0 && !pan && !win.immediate && !win.paused && Date.now()-lastMove<64) {
                     win.turnX=Math.max(-3,Math.min(3,vx))
                     win.turnY=Math.max(-3,Math.min(3,vy))
                 }
@@ -678,10 +740,10 @@ Rectangle {
             }
         }
         Repeater {
-            model:win.screenPoints.length===win.rows.length ? win.edges.length : 0
+            model:win.screenPoints.length===win.rows.length ? mapArea.threads.length : 0
             delegate: ShaderEffect {
                 required property int index
-                readonly property var edge:win.edges[index] || ({from:0,to:0,link:false})
+                readonly property var edge:mapArea.threads[index] || ({from:0,to:0,link:false})
                 readonly property var p:win.screenPoints[edge.from] || win.screenPoints[0]
                 readonly property var q:win.screenPoints[edge.to] || win.screenPoints[0]
                 readonly property bool hovered:win.hot===edge.from || win.hot===edge.to
@@ -706,6 +768,18 @@ Rectangle {
                 fragmentShader:"qrc:/thread.frag.qsb"
             }
         }
+        Label {
+            readonly property var point:win.screenPoints[win.hot]
+            visible:!!win.cluster && !!point && !mapArea.detail.includes(win.hot)
+            text:visible ? win.rows[win.hot]?.title || "" : ""
+            textFormat:Text.PlainText
+            elide:Text.ElideRight
+            width:Math.min(implicitWidth,win.width*.28)
+            x:Math.min(parent.width-width,Math.max(0,(point?.x||0)-width/2))
+            y:Math.max(0,(point?.y||0)-height-12)
+            padding:6; z:1600; font.pixelSize:15
+            Rectangle { anchors.fill:parent; z:-1; radius:height/2; color:win.mood.selected }
+        }
         readonly property var slotsById: {
             const nodes=[]
             for (let j=0;j<pearls.count;j++) {
@@ -718,7 +792,7 @@ Rectangle {
         }
         Repeater {
             id:pearls
-            model:win.screenPoints.length?win.mapIds:[]
+            model:win.screenPoints.length?mapArea.detail:[]
             delegate:Item {
                 id:node
                 visible:!fileMode || !Library.hidden(win.rows,index)
@@ -789,6 +863,8 @@ Rectangle {
                             const distance=x*x+y*y
                             const caption=name.slot && x>=name.x && x<=name.x+name.width &&
                                 y>=name.y && y<=name.y+name.height
+                            if (win.cluster) return caption || (distance<=pick.reach*pick.reach &&
+                                Graph.closest(win.screenPoints,node.x+x,node.y+y,Math.sqrt(distance)+.01)===node.index)
                             if (!caption && distance>pick.reach*pick.reach) return false
                             // Overlapping hit slop belongs to the closer center,
                             // even when the selected node is painted in front.

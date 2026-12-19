@@ -96,7 +96,7 @@ if(HOME_GARDEN_VIEW)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${filesPatch}")
   execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${filesPatch}"
     WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-  target_sources(crux-home PRIVATE garden-view/FileSession.h)
+  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/PearlField.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
     find_program(FILES_NODE node REQUIRED)
@@ -115,6 +115,16 @@ qt_add_shaders(crux-home glass PREFIX "/" BASE "${scene}"
 set(fonts "${KIT}/plasma-src/plasma-native/qml/fonts")
 qt_add_resources(crux-home faces PREFIX "/fonts" BASE "${fonts}"
   FILES "${fonts}/Outfit-Regular.ttf" "${fonts}/CormorantGaramond-Latin.ttf")
+# Developer builds can pin a throwaway Garden. Release builds never accept
+# a runtime path override or fall back to an existing personal installation.
+set(HOME_GARDEN_TRIAL "" CACHE PATH "Isolated directory from tests/seed-garden.cjs")
+if(HOME_GARDEN_TRIAL)
+  if(NOT HOME_SERVICE OR HOME_DEVICE OR NOT HOME_GARDEN_TRIAL MATCHES "/Garden-Trial-[a-zA-Z0-9]+$"
+     OR NOT EXISTS "${HOME_GARDEN_TRIAL}/Home-v1/files.version")
+    message(FATAL_ERROR "Use a freshly seeded desktop trial directory")
+  endif()
+  target_compile_definitions(crux-home PRIVATE HOME_GARDEN_TRIAL="${HOME_GARDEN_TRIAL}")
+endif()
 set(runtime bin)
 if(APPLE)
   enable_language(OBJCXX)
@@ -125,6 +135,10 @@ if(APPLE)
     MACOSX_BUNDLE_BUNDLE_NAME "Crux Garden Home"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+  if(HOME_GARDEN_TRIAL)
+    set_target_properties(crux-home PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER garden.crux.Atlas
+      MACOSX_BUNDLE_BUNDLE_NAME "Crux Garden Atlas")
+  endif()
   set(data "Crux Garden Home.app/Contents/Resources")
 elseif(HOME_DEVICE)
   # The update health service and boot probes identify this process by name.

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Large Garden trial.** The [desktop trial](apps/home-desktop/README.md#large-garden-trial) imports 900 files in 100 folders. Both Qt maps can show 1,013 identities in this installation. Preserve a minimum of 60 frames per second during interaction. For cloud migrations, page child and search results at the API, fetch content on demand, aggregate distant subtrees and test a 10,000-item mixed and wide collection before revisiting the 1,024-entry preview limit. Track cold opening, input latency and slow frames separately. Local test build only.
+
 **December 18 · Two force views.** The [native map](apps/home-desktop/README.md#one-home-installation) now supports 2D and 3D in Garden Map and Files. The visible neighborhood responds to a drag without issuing a file operation. Both views retain selection, hover, search and the Plasma atmosphere. Local preview only. Assess the controls on a physical trackpad and TV before release.
 
 **December 18 · Garden continuity.** Local Qt Home and device previews carry the weather into Garden Map and Files. [Panel motion](docs/projects/home/design/motion.md#route-motion) now follows trackpad displacement and interpolates between folder layouts. The local navigation check exercises both panels, four fixed weather settings and interrupted expansion.
