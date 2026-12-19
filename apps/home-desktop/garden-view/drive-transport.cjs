@@ -1,5 +1,6 @@
 // Private, read-only transport for an owner-issued session. node:https works
 // in the --jitless owner and never follows redirects or attaches cookies.
+const { ExportLimit } = require('./cloud-page.cjs');
 const scope = 'https://www.googleapis.com/auth/drive.readonly';
 const origin = 'https://www.googleapis.com/drive/v3';
 const denied = () => Error('Reconnect Google Drive with read access.');
@@ -187,6 +188,17 @@ async function connectDrive({
       res.destroy();
       throw invalid();
     }
+    if (res.statusCode === 403 && media && path.endsWith('/export')) {
+      const { error } = await parse(res, 32768);
+      if (
+        error?.code === 403 &&
+        Array.isArray(error.errors) &&
+        error.errors.length === 1 &&
+        error.errors[0]?.reason === 'exportSizeLimitExceeded'
+      )
+        throw new ExportLimit();
+      throw invalid();
+    }
     if (res.statusCode === 400 && path === '/files' && params.pageToken) {
       const reply = await parse(res, 32768);
       if (
@@ -207,7 +219,7 @@ async function connectDrive({
     }
     return res;
   }
-  async function json(path, params, checking = false) {
+  async function json(path, params, checking = false, signal) {
     if (
       !/^\/(?:about|files(?:\/[A-Za-z0-9_-]{1,256})?|changes(?:\/startPageToken)?)$/.test(
         path,
@@ -215,7 +227,7 @@ async function connectDrive({
       params.alt !== undefined
     )
       throw invalid();
-    const res = await open(path, params, false, undefined, checking);
+    const res = await open(path, params, false, signal, checking);
     return parse(res, 8 * 1024 * 1024);
   }
   async function read(path, params, signal) {
@@ -249,7 +261,7 @@ async function connectDrive({
       get retrySeconds() {
         return retrySeconds();
       },
-      json: (path, params) => json(path, params),
+      json: (path, params, signal) => json(path, params, false, signal),
       read,
       close,
     };

@@ -14,8 +14,22 @@ async function run(dir) {
       i % 10 ? '' : 'document',
     ),
   );
+  const limits = process.argv.includes('--limits');
+  const read = client.read;
   let folder;
-  for (const step of ['list', 'update', 'hold', 'replay']) {
+  const steps = limits
+    ? ['list', 'recover']
+    : ['list', 'update', 'hold', 'replay'];
+  for (const step of steps) {
+    // Reject only the original generated documents. Reopen the owner before
+    // offering smaller revisions so the pending list must survive a restart.
+    client.read =
+      limits && step === 'list'
+        ? async (path, query) => {
+            const response = await read(path, query);
+            return query.mimeType ? { ...response, size: 10000001 } : response;
+          }
+        : read;
     const home = await startHome(runtime, dir, { driveClient: client });
     try {
       const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
@@ -40,8 +54,36 @@ async function run(dir) {
       const hold = step === 'hold' || step === 'replay';
       if (step === 'hold')
         await send('trash', null, { id: folder, expectedParent: id });
+      const pending = async () => {
+        const report = await home.request({
+          op: 'driveExports',
+          id,
+          revision,
+          value: { index: 0 },
+        });
+        assert.ifError(report.error);
+        return report.total;
+      };
       if (step === 'list') pages.push({ files: initial });
-      else {
+      else if (step === 'recover') {
+        assert.equal(await pending(), 50);
+        pages.push(
+          delta(
+            ...initial.map((item, i) =>
+              i % 10
+                ? item
+                : file(
+                    item.id,
+                    item.name,
+                    'small ' + i,
+                    'document',
+                    undefined,
+                    '2',
+                  ),
+            ),
+          ),
+        );
+      } else {
         const batch = initial.slice();
         batch[0] = file(
           'record0',
@@ -59,15 +101,38 @@ async function run(dir) {
       const { migration } = await send('inspect', { folder: 'drive' });
       const reviewMs = Math.round(performance.now() - start);
       assert.equal(reads.length, before);
-      assert.equal(migration.count, step === 'list' ? 500 : hold ? 0 : 1);
+      const expected = {
+        list: 500,
+        update: 1,
+        hold: 0,
+        replay: 0,
+        recover: 50,
+      };
+      assert.equal(migration.count, expected[step]);
       assert.equal(migration.incoming.held, hold ? 500 : 0);
-      const result = await send('migrate', {
+      let result = await send('migrate', {
         approve: migration.cloud.review,
         downloadBytes: migration.bytes,
         formats: migration.cloud.formats,
         keepLocal: hold,
       });
+      let deferred = 0;
+      if (limits && step === 'list') {
+        const { cloud, count } = result.migration;
+        deferred = cloud.oversized;
+        assert.equal(deferred, 50);
+        assert.equal(count, 450);
+        assert.equal(
+          result.rows.some((r) => r.title === 'Google Drive'),
+          false,
+        );
+        result = await send('migrate', {
+          approve: cloud.review,
+          deferExports: deferred,
+        });
+      }
       assert.equal(result.migration, null);
+      if (limits) assert.equal(await pending(), deferred);
       assert.equal(reads.length, before + migration.count);
       if (step === 'list') {
         folder = result.rows.find(
@@ -80,7 +145,8 @@ async function run(dir) {
           step,
           reviewMs,
           held: migration.incoming.held,
-          copied: migration.count,
+          copied: migration.count - deferred,
+          deferred,
           totalReads: reads.length,
         }),
       );
@@ -90,7 +156,7 @@ async function run(dir) {
   }
   assert.deepEqual(
     requests.filter(([p]) => p === '/changes').map(([, q]) => q.pageToken),
-    ['baseline', 'update', 'hold'],
+    limits ? ['baseline'] : ['baseline', 'update', 'hold'],
   );
   console.log(
     'Peak RSS in MiB',

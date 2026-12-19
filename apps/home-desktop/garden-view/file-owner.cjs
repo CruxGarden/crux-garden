@@ -97,6 +97,18 @@ async function openFiles(
       authorId: settings['cruxgarden:local:authorId'],
       homeId: settings['cruxgarden:local:homeId'],
     };
+    const { cloudCheck } = require('./cloud-check.cjs');
+    const checks = {
+      drive: cloudCheck(
+        currentDrive,
+        migration.reader({ provider: 'drive' }).changed,
+      ),
+      dropbox: cloudCheck(
+        currentDropbox,
+        migration.reader({ provider: 'dropbox' }).changed,
+      ),
+    };
+    const checkFor = (cloud) => checks[cloud.provider ?? 'dropbox'];
     const watch = migration.folderWatch(db, scope, settings);
     const seedKey = 'files:seed:1';
     const seed = settings[seedKey] && JSON.parse(settings[seedKey]);
@@ -366,6 +378,10 @@ async function openFiles(
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
         watch: watch.summary(),
+        cloudChecks: {
+          drive: checks.drive.summary(),
+          dropbox: checks.dropbox.summary(),
+        },
         dropboxConnected: !!currentDropbox(),
         driveConnected: !!drive && !drive.closed,
         driveState: driveConnection?.state,
@@ -389,9 +405,18 @@ async function openFiles(
                     ...(job.cloud.formats?.length
                       ? { formats: job.cloud.formats }
                       : {}),
-                    review: job.job,
+                    review: job.cloud.sizeReview ?? job.job,
+                    ...(job.cloud.sizeReview
+                      ? {
+                          oversized: job.cloud.oversized,
+                          issue: issueAt(job, 0),
+                        }
+                      : {}),
                     downloading: !!pending && !job.cloud.ready,
                     more: job.cloud.more,
+                    ...(!pending && job.cloud.reviewNew
+                      ? { reviewNew: job.cloud.reviewNew }
+                      : {}),
                     restarted: job.cloud.restarted,
                     removed: job.cloud.removed,
                     ...(job.cloud.outstandingCount
@@ -787,6 +812,13 @@ async function openFiles(
       redo.length = 0;
     }
     function issueAt(job, index) {
+      if (job.cloud.sizeReview) {
+        try {
+          return migration.sizeIssue(dir, job, index);
+        } catch {
+          return undefined;
+        } // Keep a damaged review cancellable.
+      }
       return { ...job.issues[index], index, total: job.issues.length };
     }
     async function request(msg, signal) {
@@ -825,23 +857,28 @@ async function openFiles(
       }
       if (msg.op === 'dropboxIssue' || msg.op === 'driveIssue') {
         const index = msg.value?.index;
+        const job = pending ?? staged;
+        const review = job?.cloud?.sizeReview ?? job?.job;
         if (
-          msg.browser ||
-          msg.id !== root ||
-          msg.revision !== revision ||
-          pending ||
-          !staged?.cloud ||
-          (msg.op === 'driveIssue') !== (staged.cloud.provider === 'drive') ||
-          msg.value?.review !== staged.job ||
-          !Number.isSafeInteger(index) ||
-          index < 0 ||
-          index >= staged.issues.length
-        )
-          return {
-            revision,
-            error: 'This review is unavailable. Check the source again.',
-          };
-        return { revision, review: staged.job, issue: issueAt(staged, index) };
+          !msg.browser &&
+          msg.id === root &&
+          msg.revision === revision &&
+          job?.cloud &&
+          (!pending || job.cloud.sizeReview) &&
+          (msg.op === 'driveIssue') === (job.cloud.provider === 'drive') &&
+          msg.value?.review === review &&
+          Number.isSafeInteger(index) &&
+          index >= 0 &&
+          index <
+            (job.cloud.sizeReview ? job.cloud.oversized : job.issues.length)
+        ) {
+          const issue = issueAt(job, index);
+          if (issue) return { revision, review, issue };
+        }
+        return {
+          revision,
+          error: 'This review is unavailable. Check the source again.',
+        };
       }
       // Desktop reads and edits stay scoped even when a browser has also
       // requested a complete snapshot from this owner.
@@ -964,6 +1001,19 @@ async function openFiles(
           msg.revision === revision,
           'Files changed. Check the result before trying again.',
         );
+        if (msg.op === 'cloudCheck') {
+          const provider = msg.value?.provider;
+          requireOk(
+            !msg.browser &&
+              msg.id === root &&
+              !pending &&
+              !staged &&
+              (provider === 'drive' || provider === 'dropbox') &&
+              checks[provider].set(msg.value.enabled),
+            'Finish reviewing this account before changing automatic checks.',
+          );
+          return answer(root);
+        }
         if (
           [
             'connectDrive',
@@ -986,7 +1036,13 @@ async function openFiles(
               'Finish or cancel the pending sign-in first.',
             );
             await target.begin();
-          } else target.disconnect();
+          } else {
+            (target === driveConnection
+              ? checks.drive
+              : checks.dropbox
+            ).forget();
+            target.disconnect();
+          }
           return answer(root);
         }
         if (msg.op === 'discardGyro') return answer(root);
@@ -1092,6 +1148,7 @@ async function openFiles(
           if (service && scoped) dropModel();
           if (cloud) {
             try {
+              checks[provider].interrupt();
               staged = await migration.inspectCloud(
                 provider,
                 client,
@@ -1137,6 +1194,11 @@ async function openFiles(
           if (job.cloud) {
             const name = migration.label(job.cloud);
             requireOk(!msg.browser && client && !msg.value?.watch);
+            if (!pending && job.cloud.reviewNew)
+              requireOk(
+                msg.value?.reviewNew === job.cloud.reviewNew,
+                'Confirm the new files on this page before continuing.',
+              );
             if (!pending && job.cloud.formats?.length)
               requireOk(
                 JSON.stringify(msg.value?.formats) ===
@@ -1167,8 +1229,9 @@ async function openFiles(
                 msg.value?.keepLocal === true,
                 'Review removals and keep local copies before continuing.',
               );
-            if (!job.count) {
+            if (!job.count && !pending) {
               await migration.finishCloud(db, scope, dir, job);
+              checkFor(job.cloud).reviewed(job.cloud, client);
               await migration.discardDraft(db, dir, job.job);
               staged = null;
               return answer(root);
@@ -1180,7 +1243,7 @@ async function openFiles(
             );
             job.follow = true;
           }
-          if (job.incoming && !job.count) {
+          if (job.incoming && !job.cloud && !job.count) {
             requireOk(job.follow && !pending, 'No new files to import.');
             await watch.reviewed(job);
             migration.cleanup(dir, job);
@@ -1199,6 +1262,7 @@ async function openFiles(
           try {
             finished = await migration.transfer({
               job,
+              approval: job.cloud?.sizeReview ? (msg.value ?? {}) : undefined,
               watch,
               client,
               db,
@@ -1214,7 +1278,10 @@ async function openFiles(
             visibleUntil = undefined;
           }
           focus = job.destination;
-          if (finished) pending = staged = null;
+          if (finished) {
+            if (job.cloud) checkFor(job.cloud).reviewed(job.cloud, client);
+            pending = staged = null;
+          }
         } else if ((pending || staged) && msg.op !== 'edit')
           throw Error('Finish or dismiss the migration first.');
         else if (msg.op === 'gyroAccess') {
@@ -1597,7 +1664,12 @@ async function openFiles(
       });
     }
     return {
-      pollFolder: watch.poll,
+      async pollChanges() {
+        const polls = [watch.poll()];
+        if (!pending && !staged)
+          polls.push(checks.drive.poll(), checks.dropbox.poll());
+        return (await Promise.all(polls)).some(Boolean);
+      },
       currentRevision: () => revision,
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
@@ -1635,6 +1707,8 @@ async function openFiles(
       close: async () => {
         try {
           try {
+            checks.drive.forget();
+            checks.dropbox.forget();
             await watch.close();
             if (staged?.cloud && !pending)
               await migration.discardDraft(db, dir, staged.job);

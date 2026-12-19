@@ -248,6 +248,20 @@ Item {
     property point dragPoint
     property string notice:""
     property var job:null
+    property var cloudChecks:({})
+    function checkLabel(provider){
+        const name=provider==="drive"?"Drive":"Dropbox"
+        return cloudChecks[provider]?.state==="off"?"Check "+name+" every 15 min":"Stop "+name+" checks"
+    }
+    function checkNote(provider){
+        const check=cloudChecks[provider]
+        if(!check || check.state==="off")return ""
+        const name=provider==="drive"?"Drive":"Dropbox"
+        if(check.state==="changed")return name+" has changes to review."
+        if(check.state==="unavailable")return name+" check unavailable. Will retry."
+        return name+" checked at "+Qt.formatTime(new Date(check.checked),"h:mm ap")+"."
+    }
+    readonly property string checksNote:[checkNote("drive"),checkNote("dropbox")].filter(Boolean).join(" ")
     property bool driveConnected:false
     property string driveState:""
     readonly property bool driveWaiting:driveState==="waiting"
@@ -264,6 +278,7 @@ Item {
     readonly property string connectionNote:(signingIn || driveWaiting)?"Finish signing in through your browser. No files will download yet.":
         driveState==="failed"?"Google sign-in ended. Connect again to continue.":
         dropboxState==="failed"?"Dropbox sign-in ended. Connect again to continue.":
+        (cloudChecks.drive || cloudChecks.dropbox)?"Checks look for changes this session only. You choose when to copy.":
         (driveConnected || dropboxConnected)?"Connected for this session. Local copies stay here.":
         "Allow read access in your browser. Review files here before downloading."
     function toggleDropbox(){
@@ -277,10 +292,13 @@ Item {
         if(exportReport) apply(exportReport.drive?"driveExports":"dropboxExports",0,{index:index})
         else apply(reviewingDrive?"driveIssue":"dropboxIssue",0,{review:job.cloud.review,index:index})
     }
+    readonly property int oversized:job?.cloud?.oversized ?? 0
     function confirmCopy() {
         if(exportReport || !job) return
-        const approval=job?.cloud && !job.started ?
-            {approve:job.cloud.review,downloadBytes:job.bytes,keepLocal:keepLocal,formats:job.cloud.formats ?? [],deferExports:job.cloud.blocked ?? 0} : null
+        if(oversized && !reviewIssue)return
+        const approval=oversized ? {approve:job.cloud.review,deferExports:oversized} :
+            job?.cloud && !job.started ?
+            {approve:job.cloud.review,downloadBytes:job.bytes,reviewNew:job.cloud.reviewNew,keepLocal:keepLocal,formats:job.cloud.formats ?? [],deferExports:job.cloud.blocked ?? 0} : null
         apply("migrate",folder,approval)
     }
     property var watchedFolder:null
@@ -496,6 +514,7 @@ Item {
             ui.watchedFolder=reply.watch || null
             ui.driveConnected=!!reply.driveConnected
             ui.driveState=reply.driveState || ""
+            ui.cloudChecks=reply.cloudChecks || ({})
             ui.dropboxConnected=!!reply.dropboxConnected
             ui.dropboxState=reply.dropboxState || ""
             ui.gyroAccess=reply.gyroAccess
@@ -594,7 +613,7 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
-            if (["discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive"].includes(ui.command)) return
+            if (["cloudCheck","discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive"].includes(ui.command)) return
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
@@ -681,6 +700,15 @@ Item {
     }
     function action(label) {
         const i=subject
+        if(dialog==="Migrate"){
+            for(const provider of ["drive","dropbox"]){
+                const check=cloudChecks[provider]
+                if(check && label===checkLabel(provider)){
+                    apply("cloudCheck",0,{provider:provider,enabled:check.state==="off"})
+                    return
+                }
+            }
+        }
         if(dialog==="Migrate" && driveState && label===driveLabel) {toggleDrive();return}
         if(dialog==="Migrate" && dropboxState && label===signInLabel) {toggleDropbox();return}
         if(label==="Gyro in Files") {menu(label,0);return}
@@ -724,8 +752,10 @@ Item {
         if(driveWaiting)return [driveLabel]
         if(signingIn)return [signInLabel]
         return (driveConnected?["Review Google Drive","Pending Drive exports"]:[])
+            .concat(cloudChecks.drive?[checkLabel("drive")]:[])
             .concat(driveState?[driveLabel]:[])
             .concat(dropboxConnected?["Review Dropbox","Pending exports"]:[])
+            .concat(cloudChecks.dropbox?[checkLabel("dropbox")]:[])
             .concat(dropboxState?[signInLabel]:[])
     }
     function actions(){
@@ -1386,6 +1416,14 @@ Item {
                                 onClicked:ui.action(modelData)
                             }
                         }
+                        // Keep status above the fold when both accounts have actions.
+                        Ink {
+                            visible:sheet.cloudOptions && (!!ui.dropboxState || !!ui.driveState)
+                            width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                            text:ui.checksNote && !ui.driveWaiting && !ui.signingIn &&
+                                ui.driveState!=="failed" && ui.dropboxState!=="failed" ?
+                                ui.checksNote+" Checks run this session only. Review before downloading." : ui.connectionNote
+                        }
                     }
                     Column {
                         visible:sheet.cloudOptions
@@ -1395,15 +1433,11 @@ Item {
                             delegate:Btn {
                                 required property string modelData
                                 text:modelData; width:parent.width
-                                quiet:modelData.startsWith("Disconnect ")
+                                objectName:modelData===ui.checkLabel("drive")?"driveCheckButton":modelData===ui.checkLabel("dropbox")?"dropboxCheckButton":""
+                                quiet:modelData.startsWith("Disconnect ") || modelData.startsWith("Stop ")
                                 enabled:!ui.busy
                                 onClicked:ui.action(modelData)
                             }
-                        }
-                        Ink {
-                            visible:!!ui.dropboxState || !!ui.driveState
-                            width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                            text:ui.connectionNote
                         }
                     }
                 }
@@ -1415,7 +1449,15 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
-        onClosed:ui.exportReport=null
+        onClosed:{
+            ui.exportReport=null
+            // A fast transfer can return a second review while this one is
+            // still fading out. Recheck when the popup has actually closed.
+            Qt.callLater(function(){
+                if(ui.job && ui.visible && !ui.offline && !ui.busy && !ui.importing &&
+                    !sheet.visible && !review.visible) review.open()
+            })
+        }
         onAboutToShow:contentItem.contentY=0
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
@@ -1445,6 +1487,13 @@ Item {
                     if(!s)return ""
                     if(ui.job.cloud) {
                         const c=ui.job.cloud
+                        if(c.oversized){
+                            if(!ui.reviewIssue)return "The export list is unavailable. Cancel and review Drive again."
+                            const remaining=ui.job.count
+                            return (c.oversized===1?"One document exceeds":"%1 documents exceed".arg(c.oversized))+
+                                " the 10 MB export limit. Save "+(c.oversized===1?"its name":"their names")+" in Pending exports"+
+                                (remaining?" and copy "+remaining+(remaining===1?" other file?":" other files?"):"?")
+                        }
                         const pending=c.blocked ?
                             (c.blocked===1?"1 document needs":"%1 documents need".arg(c.blocked))+
                             (ui.reviewingDrive?" a separate export or review. Home will save ":" a separate export. Home will save ")+(c.blocked===1?"its name":"their names")+" in Pending exports." :
@@ -1454,6 +1503,7 @@ Item {
                             ((s.added+s.changed+s.unchanged || !c.blocked) ? s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied." : "")+
                             (c.removed?"\n"+c.removed+" removed in "+ui.cloudName+". Local copies stay.":"")+
                             (s.held?"\nSkipped after local removal · "+s.held+". Trash stays untouched.":"")+
+                            (c.reviewNew?"\nLater pages may reveal moves of files you removed. Check the new names before copying.":"")+
                             (c.more?"\nReview "+ui.cloudName+" again for the next page.":"")
                     }
                     if(s.initial) return "No previous check found. This copies the whole folder, including any files imported another way."
@@ -1472,6 +1522,8 @@ Item {
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                         text:ui.reviewIssue ? ({
+                            new:"New on this page · Check before copying",
+                            oversized:"Export separately from Google Drive",
                             held:"Skipped after local removal",
                             changed:"Changed in "+ui.cloudName+" · Copy separately",
                             moved:"Moved in "+ui.cloudName+" · Keep local name",
@@ -1513,7 +1565,7 @@ Item {
                 }
             }
             Ink {
-                visible:!!ui.job?.cloud && !!ui.job?.count
+                visible:!!ui.job?.cloud && !!ui.job?.count && !ui.oversized
                 width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.cloud ? (ui.job.cloud.formats?.length ?
                     "Export as "+ui.job.cloud.formats.join(", ")+". Download up to " : "Download ")+(ui.job.bytes<1048576 ? ui.job.bytes.toLocaleString(Qt.locale(),"f",0)+" bytes" : ui.spaceLabel(ui.job.bytes))+
@@ -1550,7 +1602,7 @@ Item {
                 }
             }
             Ink {
-                visible:!reviewBody.done && !!ui.job?.count; width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!reviewBody.done && !!ui.job?.count && !ui.oversized; width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.cloud && ui.job.space ? ui.spaceLabel(ui.job.space.required)+" required, "+ui.spaceLabel(ui.job.space.available)+" free" :
                      ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
@@ -1571,7 +1623,7 @@ Item {
                     return parts.join("   ·   ")
                 }
             }
-            Ink { visible:!!ui.job?.started && !ui.notice; text:(ui.job?.completed || 0)+" of "+(ui.job?.total || 0)+" entries verified";width:review.availableWidth }
+            Ink { visible:!!ui.job?.started && !ui.notice && !ui.oversized; text:(ui.job?.completed || 0)+" of "+(ui.job?.total || 0)+" entries verified";width:review.availableWidth }
             Ink {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
@@ -1590,9 +1642,13 @@ Item {
             }
             Btn {
                 objectName:"confirmMigration"
-                visible:!!ui.job && !reviewBody.done && (!ui.job.cloud || (ui.reviewingDrive?ui.driveConnected:ui.dropboxConnected))
+                visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && (!ui.job.cloud || (ui.reviewingDrive?ui.driveConnected:ui.dropboxConnected))
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":
+                     ui.oversized ? (ui.job.count?"Defer and copy remaining files":"Save to Pending exports") :
+                     ui.job?.cloud?.reviewNew ?
+                        (ui.job.cloud.blocked?"Defer "+ui.job.cloud.blocked+" and copy the rest":
+                         ui.job.cloud.reviewNew===1?"Copy including 1 new file":"Copy including "+ui.job.cloud.reviewNew+" new files") :
                      ui.job?.cloud?.blocked && !ui.job.started ?
                         "Defer "+ui.job.cloud.blocked+(ui.job.count?" and download":(ui.job.cloud.blocked===1?" document":" documents")) :
                      ui.job?.cloud && !ui.job.started ?
@@ -1619,7 +1675,7 @@ Item {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
                 objectName:"dismissMigration"
-                text:reviewBody.done?"Done":ui.job?.started?"Keep completed copies":"Cancel"
+                text:reviewBody.done?"Done":ui.oversized?"Cancel batch":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:ui.exportReport ? review.close() : ui.apply("cancel",ui.folder,null)
             }
           }

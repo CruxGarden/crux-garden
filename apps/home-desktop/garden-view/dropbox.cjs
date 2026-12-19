@@ -228,7 +228,21 @@ function match(v, f) {
     throw Error('A Dropbox file changed. Review the page again.');
 }
 
+async function changed(client, cursor, signal) {
+  const result = await client.list({ cursor }, signal);
+  if (
+    !Array.isArray(result.entries) ||
+    result.entries.length > 2000 ||
+    typeof result.has_more !== 'boolean' ||
+    typeof result.cursor !== 'string' ||
+    !result.cursor ||
+    result.cursor.length > 8192
+  )
+    invalid();
+  return result.has_more || result.entries.length > 0;
+}
 module.exports = {
+  changed,
   personalIdentity,
   page,
   account,

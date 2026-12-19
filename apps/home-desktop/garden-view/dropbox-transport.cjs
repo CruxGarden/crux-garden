@@ -193,9 +193,14 @@ async function connectDropbox({
       AbortSignal.timeout(30000),
       ...(setupSignal ? [setupSignal] : []),
     ]);
-  async function rpc(route, args, checking = false) {
+  async function rpc(route, args, checking = false, signal) {
     try {
-      const result = await open(route, args, timeout(), checking);
+      const result = await open(
+        route,
+        args,
+        signal ? AbortSignal.any([timeout(), signal]) : timeout(),
+        checking,
+      );
       return await json(
         result,
         route.startsWith('files/list_folder') ? 16 * 1024 * 1024 : 256 * 1024,
@@ -236,7 +241,7 @@ async function connectDropbox({
     identity,
     close,
     account: () => account(),
-    list: ({ cursor }) =>
+    list: ({ cursor }, signal) =>
       cursor === undefined
         ? rpc('files/list_folder', {
             path: '',
@@ -244,7 +249,7 @@ async function connectDropbox({
             include_deleted: true,
             limit: 500,
           })
-        : rpc('files/list_folder/continue', { cursor }),
+        : rpc('files/list_folder/continue', { cursor }, false, signal),
     metadata: (path) =>
       rpc('files/get_metadata', { path, include_deleted: false }),
     async read({ path, rev }, signal) {

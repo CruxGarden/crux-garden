@@ -10,6 +10,7 @@ const {
 
 const digest = (...fields) =>
   createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+class ExportLimit extends Error {}
 function invalid() {
   throw Error('Invalid cloud inventory or transfer.');
 }
@@ -103,11 +104,14 @@ async function download(
       }
       for await (const chunk of stream) {
         signal?.throwIfAborted();
-        if (
-          !(chunk instanceof Uint8Array) ||
-          (total += chunk.length) > file.size
-        )
+        if (!(chunk instanceof Uint8Array)) invalid();
+        total += chunk.length;
+        if (total > file.size) {
+          // A known, shorter Content-Length means a broken response.
+          if (file.exportMime && expected === undefined)
+            throw new ExportLimit();
           invalid();
+        }
         checksum?.update(chunk);
         sha.update(chunk);
         if (!reuse) await handle.writeFile(chunk);
@@ -235,6 +239,7 @@ async function finish(db, scope, checkpoint, links, outcomes) {
   );
 }
 module.exports = {
+  ExportLimit,
   digest,
   key,
   current,

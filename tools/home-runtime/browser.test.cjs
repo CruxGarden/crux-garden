@@ -563,12 +563,18 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
 test('Drive exports appear in Files on the bundled web app after owner approval, with the Plasma scene intact', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-drive-ui-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const { config, callback, pages, file, reads } =
+  const { config, callback, pages, file, reads, client } =
     require('./drive-fixture.cjs').driveLogin();
+  const read = client.read;
+  client.read = async (path, query) => {
+    const result = await read(path, query);
+    return path === '/files/c/export' ? { ...result, size: 10000001 } : result;
+  };
   pages.push({
     files: [
       file('a', 'Moonlight', 'words', 'document'),
       file('b', 'Private alias', 'none', 'shortcut'),
+      file('c', 'Private slides', 'none', 'presentation'),
     ],
   });
   const home = await startHome(process.env.HOME_RUNTIME, dir, {
@@ -614,7 +620,7 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
     0,
   );
   const { cloud, bytes } = review.migration;
-  const copied = await home.request({
+  const paused = await home.request({
     op: 'migrate',
     id,
     revision: review.revision,
@@ -624,6 +630,20 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
       formats: cloud.formats,
       deferExports: 1,
     },
+  });
+  assert.ifError(paused.error);
+  const limit = paused.migration.cloud;
+  assert.equal(limit.oversized, 1);
+  assert.match(limit.issue.path, /Private slides/);
+  assert.equal(
+    await page.getByText(/Google Drive|Private slides|Moonlight/).count(),
+    0,
+  );
+  const copied = await home.request({
+    op: 'migrate',
+    id,
+    revision: paused.revision,
+    value: { approve: limit.review, deferExports: limit.oversized },
   });
   assert.ifError(copied.error);
   const files = page.getByRole('region', { name: 'Files' });
@@ -640,7 +660,9 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
     'Drive breadcrumb fits the narrow layout',
   );
   assert.equal(
-    await page.getByText(/Private alias|Pending Drive exports/).count(),
+    await page
+      .getByText(/Private alias|Private slides|Pending Drive exports/)
+      .count(),
     0,
   );
   assert.ok(

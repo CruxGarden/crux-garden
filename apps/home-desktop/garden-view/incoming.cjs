@@ -77,6 +77,12 @@ async function review(db, scope, job, remote) {
         [job.destination, scope.homeId, scope.authorId, scope.homeId],
       );
     }
+    // The next provider page may reveal a move of an excluded original
+    // onto a name that looks new today. Never silently copy such candidates.
+    const reviewNew =
+      job.cloud?.more &&
+      batch &&
+      (await db.get('SELECT 1 FROM temp.incoming_known WHERE held=1 LIMIT 1'));
     const history = job.cloud
       ? await require('./cloud-page.cjs').pathHistory(
           db,
@@ -145,7 +151,13 @@ async function review(db, scope, job, remote) {
         if (prior.n) {
           remote?.issues.push({ kind: 'changed', path: file.path });
           counts.changed++;
-        } else counts.added++;
+        } else {
+          counts.added++;
+          if (reviewNew) {
+            job.cloud.reviewNew = counts.added;
+            remote.issues.push({ kind: 'new', path: file.path });
+          }
+        }
         return true;
       },
       source,

@@ -2467,7 +2467,7 @@ test('Drive cancels a damaged download without advancing and resumes an approved
   assert.equal(reads.filter(([url]) => url === '/files/a').length, 2);
   assert.equal(reads.filter(([url]) => url.endsWith('/export')).length, 2);
 });
-test('Drive rejects changed versions, oversized or mislabelled exports and invalid lengths before publication', async (t) => {
+test('Drive rejects changed versions, mislabelled exports and invalid declared lengths before publication', async (t) => {
   const { pages, file, inspect, approve, request, client, http } =
     await driveSession(t);
   const read = client.read;
@@ -2479,8 +2479,9 @@ test('Drive rejects changed versions, oversized or mislabelled exports and inval
       const res = await read(...args);
       if (mode === 'changed') doc.version = '99';
       if (mode === 'oversize') {
+        // A response exceeding its smaller advertised length is corrupt.
+        // Only an actual size limit qualifies for separate export.
         res.body = [Buffer.alloc(10000001)];
-        delete res.size;
       }
       if (mode === 'wrong') res.mimeType = 'text/html';
       if (mode === 'length') res.size++;
@@ -2627,7 +2628,7 @@ test('Drive copies can be organized through paired Files and Atlas without grant
   const { cloud, bytes } = plan.migration;
   const view = () => call('/api/shelf?view=files&query=Moonlight', token);
   const forbidden =
-    /drive:owner|home_root|Private shortcut|baseline|driveVersion|Pending exports/;
+    /drive:owner|home_root|Private shortcut|baseline|driveVersion|Pending exports|cloudChecks/;
   const reviewed = await view();
   assert.equal(reviewed.status, 200);
   assert.doesNotMatch(JSON.stringify(reviewed), /Moonlight|Private shortcut/);
@@ -2653,6 +2654,17 @@ test('Drive copies can be organized through paired Files and Atlas without grant
         id,
         revision: copied.revision,
         value: { index: 0 },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await call('/api/shelf', token, {
+        op: 'cloudCheck',
+        id,
+        revision: copied.revision,
+        value: { provider: 'drive', enabled: true },
       })
     ).status,
     403,
@@ -3140,4 +3152,576 @@ test('Drive holds same-page name collisions with a moved Trash item in either or
   assert.equal(restored.count, 1);
   await copy();
   assert.equal(reads.length, 4);
+});
+
+test('Drive reviews oversized conversions together across restart before publishing any other copies', async (t) => {
+  const {
+    client,
+    file,
+    pages,
+    reads,
+    inspect,
+    copy,
+    approve,
+    http,
+    request,
+    restart,
+    id,
+  } = await driveSession(t);
+  const folder = file('dir', 'Hidden', '', 'folder');
+  pages.push({
+    files: [
+      file('b', 'B document', 'b', 'document', folder.id),
+      file('a', 'A document', 'a', 'presentation'),
+      file('c', 'C song.mp3', 'music'),
+      file('d', 'Shortcut', 'd', 'shortcut'),
+    ],
+  });
+  const read = client.read;
+  client.read = async (path, q) => {
+    const result = await read(path, q);
+    if (path.includes('/a/')) return { ...result, size: 10000001 };
+    if (path.includes('/b/'))
+      return {
+        ...result,
+        size: undefined,
+        body: [Buffer.alloc(10000000), Buffer.of(1)],
+      };
+    return result;
+  };
+  const first = await inspect();
+  const pending = await approve({
+    formats: first.cloud.formats,
+    deferExports: 1,
+  });
+  assert.ifError(pending.error);
+  const job = pending.migration;
+  assert.equal(job.cloud.oversized, 2);
+  assert.equal(job.cloud.blocked, 3);
+  assert.notEqual(job.cloud.review, first.cloud.review);
+  assert.equal(job.count, 1);
+  assert.equal(job.bytes, 5);
+  assert.equal(job.total, 2);
+  assert.deepEqual(
+    job.names.filter((n) => n.includes('document')),
+    [],
+  );
+  assert.equal(job.cloud.issue.kind, 'oversized');
+  assert.match(job.cloud.issue.path, /A document/);
+  assert.equal(job.cloud.issue.total, 2);
+  assert.equal(reads.length, 3);
+  assert.equal((await http().get()).items.length, 1);
+  assert.doesNotMatch(
+    JSON.stringify(await http().get()),
+    /document|Hidden|Shortcut|song|oversized/,
+  );
+  await restart();
+  const restored = (await request('read')).migration;
+  assert.deepEqual(restored.cloud, job.cloud);
+  const review = restored.cloud.review;
+  const page = await http().home.request({
+    op: 'driveIssue',
+    id,
+    revision: (await http().get()).revision,
+    value: { review, index: 1 },
+  });
+  assert.match(page.issue.path, /B document/);
+  assert.equal(page.issue.total, 2);
+  assert.ok(
+    (
+      await http().post({
+        op: 'migrate',
+        id,
+        revision: page.revision,
+        value: { approve: review, deferExports: 2 },
+      })
+    ).status >= 400,
+  );
+  for (const value of [
+    undefined,
+    { approve: first.cloud.review, deferExports: 2 },
+    { approve: review, deferExports: 1 },
+  ]) {
+    assert.match((await request('migrate', value)).error, /Confirm/);
+  }
+  assert.equal((await http().get()).items.length, 1);
+  const finished = await request('migrate', {
+    approve: review,
+    deferExports: 2,
+  });
+  assert.ifError(finished.error);
+  assert.equal(finished.migration, null);
+  assert.equal(reads.length, 3);
+  assert.ok(finished.rows.some((r) => r.title.startsWith('C song')));
+  assert.ok(
+    !finished.rows.some((r) => /Hidden|document|Shortcut/.test(r.title)),
+  );
+  await restart();
+  const report = async () =>
+    http().home.request({
+      op: 'driveExports',
+      id,
+      revision: (await http().get()).revision,
+      value: { index: 0 },
+    });
+  assert.equal((await report()).total, 3);
+  client.read = read;
+  pages.push({
+    changes: [
+      {
+        fileId: 'a',
+        file: file('a', 'A document', 'small', 'presentation', undefined, '2'),
+      },
+    ],
+    newStartPageToken: 'after-size',
+  });
+  const next = await inspect();
+  assert.equal(next.count, 1);
+  await copy({ formats: next.cloud.formats });
+  assert.equal((await report()).total, 2);
+});
+
+test('Drive can defer a page of only oversized documents or cancel without advancing its cursor', async (t) => {
+  const {
+    client,
+    file,
+    pages,
+    inspect,
+    approve,
+    http,
+    request,
+    restart,
+    requests,
+    reads,
+    id,
+  } = await driveSession(t);
+  const doc = file('huge', 'Orchid', 'unused', 'spreadsheet');
+  const read = client.read;
+  client.read = async (...args) => ({
+    ...(await read(...args)),
+    size: 10000001,
+  });
+  for (const cancel of [true, false]) {
+    pages.push({ files: [doc], nextPageToken: 'next-list' });
+    const { cloud } = await inspect();
+    const pending = await approve({ formats: cloud.formats });
+    assert.ifError(pending.error);
+    const { migration } = pending;
+    assert.equal(migration.count, 0);
+    assert.equal(migration.total, 0);
+    assert.equal(migration.cloud.oversized, 1);
+    const result = cancel
+      ? await request('cancel')
+      : await request('migrate', {
+          approve: migration.cloud.review,
+          deferExports: 1,
+        });
+    assert.ifError(result.error);
+    assert.equal(result.migration, null);
+    await restart();
+    const current = await http().get();
+    assert.equal(current.items.length, 1);
+    const report = await http().home.request({
+      op: 'driveExports',
+      id,
+      revision: current.revision,
+      value: { index: 0 },
+    });
+    assert.equal(report.total, cancel ? 0 : 1);
+  }
+  pages.push({ files: [] });
+  await inspect();
+  assert.deepEqual(
+    requests
+      .filter(([path]) => path === '/files')
+      .map(([, query]) => query.pageToken),
+    [undefined, undefined, 'next-list'],
+  );
+  assert.equal(reads.length, 2);
+});
+
+test('Drive handles only an explicit provider export size rejection as deferrable', async (t) => {
+  const fixture = require('./drive-fixture.cjs').driveLogin();
+  const { config, pages, file, callback } = fixture;
+  let reason = 'insufficientPermissions';
+  const dispatch = config.request;
+  config.request = async (raw, opts) => {
+    if (new URL(raw).pathname.endsWith('/export'))
+      return Object.assign(
+        require('node:stream').Readable.from([
+          Buffer.from(
+            JSON.stringify({ error: { code: 403, errors: [{ reason }] } }),
+          ),
+        ]),
+        { statusCode: 403, headers: {} },
+      );
+    return dispatch(raw, opts);
+  };
+  const { home } = await session(t, { driveSignIn: config });
+  let current = await home.request({ op: 'read' });
+  const id = current.rows[0].id;
+  const send = async (op, value) =>
+    (current = await home.request({
+      id,
+      revision: current.revision,
+      op,
+      value,
+    }));
+  await send('connectDrive');
+  await (await fetch(callback())).text();
+  pages.push({ files: [file('a', 'Long', 'doc', 'document')] });
+  const { migration } = await send('inspect', { folder: 'drive' });
+  const value = {
+    approve: migration.cloud.review,
+    formats: migration.cloud.formats,
+    downloadBytes: migration.bytes,
+  };
+  const forbidden = await send('migrate', value);
+  assert.ok(forbidden.error);
+  assert.equal(forbidden.migration.cloud.oversized, undefined);
+  reason = 'exportSizeLimitExceeded';
+  const retry = await send('migrate');
+  assert.ifError(retry.error);
+  assert.equal(retry.migration.cloud.oversized, 1);
+});
+
+for (const provider of ['drive', 'dropbox']) {
+  test(
+    provider +
+      ' reviews new names before a later page can reveal a move of a local removal',
+    async (t) => {
+      const drive = provider === 'drive';
+      const fixture = drive
+        ? require('./drive-fixture.cjs').driveFixture()
+        : require('./dropbox-fixture.cjs').dropboxFixture();
+      const { file, client, reads } = fixture;
+      let current = await session(t, { [provider + 'Client']: client });
+      const id = (await current.get()).items[0].id;
+      async function send(op, value, extra = {}) {
+        const revision = (await current.get()).revision;
+        return current.home.request({ op, id, value, revision, ...extra });
+      }
+      async function review(items, name, more = false) {
+        if (drive)
+          fixture.pages.push(
+            name === 'start'
+              ? { files: items }
+              : {
+                  changes: fixture.delta(...items).changes,
+                  ...(more
+                    ? { nextPageToken: name }
+                    : { newStartPageToken: name }),
+                },
+          );
+        else fixture.page(name, items, more);
+        const result = await send('inspect', { folder: provider });
+        assert.ifError(result.error);
+        const { cloud, bytes } = result.migration;
+        return {
+          cloud,
+          confirm: (extra) =>
+            send('migrate', {
+              approve: cloud.review,
+              downloadBytes: bytes,
+              ...extra,
+            }),
+        };
+      }
+      const start = await review([file('a', 'Old.txt', 'original')], 'start');
+      const copied = await start.confirm();
+      assert.ifError(copied.error);
+      const folder = copied.rows.find(
+        (r) => r.garden && r.title === (drive ? 'Google Drive' : 'Dropbox'),
+      );
+      assert.ifError(
+        (await send('trash', undefined, { id: folder.id, expectedParent: id }))
+          .error,
+      );
+      current = await current.restart();
+      const early = await review(
+        [file('b', 'New.txt', 'other')],
+        'early',
+        true,
+      );
+      assert.equal(early.cloud.reviewNew, 1);
+      assert.equal(early.cloud.issue.kind, 'new');
+      assert.match(early.cloud.issue.path, /New/);
+      assert.match((await early.confirm()).error, /new files/);
+      assert.ok((await early.confirm({ reviewNew: 2 })).error);
+      assert.equal(reads.length, 1);
+      const accepted = await early.confirm({ reviewNew: 1 });
+      assert.ifError(accepted.error);
+      const saved = accepted.rows.find((r) => r.title.startsWith('New'));
+      assert.ok(saved);
+      current = await current.restart();
+      const late = await review([file('a', 'New.txt', 'original')], 'late');
+      assert.equal(late.cloud.issue.kind, 'held');
+      const done = await late.confirm({ keepLocal: true });
+      assert.ifError(done.error);
+      assert.equal(reads.length, 2);
+      assert.ok(done.rows.some((r) => r.id === saved.id && !r.trashed));
+      const repeat = await review([file('c', 'New.txt', 'latest')], 'repeat');
+      assert.equal(repeat.cloud.issue.kind, 'held');
+      assert.ifError((await repeat.confirm({ keepLocal: true })).error);
+      assert.equal(reads.length, 2);
+    },
+  );
+}
+
+for (const provider of ['drive', 'dropbox']) {
+  test(
+    provider +
+      ' checks only a connected owner’s approved cursor, never downloading or advancing it in the background',
+    async (t) => {
+      const drive = provider === 'drive';
+      const fixture = drive
+        ? require('./drive-fixture.cjs').driveFixture()
+        : require('./dropbox-fixture.cjs').dropboxFixture();
+      const { client, file, reads } = fixture;
+      let tick;
+      let current = await session(t, {
+        [provider + 'Client']: client,
+        scheduleFolderCheck(fn, ms) {
+          assert.equal(ms, 900000);
+          tick = fn;
+          return { unref() {} };
+        },
+      });
+      const id = (await current.get()).items[0].id;
+      const send = async (op, value) =>
+        current.home.request({
+          op,
+          id,
+          value,
+          revision: (await current.get()).revision,
+        });
+      const check = (enabled) => send('cloudCheck', { provider, enabled });
+      const status = async () => (await send('read')).cloudChecks?.[provider];
+      const start = () => send('inspect', { folder: provider });
+      function offer(items, token, more = false) {
+        if (drive)
+          fixture.pages.push(
+            token === 'initial'
+              ? { files: items }
+              : {
+                  changes: fixture.delta(...items).changes,
+                  ...(more
+                    ? { nextPageToken: token }
+                    : { newStartPageToken: token }),
+                },
+          );
+        else fixture.page(token, items, more);
+      }
+      const cursors = () =>
+        drive
+          ? fixture.requests
+              .filter(([p]) => p === '/changes')
+              .map(([, q]) => q.pageToken)
+          : fixture.cursors.slice(1);
+      const finish = async (plan) => {
+        assert.ifError(plan.error);
+        const { cloud, bytes } = plan.migration;
+        const result = await send('migrate', {
+          approve: cloud.review,
+          downloadBytes: bytes,
+        });
+        assert.ifError(result.error);
+      };
+      assert.ok((await check(true)).error);
+      offer([], 'initial');
+      await finish(await start());
+      assert.equal((await status()).state, 'off');
+      assert.ok(
+        (
+          await current.post({
+            op: 'cloudCheck',
+            id,
+            revision: (await current.get()).revision,
+            value: { provider, enabled: true },
+          })
+        ).status >= 400,
+      );
+      assert.ok(
+        (await send('cloudCheck', { provider, enabled: 'true' })).error,
+      );
+      await tick();
+      assert.deepEqual(cursors(), []);
+      assert.ifError((await check(true)).error);
+      assert.equal((await status()).state, 'current');
+      const baseline = drive ? 'baseline' : 'initial';
+      offer([], 'empty');
+      await Promise.all([tick(), tick()]);
+      assert.deepEqual(cursors(), [baseline]);
+      assert.equal((await status()).state, 'current');
+      const newer = file('new', 'Only after review.txt', 'private');
+      offer([newer], 'hint');
+      await tick();
+      assert.equal((await status()).state, 'changed');
+      await tick();
+      assert.deepEqual(cursors(), [baseline, baseline]);
+      assert.deepEqual(reads, []);
+      assert.doesNotMatch(
+        JSON.stringify(await current.get()),
+        /Only after|cloudChecks|baseline|hint/,
+      );
+      offer([newer], 'approved');
+      const review = await start();
+      await tick();
+      assert.deepEqual(cursors(), [baseline, baseline, baseline]);
+      assert.deepEqual(reads, []);
+      await finish(review);
+      assert.equal((await status()).state, 'current');
+      assert.equal(reads.length, 1);
+      offer([], 'after');
+      await tick();
+      assert.equal(cursors().at(-1), 'approved');
+      assert.ifError((await check(false)).error);
+      await tick();
+      assert.equal(cursors().length, 4);
+      assert.equal((await status()).state, 'off');
+      offer([], 'again');
+      await finish(await start());
+      assert.ifError((await check(true)).error);
+      current = await current.restart();
+      await tick();
+      assert.equal(await status(), undefined);
+      assert.equal(cursors().length, 5);
+    },
+  );
+}
+
+test(
+  'Drive checks stay off the writer queue and drop late replies after stop or disconnect',
+  { timeout: 12000 },
+  async (t) => {
+    let tick, started, finish;
+    const fixture = require('./drive-fixture.cjs').driveLogin();
+    const request = fixture.config.request;
+    fixture.config.request = async (url, options) => {
+      if (new URL(url).pathname.endsWith('/changes')) {
+        started.resolve(options.signal);
+        await finish.promise;
+        throw Error('offline');
+      }
+      return request(url, options);
+    };
+    const { home, get, changes } = await session(t, {
+      driveSignIn: fixture.config,
+      scheduleFolderCheck(fn) {
+        tick = fn;
+        return { unref() {} };
+      },
+    });
+    const id = (await get()).items[0].id;
+    const send = async (op, value) =>
+      home.request({ op, id, value, revision: (await get()).revision });
+    await send('connectDrive');
+    await (await fetch(fixture.callback())).text();
+    fixture.pages.push({ files: [] });
+    const { migration } = await send('inspect', { folder: 'drive' });
+    await send('migrate', {
+      approve: migration.cloud.review,
+      downloadBytes: 0,
+    });
+    const toggle = (enabled) =>
+      send('cloudCheck', { provider: 'drive', enabled });
+    for (const action of ['fail', 'stop', 'disconnect']) {
+      if (action !== 'stop') assert.ifError((await toggle(true)).error);
+      started = Promise.withResolvers();
+      finish = Promise.withResolvers();
+      const running = tick();
+      const signal = await started.promise;
+      const before = changes();
+      assert.equal((await get()).items.length, 1);
+      if (action === 'stop') await toggle(false);
+      if (action === 'disconnect') await send('disconnectDrive');
+      assert.equal(signal.aborted, action !== 'fail');
+      finish.resolve();
+      await running;
+      const status = (await send('read')).cloudChecks?.drive;
+      assert.equal(
+        status?.state,
+        action === 'fail'
+          ? 'unavailable'
+          : action === 'stop'
+            ? 'off'
+            : undefined,
+      );
+      assert.equal(changes(), before + Number(action === 'fail'));
+    }
+    assert.deepEqual(fixture.reads, []);
+  },
+);
+
+test('Drive keeps only needed ancestors across staging pages and rejects a damaged size review', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'drive-trim-'));
+  const { client, file, pages } = require('./drive-fixture.cjs').driveFixture();
+  const read = client.read;
+  client.read = async (path, query) => {
+    const r = await read(path, query);
+    return query.mimeType ? { ...r, size: 10000001 } : r;
+  };
+  const home = await startHome(runtime, dir, { driveClient: client });
+  t.after(async () => {
+    await home.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const request = async (op, value) => {
+    const current = await home.request({ op: 'read' });
+    return home.request({
+      op,
+      id: current.rows[0].id,
+      revision: current.revision,
+      value,
+    });
+  };
+  const parent = file('folder', 'Parent', '', 'folder');
+  const docs = Array.from({ length: 260 }, (_, i) =>
+    file('x' + i, 'Draft ' + i, 'x', 'document', parent.id),
+  );
+  const final = file('z', 'Z.txt', 'safe', '', parent.id);
+  for (const damage of [true, false]) {
+    pages.push({ files: [...docs, final] });
+    const {
+      migration: { cloud, bytes },
+    } = await request('inspect', { folder: 'drive' });
+    const paused = await request('migrate', {
+      approve: cloud.review,
+      downloadBytes: bytes,
+      formats: cloud.formats,
+    });
+    assert.ifError(paused.error);
+    const job = paused.migration;
+    assert.equal(job.cloud.oversized, 260);
+    assert.equal(job.count, 1);
+    assert.equal(job.total, 3);
+    const last = await request('driveIssue', {
+      review: job.cloud.review,
+      index: 259,
+    });
+    assert.equal(last.issue.index, 259);
+    assert.ok(JSON.stringify(last).length < 512);
+    if (damage) {
+      const report = fs
+        .readdirSync(dir, { recursive: true })
+        .find((p) => p.endsWith('ready-outcomes'));
+      assert.ok(report);
+      fs.appendFileSync(join(dir, report), ' ');
+    }
+    const done = await request('migrate', {
+      approve: job.cloud.review,
+      deferExports: 260,
+    });
+    if (damage) {
+      assert.ok(done.error);
+      assert.equal(done.migration.cloud.issue, undefined);
+      assert.equal(done.rows.length, 1);
+      assert.ifError((await request('cancel')).error);
+    } else {
+      assert.ifError(done.error);
+      assert.equal(done.rows.length, 4);
+      const file = done.rows.find((r) => r.title.startsWith('Z '));
+      assert.match(done.rows[file.parent].title, /Parent/);
+    }
+  }
 });

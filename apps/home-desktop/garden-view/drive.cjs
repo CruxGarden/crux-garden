@@ -308,28 +308,56 @@ async function download(client, root, file, service, signal) {
       )) === file.path,
     );
   };
-  return history.download(root, file, service, signal, {
-    verify,
-    read: () =>
-      client.read(
-        '/files/' + identifier(file.id) + (file.exportMime ? '/export' : ''),
-        file.exportMime ? { mimeType: file.exportMime } : { alt: 'media' },
-        signal,
-      ),
-    checkResponse(result) {
-      if (result.size !== undefined)
-        check(
-          Number.isSafeInteger(result.size) &&
-            result.size >= 0 &&
-            (file.exportMime
-              ? result.size <= file.size
-              : result.size === file.size),
-        );
-      if (file.exportMime) check(result.mimeType === file.exportMime);
+  try {
+    return await history.download(root, file, service, signal, {
+      verify,
+      read: () =>
+        client.read(
+          '/files/' + identifier(file.id) + (file.exportMime ? '/export' : ''),
+          file.exportMime ? { mimeType: file.exportMime } : { alt: 'media' },
+          signal,
+        ),
+      checkResponse(result) {
+        if (file.exportMime) check(result.mimeType === file.exportMime);
+        if (result.size !== undefined) {
+          check(Number.isSafeInteger(result.size) && result.size >= 0);
+          if (file.exportMime && result.size > file.size)
+            throw new history.ExportLimit();
+          if (!file.exportMime) check(result.size === file.size);
+        }
+      },
+    });
+  } catch (error) {
+    if (!file.exportMime || !(error instanceof history.ExportLimit))
+      throw error;
+    signal?.throwIfAborted();
+    // Do not classify an edited, restricted or moved item as oversized.
+    await verify();
+    return null;
+  }
+}
+async function changed(client, cursor, signal) {
+  const { changes } = JSON.parse(cursor);
+  const result = await client.json(
+    '/changes',
+    {
+      pageToken: token(changes),
+      pageSize: '1',
+      spaces: 'drive',
+      restrictToMyDrive: 'true',
+      includeRemoved: 'true',
+      fields: 'nextPageToken,newStartPageToken,changes(fileId)',
     },
-  });
+    signal,
+  );
+  check(Array.isArray(result.changes) && result.changes.length <= 1);
+  const more = result.nextPageToken !== undefined;
+  check(more === (result.newStartPageToken === undefined));
+  token(more ? result.nextPageToken : result.newStartPageToken);
+  return more || result.changes.length > 0;
 }
 module.exports = {
+  changed,
   personalIdentity,
   page,
   account,

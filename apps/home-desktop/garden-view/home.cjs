@@ -564,12 +564,12 @@ async function startHome(
     await owner.close();
     throw e;
   }
-  const checkFolder = async () => {
-    if (!queue && !uploading && (await owner.pollFolder())) changed();
+  const checkChanges = async () => {
+    if (!queue && !uploading && (await owner.pollChanges())) changed();
   };
-  const timer = scheduleFolderCheck(checkFolder, 15 * 60 * 1000);
+  const timer = scheduleFolderCheck(checkChanges, 15 * 60 * 1000);
   timer.unref?.();
-  void checkFolder();
+  void checkChanges();
   return {
     url: origin + '/#' + key,
     request,

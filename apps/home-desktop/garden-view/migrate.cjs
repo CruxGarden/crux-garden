@@ -150,7 +150,11 @@ function* pages(job, stage) {
     yield job.entries;
     return;
   }
-  const prefix = job.cloud?.ready ? 'ready-' : '';
+  const prefix = job.cloud?.oversized
+    ? 'trimmed-'
+    : job.cloud?.ready
+      ? 'ready-'
+      : '';
   const hashes = readPage(stage, prefix + 'manifest', job.manifest);
   for (const [i, hash] of hashes.entries())
     yield readPage(stage, prefix + 'page-' + i, hash);
@@ -531,6 +535,7 @@ async function prepareCloud(job, dir, stage, client, service, signal) {
   }
   job.space = budget(dir, job.length, job.bytes + remaining);
   if (job.space.available < job.space.required) return false;
+  const oversized = [];
   for (const page of pages(job, stage)) {
     for (const { file } of page) {
       if (!file) continue;
@@ -542,6 +547,19 @@ async function prepareCloud(job, dir, stage, client, service, signal) {
         service,
         signal,
       );
+      if (
+        file.sha256 === null &&
+        job.cloud.provider === 'drive' &&
+        file.exportMime
+      ) {
+        oversized.push({
+          kind: 'defer',
+          object: file.object,
+          path: file.path,
+          oversized: true,
+        });
+        continue;
+      }
       const source = await checkedPath(job.root, file.path);
       file.physical = {
         object: await incoming.identity(source),
@@ -556,16 +574,105 @@ async function prepareCloud(job, dir, stage, client, service, signal) {
   }
   if ((await reader(job.cloud).account(client)) !== job.cloud.source)
     throw Error();
-  job.manifest = save('ready-manifest', hashes);
+  signal?.throwIfAborted();
+  if (oversized.length) {
+    const trimmed = trimDrivePage(job, stage, hashes, oversized, save);
+    Object.assign(job, trimmed);
+  } else job.manifest = save('ready-manifest', hashes);
   job.cloud.ready = true;
   return true;
 }
 
+// One bounded Drive batch. Stage a separate inventory, leaving the original
+// review replayable until the new checkpoint lands. Never create an empty
+// ancestor for a skipped export, even across inventory page boundaries.
+function trimDrivePage(job, stage, hashes, oversized, save) {
+  const parents = new Map(),
+    selected = [],
+    names = [];
+  let bytes = 0,
+    count = 0,
+    length = 0,
+    page = [];
+  function flush() {
+    if (page.length)
+      selected.push(save('trimmed-page-' + selected.length, page));
+    page = [];
+  }
+  for (const [i, hash] of hashes.entries()) {
+    for (const entry of readPage(stage, 'ready-page-' + i, hash)) {
+      const { id, parent, title, file } = entry;
+      if (!file) {
+        parents.set(id, entry);
+        continue;
+      }
+      if (file.sha256 === null) continue;
+      if (names.length < 4) names.push(title);
+      bytes += file.size;
+      count++;
+      // A removed leaf may have been the only file on its staging page.
+      // Emit each new ancestor on the same page as its first retained leaf.
+      const group = [entry];
+      for (
+        let ancestor = parents.get(parent);
+        ancestor;
+        ancestor = parents.get(ancestor.parent)
+      ) {
+        parents.delete(ancestor.id);
+        group.push(ancestor);
+      }
+      if (page.length + group.length > pageSize) flush();
+      page.push(...group.reverse());
+      length += group.length;
+    }
+  }
+  flush();
+  if (count + oversized.length !== job.count) throw Error();
+  const skipped = new Set(oversized.map((e) => e.object));
+  const [, prior] = cloudInventory(stage, job.cloud);
+  // A document already on the pending list stays pending until a verified
+  // copy actually succeeds. Discard its provisional 'copied' outcome.
+  const outcomes = prior
+    .filter((e) => !skipped.has(e.object))
+    .concat(oversized);
+  return {
+    names,
+    bytes,
+    count,
+    length,
+    manifest: save('trimmed-manifest', selected),
+    cloud: {
+      ...job.cloud,
+      blocked: job.cloud.blocked + oversized.length,
+      oversized: oversized.length,
+      sizeReview: randomUUID(),
+      outcomes: save('ready-outcomes', outcomes),
+    },
+  };
+}
 function cloudInventory(stage, cloud) {
   return [
     readPage(stage, 'links', cloud.links),
-    cloud.outcomes ? readPage(stage, 'outcomes', cloud.outcomes) : [],
+    cloud.outcomes
+      ? readPage(
+          stage,
+          cloud.oversized ? 'ready-outcomes' : 'outcomes',
+          cloud.outcomes,
+        )
+      : [],
   ];
+}
+function sizeIssue(dir, job, index) {
+  const [, outcomes] = cloudInventory(staging(dir, job), job.cloud);
+  const list = outcomes.filter((e) => e.oversized);
+  if (list.length !== job.cloud.oversized || !list[index])
+    throw Error('Incomplete size review.');
+  return {
+    kind: 'oversized',
+    path: list[index].path,
+    index,
+    total: list.length,
+  };
 }
 async function finishCloud(db, scope, dir, job) {
   await pageStore.finish(
@@ -588,6 +695,7 @@ async function transfer({
   service,
   watch,
   client,
+  approval,
 }) {
   const through = job.completed;
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
@@ -612,6 +720,23 @@ async function transfer({
     }
     if (!prepared)
       throw Error('Free up space for the ' + label(job.cloud) + ' transfer.');
+  }
+  // A size rejection is discovered only after the first approval. Require
+  // a new explicit choice before creating even one Crux or saving a cursor.
+  if (job.cloud?.sizeReview) {
+    if (!approval) {
+      await db.putSetting(key, JSON.stringify(job));
+      return false;
+    }
+    if (
+      approval.approve !== job.cloud.sizeReview ||
+      approval.deferExports !== job.cloud.oversized
+    )
+      throw Error('Confirm the oversized Drive exports before continuing.');
+    const cloud = { ...job.cloud };
+    delete cloud.sizeReview;
+    await db.putSetting(key, JSON.stringify({ ...job, cloud }));
+    job.cloud = cloud;
   }
   const context = await plan(dir, job, stage, store, service);
   await db.putSetting(key, JSON.stringify(job));
@@ -817,6 +942,7 @@ module.exports = {
   label,
   reader,
   inspectCloud,
+  sizeIssue,
   finishCloud,
   draftKey,
   discardDraft,

@@ -82,6 +82,30 @@ members. Existing SQLite table names retain the Dropbox prefix. See the
 [isolated trial](../projects/home/import-readiness.md#google-drive-changes-in-an-isolated-home)
 for coverage and limits.
 
+## Approval after discovery
+
+If a local exclusion exists and the current provider page is incomplete,
+enumerate unfamiliar names and bind their count to the approval for that
+page. This gives the owner a chance to reject a possible replacement
+without loading the entire account or deleting earlier approved copies.
+
+Drive may report an export size limit only after a format was approved.
+Recognize only an explicit export limit response or a validated export
+larger than the cap. Recheck its revision and access. Keep a separate
+verified inventory for the remaining copies and retain each folder with
+its first surviving file. Persist a second review ID and the affected
+count before adding any files or moving the cursor. The owner can cancel
+or explicitly defer those documents. Other failures remain errors.
+
+## Session checks
+
+A separate opt-in per connected client allows a metadata check after
+the last approved page. The [check](../../apps/home-desktop/garden-view/cloud-check.cjs)
+runs outside the writer queue. A new review invalidates an outstanding
+response. Stopping, disconnecting or losing the original session also
+invalidates it. A detected change waits for owner review. No timer can
+approve a download, write a checkpoint or retain account access on quit.
+
 ## Alternatives and limits
 
 Matching on path alone mistakes replacements for edits. Matching on ID

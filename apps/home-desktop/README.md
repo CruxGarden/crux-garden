@@ -367,7 +367,19 @@ a batch. **Pending Drive exports** lists items that need separate attention.
 Reopen Home and reconnect to the same account to resume. Verification used
 simulated Google replies.
 
-**Check for changes** reads every file on each check. It skips previously
+If Drive reports that a converted document exceeds 10 MB, review its
+name. You can save it to **Pending Drive exports** and copy the rest,
+or cancel the batch. Home waits for your choice before adding any files.
+If an earlier copy is in Trash and more pages are coming, check any new
+names carefully. The next page may reveal a move.
+
+After the last page, select **Check Drive every 15 min** or **Check
+Dropbox every 15 min** to watch for changes during this session.
+Migrate shows when there’s something to review. You choose when to
+copy. Stop checks at any time outside a review. Quitting or disconnecting
+turns them off.
+
+For local folders, **Check for changes** reads every file on each check. It skips previously
 copied versions, including renames on the same drive. Replacing a file or
 moving to a new drive may give it a new identity and create another copy.
 Use a one-time import if the drive cannot identify files reliably.

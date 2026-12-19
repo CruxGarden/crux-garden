@@ -430,6 +430,38 @@ not revoke the grant at Google. Background cloud copying is still off.
    appears only on a future page. Check ambiguous replacements before
    approving a batch. See [ADR 0107](../../adr/0107-home-cloud-review.md).
 
+### When an export is too large
+
+Drive can report a size limit after download approval. Home pauses
+before publishing any of that batch. Use **Previous** and **Next** to
+check the names. **Defer and copy remaining files** saves those names
+under **Pending Drive exports** and keeps the other documents. If every
+export exceeds the limit, choose **Save to Pending exports**. **Cancel
+batch** leaves the last approved position intact. Resume a paused review
+by reconnecting to the same account. Other transfer errors, including
+inconsistent sizes, permission changes and failed integrity checks, still
+stop the transfer.
+
+### Checking connected accounts
+
+In a configured desktop trial, finish the last page, then choose
+**Check Drive every 15 min** or **Check Dropbox every 15 min** in Migrate.
+Home checks metadata from the last approved position on its 15-minute
+timer. Busy work or an open review can delay a check. A change pauses
+checks for that account until review. A temporary failure retries later.
+The check itself downloads no file bodies and never moves the saved
+position. Stop checks, disconnect or quit to turn them off. Reconnect
+and review again to opt in after a restart.
+
+For both providers, when earlier imports are excluded locally and another
+page follows, Migrate lists new names in the review. Check them before
+approving. A later move can explain why a new file resembles one in Trash.
+An earlier approved copy stays in place. Web and paired clients see
+committed files through the Home API. Only the desktop owner reviews
+provider paths and controls the checks.
+
+### Drive load trial
+
 Run the [Drive trial](../../../tools/home-runtime/drive-load.cjs) against
 the same kind of closed, generated packed Atlas fixture as the Dropbox
 trial. The script writes to a temporary copy.
@@ -438,21 +470,34 @@ trial. The script writes to a temporary copy.
 HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/drive-load.cjs "$trial"
 ```
 
-On the Mac with 100,000 existing files, the owner reviewed 500 synthetic
-items including 50 documents and duplicate names in 462 ms. After
+With 100,000 existing files on a Mac, Home reviewed 500 synthetic
+items including 50 documents and duplicate names in 228 ms. After
 reopening, 500 changes required one download. After moving the first
 batch to Trash, two further reviews each held all 500 items, including
 a replacement at the same name. Neither fetched content. The four
-reviews took 462–818 ms each and the service peaked at 300 MiB RSS.
-This measures local processing of small fixtures. It does not predict
-provider latency, throughput or rendering speed.
+reviews took 228–545 ms each and the service peaked at 302 MiB RSS.
+
+Repeat with simulated size rejections and smaller revisions after restart.
+
+```sh
+HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/drive-load.cjs "$trial" --limits
+```
+
+Home held the entire batch until the second approval, copied 450 files
+and recorded 50 pending exports. After restart, Home fetched just the
+50 smaller revisions and cleared the list. Reviews took 233 and 567 ms
+and peak RSS was 291 MiB. Both trials measure local processing of small
+fixtures. They cannot predict provider latency, throughput or frame rate.
 
 **Offline verification.** All trials used synthetic files and simulated
 provider replies. The [service tests](../../../tools/home-runtime/home.test.cjs)
 exercise the packaged `--jitless` entry point, external client file,
 callback, cancelled exchange, expiry, renewal and account mismatch.
 The isolated Qt trial intercepted browser launch, connected through the
-loopback handler, approved two files, deferred a shortcut and disconnected.
+loopback handler and exercised the export review. With the check interval
+shortened for the trial, the owner enabled checks, saw a change, stopped
+checks and inspected the pending list. The service tests separately verify
+the real 15-minute interval.
 [Chromium](../../../tools/home-runtime/browser.test.cjs) visited the local
 callback and opened an exported document entry in the bundled web Files view
 after confirmation. The same Plasma canvas stayed mounted across desktop
