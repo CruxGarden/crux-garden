@@ -1065,6 +1065,16 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
   const top = await request('shelf');
   assert.equal(top.items.length, 2);
   const parent = top.shelf.ids[0];
+  const compact = (start) =>
+    request('atlas?compact=1&id=' + parent + '&start=' + start);
+  const head = await compact(0),
+    tail = await compact(96);
+  assert.equal(head.shelf.total, 108);
+  assert.equal(head.shelf.ids.length, 24);
+  assert.equal(tail.shelf.ids.length, 12);
+  assert.ok(tail.shelf.ids.every((id) => !head.shelf.ids.includes(id)));
+  assert(head.items.length <= 26);
+  assert(!JSON.stringify(head).includes(source));
   const first = await request('shelf?id=' + parent);
   const last = await request('shelf?id=' + parent + '&start=96');
   assert.equal(first.shelf.ids.length, 96);
@@ -1212,9 +1222,90 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
     name: 'Reader',
     host,
     edit: false,
+    manage: true,
   });
   const reader = await call('/api/pair', second.code.split(':').pop(), {});
+  assert.equal(reader.manage, false);
   assert.equal((await call('/api/shelf', reader.token, edit)).status, 403);
+
+  const rights = await devices({
+    op: 'invite',
+    name: 'Organizer',
+    host,
+    edit: true,
+    manage: true,
+  });
+  const full = await call('/api/pair', rights.code.split(':').pop(), {});
+  assert.equal(full.manage, true);
+  const owner = full.token;
+  const root = make.id,
+    id = edit.id;
+  for (const restricted of [reader.token, token]) {
+    for (const op of ['rename', 'move', 'trash', 'restore']) {
+      assert.equal(
+        (await call('/api/shelf', restricted, { op, id })).status,
+        403,
+      );
+    }
+    assert.equal(
+      (await call('/api/destinations?id=' + root, restricted)).status,
+      403,
+    );
+    assert.equal((await call('/api/trash', restricted)).status, 403);
+  }
+  assert.equal((await call('/api/files', owner)).status, 403);
+  assert.equal((await call('/api/devices', owner)).status, 403);
+  const read = (q = '') => call('/api/shelf?view=files&' + q, owner);
+  let page = await read('query=SECOND');
+  assert.deepEqual(page.shelf.ids, [id]);
+  const save = async (op, fields = {}) => {
+    const next = await call('/api/shelf', owner, {
+      op,
+      id,
+      parent: root,
+      revision: page.revision,
+      ...fields,
+    });
+    assert.equal(next.status, 200, op);
+    page = next;
+  };
+  await save('syncTags', { text: 'Dawn, field-notes' });
+  assert.deepEqual((await read('query=%23dawn')).shelf.ids, [id]);
+  await save('rename', { title: 'First light' });
+  const graph = await call('/api/atlas?id=' + id, reader.token);
+  assert.equal(graph.detail.title, 'First light');
+  assert.equal(graph.window.focus, id);
+  const compact = await call('/api/atlas?compact=1&id=' + id, owner);
+  assert.equal(compact.detail.note, true);
+  assert.equal(compact.items[0].id, id);
+  assert(compact.items.some((n) => n.id === root));
+
+  await save('create', {
+    id: root,
+    garden: true,
+    title: 'Observatory',
+    text: '',
+  });
+  const folder = (
+    await call('/api/destinations?id=' + root + '&exclude=' + id, owner)
+  ).directory.items.find((d) => d.title === 'Observatory').id;
+  await save('move', { to: folder });
+  assert.deepEqual((await read('id=' + folder)).shelf.ids, [id]);
+  await save('move', { parent: folder, to: root });
+  await save('trash');
+  await read();
+  assert.deepEqual((await call('/api/trash', owner)).items, [
+    { id, parent: root, title: 'First light' },
+  ]);
+  assert.deepEqual((await read('query=second')).shelf.ids, []);
+  await home.close();
+  await launch();
+  const bin = await call('/api/trash', owner);
+  assert.deepEqual(bin.items, [{ id, parent: root, title: 'First light' }]);
+  page = bin;
+  await save('restore');
+  assert.deepEqual((await read('query=%23dawn')).shelf.ids, [id]);
+  assert.deepEqual((await call('/api/trash', owner)).items, []);
   await devices({ op: 'revoke', id: second.devices[0].id });
   assert.equal((await call('/api/shelf', token)).status, 403);
   assert.equal((await call('/api/shelf', reader.token)).status, 200);

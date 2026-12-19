@@ -33,6 +33,7 @@
         "tools/parity/probes/main.swift",
         "tools/parity/probes/garden/main.swift",
         "tools/parity/probes/files/main.swift",
+        "tools/parity/probes/files/PairedTests.swift",
         "tools/parity/ios-trial.py"
       ]
     },
@@ -55,6 +56,8 @@
     "tools/parity/home_navigation.py",
     "tools/parity/files.py",
     "tools/parity/files.cjs",
+    "tools/parity/paired.py",
+    "tools/parity/probes/files/linked.cjs",
     ".github/workflows/parity.yml"
   ],
   "integration": [

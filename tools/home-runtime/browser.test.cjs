@@ -102,8 +102,36 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await page.dispatchEvent('main', 'drop', { dataTransfer });
   await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
   await page.getByRole('button', { name: 'Devices' }).click();
+  await page.getByLabel('Allow new notes', { exact: false }).check();
+  await page.getByLabel('Allow rename', { exact: false }).check();
   await page.getByText('Create pairing code').click();
   await page.getByLabel('Pairing code').waitFor();
   await page.getByText('Cancel invitation').click();
   await page.getByText('Create pairing code').waitFor();
+  assert.equal(
+    await page.getByLabel('Allow new notes', { exact: false }).isChecked(),
+    false,
+  );
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await press('Done');
+  await press('Sunlight.txt');
+  await press('Tags');
+  await page.getByLabel('Tags, separated by commas').fill('dawn');
+  await press('Save');
+  await press('#dawn');
+  await press('Atlas');
+  await page
+    .getByRole('group', { name: 'Connections' })
+    .getByRole('button', { name: 'Sunlight.txt' })
+    .click();
+  await press('Open in Files');
+  await press('Move to Trash');
+  await press('Confirm trash');
+  await page.getByText('Moved Sunlight.txt', { exact: false }).waitFor();
+  await page.reload();
+  await press('Trash');
+  await press('Restore');
+  await press('Confirm restore');
+  await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
 });

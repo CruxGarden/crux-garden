@@ -17,7 +17,7 @@ import javax.net.ssl.*
 import org.json.JSONObject
 
 /** A phone receives a single library grant. Each request is pinned before any token is sent. */
-class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean) {
+class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false) {
     companion object {
         private const val alias="garden.crux.paired"
         private fun key(): SecretKey {
@@ -39,7 +39,7 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 val cipher=Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
                 val json=JSONObject(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8))
-                HomeLink(json.getString("url"),json.getString("pin"),json.getString("token"),json.getBoolean("edit"))
+                HomeLink(json.getString("url"),json.getString("pin"),json.getString("token"),json.getBoolean("edit"),json.optBoolean("manage"))
             }.getOrNull()
         }
         fun pair(context:Context,code:String):HomeLink {
@@ -53,7 +53,7 @@ class HomeLink(private val address:String, private val pin:String, private val t
             cipher.init(Cipher.ENCRYPT_MODE,key())
             val wire=cipher.iv+cipher.doFinal(info.toString().toByteArray())
             check(context.getSharedPreferences(alias,0).edit().putString("home",Base64.encodeToString(wire,Base64.NO_WRAP)).commit())
-            return HomeLink(url,parts[3],reply.getString("token"),reply.getBoolean("edit"))
+            return HomeLink(url,parts[3],reply.getString("token"),reply.getBoolean("edit"),reply.optBoolean("manage"))
         }
     }
     class Failure(val status:Int):Exception()

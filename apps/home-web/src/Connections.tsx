@@ -6,7 +6,7 @@ type Devices = {
   active: boolean;
   pending: boolean;
   code?: string;
-  devices: { id: string; name: string; edit: boolean }[];
+  devices: { id: string; name: string; edit: boolean; manage?: boolean }[];
 };
 export function Connections({ token }: { token: string }) {
   const panel = useRef<HTMLDialogElement>(null);
@@ -15,6 +15,7 @@ export function Connections({ token }: { token: string }) {
   const [busy, wait] = useState(false);
   const [name, label] = useState('My phone');
   const [host, choose] = useState('');
+  const [manage, organize] = useState(false);
   const [edit, allow] = useState(false);
   useEffect(() => {
     if (!state?.pending || busy) return;
@@ -86,7 +87,8 @@ export function Connections({ token }: { token: string }) {
             {state.devices.map((d) => (
               <div key={d.id} className="actions">
                 <span>
-                  {d.name} · {d.edit ? 'Edit' : 'Read only'}
+                  {d.name} ·{' '}
+                  {d.manage ? 'Organize' : d.edit ? 'Edit' : 'Read only'}
                 </span>
                 <button onClick={() => request({ op: 'revoke', id: d.id })}>
                   Revoke
@@ -138,7 +140,9 @@ export function Connections({ token }: { token: string }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void request({ op: 'invite', name, host, edit });
+                  void request({ op: 'invite', name, host, edit, manage });
+                  allow(false);
+                  organize(false);
                 }}
               >
                 <p>
@@ -170,10 +174,23 @@ export function Connections({ token }: { token: string }) {
                   <input
                     type="checkbox"
                     checked={edit}
-                    onChange={(e) => allow(e.target.checked)}
+                    onChange={(e) => {
+                      allow(e.target.checked);
+                      organize(false);
+                    }}
                   />{' '}
-                  Allow new notes, edits and tags
+                  Allow new notes and folders, edits and tags
                 </label>
+                {edit && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={manage}
+                      onChange={(e) => organize(e.target.checked)}
+                    />{' '}
+                    Allow rename, move, Trash and restore
+                  </label>
+                )}
                 <button className="primary" type="submit">
                   Create pairing code
                 </button>
@@ -282,4 +299,109 @@ export async function upload(
         : 'Import incomplete. Check Files before retrying or use desktop import.',
     );
   return true;
+}
+
+type Removed = { id: string; parent: string; title: string };
+type TrashPage = {
+  revision: string;
+  items: Removed[];
+  shelf: { start: number; total: number; limit: number };
+};
+
+export function Trash({
+  token,
+  revision,
+  restore,
+}: {
+  token: string;
+  revision: string;
+  restore: (item: Removed, revision: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [offset, page] = useState<number>();
+  const [data, show] = useState<TrashPage>();
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    if (offset === undefined) return;
+    const controller = new AbortController();
+    show(undefined);
+    fail(false);
+    fetch('/api/trash?start=' + offset, {
+      headers: { Authorization: 'Bearer ' + token },
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (!response.ok) throw Error();
+        return response.json();
+      })
+      .then((value) => {
+        if (!controller.signal.aborted) show(value);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail(true);
+      });
+    return () => controller.abort();
+  }, [offset, revision, token]);
+  return (
+    <>
+      <button
+        onClick={() => {
+          page(0);
+          dialog.current?.showModal();
+        }}
+      >
+        Trash
+      </button>
+      <dialog
+        ref={dialog}
+        className="connections"
+        aria-label="Trash"
+        onClose={() => {
+          page(undefined);
+          show(undefined);
+        }}
+      >
+        <div className="actions">
+          <h2>Trash</h2>
+          <button onClick={() => dialog.current?.close()}>Done</button>
+        </div>
+        {error ? (
+          <p role="alert">Reopen Trash to reconnect to Home.</p>
+        ) : !data ? (
+          <p>Opening Trash…</p>
+        ) : (
+          <>
+            {data.shelf.total === 0 && <p>Trash is empty.</p>}
+            {data.items.map((item) => (
+              <div key={item.id} className="actions">
+                <span>{item.title}</span>
+                <button
+                  onClick={() => {
+                    dialog.current?.close();
+                    restore(item, data.revision);
+                  }}
+                >
+                  Restore
+                </button>
+              </div>
+            ))}
+            {data.shelf.start > 0 && (
+              <button
+                onClick={() =>
+                  page(Math.max(0, data.shelf.start - data.shelf.limit))
+                }
+              >
+                Previous
+              </button>
+            )}
+            {data.shelf.start + data.shelf.limit < data.shelf.total && (
+              <button onClick={() => page(data.shelf.start + data.shelf.limit)}>
+                Next
+              </button>
+            )}
+          </>
+        )}
+      </dialog>
+    </>
+  );
 }

@@ -36,6 +36,14 @@ module.exports = async function browser(url, observe) {
     await click('#dawn');
     report.tags = await results.count();
     await click('Atlas');
+    // A tag centers Atlas on its matching set. Enter the result before
+    // checking the actual note's identity and placement.
+    await page.getByRole('heading', { name: '#dawn' }).waitFor();
+    await page
+      .getByRole('group', { name: 'Connections' })
+      .getByRole('button', { name: 'First light' })
+      .click();
+    await page.getByRole('heading', { name: 'First light' }).waitFor();
     await click('Meta');
     const meta = await page.getByRole('definition').allTextContents();
     const selected = await page

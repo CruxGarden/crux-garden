@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
 import { Atlas, Destination } from './Atlas';
 import './home.css';
-import { Connections, dropped, upload } from './Connections';
+import { Connections, Trash, dropped, upload } from './Connections';
 
 type Item = {
   id: string;
@@ -377,6 +377,19 @@ function App() {
                   New Crux
                 </button>
                 <button onClick={() => create(true)}>New Garden</button>
+                <Trash
+                  token={key}
+                  revision={garden.revision}
+                  restore={(row, revision) =>
+                    edit({
+                      ...row,
+                      op: 'restore',
+                      text: '',
+                      garden: false,
+                      revision,
+                    })
+                  }
+                />
               </div>
               <input
                 type="search"
@@ -446,7 +459,8 @@ function App() {
             <article>
               {atlas && !draft ? (
                 <Atlas
-                  key={current.id}
+                  key={JSON.stringify([current.id, term, start])}
+                  results={term ? { title: term, items: children } : undefined}
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}

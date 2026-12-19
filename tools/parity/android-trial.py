@@ -52,6 +52,9 @@ def check(out):
     call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial')
     time.sleep(1)
     tree = screen('home', 'My Garden', 'Files')
+    if runtime := os.environ.get('GARDEN_PAIRED_RUNTIME'):
+        connected(runtime, screen)
+        return
     tap('Films')
     tree = screen('films', 'Films', 'My Garden')
     film = 'Across the Stillwater'
@@ -113,6 +116,74 @@ def check(out):
     if not any(n['text'] == '#dawn' for n in tree):
         raise ValueError('Tag missing after restore')
     print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
+
+
+def connected(runtime, screen):
+    from paired import invitation
+
+    def action(label):
+        time.sleep(.5)
+        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
+        root = ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
+        match = next((n for n in nodes if label.lower() in
+                      (n['text'].lower(), n['content-desc'].lower())), None)
+        if not match:
+            raise ValueError(f'Missing {label}')
+        x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
+        call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+
+    with invitation(runtime) as code:
+        tunnel='tcp:'+code.split(':')[2]
+        call("reverse",tunnel,tunnel)
+        action("File actions")
+        action("Connect to Home")
+        action("Pairing code")
+        for j in range(0, len(code), 20):
+            call('shell', 'input', 'text', code[j:j+20])
+        action("Pair device")
+        time.sleep(5)
+        screen('live','Library','Dewdrop')
+        action('Dewdrop')
+        action('Edit note')
+        call('shell','input','keyevent','MOVE_END')
+        call('shell','input','text','forest')
+        action('Save')
+        time.sleep(1)
+        screen('edit','Dewdrop','forestGolden')
+        call('shell','am','force-stop',PACKAGE)
+        call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
+        time.sleep(2)
+        action('Dewdrop')
+        screen('persist','Dewdrop','forestGolden')
+        print('Android relaunch passed')
+        action('Graph')
+        screen('graph','Dewdrop','Meta')
+        action('Meta')
+        screen('meta','Dewdrop','Note')
+        action('Open in Files')
+        action('Move')
+        action('Observatory')
+        action('Move here')
+        action('Meta')
+        screen('moved','Dewdrop','In Observatory')
+        action('Open in Files')
+        action('Move')
+        action('Move here')
+        action('Move to Trash')
+        action('Confirm trash')
+        action('Trash')
+        screen('trash','Trash','Dewdrop')
+        action('Restore')
+        screen('restored','Dewdrop','forestGolden')
+        action('Tags')
+        action('Tags, separated by commas')
+        call('shell','input','text','Dawn')
+        action('Save')
+        action('#dawn')
+        screen('tagged','#dawn','Dewdrop')
+        action('Graph')
+        screen('tag-graph','#dawn','Dewdrop')
 
 
 def trial(work, out):

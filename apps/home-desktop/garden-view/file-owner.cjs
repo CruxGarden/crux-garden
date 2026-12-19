@@ -805,7 +805,7 @@ async function openFiles(
           !(
             shell &&
             (advanced(msg.shelf?.query) ||
-              (msg.browser && rows.length > shelfSize))
+              (msg.browser && (rows.length > shelfSize || msg.shelf?.project)))
           )) ||
         !result.rows
       )

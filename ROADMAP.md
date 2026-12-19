@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Connected Atlas and Files.** See [pairing](apps/home-desktop/README.md#pair-a-personal-phone) and [connected trials](tools/parity/README.md#connected-native-checks). The shared Files contract now has native paired trials in addition to the four-platform checks. Added tag and search graphs, paged navigation and persistent Trash recovery. Organizing a personal library is an explicit device grant. Keep physical-device qualification separate. Next take the extracted-export and repeat-import stage of Migrate first.
+
 **December 18 · [Paired Home](docs/adr/0106-home-pairing.md).** Personal iOS and Android previews now browse the live local Home library and save Notes and tags with per-device permission. Desktop and the bundled local browser accept drops. The initial Parity contract is narrower than the full Atlas and Files experience. Finish the connected workflows and physical-device tests before porting [Migrate](#migrate--from-the-cloud-to-the-garden). Investigate one-way imports only.
 
 **December 18 · [Atlas and Files](tools/parity/README.md#start-on-one-client).** The initial desktop test gates passed. Parity now checks search, move, recovery, Graph and Meta selection, and tags on four clients. Web uses the local Home API with paged results. Native phone control trials still use a bundled sample. Keep migration on desktop. Next cover persistent mobile changes, authorized pairing, advanced filters and the larger interactive graph on each suitable platform. See [large personal imports](#large-personal-imports).

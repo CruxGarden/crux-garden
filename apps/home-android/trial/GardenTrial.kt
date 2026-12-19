@@ -55,7 +55,20 @@ class GardenTrial : Activity() {
     override fun onBackPressed() = back()
 
     private fun back() {
-        if(connected){if(!pending){connected=false;render()};return}
+        if(connected){
+            if(!pending)when{
+                directory!=null || bin!=null -> {directory=null;bin=null;showLive()}
+                filter.isNotEmpty() -> exchange{readLive(liveId)}
+                liveMode!="Files" -> exchange{readLive(lastFile)}
+                else -> {
+                    val rows=snapshot?.optJSONArray("items")
+                    val current=rows?.let{a->(0 until a.length()).map{a.getJSONObject(it)}.find{it.getString("id")==liveId}}
+                    if(current!=null && !current.isNull("parent"))exchange{readLive(current.getString("parent"))}
+                    else finish()
+                }
+            }
+            return
+        }
         when {
             nav.canGoBack -> nav.back()
             state.map -> state.map = false
@@ -315,10 +328,55 @@ class GardenTrial : Activity() {
             }
         }.start()
     }
-    private fun readLive(id:String="",start:Int=0) {
-        val data=link!!.call("/api/shelf?id="+android.net.Uri.encode(id)+"&start="+start)
+    private var filter=""
+    private var lastFile=""
+    private var directory:JSONObject?=null
+    private var bin:JSONObject?=null
+    private fun readLive(id:String="",start:Int=0,query:String="",mode:String="Files") {
+        val path=if(mode=="Files" || query.isNotEmpty())"/api/shelf?view=files" else "/api/atlas?compact=1"
+        val url=path+"&id="+android.net.Uri.encode(id)+"&start="+start+"&query="+android.net.Uri.encode(query)
+        var data=link!!.call(url)
+        var polls=0
+        while(data.has("progress")){
+            check(++polls<1800 && !isDestroyed)
+            Thread.sleep(150)
+            data=link!!.call(url)
+        }
         data.getJSONArray("items")
-        snapshot=data;liveId=id;at=start;group=0
+        liveId=data.getString("focus")
+        if(mode=="Files")lastFile=liveId
+        at=data.optJSONObject("shelf")?.optInt("start")?:0
+        group=0;filter=query;liveMode=mode;snapshot=data
+    }
+
+    private fun search(){
+        val field=EditText(this).apply { hint="Name, note or #tag";setText(filter);selectAll() }
+        android.app.AlertDialog.Builder(this).setTitle("Search files").setView(field)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Search"){_,_->val term=field.text.toString().trim()
+                exchange{readLive(liveId,0,term)}
+            }.show()
+    }
+
+    private fun folders(item:GardenItem,id:String,start:Int=0)=exchange {
+        val next=link!!.call("/api/destinations?id="+id+"&exclude="+item.id+"&start="+start)
+        if(next.getString("revision")!=snapshot!!.getString("revision"))throw HomeLink.Failure(409)
+        directory=next.getJSONObject("directory")
+    }
+    private fun trash(start:Int=0)=exchange { bin=link!!.call("/api/trash?start="+start) }
+    private fun change(op:String,id:String,parent:String?,revision:String,title:String="",text:String="",
+                       dialog:android.app.AlertDialog?=null){
+        val input=JSONObject().put("op",if(op=="folder")"create" else op).put("id",id)
+            .put("parent",parent?:"").put("text",text).put("revision",revision)
+            .put("garden",op=="folder").put("title",title).put("to",directory?.optString("id")?:"")
+        exchange {
+            link!!.call("/api/shelf",input)
+            runOnUiThread { if(!isDestroyed)dialog?.dismiss() }
+            snapshot=null;bin=null;directory=null
+            liveId=if(op=="trash")parent?:"" else id
+            filter="";at=0;liveMode="Files"
+            readLive(liveId)
+        }
     }
     private fun connect() {
         if(link!=null){connected=true;exchange{readLive()};return}
@@ -343,26 +401,47 @@ class GardenTrial : Activity() {
             minLines=3
         }
         val form=column()
-        if(op=="create")form.addView(title)
-        form.addView(text)
+        if(op=="rename")title.setText(item.title)
+        if(op in listOf("create","folder","rename"))form.addView(title)
+        if(op in listOf("create","edit","syncTags"))form.addView(text)
         val dialog=android.app.AlertDialog.Builder(this).setView(form)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show()
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val input=JSONObject().put("op",op).put("id",item.id).put("parent",item.parent)
-                .put("text",text.text.toString()).put("revision",revision)
-                .put("garden",false).put("title",title.text.toString())
-            exchange {
-                link!!.call("/api/shelf",input)
-                runOnUiThread { if(!isDestroyed)dialog.dismiss() }
-                snapshot=null
-                readLive(item.id)
-            }
+            change(op,item.id,item.parent,revision,title.text.toString(),text.text.toString(),dialog)
         }
     }
     private fun showLive() {
         val page=column().apply {setPadding(dp(20),dp(16),dp(20),dp(28))}
         fun control(name:String,action:()->Unit) = page.addView(pill(name,true,action),full,dp(50))
-        fun gap()=page.addView(Space(this),full,dp(15))
+        fun gap()=page.addView(Space(this),full,dp(12))
+        fun actions(vararg buttons:Pair<String,()->Unit>){
+            val line=row()
+            for((name,action) in buttons){
+                line.addView(pill(name,true,action),LinearLayout.LayoutParams(0,dp(50),1f).apply{marginEnd=dp(4)})
+            }
+            page.addView(line);gap()
+        }
+        fun mount(){
+            stage.removeAllViews()
+            stage.addView(ScrollView(this).apply {addView(page,full,wrap)},full,full)
+        }
+        bin?.let{trash->
+            page.addView(label("Trash",30));gap()
+            control("Back to Files"){if(!pending){bin=null;showLive()}}
+            val entries=trash.getJSONArray("items")
+            if(entries.length()==0)page.addView(label("Trash is empty",18))
+            for(i in 0 until entries.length()){
+                val row=entries.getJSONObject(i)
+                gap();page.addView(label(row.getString("title"),18))
+                control("Restore"){change("restore",row.getString("id"),row.getString("parent"),trash.getString("revision"))}
+            }
+            val range=trash.getJSONObject("shelf")
+            val offset=range.getInt("start")
+            val limit=range.getInt("limit")
+            if(offset>0)control("Previous"){trash(maxOf(0,offset-limit))}
+            if(offset+limit<range.getInt("total"))control("Next"){trash(offset+limit)}
+            mount();return
+        }
         val data=snapshot
         if(data!=null){
             val rows=data.getJSONArray("items")
@@ -374,32 +453,95 @@ class GardenTrial : Activity() {
                     o.optBoolean("modifiable"),o.optBoolean("canCreate"),List(tags.length()){tags.getString(it)})
             }
             val item=all.find{it.id==liveId}?:all.first()
-            val children=all.filter{it.parent==item.id}
+            val revision=data.getString("revision")
+            directory?.let{dir->
+                val id=dir.getString("id")
+                page.addView(label("Move "+item.title,21));gap()
+                if(!dir.isNull("parent"))control("Up"){folders(item,dir.getString("parent"))}
+                page.addView(label(dir.getString("title"),30));gap()
+                if(id!=item.parent)control("Move here"){change("move",item.id,item.parent,revision)}
+                control("Cancel"){if(!pending){directory=null;showLive()}}
+                val entries=dir.getJSONArray("items")
+                for(i in 0 until entries.length()){
+                    val f=entries.getJSONObject(i)
+                    gap();control(f.getString("title")){folders(item,f.getString("id"))}
+                }
+                val start=dir.getInt("start")
+                if(start>0)control("Previous"){folders(item,id,maxOf(0,start-24))}
+                if(start+entries.length()<dir.getInt("total"))control("Next"){folders(item,id,start+24)}
+                mount();return
+            }
+            val detail=data.optJSONObject("detail")
+            val results=data.optJSONObject("shelf")?.getJSONArray("ids")
+            val byId=all.associateBy{it.id}
+            val children=when{
+                detail!=null -> all.drop(1)
+                results!=null -> (0 until results.length()).mapNotNull{byId[results.getString(it)]}
+                else -> all.filter{it.parent==item.id}
+            }
             val head=row()
-            if(item.parent!=null) head.addView(pill("Up"){exchange{readLive(item.parent)}},wrap,dp(48))
+            if(item.parent!=null) head.addView(pill("Up"){exchange{readLive(item.parent,mode=liveMode)}},wrap,dp(48))
+            val openable=rows.getJSONObject(0).optBoolean("openable",true)
             for(mode in listOf("Files","Graph","Meta")){
-                head.addView(pill(mode,mode==liveMode){if(!pending){liveMode=mode;showLive()}},LinearLayout.LayoutParams(0,dp(48),1f))
+                head.addView(pill(mode,mode==liveMode){
+                    if(!pending)when{
+                        mode=="Files" -> exchange{readLive(if(openable)item.id else lastFile,query=filter)}
+                        detail!=null || mode=="Graph" && filter.isNotEmpty() -> {liveMode=mode;showLive()}
+                        else -> exchange{readLive(item.id,mode=mode)}
+                    }
+                },LinearLayout.LayoutParams(0,dp(48),1f))
             }
             page.addView(head)
-            gap();page.addView(label(item.title,30));gap()
+            gap();page.addView(label(filter.ifEmpty{item.title},30));gap()
             if(liveMode=="Graph"){
-                val nearby=all.filter{it.id==item.parent}+children
-                page.addView(neighborhood(item,nearby.drop(group).take(6)){next->
-                    if(next==item) {liveMode="Meta";showLive()}else exchange{readLive(next.id)}
+                val center=if(filter.isEmpty())item else GardenItem("search",filter,null,true,emptyList())
+                page.addView(neighborhood(center,children.drop(group).take(6)){next->
+                    if(!pending && next!=center) exchange{readLive(next.id,mode="Graph")}
+                    else if(!pending && detail!=null){liveMode="Meta";showLive()}
                 },full,dp(380))
                 if(group>0)control("Previous group"){group-=6;showLive()}
-                if(group+6<nearby.size)control("Next group"){group+=6;showLive()}
+                if(group+6<children.size)control("Next group"){group+=6;showLive()}
             }else{
-                if(liveMode=="Meta")page.addView(label(if(item.garden)"Folder" else if(item.text!=null)"Note" else "File",17))
-                if(item.tags.isNotEmpty())page.addView(label(item.tags.joinToString(" "){"#"+it},16,Plasma.muted))
-                if(item.text!=null)page.addView(label(item.text,19).apply{setTextIsSelectable(true)})
-                gap()
-                if(link?.edit==true){
-                    if(item.canCreate)control("New note"){editLive(item,"create")}
-                    if(item.modifiable && item.text!=null)control("Edit note"){editLive(item,"edit")}
-                    if(item.modifiable){gap();control("Tags"){editLive(item,"syncTags")}}
+                detail?.let{meta->
+                    val kind=when {
+                        meta.optBoolean("version")->"Version"
+                        meta.optBoolean("note")->"Note"
+                        item.garden->"Folder · "+meta.optInt("children")+" items"
+                        !meta.isNull("type")->meta.getString("type")
+                        else->"File"
+                    }
+                    page.addView(label(kind,17))
+                    if(!meta.isNull("location"))page.addView(label("In "+meta.getString("location"),17))
+                    if(!meta.isNull("album"))page.addView(label(meta.getString("album"),17))
+                    if(!meta.isNull("size"))page.addView(label(android.text.format.Formatter.formatFileSize(this,meta.getLong("size")),17))
+                    if(openable){gap();control("Open in Files"){exchange{readLive(item.id)}}}
                 }
-                if(liveMode=="Files")for(child in children){
+                if(filter.isEmpty() && item.text!=null)page.addView(label(item.text,19).apply{setTextIsSelectable(true)})
+                gap()
+                if(liveMode=="Files"){
+                    if(link?.edit==true && filter.isEmpty()){
+                        if(item.canCreate)actions("New note" to {editLive(item,"create")},"New folder" to {editLive(item,"folder")})
+                        if(item.modifiable && item.text!=null)actions("Edit note" to {editLive(item,"edit")})
+                        if(item.modifiable)actions("Tags" to {editLive(item,"syncTags")})
+                        if(link?.manage==true && item.modifiable){
+                            actions("Rename" to {editLive(item,"rename")},"Move" to {folders(item,all.first().id)})
+                            actions("Move to Trash" to {
+                                android.app.AlertDialog.Builder(this).setMessage("Move "+item.title+" to Trash?")
+                                    .setNegativeButton("Cancel",null).setPositiveButton("Confirm trash"){_,_->
+                                        change("trash",item.id,item.parent,revision)
+                                    }.show()
+                            })
+                        }
+                    }
+                    if(link?.manage==true)actions("Search" to {search()},"Trash" to {trash()})
+                    else actions("Search" to {search()})
+                    if(filter.isNotEmpty()){
+                        actions("Clear" to {exchange{readLive(item.id)}})
+                        if(children.isEmpty())page.addView(label("No matches",17))
+                    }
+                }
+                if(filter.isEmpty())for(tag in item.tags)actions("#"+tag to {exchange{readLive(lastFile,0,"#"+tag)}})
+                if(liveMode=="Files" && (item.garden || filter.isNotEmpty()))for(child in children){
                     gap()
                     val cell=row().apply{
                         background=Plasma.fill(Plasma.panel,dp(20).toFloat())
@@ -411,15 +553,17 @@ class GardenTrial : Activity() {
                 }
             }
             data.optJSONObject("shelf")?.let{p->
-                val step=p.getInt("limit")
-                if(item.garden && at>0)control("Previous"){exchange{readLive(item.id,maxOf(0,at-step))}}
-                if(item.garden && at+step<p.getInt("total"))control("Next"){exchange{readLive(item.id,at+step)}}
+                if(!p.isNull("notice"))page.addView(label(p.getString("notice"),16))
+                if(liveMode!="Meta" && (item.garden || liveMode=="Graph" || filter.isNotEmpty())){
+                    val step=p.getInt("limit")
+                    if(at>0)control("Previous"){exchange{readLive(item.id,maxOf(0,at-step),filter,liveMode)}}
+                    if(at+step<p.getInt("total"))control("Next"){exchange{readLive(item.id,at+step,filter,liveMode)}}
+                }
             }
         }
-        gap();control("Refresh"){exchange{readLive(liveId,at)}}
-        gap();control("Forget on this phone"){if(!pending){HomeLink.forget(this);link=null;snapshot=null;connected=false;render()}}
-        stage.removeAllViews()
-        stage.addView(ScrollView(this).apply {addView(page,full,wrap)},full,full)
+        gap();control("Refresh"){exchange{readLive(liveId,at,filter,liveMode)}}
+        gap();control("Forget on this phone"){if(!pending){HomeLink.forget(this);link=null;snapshot=null;connected=false;lastFile="";filter="";render()}}
+        mount()
     }
 
     /** One hop, with a distinct line for references across branches. */

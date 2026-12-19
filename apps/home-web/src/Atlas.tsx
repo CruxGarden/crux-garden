@@ -29,19 +29,31 @@ type Branch = {
 type Props = {
   token: string;
   selected: string;
+  results?: { title: string; items: Node[] };
   revision: string;
   open: (id: string) => void;
   search: (tag: string) => void;
 };
 
-export function Atlas({ token, selected, revision, open, search }: Props) {
+export function Atlas({
+  token,
+  selected,
+  revision,
+  open,
+  search,
+  results,
+}: Props) {
   const [trail, visit] = useState<string[]>([]);
   const focus = trail.at(-1) ?? selected;
   const [meta, inspect] = useState(false);
   const [start, page] = useState(0);
   const [branch, show] = useState<Branch>();
   const [failed, fail] = useState(false);
+  // A filter is a temporary center. Clicking through follows the real
+  // relationships and Back returns to this search without moving any files.
+  const matches = trail.length === 0 ? results : undefined;
   useEffect(() => {
+    if (matches) return;
     const controller = new AbortController();
     fail(false);
     const params = new URLSearchParams({ id: focus, start: String(start) });
@@ -60,15 +72,37 @@ export function Atlas({ token, selected, revision, open, search }: Props) {
         if (!controller.signal.aborted) fail(true);
       });
     return () => controller.abort();
-  }, [token, focus, revision, start]);
+  }, [token, focus, revision, start, matches]);
   if (failed) return <p role="alert">Reopen Atlas to reconnect to Home.</p>;
-  if (!branch) return <p role="status">Opening Atlas…</p>;
-  const { nodes, edges, window: range, detail } = branch;
+  const source: Branch | undefined = matches
+    ? {
+        nodes: [
+          { id: 'search', title: matches.title, garden: true, role: 'search' },
+          ...matches.items,
+        ],
+        edges: [],
+        window: {
+          focus: 'search',
+          ids: matches.items.map((item) => item.id),
+          start: 0,
+          total: matches.items.length,
+        },
+        detail: {
+          id: 'search',
+          title: matches.title,
+          children: matches.items.length,
+          tags: [],
+        },
+      }
+    : branch;
+  if (!source) return <p role="status">Opening Atlas…</p>;
+  const { nodes, edges, window: range, detail } = source;
   const item = nodes.find((n) => n.id === range.focus);
   if (!item || !detail || detail.id !== item.id)
     return <p>Selection unavailable.</p>;
   const go = (id: string) => {
     page(0);
+    show(undefined);
     visit((old) => [...old.slice(-63), id]);
   };
   const linked = edges
@@ -98,6 +132,7 @@ export function Atlas({ token, selected, revision, open, search }: Props) {
           <button
             onClick={() => {
               page(0);
+              show(undefined);
               visit((t) => t.slice(0, -1));
             }}
           >
@@ -125,13 +160,15 @@ export function Atlas({ token, selected, revision, open, search }: Props) {
         <dl className="facts" key={item.id}>
           <dt>Kind</dt>
           <dd>
-            {item.version
-              ? 'Version'
-              : item.garden
-                ? 'Folder'
-                : item.note
-                  ? 'Note'
-                  : detail.type || 'App'}
+            {matches
+              ? 'Search results on this page'
+              : item.version
+                ? 'Version'
+                : item.garden
+                  ? 'Folder'
+                  : item.note
+                    ? 'Note'
+                    : detail.type || 'App'}
           </dd>
           {location && (
             <>

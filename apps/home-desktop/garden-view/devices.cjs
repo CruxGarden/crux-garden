@@ -81,6 +81,7 @@ async function devices(directory, handle, localOnly = false) {
             typeof d.id === 'string' &&
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
+            (d.manage === undefined || typeof d.manage === 'boolean') &&
             /^[a-f0-9]{64}$/.test(d.hash),
         ) &&
         typeof saved.host === 'string' &&
@@ -146,9 +147,15 @@ async function devices(directory, handle, localOnly = false) {
             invite.code !== credential
           )
             return deny();
-          const { name, edit } = invite;
+          const { name, edit, manage } = invite;
           const token = secret();
-          const device = { id: randomUUID(), name, edit, hash: digest(token) };
+          const device = {
+            id: randomUUID(),
+            name,
+            edit,
+            manage,
+            hash: digest(token),
+          };
           try {
             persist({ ...state, devices: [...state.devices, device] });
           } catch {
@@ -160,16 +167,18 @@ async function devices(directory, handle, localOnly = false) {
             'Content-Type': 'application/json',
             'Cache-Control': 'no-store',
           });
-          return res.end(JSON.stringify({ token, edit }));
+          return res.end(JSON.stringify({ token, edit, manage }));
         }
         const hash = digest(credential);
         const device = state?.devices.find((d) => d.hash === hash);
         if (!device) return deny();
         const allowed = () =>
           live === server && state?.devices.some((d) => d.hash === hash);
-        handle(req, res, { edit: device.edit, allowed }).catch(() =>
-          res.destroy(),
-        );
+        handle(req, res, {
+          edit: device.edit,
+          manage: device.edit && device.manage === true,
+          allowed,
+        }).catch(() => res.destroy());
       },
     );
     server.maxConnections = 16;
@@ -202,6 +211,7 @@ async function devices(directory, handle, localOnly = false) {
         name: input.name.trim(),
         code: secret(),
         edit: input.edit === true,
+        manage: input.edit === true && input.manage === true,
         until: Date.now() + 120000,
       };
       clearTimeout(expiry);
@@ -245,7 +255,12 @@ async function devices(directory, handle, localOnly = false) {
       pending: !!invite,
       code,
       devices:
-        state?.devices.map(({ id, name, edit }) => ({ id, name, edit })) || [],
+        state?.devices.map(({ id, name, edit, manage }) => ({
+          id,
+          name,
+          edit,
+          manage,
+        })) || [],
     };
   }
   return { manage, stop };

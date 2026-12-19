@@ -1,0 +1,66 @@
+import XCTest
+
+final class NavigationTests: XCTestCase {
+  @MainActor func testHome() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func tap(_ label: String) throws {
+      let button = app.buttons[label].firstMatch
+      guard button.waitForExistence(timeout: 26) else { throw NSError(domain: label, code: 1) }
+      button.tap()
+    }
+    try tap("File actions")
+    try tap("Connect to Home")
+    let code = app.secureTextFields.firstMatch
+    XCTAssertTrue(code.waitForExistence(timeout: 5))
+    code.tap()
+    code.typeText("TEMPORARY_INVITE")
+    try tap("Pair device")
+    try tap("Dewdrop")
+    try tap("Edit note")
+    let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
+    edit.typeText("Forest")
+    try tap("Save")
+    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+    app.terminate()
+    app.launch()
+    try tap("Dewdrop")
+    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "persist"
+    image.lifetime = .keepAlways
+    add(image)
+    try tap("Graph")
+    try tap("Meta")
+    try tap("Open in Files")
+    try tap("Move")
+    try tap("Observatory")
+    try tap("Move here")
+    try tap("Meta")
+    XCTAssertTrue(app.staticTexts["In Observatory"].waitForExistence(timeout: 8))
+    try tap("Open in Files")
+    try tap("Move")
+    try tap("Move here")
+    try tap("Move to Trash")
+    try tap("Confirm trash")
+    XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 6))
+    try tap("Trash")
+    try tap("Restore")
+    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+    try tap("Tags")
+    let tags = app.descendants(matching: .any)["liveDraft"].firstMatch
+    XCTAssertTrue(tags.waitForExistence(timeout: 5))
+    tags.tap()
+    tags.typeText("Dawn")
+    try tap("Save")
+    try tap("#dawn")
+    try tap("Graph")
+    XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 7))
+    let graph = XCTAttachment(screenshot: app.screenshot())
+    graph.name = "tags"
+    graph.lifetime = .keepAlways
+    add(graph)
+  }
+}

@@ -264,3 +264,27 @@ confirm that a subsequent refresh fails. Never put a pairing code in a
 screenshot, test fixture, commit or log. Use the optional simulator jobs
 above to exercise the native controls. Leave complete map and device checks
 open until they run at those levels.
+
+
+### Connected native checks
+
+Use a freshly built Home runtime with its target SQLite addon installed.
+Run these on the Mac test host with the same Xcode, Android SDK and Java
+setup as the sample trials. Choose new output directories each time.
+
+```sh
+export GARDEN_PAIRED_RUNTIME="$HOME_RUNTIME"
+GARDEN_IOS_OUTPUT="$out/paired-ios" python3 -B tools/parity/ios-trial.py
+GARDEN_ANDROID_OUTPUT="$out/paired-android" python3 -B tools/parity/android-trial.py
+unset GARDEN_PAIRED_RUNTIME
+```
+
+Each run creates an empty owner, a synthetic Note, an Observatory folder and
+a single-use loopback invitation. The iPhone UI test builds in a temporary
+checkout. Android routes one port into a new emulator. The app pairs, edits,
+relaunches, visits Graph and Meta, moves the Note in both directions,
+trashes and restores it, assigns a tag and views the matching graph.
+The owner independently checks the final ID, parent, text and tags.
+Keep build products and test logs private. Never supply a real device
+invitation. This does not test Wi-Fi discovery, physical devices or store
+signing. Leave the variable unset to exercise the separate sample.

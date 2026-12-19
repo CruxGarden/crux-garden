@@ -27,6 +27,74 @@ function snapshot({ rows, revision, focus, shelf }) {
   return { revision, items, focus, shelf };
 }
 
+// A phone draws six neighbors at a time. Keep branch ordering and references
+// authoritative even when links cross a folder boundary.
+function compactAtlas({ nodes, edges, window, detail, revision }) {
+  const focus = window.focus;
+  const current = nodes.find((n) => n.id === focus);
+  const links = edges
+    .filter((e) => !e.placement && (e.src === focus || e.dst === focus))
+    .map((e) => (e.src === focus ? e.dst : e.src));
+  const ids = [...new Set([current.parentId, ...links, ...window.ids])].filter(
+    (id) => id && id !== focus,
+  );
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const items = [focus, ...ids].flatMap((id) => {
+    const row = byId.get(id);
+    if (!row) return [];
+    return [
+      {
+        id,
+        title: row.title,
+        parent: row.parentId,
+        garden: row.garden,
+        modifiable: false,
+        canCreate: false,
+        linked: links.includes(id),
+        tags: row.tags,
+        openable: !row.version && (!row.role || row.role === 'library'),
+      },
+    ];
+  });
+  const {
+    location,
+    size,
+    type,
+    children,
+    descendants,
+    album,
+    captured,
+    tracks,
+    role,
+    note,
+    version,
+  } = detail;
+  return {
+    revision,
+    focus,
+    items,
+    detail: {
+      location,
+      size,
+      type,
+      children,
+      descendants,
+      album,
+      captured,
+      tracks,
+      role,
+      note: !!note,
+      version: !!version,
+    },
+    shelf: {
+      start: window.start,
+      total: window.total,
+      ids: window.ids,
+      limit: 24,
+    },
+  };
+}
+
 async function browserCommand(owner, input, tag, shelf) {
   if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
   const windowed = !!shelf;
@@ -247,7 +315,14 @@ async function startHome(
     if (!phone && req.method === 'GET' && assets.has(req.url))
       return send(200, ...assets.get(req.url));
     const path = req.url.split('?')[0];
-    if (phone && (path !== '/api/shelf' || !phone.allowed())) return send(403);
+    if (phone) {
+      const read =
+        req.method === 'GET' &&
+        (path === '/api/atlas' ||
+          (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
+      if (!phone.allowed() || (path !== '/api/shelf' && !read))
+        return send(403);
+    }
     if (
       ![
         '/api/devices',
@@ -256,6 +331,7 @@ async function startHome(
         '/api/shelf',
         '/api/atlas',
         '/api/destinations',
+        '/api/trash',
       ].includes(path)
     )
       return send(404);
@@ -329,22 +405,65 @@ async function startHome(
       start < 0
     )
       return send(400);
+    if (path === '/api/trash') {
+      if (req.method !== 'GET') return send(405);
+      try {
+        const data = await betweenItems(async () => {
+          if (phone && !phone.allowed()) return;
+          const { rows, revision, shelf } = await owner.request({
+            op: 'read',
+            windowed: true,
+            browser: true,
+            revision: owner.currentRevision(),
+            shelf: { trash: true, project: true, start },
+          });
+          // Return only recoverable titles and placements. Hidden note bodies stay private.
+          const items = rows
+            .filter(
+              (r) =>
+                r.trashed &&
+                r.modifiable &&
+                rows[r.parent] &&
+                !rows[r.parent].trashed,
+            )
+            .map((r) => ({
+              id: r.id,
+              parent: rows[r.parent].id,
+              title: r.title,
+            }));
+          return { items, revision, shelf };
+        });
+        return data
+          ? send(200, JSON.stringify(data), 'application/json')
+          : send(403);
+      } catch {
+        return send(500);
+      }
+    }
     if (path === '/api/atlas' || path === '/api/destinations') {
       if (req.method !== 'GET') return send(405);
       try {
         const result = await betweenItems(() =>
-          path === '/api/atlas'
-            ? owner.atlasPage(id, start)
-            : owner.request({
-                op: 'folders',
-                id,
-                start,
-                windowed: true,
-                revision: owner.currentRevision(),
-                exclude: [params.get('exclude')].filter(Boolean),
-              }),
+          phone && !phone.allowed()
+            ? null
+            : path === '/api/atlas'
+              ? owner.atlasPage(id, start)
+              : owner.request({
+                  op: 'folders',
+                  id,
+                  start,
+                  windowed: true,
+                  revision: owner.currentRevision(),
+                  exclude: [params.get('exclude')].filter(Boolean),
+                }),
         );
-        return send(200, JSON.stringify(result), 'application/json');
+        if (!result || (phone && !phone.allowed())) return send(403);
+        const compact = path === '/api/atlas' && params.get('compact') === '1';
+        return send(
+          200,
+          JSON.stringify(compact ? compactAtlas(result) : result),
+          'application/json',
+        );
       } catch {
         return send(500);
       }
@@ -380,7 +499,12 @@ async function startHome(
       if (
         phone &&
         input &&
-        (!phone.edit || !['create', 'edit', 'syncTags'].includes(input.op))
+        (!phone.edit ||
+          !(
+            ['create', 'edit', 'syncTags'].includes(input.op) ||
+            (phone.manage &&
+              ['rename', 'move', 'trash', 'restore'].includes(input.op))
+          ))
       )
         return send(403);
       if (input && queue && input.op !== 'edit') return send(409);
@@ -392,7 +516,9 @@ async function startHome(
           owner,
           input,
           req.headers['if-none-match'],
-          path === '/api/shelf' ? { id, start, query } : undefined,
+          path === '/api/shelf'
+            ? { id, start, query, project: params.get('view') === 'files' }
+            : undefined,
         );
         // Even a rejected owner mutation advances its revision.
         if (input && [200, 422].includes(result[0])) changed();

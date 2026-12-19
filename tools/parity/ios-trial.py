@@ -6,6 +6,29 @@ from pathlib import Path
 import subprocess
 import time
 import uuid
+import tempfile
+from contextlib import contextmanager
+
+
+@contextmanager
+def project(runtime):
+    if not runtime:
+        yield Path("apps/home-ios/trial/GardenTrial.xcodeproj")
+        return
+    from paired import invitation
+    # Build a throwaway test target, leaving the app and source checkout intact.
+    with tempfile.TemporaryDirectory(prefix="paired-test-") as work:
+        ios = Path(work) / "apps/home-ios"
+        shutil.copytree("apps/home-ios", ios)
+        sample = ios.parent / "home-desktop/garden-view"
+        sample.mkdir(parents=True)
+        shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
+        test = Path(__file__).parent / "probes/files/PairedTests.swift"
+        with invitation(runtime) as code:
+            (ios / "trial/NavigationTests.swift").write_text(
+                test.read_text().replace("TEMPORARY_INVITE", code))
+            yield ios / "trial/GardenTrial.xcodeproj"
+
 
 
 def run(*args, **options):
@@ -26,9 +49,10 @@ def main():
         # First boot can put a setup notification over Back during the tour.
         # Let the banner expire without changing any notification preferences.
         time.sleep(30)
-        with (output / "build.log").open("w") as log:
+        runtime = os.environ.get("GARDEN_PAIRED_RUNTIME")
+        with project(runtime) as xcode, (output / "build.log").open("w") as log:
             run("xcodebuild", "test",
-                "-project", "apps/home-ios/trial/GardenTrial.xcodeproj",
+                "-project", xcode,
                 "-scheme", "GardenTrial",
                 "-destination", f"platform=iOS Simulator,id={device}",
                 "-parallel-testing-enabled", "NO",
@@ -46,6 +70,8 @@ def main():
         "--path", output / "trial.xcresult", "--output-path", output / "screens")
     screens = output / "screens"
     pending = {"home", "films", "film", "preview", "returned", "map", "meta", "score", "waves", "restored", "trashed", "recovered", "tagged"}
+    if runtime:
+        pending = {"persist", "tags"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]
