@@ -12,7 +12,9 @@ assert.match(
   /^Garden-Trial-[A-Za-z0-9]+$/,
 );
 assert.ok(
-  ['generate', 'import', 'verify', 'tags', 'bulk'].includes(process.argv[3]),
+  ['generate', 'import', 'verify', 'tags', 'bulk', 'incoming'].includes(
+    process.argv[3],
+  ),
 );
 const root = join(base, 'Sources', 'Expeditions');
 const dir = join(base, 'Home-v1');
@@ -486,6 +488,83 @@ async function bulk() {
 }
 if (process.argv[3] === 'bulk')
   bulk().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+
+// Run last on a disposable trial. This appends two batches and leaves the
+// baseline export and both new batches available for manual inspection.
+async function incoming() {
+  const api = resolve(
+    process.env.FILES_API ||
+      'tools/home-runtime/node_modules/@cruxgarden/local-api',
+  );
+  assert.ok(fs.existsSync(join(dir, 'files.version')));
+  const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  try {
+    const { n } = await db.get(
+      "SELECT count(*) n FROM cruxes WHERE deleted IS NULL AND json_extract(meta,'$.files.file')='original'",
+    );
+    assert.equal(n, 100000);
+  } finally {
+    await db.close();
+  }
+  const source = fs.mkdtempSync(join(base, 'Inventory-'));
+  const url = pathToFileURL(source).href;
+  const file = (i) => join(source, 'Inventory-' + i + '.txt');
+  for (let i = 0; i < 1000; i++) fs.writeFileSync(file(i), 'record ' + i);
+  for (let round = 0; round < 3; round++) {
+    const service = await openFiles(api, dir, undefined, undefined, false);
+    try {
+      const { ids } = await service.navigate({ v: 1, id: 1, op: 'hello' });
+      const id = ids.library;
+      let state;
+      const send = async (op, value) => {
+        const t = performance.now();
+        state = await service.request({
+          id,
+          op,
+          revision: state?.revision,
+          value,
+          windowed: true,
+          shelf: { id, start: 0 },
+        });
+        assert.ifError(state.error);
+        assert.ok(state.rows.length <= 144);
+        console.log(
+          round,
+          op,
+          Math.round(performance.now() - t) + 'ms',
+          'rss',
+          Math.round(process.memoryUsage().rss / 1048576),
+          state.rows.length,
+          JSON.stringify(state.migration?.incoming || {}),
+        );
+      };
+      await send('read');
+      if (round === 1) {
+        fs.renameSync(file(0), join(source, 'moved.txt'));
+        fs.writeFileSync(file(5), 'updated');
+        fs.unlinkSync(file(6));
+        fs.writeFileSync(file(1000), 'new');
+      }
+      await send('inspect', { urls: [url], folder: 'incoming' });
+      assert.equal(state.migration.count, [1000, 2, 0][round]);
+      assert.equal(state.migration.incoming.changed, [0, 1, 0][round]);
+      assert.equal(state.migration.incoming.missing, round ? 1 : 0);
+      await send(round === 2 ? 'cancel' : 'migrate');
+    } finally {
+      await service.close();
+    }
+  }
+  console.log(
+    'peak RSS (MiB)',
+    Math.round(process.resourceUsage().maxRSS / 1024),
+  );
+}
+
+if (process.argv[3] === 'incoming')
+  incoming().catch((error) => {
     console.error(error);
     process.exitCode = 1;
   });

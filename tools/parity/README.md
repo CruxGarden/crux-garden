@@ -214,7 +214,9 @@ members from the map, visits Apps, returns to the same note and opens it in
 Files. It also navigates to Migrate in the second row, reviews a temporary
 export, confirms the copy and recognizes the same export on the next review.
 It then combines two part folders whose River.txt files have different
-contents and checks the collision count before confirming. The required
+contents and checks the collision count before confirming. Finally, it
+checks a local folder, copies a changed file into a second batch and
+verifies that the next review finds nothing new. The required
 target is Qt desktop. The browser Files client and mobile
 trials do not yet implement this complete journey. Keep the outstanding observations
 planned until there is a runner on each client. The older `garden-view` checks

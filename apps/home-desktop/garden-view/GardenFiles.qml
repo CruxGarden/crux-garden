@@ -632,8 +632,8 @@ Item {
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
         if(label==="Import files") importFiles.open()
         if(label==="Import folder") importFolder.open()
-        if(label==="Choose export folder" || label==="Choose split export") {
-            exportSource.splitExport=label==="Choose split export"
+        if (["Choose export folder","Choose split export","Check for changes"].includes(label)) {
+            exportSource.kind=label==="Choose split export"?"parts":label==="Check for changes"?"incoming":"export"
             exportSource.open()
         }
         if(label==="Export copy") exportFile.open()
@@ -641,7 +641,7 @@ Item {
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
-        if(dialog==="Migrate") return ["Choose export folder","Choose split export"]
+        if(dialog==="Migrate") return ["Choose export folder","Choose split export","Check for changes"]
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -669,17 +669,15 @@ Item {
         id:importFiles; fileMode:Native.FileDialog.OpenFiles
         onAccepted:ui.apply("inspect",ui.folder,{urls:selectedFiles.map(u=>u.toString()),folder:false})
     }
-    function reviewExport(folderUrl) {
-        apply("inspect",0,{urls:[folderUrl],folder:"export"})
-    }
-    function reviewParts(folderUrl) {
-        apply("inspect",0,{urls:[folderUrl],folder:"parts"})
+    function reviewSource(folderUrl,kind) {
+        apply("inspect",0,{urls:[folderUrl],folder:kind})
     }
     Native.FolderDialog {
         id:exportSource
-        property bool splitExport:false
-        title:splitExport?"Choose the folder containing all extracted parts":"Choose an extracted export"
-        onAccepted:splitExport?ui.reviewParts(selectedFolder.toString()):ui.reviewExport(selectedFolder.toString())
+        property string kind:"export"
+        title:kind==="parts"?"Choose the folder containing all extracted parts":
+              kind==="incoming"?"Choose a local folder to check":"Choose an extracted export"
+        onAccepted:ui.reviewSource(selectedFolder.toString(),kind)
     }
     Native.FolderDialog {
         id:importFolder
@@ -1181,7 +1179,7 @@ Item {
                     }
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                        text:"Review before copying to Library. A changed export makes a new copy of the whole set."
+                        text:"Exports copy the whole set. To bring in changes over time, check the same downloaded folder each time."
                     }
                 }
                 Column {
@@ -1303,19 +1301,38 @@ Item {
           Column {
             id:reviewBody; width:review.availableWidth
             spacing:13
-            Ink { text:ui.job?.previous?"Already imported":"Import";font.pixelSize:ui.theme.type.titleSize }
+            readonly property bool done:!!ui.job?.previous || (!!ui.job?.incoming && !ui.job.count)
+            Ink {
+                width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
+                text:ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                     ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
+            }
+            Ink {
+                visible:!!ui.job?.incoming; width:review.availableWidth; wrapMode:Text.Wrap
+                text:{
+                    const s=ui.job?.incoming
+                    if(!s)return ""
+                    if(s.initial) return "No previous check found. This copies the whole folder, including any files imported another way."
+                    return s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied."+
+                        (s.held?"\n"+s.held+" skipped to respect local removals.":"")+
+                        (s.missing?"\n"+s.missing+" no longer found. Local copies stay in Library.":"")+
+                        (ui.job.count?"\nNew and changed files go in a separate folder. Nothing is overwritten.":"")
+                }
+            }
             Ink {
                 visible:!!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
                 text:"This export matches a previous import. We kept your local changes and left Trash untouched. To copy it again, use Import folder in Files."
             }
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!ui.job?.incoming || !!ui.job?.count
                 text:(ui.job?.count||0)+(ui.job?.count===1?" file":" files")
                      +(ui.job?.previous?" in this export":" into "+(ui.job?.destination||""))
             }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary
                 wrapMode:Text.WrapAnywhere
+                visible:!!text
                 text:ui.job?ui.job.names.join("   ·   "):""
             }
             Ink {
@@ -1333,7 +1350,7 @@ Item {
                 }
             }
             Ink {
-                visible:!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!reviewBody.done; width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
             Ink {
@@ -1358,7 +1375,7 @@ Item {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
             Btn {
-                visible:!ui.job?.previous
+                visible:!reviewBody.done
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":ui.job?.space?.required>ui.job?.space?.available?"Recheck space":ui.job?.started?"Resume":"Copy and verify"
                 onClicked:ui.apply("migrate",ui.folder,null)
@@ -1366,7 +1383,7 @@ Item {
             Btn {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
-                text:ui.job?.previous?"Done":ui.job?.started?"Keep completed copies":"Cancel"
+                text:reviewBody.done?"Done":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:ui.apply("cancel",ui.folder,null)
             }
           }

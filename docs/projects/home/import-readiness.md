@@ -138,6 +138,34 @@ substituted second part after restart and finished after restoring the
 original directory. The Qt test checks the two-part review and transfer.
 These checks use unpacked folders and do not read ZIP files.
 
+### Checking a downloaded folder
+
+On December 19, the [incoming trial](../../../apps/home-desktop/tests/atlas-import.cjs)
+started with a closed copy of the 100,000-document fixture. It used the
+regular Files owner and reopened SQLite before each check. The first
+review of 1,000 additional small files took 0.59 seconds, then copying
+took 5.08 seconds. We renamed one, changed one, removed one and added one.
+Review took 2.10 seconds and proposed just the new and changed files.
+The next check took 1.49 seconds and proposed none. The process peaked
+at 294 MiB RSS. This measures the local owner on APFS. The source was
+1,000 files, not a second 100,000-file scan or a remote media library.
+
+The first implementation could scan the whole library for each visited
+parent. The corrected SQLite traversal follows outgoing membership edges
+and looks up each child by ID. It treats a file under a trashed folder
+as removed. A receipt links each committed Crux to the device, inode and
+birth time of the selected folder and file, with the original content
+hash. A repeat check skips previously seen contents for that identity
+and respects removals at the same relative path. The transfer tests
+also cover local edits, a replaced source, hard links, cancellation and
+restarting at a page boundary.
+
+The filesystem must provide reliable identifiers. Replacements and
+copies across volumes can look new. This manual check reads all source
+bytes, even for an unchanged library, and may trigger a provider download
+for a placeholder. It does not watch folders, consume a remote change
+feed or infer a deletion from absence. Keep the provider copy.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

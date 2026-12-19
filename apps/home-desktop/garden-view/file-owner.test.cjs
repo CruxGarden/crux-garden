@@ -2509,3 +2509,174 @@ test('a multi-part transfer checks the next part after a paged restart', async (
   assert.equal(result.rows.length, 27 + 257);
   assert.equal(result.rows.at(-1).title, 'last.txt');
 });
+
+test('folder checks keep local edits, moves and Trash, importing only unseen versions in a new batch', async (t) => {
+  const { base, source, send, restart } = await setup(t);
+  const file = (n) => join(source, n);
+  for (const name of ['a', 'b', 'c', 'd']) fs.writeFileSync(file(name), name);
+  const inspect = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'incoming' });
+  const first = (await inspect()).migration;
+  assert.equal(first.incoming.initial, true);
+  assert.equal(first.incoming.added, 4);
+  assert.equal(JSON.stringify(first).includes(source), false);
+  const initial = (await send('migrate')).rows;
+  const index = (name) =>
+    initial.findIndex((r, i) => i >= 27 && r.title === name);
+  const a = index('a'),
+    b = index('b'),
+    c = index('c'),
+    d = index('d');
+  await send('rename', a, { title: 'Local A' });
+  await send('move', a, 1);
+  await send('trash', b);
+  await restart();
+  fs.writeFileSync(file('a'), 'upstream edit');
+  fs.writeFileSync(file('b'), 'must stay in Trash');
+  fs.renameSync(file('c'), file('moved'));
+  fs.unlinkSync(file('d'));
+  fs.writeFileSync(file('new'), 'new original');
+  const next = (await inspect()).migration;
+  assert.deepEqual(next.incoming, {
+    initial: false,
+    added: 1,
+    changed: 1,
+    unchanged: 1,
+    missing: 1,
+    held: 1,
+  });
+  assert.equal(next.count, 2);
+  const result = await send('migrate');
+  assert.equal(result.rows.length, initial.length + 3);
+  assert.equal(result.rows[a].title, 'Local A');
+  assert.equal(result.rows[a].parent, 1);
+  assert.equal(result.rows[b].trashed, true);
+  assert.equal(result.rows[c].title, 'c');
+  assert.equal(result.rows[d].title, 'd');
+  const incoming = result.rows.findIndex(
+    (row, i) => i >= initial.length && row.title === 'a',
+  );
+  assert.notEqual(result.rows[incoming].id, initial[a].id);
+  await send('export', a, url(join(base, 'original')));
+  await send('export', incoming, url(join(base, 'changed')));
+  assert.equal(fs.readFileSync(join(base, 'original'), 'utf8'), 'a');
+  assert.equal(fs.readFileSync(join(base, 'changed'), 'utf8'), 'upstream edit');
+  assert.equal(fs.readFileSync(file('a'), 'utf8'), 'upstream edit');
+  assert.ok(!fs.existsSync(file('d')));
+  await restart();
+  assert.equal((await inspect()).migration.count, 0);
+  assert.match((await send('migrate', 0, null, true)).error, /no new files/i);
+  await send('cancel');
+  // Reverting the source to a known version doesn't add a third copy.
+  fs.writeFileSync(file('a'), 'a');
+  assert.equal((await inspect()).migration.count, 0);
+  await send('cancel');
+});
+
+test('folder checks reject a replaced input after review and accept a new object on the next review', async (t) => {
+  const { base, source, send, restart } = await setup(t);
+  const file = join(source, 'entry.txt');
+  const inspect = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'incoming' });
+  fs.writeFileSync(file, 'item');
+  fs.utimesSync(file, new Date(5000), new Date(5000));
+  await inspect();
+  fs.renameSync(file, join(base, 'before'));
+  fs.writeFileSync(file, 'item');
+  fs.utimesSync(file, new Date(5000), new Date(5000));
+  const blocked = await send('migrate', 0, null, true);
+  assert.equal(blocked.rows.length, 27);
+  await send('cancel');
+  await inspect();
+  await send('migrate');
+  await restart();
+  fs.unlinkSync(file);
+  const empty = (await inspect()).migration;
+  assert.equal(empty.incoming.missing, 1);
+  assert.equal(empty.count, 0);
+  await send('cancel');
+  fs.renameSync(join(base, 'before'), file);
+  const again = await inspect();
+  assert.equal(again.migration.incoming.added, 1);
+  assert.equal(again.migration.incoming.changed, 0);
+  await send('cancel');
+});
+
+test('folder checks keep a trashed ancestor excluded after replacement and on restore', async (t) => {
+  const { source, send, restart, base } = await setup(t);
+  const file = join(source, 'verse');
+  fs.writeFileSync(file, 'hello');
+  const inspect = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'incoming' });
+  await inspect();
+  await send('migrate');
+  await send('trash', 27);
+  fs.renameSync(file, join(base, 'earlier'));
+  fs.writeFileSync(file, 'replacement');
+  await restart();
+  const held = await inspect();
+  assert.equal(held.migration.incoming.held, 1);
+  assert.equal(held.migration.count, 0);
+  await send('cancel');
+  await send('trash', 27);
+  const reviewed = await inspect();
+  assert.equal(reviewed.migration.incoming.added, 1);
+  assert.equal(reviewed.migration.incoming.missing, 1);
+  const updated = await send('migrate');
+  assert.equal(updated.rows.length, 31);
+  assert.equal(updated.rows[29].title, 'samples (updates 1)');
+  // A folder with the same name is not the previously selected source.
+  fs.renameSync(source, join(base, 'moved'));
+  fs.mkdirSync(source);
+  fs.writeFileSync(file, 'replacement');
+  assert.equal((await inspect()).migration.incoming.initial, true);
+  await send('cancel');
+});
+test('folder checks reject hard link aliases and discard temporary scan state on failure', async (t) => {
+  const { source, send } = await setup(t);
+  const file = join(source, 'one');
+  fs.writeFileSync(file, 'verse');
+  fs.linkSync(file, join(source, 'two'));
+  const value = { urls: [url(source)], folder: 'incoming' };
+  assert.match((await send('inspect', 0, value, true)).error, /multiple links/);
+  fs.unlinkSync(join(source, 'two'));
+  assert.equal((await send('inspect', 0, value)).migration.count, 1);
+  await send('cancel');
+  await send('inspect', 0, value, true, { browser: true });
+  await send('inspect', 1, value, true);
+});
+test('folder checks resume across inventory pages and preserve committed links after stopping early', async (t) => {
+  const controller = new AbortController();
+  const { source, send, restart } = await setup(t, (done, total) => {
+    if (total && done === 256) controller.abort();
+  });
+  const inspect = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'incoming' });
+  for (let i = 0; i < 260; i++)
+    fs.writeFileSync(join(source, 'file-' + i + '.txt'), String(i));
+  await inspect();
+  const part = await send('migrate', 0, null, false, {}, controller.signal);
+  assert.equal(part.migration.completed, 256);
+  await restart();
+  await send('cancel');
+  const remainder = await inspect();
+  assert.equal(remainder.migration.incoming.unchanged, 255);
+  assert.equal(remainder.migration.incoming.added, 5);
+  const final = await send('migrate');
+  assert.equal(final.rows.filter((row) => row.file === 'original').length, 260);
+  await restart();
+  for (let i = 0; i < 260; i++)
+    fs.writeFileSync(join(source, 'file-' + i + '.txt'), 'changed');
+  const edits = await inspect();
+  assert.equal(edits.migration.incoming.changed, 260);
+  const paused = await send('migrate', 0, null, false, {}, AbortSignal.abort());
+  assert.equal(paused.migration.completed, 0);
+  await restart();
+  const complete = await send('migrate');
+  assert.equal(
+    complete.rows.filter((row) => row.file === 'original').length,
+    520,
+  );
+  assert.equal((await inspect()).migration.incoming.unchanged, 260);
+  await send('cancel');
+});

@@ -317,13 +317,19 @@ Content search covers notes and readable UTF-8 originals up to 128 KiB. The firs
 
 ### Migrate on desktop
 
-Open **Apps → Migrate**. Download your export and unpack it first. The
-import runs offline and leaves the original files alone.
+Open **Apps → Migrate**. Choose a downloaded folder or unpack your export
+first. Migrate reads your files locally and leaves the originals alone.
 
 - **Choose export folder** for one extracted folder.
 - **Choose split export** for several parts of one export. Unpack each
   part into its own folder, such as `01` and `02`, inside one empty parent
   folder. Select that parent. Include only folders from this export.
+- **Check for changes** to revisit the same local folder. Make every file
+  available offline first. The first check offers to copy everything,
+  even files you imported another way. Select the same folder again to
+  review additions and changes. Confirm to keep them in a separate
+  numbered folder in Library. Your edits and earlier copies stay put.
+  Missing files stay in Library. Files in Trash stay there.
 
 Check the file and part counts against the download before you confirm.
 Migrate can't detect a missing archive. It merges matching folders and
@@ -331,7 +337,7 @@ adds part numbers to clashing filenames, keeping even identical copies
 separate. Part numbers follow folder name order. Atlas Meta shows the
 part number for each file.
 
-If the included relative filenames and bytes match a verified Migrate
+For single and split exports, if relative filenames and bytes match a Migrate
 import in the same mode, choose **Done**. No second copy is added. Local
 renames, moves and Trash stay intact. This checks a receipt, so use
 **Export copy** to test an actual restore.
@@ -339,6 +345,11 @@ renames, moves and Trash stay intact. This checks a receipt, so use
 **A changed export copies the whole set again** if you confirm. Renaming
 the part folders counts as a change. Automatic sync and provider sign-in
 remain planned.
+
+**Check for changes** reads every file on each check. It skips previously
+copied versions, including renames on the same drive. Replacing a file or
+moving to a new drive may give it a new identity and create another copy.
+Use a one-time import if the drive cannot identify files reliably.
 
 For a different destination or a deliberate second copy, open a folder
 in Files, then choose **+ → Import files** or **Import folder**. You can
@@ -464,6 +475,12 @@ done
 Use the same CMake steps above with this new trial path, in a fresh build directory. Launch with `--check-atlas-import --atlas-grabs --atlas-tags --midnight --calm --silent` from a writable output directory. Omit `--atlas-tags` if you skipped the tags step. The [native check](tests/AtlasImport.h) measures frame swaps separately from captures. Allow the window to stay visible. Press **B → Library → Expeditions** for normal exploration. Try **Research library 2026** for 10,000 siblings or search **First light** for 9,000 hits.
 
 The harness pins a disposable profile and adds measurement commands. It uses the same storage limits and packaged local service as ordinary Home. Above 10,000 personal rows the owner primes temporary SQLite indexes. Qt requests 24 Atlas results or 96 Files entries plus context. Move and copy destinations page separately. Common edits refresh affected entries. Complex changes can rebuild the projection. Copying a tree still loads that subtree.
+
+To test incremental copies on a disposable 100,000-file trial, run
+`node apps/home-desktop/tests/atlas-import.cjs "$trial" incoming` after
+verification. This last step adds 1,000 files and two updates, reopening the
+owner between checks. The original exact-count verifier expects the earlier
+state. Use a separate trial for bulk changes.
 
 After verification, optionally run `node apps/home-desktop/tests/atlas-import.cjs "$trial" bulk` on a disposable fixture. It moves, duplicates and trashes 96 files, undoes the operations and reopens the database. The duplicate records remain in Trash. The Home build applies a [small API extension](../../tools/home-runtime/batch-trash.patch) to verified private copies of two pinned modules. It checks protected references together before grouped Trash writes in the same owner transaction. The original package remains untouched. Retire the patch when the upstream API supplies a batch command.
 

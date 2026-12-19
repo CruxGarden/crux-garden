@@ -99,6 +99,14 @@
       "test": "export-parts",
       "expect": "Review two extracted parts with distinct originals under the same name and confirm the combined copy.",
       "expected": [2, 1, 0]
+    },
+    {
+      "id": "AC-home-navigation-11",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "check-folder",
+      "expect": "Check a local folder, add the changed original in a separate batch and see no pending copies on the next check.",
+      "expected": [1, 0]
     }
   ]
 }

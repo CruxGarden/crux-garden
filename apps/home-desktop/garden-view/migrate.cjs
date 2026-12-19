@@ -14,6 +14,7 @@ const {
 const { streamLimit, hashStream, partialSize } = require('./object-store.cjs');
 const exportsInfo = require('./export-context.cjs');
 const { parts: exportParts } = require('./export-parts.cjs');
+const incoming = require('./incoming.cjs');
 const idle = () => {};
 const key = 'files:migrate:1';
 // Reusing a path after a pause does not guarantee it still refers to the
@@ -38,6 +39,12 @@ async function checkSource(root, file, reviewing = false) {
     throw Error('Keep completed copies and review the source again.');
   try {
     const source = await checkedPath(root, file.path);
+    if (
+      file.incoming &&
+      ((await incoming.identity(source)) !== file.incoming.object ||
+        (await incoming.identity(root, true)) !== file.incoming.source)
+    )
+      throw Error();
     if (
       (await folderFingerprint(root, file.path)) !== file.folders ||
       !(await fs.promises.lstat(source)).isFile()
@@ -71,9 +78,10 @@ async function* walk(root, job, prefix = '', stable = false) {
     const full = await checkedPath(root, name);
     const stat = await fs.promises.lstat(full);
     if (stat.isDirectory()) {
-      const count = job.count;
+      const count = job.visited ?? job.count;
       yield* walk(root, job, name + '/', stable);
-      if (count === job.count) job.empty = (job.empty || 0) + 1;
+      if (count === (job.visited ?? job.count))
+        job.empty = (job.empty || 0) + 1;
     } else if (stat.isFile())
       yield { path: name, size: stat.size, modified: stat.mtimeMs };
     else throw Error('Links and special files are not supported.');
@@ -168,13 +176,14 @@ async function inspect(
   progress = idle,
   service,
   store,
-  { db, capacity = limit } = {},
+  { db, capacity = limit, scope } = {},
 ) {
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
   const combined = folder === 'parts';
   const isExport = combined || folder === 'export';
-  const reviewLimit = isExport ? capacity : limit;
+  const checking = folder === 'incoming';
+  const reviewLimit = isExport || checking ? capacity : limit;
   if (
     !Number.isSafeInteger(limit) ||
     !Number.isSafeInteger(reviewLimit) ||
@@ -240,6 +249,9 @@ async function inspect(
     hashes.push(writePage(stage, 'page-' + hashes.length, entries));
     entries = [];
   }
+  const updates = checking ? await incoming.review(db, scope, job) : null;
+  let reviewedBytes = 0;
+  if (updates) job.visited = 0;
   try {
     for await (const next of files) {
       const f = combined ? next.entry : next;
@@ -250,17 +262,47 @@ async function inspect(
         f.size > 256 * 1024 ** 3
       )
         throw Error('Choose files up to 256 GiB each.');
-      job.bytes += f.size;
-      if (job.bytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
+      reviewedBytes += f.size;
+      if (reviewedBytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
+      if (updates && ++job.visited > capacity)
+        throw Error('Too many source files for a single check.');
+      const source = await checkedPath(root, f.path);
+      const file = {
+        ...f,
+        ...(updates
+          ? {
+              incoming: {
+                object: await incoming.identity(source),
+                source: updates.source,
+              },
+            }
+          : {}),
+        folders: await folderFingerprint(root, f.path),
+        sha256:
+          f.size > streamLimit
+            ? await hashStream(source, f.size, service)
+            : await hashFile(source, idle),
+      };
+      await checkSource(root, file, true);
+      if (updates) {
+        if (job.visited % pageSize === 0) progress(job.visited, 0);
+        if (!(await updates.include(file))) continue;
+      }
+      job.bytes += file.size;
       const parts = (f.logical ?? f.path).split('/'),
         title = parts.pop();
-      if (folder && folder !== 'upload') parts.unshift(path.basename(root));
+      if (folder && folder !== 'upload')
+        parts.unshift(
+          updates && !job.incoming.initial
+            ? path.basename(root) + ' (updates ' + updates.batch + ')'
+            : path.basename(root),
+        );
       let depth = 0;
       while (depth < parts.length && parents[depth]?.title === parts[depth])
         depth++;
       parents.length = depth;
       const missing = parts.length - depth;
-      if (job.length + missing + 1 > reviewLimit)
+      if (job.length + missing + 1 > (checking ? limit : reviewLimit))
         throw Error(
           'Not enough room in this library. Each file and folder counts as one item.',
         );
@@ -275,16 +317,6 @@ async function inspect(
         parents.push(parent);
         entries.push(parent);
       }
-      const source = await checkedPath(root, f.path);
-      const file = {
-        ...f,
-        folders: await folderFingerprint(root, f.path),
-        sha256:
-          f.size > streamLimit
-            ? await hashStream(source, f.size, service)
-            : await hashFile(source, idle),
-      };
-      await checkSource(root, file, true);
       exportHash?.update(JSON.stringify([file.path, file.size, file.sha256]));
       if (combined && next.overlap) {
         file.ambiguous = true;
@@ -313,10 +345,11 @@ async function inspect(
       });
       job.length += missing + 1;
       job.count++;
-      if (job.count % pageSize === 0) progress(job.count, 0);
+      if (!updates && job.count % pageSize === 0) progress(job.count, 0);
       if (job.names.length < 4) job.names.push(title);
     }
-    if (!job.count) throw Error('Choose at least one file.');
+    if (updates) await updates.finish();
+    if (!job.count && !updates) throw Error('Choose at least one file.');
     if (stage) {
       flush();
       job.manifest = writePage(stage, 'manifest', hashes);
@@ -331,13 +364,15 @@ async function inspect(
           'Not enough room in this library. Each file and folder counts as one item.',
         );
     }
-    if (store && !job.previous) {
+    if (store && job.count && !job.previous) {
       await plan(profile, job, stage, store, service);
     }
     return job;
   } catch (error) {
     if (stage) cleanup(profile, job);
     throw error;
+  } finally {
+    if (updates) await updates.drop();
   }
 }
 
@@ -478,6 +513,9 @@ async function transfer({
               type: 'File',
               art: 11,
               source: file.path,
+              ...(file.incoming
+                ? { incoming: { ...file.incoming, local: id } }
+                : {}),
               ...(file.part ? { part: file.part } : {}),
               modified: file.modified,
               sha256: file.sha256,

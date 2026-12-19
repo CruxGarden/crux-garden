@@ -359,6 +359,7 @@ async function openFiles(
               started: !!pending,
               previous: job.previous,
               parts: job.parts,
+              incoming: job.incoming,
               destination: rowIds
                 ? rows[byId(job.destination)]?.title
                 : undefined,
@@ -946,6 +947,8 @@ async function openFiles(
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
+          if (msg.value.folder === 'incoming')
+            requireOk(!msg.browser && msg.id === root);
           if (service && scoped) dropModel();
           staged = await migration.inspect(
             dir,
@@ -956,7 +959,7 @@ async function openFiles(
             progress,
             service,
             store,
-            { db, capacity },
+            { db, capacity, scope },
           );
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
@@ -968,6 +971,8 @@ async function openFiles(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
           if (job.previous) throw Error('This export was already imported.');
+          if (job.incoming && !job.count)
+            throw Error('No new files to import.');
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;

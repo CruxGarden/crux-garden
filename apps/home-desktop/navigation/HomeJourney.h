@@ -699,7 +699,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!original.open(QIODevice::WriteOnly) || original.write("water")!=5) return 167;
     original.close();
     const auto reviewExport=[&](bool previous) {
-        ui.property("reviewExport").callWithInstance(ui,{QUrl::fromLocalFile(source.path()).toString()});
+        ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(source.path()).toString(),"export"});
         return wait([&]{
             const auto job=ui.property("job");
             return manager->property("dialogVisible").toBool() && job.property("count").toInt()==1 &&
@@ -726,7 +726,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         QFile file(split.filePath(part+"/River.txt"));
         if (!file.open(QIODevice::WriteOnly) || file.write(part.toUtf8())!=2) return 175;
     }
-    ui.property("reviewParts").callWithInstance(ui,{QUrl::fromLocalFile(split.path()).toString()});
+    ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(split.path()).toString(),"parts"});
     if (!wait([&]{return manager->property("dialogVisible").toBool() &&
                          ui.property("job").property("parts").property("collisions").toInt()==1;})) return 176;
     capture("MigrateParts.png");
@@ -736,6 +736,31 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
     if (!wait([&]{return idle() && !manager->property("importing").toBool() &&
                         ui.property("job").isNull() && !manager->property("dialogVisible").toBool();})) return 177;
+    original.close();
+    const auto checkFolder=[&](int added,int changed) {
+        ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(source.path()).toString(),"incoming"});
+        return wait([&]{
+            const auto status=ui.property("job").property("incoming");
+            return manager->property("dialogVisible").toBool() && status.isObject() &&
+                   status.property("added").toInt()==added && status.property("changed").toInt()==changed;
+        });
+    };
+    const auto finishCopy=[&]{
+        ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
+        return wait([&]{return idle() && !manager->property("importing").toBool() &&
+                          ui.property("job").isNull() && !manager->property("dialogVisible").toBool();});
+    };
+    if (!checkFolder(1,0) || !finishCopy()) return 178;
+    if (!original.open(QIODevice::WriteOnly) || original.write("new water")!=9) return 179;
+    original.close();
+    if (!checkFolder(0,1)) return 180;
+    capture("MigrateChanges.png");
+    if (!finishCopy() || !checkFolder(0,0)) return 181;
+    const auto known=ui.property("job").property("incoming").property("unchanged").toInt();
+    observed.insert("check-folder",QJsonArray{known,ui.property("job").property("count").toInt()});
+    capture("MigrateCurrent.png");
+    ui.property("apply").callWithInstance(ui,{"cancel",0,QJSValue::NullValue});
+    if(!wait([&]{return idle() && !manager->property("dialogVisible").toBool();})) return 182;
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

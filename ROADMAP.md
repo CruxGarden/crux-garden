@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Check an incoming folder.** See [Migrate on desktop](apps/home-desktop/README.md#migrate-on-desktop). Use Apps → Migrate → Check for changes on the desktop. Select the same downloaded folder each time. The first review offers a full copy. Subsequent reviews copy only unseen file versions into separate numbered folders in Library, respecting local moves and Trash. Replacements may appear as new objects. A provider client must make the files available locally. Nothing runs in the background.
+
+**Next.** Finish the local source workflow first. Offer an explicit opt-in to remember one downloaded folder privately on the owner, detect replacement or loss of access, check for changes while Home runs and allow a clean disconnect. Keep copying subject to review. Then use isolated provider fixtures with provider, account, namespace, object and representation identity and replayable change pages. Hold removals and ambiguous replacements for review. Keep local edits, user organization and Trash authoritative. Advance a cursor only after verified writes or durable review decisions. Use the older migration engine as reference, never trust an external manifest to authorize writes. Keep credentials and live accounts out of these trials. Direct cloud access, scheduling and in-place updates remain open.
+
 **December 19 · Combine extracted export parts.** See [Migrate on desktop](apps/home-desktop/README.md#migrate-on-desktop). In Qt, choose Apps → Migrate → Choose split export and select a parent of unpacked part folders. Check the count manually. Matching folders combine. Name collisions keep both originals, even when contents match. Atlas Meta displays the part number. A changed set still copies everything on confirmation.
 
 **Next.** Start one-way source updates with an isolated local folder fixture, stable source and object identity, durable SQLite checkpoints and conflicts that preserve local edits, moves and Trash. Never trust a downloaded manifest as authorization to overwrite Library content. See the Migrate section of the monorepo ROADMAP. No provider credentials or live authorizations. Continue to keep actual cloud integrations distinct from the offline export rehearsal.
@@ -586,7 +590,7 @@ shared behavior checks in each client before claiming parity.
 
 ## Migrate — From the Cloud to the Garden
 
-**December 19.** The [first included desktop preview](apps/home-desktop/README.md#migrate-on-desktop) reviews single and split extracted exports and prevents identical repeat imports. The [rehearsal](docs/projects/home/import-readiness.md#reviewing-a-downloaded-export) covered interruption and offline recovery. Split parts now merge shared folders and preserve conflicting files. Live providers and incremental updates are still planned.
+**December 19.** The [first included desktop preview](apps/home-desktop/README.md#migrate-on-desktop) reviews single and split extracted exports and prevents identical repeat imports. The [rehearsal](docs/projects/home/import-readiness.md#reviewing-a-downloaded-export) covered interruption and offline recovery. Split parts now merge shared folders and preserve conflicting files. [Manual folder checks](docs/projects/home/import-readiness.md#checking-a-downloaded-folder) now add unseen versions to separate batches in Library. Scheduled checks, direct provider connections and updating a clean original in place are still planned.
 
 **Goal.** A connection brings work into ordinary, editable Cruxes. Disconnecting the service must leave those Cruxes usable. Every imported item should answer three questions. Where did it come from? Is it up to date? Can I open it without the provider?
 
