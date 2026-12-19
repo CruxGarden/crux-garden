@@ -1704,8 +1704,14 @@ async function openFiles(
           if (within !== undefined) hits.within = within;
           return reply({ hits, revision });
         }
+        // A history entry can have a search root independent of the
+        // selected Crux. Validate both before Qt restores any search text.
+        const scopeUnavailable =
+          packet.within !== undefined &&
+          !(await atlas.resolveAddress({ gardenId: packet.within }));
         return reply({
           ...(await atlas.branch(packet.focus, packet.offset, packet.anchors)),
+          ...(scopeUnavailable ? { scopeUnavailable: true } : {}),
           revision,
         });
       }

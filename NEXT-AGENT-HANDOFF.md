@@ -2,6 +2,14 @@
 
 ## TL;DR
 
+**December 19 · Private Atlas returns.** See [local addresses](apps/home-desktop/README.md#local-atlas-addresses). Back previously replayed a query from an inaccessible visit against Home. Qt now waits for the authorized branch and search root. A missing location clears the query and shows a neutral notice. Forward still works.
+
+**Checks.** Both 2,000-photo Qt journeys passed. The new trial removes photo 437 after a scoped search, returns by Back, injects the old preview, returns by Forward, then undoes removal. The same test exposed both early and retained query text before the fix. 173 service tests, 31 desktop Python checks, root verify, offscreen device and ad hoc macOS package passed.
+
+**100K Release trial.** Both anchors returned. Branch changes averaged 119.58 swaps per second with four of 674 gaps over 16.67 ms. 3D and 2D averaged 120.01 and 119.99 with one such gap across both. Sampled combined RSS peaked at 408 MiB and CPU at 91% of a core. Early title searches reached a swap within 69 ms across 40 trials. Two later queries took 230 and 203 ms including debounce on the locked Mac. The inactive window cannot establish focused performance.
+
+**Next.** Stay on Qt. Cover independent panes, views, privacy and input before starting new Parity work. Cross-Home links and persistent history are still proposals. Use disposable profiles, keep the 100K and 2,000-photo baselines and leave merges, releases and live accounts to Daniel.
+
 **December 19 · Atlas addresses and breadcrumbs.** See [local addresses](apps/home-desktop/README.md#local-atlas-addresses). Meta shows up to three authorized parents and can copy a local route. Paste a route in Atlas and press Enter to select it without opening it. Back restores the previous scoped search. The Home owner checks the revision, identity and optional parent, with a neutral response for missing or inaccessible targets.
 
 **Checks.** Both 2,000-photo Qt journeys passed. The trial covers invalid syntax, wrong parent, a valid address for photo 437, clicking Camera and returning twice to the scoped 1986 result. Only the offscreen test writes to its private clipboard. 173 service tests, extra profile and removal denials, 31 desktop Python checks, root verify, offscreen device and ad hoc macOS package passed.

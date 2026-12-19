@@ -632,6 +632,26 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
   const resolveAddress = async (address, revision = note.revision) =>
     (await home.navigate({ v: 1, id: ++serial, op: 'map', address, revision }))
       .result;
+  const revisit = async (within, revision) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'map',
+        windowed: true,
+        focus: library,
+        within,
+        revision,
+      })
+    ).result;
+  const allowed = await revisit(folder.focus, note.revision);
+  assert.equal(allowed.window.focus, library);
+  assert.equal(allowed.scopeUnavailable, undefined);
+  for (const denied of [note.focus, 'unknown', null]) {
+    const result = await revisit(denied, note.revision);
+    assert.equal(result.scopeUnavailable, true);
+    assert.equal(result.window.focus, library);
+  }
   const target = { cruxId: note.focus };
   assert.equal((await resolveAddress({})).resolved, detail.ancestors[0].id);
   assert.equal(
@@ -685,6 +705,12 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
     'unavailable',
   );
 
+  const removedScope = await revisit(folder.focus, trash.revision);
+  assert.equal(removedScope.scopeUnavailable, true);
+  assert.doesNotMatch(
+    JSON.stringify(removedScope),
+    /Observation|Sea stars|Tide pools/,
+  );
   assert.deepEqual(await resolveAddress(target, trash.revision), {
     revision: trash.revision,
     resolved: null,

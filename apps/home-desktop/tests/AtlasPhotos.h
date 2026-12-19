@@ -98,6 +98,66 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     QJSValue earlier;
     auto nav=map.property("navigation");
     const auto route=nav.property("route").toString();
+    const auto until=[&](auto ready) {
+        QElapsedTimer wait;
+        wait.start();
+        while (!ready() && wait.elapsed()<5000) spin(15);
+        return ready();
+    };
+    // An active visit and a trail entry must both lose their search, label
+    // and preview when the owner stops returning the underlying identity.
+    const auto historyPrivacy=[&]() -> int {
+        const auto readyAt=[&](const QString &id) {
+            return map.property("available").toBool() && map.property("currentId").toString()==id;
+        };
+        auto *field=atlas->findChild<QQuickItem *>("mapSearch");
+        if (!field) return 101;
+        if (!map.property("showPreview").toBool()) map.property("switchView").callWithInstance(map,{0});
+        map.property("jump").callWithInstance(map,{photo});
+        if (!until([&]{return readyAt(photo) &&
+            map.property("detail").property("id").toString()==photo;})) return 102;
+        const auto previous=map.property("detail");
+        auto late=engine.newObject();
+        late.setProperty("requestId",nav.property("inspectCrux").callWithInstance(nav,{photo,map.property("revision")}));
+        if (late.property("requestId").toInt()<=0) return 110;
+        late.setProperty("detail",previous);
+        late.setProperty("revision",map.property("revision"));
+        field->forceActiveFocus(Qt::TabFocusReason);
+        field->setProperty("text","Photo 0437");
+        map.property("changeScope").callWithInstance(map,{camera});
+        if (!until([&]{return map.property("hits").property("within").toString()==camera &&
+            map.property("hits").property("total").toInt()==1 && readyAt(photo);})) return 103;
+        key(Qt::Key_Return);
+        if (!until([&]{return rail->hasActiveFocus();})) return 104;
+        map.property("jump").callWithInstance(map,{camera});
+        if (!until([&]{return readyAt(camera);})) return 105;
+        if (!mutate("trash",files.property("items").property(436).toInt(),QJSValue::NullValue)) return 106;
+        const auto restore=[&]{return mutate("undo",files.property("folder").toInt(),QJSValue::NullValue);};
+        if (!until([&]{return readyAt(camera) && map.property("revision").toString()!=
+                late.property("revision").toString();})) { restore(); return 107; }
+        map.property("step").callWithInstance(map,{-1});
+        const bool early=map.property("loading").toBool() && !field->property("text").toString().isEmpty();
+        const bool settled=until([&]{return map.property("available").toBool();});
+        spin(350);
+        nav.property("previewResult").callWithInstance(nav,{late});
+        const auto graph=map.property("rows");
+        bool exposed=false;
+        for (int i=0;i<graph.property("length").toInt();++i)
+            if (graph.property(i).property("id").toString()==photo) exposed=true;
+        const bool safe=settled && !early && !exposed && field->property("text").toString().isEmpty() &&
+            map.property("within").toString().isEmpty() && map.property("hits").isNull() &&
+            map.property("detail").property("id").toString()!=photo &&
+            map.property("previewId").toString()!=photo && field->property("placeholderText").toString()=="Location unavailable";
+        qInfo()<<"Removed visit on Back, early query"<<early<<"settled"<<settled
+               <<"retained query"<<map.property("finding").toBool()<<"safe"<<safe;
+        capture("UnavailableVisit");
+        map.property("step").callWithInstance(map,{1});
+        const bool returned=until([&]{return readyAt(camera);});
+        if (!restore()) return 108;
+        if (!safe || !returned) return 109;
+        return 0;
+    };
+    if (QCoreApplication::arguments().contains("--atlas-history")) return historyPrivacy();
     for (int i=0;i<20;i++) {
         key(Qt::Key_Down);
         const auto expected=map.property("previewId").toString();
@@ -141,12 +201,6 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     };
     const auto railY=rowY();
     if (railY<0 || railY>=rail->height()) return 207;
-    const auto until=[&](auto ready) {
-        QElapsedTimer wait;
-        wait.start();
-        while (!ready() && wait.elapsed()<5000) spin(15);
-        return ready();
-    };
     const auto inReader=[&] {
         return !view.property("mapOpen").toBool() && nav.property("canBack").toBool() &&
             !nav.property("canForward").toBool() && view.property("headerEnabled").toBool() &&
@@ -607,5 +661,5 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     if (!click("atlasBack") || !until([&]{return matched("1986 type:png",camera,1) &&
         countVisits()==beforeSearch+1;})) return 176;
     qInfo()<<"Local address, context denial, Meta breadcrumb and scoped Back passed";
-    return 0;
+    return historyPrivacy();
 }

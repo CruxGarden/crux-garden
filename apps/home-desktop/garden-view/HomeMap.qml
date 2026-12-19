@@ -293,12 +293,24 @@ GardenView {
         switchView(to.mode)
         if (to.meta) switchView(0)
         resumeReady(state.shelf)
+        applyVisit(to)
+    }
+    function applyVisit(to) {
         within=to.within || ""
         query.text=to.query
         lookupOffset=to.result
         returning=to
         if (inTopic && !remoteSearch) localTopic(to.result)
     }
+    function unavailableVisit() {
+        returning=null
+        pendingResume=null
+        hits=null
+        clearSearch()
+        highlightedId=""
+        notice.restart()
+    }
+    Timer { id:notice; interval:3500 }
     branchStep: direction=>{
         if (!canStep) return
         const back=direction<0
@@ -319,16 +331,19 @@ GardenView {
         clearSearch()
         switchView(to.mode)
         if (to.meta) switchView(0)
-        if (!branchPage) choose(byIdentity.get(to.id) ?? 0,false)
-        within=to.within || ""
-        query.text=to.query
-        lookupOffset=to.result
-        returning=to
         if (branchPage) {
-            lookup.stop()
+            // Keep text and scope off screen until the owner's fresh page
+            // confirms this visit. A missing branch may resolve to Home.
+            returning=to
             browse(to.id,to.start)
         } else {
-            if (inTopic && !remoteSearch) localTopic(to.result)
+            // The complete graph already contains every authorized identity.
+            if (!byIdentity.has(to.id) || (to.within && !rows[byIdentity.get(to.within)]?.garden)) {
+                unavailableVisit()
+                return
+            }
+            choose(byIdentity.get(to.id),false)
+            applyVisit(to)
             restoreVisit()
         }
         if (returning) list.forceActiveFocus(Qt.TabFocusReason)
@@ -480,12 +495,16 @@ GardenView {
     function request(data) {
         branchRead=data.op==="map" && !data.query && !data.address ? data : null
         loading=true
+        notice.stop()
         feedback=""
         navigation.mapCommand(data)
     }
     function browse(id,offset=0) {
         targetId=id
-        request({op:"map",windowed:true,focus:id,offset,anchors:finding ? [] : returnAnchors()})
+        const data={op:"map",windowed:true,focus:id,offset,anchors:finding ? [] : returnAnchors()}
+        const scope=returning?.within || within
+        if (scope) data.within=scope
+        request(data)
     }
     function showGraph(data) {
         leaveTopic()
@@ -658,7 +677,12 @@ GardenView {
             }
             else if(data.nodes) {
                 atlas.showGraph(data)
+                if (data.scopeUnavailable || (atlas.targetId && atlas.currentId!==atlas.targetId)) {
+                    atlas.unavailableVisit()
+                    return
+                }
                 if (atlas.pendingResume) atlas.finishResume()
+                else if (atlas.returning && !atlas.finding) atlas.applyVisit(atlas.returning)
                 atlas.restoreVisit()
             }
             else if(data.text!==undefined) {
@@ -806,7 +830,8 @@ GardenView {
             id:query; objectName:"mapSearch"
             x:14; y:56; width:parent.width-36-tagButton.width; height:38
             KeyNavigation.down:list; KeyNavigation.up:savedButton
-            placeholderText:"Find or paste address"; Accessible.name:placeholderText
+            placeholderText:notice.running ? "Location unavailable" : "Find or paste address"
+            Accessible.name:placeholderText
             font.family:atlas.mood.family; font.pixelSize:16
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
             leftPadding:14; rightPadding:40; maximumLength:320
@@ -820,6 +845,7 @@ GardenView {
             }
             onActiveFocusChanged:if (activeFocus) atlas.beginSearch()
             onTextChanged: {
+                notice.stop()
                 atlas.addressPending=false; atlas.addressFailed=false
                 atlas.focusResults=false
                 atlas.returning=null
