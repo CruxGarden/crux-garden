@@ -12,9 +12,13 @@ The graph transaction may refer only to previously published immutable bytes. Th
 
 ## Concurrency
 
-[Home](../../apps/home-desktop/garden-view/home.cjs) admits read-only commands between owner operations and during streaming, outside graph transactions. Only one import can run. During copy, readers use the pre-transfer projection and row boundary. A pause, error or completion refreshes the revision. A resume verifies earlier copies before proceeding. A new import invalidates previous undo records. Concurrent writes could change the reviewed destination or invalidate checkpoint assumptions and are refused.
+[Home](../../apps/home-desktop/garden-view/home.cjs) admits reads and edits to existing Notes between owner operations and during streaming, outside graph transactions. Only one import can run. During copy, readers use the pre-transfer projection and row boundary. A pause, error or completion refreshes the revision. A resume verifies earlier copies before proceeding. A new import invalidates previous undo records. The owner serializes Note saves through the same queue between operations. Each save requires the current revision, a visible writable Note and its content head. A save invalidates cached text without rebuilding the frozen membership index. Structural changes, new entries and other mutations wait until the job ends.
 
 The [API extension](../../tools/home-runtime/stream-import.patch) hashes streams outside the graph transaction and binds the result to that creation only. The regular Files path streams over 1 MiB. The extension and owner must agree on the threshold. Integrate this in the pinned API on its next refresh. Keep archive extraction and browser file permissions separate.
+
+## Continuation
+
+Use a digest-named private partial for an original over 1 MiB. Compare its bytes with the reviewed source on resume, reuse the matching prefix and write from the first divergent chunk. Reject unexpected file types, hard links and oversized partials. Flush every 32 MiB of writes, on pause and before publication. The entire source is hashed again. Never infer integrity from an offset. The partial is disposable when ending a job. This trades sequential reads for bounded memory and avoids writing a long intact prefix again.
 
 ## Alternatives and limits
 

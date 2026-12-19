@@ -300,12 +300,14 @@ stored bytes before advancing. Starting the copy clears session Undo and Redo.
 Nothing permanently empties Trash here.
 
 Review and transfer run in the background. Browse Files and Atlas, search,
-or preview an existing item. Changes are blocked while importing. The new
+or preview an existing item. Choose the actions button on an existing Note
+to edit it. A stale save is rejected. Wait for completion before changing
+placement, adding items or reorganizing the library. The new
 items appear after a pause, failure or completion. Reopen Files to see a
 review or pause control after navigating away.
 
-Choose **Pause** to finish the current entry and stop before
-the next one. If the final entry is already underway, the transfer finishes.
+Choose **Pause** to stop during a long copy or at the next entry boundary.
+Verification of an already published file can still finish.
 Choose **Resume** to continue or **Keep completed copies** to end the job
 and discard its private staging files. Originals stay in place.
 
@@ -326,7 +328,7 @@ reserves new identities.
 
 Use test copies. **Import folder** walks an entire tree. **Import files**
 accepts up to 500 individual files from one directory. The current review
-limits are 256 GiB per file and 1 TiB per job. A large file resumes from its beginning. The desktop profile counts
+limits are 256 GiB per file and 1 TiB per job. Resume checks the entire source but skips writing matching blocks. The desktop profile counts
 up to 250,000 entries including the Files root, folders and Trash. Empty
 folders, links, attributes, resource forks and permissions are outside this
 preview. Folder import skips dot-prefixed entries before descending into them.

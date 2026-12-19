@@ -1838,3 +1838,247 @@ test('packed object boundary and old loose bytes survive upgrade, missing pack f
   fs.renameSync(join(dir, 'objects.db'), join(dir, 'backup'));
   assert.throws(() => blobStore(api, dir, '2'), /missing/);
 });
+
+test('review budgets duplicate media once and checks free space again before copying', async (t) => {
+  const { dir, source, send, restart } = await setup(t);
+  const size = 3 * 1024 ** 2;
+  const paths = ['a.mov', 'b.mov'].map((x) => join(source, x));
+  paths.forEach((p) => fs.writeFileSync(p, Buffer.alloc(size, 10)));
+  const review = await send('inspect', 1, {
+    urls: paths.map(url),
+    folder: false,
+  });
+  const { space } = review.migration;
+  assert.equal(space.required, size + 128 * 1024 ** 2 + 2 * 16384);
+  assert.ok(space.available > space.required);
+  const mock = t.mock.method(fs, 'statfsSync', () => ({
+    bavail: 3n,
+    bsize: 4096n,
+  }));
+  const result = await send('migrate', 1, null, true);
+  assert.match(result.error, /disk space/);
+  assert.equal(result.migration.space.available, 12288);
+  assert.equal(result.migration.completed, 0);
+  assert.equal(fs.readdirSync(join(dir, 'objects')).length, 0);
+  mock.mock.restore();
+  await restart();
+  assert.equal((await send('migrate', 1)).migration, null);
+  assert.equal(fs.readdirSync(join(dir, 'objects')).length, 1);
+});
+
+test('process death within a movie resumes at the first damaged block and verifies a relocated backup', async (t) => {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    file = join(base, 'scene.mov');
+  const block = 1024 ** 2,
+    bytes = Buffer.alloc(7 * block + 55, 86);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, bytes);
+  async function stopDuringWrite() {
+    const [, runtime, code, dir, file] = process.argv;
+    const fs = require('node:fs');
+    const owner = await require(code).openFiles(
+      runtime,
+      dir,
+      undefined,
+      undefined,
+      false,
+    );
+    const state = await owner.request({ op: 'read', windowed: true });
+    const id = state.rows[0].id;
+    const plan = await owner.request({
+      op: 'inspect',
+      id,
+      windowed: true,
+      revision: state.revision,
+      value: {
+        urls: [require('node:url').pathToFileURL(file).href],
+        folder: false,
+      },
+    });
+    if (plan.error) throw Error(plan.error);
+    const open = fs.promises.open;
+    fs.promises.open = async function (path, ...args) {
+      const fd = await open(path, ...args);
+      if (String(path).endsWith('.partial')) {
+        const write = fd.write.bind(fd);
+        fd.write = async function (...args) {
+          const result = await write(...args);
+          if ((await fd.stat()).size >= 4 * 1024 ** 2)
+            process.kill(process.pid, 'SIGKILL');
+          return result;
+        };
+      }
+      return fd;
+    };
+    const copy = await owner.request({
+      op: 'migrate',
+      id,
+      windowed: true,
+      revision: plan.revision,
+    });
+    throw Error(copy.error || 'Expected interrupted copy');
+  }
+  const child = require('node:child_process').spawnSync(
+    process.execPath,
+    [
+      '-e',
+      '(' +
+        stopDuringWrite.toString() +
+        ')().catch(e=>{console.error(e);process.exit(1)})',
+      api,
+      require.resolve('./file-owner.cjs'),
+      dir,
+      file,
+    ],
+    { timeout: 30000, encoding: 'utf8' },
+  );
+  assert.ifError(child.error);
+  assert.ok(
+    child.signal === 'SIGKILL' ||
+      (process.platform === 'win32' && child.status === 1 && !child.stderr),
+    child.stderr,
+  );
+  const stage = join(dir, 'staging', fs.readdirSync(join(dir, 'staging'))[0]);
+  const partial = join(
+    stage,
+    fs.readdirSync(stage).find((x) => x.endsWith('.partial')),
+  );
+  assert.equal(fs.statSync(partial).size, 4 * block);
+  const fd = fs.openSync(partial, 'r+');
+  fs.writeSync(fd, Buffer.from('bad'), 0, 3, 2 * block + 5);
+  fs.closeSync(fd);
+  let start;
+  const open = fs.promises.open;
+  const mock = t.mock.method(
+    fs.promises,
+    'open',
+    async function (path, ...args) {
+      const fd = await open(path, ...args);
+      if (String(path).endsWith('.partial')) {
+        const write = fd.write.bind(fd);
+        fd.write = async function (...args) {
+          start ??= args[3];
+          return write(...args);
+        };
+      }
+      return fd;
+    },
+  );
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    const state = await owner.request({ op: 'read' });
+    assert.equal(state.migration.completed, 0);
+    const final = await owner.request({
+      op: 'migrate',
+      id: state.rows[0].id,
+      revision: state.revision,
+    });
+    assert.ifError(final.error);
+    assert.equal(final.migration, null);
+    assert.equal(start, 2 * block);
+    assert.ok(!fs.existsSync(stage));
+  } finally {
+    await owner.close();
+    mock.mock.restore();
+  }
+  const restored = join(base, 'restored');
+  fs.cpSync(dir, restored, { recursive: true });
+  fs.unlinkSync(file);
+  const check = await openFiles(api, restored, undefined, undefined, false);
+  try {
+    const state = await check.request({ op: 'read' });
+    const row = state.rows.find((r) => r.title === 'scene.mov');
+    const output = join(base, 'copy.mov');
+    const result = await check.request({
+      op: 'export',
+      id: row.id,
+      revision: state.revision,
+      value: url(output),
+    });
+    assert.ifError(result.error);
+    assert.ok(fs.readFileSync(output).equals(bytes));
+  } finally {
+    await check.close();
+  }
+});
+
+test('export review matches exact photo dates and relative playlist entries without resolving outside files', async (t) => {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    source = join(base, 'mix');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(source);
+  fs.mkdirSync(join(source, 'empty'));
+  const originals = {
+    'morning.jpg': 'image',
+    'morning.jpg.supplemental-metadata.json': JSON.stringify({
+      title: 'morning.jpg',
+      photoTakenTime: { timestamp: '1630258942' },
+    }),
+    'metadata.json': JSON.stringify({ title: 'Trip', albumData: {} }),
+    'wrong.jpg.json': JSON.stringify({
+      title: 'morning.jpg',
+      photoTakenTime: { timestamp: '60' },
+    }),
+    'song.flac': 'audio',
+    'set.m3u8':
+      '#EXTM3U\nsong.flac\nhttps://example.invalid/audio\n../private\nsong.flac\n',
+    'other.pls': '[playlist]\nFile2=missing.mp3\nFile1=song.flac\n',
+  };
+  for (const [name, bytes] of Object.entries(originals))
+    fs.writeFileSync(join(source, name), bytes);
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    const first = await owner.request({ op: 'read' }),
+      id = first.rows[0].id;
+    const review = await owner.request({
+      op: 'inspect',
+      id,
+      revision: first.revision,
+      value: { urls: [url(source)], folder: true },
+    });
+    assert.ifError(review.error);
+    assert.equal(review.migration.empty, 1);
+    assert.deepEqual(review.migration.reconciliation, {
+      albums: 1,
+      photos: 1,
+      playlists: 2,
+      matched: 3,
+      unmatched: 3,
+      unread: 1,
+    });
+    const final = await owner.request({
+      op: 'migrate',
+      id,
+      revision: review.revision,
+    });
+    assert.ifError(final.error);
+    const find = (title) => final.rows.find((r) => r.title === title);
+    const details = async (name) =>
+      (
+        await owner.navigate({
+          v: 1,
+          op: 'atlasPreview',
+          id: 1,
+          revision: final.revision,
+          cruxId: find(name).id,
+        })
+      ).result.detail;
+    const photo = await details('morning.jpg');
+    assert.equal(photo.album, 'Trip');
+    assert.equal(photo.captured, 1630258942000);
+    assert.equal((await details('set.m3u8')).tracks, 2);
+    assert.equal((await details('other.pls')).tracks, 1);
+    assert.deepEqual(
+      find('set.m3u8').uses.map((i) => final.rows[i].title),
+      ['song.flac', 'song.flac'],
+    );
+    assert.equal(
+      final.rows.filter((r) => r.file === 'original').length,
+      Object.keys(originals).length,
+    );
+  } finally {
+    await owner.close();
+  }
+});

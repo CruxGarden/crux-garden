@@ -148,7 +148,7 @@ public:
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
-        if (importing && op!="read" && op!="preview") return false;
+        if (importing && op!="read" && op!="preview" && op!="edit") return false;
         const bool background=op=="inspect" || op=="migrate";
         if (background) request.insert("background",true);
         request.insert("windowed",true);

@@ -189,7 +189,7 @@ async function openFiles(
     }
     let paged = await largeCollection();
     // Freeze the existing library until the writer reaches a pause, failure or
-    // completion. The only changes before this boundary are append-only.
+    // completion. Note saves can change content, never placement or membership.
     let visibleUntil;
     const contentIndex = contentSearch(db, new FileManifest(store));
     async function projection() {
@@ -353,6 +353,9 @@ async function openFiles(
               count: job.count,
               excluded: job.excluded || 0,
               bytes: job.bytes,
+              space: job.space,
+              empty: job.empty || 0,
+              reconciliation: job.reconciliation,
               started: !!pending,
               destination: rowIds
                 ? rows[byId(job.destination)]?.title
@@ -942,6 +945,7 @@ async function openFiles(
             capacity - (await size()),
             progress,
             service,
+            store,
           );
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
@@ -978,7 +982,7 @@ async function openFiles(
           }
           focus = job.destination;
           if (finished) pending = staged = null;
-        } else if (pending || staged)
+        } else if ((pending || staged) && msg.op !== 'edit')
           throw Error('Finish or dismiss the migration first.');
         else if (msg.op === 'gyroAccess') {
           requireOk(
@@ -1027,6 +1031,16 @@ async function openFiles(
               : e.code
                 ? 'Could not complete the file operation.'
                 : e.message;
+      }
+      // Note content has no effect on the frozen membership projection.
+      // Keep that index alive even on conflicts so no in-flight rows leak.
+      if (msg.op === 'edit' && visibleUntil !== undefined) {
+        memoryMap = listFiles = undefined;
+        if (indexed) await indexed.update([msg], focus);
+        if (scoped) dropModel();
+        else await refresh(true);
+        revision = randomUUID();
+        return answer(focus, error);
       }
       if (
         msg.windowed &&
@@ -1379,6 +1393,7 @@ async function serve(owner) {
         !(
           msg.navigation ||
           msg.op === 'read' ||
+          msg.op === 'edit' ||
           (msg.op === 'preview' && msg.contentOnly && msg.windowed)
         )
       )

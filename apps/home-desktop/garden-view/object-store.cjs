@@ -60,6 +60,86 @@ async function copyChecked(source, size, key, dest, service) {
   }
 }
 
+// One private, digest-named partial per unfinished original. A crash may
+// leave a short or torn tail. Compare the prefix against the selected source
+// and overwrite from the first bad byte range. Never trust a byte count alone.
+async function resumeCopy(source, file, tmp, service, signal) {
+  const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const fd = await fs.promises.open(
+    tmp,
+    O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK,
+    0o600,
+  );
+  try {
+    const stat = await fd.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > file.size)
+      throw corrupt();
+    const digest = createHash('sha256');
+    const compare = Buffer.allocUnsafe(streamLimit);
+    let prefix = stat.size,
+      offset = 0,
+      dirty = 0;
+    for await (const bytes of chunks(source, file.size)) {
+      if (signal?.aborted) {
+        await fd.sync();
+        return false;
+      }
+      digest.update(bytes);
+      const length = Math.min(bytes.length, Math.max(0, prefix - offset));
+      let done = 0;
+      if (length) {
+        const { bytesRead } = await fd.read(compare, 0, length, offset);
+        if (
+          bytesRead === length &&
+          compare.subarray(0, length).equals(bytes.subarray(0, length))
+        )
+          done = length;
+        else prefix = offset;
+      }
+      while (done < bytes.length) {
+        const { bytesWritten } = await fd.write(
+          bytes,
+          done,
+          bytes.length - done,
+          offset + done,
+        );
+        if (!bytesWritten) throw corrupt();
+        done += bytesWritten;
+        dirty += bytesWritten;
+      }
+      offset += bytes.length;
+      if (dirty >= 32 * streamLimit) {
+        await fd.sync();
+        dirty = 0;
+      }
+      if (service) await service();
+    }
+    if (digest.digest('hex') !== file.sha256) throw corrupt();
+    await fd.sync();
+    const saved = await fs.promises.lstat(tmp);
+    if (
+      !saved.isFile() ||
+      saved.size !== file.size ||
+      saved.nlink !== 1 ||
+      saved.ino !== stat.ino ||
+      saved.dev !== stat.dev
+    )
+      throw corrupt();
+    return !signal?.aborted;
+  } finally {
+    await fd.close();
+  }
+}
+function partialSize(stage, file) {
+  const stat = fs.lstatSync(join(stage, file.sha256 + '.partial'), {
+    throwIfNoEntry: false,
+  });
+  if (!stat) return 0;
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > file.size)
+    throw corrupt();
+  return stat.size;
+}
+
 function mark(dir) {
   const tmp = join(dir, randomUUID());
   try {
@@ -128,26 +208,23 @@ function blobStore(runtime, dir, state) {
     return {
       read: async (key) => read(key),
       chunks: (key, size) => chunks(location(key), size),
-      async streamIn(source, file, stage, service) {
+      hasLoose(file) {
+        const stat = fs.lstatSync(location(file.sha256), {
+          throwIfNoEntry: false,
+        });
+        return !!stat && stat.isFile() && stat.size === file.size;
+      },
+      async streamIn(source, file, stage, service, signal) {
         const dest = location(file.sha256);
-        // There is one in-flight copy per reviewed job. Reclaim an
-        // interrupted partial before retrying, even on a nearly full disk.
-        const tmp = join(stage, 'original.partial');
-        await fs.promises.rm(tmp, { force: true });
-        try {
-          // Even when deduplicating, re-hash the selected source.
-          const exists = fs.existsSync(dest);
-          await copyChecked(
-            source,
-            file.size,
-            file.sha256,
-            exists ? null : tmp,
-            service,
-          );
-          if (!exists) await fs.promises.rename(tmp, dest);
-        } finally {
-          await fs.promises.rm(tmp, { force: true });
+        if (fs.existsSync(dest)) {
+          await copyChecked(source, file.size, file.sha256, null, service);
+          return !signal?.aborted;
         }
+        const tmp = join(stage, file.sha256 + '.partial');
+        if (!(await resumeCopy(source, file, tmp, service, signal)))
+          return false;
+        await fs.promises.rename(tmp, dest);
+        return true;
       },
       async verify(entry, service) {
         await copyChecked(
@@ -195,4 +272,11 @@ function blobStore(runtime, dir, state) {
     throw e;
   }
 }
-module.exports = { blobStore, mark, packLimit, streamLimit, hashStream };
+module.exports = {
+  partialSize,
+  blobStore,
+  mark,
+  packLimit,
+  streamLimit,
+  hashStream,
+};

@@ -183,6 +183,10 @@ Item {
         }
     }
     // Import has its own reply. Browsing retains the single foreground slot.
+    property var draftNote:null
+    function spaceLabel(n) {
+        return n>=1073741824 ? (n/1073741824).toFixed(1)+" GiB" : Math.ceil(n/1048576)+" MiB"
+    }
     property string importOp:""
     readonly property bool importing: importOp!==""
     property string importStatus:""
@@ -293,7 +297,7 @@ Item {
     function undo() { if (canUndo) apply("undo",folder,null,-1) }
     function apply(op,i,value,focus) {
         if (busy || offline || !rows[i]) return
-        if (importing && op!=="read" && op!=="preview") { toast("Files are read-only during import"); return }
+        if (importing && !["read","preview","edit"].includes(op)) { toast("Finish importing before reorganizing files"); return }
         dismiss.stop()
         notice=""
         if (fixedClock) {
@@ -340,12 +344,22 @@ Item {
                 ui.command=reply.importResult
                 ui.importStatus=""
             } else if (ui.deferredImport) {
+                if (ui.command==="edit") {
+                    // The import finished before the save reached the owner.
+                    // Preserve the draft and apply the later revision.
+                    const result=ui.deferredImport
+                    ui.deferredImport=null
+                    ui.importOp=""
+                    ui.importStatus=""
+                    ui.job=result.migration || null
+                } else {
                 // Completion wins over a last in-flight page or preview.
                 reply=ui.deferredImport
                 ui.deferredImport=null
                 ui.importOp=""
                 ui.command=reply.importResult
                 ui.importStatus=""
+                }
             }
             ui.busy=false
             if (!ui.importing) ui.pausing=false
@@ -444,12 +458,17 @@ Item {
                 ui.destination=""
                 Qt.callLater(()=>ui.openDestination(target))
             }
+            if (ui.command==="edit" && reply.error) {
+                ui.notice=reply.error
+                sheet.open()
+                return
+            }
             if (ui.importing) return
             ui.job=reply.migration || null
             ui.notice=""
             if (ui.job) {
                 if (reply.error) ui.notice=reply.error
-                if (ui.visible && !review.visible) review.open()
+                if (ui.visible && !review.visible && !sheet.visible) review.open()
                 return
             }
             if (reply.error) {
@@ -477,7 +496,12 @@ Item {
         }
     }
     function menu(name,i) {
-        if (busy || offline || importing) return
+        if (busy || offline) return
+        if (importing) {
+            if (!["Crux","Edit note"].includes(name) || trash || rows[i]?.file!=="note.txt" || rows[i].modifiable===false) return
+            name="Edit note"
+        }
+        draftNote=name==="Edit note"?{ id:rows[i].id, text:rows[i].description }:null
         notice=""
         subject=i; dialog=name; picker=0
         directory=null
@@ -499,8 +523,13 @@ Item {
         if (dialog==="Edit note" || dialog==="New note") {
             if (noteInput.text.length>12000) return
             if (dialog==="Edit note") {
+                const i=rows.findIndex(row=>row.id===draftNote?.id)
+                if (i<0 || rows[i].description!==draftNote.text) {
+                    notice="The note changed or moved. Copy your draft before reopening it."
+                    return
+                }
                 sheet.close()
-                apply("edit",subject,noteInput.text,subject)
+                apply("edit",i,noteInput.text,i)
                 return
             }
         }
@@ -981,6 +1010,7 @@ Item {
                 }
                 Btn {
                     anchors.right:parent.right; anchors.rightMargin:2
+                    visible:!ui.importing || (!ui.trash && tile.item.file==="note.txt" && tile.item.modifiable!==false)
                     y:tile.line?15:caption.y; quiet:true; text:ui.selecting?(ui.selection.includes(tile.modelData)?"✓":"○"):"•••"
                     hint:(ui.selecting?"Select ":"Actions for ")+tile.item.title; onClicked:ui.selecting?ui.toggle(tile.modelData):ui.menu("Crux",tile.modelData)
                 }
@@ -1041,6 +1071,7 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:sheet; modal:true; focus:true
+        onClosed:if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         onAboutToHide:{
             if (ui.draftToken) {
                 ui.draftToken=""
@@ -1172,7 +1203,12 @@ Item {
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
-        contentItem:Column {
+        height:Math.min(ui.height-24,reviewBody.implicitHeight+44)
+        contentItem:Flickable {
+          contentHeight:reviewBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
+          C.ScrollBar.vertical:C.ScrollBar {}
+          Column {
+            id:reviewBody; width:review.availableWidth
             spacing:13
             Ink { text:"Import";font.pixelSize:ui.theme.type.titleSize }
             Ink { width:review.availableWidth;text:(ui.job?.count||0)+" files into "+(ui.job?.destination||"") }
@@ -1180,10 +1216,26 @@ Item {
                 width:review.availableWidth; color:ui.theme.secondary
                 text:ui.job?ui.job.names.join("   ·   "):""
             }
-            Ink { width:review.availableWidth;text:ui.job?Math.ceil(ui.job.bytes/1024).toLocaleString()+" KB   ·   Originals stay in place.":"" }
+            Ink {
+                width:review.availableWidth; wrapMode:Text.Wrap
+                text:ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
+            }
             Ink {
                 visible:!!ui.job?.excluded; width:review.availableWidth; wrapMode:Text.Wrap
                 text:"Hidden files and folders skipped: "+(ui.job?.excluded||0)
+            }
+            Ink {
+                width:review.availableWidth; wrapMode:Text.Wrap; visible:!!text
+                text:{
+                    const info=ui.job?.reconciliation, parts=[]
+                    if (ui.job?.empty) parts.push(ui.job.empty+" empty folders skipped")
+                    if (info?.photos) parts.push(info.photos+" capture dates")
+                    if (info?.albums) parts.push(info.albums+" albums")
+                    if (info?.playlists) parts.push(info.matched+" tracks in "+info.playlists+" playlists")
+                    if (info?.unmatched) parts.push(info.unmatched+" unmatched links")
+                    if (info?.unread) parts.push(info.unread+" metadata files kept as originals only")
+                    return parts.join("   ·   ")
+                }
             }
             Ink { visible:!!ui.job?.started && !ui.notice; text:(ui.job?.completed || 0)+" of "+(ui.job?.total || 0)+" entries verified";width:review.availableWidth }
             Ink {
@@ -1191,7 +1243,7 @@ Item {
             }
             Btn {
                 active:true; enabled:!ui.busy; width:review.availableWidth
-                text:ui.busy?"Verifying…":ui.job?.started?"Resume":"Copy and verify"
+                text:ui.busy?"Verifying…":ui.job?.space?.required>ui.job?.space?.available?"Recheck space":ui.job?.started?"Resume":"Copy and verify"
                 onClicked:ui.apply("migrate",ui.folder,null)
             }
             Btn {
@@ -1200,6 +1252,7 @@ Item {
                 text:ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:ui.apply("cancel",ui.folder,null)
             }
+          }
         }
     }
     Rectangle {
@@ -1219,7 +1272,7 @@ Item {
             anchors.right:parent.right;anchors.rightMargin:6;anchors.verticalCenter:parent.verticalCenter
             visible:ui.importOp==="migrate"
             text:ui.pausing?"Pausing…":"Pause"
-            hint:"Pause after this item"
+            hint:"Pause import"
             enabled:!ui.pausing
             onClicked:ui.pauseMigration()
         }

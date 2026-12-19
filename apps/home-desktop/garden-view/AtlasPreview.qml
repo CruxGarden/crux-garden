@@ -47,6 +47,9 @@ Rectangle {
     readonly property var metadata: [
         [item.version ? "Note" : "Location", item.location],
         ["Size",sizeText(item.size)],
+        ["Album",item.album],
+        ["Captured",dateText(item.captured)],
+        ["Matched tracks",typeof item.tracks==="number"?String(item.tracks):""],
         ["Modified",dateText(item.modified || (!item.role && !item.version ? item.updated : ""))],
         [item.version ? "Saved" : "Created", !item.role && !item.modified && (item.version || item.created!==item.updated) ? dateText(item.created) : ""],
         ["Tags",(item.tags||[]).map(tag=>"#"+tag).join("   ")]

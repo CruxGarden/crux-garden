@@ -860,3 +860,117 @@ test(
     assert.ok(paused.migration.completed < paused.migration.total);
   },
 );
+
+test(
+  'note saves during copy share one revision and keep partial folders invisible',
+  { timeout: 30000 },
+  async (t) => {
+    const base = fs.mkdtempSync(join(tmpdir(), 'home-concurrent-'));
+    const dir = join(base, 'home'),
+      source = join(base, 'transfer');
+    fs.mkdirSync(dir);
+    fs.mkdirSync(source);
+    for (let n = 0; n < 180; n++)
+      fs.writeFileSync(join(source, n + '.txt'), 'body' + n);
+    let active = true,
+      checks,
+      note,
+      revision;
+    const home = await startHome(runtime, dir, {
+      progress(done, total) {
+        if (!total || done !== 2) return;
+        checks = (async () => {
+          const saved = await home.request({
+            op: 'edit',
+            id: note,
+            revision,
+            windowed: true,
+            value: 'First save',
+          });
+          const url = new URL(home.url);
+          const post = (rev, text) =>
+            fetch(url.origin + '/api/files', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + url.hash.slice(1),
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                op: 'edit',
+                id: note,
+                revision: rev,
+                text,
+              }),
+            });
+          const stale = await post(revision, 'Conflict');
+          const result = await post(saved.revision, 'Second save');
+          const snapshot = await result.json();
+          const view = await home.navigate({
+            op: 'map',
+            id: 6,
+            v: 1,
+            windowed: true,
+            focus: note,
+          });
+          return {
+            saved,
+            snapshot,
+            view,
+            active,
+            stale: stale.status,
+            status: result.status,
+          };
+        })().catch((error) => ({ error }));
+      },
+    });
+    t.after(async () => {
+      await home.close();
+      fs.rmSync(base, { recursive: true, force: true });
+    });
+    const initial = await home.request({ op: 'read' }),
+      id = initial.rows[0].id;
+    const created = await home.request({
+      op: 'create',
+      id,
+      revision: initial.revision,
+      value: { title: 'Journal', description: 'Start' },
+    });
+    note = created.focus;
+    const review = await home.request({
+      op: 'inspect',
+      id,
+      windowed: true,
+      revision: created.revision,
+      value: {
+        folder: true,
+        urls: [require('node:url').pathToFileURL(source).href],
+      },
+    });
+    revision = review.revision;
+    const final = await home.request({
+      op: 'migrate',
+      windowed: true,
+      revision,
+      id,
+    });
+    active = false;
+    assert.ifError(final.error);
+    const result = await checks;
+    assert.ifError(result.error);
+    assert.ifError(result.saved.error);
+    assert.ok(result.active);
+    assert.equal(result.stale, 409);
+    assert.equal(result.status, 200);
+    assert.equal(result.snapshot.items.length, 2);
+    assert.equal(
+      result.snapshot.items.find((x) => x.id === note).text,
+      'Second save',
+    );
+    assert.ok(!result.view.result.nodes.some((n) => n.title === 'transfer'));
+    assert.equal(final.rows.length, 183);
+    assert.equal(
+      final.rows.find((r) => r.id === note).description,
+      'Second save',
+    );
+  },
+);

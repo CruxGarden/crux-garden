@@ -11,7 +11,8 @@ const {
   safeName,
   hashFile,
 } = require('../../../packages/migration-engine/src/files.ts');
-const { streamLimit, hashStream } = require('./object-store.cjs');
+const { streamLimit, hashStream, partialSize } = require('./object-store.cjs');
+const exportsInfo = require('./export-context.cjs');
 const idle = () => {};
 const key = 'files:migrate:1';
 // Reusing a path after a pause does not guarantee it still refers to the
@@ -66,8 +67,11 @@ async function* walk(root, job, prefix = '') {
     seen.add(normalized);
     const full = await checkedPath(root, name);
     const stat = await fs.promises.lstat(full);
-    if (stat.isDirectory()) yield* walk(root, job, name + '/');
-    else if (stat.isFile())
+    if (stat.isDirectory()) {
+      const count = job.count;
+      yield* walk(root, job, name + '/');
+      if (count === job.count) job.empty = (job.empty || 0) + 1;
+    } else if (stat.isFile())
       yield { path: name, size: stat.size, modified: stat.mtimeMs };
     else throw Error('Links and special files are not supported.');
   }
@@ -110,6 +114,48 @@ function* pages(job, stage) {
     yield readPage(stage, 'page-' + i, hash);
 }
 
+// Budget the remaining payload plus conservative overhead for metadata,
+// pack pages, block rounding and the journal. Free space can still change.
+function budget(profile, entries, payload) {
+  const { bavail, bsize } = fs.statfsSync(profile, { bigint: true });
+  return {
+    available: Number(bavail * bsize),
+    required: entries ? payload + entries * 16384 + 128 * 1024 ** 2 : 0,
+  };
+}
+async function plan(profile, job, stage, store, service) {
+  let index = 0,
+    payload = 0;
+  const context = exportsInfo.inventory();
+  const seen = new Set();
+  for (const page of pages(job, stage)) {
+    for (const entry of page) {
+      context.collect(entry);
+      const { file } = entry;
+      if (index++ < job.completed || !file) continue;
+      if (file.size <= streamLimit) payload += file.size;
+      else if (!seen.has(file.sha256)) {
+        seen.add(file.sha256);
+        if (!store.hasLoose(file))
+          payload += file.size - (stage ? partialSize(stage, file) : 0);
+      }
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    if (service) await service();
+  }
+  if (index !== total(job)) throw Error('Incomplete migration inventory.');
+  job.space = budget(profile, index - job.completed, payload);
+  if (context.needsLookup()) {
+    for (const page of pages(job, stage)) {
+      for (const entry of page) context.resolve(entry);
+      await new Promise((resolve) => setImmediate(resolve));
+      if (service) await service();
+    }
+  }
+  job.reconciliation = context.finish();
+  return context;
+}
+
 async function inspect(
   profile,
   urls,
@@ -118,6 +164,7 @@ async function inspect(
   limit,
   progress = idle,
   service,
+  store,
 ) {
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw Error('Library is full.');
@@ -146,6 +193,7 @@ async function inspect(
     names: [],
     length: 0,
   };
+  let linkBudget = 8 * 1024 * 1024;
   const files = folder
     ? walk(root, job)
     : await inventory(
@@ -206,6 +254,19 @@ async function inspect(
             : await hashFile(source, idle),
       };
       await checkSource(root, file, true);
+      if (exportsInfo.possible(file.path)) {
+        file.context = exportsInfo.parse(
+          file,
+          file.size <= 128 * 1024 ? await readReviewed(root, file) : null,
+        );
+        if (file.context?.tracks) {
+          const cost = Buffer.byteLength(JSON.stringify(file.context.tracks));
+          if (cost > linkBudget) file.context = { unread: true };
+          else linkBudget -= cost;
+        }
+        // Keep the job setting small even for a short selection of playlists.
+        if (file.context?.tracks && !stage) stage = staging(profile, job);
+      }
       entries.push({
         title,
         parent: parents.at(-1)?.id ?? destination,
@@ -222,6 +283,9 @@ async function inspect(
       flush();
       job.manifest = writePage(stage, 'manifest', hashes);
     } else job.entries = entries;
+    if (store) {
+      await plan(profile, job, stage, store, service);
+    }
     return job;
   } catch (error) {
     if (stage) cleanup(profile, job);
@@ -284,7 +348,10 @@ async function transfer({
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
     throw Error('Invalid migration checkpoint.');
   const stage = staging(dir, job);
+  const context = await plan(dir, job, stage, store, service);
   await db.putSetting(key, JSON.stringify(job));
+  if (job.space.available < job.space.required)
+    throw Error('Free up disk space and try again. Originals are unchanged.');
   // Checkpointed copies still need to exist and verify. Only the first
   // outstanding ID can have committed just before a process interruption.
   let index = -1;
@@ -343,7 +410,8 @@ async function transfer({
         if (file) {
           if (file.size > streamLimit) {
             const source = await checkedPath(job.root, file.path);
-            await store.streamIn(source, file, stage, service);
+            if (!(await store.streamIn(source, file, stage, service, signal)))
+              return false;
             await checkSource(job.root, file);
             input.initialFiles = [put('original', undefined, file)];
           } else
@@ -354,6 +422,7 @@ async function transfer({
             title + '   ·   ' + file.size.toLocaleString('en-US') + ' bytes';
           input.meta = {
             files: {
+              ...context.metadata(entry),
               file: 'original',
               size: file.size,
               type: 'File',
