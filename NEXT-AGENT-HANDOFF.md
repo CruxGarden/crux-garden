@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Connect an existing AI account.** See [Cloud AI setup](ROADMAP.md#cloud-ai-setup). Daniel prefers direct account connection. Start with OpenAI’s supported free, local, open-source flow for eligible ChatGPT plans. Keep each person’s grant separate. Hosted credits and personal API keys remain optional. This is a product decision. No live sign-in has been implemented or tested.
+
 **December 19 · Two Atlas panes.** See [controls](apps/home-desktop/README.md#two-atlas-panes) and [measurements](docs/projects/home/import-readiness.md#two-atlas-panes). Use + to compare two places in the same Home. Each has its own history, search, selection, camera and preview. Tabs keep both places on narrower screens. Opening the second item and returning restores both panes.
 
 **Checks.** The 2,000-photo tests cover both return paths, two independent previews, hidden tab removal, stale results and simulated keyboard switching. The 100K trial moves both cameras, then alternates and pages two simultaneous searches. All 174 service tests passed, including partial content scans across a mutation and paired owner revocation. The 31 desktop Python checks, root verify, offscreen device and ad hoc Mac package passed.

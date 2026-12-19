@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Connect an existing AI account.** See [Cloud AI setup](ROADMAP.md#cloud-ai-setup). Daniel prefers direct account connection. Start with OpenAI’s supported free, local, open-source flow for eligible ChatGPT plans. Keep each person’s grant separate. Hosted credits and personal API keys remain optional. This is a product decision. No live sign-in has been implemented or tested.
+
 **December 19 · Two Atlas panes.** See [controls](apps/home-desktop/README.md#two-atlas-panes) and [measurements](docs/projects/home/import-readiness.md#two-atlas-panes). Use + to compare two places in the same Home. Each has its own history, search, selection, camera and preview. Tabs keep both places on narrower screens. Opening the second item and returning restores both panes.
 
 **Next.** Stay on Qt. Test and preserve the active tile and scroll position through Grid, List, Gallery and the planned Columns view. Check privacy across profiles, revoked clients, pointer, keyboard, reduced motion and physical controls. Keep the 2,000-photo and 100K trials isolated. Defer Parity until the desktop MVP passes. Leave merges, releases and live accounts to Daniel.
@@ -811,14 +813,15 @@ Start from the [original cloud workflows](https://github.com/CruxGarden/crux-gar
 
 ## Cloud AI setup
 
-**Product preference, December 19.** Someone installing Home should be able to ask Gyro for cloud assistance without obtaining a developer key. Keep the [local and offline guarantees](docs/projects/home/README.md). This is a proposed flow for Qt and paired clients. The earlier subscriber inference implementation needs a compatibility and live readiness check.
+**Product preference, December 19.** Let people connect the AI account they already pay for. Keep [local navigation, storage and manual operation](docs/projects/home/README.md) available without sign-in. Respect AI Off and local-only choices even after connecting. This is the proposed experience for Home.
 
-1. Leave local navigation, storage and manual operation available without signing in. Respect AI Off and local-only choices in the service, even after account connection or a failed local request.
-2. Offer **Sign in to Crux Garden** and a separate **Enable cloud AI** choice per person. Show what the account includes, remaining allowance and what happens at the limit. Avoid unexpected charges. The hosted service checks entitlement and usage and holds provider credentials. Ship no shared provider key in Home.
-3. Keep file selection, Atlas search and tool execution on Home under the acting person's permissions. Before sending private content, identify the recipient and selected excerpts or attachments. Require permission and offer cancellation. Pairing a device must never grant other household members access to a person's files or AI allowance.
-4. Keep personal provider keys optional. Investigate direct provider sign-in only where the provider permits this use. Treat consumer subscription portability as a separate question.
+1. In Gyro settings, offer **Continue with ChatGPT** to eligible users of free, locally hosted open-source Home. Explain the plan permission separately from identity. Use [OpenAI’s browser registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and request access for eligible Responses API calls. A user does not have to copy a key. Plan access does not import prior ChatGPT conversations. Verify [current eligibility](https://developers.openai.com/siwc/quickstart) before release.
+2. Bind the grant to one local profile, account, workspace and host. Keep credentials local under that person’s control. Make requests directly from their own runtime. Offer status and Disconnect. Respect provider limits and require explicit authorization for background work. Keep this free. No household pooling or paid upgrade for plan access. Review [the terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and [commercial and hosted eligibility](https://developers.openai.com/siwc/token-sharing-open-source) separately for hardware bundles, hosted clients and paid editions.
+3. Run file selection, search and tools locally under the acting person’s permissions. Identify the provider and selected excerpts or attachments before sending private content. Allow cancellation. Verify the user’s identity on paired devices. A shared screen or another person’s activity must never trigger use of a connected plan.
+4. Show account connection only for providers supporting this product use. [Anthropic’s Claude Code policy](https://code.claude.com/docs/en/legal-and-compliance) and [Google’s Gemini developer guidance](https://discuss.ai.google.dev/t/question-official-way-for-a-third-party-desktop-app-to-use-a-users-google-ai-pro-ultra-subscription-with-gemini/199349) rule out equivalent general consumer plan access for Gyro today. Never reuse browser cookies or another app’s credentials.
+5. Keep personal API keys and a separately metered Crux Garden service as optional alternatives. Require a deliberate choice before switching billing sources. Check the earlier hosted inference implementation separately.
 
-Verify first use, denial, quota exhaustion, sign-out and device revocation with fake providers. Check that unselected files and local-only requests never reach the provider. Confirm the production entitlement path separately before offering it to users.
+Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Remote access to Home
 
