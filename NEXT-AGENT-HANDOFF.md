@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Offline reference search.** See the [offline Wikipedia proposal](ROADMAP.md#search-offline-wikipedia-with-gyro). Gyro and Atlas should search a selected Wikipedia edition at Home and show sources. Keep personal document search separate. This is a design proposal. No reader or AI tool has shipped. The Atlas attachment journey remains next.
+
 **December 19 · Named Atlas collections.** See [the coverage table](ROADMAP.md#atlas-design-coverage), [usage](apps/home-desktop/README.md#saved-in-atlas) and [ADR 0108](docs/adr/0108-atlas-collections.md). The Qt desktop and local Home API now support private sets of chosen Cruxes. Open the bookmark, choose Collections, then New collection and Add. Rename a set, find a title, remove a membership or delete the set without changing originals. The desktop MVP remains open.
 
 **Verified journey.** The pinned photo trial adds 2,000 references with the real Home command pipe in batches of up to 128. The UI adds one member at a time. From page 19 it visits photo 437, Mira and the conversation. Three Back actions restore the collection list at the same 84 px offset. Down immediately selects the next row. This passed with normal and reduced motion offscreen. A separate test changes the author of the linked person. The collection count and filtered results exclude the lost identity. Names and file locations are resolved on read. Collection filters match literal title substrings with SQLite case folding.
