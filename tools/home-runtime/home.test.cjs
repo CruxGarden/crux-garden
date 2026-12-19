@@ -1419,9 +1419,33 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
   await save('restore');
   assert.deepEqual((await read('query=%23dawn')).shelf.ids, [id]);
   assert.deepEqual((await call('/api/trash', owner)).items, []);
+  // Revisit the same saved addresses on the revoked device and one that
+  // still has access. Denial must carry no details, counts or relationships.
+  const addresses = [
+    '/api/atlas?id=' + id,
+    '/api/atlas?compact=1&id=' + id,
+    '/api/shelf?view=files&query=%23dawn',
+  ];
+  const revisit = async (credential) => {
+    for (const address of addresses) {
+      const result = await call(address, credential);
+      assert.equal(result.status, 200);
+      if (address.includes('compact=1')) assert.equal(result.items[0].id, id);
+      else if (address.startsWith('/api/atlas'))
+        assert.equal(result.detail.title, 'First light');
+      else assert.deepEqual(result.shelf.ids, [id]);
+    }
+  };
+  await revisit(token);
   await devices({ op: 'revoke', id: second.devices[0].id });
-  assert.equal((await call('/api/shelf', token)).status, 403);
-  assert.equal((await call('/api/shelf', reader.token)).status, 200);
+  const denied = async () => {
+    for (const address of ['/api/shelf', ...addresses])
+      assert.deepEqual(await call(address, token), { status: 403 });
+    await revisit(reader.token);
+  };
+  await denied();
+  await restart();
+  await denied();
   await devices({ op: 'stop' });
   assert.equal((await devices()).active, false);
 });

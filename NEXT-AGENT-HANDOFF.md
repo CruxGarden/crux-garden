@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 19 · Favorites and visible search results.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). The desktop trial now saves photo 437 as a Files favorite, renames it, gives 438 the old name and reopens the original ID in Atlas Meta. Back restores Favorites. The local owner undoes all three changes. This covers the Files favorite path. General Atlas bookmarks and clearing stale client views after revocation remain open.
+
+**Paired access.** In an isolated loopback TLS session, the same full and compact Atlas links and a tagged Files query worked before revocation. The revoked device then received an empty 403 for each path, including after owner restart. A second authorized reader still resolved the identity. This checks the service boundary. It does not exercise a physical phone, cached screen or a response already in flight.
+
+**100K search check.** On the M3 Pro the first result reached a window swap in 57 ms median for 9,000 matches and 49 ms for one. All 40 samples were below 100 ms at 120 swaps/s. After a 35-second wait from a fresh launch on the same branch, the inactive window delivered 6.36 swaps/s and all 40 samples exceeded 100 ms. The Mac was locked. Keep the slow runs in the evidence and repeat with a focused app before claiming a user-facing latency guarantee. The regular 100K check, 2,000-photo onscreen and offscreen key trials, root verification and 31 desktop Python tests passed.
+
+[Photo trial](apps/home-desktop/README.md#return-to-a-photo-from-atlas) and [search measurements](docs/projects/home/import-readiness.md#time-to-the-first-search-result).
+
+**Next.** Keep desktop first. Add safe saved addresses for general Atlas destinations, test client cleanup on revocation and stale replies, then finish submitted searches with scope, kind and match reasons. Cover independent panes, privacy and input cases before Parity. Keep the pinned trials isolated. No merges, releases or live account access.
+
 **December 19 · Open and return across the desktop shell.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). Open from Atlas into a detail page, then use Back and Forward. Qt attaches a temporary return position to the accepted visit, refreshes the branch before reopening and restores the Meta selection, Graph trail or tag result page. The Files graph now groups collision checks for all moving labels.
 
 **Desktop evidence.** The isolated 2,000-PNG trial passed the original four trips from Files and a deliberate Open after twenty previews. Verified the visible controls, then simulated Back, Forward and Alt+Left offscreen. Page two of the vacation tag returned at the same 135 px offset. Removing the originating photo during a shell visit kept the graph closed on Back. Both the offscreen device check and local ad hoc Mac package passed. Root verification, 31 Python tests and 170 owner and browser tests passed.

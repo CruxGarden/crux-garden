@@ -203,6 +203,49 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     map.property("step").callWithInstance(map,{-1});
     spin(650);
     if (view.property("mapOpen").toBool() || !view.property("filesOpen").toBool()) return 198;
+    // A saved item follows its ID through a rename. Reusing the old name
+    // on a different file must never retarget the favorite or its preview.
+    const auto byId=[&](const QString &id) {
+        const auto rows=files.property("rows");
+        for (int i=0;i<rows.property("length").toInt();i++)
+            if (rows.property(i).property("id").toString()==id) return i;
+        return -1;
+    };
+    const auto rename=[&](const QString &id,const QString &title) {
+        auto params=engine.newObject();
+        params.setProperty("title",title);
+        return mutate("rename",byId(id),params);
+    };
+    const auto original=rowAt(436).property("title").toString();
+    const auto replacement=QStringLiteral("Morning at the lake.png");
+    if (!mutate("star",byId(photo),QJSValue::NullValue)) return 234;
+    if (!rename(photo,replacement) || !rename(next,original)) return 235;
+    files.property("action").callWithInstance(files,{"Favorites"});
+    spin(550);
+    if (!files.property("favorites").toBool() || files.property("items").property("length").toInt()!=1 ||
+        rowAt(0).property("id").toString()!=photo || rowAt(0).property("title").toString()!=replacement ||
+        files.property("rows").property(byId(next)).property("title").toString()!=original) return 236;
+    shelf->forceActiveFocus(Qt::TabFocusReason);
+    shelf->setProperty("currentIndex",0);
+    key(Qt::Key_B);
+    if (!until([&]{return view.property("mapOpen").toBool() && map.property("available").toBool() &&
+            map.property("currentId").toString()==photo;})) return 237;
+    map.property("switchView").callWithInstance(map,{0});
+    if (!until([&]{return map.property("detail").property("id").toString()==photo &&
+            map.property("detail").property("title").toString()==replacement;})) return 238;
+    spin(400);
+    capture("RenamedFavorite");
+    map.property("step").callWithInstance(map,{-1});
+    spin(650);
+    if (view.property("mapOpen").toBool() || !files.property("favorites").toBool() ||
+        !shelf->hasActiveFocus() || rowAt(0).property("id").toString()!=photo) return 239;
+    files.property("selected").callWithInstance(files);
+    for (int i=0;i<3;i++)
+        if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 240;
+    if (rowAt(436).property("star").toBool() || rowAt(436).property("title").toString()!=original ||
+        rowAt(436).property("id").toString()!=photo || rowAt(437).property("id").toString()!=next) return 241;
+    qInfo()<<"Renamed favorite opened the original ID after title reuse";
+    map.property("switchView").callWithInstance(map,{3});
     for (int pass=0;pass<4;pass++) {
         const bool tagged=pass==1, insert=pass==2, remove=pass==3;
         if (tagged || insert) {

@@ -1,26 +1,36 @@
 #pragma once
 #include <algorithm>
+#include <memory>
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QQuickWindow>
 
 // Record actual window swaps on the render thread, outside screenshot capture.
 class AtlasFrames {
-    QElapsedTimer clock;
-    QMutex mutex;
-    QVector<double> swaps;
+    // A direct render-thread callback may still be completing when the
+    // GUI destroys the listener. Keep the sample storage alive through it.
+    struct Samples {
+        QElapsedTimer clock;
+        QMutex mutex;
+        QVector<double> swaps;
+    };
+    std::shared_ptr<Samples> data=std::make_shared<Samples>();
     QObject listener;
 public:
     explicit AtlasFrames(QQuickWindow *window) {
-        clock.start();
-        QObject::connect(window,&QQuickWindow::frameSwapped,&listener,[this]{
-            QMutexLocker guard(&mutex);
-            swaps.push_back(clock.nsecsElapsed()/1.e6);
+        data->clock.start();
+        QObject::connect(window,&QQuickWindow::frameSwapped,&listener,[samples=data]{
+            QMutexLocker guard(&samples->mutex);
+            samples->swaps.push_back(samples->clock.nsecsElapsed()/1.e6);
         },Qt::DirectConnection);
     }
-    void reset() { QMutexLocker guard(&mutex); swaps.clear(); }
+    void reset() { QMutexLocker guard(&data->mutex); data->swaps.clear(); }
     bool report(const char *label) {
-        QMutexLocker guard(&mutex);
+        QVector<double> swaps;
+        {
+            QMutexLocker guard(&data->mutex);
+            swaps=data->swaps;
+        }
         if (swaps.size()<2) return false;
         QVector<double> gaps;
         for (int i=1;i<swaps.size();++i) gaps.push_back(swaps[i]-swaps[i-1]);

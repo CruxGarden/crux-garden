@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Favorites and visible search results.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). The desktop trial now saves photo 437 as a Files favorite, renames it, gives 438 the old name and reopens the original ID in Atlas Meta. Back restores Favorites. The local owner undoes all three changes. This covers the Files favorite path. General Atlas bookmarks and clearing stale client views after revocation remain open.
+
+**Next.** Keep desktop first. Add safe saved addresses for general Atlas destinations, test client cleanup on revocation and stale replies, then finish submitted searches with scope, kind and match reasons. Cover independent panes, privacy and input cases before Parity. Keep the pinned trials isolated. No merges, releases or live account access.
+
 **December 19 · Open and return across the desktop shell.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). Open from Atlas into a detail page, then use Back and Forward. Qt attaches a temporary return position to the accepted visit, refreshes the branch before reopening and restores the Meta selection, Graph trail or tag result page. The Files graph now groups collision checks for all moving labels.
 
 **Next.** Continue the desktop MVP before Parity. Measure search through the first visible result, implement saved identities in the UI and check paired revocation. Finish search scopes, private history safeguards, overlapping requests, independent panes and hardware input. Retain the 2,000-photo and 100K regressions. No merge or release.
@@ -487,7 +491,7 @@ Keep Back and Forward per pane and in memory initially. Explore one navigable Hi
 
 ### Desktop delivery order
 
-**December 19 progress.** The [photo trial](apps/home-desktop/README.md#return-to-a-photo-from-atlas) covers part of A01–A06. Folder and tag results return correctly after Graph detours and shelf changes. Meta inspection stays within a visit. The [service test](tools/home-runtime/home.test.cjs) covers ID reuse safeguards across profiles. The shell now passes deliberate Open, Back and Forward for regular detail pages, including tag results and one removed origin. The trial covers visible controls and synthetic key events. Saved links in the UI, paired revocation, search scopes, independent panes and physical inputs still need coverage.
+**December 19 progress.** The [photo trial](apps/home-desktop/README.md#return-to-a-photo-from-atlas) covers part of A01–A06. Folder and tag results return correctly after Graph detours and shelf changes. Meta inspection stays within a visit. The [service test](tools/home-runtime/home.test.cjs) covers ID reuse safeguards across profiles. The shell now passes deliberate Open, Back and Forward for regular detail pages, including tag results and one removed origin. The trial covers visible controls, synthetic key events and a Files favorite after rename and title reuse. The [100K lookup check](docs/projects/home/import-readiness.md#time-to-the-first-search-result) measures the first visible result and reports inactive-window throttling separately. The [paired owner test](tools/home-runtime/home.test.cjs) checks denial of full and compact graph results and tagged Files after revocation and restart. General Atlas bookmarks, stale client content after revocation, search scopes, independent panes and physical inputs still need coverage.
 
 | Stage | Exit test |
 | --- | --- |

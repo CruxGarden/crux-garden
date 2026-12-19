@@ -2,6 +2,8 @@
 // Compiled only for an explicitly pinned, isolated trial. Exercise the real
 // display clock and service. Image capture is outside the measured intervals.
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <cmath>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -11,6 +13,78 @@
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QTimer>
+
+// Measure the complete field edit to first visible result swap, including
+// the QML debounce, owner round trip, ListView and frame scheduling.
+inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies, void (*spin)(int)) {
+    auto *field=window->findChild<QQuickItem *>("mapSearch");
+    auto *rail=window->findChild<QQuickItem *>("mapNeighbors");
+    if (!field || !rail) return 117;
+    field->forceActiveFocus(Qt::TabFocusReason);
+    spin(400);
+    AtlasFrames frames(window);
+    qInfo()<<"Search start active"<<window->isActive()<<"exposed"<<window->isExposed();
+    // Observe a real delegate on the GUI thread. Wait for the next
+    // scene synchronization and swap, not a frame already in flight.
+    const auto sample=[&](const QString &term,int expected) {
+        QEventLoop loop;
+        double model=-1;
+        struct Probe {
+            std::atomic<int> stage{0};
+            std::atomic<qint64> swap{0};
+            QElapsedTimer time;
+        };
+        const auto probe=std::make_shared<Probe>();
+        QObject::connect(window,&QQuickWindow::afterAnimating,&loop,[&] {
+            if (probe->stage.load()!=0) return;
+            const auto hits=map.property("hits");
+            if (hits.property("query").toString()!=term || hits.property("total").toInt()!=expected) return;
+            if (model<0) model=probe->time.nsecsElapsed()/1.e6;
+            auto *row=rail->property("currentItem").value<QQuickItem *>();
+            if (!row || !row->isVisible() || rail->opacity()<=0 ||
+                row->property("text").toString()!=hits.property("items").property(0).property("title").toString()) return;
+            const auto y=row->mapToItem(rail,QPointF()).y();
+            if (y>=0 && y<rail->height()) probe->stage=1;
+        });
+        QObject::connect(window,&QQuickWindow::afterSynchronizing,&loop,[probe] {
+            if (probe->stage.load()==1) probe->stage=2;
+        },Qt::DirectConnection);
+        QObject::connect(window,&QQuickWindow::frameSwapped,&loop,[probe] {
+            if (probe->stage.load()==2) {
+                probe->swap=probe->time.nsecsElapsed();
+                probe->stage=3;
+            }
+        },Qt::DirectConnection);
+        QObject::connect(window,&QQuickWindow::frameSwapped,&loop,[&] {
+            if (probe->stage.load()==3) loop.quit();
+        },Qt::QueuedConnection);
+        QTimer::singleShot(5000,&loop,&QEventLoop::quit);
+        probe->time.start();
+        field->setProperty("text",term);
+        loop.exec();
+        const auto ms=probe->swap.load()/1.e6;
+        qInfo()<<"Atlas search"<<term<<"model ms"<<model<<"swap ms"<<ms;
+        return ms;
+    };
+    QVector<double> wide,one;
+    for (int i=0;i<20;++i) {
+        wide.append(sample("First light",9000*copies));
+        if (!wide.last()) return 231;
+        spin(200);
+        one.append(sample("Specimen 9999",1));
+        if (!one.last()) return 232;
+        spin(200);
+    }
+    qInfo()<<"Search end active"<<window->isActive()<<"exposed"<<window->isExposed();
+    if (!frames.report("During searches")) return 233;
+    for (auto *times:{&wide,&one}) {
+        std::sort(times->begin(),times->end());
+        qInfo()<<(times==&wide?"Broad":"Single")<<"median ms"<<(times->at(9)+times->at(10))/2
+            <<"p95"<<times->at(18)<<"max"<<times->last()<<"over 100 ms"
+            <<std::count_if(times->begin(),times->end(),[](double ms){return ms>100;});
+    }
+    return 0;
+}
 
 inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window) {
     auto spin=[](int ms) {
@@ -82,6 +156,10 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     };
     spin(600);
     if(!visit("Library") || !visit("Expeditions")) return 113;
+    if (QCoreApplication::arguments().contains("--atlas-search-frames")) {
+        if (QCoreApplication::arguments().contains("--atlas-search-delay")) spin(35000);
+        return checkAtlasSearchFrames(window,map,copies,spin);
+    }
     auto capture=[&](QString name) {
         if (QCoreApplication::arguments().contains("--atlas-grabs"))
             window->grabWindow().save(name+".png");

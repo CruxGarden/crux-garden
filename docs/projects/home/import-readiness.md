@@ -68,6 +68,19 @@ The timed repeat used 4.71 user and 0.57 system CPU seconds over 10.42 seconds i
 
 In the separate 100K run, 3 of 673 branch-change intervals exceeded 16.67 ms (p95 11.69 ms, worst 19.68 ms). The 3D interaction missed 1 of 868 (p95 11.70 ms, worst 19.66 ms) and 2D missed 0 of 840 (p95 11.21 ms, worst 13.74 ms). The two searches reached Qt in 226 and 211 ms including debounce, outside the 100 ms goal. These samples end at model availability, before first visible paint.
 
+### Time to the first search result
+
+The [desktop probe](../../../apps/home-desktop/tests/AtlasImport.h) sets a whole term in the real search field in Expeditions. It checks the expected result count and the title and position of the first visible delegate, then waits for scene synchronization and a window swap. This includes the 35 ms debounce. It excludes hardware input and display scanout. Each row below summarizes 20 observations using the middle pair for the median and the 19th sorted value for p95.
+
+| 100K files on M3 Pro | Results | Median ms | p95 ms | Worst ms | Over 100 ms |
+|---|---:|---:|---:|---:|---:|
+| Initial, First light | 9,000 | 57.10 | 60.39 | 63.89 | 0 |
+| Initial, Specimen 9999 | 1 | 48.67 | 53.59 | 55.42 | 0 |
+| After waiting, First light | 9,000 | 309.67 | 416.23 | 423.31 | 20 |
+| After waiting, Specimen 9999 | 1 | 334.67 | 446.48 | 447.11 | 20 |
+
+The Mac was locked. Qt reported the window exposed but inactive in both trials. In the initial pass Qt delivered 119.99 swaps/s with no gaps above 16.67 ms in 1,224 intervals. In a separate launch with a 35-second wait in the same branch, Qt delivered 6.36 swaps/s. Of 176 intervals, 173 exceeded 16.67 ms. A separate pass after the full motion and tag sequence also dropped to 6.38 swaps/s. Waiting alone reproduced the slowdown. At that cadence one frame already exceeds the search budget. This does not establish the cause of every slow search. Repeat with a focused window on an unlocked Mac and on target hardware before signing off.
+
 ### Where scale hurts
 
 The owner creates temporary SQLite indexes before the first map request. Initially the Qt check missed the opening deadline at 800K and 1M. The old API took 3.63 s at 400K, 11.53 s at 800K, 17.27 s at 1M and 37.02 s at 1.6M. Building the unique identity index after bulk insertion and using the parent index for reachability preserved the ambiguity check and avoided repeated scans of folders. At 1.6M, loading identities including the unique index went from 19.9 s to 5.4 s and the reachability check went from 12.1 s to 0.58 s. Peak combined RSS rose from 397 to 418 MiB. The app's 10-second navigation timeout is unchanged.

@@ -544,6 +544,7 @@ The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation
 - Inspect 20 photos in Meta using Down without changing the route or adding visits. Ignore a delayed error and an older image.
 - Open one of the previews. Use Back to recover Meta and its selection, Forward to reopen the same item, then Back again. Verify that one Open added just one visit.
 - Open the linked conversation and come back to Graph. Also open from page two of the vacation tag and recover the same result and scroll offset.
+- Favorite photo 437, rename it and give 438 its former name. From Favorites, enter Atlas and inspect the renamed photo in Meta. Check its ID and title and return to the favorite. Undo the changes.
 - Enter Atlas from Camera and from the tag results. Follow the links and use Back three times. Check identity, keyboard focus, vertical position and the next Down key.
 - Repeat while duplicating ten earlier images in name order and while moving the original to Trash. Check that photo 438 takes its place after removal. The test undoes the changes, leaving the duplicate records in Trash. Use a fresh trial after interruption.
 - Open a linked record, move the originating photo to Trash while outside Atlas, then go Back. Verify that the old graph and preview stay closed. Undo the removal.
@@ -576,6 +577,8 @@ done
 ```
 
 Use the same CMake steps above with this new trial path, in a fresh build directory. Launch with `--check-atlas-import --atlas-grabs --atlas-tags --midnight --calm --silent` from a writable output directory. Omit `--atlas-tags` if you skipped the tags step. The [native check](tests/AtlasImport.h) measures frame swaps separately from captures. Allow the window to stay visible. Press **B → Library → Expeditions** for normal exploration. Try **Research library 2026** for 10,000 siblings or search **First light** for 9,000 hits.
+
+Add `--atlas-search-frames` to measure the time from setting the search field to a window swap with the first matching row visible. This replaces the later navigation checks, so also run the regular check. It alternates 20 broad and 20 single-result searches. Add `--atlas-search-delay` for a separate run with a 35-second wait in the same branch before testing. Compare activity, exposure and swap cadence alongside the query timings. See the [100K measurements](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result).
 
 The harness pins a disposable profile and adds measurement commands. It uses the same storage limits and packaged local service as ordinary Home. Above 10,000 personal rows the owner primes temporary SQLite indexes. Qt requests 24 Atlas results or 96 Files entries plus context. Move and copy destinations page separately. Common edits refresh affected entries. Complex changes can rebuild the projection. Copying a tree still loads that subtree.
 
