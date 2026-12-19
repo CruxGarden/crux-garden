@@ -136,6 +136,7 @@ class GardenNavigation final : public QAbstractListModel {
         if (previewRequest && id == previewRequest) {
             previewRequest = 0;
             if (!pending && !edit && !mapRequest) timeout.stop();
+            result.insert("requestId",id);
             emit previewResult(result);
             return;
         }
@@ -336,9 +337,10 @@ public:
         request(target,Push);
     }
     // Browsing quickly may supersede an inspection, never a map operation.
-    Q_INVOKABLE void inspectCrux(QString id, QString revision) {
-        if (connected)
-            previewRequest=send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
+    Q_INVOKABLE int inspectCrux(QString id, QString revision) {
+        if (!connected) return 0;
+        previewRequest=send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
+        return previewRequest;
     }
     Q_INVOKABLE void mapCommand(QVariantMap query) {
         const auto op=query.value("op").toString();

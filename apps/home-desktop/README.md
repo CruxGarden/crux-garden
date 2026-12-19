@@ -529,6 +529,24 @@ Run the installed executable with the Qt libraries available. The test build pin
 
 The script imports ten folders through the desktop migration service, closes the owner, reopens it and verifies 900 files, 100 Gardens, map identities and one file preview. Each file has a Crux, with its bytes stored as content. Directories on imported paths become Garden Cruxes. Empty directories are skipped. Home adds 13 protected destinations. A filter can refer to existing identities.
 
+### Return to a photo from Atlas
+
+In Files, open a tile’s menu and choose **Show in Atlas**, or focus the tile and press **B**. Follow links in Graph or inspect an item in Meta. **Back** retraces each Atlas visit and then returns to the Files grid. **Close** leaves Atlas in one step. If the item disappears, Files tries its next neighbor and then its previous one.
+
+To reproduce the [desktop check](tests/AtlasPhotos.h), substitute the following [seed](tests/atlas-photos.cjs) for the one above. Use the last printed path as `trial` with a fresh build directory. Run the installed executable from a writable directory with `--check-atlas-photos --atlas-grabs --midnight --calm --silent`. Leave the window visible. Omit `--atlas-grabs` to skip screenshots.
+
+```sh
+FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-photos.cjs "$out"
+```
+
+The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation` and links photo 437 to two test records, Mira and Planning the trip. It exercises the following actions.
+
+- Inspect 20 photos in Meta using Down without changing the route or adding visits. Ignore a delayed error and an older image.
+- Enter Atlas from Camera and from the tag results. Follow the links and use Back three times. Check identity, keyboard focus, vertical position and the next Down key.
+- Repeat while duplicating ten earlier images in name order and while moving the original to Trash. Check that photo 438 takes its place after removal. The test undoes the changes, leaving the duplicate records in Trash. Use a fresh trial after interruption.
+
+The separate [100,000-file check](tests/AtlasImport.h) exercises the same Files to Atlas return with paged, filtered results. These are navigation checks. The grid uses generic artwork and Meta previews the small original image.
+
 ### Atlas with 10,000 Cruxes
 
 Append `10000` to the seed command to import 9,000 files and 1,000 Gardens. Use the new printed path in a separate trial build. The profile also contains 13 built-ins. Open **Atlas → Library**, try **Field recordings 2017 → Aurora**, and search **First light**. Expect 891 hits with their containing folders. **Specimen 99** takes you to a different branch. **Research library 2026** contains 99 files directly. **Workshops 2026** adds another level.

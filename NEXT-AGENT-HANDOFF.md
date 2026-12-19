@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 19 · Back to photo 437.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). In Qt Files use **Show in Atlas** or press **B** on a tile. The visible Back control retraces links, then returns to the same filtered grid, keyboard focus and scroll offset. Files keeps the identity and two neighbors while Atlas is open. Late preview failures during the selection delay no longer mark the next item unavailable.
+
+**Desktop evidence.** The 2,000-PNG Release trial on M3 Pro passed four trips from Files through photo 437, Mira and Planning the trip. Three Back presses restored the grid at 64 logical pixels from the top, and Down worked. The same identity moved from tile 437 to 447 after ten earlier copies. Sending 437 to Trash returned focus to photo 438. Both mutations were undone. The vacation route was a tag filter. The person and conversation were linked test records. The Files grid still uses generic covers. Meta inspected 20 real fixture images without adding visits and ignored a simulated late error and old image. Before the fix the trial stopped at 177 (no entry from Files) and 195 (old error during preview delay).
+
+**Other checks.** The local owner resolved the same ID after rename, title reuse and restart. A second isolated profile and a trashed target returned unavailable without details. This is service evidence, not a paired access revocation test. At 100K files, Qt returned from Atlas to the second filtered Files page. 3D and 2D interactions delivered about 120 swaps/s. Branch changes exceeded 16.67 ms on 7 of 685 intervals. Root verification, 31 desktop Python tests, 169 Node checks plus the new identity test, offscreen Qt device check and ad hoc Mac package checks passed.
+
+[Reproduce the photo trial](apps/home-desktop/README.md#return-to-a-photo-from-atlas).
+
+**Next.** Scaling through 1.6M has been measured. Continue the desktop MVP before Parity. Test a deliberate Open across the shell with one visit, hardware Back and Forward, saved addresses, changed permissions and unavailable destinations. Continue search, private history safeguards, input and independent pane checks. No merges, releases or live accounts.
+
 **December 19 · Atlas at one million files.** See [navigation measurements](docs/projects/home/import-readiness.md#atlas-navigation-at-scale) and [reproduction](apps/home-desktop/README.md#scaling-atlas-navigation). The M3 Pro desktop trial navigated 1,010,243 identities after an API startup of 6.62 s, down from 17.27 s. Bulk identity indexing and indexed parent traversal also brought 1.6M from 37.02 s to 10.46 s. The 1.6M desktop missed the initial deadline and recovered. The importer still admits 250,000 entries. These are navigation measurements on fresh IDs sharing a 100K test import.
 
 **Checks.** Native Qt Release and local API runs from 100K through 1.6M, 169 Node tests, 31 desktop Python tests, root verification and formatting. At 1M the service returned Atlas pages in 0.65 ms p95. Qt and the service peaked together at 414 MiB RSS. Ordinary focus changes skipped original content. Keep the display awake for frame measurement and bundle the probe before running Node with `--jitless`.

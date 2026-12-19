@@ -17,6 +17,7 @@
 #include "DisplayClock.h"
 #ifdef HOME_GARDEN_TRIAL
 #include "tests/AtlasImport.h"
+#include "tests/AtlasPhotos.h"
 #endif
 #include "demo-check.h"
 #ifdef HOME_SERVICE
@@ -267,6 +268,7 @@ int main(int argc, char **argv) {
     if (!capture) followDisplay(window);
 #ifdef HOME_GARDEN_TRIAL
     if (args.contains("--check-atlas-import")) return checkAtlasImport(engine, window);
+    if (args.contains("--check-atlas-photos")) return checkAtlasPhotos(engine, window);
 #endif
 #ifdef HOME_DEVICE
     auto panel = window->findChild<QObject *>("devicePanel");

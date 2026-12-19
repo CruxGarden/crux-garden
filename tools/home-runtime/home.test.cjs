@@ -392,6 +392,73 @@ test('native and web writes respect installation-owned Crux identities', async (
   assert.equal((await get()).items.length, 1);
 });
 
+test('Atlas resolves a saved identity after name reuse and denies it outside its profile or after removal', async (t) => {
+  const first = await session(t);
+  const initial = await first.get();
+  const gardenId = initial.items[0].id;
+  const title = 'Photo 0437';
+  const original = await first.home.request({
+    op: 'create',
+    revision: initial.revision,
+    id: gardenId,
+    value: { title, description: 'Original' },
+  });
+  assert.ifError(original.error);
+  const cruxId = original.focus;
+  const saved = { gardenId, cruxId };
+  const renamed = await first.home.request({
+    op: 'rename',
+    revision: original.revision,
+    id: cruxId,
+    value: { title: 'Arrival' },
+  });
+  assert.ifError(renamed.error);
+  const replacement = await first.home.request({
+    op: 'create',
+    revision: renamed.revision,
+    id: gardenId,
+    value: { title, description: 'New' },
+  });
+  assert.ifError(replacement.error);
+  assert.notEqual(replacement.focus, cruxId);
+
+  let serial = 0;
+  const send = async (home, op, fields) =>
+    (await home.navigate({ v: 1, id: ++serial, op, ...fields })).result;
+  const reopened = await first.restart();
+  const page = await send(reopened.home, 'open', saved);
+  assert.equal(page.cruxId, cruxId);
+  assert.equal(page.item.title, 'Arrival');
+  assert.equal(page.teaser, 'Original');
+  const deny = async ({ home, get }) => {
+    const { revision } = await get();
+    for (const [op, fields] of [
+      ['open', saved],
+      ['open', { cruxId }],
+      ['atlasPreview', { revision, cruxId }],
+    ])
+      assert.deepEqual(await send(home, op, fields), { status: 'unavailable' });
+    const graph = await send(home, 'map', { windowed: true, focus: cruxId });
+    assert.ok(graph.nodes.every((node) => node.id !== cruxId));
+    assert.ok(
+      graph.edges.every((edge) => edge.src !== cruxId && edge.dst !== cruxId),
+    );
+  };
+  await deny(await session(t));
+  const removed = await reopened.home.request({
+    op: 'trash',
+    id: cruxId,
+    revision: page.revision,
+  });
+  assert.ifError(removed.error);
+  await deny(reopened);
+  const stillThere = await send(reopened.home, 'open', {
+    gardenId,
+    cruxId: replacement.focus,
+  });
+  assert.equal(stillThere.teaser, 'New');
+});
+
 test('Atlas inspects one reachable item without opening, mutating or disclosing source paths', async (t) => {
   const { home, get, changes } = await session(t);
   const initial = await get();

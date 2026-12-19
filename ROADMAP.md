@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Back to photo 437.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). In Qt Files use **Show in Atlas** or press **B** on a tile. The visible Back control retraces links, then returns to the same filtered grid, keyboard focus and scroll offset. Files keeps the identity and two neighbors while Atlas is open. Late preview failures during the selection delay no longer mark the next item unavailable.
+
+**Next.** Scaling through 1.6M has been measured. Continue the desktop MVP before Parity. Test a deliberate Open across the shell with one visit, hardware Back and Forward, saved addresses, changed permissions and unavailable destinations. Continue search, private history safeguards, input and independent pane checks. No merges, releases or live accounts.
+
 **December 19 · Atlas at one million files.** See [navigation measurements](docs/projects/home/import-readiness.md#atlas-navigation-at-scale) and [reproduction](apps/home-desktop/README.md#scaling-atlas-navigation). The M3 Pro desktop trial navigated 1,010,243 identities after an API startup of 6.62 s, down from 17.27 s. Bulk identity indexing and indexed parent traversal also brought 1.6M from 37.02 s to 10.46 s. The 1.6M desktop missed the initial deadline and recovered. The importer still admits 250,000 entries. These are navigation measurements on fresh IDs sharing a 100K test import.
 
 **Next.** Test index reuse or branch-first opening before raising admission limits. Validate slower devices, larger folders and real concurrent writes. Continue the desktop Atlas navigation MVP with the photo 437 grid, person, conversation and three Back steps before new Parity work.
@@ -478,6 +482,8 @@ Daniel wants to return to work across sessions. The current [Qt router](apps/hom
 Keep Back and Forward per pane and in memory initially. Explore one navigable History Crux backed by bounded local API visit records per profile and device. Group deliberate opens by day. Exclude focus movement, previews, typed fragments, credentials and private sessions. Opening a history result must recheck access before revealing names or previews. Allow removal, clearing and retention controls. Keep a route through a project deliberately as a collection of references. Growth records changes to the work and stays independent of navigation. Confirm retention, consent and the data model before enabling persistent recording. No automatic household sharing, assistant recall or cloud sync.
 
 ### Desktop delivery order
+
+**December 19 progress.** The [photo trial](apps/home-desktop/README.md#return-to-a-photo-from-atlas) covers part of A01–A06. Folder and tag results return correctly after Graph detours and shelf changes. Meta inspection stays within a visit. The [service test](tools/home-runtime/home.test.cjs) covers ID reuse safeguards across profiles. Deliberate shell opens, saved links in the UI, paired revocation, search scopes, independent panes and physical inputs still need coverage.
 
 | Stage | Exit test |
 | --- | --- |

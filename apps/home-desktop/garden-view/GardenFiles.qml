@@ -61,19 +61,47 @@ Item {
     property var visits:[]
     property int location:-1
     property var returning:null
-    function saveShelf(slot=shelf.currentIndex) {
-        const entry=visits[location]
-        if (!page || !entry || entry.id!==host.currentId || !page.ids[slot]) return
+    function shelfId(slot) { return rows[items[slot]]?.id }
+    function captureShelf(entry,slot) {
+        if (!entry || entry.id!==host.currentId || !shelfId(slot)) return
         const tile=slot===shelf.currentIndex ? shelf.currentItem : shelf.itemAtIndex(slot)
-        entry.anchors=[page.ids[slot],page.ids[slot+1],page.ids[slot-1]].filter(Boolean)
+        entry.anchors=[shelfId(slot),shelfId(slot+1),shelfId(slot-1)].filter(Boolean)
         entry.offset=tile ? tile.y-shelf.contentY : 0
     }
+    function saveShelf(slot=shelf.currentIndex) {
+        if (page) captureShelf(visits[location],slot)
+    }
+    // Files stays mounted under Atlas. Retain identities rather than delegate
+    // indices, since another client may change the shelf during the detour.
+    property var atlasReturn:null
+    readonly property bool canShowAtlas:!host.navigator && host.embedded && host.homeScene.linked &&
+            !fixedClock && !trash && !selecting && !importing && !busy && !offline && !externalChange
+    function showInAtlas(i) {
+        if (!canShowAtlas || !rows[i] || Lib.hidden(rows,i)) return
+        const entry={id:host.currentId,start:page?.start || 0,filter:filterKey}
+        captureShelf(entry,items.indexOf(i))
+        host.homeScene.openMap(false,rows[i].id)
+        if (host.homeScene.mapOpen) atlasReturn=entry
+        else toast("Atlas is busy. Try again.")
+    }
+    readonly property bool resumeShelf:!!atlasReturn && !host.homeScene.mapOpen &&
+            (!host.homeScene.filesOpen || (enabled && !busy && !externalChange && !dialogVisible))
+    onResumeShelfChanged: if (resumeShelf) Qt.callLater(function(){
+        if (!ui.resumeShelf) return
+        const entry=ui.atlasReturn
+        ui.atlasReturn=null
+        if (!host.homeScene.filesOpen || ui.offline || entry.id!==host.currentId || entry.filter!==ui.filterKey) return
+        if (ui.page && entry.anchors) {
+            ui.returning=entry
+            ui.loadPage(entry.id,entry.start)
+        } else ui.restoreShelf(entry)
+    })
     function restoreShelf(entry) {
-        if (!entry?.anchors || entry.id!==host.currentId || !page || !paneShown) return
-        if (!page.ids.length) { find.forceActiveFocus(Qt.TabFocusReason); return }
+        if (!entry?.anchors || entry.id!==host.currentId || !paneShown) return
+        if (!items.length) { find.forceActiveFocus(Qt.TabFocusReason); return }
         let slot=-1
         for (const id of entry.anchors) {
-            slot=page.ids.indexOf(id)
+            slot=items.findIndex(i=>rows[i]?.id===id)
             if (slot>=0) break
         }
         shelf.cancelFlick()
@@ -864,7 +892,7 @@ Item {
         if (["New note","New folder","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
         if(label==="Show in Library") revealInGarden()
-        if(label==="Growth") host.homeScene.openMap(false,rows[i].id)
+        if(label==="Show in Atlas" || label==="Growth") showInAtlas(i)
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
         if(label==="Convert to Garden") apply("grow",i,true,i)
@@ -920,13 +948,14 @@ Item {
               .concat(fileSession.browserAvailable?["Open in browser"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
-        if(r.modifiable===false) return ["Open"]
+        if(r.modifiable===false) return canShowAtlas ? ["Open","Show in Atlas"] : ["Open"]
         let choices=["Open","Rename","Move",r.star?"Unfavorite":"Favorite","Cut"]
         if(!fixedClock) choices.splice(1,0,"Tags")
         choices.splice(1,0,"Duplicate","Copy")
         if(!r.garden) choices.splice(1,0,"Convert to Garden")
         if(r.file==="note.txt") choices.splice(1,0,"Edit note","Load edited copy")
         if(r.file==="note.txt" && host.embedded && host.homeScene.linked) choices.splice(2,0,"Growth")
+        if(canShowAtlas) choices.splice(1,0,"Show in Atlas")
         if(r.file) choices.push("Export copy")
         if(!sortByName && !searching && !favorites) {
             if(index>0) choices.push("Move earlier")
@@ -1241,6 +1270,10 @@ Item {
             }
             Keys.onPressed:event=>{
                 ui.keys=true
+                if(event.key===Qt.Key_B && !event.modifiers && currentIndex>=0 && ui.canShowAtlas) {
+                    if (!event.isAutoRepeat) ui.showInAtlas(ui.items[currentIndex])
+                    event.accepted=true
+                }
                 if(event.key===Qt.Key_Menu && currentIndex>=0){ui.menu("Crux",ui.items[currentIndex]);event.accepted=true}
             }
             RouteMotion { id: shelfMotion; kind: RouteMotion.Page; instant: host.immediate }

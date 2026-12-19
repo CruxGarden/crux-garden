@@ -174,11 +174,15 @@ GardenView {
         if (showPreview) highlight(results[list.currentIndex])
     }
     readonly property bool canStep: enabled && visible && available && !reviewing && !marking
+    readonly property bool fromFiles:embedded && homeScene.filesOpen
     branchStep: direction=>{
         if (!canStep) return
         const back=direction<0
         const from=back ? backTrail : forwardTrail
-        if (!from.length) return
+        if (!from.length) {
+            if (back && fromFiles) dismissed()
+            return
+        }
         const to=from[from.length-1]
         if (back) {
             forwardTrail=forwardTrail.concat(position()).slice(-50)
@@ -238,6 +242,9 @@ GardenView {
     property string highlightedId: ""
     property var detail: null
     property bool previewFailed: false
+    // The previous request can finish while a new highlight is still
+    // debouncing. Failures have no detail identity to compare.
+    property int inspection: 0
     readonly property string previewId: {
         if (!showPreview || !enabled || !available) return ""
         if (highlightedId) return highlightedId
@@ -263,6 +270,7 @@ GardenView {
     onResultsChanged: highlightedId=""
     onShowPreviewChanged: if (!showPreview) highlightedId=""
     onPreviewKeyChanged: {
+        inspection=0
         detail=null
         previewFailed=false
         inspectDelay.stop()
@@ -271,7 +279,10 @@ GardenView {
     Timer {
         id:inspectDelay
         interval:atlas.immediate ? 0 : 65
-        onTriggered:if (atlas.previewId) atlas.navigation.inspectCrux(atlas.previewId,atlas.revision)
+        onTriggered:if (atlas.previewId) {
+            atlas.inspection=atlas.navigation.inspectCrux(atlas.previewId,atlas.revision)
+            if (!atlas.inspection) atlas.previewFailed=true
+        }
     }
     function browsePreview() {
         if (!showPreview || !detail?.garden || !available) return
@@ -464,7 +475,8 @@ GardenView {
     Connections {
         target:atlas.navigation
         function onPreviewResult(data) {
-            if (!atlas.previewKey) return
+            if (!atlas.previewKey || !atlas.inspection || atlas.inspection!==data.requestId) return
+            atlas.inspection=0
             if (!data.detail) { atlas.previewFailed=true; return }
             if (data.revision===atlas.revision && data.detail.id===atlas.previewId)
                 atlas.detail=data.detail
@@ -561,7 +573,7 @@ GardenView {
             anchors.right:parent.right; anchors.rightMargin:14; y:13; spacing:5
             Action {
                 objectName:"atlasBack"; text:"‹"; Accessible.name:"Back"; width:40
-                visible:atlas.backTrail.length>0; enabled:atlas.canStep; onClicked:atlas.step(-1)
+                visible:atlas.backTrail.length>0 || atlas.fromFiles; enabled:atlas.canStep; onClicked:atlas.step(-1)
             }
             Action {
                 objectName:"atlasForward"; text:"›"; Accessible.name:"Forward"; width:40

@@ -322,6 +322,20 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     const auto nextKey=grid.property("layoutGrid").property("columns").toInt();
     key(Qt::Key_Down);
     if (nextKey<=0 || shelf->property("currentIndex").toInt()!=43+nextKey) return 156;
+    key(Qt::Key_Up);
+    if (shelf->property("currentIndex").toInt()!=43) return 157;
+    const auto beforeAtlas=fileOffset();
+    key(Qt::Key_B);
+    spin(800);
+    if (!view.property("mapOpen").toBool() || map.property("currentId").toString()!=fileMatch) return 158;
+    map.property("step").callWithInstance(map,{-1});
+    spin(850);
+    if (view.property("mapOpen").toBool() || !shelf->hasActiveFocus() ||
+        field->property("text").toString()!="type:csv" ||
+        files.property("page").property("ids").property(43).toString()!=fileMatch ||
+        shelf->property("currentIndex").toInt()!=43 || std::abs(fileOffset()-beforeAtlas)>1) return 159;
+    key(Qt::Key_Down);
+    if (shelf->property("currentIndex").toInt()!=43+nextKey) return 160;
     qInfo()<<"Atlas and Files restored topic, result pages and stable identities";
     if (QCoreApplication::arguments().contains("--atlas-tags")) {
         field->setProperty("text","type:md #field-notes text:garden");
