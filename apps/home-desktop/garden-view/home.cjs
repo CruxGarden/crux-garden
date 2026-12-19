@@ -217,6 +217,7 @@ async function startHome(
     demo = false,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
+    dropboxClient,
   } = {},
 ) {
   const assets = new Map(
@@ -245,6 +246,7 @@ async function startHome(
     access,
     demo,
     service,
+    dropboxClient,
   );
   let tail = Promise.resolve();
   function run(task) {

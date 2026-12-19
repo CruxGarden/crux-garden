@@ -13,6 +13,7 @@ const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
+const dropbox = require('./dropbox.cjs');
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function requireOk(
@@ -54,6 +55,7 @@ async function openFiles(
   gyroLimit = () => 'off',
   demo = true,
   service,
+  dropboxClient,
 ) {
   // The profile location can vary for isolated tests, never the storage policy.
   const capacity = 250_000;
@@ -174,6 +176,12 @@ async function openFiles(
     let pending = settings[migration.key]
       ? JSON.parse(settings[migration.key])
       : null;
+    await migration.discardDraft(
+      db,
+      dir,
+      settings[migration.draftKey],
+      pending,
+    );
     let staged = null;
     let rows = [],
       revision;
@@ -363,6 +371,13 @@ async function openFiles(
               parts: job.parts,
               incoming: job.incoming,
               follow: job.follow,
+              cloud: job.cloud
+                ? {
+                    provider: 'Dropbox',
+                    more: job.cloud.more,
+                    removed: job.cloud.removed,
+                  }
+                : undefined,
               destination: rowIds
                 ? rows[byId(job.destination)]?.title
                 : undefined,
@@ -954,26 +969,48 @@ async function openFiles(
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
+          const cloud = msg.value.folder === 'dropbox';
+          if (cloud)
+            requireOk(!msg.browser && msg.id === root && dropboxClient);
           const watched = msg.value.folder === 'watched';
           if (watched || msg.value.folder === 'incoming')
             requireOk(!msg.browser && msg.id === root);
           const saved = watched ? await watch.source() : null;
           if (service && scoped) dropModel();
-          staged = await migration.inspect(
-            dir,
-            saved ? [pathToFileURL(saved.root).href] : msg.value.urls,
-            saved ? 'incoming' : msg.value.folder,
-            msg.id,
-            capacity - (await size()),
-            progress,
-            service,
-            store,
-            { db, capacity, scope, expectedSource: saved?.source },
-          );
+          if (cloud) {
+            try {
+              staged = await migration.inspectDropbox(
+                dropboxClient,
+                dir,
+                msg.id,
+                capacity - (await size()),
+                progress,
+                service,
+                store,
+                { db, capacity, scope },
+              );
+            } catch {
+              throw Error(
+                'Could not verify the Dropbox page. Check the connection, source and free space, then try again.',
+              );
+            }
+          } else
+            staged = await migration.inspect(
+              dir,
+              saved ? [pathToFileURL(saved.root).href] : msg.value.urls,
+              saved ? 'incoming' : msg.value.folder,
+              msg.id,
+              capacity - (await size()),
+              progress,
+              service,
+              store,
+              { db, capacity, scope, expectedSource: saved?.source },
+            );
           if (staged.incoming && !staged.count) await watch.reviewed(staged);
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
           if (pending || staged) migration.cleanup(dir, pending || staged);
+          if (staged?.cloud) await db.removeSetting(migration.draftKey);
           pending = staged = null;
         } else if (msg.op === 'migrate') {
           const job = pending || staged;
@@ -981,6 +1018,27 @@ async function openFiles(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
           if (job.previous) throw Error('This export was already imported.');
+          if (job.cloud) {
+            requireOk(!msg.browser && dropboxClient && !msg.value?.watch);
+            try {
+              requireOk(
+                (await dropbox.account(dropboxClient)) === job.cloud.source,
+              );
+            } catch {
+              throw Error('Reconnect the original Dropbox account.');
+            }
+            if (!pending && (job.cloud.removed || job.incoming.held))
+              requireOk(
+                msg.value?.keepLocal === true,
+                'Review removals and keep local copies before continuing.',
+              );
+            if (!job.count) {
+              await dropbox.finish(db, scope, job.cloud);
+              await migration.discardDraft(db, dir, job.job);
+              staged = null;
+              return answer(root);
+            }
+          }
           if (msg.value?.watch === true) {
             requireOk(
               !msg.browser && !pending && job.incoming && !watch.summary(),
@@ -1427,8 +1485,13 @@ async function openFiles(
       gyro,
       close: async () => {
         try {
-          await watch.close();
-          await db.close();
+          try {
+            await watch.close();
+            if (staged?.cloud && !pending)
+              await migration.discardDraft(db, dir, staged.job);
+          } finally {
+            await db.close();
+          }
         } finally {
           store.close();
         }

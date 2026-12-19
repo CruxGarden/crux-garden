@@ -5,12 +5,15 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const runtime = process.env.HOME_RUNTIME;
 const { startHome } = require(join(runtime, 'home.cjs'));
-async function session(t) {
+async function session(t, options = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'garden-'));
   let home,
     changes = 0;
   async function open() {
-    home = await startHome(runtime, dir, { changed: () => changes++ });
+    home = await startHome(runtime, dir, {
+      ...options,
+      changed: () => changes++,
+    });
     const url = new URL(home.url);
     const endpoint = url.origin + '/api/files';
     const headers = {
@@ -1467,4 +1470,73 @@ test('the Home clock watches metadata on the owner without auto-copying or expos
     (await read()).rows.filter((r) => r.title === 'A.txt').length,
     2,
   );
+});
+
+test('a reviewed Dropbox page becomes ordinary Library files in the packaged Home API, never an HTTP account control', async (t) => {
+  const sha = (data) =>
+    require('node:crypto').createHash('sha256').update(data).digest();
+  const body = Buffer.from('From the cloud');
+  const entry = {
+    '.tag': 'file',
+    id: 'id:privateObject',
+    name: 'Foam.txt',
+    path_display: '/Foam.txt',
+    size: body.length,
+    rev: 'afeffeaaaac',
+    content_hash: sha(sha(body)).toString('hex'),
+  };
+  let calls = 0;
+  const dropboxClient = {
+    identity: 'dropbox:dbid:privateAccount:home:734',
+    account: async () => ({
+      account_id: 'dbid:privateAccount',
+      root_info: { home_namespace_id: '734' },
+    }),
+    async list() {
+      calls++;
+      return {
+        entries: [entry],
+        has_more: false,
+        cursor: 'unpublished-cursor',
+      };
+    },
+    metadata: async () => entry,
+    read: async () => ({ metadata: entry, body: [body] }),
+  };
+  const { home, get, post, restart } = await session(t, { dropboxClient });
+  const initial = await get();
+  const request = {
+    op: 'inspect',
+    id: initial.items[0].id,
+    revision: initial.revision,
+    value: { folder: 'dropbox' },
+  };
+  assert.ok((await post(request)).status >= 400);
+  assert.equal(calls, 0);
+  const reviewed = await home.request({ ...request, windowed: true });
+  assert.ifError(reviewed.error);
+  assert.equal(reviewed.migration.cloud.provider, 'Dropbox');
+  assert.equal((await get()).items.length, initial.items.length);
+  const result = await home.request({
+    op: 'migrate',
+    id: request.id,
+    windowed: true,
+    revision: reviewed.revision,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.migration, null);
+  const observed = await get();
+  const original = observed.items.find((i) => i.title === 'Foam.txt');
+  assert.ok(original);
+  assert.equal(
+    observed.items.find((i) => i.id === original.parent).title,
+    'Dropbox',
+  );
+  assert.doesNotMatch(
+    JSON.stringify(observed),
+    /privateObject|privateAccount|unpublished-cursor|staging/,
+  );
+  const reopened = await restart();
+  assert.ok((await reopened.get()).items.some((i) => i.id === original.id));
+  assert.equal(calls, 1);
 });

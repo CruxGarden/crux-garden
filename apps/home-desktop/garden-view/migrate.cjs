@@ -2,7 +2,7 @@
 // database. A job reserves IDs before the first create, so replay is idempotent.
 const fs = require('node:fs');
 const path = require('node:path');
-const { fileURLToPath } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const {
   inventory,
@@ -15,8 +15,17 @@ const { streamLimit, hashStream, partialSize } = require('./object-store.cjs');
 const exportsInfo = require('./export-context.cjs');
 const { parts: exportParts } = require('./export-parts.cjs');
 const incoming = require('./incoming.cjs');
+const dropbox = require('./dropbox.cjs');
 const idle = () => {};
 const key = 'files:migrate:1';
+const draftKey = 'files:dropbox:review:1';
+// A killed process can leave downloaded bytes in the private staging area.
+// A confirmed transfer owns its page until resume or explicit cancellation.
+async function discardDraft(db, profile, id, pending) {
+  if (!id) return;
+  if (id !== pending?.job) cleanup(profile, { job: id });
+  await db.removeSetting(draftKey);
+}
 // Reusing a path after a pause does not guarantee it still refers to the
 // selected folder. Bind every ancestor of a reviewed file, including the
 // selected root. Keep full-width device/inode numbers out of JSON.
@@ -39,10 +48,11 @@ async function checkSource(root, file, reviewing = false) {
     throw Error('Keep completed copies and review the source again.');
   try {
     const source = await checkedPath(root, file.path);
+    const physical = file.physical ?? file.incoming;
     if (
-      file.incoming &&
-      ((await incoming.identity(source)) !== file.incoming.object ||
-        (await incoming.identity(root, true)) !== file.incoming.source)
+      physical &&
+      ((await incoming.identity(source)) !== physical.object ||
+        (await incoming.identity(root, true)) !== physical.source)
     )
       throw Error();
     if (
@@ -191,7 +201,7 @@ async function inspect(
   progress = idle,
   service,
   store,
-  { db, capacity = limit, scope, expectedSource } = {},
+  { db, capacity = limit, scope, expectedSource, remote } = {},
 ) {
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
@@ -228,8 +238,9 @@ async function inspect(
     throw Error('Choose a regular folder.');
   const root = fs.realpathSync(folder ? paths[0] : path.dirname(paths[0]));
   if (
-    (inside(root, fs.realpathSync(profile)) && folder) ||
-    inside(fs.realpathSync(profile), root)
+    !remote &&
+    ((inside(root, fs.realpathSync(profile)) && folder) ||
+      inside(fs.realpathSync(profile), root))
   )
     throw Error('Choose a source separate from Garden storage.');
   if (!folder && paths.some((p) => fs.realpathSync(path.dirname(p)) !== root))
@@ -237,7 +248,8 @@ async function inspect(
   const job = {
     root,
     destination,
-    job: randomUUID(),
+    job: remote?.id ?? randomUUID(),
+    cloud: remote?.checkpoint,
     count: 0,
     excluded: 0,
     bytes: 0,
@@ -246,16 +258,19 @@ async function inspect(
     length: 0,
   };
   let linkBudget = 8 * 1024 * 1024;
-  const monitor = checking ? { hash: createHash('sha256'), entries: 0 } : null;
-  const files = combined
-    ? exportParts(root, job, service)
-    : folder
-      ? walk(root, job, '', !!exportHash || checking, monitor)
-      : await inventory(
-          root,
-          idle,
-          paths.map((p) => path.basename(p)),
-        );
+  const monitor =
+    checking && !remote ? { hash: createHash('sha256'), entries: 0 } : null;
+  const files = remote
+    ? remote.items
+    : combined
+      ? exportParts(root, job, service)
+      : folder
+        ? walk(root, job, '', !!exportHash || checking, monitor)
+        : await inventory(
+            root,
+            idle,
+            paths.map((p) => path.basename(p)),
+          );
   let entries = [],
     stage;
   const hashes = [],
@@ -284,27 +299,48 @@ async function inspect(
       if (reviewedBytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
       if (updates && ++job.visited > capacity)
         throw Error('Too many source files for a single check.');
+      let origin, verified;
+      if (remote) {
+        origin = {
+          source: updates.source,
+          object: f.object,
+          revision: f.revision,
+          dropboxHash: f.hash,
+        };
+        if (!(await updates.include({ path: f.path, incoming: origin })))
+          continue;
+        const space = budget(profile, job.length + 1, job.bytes + 2 * f.size);
+        if (space.available < space.required)
+          throw Error('Free up space for the Dropbox transfer.');
+        verified = await dropbox.download(remote.client, root, f, service);
+      }
       const source = await checkedPath(root, f.path);
+      const physical = updates
+        ? { object: await incoming.identity(source), source: updates.physical }
+        : null;
       const file = {
         ...f,
-        ...(updates
-          ? {
-              incoming: {
-                object: await incoming.identity(source),
-                source: updates.source,
-              },
-            }
-          : {}),
         folders: await folderFingerprint(root, f.path),
         sha256:
           f.size > streamLimit
             ? await hashStream(source, f.size, service)
             : await hashFile(source, idle),
       };
+      if (updates) {
+        // Re-check the private download's local identity on resume. Only the
+        // stable provider identity should survive a new staging directory.
+        if (remote) {
+          if (verified !== file.sha256)
+            throw Error('The downloaded bytes changed. Review the page again.');
+          file.physical = physical;
+          file.incoming = origin;
+          file.modified = (await fs.promises.lstat(source)).mtimeMs;
+        } else file.incoming = physical;
+      }
       await checkSource(root, file, true);
       if (updates) {
         if (job.visited % pageSize === 0) progress(job.visited, 0);
-        if (!(await updates.include(file))) continue;
+        if (!remote && !(await updates.include(file))) continue;
       }
       job.bytes += file.size;
       const parts = (f.logical ?? f.path).split('/'),
@@ -368,8 +404,13 @@ async function inspect(
     }
     if (updates) {
       await updates.finish();
-      job.watchSource = updates.source;
-      job.watchStamp = monitor.hash.digest('hex');
+      if (remote) {
+        if ((await dropbox.account(remote.client)) !== job.cloud.source)
+          throw Error('Reconnect Dropbox.');
+      } else {
+        job.watchSource = updates.source;
+        job.watchStamp = monitor.hash.digest('hex');
+      }
     }
     if (!job.count && !updates) throw Error('Choose at least one file.');
     if (stage) {
@@ -458,6 +499,7 @@ async function transfer({
   const stage = staging(dir, job);
   const context = await plan(dir, job, stage, store, service);
   await db.putSetting(key, JSON.stringify(job));
+  if (job.cloud) await db.removeSetting(draftKey);
   if (job.space.available < job.space.required)
     throw Error('Free up disk space and try again. Originals are unchanged.');
   // Checkpointed copies still need to exist and verify. Only the first
@@ -601,6 +643,7 @@ async function transfer({
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
   if (job.receipt) await db.putSetting(receiptKey(job), job.job);
+  if (job.cloud) await dropbox.finish(db, scope, job.cloud);
   await watch?.reviewed(job);
   await db.removeSetting(key);
   cleanup(dir, job);
@@ -615,7 +658,42 @@ function folderWatch(db, scope, settings) {
     return monitor.hash.digest('hex');
   });
 }
+async function inspectDropbox(
+  client,
+  profile,
+  destination,
+  limit,
+  progress,
+  service,
+  store,
+  options,
+) {
+  const page = await dropbox.page(client, options.db, options.scope);
+  const id = randomUUID();
+  await options.db.putSetting(draftKey, id);
+  try {
+    const folder = path.join(staging(profile, { job: id }), 'Dropbox');
+    await fs.promises.mkdir(folder, { mode: 0o700 });
+    return await inspect(
+      profile,
+      [pathToFileURL(folder).href],
+      'incoming',
+      destination,
+      limit,
+      progress,
+      service,
+      store,
+      { ...options, remote: { ...page, id, client } },
+    );
+  } catch (error) {
+    await discardDraft(options.db, profile, id);
+    throw error;
+  }
+}
 module.exports = {
+  inspectDropbox,
+  draftKey,
+  discardDraft,
   key,
   total,
   inspect,

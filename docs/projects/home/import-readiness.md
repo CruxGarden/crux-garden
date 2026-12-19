@@ -194,6 +194,63 @@ owner process peaked at 184 MiB RSS. These timings exclude the folder
 clone, network activity and UI rendering. The latter trial did not copy
 the 100,000 files into Library a second time.
 
+### Dropbox change pages in an isolated Home
+
+**Engineering test only.** The desktop app still requires a downloaded
+folder. We injected a read-only client with synthetic account, listing,
+metadata and download responses into the [Home service](../../../apps/home-desktop/garden-view/home.cjs).
+This exercised the actual Files owner, SQLite, byte store and HTTP view of
+Library. There is no live account connection, OAuth flow or cloud scheduler
+in the installed app yet.
+
+The [Dropbox reader](../../../apps/home-desktop/garden-view/dropbox.cjs)
+ports the personal namespace and revision checks from commit `314ee31`.
+Its cursor belongs to one author, Home, account and home namespace.
+It identifies each original by provider object ID and representation.
+A path change alone therefore does not download the original again.
+A different object with identical bytes is a distinct file. Each page
+must fit the local job limits. Unsupported or ambiguous entries stop the
+page for review. Missing entries in a partial page never imply deletion.
+
+The owner stages new bytes privately during inspection. It compares
+the remote metadata before and after transfer, verifies the download
+response and the Dropbox block digest, then uses the ordinary SHA-256
+and stored-content checks. A confirmed change becomes a separate copy.
+Local names, moves and Trash stay authoritative. Removal events and
+locally excluded objects require an explicit decision to retain the
+local state. There is no remote write operation.
+
+A pending job reserves its own IDs and resumes from verified staging.
+The cursor changes only after verification or a confirmed page with no
+copies. If the cursor write fails, the previous cursor and the transfer
+checkpoint survive. A retry checks the already committed bytes. An
+unconfirmed page is discarded on cancellation, close or recovery.
+The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
+include a forced SQLite cursor failure, namespace changes, a corrupt
+download, interruption at a file boundary, revision drift, duplicate
+paths, block boundaries, an empty file and an upstream removal. The
+[service test](../../../tools/home-runtime/home.test.cjs) verifies that
+a confirmed file becomes visible over HTTP, while account controls and
+private metadata stay on the owner. In a separate Chromium run the
+bundled web app picked up a confirmed folder, listed Dawn.txt and Rain.txt
+and selected Rain.txt. Opening the original contents still requires the
+desktop app. A separate process exited after inspection without closing
+Home. Reopening the same disposable profile removed the unconfirmed
+payload and replayed the original page.
+
+In a disposable copy of the 100,000-file trial, we staged 500 small
+originals, stopped at entry 256 and reopened the owner. Resume completed
+without a second download. A subsequent page contained 498 unchanged
+originals, one addition and one edit. That page fetched exactly two files.
+Repeating it fetched none. The process peaked at 325 MiB RSS. These
+numbers describe a local simulation with in-memory provider replies.
+
+Before offering a connection, add a consent screen with scope and cost,
+test account renewal, revocation, network interruption and expired cursors,
+and reconcile move events, unsupported formats and ambiguous replacements.
+The current reader stages a page before copy approval, so an authenticated
+client will also need explicit download consent before inspection.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

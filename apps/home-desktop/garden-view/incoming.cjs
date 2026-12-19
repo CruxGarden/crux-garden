@@ -20,7 +20,8 @@ async function identity(path, directory = false) {
 }
 
 async function review(db, scope, job) {
-  const source = await identity(job.root, true);
+  const physical = await identity(job.root, true);
+  const source = job.cloud?.source ?? physical;
   const counts = (job.incoming = {
     initial: true,
     added: 0,
@@ -43,7 +44,7 @@ async function review(db, scope, job) {
     await db.run(
       `CREATE TEMP TABLE incoming_known AS
      SELECT c.id, json_extract(c.meta,'$.files.incoming.object') object,
-       json_extract(c.meta,'$.files.sha256') version,
+       coalesce(json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
        json_extract(c.meta,'$.files.job') batch, json_extract(c.meta,'$.files.source') path, 1 held
      FROM cruxes c
      WHERE c.author_id=? AND c.home_id=? AND c.kind='page'
@@ -88,7 +89,7 @@ async function review(db, scope, job) {
           );
         const prior = await db.get(
           'SELECT count(*) n, max(version=?) same, max(held) held FROM temp.incoming_known WHERE object=?',
-          [file.sha256, object],
+          [file.incoming.dropboxHash ?? file.sha256, object],
         );
         if (
           prior.held ||
@@ -109,13 +110,15 @@ async function review(db, scope, job) {
         return true;
       },
       source,
+      physical,
       batch,
       async finish() {
-        counts.missing = (
-          await db.get(`SELECT count(distinct object) n FROM temp.incoming_known k
+        if (!job.cloud)
+          counts.missing = (
+            await db.get(`SELECT count(distinct object) n FROM temp.incoming_known k
          WHERE NOT EXISTS(SELECT 1 FROM temp.incoming_seen s WHERE s.object=k.object)`)
-        ).n;
-        if ((await identity(job.root, true)) !== source)
+          ).n;
+        if ((await identity(job.root, true)) !== physical)
           throw Error('The selected folder changed. Review it again.');
       },
       drop,

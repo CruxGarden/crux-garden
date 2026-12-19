@@ -32,13 +32,21 @@ function temp(t) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   return base;
 }
-async function setup(t, progress) {
+async function setup(t, progress, client) {
   const base = temp(t),
     dir = join(base, 'profile'),
     source = join(base, 'samples');
   fs.mkdirSync(dir);
   fs.mkdirSync(source);
-  let service = await openFiles(api, dir, progress);
+  let service = await openFiles(
+    api,
+    dir,
+    progress,
+    undefined,
+    true,
+    undefined,
+    client,
+  );
   let data = await service.request({ op: 'read' });
   t.after(async () => {
     if (service) await service.close();
@@ -66,7 +74,15 @@ async function setup(t, progress) {
   async function restart() {
     await service.close();
     service = null;
-    service = await openFiles(api, dir);
+    service = await openFiles(
+      api,
+      dir,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      client,
+    );
     data = await service.request({ op: 'read' });
   }
   return { base, source, dir, get, send, restart };
@@ -2733,4 +2749,312 @@ test('a watched folder refuses another folder at its old path and ignores unauth
   await send('migrate', 0, { watch: true }, true);
   await send('cancel');
   await send('unwatch');
+});
+
+// Frozen Dropbox-shaped replies. No transport or account data comes from a
+// renderer. The fixture has no upload, update or delete capability.
+function dropboxFixture() {
+  const sha = (data) =>
+    require('node:crypto').createHash('sha256').update(data).digest();
+  const content = new Map(),
+    reads = [],
+    cursors = [];
+  function file(id, title, body, rev = 'abcdef12345') {
+    const bytes = Buffer.from(body);
+    const blocks = [];
+    for (let start = 0; start < bytes.length; start += 4194304)
+      blocks.push(sha(bytes.subarray(start, start + 4194304)));
+    const item = {
+      '.tag': 'file',
+      id: 'id:' + id,
+      path_display: '/' + title,
+      name: title.split('/').at(-1),
+      size: bytes.length,
+      content_hash: sha(Buffer.concat(blocks)).toString('hex'),
+      rev,
+    };
+    content.set(item.id, { bytes, item });
+    return item;
+  }
+  const client = {
+    identity: 'dropbox:dbid:synthetic:home:100',
+    account: async () => ({
+      account_id: 'dbid:synthetic',
+      root_info: { home_namespace_id: '100' },
+    }),
+    async list(query) {
+      cursors.push(query.cursor ?? null);
+      return client.page;
+    },
+    async metadata(id) {
+      return content.get(id).item;
+    },
+    async read({ path, rev }) {
+      reads.push(path);
+      const { bytes, item } = content.get(path);
+      assert.equal(rev, item.rev);
+      return {
+        metadata: item,
+        body: (async function* () {
+          for (let i = 0; i < bytes.length; i += 131071)
+            yield bytes.subarray(i, i + 131071);
+        })(),
+      };
+    },
+  };
+  function page(cursor, entries, has_more = false) {
+    client.page = { cursor, entries, has_more };
+  }
+  return { file, client, reads, cursors, page };
+}
+test('Dropbox pages resume in Home, preserve local changes, hold removals and skip verified revisions', async (t) => {
+  const { file, client, reads, cursors, page } = dropboxFixture();
+  const { send, restart, base } = await setup(t, undefined, client);
+  const first = file('a', 'Records/A.txt', 'one'),
+    second = file('b', 'B.txt', 'two');
+  const inspect = () => send('inspect', 0, { folder: 'dropbox' });
+  page('private-cursor1', [first, second], true);
+  const initial = await inspect();
+  assert.equal(initial.migration.count, 2);
+  assert.deepEqual(initial.migration.cloud, {
+    provider: 'Dropbox',
+    more: true,
+    removed: 0,
+  });
+  assert.doesNotMatch(JSON.stringify(initial), /private-cursor|dbid:|staging/);
+  await send('cancel');
+  await inspect();
+  const original = await send('migrate');
+  const a = original.rows.findIndex((r, i) => i >= 27 && r.title === 'A.txt'),
+    b = original.rows.findIndex((r, i) => i >= 27 && r.title === 'B.txt');
+  await send('rename', a, { title: 'Local.txt' });
+  await send('move', a, 1);
+  await send('trash', b);
+  await restart();
+  page('private-cursor2', [
+    file('a', 'Moved.txt', 'three', 'abcdef12346'),
+    file('b', 'B.txt', 'now hidden', 'abcdef12346'),
+    { '.tag': 'deleted', path_lower: '/records/a.txt' },
+  ]);
+  const update = await inspect();
+  assert.equal(update.migration.incoming.changed, 1);
+  assert.equal(update.migration.incoming.held, 1);
+  assert.equal(update.migration.incoming.missing, 0);
+  assert.equal(update.migration.cloud.removed, 1);
+  await send('migrate', 0, null, true);
+  const next = await send('migrate', 0, { keepLocal: true });
+  assert.equal(next.rows[a].title, 'Local.txt');
+  assert.equal(next.rows[a].parent, 1);
+  assert.equal(next.rows[b].trashed, true);
+  const out = join(base, 'received.txt');
+  await send(
+    'export',
+    next.rows.findIndex((r, i) => i >= 27 && r.title === 'Moved.txt'),
+    url(out),
+  );
+  assert.equal(fs.readFileSync(out, 'utf8'), 'three');
+  await restart();
+  page('private-cursor3', [file('a', 'renamed.txt', 'three', 'abcdef12346')]);
+  const replay = await inspect();
+  assert.equal(replay.migration.count, 0);
+  assert.equal(replay.migration.incoming.unchanged, 1);
+  await send('migrate');
+  page('private-cursor3', []);
+  assert.equal((await inspect()).migration.count, 0);
+  await send('cancel');
+  assert.deepEqual(cursors, [
+    null,
+    null,
+    'private-cursor1',
+    'private-cursor2',
+    'private-cursor3',
+  ]);
+  assert.deepEqual(reads, ['id:b', 'id:a', 'id:b', 'id:a', 'id:a']);
+});
+test('Dropbox checks reject swapped accounts, wrong revisions, invalid paths and damaged bytes without advancing', async (t) => {
+  const { file, client, page, cursors, reads } = dropboxFixture();
+  const { send, dir } = await setup(t, undefined, client);
+  const item = file('p', 'P.txt', 'abc');
+  const refuse = async () => {
+    const result = await send('inspect', 0, { folder: 'dropbox' }, true);
+    assert.equal(result.migration, null);
+    assert.equal(result.rows.length, 27);
+    assert.doesNotMatch(JSON.stringify(result), /secret-test|dbid:/);
+    assert.deepEqual(
+      fs.readdirSync(join(dir, 'staging'), { throwIfNoEntry: false })?.length ??
+        0,
+      0,
+    );
+  };
+  fs.mkdirSync(join(dir, 'staging'), { recursive: true });
+  page('c1', [item]);
+  await send('inspect', 0, { folder: 'dropbox' }, true, { browser: true });
+  const good = client.account;
+  client.account = async () => ({
+    account_id: 'dbid:other',
+    root_info: { home_namespace_id: '100' },
+  });
+  await refuse();
+  client.account = good;
+  page('c1', [{ ...item, path_display: '/../P.txt' }]);
+  await refuse();
+  page('c1', [item, item]);
+  await refuse();
+  assert.equal(reads.length, 0);
+  page('c1', [item]);
+  const read = client.read;
+  client.read = async () => ({ metadata: item, body: [Buffer.from('bad')] });
+  await refuse();
+  client.read = async () => ({
+    metadata: { ...item, rev: 'fffffffff' },
+    body: [Buffer.from('abc')],
+  });
+  await refuse();
+  client.read = async () => {
+    throw Error('secret-test');
+  };
+  await refuse();
+  client.read = read;
+  await send('inspect', 0, { folder: 'dropbox' });
+  client.account = async () => ({
+    account_id: 'dbid:synthetic',
+    root_info: { home_namespace_id: '101' },
+  });
+  await send('migrate', 0, null, true);
+  client.account = good;
+  await send('migrate');
+  assert.ok(cursors.every((c) => c === null));
+  page('c1', [item], true);
+  await send('inspect', 0, { folder: 'dropbox' }, true);
+  assert.equal(cursors.at(-1), 'c1');
+});
+test('Dropbox originals verify across provider block boundaries and pause before cursor publication', async (t) => {
+  const { file, client, page, cursors, reads } = dropboxFixture();
+  let pause;
+  const { send, restart } = await setup(
+    t,
+    (done, total) => {
+      if (total && done === 2) pause?.abort();
+    },
+    client,
+  );
+  const media = Buffer.alloc(4194304 + 519, 113);
+  page('next', [file('video', 'A.mp4', media), file('zero', 'Empty', '')]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  pause = new AbortController();
+  const paused = await send('migrate', 0, null, false, {}, pause.signal);
+  assert.equal(paused.migration.completed, 2);
+  await restart();
+  const result = await send('migrate');
+  assert.equal(result.migration, null);
+  assert.equal(result.rows.at(-2).title, 'A.mp4');
+  assert.equal(result.rows.at(-1).title, 'Empty');
+  assert.equal(reads.length, 2);
+  page('final', []);
+  await send('inspect', 0, { folder: 'dropbox' });
+  assert.deepEqual(cursors, [null, 'next']);
+  await send('cancel');
+});
+
+test('Dropbox credentials cannot be supplied in a Files message and a discarded review leaves no payload', async (t) => {
+  const unlinked = await setup(t);
+  const { client, file, page, cursors } = dropboxFixture();
+  page('C1', [file('x', 'A.txt', 'draft')]);
+  await unlinked.send('inspect', 0, { folder: 'dropbox', client }, true);
+  assert.equal(cursors.length, 0);
+  const { dir, send, restart } = await setup(t, undefined, client);
+  await send('inspect', 0, { folder: 'dropbox' });
+  const stage = join(dir, 'staging');
+  assert.equal(fs.readdirSync(stage).length, 1);
+  await restart();
+  assert.deepEqual(fs.readdirSync(stage), []);
+  const review = await send('inspect', 0, { folder: 'dropbox' });
+  assert.equal(review.migration.count, 1);
+  assert.deepEqual(cursors, [null, null]);
+  await send('cancel');
+  assert.deepEqual(fs.readdirSync(stage), []);
+});
+test('Dropbox holds a page on a changed revision during download and restores after paused cancellation', async (t) => {
+  const { client, file, page, cursors, reads } = dropboxFixture();
+  let pause;
+  const { send, restart } = await setup(
+    t,
+    (done, total) => {
+      if (total && done === 2) pause?.abort();
+    },
+    client,
+  );
+  const a = file('a', 'A.txt', 'a'),
+    b = file('b', 'B.txt', 'b');
+  page('next', [a, b]);
+  const metadata = client.metadata;
+  let n = 0;
+  client.metadata = async (id) =>
+    ++n === 2 ? { ...a, rev: 'ffffffffffff' } : metadata(id);
+  await send('inspect', 0, { folder: 'dropbox' }, true);
+  client.metadata = metadata;
+  await send('inspect', 0, { folder: 'dropbox' });
+  pause = new AbortController();
+  const partial = await send('migrate', 0, null, false, {}, pause.signal);
+  assert.equal(partial.migration.completed, 2);
+  await restart();
+  await send('cancel');
+  const again = await send('inspect', 0, { folder: 'dropbox' });
+  assert.equal(again.migration.count, 1);
+  assert.equal(again.migration.incoming.unchanged, 1);
+  assert.deepEqual(cursors, [null, null, null]);
+  const done = await send('migrate');
+  assert.equal(done.rows.filter((r) => r.title === 'A.txt').length, 1);
+  assert.equal(done.rows.filter((r) => r.title === 'B.txt').length, 1);
+  assert.deepEqual(reads, ['id:a', 'id:a', 'id:b', 'id:b']);
+});
+
+test('Dropbox retries a failed SQLite cursor commit without duplicating the verified copy', async (t) => {
+  const { client, file, page, cursors, reads } = dropboxFixture();
+  const { send, dir, restart } = await setup(t, undefined, client);
+  page('after-one', [file('one', 'One.txt', 'first')]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  // Interrupt just the cursor write in this disposable SQLite database.
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const fixture = new Database(join(dir, 'files.db'), { fileMustExist: true });
+  try {
+    fixture.exec(`CREATE TRIGGER fail_cursor BEFORE INSERT ON settings
+      WHEN NEW.key LIKE 'files:dropbox:1:%' BEGIN SELECT RAISE(ABORT,'fixture'); END;`);
+    const stopped = await send('migrate', 0, null, true);
+    assert.equal(stopped.migration.completed, 2);
+    assert.equal(stopped.rows.filter((r) => r.title === 'One.txt').length, 1);
+    assert.equal(
+      fixture
+        .prepare(
+          "SELECT count(*) FROM settings WHERE key LIKE 'files:dropbox:1:%'",
+        )
+        .pluck()
+        .get(),
+      0,
+    );
+    fixture.exec('DROP TRIGGER fail_cursor');
+  } finally {
+    fixture.close();
+  }
+  await restart();
+  const resumed = await send('migrate');
+  assert.equal(resumed.migration, null);
+  assert.equal(resumed.rows.filter((r) => r.title === 'One.txt').length, 1);
+  page('after-two', [{ '.tag': 'deleted', path_lower: '/one.txt' }]);
+  const removals = await send('inspect', 0, { folder: 'dropbox' });
+  assert.equal(removals.migration.count, 0);
+  await send('migrate', 0, null, true);
+  const kept = await send('migrate', 0, { keepLocal: true });
+  assert.equal(
+    kept.rows.filter((r) => r.title === 'One.txt' && !r.trashed).length,
+    1,
+  );
+  await restart();
+  page('end', []);
+  await send('inspect', 0, { folder: 'dropbox' });
+  assert.deepEqual(reads, ['id:one']);
+  assert.deepEqual(cursors, [null, 'after-one', 'after-two']);
+  await send('cancel');
 });
