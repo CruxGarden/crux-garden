@@ -112,7 +112,13 @@ async function browserCommand(owner, input, tag) {
 async function startHome(
   runtime,
   directory,
-  { progress, access, changed = () => {}, demo = false } = {},
+  {
+    progress,
+    access,
+    changed = () => {},
+    demo = false,
+    largeTrial = false,
+  } = {},
 ) {
   const assets = new Map(
     Object.entries({
@@ -127,7 +133,14 @@ async function startHome(
       [readFileSync(join(runtime, 'web', file)), type],
     ]),
   );
-  const owner = await openFiles(runtime, directory, progress, access, demo);
+  const owner = await openFiles(
+    runtime,
+    directory,
+    progress,
+    access,
+    demo,
+    largeTrial,
+  );
   let tail = Promise.resolve();
   function run(task) {
     const reply = tail.then(task);
@@ -226,6 +239,7 @@ if (require.main === module) {
     progress: (done, total) => send({ done, total }),
     access: () => process.argv[3],
     demo: process.argv[4] === 'check',
+    largeTrial: process.argv[4] === 'large-trial',
     changed: () => send({ changed: true }),
   })
     .then((home) => {

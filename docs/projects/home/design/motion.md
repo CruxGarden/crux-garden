@@ -18,7 +18,7 @@ Start with a readable 3D angle. When someone selects a Crux, keep the orientatio
 
 ### Light and transitions
 
-In Garden Map and Files, let the light follow the selected Crux. Give the selected pearl a soft halo and bring up its immediate children and the lines to them over the Plasma transition interval. Keep ancestors and other branches dim enough to read as context. Let hover reveal one more pearl without moving the camera. Search highlights matches. Reserve room for the selected label first, then hover and child labels. When space runs out, preserve the sidebar as a complete list.
+In Atlas and Files, let the light follow the selected Crux. Give the selected pearl a soft halo and bring up its immediate children and the lines to them over the Plasma transition interval. Keep ancestors and other branches dim enough to read as context. Let hover reveal one more pearl without moving the camera. Search highlights matches. Reserve room for the selected label first, then hover and child labels. When space runs out, preserve the sidebar as a complete list.
 
 Carry the weather clock and cloud light from Home into both graphs. Rain, wind and flower motion should continue through a route change. Pausing the graph should leave the weather alone. Reduced motion holds the forest still.
 
@@ -31,7 +31,7 @@ Use [RouteMotion](../../../../apps/home-desktop/navigation/RouteMotion.qml) in Q
 | Kind | Use | Handoff |
 | --- | --- | --- |
 | Page | Home, Library, Apps, a different Crux on the same shelf | Use the Home frame clock. Withdraw the outgoing content, accept the staged API result at zero visibility, then enter once Gyro clears the shelf. Keep the existing stagger and flight. |
-| Overlay | Garden Map, Files, settings, previews and dialogs | Present immediately, let the outgoing controls recede and keep the outgoing view alive through its exit. Disable it for input as soon as it leaves. Use [RouteTransition](../../../../apps/home-desktop/navigation/RouteTransition.qml) for Qt Popup hooks. |
+| Overlay | Atlas, Files, settings, previews and dialogs | Present immediately, let the outgoing controls recede and keep the outgoing view alive through its exit. Disable it for input as soon as it leaves. Use [RouteTransition](../../../../apps/home-desktop/navigation/RouteTransition.qml) for Qt Popup hooks. |
 | Pane | Expand, split, swap sides and map-only layouts | Animate the split, side and graph visibility from their current values. Use the same progress for the graph center, lighting and controls. Keep the selected Crux and camera independent of layout. |
 
 For a new set of neighbors inside a persistent sidebar, replay only the contents. Keep the search field stable. Refreshing the current data in place should leave the current route alone. The conversation camera, idle exploration and background lighting retain their own continuous motion.

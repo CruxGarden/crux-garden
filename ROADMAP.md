@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Atlas at 10,000 Cruxes.** Atlas is the name of the shared navigation area in Qt Home. The [10,000-Crux trial](apps/home-desktop/README.md#atlas-with-10000-cruxes) now loads nearby identities and summarizes unopened branches. Search reaches the whole authorized Garden. Maintain a 16.67 ms frame budget during gestures and visits. The Mac trial averages above 60 fps but occasional late frames remain. Before raising public limits, test physical devices, move the full metadata index and Files listing to paged storage queries, and test interrupted migration at scale.
+
 **December 18 · Large Garden trial.** The [desktop trial](apps/home-desktop/README.md#large-garden-trial) imports 900 files in 100 folders. Both Qt maps can show 1,013 identities in this installation. Preserve a minimum of 60 frames per second during interaction. For cloud migrations, page child and search results at the API, fetch content on demand, aggregate distant subtrees and test a 10,000-item mixed and wide collection before revisiting the 1,024-entry preview limit. Track cold opening, input latency and slow frames separately. Local test build only.
 
 **December 18 · Two force views.** The [native map](apps/home-desktop/README.md#one-home-installation) now supports 2D and 3D in Garden Map and Files. The visible neighborhood responds to a drag without issuing a file operation. Both views retain selection, hover, search and the Plasma atmosphere. Local preview only. Assess the controls on a physical trackpad and TV before release.

@@ -1,4 +1,4 @@
-Garden Map and Files | Qt adaptation
+Atlas and Files | Qt adaptation
 
 https://github.com/vasturiano/3d-force-graph/tree/0743671e841d55773abc2e42a1de1f21f62f6cd0
 https://github.com/vasturiano/force-graph/tree/9b34cf7466c2576674a0f868c7c1960fdaa8b8e3

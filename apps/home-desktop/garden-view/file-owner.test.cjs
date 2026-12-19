@@ -179,6 +179,10 @@ test('preview reads plain text, never renders markup and ignores binary bytes an
   assert.equal((await send('preview', 28)).text, null);
   await send('trash', 27);
   await send('preview', 27, null, true);
+  const compact = await send('preview', 28, null, false, { contentOnly: true });
+  assert.equal(compact.text, null);
+  assert.equal(compact.contentOnly, true);
+  assert.ok(!('rows' in compact));
 });
 
 test('batch operations preflight all members, undo in one step and invalidate redo on edit', async (t) => {
@@ -1084,4 +1088,74 @@ test('an initialized but empty Files profile keeps its root when Home installs d
     rows.map((r) => r.id),
     [id, ids.library],
   );
+});
+
+test('large map pages the visible graph by identity and searches beyond loaded branches', () => {
+  const { indexMap } = require('./map-window.cjs');
+  const nodes = [{ id: 'home', title: 'Home', garden: true }];
+  for (let i = 0; i < 100; i++) {
+    nodes.push({
+      id: 'g' + i,
+      parentId: 'home',
+      title: 'Folder ' + i,
+      garden: true,
+    });
+    for (let j = 0; j < 99; j++)
+      nodes.push({ id: i + '-' + j, parentId: 'g' + i, title: 'Entry ' + j });
+  }
+  const graft = { src: '0-0', dst: '99-98', type: 'graft' };
+  const map = indexMap({ nodes, edges: [graft] });
+  const home = map.branch('home', 0);
+  assert.equal(home.window.count, 10001);
+  assert.equal(home.nodes.length, 101);
+  assert.equal(home.nodes[1].descendants, 99);
+  assert.equal(
+    home.nodes.reduce((n, r) => n + 1 + r.folded, 0),
+    10001,
+  );
+  const all = [];
+  for (let start = 0; start < 100; start += 24) {
+    const { window, nodes } = map.branch('home', start);
+    assert.deepEqual(nodes, home.nodes);
+    assert.equal(window.start, start);
+    assert.equal(window.total, 100);
+    assert.ok(window.ids.length <= 24);
+    all.push(...window.ids);
+    assert.ok(nodes.length < 150);
+  }
+  assert.equal(new Set(all).size, 100);
+  const search = map.search('ENTRY 98', 96);
+  assert.equal(search.total, 100);
+  assert.equal(search.items.length, 4);
+  assert.equal(search.items[3].id, '99-98');
+  assert.equal(search.items[3].group, 'Home › Folder 99');
+  const leaf = map.branch(search.items[3].id);
+  assert.ok(leaf.edges.includes(graft));
+  assert.equal(leaf.nodes[0].id, 'home');
+  assert.ok(leaf.nodes.some((n) => n.id === 'g99'));
+  assert.equal(
+    leaf.nodes.reduce((n, r) => n + 1 + r.folded, 0),
+    10001,
+  );
+  assert.equal(map.branch('missing').window.focus, 'home');
+  assert.equal(map.search('Entry', -100).start, 0);
+});
+
+test('Atlas keeps the last page reachable even with 10,000 siblings', () => {
+  const { indexMap } = require('./map-window.cjs');
+  const nodes = [{ id: 'root', title: 'Root', garden: true }];
+  for (let i = 0; i < 10000; i++)
+    nodes.push({ id: String(i), parentId: 'root', title: 'File ' + i });
+  const map = indexMap({ nodes, edges: [] });
+  const last = map.branch('root', 9984);
+  assert.equal(last.window.total, 10000);
+  assert.equal(last.window.ids.length, 16);
+  assert.equal(last.nodes.length, 17);
+  assert.equal(last.nodes[0].folded, 9984);
+  assert.equal(last.nodes.at(-1).id, '9999');
+  assert.deepEqual(
+    map.branch('9999').nodes.map((r) => r.id),
+    ['root', '9999'],
+  );
+  assert.equal(map.branch('root', 10000).window.start, 0);
 });

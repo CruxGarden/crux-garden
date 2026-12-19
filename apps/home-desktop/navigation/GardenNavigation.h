@@ -136,7 +136,7 @@ class GardenNavigation final : public QAbstractListModel {
         if (mapRequest && id == mapRequest) {
             mapRequest = 0;
             if (!pending && !edit) timeout.stop();
-            emit mapResult(result.toVariantMap());
+            emit mapResult(result);
             return;
         }
         if (edit && id == edit) {
@@ -484,7 +484,7 @@ public:
 #endif
 signals:
     void changed();
-    void mapResult(QVariantMap result);
+    void mapResult(QJsonObject result);
     void launchView(QString role, QString filesIntent);
     void ready(int tab);
     void cancelled();

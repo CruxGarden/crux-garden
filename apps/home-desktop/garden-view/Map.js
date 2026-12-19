@@ -272,7 +272,9 @@ function clustered(graph,dimensions,seed) {
         group.forEach((i,j)=>{
             const a=j*Math.PI*(3-Math.sqrt(5))+id
             const z=core.flat ? 0 : 1-2*(j+.5)/group.length
-            const r=core.flat ? 6*Math.sqrt(j+2) : 18*Math.max(1,Math.cbrt(group.length/14))
+            const wide=group.length>24
+            const r=core.flat ? (wide ? 13 : 6)*Math.sqrt(j+2) :
+                wide ? 12*Math.sqrt(group.length) : 18*Math.max(1,Math.cbrt(group.length/14))
             const t=r*Math.sqrt(1-z*z)
             const dx=t*Math.cos(a), dy=t*Math.sin(a), dz=r*z
             const p={id:i,x:parent.x+dx,y:parent.y+dy,z:parent.z+dz,

@@ -8,6 +8,8 @@ import "Palettes.js" as Palette
 Rectangle {
     id: win
     property bool navigator: false
+    property var branchPage:null
+    property var branchVisit:null
     objectName: navigator ? "homeMap" : "homeFiles"
     readonly property string currentId: rows[current]?.id || ""
     property var homeScene: null
@@ -86,12 +88,18 @@ Rectangle {
     property real preferred: 315
     property bool links: true
     readonly property var route: Graph.path(rows,current)
-    readonly property var tree: Graph.tree(rows,opened,search.text)
-    readonly property var allEdges: Graph.edges(rows)
-    readonly property var cluster: GraphicsInfo.api===GraphicsInfo.Software ? null :
-        Graph.topology(rows,allEdges,compactView?36:80)
-    readonly property var nearbyMap: cluster || Graph.neighborhood(rows,allEdges,
-        rows.length<=(compactView?36:80)?0:current,compactView?36:80)
+    readonly property var tree: navigator ? {list:[],matches:[]} : Graph.tree(rows,opened,search.text)
+    // A newly arrived page and its edges must become visible together.
+    readonly property var topology: {
+        const model=rows, edges=Graph.edges(model), limit=compactView?36:80
+        const cluster=GraphicsInfo.api===GraphicsInfo.Software ? null :
+            Graph.topology(model,edges,branchPage?12:limit)
+        return {model,edges,cluster,limit}
+    }
+    readonly property var cluster: topology.cluster
+    readonly property var nearbyMap: topology.cluster ||
+        Graph.neighborhood(topology.model,topology.edges,
+            topology.model.length<=topology.limit?0:current,topology.limit)
     readonly property var edges: nearbyMap.edges
     readonly property var mapIds: nearbyMap.ids
     readonly property var relations: edges.filter(e=>e.link && (e.from===current || e.to===current))
@@ -242,12 +250,14 @@ Rectangle {
     }
     function choose(i, remember=true) {
         if (i<0 || i>=rows.length || Library.hidden(rows,i)) return
+        if (remember && branchPage && branchVisit) { branchVisit(rows[i].id); return }
         if (remember && current!==i) {
             journal=journal.slice(0,cursor+1).concat(i)
             ++cursor
         }
         current=i
         search.text=""
+        if (navigator) { resetCamera(); return }
         const next=Object.assign({},opened)
         for (const n of route) next[n]=true
         opened=next
@@ -616,8 +626,11 @@ Rectangle {
             const panel=win.sidePanel
             return panel && panel.visible && panel.contains(panel.mapFromItem(mapArea,x,y))
         }
+        readonly property var pageIds: win.branchPage ? new Set(win.branchPage.ids) : null
         readonly property var detail: win.cluster ?
-            Graph.detailIds(win.cluster,win.current,win.searchMatches,win.compactView?16:32) : win.mapIds
+            Graph.detailIds(win.cluster,win.current,win.searchMatches ||
+                (pageIds ? win.cluster.children[win.current]?.filter(i=>pageIds.has(win.rows[i].id)) : null),
+                win.branchPage ? 12 : win.compactView?16:32) : win.mapIds
         readonly property var threads: win.cluster ? win.edges.filter(e=>
             (e.from===win.current || e.to===win.current) && detail.includes(e.from) && detail.includes(e.to)) : win.edges
         // All distant items share a drawing surface. Only nearby names, pearl
@@ -633,10 +646,10 @@ Rectangle {
                 const scale=Math.sqrt(win.zoom), data=[], children=graph.children
                 for (let i=0;i<pts.length;i++) {
                     const p=pts[i]
-                    if (!p) { data.push(0,0,0,-1,0); continue }
-                    const level=matches?.has(i) ? 2 : children[i].length ? 1 : 0
+                    if (!p) { data.push(0,0,0,-1,0,0); continue }
+                    const level=matches?.has(i) ? 2 : children[i].length || rows[i].folded ? 1 : 0
                     const radius=(level===0 ? 2.2 : 4)*Math.max(.75,Math.min(1.6,p.k*scale))
-                    data.push(p.x,p.y,radius,rows[i].parent,level)
+                    data.push(p.x,p.y,radius,rows[i].parent,level,rows[i].folded || 0)
                 }
                 const ink=win.tones[1], light=win.tones[0], style=win.mood.graph
                 draw(data,Qt.alpha(ink,style.veil),Qt.alpha(ink,style.context),
@@ -784,34 +797,34 @@ Rectangle {
             const nodes=[]
             for (let j=0;j<pearls.count;j++) {
                 const n=pearls.itemAt(j)
-                if (!n || !win.screenPoints[n.index]) continue
-                nodes.push({id:n.index,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height,
+                if (!n || !win.screenPoints[n.identity]) continue
+                nodes.push({id:n.identity,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height,
                             lit:n.lit,previous:n.caption.previous})
             }
             return Graph.labelSlots(nodes,win.current,win.hot,width,height)
         }
         Repeater {
             id:pearls
-            model:win.screenPoints.length?mapArea.detail:[]
+            model:win.screenPoints.length?mapArea.detail.length:0
             delegate:Item {
                 id:node
-                visible:!fileMode || !Library.hidden(win.rows,index)
-                required property int modelData
-                readonly property int index:modelData
-                readonly property var dataRow:win.rows[index] || ({})
-                readonly property var p:win.screenPoints[index] || win.screenPoints[0]
-                readonly property bool focusNode:index===win.current
-                readonly property bool over:index===win.hot
+                visible:!fileMode || !Library.hidden(win.rows,identity)
+                required property int index
+                readonly property int identity:mapArea.detail[index] ?? 0
+                readonly property var dataRow:win.rows[identity] || ({})
+                readonly property var p:win.screenPoints[identity] || win.screenPoints[0]
+                readonly property bool focusNode:identity===win.current
+                readonly property bool over:identity===win.hot
                 readonly property bool group:!!dataRow.garden
-                readonly property bool lit: win.illuminated(index)
-                readonly property bool match: win.searchMatches!==null && win.searchMatches.includes(index)
+                readonly property bool lit: win.illuminated(identity)
+                readonly property bool match: win.searchMatches!==null && win.searchMatches.includes(identity)
                 readonly property alias caption: name
                 property real light: focusNode || over || match ? win.mood.graph.selected :
                     lit ? win.mood.graph.child : win.mood.graph.context
                 Behavior on light { LightChange {} }
                 property real emphasis: focusNode || over || match ? 1 : 0
                 Behavior on emphasis { LightChange {} }
-                readonly property real size:(index===0 ? 29 : group ? 22 : 14)*
+                readonly property real size:(identity===0 ? 29 : group ? 22 : 14)*
                     Math.max(.76,Math.min(1.65,win.fit*p.k*Math.sqrt(win.zoom)))*
                     (1+emphasis*(win.mood.graph.focusScale-1))
                 x:p.x; y:p.y
@@ -820,15 +833,15 @@ Rectangle {
                 ShaderEffect {
                     anchors.centerIn: parent
                     width:node.size*3.5; height:width
-                    property color tint:win.tone(node.index)
-                    property real phase:node.index*1.8+win.seconds*.30
+                    property color tint:win.tone(node.identity)
+                    property real phase:node.identity*1.8+win.seconds*.30
                     property real emphasis:node.emphasis
                     opacity: node.light*(node.depthLight+(1-node.depthLight)*node.emphasis)
                     fragmentShader:"qrc:/bloom.frag.qsb"
                 }
                 Label {
                     id:name
-                    readonly property var slot: mapArea.slotsById[node.index]
+                    readonly property var slot: mapArea.slotsById[node.identity]
                     // Stay beside the old pearl while its label fades away.
                     property int previous:-1
                     onSlotChanged: if (slot) {
@@ -840,7 +853,7 @@ Rectangle {
                     Behavior on opacity { LightChange {} }
                     visible:opacity>0
                     textFormat:Text.PlainText; elide:Text.ElideRight; width:Math.min(implicitWidth,win.width*.28)
-                    text:node.dataRow.title
+                    text:node.dataRow.title || ""
                     font.pixelSize:node.focusNode ? 17 : 15
                     leftPadding:9; rightPadding:9; topPadding:3; bottomPadding:4
                     Rectangle {
@@ -864,13 +877,13 @@ Rectangle {
                             const caption=name.slot && x>=name.x && x<=name.x+name.width &&
                                 y>=name.y && y<=name.y+name.height
                             if (win.cluster) return caption || (distance<=pick.reach*pick.reach &&
-                                Graph.closest(win.screenPoints,node.x+x,node.y+y,Math.sqrt(distance)+.01)===node.index)
+                                Graph.closest(win.screenPoints,node.x+x,node.y+y,Math.sqrt(distance)+.01)===node.identity)
                             if (!caption && distance>pick.reach*pick.reach) return false
                             // Overlapping hit slop belongs to the closer center,
                             // even when the selected node is painted in front.
                             for (const i of win.mapIds) {
                                 const p=win.screenPoints[i]
-                                if (!p || i===node.index) continue
+                                if (!p || i===node.identity) continue
                                 const d=(node.x+x-p.x)**2+(node.y+y-p.y)**2
                                 if (d<Math.min(distance,21*21)) return false
                             }
@@ -881,8 +894,8 @@ Rectangle {
                     cursorShape:pressed && dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                     property point last
                     property bool dragging:false
-                    onEntered:if (!fixedClock && win.grabbed<0) win.hot=node.index
-                    onExited:if (win.hot===node.index && !dragging) win.hot=-1
+                    onEntered:if (!fixedClock && win.grabbed<0) win.hot=node.identity
+                    onExited:if (win.hot===node.identity && !dragging) win.hot=-1
                     onPressed:m=>{
                         win.stopOrbit()
                         dragging=false
@@ -894,15 +907,15 @@ Rectangle {
                         const dx=pos.x-last.x, dy=pos.y-last.y
                         if (!dragging && Math.hypot(dx,dy)<Qt.styleHints.startDragDistance) return
                         dragging=true
-                        win.dragNode(node.index,dx,dy)
+                        win.dragNode(node.identity,dx,dy)
                         last=pos
                     }
                     onReleased:if (dragging) win.releaseNode()
                     onCanceled:if (dragging) win.releaseNode()
-                    onClicked:if (!dragging) win.choose(node.index)
+                    onClicked:if (!dragging) win.choose(node.identity)
                     Accessible.role:Accessible.Button
-                    Accessible.name:node.dataRow.title
-                    Accessible.onPressAction:win.choose(node.index)
+                    Accessible.name:node.dataRow.title || ""
+                    Accessible.onPressAction:win.choose(node.identity)
                 }
             }
         }

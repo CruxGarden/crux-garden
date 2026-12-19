@@ -18,9 +18,9 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 ## One Home installation
 
-Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
+Open **Atlas** from Home, Library or Apps. Press **B** for the same view. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
 
-In Garden Map and Files choose **3D** to explore depth or **2D** to trace connections on a plane. Switch views to follow the same selection. Drag a pearl to pull on its connections and release it to let them settle. This changes the view only. Use Files to change where a Crux lives.
+In Atlas and Files choose **3D** to explore depth or **2D** to trace connections on a plane. Switch views to follow the same selection. Drag a pearl to pull on its connections and release it to let them settle. This changes the view only. Use Files to change where a Crux lives.
 
 Drag the background to orbit in 3D or pan in 2D. Slide two fingers, right-drag or Shift-drag to pan in either view. Pinch or roll the wheel to zoom around the pointer. Twist to orbit in 3D. Choose **Fit** or double-click the background to bring the visible neighborhood back into frame. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
 
@@ -362,4 +362,12 @@ Run the installed executable with the Qt libraries available. The test build pin
 
 The script imports ten folders through the desktop migration service, closes the owner, reopens it and verifies 900 files, 100 Gardens, map identities and one file preview. Each file has a Crux, with its bytes stored as content. Directories on imported paths become Garden Cruxes. Empty directories are skipped. Home adds 13 protected destinations. A filter can refer to existing identities.
 
-The GPU view keeps a point per visible identity up to 1,536 rows with at most 128 branching or built-in nodes. It uses full delegates for up to 32 items near the selection, 16 in compact Files. Larger or more complex graphs and software rendering use a neighborhood of up to 80 pearls, 36 compact. The Files preview still accepts at most 500 files per review and 1,024 rows including the root. The owner and clients still load the full metadata projection. This trial tests drawing and navigation, not cloud-scale ingestion.
+### Atlas with 10,000 Cruxes
+
+Append `10000` to the seed command to import 9,000 files and 1,000 Gardens. Use the new printed path in a separate trial build. The profile also contains 13 built-ins. Open **Atlas → Library**, try **Field recordings 2017 → Aurora**, and search **First light**. Expect 891 hits with their containing folders. **Specimen 99** takes you to a different branch. **Research library 2026** contains 99 files directly. **Workshops 2026** adds another level.
+
+For profiles above 1,024 personal rows, Atlas asks the local service for a branch by identity. The [index](garden-view/map-window.cjs) retains the path back, nearby branches and counts. A halo of small dots represents unopened contents. Select the parent pearl to explore them. The rail pages through 24 connections or search hits at a time. A parent can appear as an additional Gate. Turning a page keeps the camera fixed when all the siblings fit.
+
+On the GPU, nearby pearls use individual controls. A shared mesh draws distant points. The simulation runs on hubs. Smaller profiles keep their full graph in Atlas. Software rendering and very complex layouts fall back to a smaller neighborhood.
+
+The 12,000-row allowance belongs to trial builds only. Normal previews keep the 500-file review and 1,024-row limits. The service still indexes the full metadata set in memory and Files requests a full listing. File previews can request just the selected content. Test full migration recovery and hardware timing before raising public limits.

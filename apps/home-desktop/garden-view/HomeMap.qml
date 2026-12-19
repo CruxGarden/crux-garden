@@ -7,7 +7,37 @@ GardenView {
     id: atlas
     navigator: true
     sidePanel: rail
-    searchMatches: query.text.trim() ? results.map(item=>item.index) : null
+    searchMatches: query.text.trim() ? results.map(item=>item.index).filter(i=>i>=0) : null
+    property var hits: null
+    readonly property bool finding: !!query.text.trim()
+    readonly property var paging: finding ? hits : branchPage
+    readonly property bool pages: !!paging && paging.total>24
+    readonly property var byIdentity: new Map(rows.map((r,i)=>[r.id,i]))
+    function turnPage(direction) {
+        if (!available || !paging) return
+        const start=Math.max(0,paging.start+24*direction)
+        if (finding) searchPage(start)
+        else browse(currentId,start)
+    }
+    function searchPage(offset) {
+        if (!branchPage || !finding) return
+        if (loading) { lookup.restart(); return }
+        request({op:"map",windowed:true,query:query.text,offset})
+    }
+    Timer { id:lookup; interval:100; onTriggered:atlas.searchPage(0) }
+    function selectResult(item) {
+        if (!item || !available || (!item.id && item.index<0)) return
+        if (branchPage && item.id) jump(item.id)
+        else inspect(item.index)
+    }
+    function jump(id) {
+        lookup.stop()
+        query.clear()
+        hits=null
+        browse(id)
+        list.forceActiveFocus(Qt.TabFocusReason)
+    }
+    branchVisit: id=>jump(id)
     required property var navigation
     signal opened(string identity, bool garden)
     property string revision: ""
@@ -23,13 +53,21 @@ GardenView {
     readonly property bool narrow: width<800
     readonly property bool available: !!revision && !loading
     function begin(id,search) {
+        lookup.stop()
         query.clear()
+        hits=null
         restored.stop()
         browse(id)
         if(search) query.forceActiveFocus()
     }
     readonly property var results: {
         const q=query.text.trim().toLowerCase()
+        if (branchPage) {
+            if (q) return hits?.query===query.text ? hits.items.map(r=>({
+                group:r.group,title:r.title,id:r.id,index:byIdentity.get(r.id) ?? -1})) : []
+            const pageIds=new Set(branchPage.ids)
+            return neighbors.filter(n=>n.index===selected.parent || pageIds.has(rows[n.index]?.id))
+        }
         if(!q) return neighbors
         if(!available) return []
         const found=[]
@@ -51,17 +89,30 @@ GardenView {
         feedback=""
         navigation.mapCommand(data)
     }
-    function browse(id) {
+    function browse(id,offset=0) {
         targetId=id
-        request({op:"map"})
+        request({op:"map",windowed:true,focus:id,offset})
     }
     function showGraph(data) {
         const nodes=data.nodes
+        // Page through a stable neighborhood without tearing down the camera,
+        // the simulations, or the currently visible pearl delegates.
+        if (!finding && branchPage && data.window?.focus===currentId && data.revision===revision &&
+                nodes.length===rows.length && nodes.every((node,i)=>node.id===rows[i].id)) {
+            branchPage=data.window
+            list.positionViewAtBeginning()
+            return
+        }
         const ids=new Map()
         nodes.forEach((node,i)=>ids.set(node.id,i))
         const groups=["Gates","Gardens","Growth","Grafts"]
-        const model=nodes.map(node=>Object.assign({},node,{
-            parent:ids.get(node.parentId) ?? -1, uses:[], neighbors:[]}))
+        // The signal delivers a detached JSON value. Use one JS object per row.
+        const model=nodes
+        for (const node of model) {
+            node.parent=ids.get(node.parentId) ?? -1
+            node.uses=[]
+            node.neighbors=[]
+        }
         function connect(from,to,group) {
             model[from].neighbors.push({group:groups[group],index:to,title:model[to].title})
         }
@@ -79,19 +130,39 @@ GardenView {
         }
         for(const row of model) row.neighbors.sort((a,b)=>groups.indexOf(a.group)-groups.indexOf(b.group))
         const searching=query.activeFocus
-        current=0
-        screenPoints=[]
+        const previous=byIdentity, points=screenPoints
+        const nextId=data.window?.focus || targetId
+        const retained=data.window && branchPage && model[0].id===rows[0]?.id
+        const wasCurrent=current
+        const start=points[previous.get(nextId)] || points[current]
+        releaseNode()
+        hot=-1
+        // Keep a valid selection during replacement. Avoid building the root
+        // shelf between visits when the next index is already in range.
+        const target=ids.get(nextId) ?? 0
+        if (current>=model.length) current=target<rows.length ? target : 0
+        if (!retained) screenPoints=[]
+        branchPage=data.window || null
         rows=model
         revision=data.revision
         journal=[0]; cursor=0
-        choose(ids.get(targetId) ?? 0,false)
+        choose(target,false)
+        if (retained && target===wasCurrent && routeProgress===1) neighborsMotion.replay()
+        if (retained && start && !immediate) {
+            screenPoints=model.map(r=>points[previous.get(r.id)] || start)
+            movingView=true
+        }
+        list.positionViewAtBeginning()
+        if (branchPage && finding) lookup.restart()
         if (!reviewing && !marking) {
             if (searching) query.forceActiveFocus()
             else if (selected.note) markAction.forceActiveFocus(Qt.TabFocusReason)
             else if (selected.version) openAction.forceActiveFocus(Qt.TabFocusReason)
             else list.forceActiveFocus(Qt.TabFocusReason)
         }
-        tick(0)
+        // A branch replacement already has a projection inherited by identity.
+        // Let the next display tick advance it, once, alongside the scene.
+        if (!retained || immediate) tick(0)
     }
     function markVersion() {
         if (!available || !selected.note) return
@@ -128,7 +199,13 @@ GardenView {
         target:atlas.navigation
         function onMapResult(data) {
             atlas.loading=false
-            if(data.nodes) atlas.showGraph(data)
+            if(data.hits) {
+                if (data.hits.query===query.text && atlas.revision===data.revision) {
+                    atlas.hits=data.hits
+                    list.positionViewAtBeginning()
+                } else if (atlas.revision!==data.revision) atlas.browse(atlas.currentId)
+            }
+            else if(data.nodes) atlas.showGraph(data)
             else if(data.text!==undefined) {
                 atlas.review=data
                 version.confirming=false
@@ -141,7 +218,7 @@ GardenView {
                 restored.restart()
             } else {
                 if (version.visible) version.close()
-                atlas.feedback="Garden changed. Reopen the map."
+                atlas.feedback="Garden changed. Reopen Atlas."
             }
         }
         function onChanged() {
@@ -190,7 +267,7 @@ GardenView {
         Caption {
             id:title
             x:18; y:12; width:parent.width-36; height:42
-            text:atlas.selected.title || "Garden"
+            text:atlas.selected.title || "Atlas"
             font.family:atlas.mood.display; font.pixelSize:32
         }
         C.TextField {
@@ -205,25 +282,41 @@ GardenView {
                 radius:height/2; color:atlas.mood.well
                 border.width:query.activeFocus?1:0; border.color:atlas.mood.focus
             }
-            onAccepted:if(atlas.results.length)atlas.inspect(atlas.results[0].index)
+            onTextChanged: {
+                atlas.hits=null
+                if (atlas.branchPage && query.text.trim()) lookup.restart()
+                else lookup.stop()
+            }
+            onAccepted:atlas.selectResult(atlas.results[0])
         }
         Caption {
             x:22; y:98; height:36; width:parent.width-44
-            visible:atlas.available && !!query.text.trim() && !atlas.results.length
+            visible:atlas.available && atlas.finding && (!atlas.branchPage || !!atlas.hits) && !atlas.results.length
             text:"No matches"
+        }
+        Row {
+            id: pager
+            x:14; y:parent.height-98; spacing:4
+            visible:atlas.pages
+            Action { text:"‹"; Accessible.name:"Previous page"; enabled:atlas.available && atlas.paging?.start>0; onClicked:atlas.turnPage(-1) }
+            Caption {
+                width:rail.width-152; height:40; horizontalAlignment:Text.AlignHCenter
+                text:atlas.pages?(atlas.paging.start+1)+"–"+Math.min(atlas.paging.start+24,atlas.paging.total)+" of "+atlas.paging.total:""
+            }
+            Action { text:"›"; Accessible.name:"Next page"; enabled:atlas.available && atlas.paging?.start+24<atlas.paging?.total; onClicked:atlas.turnPage(1) }
         }
         ListView {
             id:list
             objectName: "mapNeighbors"
             boundsBehavior: Flickable.StopAtBounds
-            cacheBuffer: Math.ceil(height)
+            cacheBuffer: Math.ceil(height/2)
             PanelScroll { id: neighborScroll; view: list }
             opacity: neighborsMotion.progress
             transform: Translate { y: neighborsMotion.offset }
-            x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-60)
+            x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-(atlas.pages?104:60))
             clip:true; model:atlas.results
-            Keys.onReturnPressed:if(currentItem)atlas.inspect(currentItem.modelData.index)
-            Keys.onEnterPressed:if(currentItem)atlas.inspect(currentItem.modelData.index)
+            Keys.onReturnPressed:if(currentItem)atlas.selectResult(currentItem.modelData)
+            Keys.onEnterPressed:if(currentItem)atlas.selectResult(currentItem.modelData)
             KeyNavigation.right:openAction
             Keys.onUpPressed:event=>{
                 if(currentIndex<=0) query.forceActiveFocus(Qt.TabFocusReason)
@@ -242,13 +335,21 @@ GardenView {
                 id:neighbor
                 required property var modelData
                 width:list.width; height:39; horizontalPadding:10
-                text:modelData.title; onClicked:atlas.inspect(modelData.index)
+                text:modelData.title; onClicked:atlas.selectResult(modelData)
                 readonly property bool previewing: hovered && !neighborScroll.scrolling
                 onPreviewingChanged: {
                     if (previewing) atlas.hot=modelData.index
                     else if (atlas.hot===modelData.index) atlas.hot=-1
                 }
-                contentItem:Caption {text:neighbor.text}
+                contentItem:Item {
+                    readonly property int count:atlas.rows[neighbor.modelData.index]?.descendants || 0
+                    Caption {height:parent.height; width:parent.width-total.width; text:neighbor.text}
+                    Caption {
+                        id:total; anchors.right:parent.right; height:parent.height
+                        text:parent.count ? "  "+parent.count.toLocaleString(Qt.locale(),"f",0) : ""
+                        color:atlas.mood.secondary; font.pixelSize:14
+                    }
+                }
                 background:ControlFrost {
                     bright:false; mood:atlas.finishColors; hovered:neighbor.previewing; pressed:neighbor.down
                     keyboard:neighbor.visualFocus || (list.activeFocus && neighbor.ListView.isCurrentItem)

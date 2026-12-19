@@ -6,6 +6,7 @@ const { fileURLToPath } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
+const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -79,7 +80,10 @@ async function openFiles(
   progress = () => {},
   gyroLimit = () => 'off',
   demo = true,
+  largeTrial = false,
 ) {
+  const capacity = largeTrial ? 12000 : 1024;
+  const maximum = capacity.toLocaleString('en-US');
   const { LocalGraphRuntime } = require(runtime);
   const filename = path.join(dir, 'files.db'),
     marker = path.join(dir, 'files.version');
@@ -198,6 +202,7 @@ async function openFiles(
     let staged = null;
     let rows = [],
       revision;
+    let indexed, rowIds;
     const notes = new Map();
     async function refresh() {
       // Read-only projection of this installation. Keep deleted records and
@@ -290,6 +295,8 @@ async function openFiles(
       }
       // A reply can disappear after COMMIT. Never reuse a snapshot revision
       // on restart, even when the same rows and parents still exist.
+      indexed = undefined;
+      rowIds = indices;
       revision = randomUUID();
     }
     await refresh();
@@ -325,7 +332,7 @@ async function openFiles(
           : null,
       };
     }
-    const byId = (id) => rows.findIndex((r) => r.id === id);
+    const byId = (id) => rowIds.get(id) ?? -1;
     async function content(id) {
       const r = rows[byId(id)];
       if (!r.file) return Buffer.from(r.description);
@@ -361,8 +368,8 @@ async function openFiles(
       }
       roots.forEach(include);
       requireOk(
-        rows.length + order.length <= 1024,
-        'That copy exceeds the 1,024 item limit.',
+        rows.length + order.length <= capacity,
+        `That copy exceeds the ${maximum} item limit.`,
       );
       requireOk(
         !ids.has(dest),
@@ -445,8 +452,8 @@ async function openFiles(
       if (op === 'create') {
         requireOk(r.garden);
         requireOk(
-          rows.length < 1024,
-          'This preview holds up to 1,024 items including Trash.',
+          rows.length < capacity,
+          `This preview holds up to ${maximum} items including Trash.`,
         );
         const uuid = randomUUID(),
           title = nameOf(value.title),
@@ -730,6 +737,8 @@ async function openFiles(
               }
             }
           }
+          if (msg.contentOnly)
+            return { revision, focus: r.id, contentOnly: true, text };
           return { ...answer(r.id), text };
         }
         if (msg.op === 'inspect') {
@@ -742,8 +751,8 @@ async function openFiles(
             msg.id,
           );
           requireOk(
-            rows.length + plan.entries.length <= 1024,
-            'That exceeds the 1,024 item preview limit.',
+            rows.length + plan.entries.length <= capacity,
+            `That exceeds the ${maximum} item preview limit.`,
           );
           staged = plan;
         } else if (msg.op === 'cancel') {
@@ -843,6 +852,20 @@ async function openFiles(
           ),
           apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
         };
+      if (op === 'map' && packet.windowed && rows.length > 1024) {
+        indexed ??= indexMap(
+          await mapHome(db, scope, shell, rows, hidden, true),
+        );
+        if (typeof packet.query === 'string')
+          return reply({
+            hits: indexed.search(packet.query, packet.offset),
+            revision,
+          });
+        return reply({
+          ...indexed.branch(packet.focus, packet.offset),
+          revision,
+        });
+      }
       if (op === 'map')
         return reply({
           ...(await mapHome(db, scope, shell, rows, hidden)),
@@ -892,6 +915,7 @@ async function openFiles(
             },
             store,
           );
+          indexed = undefined;
           return reply({ snapshotId });
         }
         const snapshotId = packet.snapshotId;

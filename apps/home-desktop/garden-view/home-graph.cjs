@@ -108,7 +108,7 @@ async function installHome(db, scope, home, settings, existingRoot) {
 
 // Project the same membership edges in both directions. Growth and Grafts
 // never change placement. Omit hidden subtrees and foreign endpoints.
-async function mapHome(db, scope, shell, rows, hidden) {
+async function mapHome(db, scope, shell, rows, hidden, indexed = false) {
   const { builtins } = shell;
   const nodes = new Map(builtins);
   rows.forEach((r, i) => {
@@ -127,7 +127,8 @@ async function mapHome(db, scope, shell, rows, hidden) {
     `SELECT d.type,d.kind,d.source_id AS src,d.target_id AS dst,c.kind AS targetKind,c.title
    FROM dimensions d JOIN cruxes c ON c.id=d.target_id
    WHERE d.deleted IS NULL AND d.home_id=? AND c.deleted IS NULL AND c.author_id=? AND c.home_id=?
-   AND d.type IN ('gate','garden','growth','graft') ORDER BY d.rowid`,
+   AND d.type IN ('gate','garden','growth','graft')
+   ${indexed ? "AND NOT (d.type='garden' AND d.kind='membership')" : ''} ORDER BY d.rowid`,
     [scope.homeId, scope.authorId, scope.homeId],
   );
   for (const { src, dst, type, kind, title, targetKind } of relations) {

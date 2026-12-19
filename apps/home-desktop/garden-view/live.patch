@@ -436,7 +436,7 @@
                  id: actions
                  anchors.right: parent.right; spacing: 8
 -                NavAction { text: "New Garden"; visible: !destinations.detail && destinations.page.status==="ready"; onTriggered: win.newGarden() }
-+                NavAction { text: "Map"; onTriggered: win.openMap() }
++                NavAction { text: "Atlas"; onTriggered: win.openMap() }
 +                NavAction { text: "Files"; visible: destinations.page.status==="ready"; onTriggered: win.openDestination() }
 +                NavAction { text: "New Garden"; visible: !!destinations.page.canCreate; onTriggered: win.newGarden() }
                  NavAction { text: "Up"; visible: !!destinations.page.up || !!destinations.page.chooseUp; onTriggered: gardenNav.up() }
@@ -499,7 +499,7 @@
          y: 492+win.sky.lift*(1-opacity)
 -        text: "Browse"
 -        onTriggered: gardenNav.contents()
-+        text: "Garden Map"
++        text: "Atlas"
 +        onTriggered: win.openMap()
      }
      NavAction {

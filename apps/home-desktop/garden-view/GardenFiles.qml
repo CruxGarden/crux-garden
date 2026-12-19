@@ -23,6 +23,7 @@ Item {
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     readonly property var items: {
+        if (host.navigator) return []
         let ids=Lib.members(rows,folder,find.text,trash,collection?.role || "",favorites)
         if (sortByName) ids.sort((a,b)=>rows[a].title.localeCompare(rows[b].title))
         return ids
@@ -213,6 +214,7 @@ Item {
         busy=true
         const msg={op:op,id:rows[i].id,revision:revision,value:dest?rows[value].id:value,
                    expectedParent:i?rows[rows[i].parent].id:""}
+        if (op==="preview") msg.contentOnly=true
         if (!fileSession.send(msg)) unavailable()
     }
     // Never replace an open draft. The owner checks its original revision on save.
@@ -232,6 +234,11 @@ Item {
             ui.busy=false
             ui.pausing=false
             if (ui.command==="gyro") { ui.showShortcut(reply); return }
+            if (ui.command==="preview" && reply.contentOnly) {
+                if (reply.revision===ui.revision && reply.focus===host.currentId && host.expanded)
+                    ui.previewText=reply.text ?? null
+                return
+            }
             ui.gyroAccess=reply.gyroAccess
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
