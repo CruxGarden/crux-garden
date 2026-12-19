@@ -53,7 +53,7 @@ Rectangle {
             veil:.27, depthFloor:.78, focusScale:1.3, seconds:Palette.daylight.chatSeconds
         },
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
-        family:outfitFamily, display:wordmarkFamily, speed:.145, fade:220
+        family:outfitFamily, wordmark:wordmarkFamily, type:Palette.daylight, speed:.145, fade:220
     })
     color: sw[1]
     property bool displayClock: false
@@ -934,7 +934,7 @@ Rectangle {
         visible:!fileMode && win.layoutMode!==2
         MouseArea { anchors.fill:parent; onWheel:event=>event.accepted=true }
         Image { x:24; y:25; width:37; height:37; source:"qrc:/mark.png"; smooth:true; mipmap:true }
-        Label { x:74; y:17; height:50; text:"Crux Garden"; font.family:win.mood.display; font.pixelSize:34 }
+        Label { x:74; y:17; height:50; text:"Crux Garden"; font.family:win.mood.wordmark; font.pixelSize:34 }
         Rectangle {
             x:17; y:88; width:parent.width-34; height:45; radius:23; color:win.mood.well
             border.color:win.mood.focus; border.width:search.activeFocus?1:0
@@ -1136,7 +1136,7 @@ Rectangle {
             Label {
                 text:win.rows[win.current].title
                 y:preview.hasLinks?17:27; width:parent.width-94; elide:Text.ElideRight
-                font.family:win.mood.display; font.pixelSize:preview.compact?23:30
+                font.pixelSize:preview.compact?win.mood.type.coverSize:win.mood.type.titleSize
             }
             Chip {
                 anchors.right:parent.right; y:preview.hasLinks?6:18
@@ -1188,7 +1188,7 @@ Rectangle {
                 background:Panel {}
                 Column {
                     width:noteReader.availableWidth;spacing:16
-                    Label { width:parent.width; text:win.rows[win.current].title; font.family:win.mood.display; font.pixelSize:32; wrapMode:Text.Wrap }
+                    Label { width:parent.width; text:win.rows[win.current].title; font.pixelSize:win.mood.type.titleSize; wrapMode:Text.Wrap }
                     C.TextArea {
                         width:parent.width;readOnly:true;selectByMouse:true
                         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:18
@@ -1201,7 +1201,7 @@ Rectangle {
                 visible:!noteReader.visible
                 x:win.width*.082; y:win.height-height-win.height*.1; spacing:9
                 Label { text:win.rows[win.current].type || ""; color:win.mood.secondary; font.pixelSize:19 }
-                Label { text:win.rows[win.current].title; font.family:win.mood.display; font.pixelSize:Math.min(78,Math.max(27,win.width*.063)); width:win.width*.83; elide:Text.ElideRight }
+                Label { text:win.rows[win.current].title; font.pixelSize:Math.min(66,Math.max(win.mood.type.topicTitle,win.width*.055)); width:win.width*.83; elide:Text.ElideRight }
                 Label {
                     text:win.rows[win.current].description || ""
                     width:win.width*.83; wrapMode:Text.Wrap; maximumLineCount:6; elide:Text.ElideRight; font.pixelSize:win.width<520?17:21
@@ -1253,7 +1253,7 @@ Rectangle {
         background:Panel {}
         contentItem:Column {
             spacing:14
-            Label { text:"Exploring the Garden"; font.family:win.mood.display; font.pixelSize:34 }
+            Label { text:"Exploring the Garden"; font.pixelSize:win.mood.type.eventSize }
             Label { text:"Select a pearl or a name to follow its path." }
             Label { text:"Gold threads connect a Crux to the work it uses." }
             Label { text:"Drag a pearl to rearrange. Drag the background to orbit in 3D or pan in 2D." }

@@ -460,7 +460,7 @@
                      width: parent.width-2*x; elide: Text.ElideRight
 -                    text: tile.card.title || "Untitled"
 +                    textFormat: Text.PlainText; text: tile.card.title || "Untitled"
-                     font.family: wordmarkFamily; font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
+                     font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
 @@ -1731,19 +1881,20 @@
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
@@ -478,7 +478,7 @@
                  x: 31; y: parent.height/2-37; width: parent.width-2*x
 -                text: destinations.page.item?.title || ""; elide: Text.ElideRight
 +                textFormat: Text.PlainText; text: destinations.page.item?.title || ""; elide: Text.ElideRight
-                 font.family: wordmarkFamily; font.pixelSize: win.sky.featureSize
+                 font.pixelSize: win.sky.featureSize
              }
              Label {
                  x: 34; y: parent.height/2+33

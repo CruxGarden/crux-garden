@@ -1640,7 +1640,7 @@
 +        Label {
 +            x: win.settingsDetail ? 57 : 26; y: 20
 +            text: win.settingsDetail ? sheet.names[win.choiceRow] : "Settings"
-+            font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
++            font.pixelSize: win.sky.topicTitle
 +        }
 +        Utility {
 +            visible: win.settingsDetail; x: 12; y: 14; width: 42; height: 42
@@ -1932,7 +1932,7 @@
 +                visible: win.view===4
 +                y: 67; color: win.ink
 +                text: (win.now.getHours()<12?"Good morning,":win.now.getHours()<17?"Good afternoon,":"Good evening,")+"\nDaniel"
-+                font.family: wordmarkFamily; font.pixelSize: win.sky.greetingSize
++                font.pixelSize: win.sky.greetingSize
 +                lineHeightMode: Text.FixedHeight; lineHeight: win.sky.greetingSize+1
 +            }
 +            Rectangle {
@@ -1954,7 +1954,7 @@
 +                    Label {
 +                        x: 26; y: 19
 +                        text: "Today"
-+                        font.family: wordmarkFamily; font.pixelSize: win.sky.titleSize
++                        font.pixelSize: win.sky.titleSize
 +                    }
 +                    Repeater {
 +                        model: [["Water the orchids","8:00 AM"],["Edit the garden film","2:00 PM"],["Family game night","7:30 PM"]]
@@ -1973,7 +1973,7 @@
 +                    visible: win.view===3
 +                    Label { x: 25; y: 23; text: "Portland"; color: win.ink }
 +                    Label { x: 22; y: 41; text: "64°"; font.pixelSize: win.sky.temperatureSize; color: win.ink }
-+                    Label { x: 25; y: 140; text: "Partly cloudy"; font.family: wordmarkFamily; font.pixelSize: win.sky.titleSize; color: win.ink }
++                    Label { x: 25; y: 140; text: "Partly cloudy"; font.pixelSize: win.sky.titleSize; color: win.ink }
 +                    Label { x: 26; y: 181; text: "High 68°     Low 49°"; color: win.ink }
 +                }
 +                Item {
@@ -1986,7 +1986,7 @@
 +                    Label {
 +                        x: 23; y: 174; color: win.ink
 +                        text: "Family game night"
-+                        font.family: wordmarkFamily; font.pixelSize: win.sky.eventSize
++                        font.pixelSize: win.sky.eventSize
 +                    }
 +                }
 +            }
@@ -2069,7 +2069,7 @@
 +                }
 +                Label {
 +                    x: 31; y: 69; text: "Across the Stillwater"
-+                    color: win.ink; font.family: wordmarkFamily; font.pixelSize: win.sky.featureSize
++                    color: win.ink; font.pixelSize: win.sky.featureSize
 +                }
 +                Icon {
 +                    x: 31; y: 142; width: 20; inkColor: win.ink; solid: true
@@ -2102,7 +2102,7 @@
 +                    }
 +                    Label {
 +                        x: 19; y: 123; text: cover.modelData[1]
-+                        color: win.ink; font.family: wordmarkFamily; font.pixelSize: win.sky.coverSize
++                        color: win.ink; font.pixelSize: win.sky.coverSize
 +                    }
 +                }
 +            }
@@ -2305,7 +2305,7 @@
 +                }
 +            }
 +            Label { x: 30; y: 201; text: card.entry[1]+"    ·    Preview"; color: win.mint }
-+            Label { x: 28; y: 221; text: card.entry[0]; font.family: wordmarkFamily; font.pixelSize: win.sky.eventSize }
++            Label { x: 28; y: 221; text: card.entry[0]; font.pixelSize: win.sky.eventSize }
 +            Label { x: 30; y: 265; width: 572; text: card.entry[2]; wrapMode: Text.WordWrap }
 +            Utility {
 +                x: 17; y: 309; width: 100; height: 42
@@ -2490,7 +2490,7 @@
 +                    text: win.topic.name
 +                    textFormat: Text.PlainText
 +                    elide: Text.ElideRight
-+                    font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
++                    font.pixelSize: win.sky.topicTitle
 +                    color: win.ink
 +                }
 +                Icon {
@@ -2518,7 +2518,7 @@
 +                visible: opacity>0; enabled: win.historyOpen
 +                Label {
 +                    x: 22; y: 14; text: "Conversations"
-+                    font.family: wordmarkFamily; font.pixelSize: win.sky.topicTitle
++                    font.pixelSize: win.sky.topicTitle
 +                }
 +                Utility {
 +                    x: 319; y: 10; width: 44; height: 44
@@ -2646,7 +2646,7 @@
 +                    Label {
 +                        visible: !win.topic.turns.length
 +                        x: 12; y: 115; color: win.ink
-+                        font.family: wordmarkFamily; font.pixelSize: win.sky.titleSize
++                        font.pixelSize: win.sky.titleSize
 +                        text: "What’s on your mind?"
 +                    }
 +                    Shortcut {
@@ -2722,7 +2722,7 @@
 +            width: 640; y: 370; height: 60
 +            horizontalAlignment: Text.AlignHCenter
 +            verticalAlignment: Text.AlignVCenter
-+            font.family: wordmarkFamily; font.pixelSize: win.sky.replySize
++            font.pixelSize: win.sky.replySize
 +            color: win.ink
 +            text: win.focusReply
 +            textFormat: Text.PlainText; wrapMode: Text.Wrap
@@ -2753,9 +2753,13 @@
 +            Label { text: "Voice preview  ·  "+win.stateText; font.pixelSize: 15; color: win.sw[5]; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
          }
          Repeater {
-@@ -542,7 +2054,7 @@
-                 font.family: wordmarkFamily
-                 font.pixelSize: 31
+@@ -539,10 +2051,9 @@
+             Label {
+                 required property var modelData
+                 anchors.horizontalCenter: parent.horizontalCenter
+-                font.family: wordmarkFamily
+-                font.pixelSize: 31
++                font.pixelSize: win.sky.titleSize
 -                opacity: tour ? 0 : win.phrase(modelData[0],modelData[1])
 -                text: modelData[2]
 -                y: 445+193*(1-win.cueTravel)+(systemStill?0:11*(1-opacity))
@@ -2997,7 +3001,7 @@
 +    returnSeconds: .46,
 +    readingShade: .12,
 +    conversationFrost: .87,
-+    replySize: 22,
++    replySize: 20,
 +    focusScale: .615,
 +    focusCenterY: .43,
 +    speakerScale: .765,
@@ -3006,7 +3010,7 @@
 +    panelLine: "#447bb5a0",
 +    chatRadius: 15,
 +    chatText: 17,
-+    topicTitle: 25,
++    topicTitle: 22,
 +    chatInset: "#22122b23",
 +    chatSelection: "#bce1d1",
 +    // Paired surfaces for actions and choices on both screens.
@@ -3033,8 +3037,8 @@
 +    nightScroll: "#70988b",
 +    entryOffset: 42,
 +    displayRadius: 23,
-+    greetingSize: 56,
-+    eventSize: 34,
++    greetingSize: 47,
++    eventSize: 29,
 +    eventTimeSize: 10,
 +    eventTracking: 1.7,
 +    separator: "#59dcf0e5",
@@ -3045,8 +3049,8 @@
 +    flightSeconds: .42,
 +    shelfStart: .80,
 +    shelfDelay: .075,
-+    featureSize: 43,
-+    coverSize: 24,
++    featureSize: 37,
++    coverSize: 21,
 +    appLabelSize: 17,
 +    appShade: .44,
 +    tileRadius: 20,
@@ -3058,7 +3062,7 @@
 +    selected: "#b4dfca",
 +    marker: "#86e0fff4",
 +    sheetRadius: 22,
-+    titleSize: 30,
++    titleSize: 27,
 +    panelOpacity: .91,
 +    temperatureSize: 65,
 +    layoutSeconds: .38,

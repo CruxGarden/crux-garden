@@ -605,8 +605,8 @@ Item {
         Ink {
             id:heading; x:pane.margin+4; y:bar.y+51
             width:pane.width-x*2; height:54
-            font.family:ui.theme.display
-            font.pixelSize:ui.small ? (pane.width<400?34:43) : host.paneWidth<400 ? 34+9*pane.expansion : 43
+            readonly property real titleExpansion: ui.small ? (pane.width<400?0:1) : host.paneWidth<400 ? pane.expansion : 1
+            font.pixelSize:ui.theme.type.eventSize + (ui.theme.type.featureSize-ui.theme.type.eventSize)*titleExpansion
             text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.collection?ui.collection.title:ui.searching?"Search":ui.rows[ui.folder].title
         }
         Rectangle {
@@ -665,7 +665,7 @@ Item {
             Art { anchors.fill:parent; corner:18; which:ui.chosen }
             Rectangle { anchors.fill:parent; radius:18; color:ui.theme.well; opacity:.4 }
             Ink {
-                x:15; y:10; width:parent.width-72; font.family:ui.theme.display; font.pixelSize:27
+                x:15; y:10; width:parent.width-72; font.pixelSize:ui.theme.type.topicTitle
                 text:ui.rows[ui.chosen].garden?(ui.rows[ui.chosen].type || ""):ui.rows[ui.chosen].title
                 style:Text.Outline;styleColor:host.sw[1]
             }
@@ -949,7 +949,7 @@ Item {
             Column {
                 id:body; width:parent.width; spacing:5
                 Ink {
-                    width:parent.width; font.pixelSize:26; font.family:ui.theme.display; height:42
+                    width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
                     text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+ui.rows[ui.picker].title:ui.dialog
                 }
                 Column {
@@ -1042,7 +1042,7 @@ Item {
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
         contentItem:Column {
             spacing:13
-            Ink { text:"Migrate";font.family:ui.theme.display;font.pixelSize:32 }
+            Ink { text:"Migrate";font.pixelSize:ui.theme.type.titleSize }
             Ink { width:review.availableWidth;text:(ui.job?.count||0)+" files into "+(ui.job?.destination||"") }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary

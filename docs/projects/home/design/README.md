@@ -18,6 +18,7 @@ The 40 selected images are HTML/CSS design mockups using native Gyro artwork and
 
 - **A quiet place.** Keep the camera close to the growths, with soft foreground shapes, a few sharply resolved petals and no visible horizon. Leave room for text and Gyro. Keep leaves off the rings. Omit clouds, rays and stars.
 - **One Gyro.** The animated Gyro is the only mark on Home. Keep the clock, settings and search together at upper right. Omit the additional mark and wordmark in that group. Reserve the Cormorant Garamond wordmark for brand lockups. Replacing the installed app icon is a separate decision.
+- **Typography.** Use Outfit for the full interface, including headings, filenames, dialogs and Gyro replies. Reserve Cormorant Garamond for the Crux Garden wordmark. Use the shared Plasma type sizes to distinguish headings from controls. Check the narrow Atlas sidebar and the Installer at display scale.
 - **Buttons and focus.** Use the [shared frosted controls](../../../../apps/home-desktop/ControlFrost.qml) in Home, the OS menu and the Installer. A muted fill and legible label identify an action. Reserve the thin outline for the button that Enter or remote Select will activate. Resting, hovered and saved choices stay borderless unless focused. A checkmark identifies the saved choice as focus moves. Keep the Library outline where it is the only way to see which cover a remote will open. Test the control text against its fill at 4.5 to 1 or better in both lighting modes.
 - **Labels.** Write “OS Preview” as one phrase. Avoid decorative separators. Use a pipe instead of a slash when separating distinct navigation levels or shortcut groups.
 
@@ -76,7 +77,7 @@ These values describe the earlier 1280 × 800 layout study. Its field colors are
 | Surface | `#122626B3` over the field, hairline `#B5EBD826`, roughly 25 px backdrop blur and 30 px panel corners. Round the ends of dock controls. |
 | Pearl rim | Around 1.35 px on key controls, 2 px selected. Thin mint, straw and lilac reflections, with a small bright catch. Test on light and dark content. |
 | Text | Warm white `#F3F6ED`, secondary `#A5BDB7`, mint `#A5F4DC`, amber attention `#F6D796`. Primary action fill `#B0F1DC` with `#092A23` text. |
-| Type | Cormorant Garamond for greetings (87 px), screen titles (66), section titles (45/32) and reading (28). Outfit for controls (19), body (21), secondary text (17) and tracked date labels (15). |
+| Type | The earlier mockups used serif headings. Follow the current typography decision above when implementing these views. |
 | Geometry | Side margins 64–84 px. Header 32 px from top, 52 px mark. Home search 435 px wide. Hero Gyro in a 375 px square, center near 73% across and 42% down. Dock 42 px from bottom. |
 | Controls | Approximately 50 px high in this study. Check actual hit areas and focus order with touch, keyboard, remote and controller. |
 

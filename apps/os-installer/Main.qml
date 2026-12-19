@@ -310,8 +310,7 @@ Window {
                 }
                 LabelText {
                     y: 35
-                    font.family: wordmark
-                    font.pixelSize: 44
+                    font.pixelSize: 37
                     text: ({
                             check: "Checking release",
                             choose: "Prepare your drive",

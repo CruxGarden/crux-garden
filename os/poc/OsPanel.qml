@@ -83,7 +83,7 @@ Item {
             anchors.centerIn: parent; spacing: 13
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter
-                font.family: wordmarkFamily; font.pixelSize: 33
+                font.pixelSize: 28
                 text: panel.confirmation ? panel.actions[panel.confirmation] + "?" : "Crux Garden OS"
             }
             Caption {

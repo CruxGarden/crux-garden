@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Native typography](docs/projects/home/design/README.md#decisions-to-carry-forward).** Home, Atlas, Files, the OS menu and Installer use Outfit for interface text. Reserve Cormorant Garamond for the Crux Garden wordmark.
+
 **December 18 · Atlas tag graphs.** [Choose a tag](apps/home-desktop/README.md#navigate-by-tag) to place it in the center and bring matching Cruxes together in 2D or 3D. Preserve original placement. The graph keeps up to 144 matches in view together, with 24 per list page and access to later groups. This is a Qt feature.
 
 **December 18 · [Plasma listening studies](docs/projects/home/design/README.md#plasma-ambience).** Preserve Afterglow as the gentle pad. Audition Hush as a closed-mouth hum under natural sounds. At Midnight it should be barely present. Blend over local hours and keep the soundscape independent of Gyro. The original synthesis scripts are available for experiments. No change to app playback.

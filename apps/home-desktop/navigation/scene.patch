@@ -252,7 +252,7 @@
 +            gardenNav.change(false,nameInput.text)
 +            close()
 +        }
-+        Label { text: "New Garden"; font.family: wordmarkFamily; font.pixelSize: win.sky.coverSize }
++        Label { text: "New Garden"; font.pixelSize: win.sky.coverSize }
 +        Rectangle {
 +            y: 43; width: parent.width; height: 42; radius: height/2; color: win.finishColors.inset
 +            TextInput {
@@ -333,7 +333,7 @@
 +                    x: tile.index===0 ? 31 : 19; y: tile.index===0 ? 76 : 88
 +                    width: parent.width-2*x; elide: Text.ElideRight
 +                    text: tile.card.title || "Untitled"
-+                    font.family: wordmarkFamily; font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
++                    font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
 +                }
 +                Rectangle {
 +                    anchors.fill: parent; visible: win.libraryIndex===tile.index
@@ -365,7 +365,7 @@
 +            Label {
 +                x: 31; y: parent.height/2-37; width: parent.width-2*x
 +                text: destinations.page.item?.title || ""; elide: Text.ElideRight
-+                font.family: wordmarkFamily; font.pixelSize: win.sky.featureSize
++                font.pixelSize: win.sky.featureSize
 +            }
 +            Label {
 +                x: 34; y: parent.height/2+33

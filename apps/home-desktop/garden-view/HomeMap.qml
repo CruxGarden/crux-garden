@@ -369,7 +369,7 @@ GardenView {
             text:atlas.inTopic && atlas.hits ?
                 atlas.hits.total.toLocaleString(Qt.locale(),"f",0)+(atlas.hits.total===1?" Crux":" Cruxes") :
                 atlas.selected.title || "Atlas"
-            font.family:atlas.mood.display; font.pixelSize:32
+            font.pixelSize:atlas.mood.type.titleSize
         }
         Action {
             id:tagButton; objectName:"atlasTags"; y:56; height:38; anchors.right:parent.right; anchors.rightMargin:14
@@ -511,7 +511,7 @@ GardenView {
             spacing:12
             Caption {
                 text:mark.base===atlas.revision?"Mark version":"Note changed. Reopen to mark."
-                font.family:atlas.mood.display; font.pixelSize:26; height:36; width:parent.width
+                font.pixelSize:atlas.mood.type.topicTitle; height:36; width:parent.width
             }
             C.TextField {
                 id:labelInput; objectName:"growthTitle"; width:parent.width; height:46
@@ -550,7 +550,7 @@ GardenView {
         contentItem:Column {
             spacing:8
             Caption {
-                width:parent.width;height:34;font.family:atlas.mood.display;font.pixelSize:28
+                width:parent.width;height:34;font.pixelSize:atlas.mood.type.topicTitle
                 text:version.confirming?"Restore this version?":version.current?"Current note":atlas.selected.title || "Growth"
             }
             Caption {
