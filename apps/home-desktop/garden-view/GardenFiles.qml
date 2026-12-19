@@ -76,10 +76,14 @@ Item {
     property var atlasReturn:null
     readonly property bool canShowAtlas:!host.navigator && host.embedded && host.homeScene.linked &&
             !fixedClock && !trash && !selecting && !importing && !busy && !offline && !externalChange
+    function shelfPosition(slot=shelf.currentIndex) {
+        const entry={id:host.currentId,start:page?.start || 0,filter:filterKey}
+        captureShelf(entry,slot)
+        return entry
+    }
     function showInAtlas(i) {
         if (!canShowAtlas || !rows[i] || Lib.hidden(rows,i)) return
-        const entry={id:host.currentId,start:page?.start || 0,filter:filterKey}
-        captureShelf(entry,items.indexOf(i))
+        const entry=shelfPosition(items.indexOf(i))
         host.homeScene.openMap(false,rows[i].id)
         if (host.homeScene.mapOpen) atlasReturn=entry
         else toast("Atlas is busy. Try again.")

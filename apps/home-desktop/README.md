@@ -542,8 +542,16 @@ FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-photos.cjs "
 The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation` and links photo 437 to two test records, Mira and Planning the trip. It exercises the following actions.
 
 - Inspect 20 photos in Meta using Down without changing the route or adding visits. Ignore a delayed error and an older image.
+- Open one of the previews. Use Back to recover Meta and its selection, Forward to reopen the same item, then Back again. Verify that one Open added just one visit.
+- Open the linked conversation and come back to Graph. Also open from page two of the vacation tag and recover the same result and scroll offset.
 - Enter Atlas from Camera and from the tag results. Follow the links and use Back three times. Check identity, keyboard focus, vertical position and the next Down key.
 - Repeat while duplicating ten earlier images in name order and while moving the original to Trash. Check that photo 438 takes its place after removal. The test undoes the changes, leaving the duplicate records in Trash. Use a fresh trial after interruption.
+- Open a linked record, move the originating photo to Trash while outside Atlas, then go Back. Verify that the old graph and preview stay closed. Undo the removal.
+
+Run the same photo check separately with the following options.
+
+- For keyboard coverage, set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software` and add `--atlas-keys`. Qt Test sends Back, Forward and Alt+Left to the window. Run the visible check without this option to exercise the onscreen controls. A physical remote still needs testing.
+- For [frame timings](../../docs/projects/home/import-readiness.md#files-graph-labels), keep the window visible, omit `--atlas-grabs` and add `--atlas-photo-frames`. This replaces the navigation test with five seconds of 3D movement in Camera. Record the pixel size, row and visible node counts with the results. Compare the same viewport and refresh rate. The output counts window swaps and intervals above 1/60 second.
 
 The separate [100,000-file check](tests/AtlasImport.h) exercises the same Files to Atlas return with paged, filtered results. These are navigation checks. The grid uses generic artwork and Meta previews the small original image.
 

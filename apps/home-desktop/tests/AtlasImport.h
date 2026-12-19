@@ -5,7 +5,7 @@
 #include <cmath>
 #include <QElapsedTimer>
 #include <QEventLoop>
-#include <QMutex>
+#include "AtlasFrames.h"
 #include <QKeyEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -87,34 +87,14 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             window->grabWindow().save(name+".png");
     };
     capture("Atlas");
-    QElapsedTimer clock;
-    clock.start();
-    QVector<double> swaps;
-    QMutex mutex;
+    AtlasFrames frames(window);
     QObject listener;
-    QObject::connect(window,&QQuickWindow::frameSwapped,&listener,[&]{
-        QMutexLocker guard(&mutex);
-        swaps.push_back(clock.nsecsElapsed()/1.e6);
-    },Qt::DirectConnection);
-    auto reset=[&] { QMutexLocker guard(&mutex); swaps.clear(); };
-    auto report=[&](const char *label) {
-        QMutexLocker guard(&mutex);
-        if (swaps.size()<2) return false;
-        QVector<double> gaps;
-        for (int i=1;i<swaps.size();++i) gaps.push_back(swaps[i]-swaps[i-1]);
-        std::sort(gaps.begin(),gaps.end());
-        qInfo()<<label<<"FPS"<<gaps.size()*1000./(swaps.last()-swaps.first())
-               <<"p95"<<gaps[int(.95*gaps.size())]<<"p99"<<gaps[int(.99*gaps.size())]
-               <<"max"<<gaps.last()<<"over 16.67"
-               <<std::count_if(gaps.begin(),gaps.end(),[](double x){return x>1000./60;})<<"of"<<gaps.size();
-        return true;
-    };
-    reset();
+    frames.reset();
     for (int i=0;i<2;i++) {
         if (!visit("Field recordings 2017") || !visit("Aurora") ||
             !visit("Field recordings 2017") || !visit("Expeditions")) return 114;
     }
-    if (!report("Branch changes")) return 115;
+    if (!frames.report("Branch changes")) return 115;
     for (int dimensions : {3,2}) {
         map.property("switchView").callWithInstance(map,{dimensions});
         spin(700);
@@ -137,11 +117,11 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             }
             ++ticks;
         });
-        reset();
+        frames.reset();
         spin(7100);
         QObject::disconnect(drive);
         qInfo()<<"Interaction updates"<<ticks;
-        if (!ticks || !report(dimensions==3 ? "3D" : "2D")) return 116;
+        if (!ticks || !frames.report(dimensions==3 ? "3D" : "2D")) return 116;
     }
     auto *search=window->findChild<QObject *>("mapSearch");
     if (!search) return 117;

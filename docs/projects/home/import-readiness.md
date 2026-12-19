@@ -52,6 +52,22 @@ An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 
 - macOS `ps` sampled the Qt process and its direct service child roughly every quarter second. CPU uses the change in cumulative CPU time over both motion segments and the view switch. 100% is one core. RSS is resident memory. The simultaneous peak can differ from the sum of the individual peaks. Shared pages may count twice. Filesystem caches, graphics memory, temporary disk use and the rest of the OS are outside this estimate.
 - FPS counts Qt frame swaps during eight branch changes and approximately seven seconds per mode with pan or orbit, zoom and dragging. Frame gaps include occasional misses. The averages do not guarantee uninterrupted 60 FPS. Early 100K and 200K captures lost frame swaps. Those were repeated with the display kept awake. At 800K with a separate test suite running, launch took about 9.7 s and 3D averaged 119.7 FPS. The table uses the repeat after that suite finished.
 
+### Files graph labels
+
+On December 19 the [2,000-photo check](../../../apps/home-desktop/README.md#return-to-a-photo-from-atlas) exposed a problem that the larger, paged library missed. Camera showed 80 pearls beside the Files grid. As each pearl moved, the previous QML binding repeatedly recalculated collisions for all the labels. Qt now groups those requests with `Qt.callLater` and places the labels after updating the delegates. The graph density, label rules and visual effects stayed the same.
+
+Qt 6.9.3 Release, Apple M3 Pro, 1920 × 1080 pixels, about 120 Hz. Each pass drove the same 3D orbit for five seconds. [AtlasFrames](../../../apps/home-desktop/tests/AtlasFrames.h) timed actual window swaps without screen capture. These intervals measure rendering cadence. Input latency, the display panel and other hardware need separate checks.
+
+| Camera split view | Swaps/s | Median ms | p95 ms | Worst ms | Over 16.67 ms |
+|---|---:|---:|---:|---:|---:|
+| Original placement | 2.62 | 373.71 | 417.25 | 417.25 | 15 of 15 |
+| Grouped placement | 120.06 | 8.29 | 10.81 | 12.60 | 0 of 600 |
+| Repeat | 120.00 | 8.30 | 11.12 | 12.61 | 0 of 600 |
+
+The timed repeat used 4.71 user and 0.57 system CPU seconds over 10.42 seconds including startup and setup. macOS `time -l` reported 271 MiB maximum resident size and 544 MiB peak footprint. These measure different things and should not be added. This is one trial process measurement, insufficient to estimate total machine RAM requirements.
+
+In the separate 100K run, 3 of 673 branch-change intervals exceeded 16.67 ms (p95 11.69 ms, worst 19.68 ms). The 3D interaction missed 1 of 868 (p95 11.70 ms, worst 19.66 ms) and 2D missed 0 of 840 (p95 11.21 ms, worst 13.74 ms). The two searches reached Qt in 226 and 211 ms including debounce, outside the 100 ms goal. These samples end at model availability, before first visible paint.
+
 ### Where scale hurts
 
 The owner creates temporary SQLite indexes before the first map request. Initially the Qt check missed the opening deadline at 800K and 1M. The old API took 3.63 s at 400K, 11.53 s at 800K, 17.27 s at 1M and 37.02 s at 1.6M. Building the unique identity index after bulk insertion and using the parent index for reachability preserved the ambiguity check and avoided repeated scans of folders. At 1.6M, loading identities including the unique index went from 19.9 s to 5.4 s and the reachability check went from 12.1 s to 0.58 s. Peak combined RSS rose from 397 to 418 MiB. The app's 10-second navigation timeout is unchanged.

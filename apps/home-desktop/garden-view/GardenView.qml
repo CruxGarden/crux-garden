@@ -27,6 +27,12 @@ Rectangle {
     readonly property real paneReveal: browserMotion.progress
     readonly property real paneSide: sideMotion.progress
     function goBack() { files.back() }
+    function shelfOrigin() { return files.atlasReturn || files.shelfPosition() }
+    function resumeFiles(entry) {
+        if (!entry || entry.id!==currentId || entry.filter!==files.filterKey || files.offline) return false
+        files.atlasReturn=entry
+        return true
+    }
     function checkShortcut() {
         if (files.busy || files.importing) return "waiting"
         if (files.gyroLimit==="off") return !files.searching && files.notice.includes("off") ? "ok" : "Gyro Off"
@@ -669,7 +675,12 @@ Rectangle {
             }
             Connections {
                 target:win
-                function onScreenPointsChanged() { field.refresh() }
+                function onScreenPointsChanged() {
+                    field.refresh()
+                    Qt.callLater(mapArea.placeLabels)
+                }
+                function onHotChanged() { Qt.callLater(mapArea.placeLabels) }
+                function onCurrentChanged() { Qt.callLater(mapArea.placeLabels) }
                 function onTonesChanged() { field.refresh() }
                 function onSearchMatchesChanged() { field.refresh() }
             }
@@ -805,7 +816,11 @@ Rectangle {
             padding:6; z:1600; font.pixelSize:15
             Rectangle { anchors.fill:parent; z:-1; radius:height/2; color:win.mood.selected }
         }
-        readonly property var slotsById: {
+        // A projection moves every pearl. A binding on all their positions
+        // repeats collision testing for each changed x, y and radius. Place
+        // labels once after the delegates have received the whole frame.
+        property var slotsById: ({})
+        function placeLabels() {
             const nodes=[]
             for (let j=0;j<pearls.count;j++) {
                 const n=pearls.itemAt(j)
@@ -813,7 +828,7 @@ Rectangle {
                 nodes.push({id:n.identity,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height,
                             lit:n.lit,previous:n.caption.previous})
             }
-            return Graph.labelSlots(nodes,win.current,win.hot,width,height)
+            slotsById=Graph.labelSlots(nodes,win.current,win.hot,width,height)
         }
         Repeater {
             id:pearls
@@ -829,6 +844,8 @@ Rectangle {
                 readonly property bool over:identity===win.hot
                 readonly property bool group:!!dataRow.garden
                 readonly property bool lit: win.illuminated(identity)
+                onLitChanged:Qt.callLater(mapArea.placeLabels)
+                onSizeChanged:Qt.callLater(mapArea.placeLabels)
                 readonly property bool match: win.searchMatches!==null && win.searchMatches.includes(identity)
                 readonly property alias caption: name
                 property real light: focusNode || over || match ? win.mood.graph.selected :
@@ -854,13 +871,14 @@ Rectangle {
                 Label {
                     id:name
                     readonly property var slot: mapArea.slotsById[node.identity]
+                    onWidthChanged:Qt.callLater(mapArea.placeLabels)
+                    onHeightChanged:Qt.callLater(mapArea.placeLabels)
                     // Stay beside the old pearl while its label fades away.
                     property int previous:-1
                     onSlotChanged: if (slot) {
                         x=slot.dx; y=slot.dy
-                        if (previous!==slot.choice) Qt.callLater(rememberSlot)
+                        previous=slot.choice
                     }
-                    function rememberSlot() { if (slot) previous=slot.choice }
                     opacity: slot ? 1 : 0
                     Behavior on opacity { LightChange {} }
                     visible:opacity>0

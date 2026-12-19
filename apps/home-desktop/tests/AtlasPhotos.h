@@ -1,26 +1,21 @@
 #pragma once
 // Only built into a pinned, disposable trial. Use the real Qt scene and owner.
 #include <cmath>
-#include <QEventLoop>
+#include "AtlasFrames.h"
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
 #include <QSet>
-#include <QKeyEvent>
+#include <QtTest/QTest>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QQuickItem>
-#include <QTimer>
+
 
 inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) {
-    const auto spin=[](int ms) {
-        QEventLoop loop;
-        QTimer::singleShot(ms,&loop,&QEventLoop::quit);
-        loop.exec();
-    };
-    const auto key=[&](int code) {
-        for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
-            QKeyEvent event(type,code,Qt::NoModifier);
-            QCoreApplication::sendEvent(window,&event);
-        }
+    const auto spin=[](int ms) { QTest::qWait(ms); };
+    const auto key=[&](Qt::Key code,Qt::KeyboardModifiers mods=Qt::NoModifier) {
+        QTest::keyClick(window,code,mods);
     };
     const auto capture=[&](QString name) {
         if (QCoreApplication::arguments().contains("--atlas-grabs"))
@@ -50,6 +45,26 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     spin(600);
     auto *shelf=manager->findChild<QQuickItem *>("filesShelf");
     if (!shelf || files.property("items").property("length").toInt()!=2000) return 173;
+    if (QCoreApplication::arguments().contains("--atlas-photo-frames")) {
+        auto graph=files.property("host");
+        if (graph.property("graphReveal").toNumber()<.99) return 228;
+        graph.setProperty("orbit",true);
+        spin(800);
+        AtlasFrames frames(window);
+        QElapsedTimer motion;
+        motion.start();
+        QEventLoop loop;
+        QObject::connect(window,&QQuickWindow::afterAnimating,&loop,[&] {
+            graph.setProperty("yaw",motion.elapsed()*.00065);
+            if (motion.elapsed()>=5000) loop.quit();
+        });
+        QTimer::singleShot(6500,&loop,&QEventLoop::quit);
+        loop.exec();
+        qInfo()<<"Camera Files pixels"<<window->size()*window->devicePixelRatio()
+               <<"rows"<<files.property("items").property("length").toInt()
+               <<"visible nodes"<<graph.property("mapIds").property("length").toInt();
+        return frames.report("Files 3D")?0:229;
+    }
     auto grid=engine.newQObject(shelf);
     auto offset=[&](){
         auto *tile=shelf->property("currentItem").value<QQuickItem *>();
@@ -112,11 +127,82 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
             map.property("backTrail").property("length").toInt()!=0) return 197;
     }
     qInfo()<<"Inspected"<<seen.size()<<"photos with no new visits";
+    spin(400);
     capture("Twenty");
+    // Only the deliberate Open adds a shell visit. A single Back must
+    // recover the active preview, with Forward available in Atlas itself.
+    const auto selected=map.property("previewId").toString();
+    const auto index=rail->property("currentIndex").toInt();
+    // ListView can move its internal origin after recycling delegates.
+    const auto rowY=[&]() {
+        auto *row=rail->property("currentItem").value<QQuickItem *>();
+        return row ? row->mapToItem(rail,QPointF()).y() : -1000.;
+    };
+    const auto railY=rowY();
+    if (railY<0 || railY>=rail->height()) return 207;
+    const auto until=[&](auto ready) {
+        QElapsedTimer wait;
+        wait.start();
+        while (!ready() && wait.elapsed()<5000) spin(15);
+        return ready();
+    };
+    const auto inReader=[&] {
+        return !view.property("mapOpen").toBool() && nav.property("canBack").toBool() &&
+            !nav.property("canForward").toBool() && view.property("headerEnabled").toBool() &&
+            nav.property("page").property("cruxId").toString()==selected;
+    };
+    const auto resumed=[&] {
+        return view.property("mapOpen").toBool() && !nav.property("canBack").toBool() &&
+            nav.property("canForward").toBool() && nav.property("route").toString()==route &&
+            map.property("currentId").toString()==camera && map.property("showPreview").toBool() &&
+            map.property("detail").property("id").toString()==selected &&
+            rail->hasActiveFocus() && rail->property("currentIndex").toInt()==index &&
+            std::abs(rowY()-railY)<=1;
+    };
+    if (nav.property("canBack").toBool() || selected.isEmpty()) return 199;
+    map.property("openSelection").callWithInstance(map);
+    if (!until(inReader)) return 200;
+    spin(400);
+    capture("Opened");
+    const auto backButton=[&]() {
+        auto *back=window->findChild<QQuickItem *>("shellBack");
+        if (!back || !back->isVisible() || !back->isEnabled()) return false;
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,back->mapToScene(back->boundingRect().center()).toPoint());
+        return true;
+    };
+    if (!backButton()) return 208;
+    if (!until(resumed)) {
+        qWarning()<<"Back failed"<<view.property("mapOpen").toBool()<<nav.property("canBack").toBool()
+                  <<nav.property("canForward").toBool()<<map.property("showPreview").toBool()
+                  <<rail->hasActiveFocus()<<index<<rail->property("currentIndex")<<railY<<rowY()<<selected<<map.property("previewId").toString();
+        return 201;
+    }
+    spin(400);
+    capture("Resume");
+    auto *forward=atlas->findChild<QQuickItem *>("atlasForward");
+    if (!forward || !forward->isVisible() || !forward->isEnabled()) return 202;
+    auto button=engine.newQObject(forward);
+    button.property("click").callWithInstance(button);
+    if (!until(inReader)) return 203;
+    spin(400);
+    if (QCoreApplication::arguments().contains("--atlas-keys")) {
+        if (!window->isActive()) return 209;
+        key(Qt::Key_Back);
+        if (!until(resumed)) return 204;
+        spin(400);
+        key(Qt::Key_Forward);
+        if (!until(inReader)) return 205;
+        spin(400);
+        key(Qt::Key_Left,Qt::AltModifier);
+        if (!until(resumed)) return 206;
+        qInfo()<<"Simulated Back, Forward and Alt+Left passed";
+    } else if (!backButton() || !until(resumed)) return 210;
+    qInfo()<<"One Open, restored Meta and visible Forward";
+    spin(400);
     map.property("switchView").callWithInstance(map,{3});
     map.property("step").callWithInstance(map,{-1});
     spin(650);
-    if (view.property("mapOpen").toBool()) return 198;
+    if (view.property("mapOpen").toBool() || !view.property("filesOpen").toBool()) return 198;
     for (int pass=0;pass<4;pass++) {
         const bool tagged=pass==1, insert=pass==2, remove=pass==3;
         if (tagged || insert) {
@@ -152,6 +238,45 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         if (detail.property("id").toString()!=photo ||
             !detail.property("image").toString().startsWith("data:image/png;base64,")) return 179;
         capture("Photo437");
+        if (tagged) {
+            auto *field=atlas->findChild<QObject *>("mapSearch");
+            if (!field) return 211;
+            field->setProperty("text","#vacation");
+            if (!until([&]{return map.property("inTopic").toBool();})) return 212;
+            map.property("turnPage").callWithInstance(map,{1});
+            spin(400);
+            rail->forceActiveFocus(Qt::TabFocusReason);
+            rail->setProperty("currentIndex",16);
+            auto list=engine.newQObject(rail);
+            list.property("positionViewAtIndex").callWithInstance(list,{16,1});
+            spin(450);
+            const auto anchor=map.property("results").property(16).property("id").toString();
+            const auto yBefore=rowY();
+            if (anchor.isEmpty() || map.property("detail").property("id").toString()!=anchor ||
+                map.property("paging").property("start").toInt()!=24 || yBefore<0) return 213;
+            key(Qt::Key_Return);
+            if (!until([&]{return view.property("headerEnabled").toBool() &&
+                    nav.property("page").property("cruxId").toString()==anchor;})) return 214;
+            spin(400);
+            if (!backButton() || !until([&]{
+                return view.property("mapOpen").toBool() && map.property("inTopic").toBool() &&
+                    view.property("filesOpen").toBool() && field->property("text")=="#vacation" &&
+                    map.property("paging").property("start").toInt()==24 &&
+                    map.property("detail").property("id").toString()==anchor &&
+                    rail->hasActiveFocus() && rail->property("currentIndex").toInt()==16 &&
+                    std::abs(rowY()-yBefore)<=1;
+            })) {
+                qWarning()<<"Topic return"<<view.property("mapOpen").toBool()<<map.property("inTopic").toBool()
+                       <<field->property("text")<<rail->property("currentIndex")<<yBefore<<rowY();
+                return 215;
+            }
+            spin(400);
+            capture("ResumeTopic");
+            qInfo()<<"Restored page two of the vacation tag at"<<yBefore<<rowY();
+            field->setProperty("text","");
+            spin(350);
+            if (map.property("currentId").toString()!=photo) return 216;
+        }
         map.property("switchView").callWithInstance(map,{3});
         spin(450);
         const auto title=[&]() { return map.property("selected").property("title").toString(); };
@@ -169,6 +294,17 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         capture("Person");
         if (!follow("Planning the trip")) return 181;
         capture("Conversation");
+        if (pass==0) {
+            const auto conversation=map.property("currentId").toString();
+            map.property("openSelection").callWithInstance(map);
+            if (!until([&]{return view.property("headerEnabled").toBool() &&
+                    nav.property("page").property("cruxId").toString()==conversation;})) return 217;
+            spin(400);
+            if (!backButton() || !until([&]{return view.property("mapOpen").toBool() &&
+                    map.property("backTrail").property("length").toInt()==2 &&
+                    map.property("available").toBool() && title()=="Planning the trip";})) return 218;
+            spin(400);
+        }
         const auto back=[&]() {
             auto *button=atlas->findChild<QQuickItem *>("atlasBack");
             if (!button || !button->isVisible() || !button->isEnabled()) return false;
@@ -208,5 +344,35 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 190;
     if (files.property("items").property("length").toInt()!=2000 ||
         rowAt(436).property("id").toString()!=photo) return 191;
+    // Drop the source while another authorized item is open. History
+    // must not re-display the old graph, highlighted item or image.
+    shelf->forceActiveFocus(Qt::TabFocusReason);
+    shelf->setProperty("currentIndex",436);
+    key(Qt::Key_B);
+    if (!until([&]{return view.property("mapOpen").toBool() && map.property("available").toBool() &&
+            map.property("currentId").toString()==photo;})) return 219;
+    map.property("switchView").callWithInstance(map,{0});
+    const auto neighbors=map.property("results");
+    for (int i=0;i<neighbors.property("length").toInt();i++) {
+        if (neighbors.property(i).property("title").toString()=="Mira")
+            map.property("highlight").callWithInstance(map,{neighbors.property(i)});
+    }
+    if (!until([&]{return map.property("detail").property("title").toString()=="Mira";})) return 220;
+    map.property("openSelection").callWithInstance(map);
+    if (!until([&]{return view.property("headerEnabled").toBool() &&
+            nav.property("page").property("item").property("title").toString()=="Mira";})) return 221;
+    if (!mutate("trash",files.property("items").property(436).toInt(),QJSValue::NullValue)) return 222;
+    if (!until([&]{return !nav.property("busy").toBool() && view.property("headerEnabled").toBool();}) ||
+        !backButton()) return 223;
+    if (!until([&]{return nav.property("route").toString()==route &&
+            nav.property("canForward").toBool() && !map.property("loading").toBool();})) return 224;
+    spin(550);
+    if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool() ||
+        !map.property("detail").isNull() || map.property("currentId").toString()==photo) return 225;
+    const auto remaining=map.property("rows");
+    for (int i=0;i<remaining.property("length").toInt();i++)
+        if (remaining.property(i).property("id").toString()==photo) return 226;
+    if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 227;
+    qInfo()<<"Removed origin stayed closed on Back";
     return 0;
 }

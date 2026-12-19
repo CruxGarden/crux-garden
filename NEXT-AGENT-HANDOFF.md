@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 19 · Open and return across the desktop shell.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). Open from Atlas into a detail page, then use Back and Forward. Qt attaches a temporary return position to the accepted visit, refreshes the branch before reopening and restores the Meta selection, Graph trail or tag result page. The Files graph now groups collision checks for all moving labels.
+
+**Desktop evidence.** The isolated 2,000-PNG trial passed the original four trips from Files and a deliberate Open after twenty previews. Verified the visible controls, then simulated Back, Forward and Alt+Left offscreen. Page two of the vacation tag returned at the same 135 px offset. Removing the originating photo during a shell visit kept the graph closed on Back. Both the offscreen device check and local ad hoc Mac package passed. Root verification, 31 Python tests and 170 owner and browser tests passed.
+
+**Performance.** On one M3 Pro at 1920 × 1080 the Camera split view rose from 2.62 to 120 swaps/s with the same 80 pearls. Two five-second runs had no gaps above 16.67 ms. At 100K, Atlas restored the tag, camera, search and filtered Files page. Four intervals over budget across three motion checks. Two searches reached the model in 226 and 211 ms including debounce. Investigate the variability against previous sub-100 ms runs.
+
+[Photo check](apps/home-desktop/README.md#return-to-a-photo-from-atlas) and [measurements](docs/projects/home/import-readiness.md#files-graph-labels).
+
+**Next.** Continue the desktop MVP before Parity. Measure search through the first visible result, implement saved identities in the UI and check paired revocation. Finish search scopes, private history safeguards, overlapping requests, independent panes and hardware input. Retain the 2,000-photo and 100K regressions. No merge or release.
+
 **December 19 · Back to photo 437.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). In Qt Files use **Show in Atlas** or press **B** on a tile. The visible Back control retraces links, then returns to the same filtered grid, keyboard focus and scroll offset. Files keeps the identity and two neighbors while Atlas is open. Late preview failures during the selection delay no longer mark the next item unavailable.
 
 **Desktop evidence.** The 2,000-PNG Release trial on M3 Pro passed four trips from Files through photo 437, Mira and Planning the trip. Three Back presses restored the grid at 64 logical pixels from the top, and Down worked. The same identity moved from tile 437 to 447 after ten earlier copies. Sending 437 to Trash returned focus to photo 438. Both mutations were undone. The vacation route was a tag filter. The person and conversation were linked test records. The Files grid still uses generic covers. Meta inspected 20 real fixture images without adding visits and ignored a simulated late error and old image. Before the fix the trial stopped at 177 (no entry from Files) and 195 (old error during preview delay).

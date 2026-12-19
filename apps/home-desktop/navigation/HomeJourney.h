@@ -411,7 +411,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const auto section=nav.page()["role"].toString();
     if (!at({},"Apps")) return 143;
     capture("TrailApps.png");
-    if (!call("backHome") || !settled(1) ||
+    if (!call("backHome") || !wait([&] {
+        return view.property("mapOpen").toBool() && revealed(atlas)==1 &&
+               map.property("currentId").toString()==ids["apps"].toString() && nav.canForward();
+    })) return 211;
+    map.property("dismissed").callWithInstance(map);
+    if (!wait([&]{return revealed(atlas)==0;}) || !settled(1) ||
         nav.page()["cruxId"].toString()!=note || !call("openDestination")) return 61;
     if (!wait([&]{
         auto pane=window->findChild<QObject *>("homeFiles");

@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QLockFile>
 #include <QProcess>
 #include <QRegularExpression>
@@ -24,14 +25,35 @@ class GardenNavigation final : public QAbstractListModel {
     Q_PROPERTY(bool canForward READ canForward NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(QString route READ route NOTIFY changed)
+    Q_PROPERTY(QVariantList backKeys READ backKeys CONSTANT)
+    Q_PROPERTY(QVariantList forwardKeys READ forwardKeys CONSTANT)
+    static QVariantList historyKeys(QKeySequence::StandardKey action, Qt::Key hardware, Qt::Key arrow) {
+        // Avoid registering the same shortcut twice on platforms where
+        // Alt+Arrow is already one of the standard bindings.
+        auto keys = QKeySequence::keyBindings(action);
+        keys.append(QKeySequence(hardware));
+        keys.append(QKeySequence(Qt::AltModifier | arrow));
+        QVariantList result;
+        for (const auto &key : keys) {
+            auto text = key.toString(QKeySequence::PortableText);
+            if (!text.isEmpty() && !result.contains(text)) result.append(text);
+        }
+        return result;
+    }
+    QVariantList backKeys() const { return historyKeys(QKeySequence::Back, Qt::Key_Back, Qt::Key_Left); }
+    QVariantList forwardKeys() const { return historyKeys(QKeySequence::Forward, Qt::Key_Forward, Qt::Key_Right); }
     struct Visit {
         QString route, after, focus;
         bool contents = false, chooseParent = false;
         QString filesIntent;
+        // Bounded, in-memory return position. Never add this to a URL or
+        // send it to the owner along with the route.
+        QJsonObject atlas;
     };
     enum Mode { Push, Replace, Back, Forward };
     QList<Visit> past, future;
     Visit current, requested;
+    QJsonObject pendingOrigin;
     Mode mode = Replace;
     int choiceStart = 0;
     QJsonArray rows, shortcuts;
@@ -90,7 +112,7 @@ class GardenNavigation final : public QAbstractListModel {
     }
     static QString home(QString id) { return "/home?garden=" + id; }
     static QString detail(QString id, QString garden) { return "/c/" + id + "?garden=" + garden; }
-    void request(Visit visit, Mode action) {
+    void request(Visit visit, Mode action, QJsonObject origin = {}) {
         if (!connected || edit)
             return;
         QJsonObject query{{"op", "open"}};
@@ -100,6 +122,7 @@ class GardenNavigation final : public QAbstractListModel {
             query.insert("after", visit.after);
         mode = action;
         requested = visit;
+        pendingOrigin = origin;
         staged = {};
         message.clear();
         pending = send(query);
@@ -124,7 +147,7 @@ class GardenNavigation final : public QAbstractListModel {
         if (packet["event"] == "invalidate") {
             if (!connected) return;
             if (!staged.isEmpty())
-                request(requested, mode);
+                request(requested, mode, pendingOrigin);
             else if (pending || edit)
                 dirty = true;
             else
@@ -166,7 +189,7 @@ class GardenNavigation final : public QAbstractListModel {
         timeout.stop();
         if (dirty) {
             dirty = false;
-            request(requested, mode);
+            request(requested, mode, pendingOrigin);
             return;
         }
         auto status = result["status"].toString();
@@ -238,7 +261,7 @@ class GardenNavigation final : public QAbstractListModel {
             result.insert("tab", tab);
             if (tab == 1 && !requested.after.isEmpty() && result["items"].toArray().isEmpty()) {
                 requested.after.clear();
-                request(requested, mode);
+                request(requested, mode, pendingOrigin);
                 return;
             }
         } else
@@ -246,6 +269,7 @@ class GardenNavigation final : public QAbstractListModel {
 #ifdef HOME_SERVICE
         if (!result["role"].toString().isEmpty() && !result["cruxId"].toString().isEmpty()) {
             pending = 0;
+            pendingOrigin = {};
             emit changed();
             emit launchView(result["role"].toString(),requested.filesIntent);
             return;
@@ -330,11 +354,11 @@ public:
     }
 #endif
     QVariantMap destinations() const { return catalog.toVariantMap(); }
-    Q_INVOKABLE void visit(QString id, bool garden, QString filesIntent = {}) {
+    Q_INVOKABLE void visit(QString id, bool garden, QString filesIntent = {}, QJsonObject origin = {}) {
         if (busy()) return;
         Visit target{garden ? home(id) : "/c/"+id};
         target.filesIntent=filesIntent;
-        request(target,Push);
+        request(target,Push,origin);
     }
     // Browsing quickly may supersede an inspection, never a map operation.
     Q_INVOKABLE int inspectCrux(QString id, QString revision) {
@@ -374,17 +398,22 @@ public:
             future.append(current);
             past.removeLast();
         }
-        if (mode == Forward) {
-            past.append(current);
-            future.removeLast();
-        }
-        if (mode == Push && !same) {
+        if (mode == Forward || (mode == Push && (!same || !pendingOrigin.isEmpty()))) {
+            // Attach the origin only after the new destination was accepted.
+            // Cancellation and superseded requests must leave history alone.
+            current.atlas = pendingOrigin;
             past.append(current);
             if (past.size() > 128)
                 past.removeFirst();
-            future.clear();
+            if (mode == Forward)
+                future.removeLast();
+            else
+                future.clear();
         }
+        pendingOrigin = {};
         current = requested;
+        const auto restore = current.atlas;
+        current.atlas = {};
         beginResetModel();
         shown = staged;
         staged = {};
@@ -393,6 +422,7 @@ public:
         endResetModel();
         pending = 0;
         emit changed();
+        if (!restore.isEmpty()) emit resumeAtlas(restore);
         if (current.focus.isEmpty())
             return -1;
         for (int i = 0; i < count(); ++i)
@@ -448,6 +478,7 @@ public:
     Q_INVOKABLE void back() {
         if (pending) {
             pending = 0;
+            pendingOrigin = {};
             staged = {};
             timeout.stop();
             emit cancelled();
@@ -459,15 +490,15 @@ public:
         } else if (canBack())
             request(past.last(), Back);
     }
-    Q_INVOKABLE void forward() {
-        if (canForward())
-            request(future.last(), Forward);
+    Q_INVOKABLE void forward(QJsonObject origin = {}) {
+        if (!busy() && canForward())
+            request(future.last(), Forward, origin);
     }
     Q_INVOKABLE void retry() {
         if (!connected)
             start();
         else
-            request(requested, mode);
+            request(requested, mode, pendingOrigin);
     }
     Q_INVOKABLE void nextChoices() {
         if (shown["status"] != "choose")
@@ -497,6 +528,7 @@ public:
 #endif
 signals:
     void changed();
+    void resumeAtlas(QJsonObject origin);
     void mapResult(QJsonObject result);
     void previewResult(QJsonObject result);
     void launchView(QString role, QString filesIntent);

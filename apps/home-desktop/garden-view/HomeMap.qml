@@ -137,7 +137,7 @@ GardenView {
         const y=list.currentItem ? list.currentItem.y-list.contentY : 0
         return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
                 start:branchPage?.start || 0, query:query.text, result:hits?.start ?? lookupOffset,
-                mode:dimensions, meta:showPreview, zoom,panX,panY,yaw,pitch,orbit,overview,
+                mode:dimensions, meta:showPreview, highlighted:!!highlightedId, zoom,panX,panY,yaw,pitch,orbit,overview,
                 pagedRow:finding || !!branchPage?.ids.includes(anchorAt(i)),
                 anchor:anchorAt(i), next:anchorAt(i+1), previous:anchorAt(i-1), y}
     }
@@ -171,16 +171,54 @@ GardenView {
             list.contentY=Math.max(list.originY,Math.min(bottom,row.y-y))
         }
         list.forceActiveFocus(Qt.TabFocusReason)
-        if (showPreview) highlight(results[list.currentIndex])
+        if (showPreview && to.highlighted) highlight(results[list.currentIndex])
     }
     readonly property bool canStep: enabled && visible && available && !reviewing && !marking
     readonly property bool fromFiles:embedded && homeScene.filesOpen
+    property bool resumed:false
+    property var pendingResume:null
+    readonly property bool shellForward:resumed && !!navigation?.canForward && !navigation.busy
+    signal resumeReady(var shelf)
+    signal forwardRequested()
+    function snapshot(shelf) {
+        return {place:position(),trail:backTrail,shelf:shelf}
+    }
+    // Re-read the branch before showing the overlay. Do not let a missing
+    // or newly hidden identity silently turn into the root or an old preview.
+    function resume(state) {
+        pendingResume=state
+        highlightedId=""
+        leaveTopic()
+        query.clear()
+        hits=null
+        lookup.stop()
+        restored.stop()
+        returning=state.place
+        browse(state.place.id,state.place.start)
+    }
+    function finishResume() {
+        const state=pendingResume
+        pendingResume=null
+        if (currentId!==state.place.id || navigation.busy) { returning=null; return }
+        resumed=true
+        backTrail=state.trail
+        forwardTrail=[]
+        const to=state.place
+        switchView(to.mode)
+        if (to.meta) switchView(0)
+        resumeReady(state.shelf)
+        query.text=to.query
+        lookupOffset=to.result
+        returning=to
+        if (inTopic && !branchPage) localTopic(to.result)
+    }
     branchStep: direction=>{
         if (!canStep) return
         const back=direction<0
         const from=back ? backTrail : forwardTrail
         if (!from.length) {
-            if (back && fromFiles) dismissed()
+            if (back && (fromFiles || resumed)) dismissed()
+            else if (!back && shellForward) forwardRequested()
             return
         }
         const to=from[from.length-1]
@@ -207,8 +245,8 @@ GardenView {
         }
         if (returning) list.forceActiveFocus(Qt.TabFocusReason)
     }
-    Shortcut { sequences:[StandardKey.Back]; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
-    Shortcut { sequences:[StandardKey.Forward]; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
+    Shortcut { sequences:atlas.navigation?.backKeys || []; autoRepeat:false; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
+    Shortcut { sequences:atlas.navigation?.forwardKeys || []; autoRepeat:false; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
     function jump(id) {
         if (!available) return
         returning=null
@@ -216,6 +254,7 @@ GardenView {
         if (id!==currentId || finding) {
             backTrail=backTrail.concat(position()).slice(-50)
             forwardTrail=[]
+            resumed=false
         }
         query.clear()
         if (branchPage) browse(id)
@@ -291,6 +330,7 @@ GardenView {
         jump(id)
     }
     function begin(id,search) {
+        resumed=false; pendingResume=null
         returning=null
         backTrail=[]; forwardTrail=[]
         highlightedId=""
@@ -495,7 +535,11 @@ GardenView {
                     atlas.restoreVisit()
                 } else if (atlas.revision!==data.revision) atlas.refreshBranch()
             }
-            else if(data.nodes) { atlas.showGraph(data); atlas.restoreVisit() }
+            else if(data.nodes) {
+                atlas.showGraph(data)
+                if (atlas.pendingResume) atlas.finishResume()
+                atlas.restoreVisit()
+            }
             else if(data.text!==undefined) {
                 atlas.review=data
                 version.confirming=false
@@ -509,11 +553,12 @@ GardenView {
             } else {
                 if (version.visible) version.close()
                 atlas.returning=null
+                atlas.pendingResume=null
                 atlas.feedback="Contents changed. Reopen Atlas."
             }
         }
         function onChanged() {
-            if(atlas.navigation.error) { atlas.returning=null; atlas.loading=false; atlas.feedback=atlas.navigation.error }
+            if(atlas.navigation.error) { atlas.pendingResume=null; atlas.returning=null; atlas.loading=false; atlas.feedback=atlas.navigation.error }
             else if(atlas.enabled && atlas.available && atlas.navigation.page.revision &&
                     atlas.revision!==atlas.navigation.page.revision) atlas.refreshBranch()
         }
@@ -573,11 +618,11 @@ GardenView {
             anchors.right:parent.right; anchors.rightMargin:14; y:13; spacing:5
             Action {
                 objectName:"atlasBack"; text:"‹"; Accessible.name:"Back"; width:40
-                visible:atlas.backTrail.length>0 || atlas.fromFiles; enabled:atlas.canStep; onClicked:atlas.step(-1)
+                visible:atlas.backTrail.length>0 || atlas.fromFiles || atlas.resumed; enabled:atlas.canStep; onClicked:atlas.step(-1)
             }
             Action {
                 objectName:"atlasForward"; text:"›"; Accessible.name:"Forward"; width:40
-                visible:atlas.forwardTrail.length>0; enabled:atlas.canStep; onClicked:atlas.step(1)
+                visible:atlas.forwardTrail.length>0 || atlas.shellForward; enabled:atlas.canStep; onClicked:atlas.step(1)
             }
         }
         Caption {
