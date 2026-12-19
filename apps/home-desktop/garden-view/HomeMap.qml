@@ -171,8 +171,10 @@ GardenView {
         transform: Translate { y: -atlas.routeOffset }
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { id:exitMap; text:"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
-        Action { text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
-        Action { text:"Home"; onClicked:atlas.inspect(0) }
+        GraphMode { host:atlas }
+        Action { text:"Fit"; visible:atlas.width-atlas.gutter>330; onClicked:atlas.fitAll() }
+        Action { text:"Home"; onClicked:{atlas.inspect(0); atlas.fitAll()} }
+        Action { visible:!atlas.flat && atlas.width-atlas.gutter>435; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
     }
     Rectangle {
         id:rail

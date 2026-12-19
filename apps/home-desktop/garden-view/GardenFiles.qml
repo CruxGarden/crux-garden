@@ -800,9 +800,10 @@ Item {
         y: ui.gap-host.routeOffset
         spacing:6
         Btn { text:"Browse"; visible:!ui.paneShown; onClicked:ui.setMode(ui.small?0:1) }
-        Btn { text:host.paused?"Play":"Pause"; onClicked:host.paused=!host.paused }
-        Btn { text:"Orbit"; visible:ui.stageWidth>420;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
-        Btn { text:"Reset"; hint:"Reset view"; onClicked:host.resetCamera() }
+        GraphMode { host:ui.host; anchors.verticalCenter:parent.verticalCenter }
+        Btn { visible:ui.stageWidth>380; text:host.paused?"Play":"Pause"; onClicked:host.paused=!host.paused }
+        Btn { text:"Fit"; hint:"Fit graph"; onClicked:host.fitAll() }
+        Btn { text:"Orbit"; visible:!host.flat && ui.stageWidth>490;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
     }
     Rectangle {
         z: -1

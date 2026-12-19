@@ -54,6 +54,34 @@ static int observeGarden(QQuickWindow *window) {
     const auto projected = window->property("screenPoints").value<QJSValue>();
     const auto point = projected.property(7);
     click({qRound(point.property("x").toNumber()),qRound(point.property("y").toNumber())});
+    // The installed check covers the camera and owner. Test the actual
+    // mouse grab here, where QtTest can send platform pointer events.
+    auto *graph=window->findChild<QQuickItem *>("homeFiles");
+    if (!graph) return 35;
+    const auto selected=window->property("current").toInt();
+    for (int dim:{3,2}) {
+        if (dim==2) {
+            if (!QMetaObject::invokeMethod(graph,"switchView",Q_ARG(QVariant,QVariant(2)))) return 36;
+            QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(0)));
+        }
+        const auto position=[&] {
+            const auto p=window->property("screenPoints").value<QJSValue>().property(selected);
+            return QPoint(qRound(p.property("x").toNumber()),qRound(p.property("y").toNumber()));
+        };
+        const auto start=position();
+        const QPoint delta(48,27);
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
+        QTest::mouseMove(window,start+delta,20);
+        if (!QTest::qWaitFor([&]{return graph->property("grabbed").toInt()==selected;},500)) {
+            qWarning()<<"Failed to grab"<<dim<<selected<<start<<graph->property("grabbed");
+            return 37;
+        }
+        QMetaObject::invokeMethod(window,"tick",Q_ARG(QVariant,QVariant(0)));
+        const auto actual=position()-start;
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start+delta);
+        if ((actual-delta).manhattanLength()>2 || graph->property("grabbed").toInt()!=-1 ||
+            window->property("current").toInt()!=selected) return 38;
+    }
     puts(QJsonDocument(QJsonObject{{"clicks",trail}}).toJson(QJsonDocument::Compact));
     return 0;
 }

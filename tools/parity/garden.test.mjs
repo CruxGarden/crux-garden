@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const dir = 'apps/home-desktop/garden-view/';
 const rows = JSON.parse(readFileSync(dir + 'sample.json'));
 const g = runInNewContext(readFileSync(dir + 'Map.js', 'utf8') +
-  '\n;({path,tree,edges,canMove,settle,project})');
+  '\n;({path,tree,edges,canMove,simulation,project,frame,pullNode,advance})');
 test('tree is connected and references point to existing Cruxes', () => {
   for (const [id, row] of rows.entries()) {
     if (id) assert.ok(rows[row.parent].garden && row.parent < id);
@@ -20,16 +20,61 @@ test('moves reject the root, cycles, unchanged parents and non-Gardens', () => {
   for (const [a,b] of [[0,1],[6,10],[6,6],[2,1],[2,7]]) assert.equal(g.canMove(rows,a,b),false);
   assert.ok(g.canMove(rows,2,11));
 });
-test('the 3D layout is repeatable and an orbit changes depth', () => {
-  const points = g.settle(rows);
-  assert.deepEqual(points, g.settle(rows));
-  for (let i=0;i<80;i++) {
-    const view = g.project(points, i/12, .3, 1, 500, 400, i/10, 0, 0);
-    assert.ok(view.every(p => Number.isFinite(p.x+p.y+p.z) && p.k>0));
-    assert.equal(view[0].x,500);
-    assert.equal(view[0].y,400);
-    if(i===30) assert.notEqual(view[1].z,points[1].z);
+function settled(dim, ids=rows.map((_,i)=>i), edges=g.edges(rows)) {
+  const s=g.simulation(ids,edges,dim);
+  for(let n=0;n<360;n++) g.advance(s,1/60);
+  return s;
+}
+test('both force layouts settle deterministically and stop working when cold', () => {
+  for (const dim of [2,3]) {
+    const layout=settled(dim);
+    assert.deepEqual(layout,settled(dim));
+    assert.equal(g.advance(layout,1/60),false);
+    const view=g.project(layout,1,.3);
+    const bounds=g.frame(view,layout.nodes.map(n=>n.id));
+    assert.ok(bounds.w>50 && bounds.h>50);
+    assert.ok(view.every(p=>Number.isFinite(p.x+p.y+p.z) && p.k>0));
+    if(dim===2) {
+      assert.deepEqual(view,g.project(layout,0,0));
+      assert.ok(view.every(p=>p.z===0 && p.k===1));
+    } else {
+      for(const axis of ['x','y','z']) {
+        assert.ok(Math.max(...layout.nodes.map(p=>p[axis]))>25);
+        assert.ok(Math.min(...layout.nodes.map(p=>p[axis]))<-25);
+      }
+      assert.notEqual(view[1].z,g.project(layout,0,0)[1].z);
+    }
   }
+});
+test('drag pins to the pointer in either view, wakes neighbors and releases without editing',()=>{
+  const before=JSON.stringify(rows);
+  for(const dim of [2,3]) {
+    const layout=settled(dim);
+    const [yaw,pitch,unit]=[.72,-.4,4];
+    const screen=()=>g.project(layout,yaw,pitch);
+    const old=screen()[1], neighbor=screen()[2];
+    g.pullNode(layout,1,45,-74,yaw,pitch,unit*old.k);
+    for(let i=0;i<35;i++) g.advance(layout,1/60);
+    const now=screen()[1];
+    assert.ok(Math.abs((now.x-old.x)*unit-45)<1e-6);
+    assert.ok(Math.abs((now.y-old.y)*unit+74)<1e-6);
+    assert.ok(Math.abs(now.z-old.z)<1e-6);
+    assert.notDeepEqual(neighbor,screen()[2]);
+    layout.held=-1;
+    g.advance(layout,1/60);
+    assert.notDeepEqual(now,screen()[1]);
+  }
+  assert.equal(JSON.stringify(rows),before);
+});
+test('force clock is independent of refresh rate and a pause cannot queue unbounded work',()=>{
+  const make=()=>g.simulation(rows.map((_,i)=>i),g.edges(rows),3);
+  const a=make(),b=make();
+  for(let i=0;i<60;i++) g.advance(a,1/60);
+  for(let i=0;i<120;i++) g.advance(b,1/120);
+  assert.deepEqual(a,b);
+  g.advance(a,60);
+  g.advance(b,.05);
+  assert.deepEqual(a,b);
 });
 test('all leaf selections have artwork, content and a type', () => {
   for (const row of rows.filter(x=>!x.garden)) {
@@ -37,14 +82,6 @@ test('all leaf selections have artwork, content and a type', () => {
     assert.ok(row.type && row.description);
   }
 });
-test('the settled map has significant depth in every direction', () => {
-  const points = g.settle(rows);
-  for (const axis of ['x','y','z']) {
-    assert.ok(Math.max(...points.map(p=>p[axis])) > 100);
-    assert.ok(Math.min(...points.map(p=>p[axis])) < -100);
-  }
-});
-
 const lib = runInNewContext(readFileSync(dir + 'Library.js','utf8') +
   '\n;({valid,change,hidden,members,canNest})');
 test('promotion retains content and only an explicit Garden accepts children',()=>{
@@ -76,15 +113,27 @@ test('manual order, independent layouts and a whole branch in Trash',()=>{
 test('a large Garden keeps the full list while the map bounds visible nodes and links',()=>{
   const many=rows.concat(Array.from({length:997},(_,i)=>({parent:1,title:String(i),uses:[7]})));
   const {neighborhood}=runInNewContext(readFileSync(dir+'Map.js','utf8')+';({neighborhood})');
-  const edges=g.edges(many), points=g.settle(many);
+  const edges=g.edges(many);
   for(const max of [36,80]) {
     const {ids,edges:shown}=neighborhood(many,edges,999,max);
     assert.equal(ids.length,max);
     for(const id of [0,1,7,999]) assert.ok(ids.includes(id));
     assert.ok(shown.every(e=>ids.includes(e.from) && ids.includes(e.to)));
-    const projected=g.project(points,0,0,1,200,200,0,999,.78,ids);
+    const projected=g.project(settled(3,ids,shown),0,0);
     assert.equal(projected.filter(Boolean).length,max);
     assert.ok(ids.every(i=>Number.isFinite(projected[i].x)));
   }
   assert.equal(lib.members(many,1).length,1001);
+});
+
+test('the placement tree matches upstream d3-force-3d in both dimensions',()=>{
+  // Reference 268a55c, link -> charge (theta 0) -> center, decay .0228,
+  // 55 steps. Omit Crux-specific Grafts with their weaker link strengths.
+  const expected=[[2,-95.630845695,-55.833036782,0],[3,-93.503467827,-35.145917506,56.222468579]];
+  for(const [dim,x,y,z] of expected) {
+    const s=g.simulation(rows.map((_,i)=>i),g.edges(rows).filter(e=>!e.link),dim);
+    for(let i=0;i<55;i++) g.advance(s,1/60);
+    const p=s.points[7];
+    assert.ok(Math.hypot(p.x-x,p.y-y,p.z-z)<1e-6);
+  }
 });

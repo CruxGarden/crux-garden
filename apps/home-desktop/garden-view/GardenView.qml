@@ -45,9 +45,9 @@ Rectangle {
         rule:embedded ? homeScene.rule : Qt.alpha(finishColors.nightSelectedInk,.22),
         radius:Palette.daylight.sheetRadius,
         graph: {
-            selected:1, child:.86, context:.22,
-            branch:.77, thread:.17, reference:.44,
-            depthFloor:.72, focusScale:1.3, seconds:Palette.daylight.chatSeconds
+            selected:1, child:.94, context:.39,
+            branch:.84, thread:.32, reference:.44,
+            veil:.27, depthFloor:.78, focusScale:1.3, seconds:Palette.daylight.chatSeconds
         },
         colors:[sw[5],"#68dccc","#b5a0fc","#ffab89","#87c5ff","#e5c573"],
         family:outfitFamily, display:wordmarkFamily, speed:.145, fade:220
@@ -92,49 +92,113 @@ Rectangle {
     readonly property var edges: nearbyMap.edges
     readonly property var mapIds: nearbyMap.ids
     readonly property var relations: edges.filter(e=>e.link && (e.from===current || e.to===current))
-    property var points: []
-    property string geometry:""
-    function updateGeometry() {
-        const key=rows.map(r=>r.parent+(r.trashed?"x":"")).join(",")
-        if (geometry===key) return
-        geometry=key
-        points=Graph.settle(rows,navigator?[]:points)
-    }
-    onRowsChanged:if (points && rows) updateGeometry()
+    // A view owns two independent, transient layouts. A drag is never a
+    // placement command. The service remains the sole owner of the model.
+    property int dimensions: 3
+    readonly property bool flat: dimensions===2
+    property var space: null
+    property var plane: null
+    readonly property var layout: flat ? plane : space
+    property int grabbed: -1
     property bool orbit: false
-    property real yaw: navigator ? -.42 : 0
-    property real pitch: navigator ? .23 : 0
+    property real yaw: 0
+    property real pitch: 0
+    property real turnX: 0
+    property real turnY: 0
     property Item sidePanel: fileMode ? files.sidePanel : side
-    property bool manualCamera: false
-    property real framingX: 0
-    property real framingY: 0
+    property bool overview: false
+    property var pivot: null
+    property real unit: 1
+    property bool oriented:false
+    property bool movingView: false
+    property bool dirty: true
+    property var bounds: null
+    readonly property string geometry: JSON.stringify([
+        mapIds.map(i=>[i,rows[i]?.id]), edges.map(e=>[e.from,e.to,e.link])
+    ])
+    property string built: ""
+    function updateGeometry() {
+        if (built===geometry && layout) return
+        if (built!==geometry) {
+            releaseNode()
+            built=geometry
+            plane=space=null
+        }
+        const seed=flat && space ? Graph.project(space,yaw,pitch) : null
+        const next=Graph.simulation(mapIds,edges,dimensions,seed)
+        // Start beyond the tightly packed initial spiral. Let the rest
+        // converge in real time, except in fixed captures and reduced motion.
+        const warm=immediate || paused ? 120 : 55
+        for (let n=0;n<warm;n++) Graph.stepForce(next)
+        if (!flat && !oriented && mapIds.length>1) {
+            const start=Graph.opening(next,(width-gutter)/Math.max(1,height-150))
+            yaw=start.yaw
+            pitch=start.pitch
+            oriented=true
+        }
+        if (flat) plane=next
+        else space=next
+        bounds=null
+        dirty=true
+    }
+    function switchView(d) {
+        if (dimensions===d || (d!==2 && d!==3)) return
+        const wasOverview=overview
+        stopOrbit()
+        releaseNode()
+        dimensions=d
+        updateGeometry()
+        if (wasOverview) fitAll()
+        else resetCamera()
+    }
+    function stopOrbit() {
+        orbit=false
+        turnX=turnY=0
+    }
     function zoomAt(factor,x=centerX,y=centerY) {
         if (!isFinite(factor) || factor<=0) return
-        const next=Math.max(.55,Math.min(3,zoom*factor))
+        const next=Math.max(.3,Math.min(8,zoom*factor))
         if (next===zoom) return
         const ratio=next/zoom
         moveCamera((1-ratio)*x,(1-ratio)*y,ratio)
     }
     function moveCamera(dx,dy,ratio=1) {
-        if (!dx && !dy && ratio===1) return
-        orbit=false
-        // Apply the same transform to the camera and the currently drawn points.
-        // This preserves the gesture anchor even during a selection transition.
-        panX=dx+(centerX+panX+framingX)*ratio-centerX
-        panY=dy+(centerY+panY+framingY)*ratio-centerY
-        framingX=framingY=0
-        manualCamera=true
+        if (grabbed>=0 || (!dx && !dy && ratio===1)) return
+        stopOrbit()
+        panX=dx+(centerX+panX)*ratio-centerX
+        panY=dy+(centerY+panY)*ratio-centerY
         zoom*=ratio
-        screenPoints=screenPoints.map(p=>p && ({
-            x:dx+p.x*ratio, y:dy+p.y*ratio, z:p.z, k:p.k
-        }))
+        dirty=true
     }
-    function resetCamera(resetAngle=true) {
-        manualCamera=false
-        framingX=framingY=0
+    function resetCamera() {
+        stopOrbit()
+        overview=false
         panX=panY=0
-        zoom=current===0?1:(rows[current].garden?1.27:links && relations.length?1.21:1.18)
-        if (resetAngle) { orbit=false; yaw=pitch=0 }
+        zoom=current===0?1:(rows[current]?.garden?1.22:1.15)
+        bounds=null
+        movingView=true
+        dirty=true
+    }
+    function fitAll() {
+        resetCamera()
+        zoom=1
+        overview=true
+    }
+    function dragNode(i,dx,dy) {
+        if (!layout || !layout.points[i] || !screenPoints[i]) return
+        stopOrbit()
+        grabbed=i
+        hot=i
+        Graph.pullNode(layout,i,dx,dy,yaw,pitch,unit*screenPoints[i].k)
+        dirty=true
+    }
+    function releaseNode() {
+        if (layout) layout.held=-1
+        if (grabbed<0) return
+        grabbed=-1
+        hot=-1
+        dirty=true
+        movingView=true
     }
     property real zoom: 1
     property real panX: 0
@@ -157,7 +221,7 @@ Rectangle {
     function tone(i) {
         if (!i || !rows[i]) return tones[0]
         const root=Graph.path(rows,i)[1]
-        return tones[1+Math.floor((root-1)/5)%5]
+        return tones[1+(root-1)%5]
     }
     // The parent field represents placement. A cross-link or a breadcrumb
     // never makes its destination a child. Null means no active query.
@@ -183,7 +247,7 @@ Rectangle {
         const next=Object.assign({},opened)
         for (const n of route) next[n]=true
         opened=next
-        resetCamera(i===0)
+        resetCamera()
         if (fileMode && !navigator) files.selected()
         else { treeFocus.forceActiveFocus(); Qt.callLater(reveal) }
     }
@@ -223,27 +287,76 @@ Rectangle {
         undoStack=undoStack.slice(0,-1)
         relocate(change.id,change.parent)
     }
+    onLinksChanged:{ bounds=null; movingView=true; dirty=true }
+    onYawChanged:dirty=true
+    onPitchChanged:dirty=true
+    onCenterXChanged:dirty=true
+    onCenterYChanged:dirty=true
+    onFitChanged:dirty=true
+    onWidthChanged:dirty=true
+    onHeightChanged:dirty=true
     function tick(delta) {
-        const a=systemStill || delta===0?1:1-Math.exp(-delta/mood.speed)
         if (!paused) seconds+=delta
         if (fileMode && graphReveal===0) return
-        if (fileMode && !mapIds.includes(current)) return
-        if (!paused && orbit && !expanded) yaw+=delta*.13
-        const projected=Graph.project(points,yaw,pitch,fit*zoom,centerX+panX,centerY+panY,
-                                      seconds,current,current===0?0:.78,mapIds)
-        // Keep both endpoints in the reading area when following a reference.
-        if (!manualCamera && links && relations.length && zoom<=1.22) {
-            const ids=[current].concat(relations.map(e=>e.from===current?e.to:e.from))
-            const xs=ids.map(i=>projected[i].x-panX), ys=ids.map(i=>projected[i].y-panY)
-            const w=(width-gutter)*.5-92
-            framingX=Math.min(centerX+w-Math.max(...xs),Math.max(0,centerX-w-Math.min(...xs)))
-            framingY=Math.min(height-257-Math.max(...ys),Math.max(0,118-Math.min(...ys)))
-            for (const i of mapIds) { projected[i].x+=framingX; projected[i].y+=framingY }
-        } else framingX=framingY=0
-        if (screenPoints.length) projected.forEach((p,i)=>{
-            const from=screenPoints[i] || screenPoints[rows[i].parent] || p
-            for (const k of ["x","y","k","z"]) p[k]=from[k]+(p[k]-from[k])*a
-        })
+        if (!mapIds.includes(current)) return
+        updateGeometry()
+        if (!flat && !paused && !expanded) {
+            if (orbit) yaw+=delta*.13
+            else if (Math.abs(turnX)+Math.abs(turnY)>.01) {
+                const decay=Math.exp(-delta*9)
+                yaw+=turnX*(1-decay)/9
+                pitch=Math.max(-1.5,Math.min(1.5,pitch+turnY*(1-decay)/9))
+                turnX*=decay; turnY*=decay
+            }
+        }
+        if (!paused && Graph.advance(layout,delta)) dirty=true
+        if (!dirty && !movingView && delta>0) return
+        dirty=false
+        const projected=Graph.project(layout,yaw,pitch)
+        projected.length=rows.length
+        const roomX=Math.max(110,width-gutter-122)
+        const roomY=Math.max(100,2*Math.min(centerY-86,
+            height-centerY-(navigator ? (width<800 ? Math.min(270,height*.44)+40 : 60) : 115)))
+        if (!bounds) {
+            const all=Graph.frame(projected,mapIds)
+            pivot=overview || current===0 || flat ? null : {
+                nodes:[Object.assign({},layout.points[current])],
+                origin:Qt.point(projected[current].x,projected[current].y)
+            }
+            if (overview || current===0) bounds=all
+            else {
+                // On selection, fit this branch, its way back and any
+                // visible Grafts. Freeze the frame until the next action.
+                const ids=mapIds.filter(i=>directChild(i) || i===current || i===rows[current].parent)
+                if (links) for (const e of relations) ids.push(e.from===current ? e.to : e.from)
+                const local=Graph.frame(projected,ids)
+                const x=.75*local.x+.25*projected[current].x
+                const y=.75*local.y+.25*projected[current].y
+                // Limit the approach on a leaf and leave room for labels.
+                bounds={x,y, w:Math.max(all.w*.64,zoom*(local.w+2*Math.abs(local.x-x))),
+                             h:Math.max(all.h*.64,zoom*(local.h+2*Math.abs(local.y-y)))}
+            }
+        }
+        unit=zoom*Math.min(6*Math.max(.55,fit),roomX/Math.max(1,bounds.w),roomY/Math.max(1,bounds.h))
+        // Orbit around the focused location, never around a distant root.
+        // Capture the pivot, so pulling the selection cannot pull the camera.
+        const aim=pivot ? Graph.project(pivot,yaw,pitch)[current] : null
+        const framingX=unit*((aim ? pivot.origin.x-aim.x : 0)-bounds.x)
+        const framingY=unit*((aim ? pivot.origin.y-aim.y : 0)-bounds.y)
+        const blend=movingView && !immediate && delta>0 && grabbed<0 ?
+            1-Math.exp(-delta/mood.speed) : 1
+        movingView=false
+        for (const i of mapIds) {
+            const p=projected[i]
+            p.x=p.x*unit+centerX+panX+framingX
+            p.y=p.y*unit+centerY+panY+framingY
+            const from=screenPoints[i] || screenPoints[rows[i].parent]
+            if (blend===1 || !from) continue
+            if (Math.abs(p.x-from.x)+Math.abs(p.y-from.y)>.25 || Math.abs(p.z-from.z)>.25) {
+                movingView=true
+                for (const k of ["x","y","k","z"]) p[k]=from[k]+(p[k]-from[k])*blend
+            }
+        }
         screenPoints=projected
     }
     Component.onCompleted: {
@@ -451,6 +564,11 @@ Rectangle {
         property vector4d weatherLight: win.finishColors.light
         fragmentShader: "qrc:/atmosphere.frag.qsb"
     }
+    Rectangle {
+        anchors.fill:parent
+        color:win.mood.well
+        opacity:win.mood.graph.veil*win.graphReveal
+    }
     component Label: Text {
         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:16
         textFormat:Text.PlainText
@@ -498,8 +616,8 @@ Rectangle {
             }
             onRotationChanged:delta=>{
                 const p=centroid.position
-                if (!delta || mapArea.overPanel(p.x,p.y)) return
-                win.orbit=false
+                if (win.flat || win.grabbed>=0 || !delta || mapArea.overPanel(p.x,p.y)) return
+                win.stopOrbit()
                 win.yaw+=delta*Math.PI/180
             }
         }
@@ -508,25 +626,39 @@ Rectangle {
             property real startX
             property real startY
             property bool pan
+            property real lastMove
+            property real vx:0
+            property real vy:0
             acceptedButtons:Qt.LeftButton|Qt.RightButton
             cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
             onPressed: mouse=>{
-                win.orbit=false
+                win.stopOrbit()
+                lastMove=Date.now(); vx=vy=0
                 startX=mouse.x; startY=mouse.y
-                pan=(mouse.modifiers & Qt.ShiftModifier)!==0 || mouse.button===Qt.RightButton
+                pan=win.flat || (mouse.modifiers & Qt.ShiftModifier)!==0 || mouse.button===Qt.RightButton
             }
             onPositionChanged: mouse=>{
                 if (!pressed) return
                 const dx=mouse.x-startX, dy=mouse.y-startY
                 if (pan) win.moveCamera(dx,dy)
                 else {
+                    const now=Date.now(), dt=Math.max(8,now-lastMove)
+                    lastMove=now
                     win.yaw+=dx*.006
-                    win.pitch=Math.max(-1.45,Math.min(1.45,win.pitch-dy*.006))
+                    win.pitch=Math.max(-1.5,Math.min(1.5,win.pitch-dy*.006))
+                    vx=.45*vx+.55*dx*6/dt
+                    vy=.45*vy-.55*dy*6/dt
                 }
                 startX=mouse.x; startY=mouse.y
             }
+            onReleased: {
+                if (!pan && !win.immediate && !win.paused && Date.now()-lastMove<64) {
+                    win.turnX=Math.max(-3,Math.min(3,vx))
+                    win.turnY=Math.max(-3,Math.min(3,vy))
+                }
+            }
             onDoubleClicked:mouse=>{
-                if (!mapArea.overPanel(mouse.x,mouse.y)) win.resetCamera()
+                if (!mapArea.overPanel(mouse.x,mouse.y)) win.fitAll()
             }
             onWheel:event=>{
                 if (mapArea.overPanel(event.x,event.y)) {
@@ -552,10 +684,12 @@ Rectangle {
                 readonly property var edge:win.edges[index] || ({from:0,to:0,link:false})
                 readonly property var p:win.screenPoints[edge.from] || win.screenPoints[0]
                 readonly property var q:win.screenPoints[edge.to] || win.screenPoints[0]
+                readonly property bool hovered:win.hot===edge.from || win.hot===edge.to
                 readonly property bool branch: !edge.link && win.current===edge.from && win.illuminated(edge.to)
                 readonly property bool reference: edge.link && win.links &&
                     (win.current===edge.from || win.current===edge.to)
-                property real light: edge.link ? (reference ? win.mood.graph.reference : 0) :
+                property real light: hovered && (!edge.link || win.links) ? win.mood.graph.selected :
+                    edge.link ? (reference ? win.mood.graph.reference : 0) :
                     branch ? win.mood.graph.branch : win.mood.graph.thread
                 Behavior on light { LightChange {} }
                 readonly property real dist:Math.hypot(p.x-q.x,p.y-q.y)
@@ -576,8 +710,9 @@ Rectangle {
             const nodes=[]
             for (let j=0;j<pearls.count;j++) {
                 const n=pearls.itemAt(j)
-                if (!n || !n.lit || !win.screenPoints[n.index]) continue
-                nodes.push({id:n.index,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height})
+                if (!n || !win.screenPoints[n.index]) continue
+                nodes.push({id:n.index,x:n.x,y:n.y,r:n.size*.68,w:n.caption.width,h:n.caption.height,
+                            lit:n.lit,previous:n.caption.previous})
             }
             return Graph.labelSlots(nodes,win.current,win.hot,width,height)
         }
@@ -602,8 +737,9 @@ Rectangle {
                 Behavior on light { LightChange {} }
                 property real emphasis: focusNode || over || match ? 1 : 0
                 Behavior on emphasis { LightChange {} }
-                readonly property real size:index===0 ? 46*Math.max(.85,win.fit)*Math.sqrt(win.zoom) :
-                    (group?30:15)*Math.max(.72,Math.min(1.65,win.fit*p.k))*(1+emphasis*(win.mood.graph.focusScale-1))
+                readonly property real size:(index===0 ? 29 : group ? 22 : 14)*
+                    Math.max(.76,Math.min(1.65,win.fit*p.k*Math.sqrt(win.zoom)))*
+                    (1+emphasis*(win.mood.graph.focusScale-1))
                 x:p.x; y:p.y
                 z:focusNode?1500:over?1400:600+p.z
                 readonly property real depthLight: Math.max(win.mood.graph.depthFloor,Math.min(1,.86+p.z*.0017))
@@ -620,14 +756,23 @@ Rectangle {
                     id:name
                     readonly property var slot: mapArea.slotsById[node.index]
                     // Stay beside the old pearl while its label fades away.
-                    onSlotChanged: if (slot) { x=slot.dx; y=slot.dy }
+                    property int previous:-1
+                    onSlotChanged: if (slot) {
+                        x=slot.dx; y=slot.dy
+                        if (previous!==slot.choice) Qt.callLater(rememberSlot)
+                    }
+                    function rememberSlot() { if (slot) previous=slot.choice }
                     opacity: slot ? 1 : 0
                     Behavior on opacity { LightChange {} }
                     visible:opacity>0
                     textFormat:Text.PlainText; elide:Text.ElideRight; width:Math.min(implicitWidth,win.width*.28)
                     text:node.dataRow.title
-                    font.pixelSize:node.index===0?20:node.group?17:16
-                    style:Text.Outline; styleColor:win.sw[1]
+                    font.pixelSize:node.focusNode ? 17 : 15
+                    leftPadding:9; rightPadding:9; topPadding:3; bottomPadding:4
+                    Rectangle {
+                        anchors.fill:parent; z:-1; radius:height/2
+                        color:node.focusNode || node.over ? win.mood.selected : win.mood.well
+                    }
                 }
                 MouseArea {
                     id:pick
@@ -636,10 +781,49 @@ Rectangle {
                     y:name.slot ? Math.min(-reach,name.y) : -reach
                     width:(name.slot ? Math.max(reach,name.x+name.width+4) : reach)-x
                     height:(name.slot ? Math.max(reach,name.y+name.height) : reach)-y
-                    hoverEnabled:true; cursorShape:Qt.PointingHandCursor
-                    onEntered:if (!fixedClock) win.hot=node.index
-                    onExited:if (win.hot===node.index) win.hot=-1
-                    onClicked:win.choose(node.index)
+                    // The bounding rectangle also contains empty corners
+                    // beside a long caption. Let other pearls receive them.
+                    containmentMask: QtObject {
+                        function contains(point: point): bool {
+                            const x=point.x+pick.x, y=point.y+pick.y
+                            const distance=x*x+y*y
+                            const caption=name.slot && x>=name.x && x<=name.x+name.width &&
+                                y>=name.y && y<=name.y+name.height
+                            if (!caption && distance>pick.reach*pick.reach) return false
+                            // Overlapping hit slop belongs to the closer center,
+                            // even when the selected node is painted in front.
+                            for (const i of win.mapIds) {
+                                const p=win.screenPoints[i]
+                                if (!p || i===node.index) continue
+                                const d=(node.x+x-p.x)**2+(node.y+y-p.y)**2
+                                if (d<Math.min(distance,21*21)) return false
+                            }
+                            return true
+                        }
+                    }
+                    hoverEnabled:true
+                    cursorShape:pressed && dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                    property point last
+                    property bool dragging:false
+                    onEntered:if (!fixedClock && win.grabbed<0) win.hot=node.index
+                    onExited:if (win.hot===node.index && !dragging) win.hot=-1
+                    onPressed:m=>{
+                        win.stopOrbit()
+                        dragging=false
+                        last=mapToItem(mapArea,m.x,m.y)
+                    }
+                    onPositionChanged:m=>{
+                        if (!pressed || pinch.active) return
+                        const pos=mapToItem(mapArea,m.x,m.y)
+                        const dx=pos.x-last.x, dy=pos.y-last.y
+                        if (!dragging && Math.hypot(dx,dy)<Qt.styleHints.startDragDistance) return
+                        dragging=true
+                        win.dragNode(node.index,dx,dy)
+                        last=pos
+                    }
+                    onReleased:if (dragging) win.releaseNode()
+                    onCanceled:if (dragging) win.releaseNode()
+                    onClicked:if (!dragging) win.choose(node.index)
                     Accessible.role:Accessible.Button
                     Accessible.name:node.dataRow.title
                     Accessible.onPressAction:win.choose(node.index)
@@ -948,8 +1132,9 @@ Rectangle {
                 }
             }
             Chip { visible:win.layoutMode===1; text:"⇄"; hint:"Swap sides"; plain:true; onClicked:win.reversed=!win.reversed }
+            Chip { visible:win.layoutMode!==0; text:win.flat?"3D":"2D"; onClicked:win.switchView(win.flat?3:2) }
             Chip {
-                visible:win.layoutMode!==0 && win.width-win.gutter>625
+                visible:!win.flat && win.layoutMode!==0 && win.width-win.gutter>690
                 text:"Orbit"; chosen:win.orbit; plain:true
                 onClicked:{win.orbit=!win.orbit; if(win.orbit)win.paused=false}
             }
@@ -977,7 +1162,7 @@ Rectangle {
             Label { text:"Exploring the Garden"; font.family:win.mood.display; font.pixelSize:34 }
             Label { text:"Select a pearl or a name to follow its path." }
             Label { text:"Gold threads connect a Crux to the work it uses." }
-            Label { text:"Drag to orbit. Slide two fingers to pan. Pinch to zoom." }
+            Label { text:"Drag a pearl to rearrange. Drag the background to orbit in 3D or pan in 2D." }
             Label { text:"Drag a tree row onto a Garden to move it." }
             Label { text:"All changes stay in this sample until you close it."; color:win.mood.secondary }
             Chip { text:"Got it"; onClicked:help.close() }

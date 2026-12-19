@@ -20,7 +20,9 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 
 Open **Garden Map** from Home or Apps, or **Map** in Library. Press **B** for the same view. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations. Back and Forward retrace visits. Up follows the current parent.
 
-In Garden Map and Files, slide two fingers over the graph to pan, pinch to zoom around the pointer and twist to orbit. A mouse wheel zooms. Drag empty space to orbit or hold Shift while dragging to pan. Direct manipulation pauses automatic orbit. Double-click empty space to reset the camera around the current Crux. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
+In Garden Map and Files choose **3D** to explore depth or **2D** to trace connections on a plane. Switch views to follow the same selection. Drag a pearl to pull on its connections and release it to let them settle. This changes the view only. Use Files to change where a Crux lives.
+
+Drag the background to orbit in 3D or pan in 2D. Slide two fingers, right-drag or Shift-drag to pan in either view. Pinch or roll the wheel to zoom around the pointer. Twist to orbit in 3D. Choose **Fit** or double-click the background to bring the visible neighborhood back into frame. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
 
 The selected pearl has the strongest glow. Its direct children and their connecting lines light up with it. The rest of the graph stays faint and clickable. Hover a pearl to identify it without moving the selection. While searching, matches take the place of the highlighted children.
 

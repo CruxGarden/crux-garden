@@ -243,6 +243,40 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (zoom()<=before) return false;
         auto target=engine.newQObject(graph);
         target.property("resetCamera").callWithInstance(target);
+        // Exercise the same graph on both routes. Pull the selected pearl
+        // in graph coordinates, then check that the selection is intact.
+        const auto drag=[&](int dims) {
+            const auto change=target.property("switchView").callWithInstance(target,{dims});
+            if (change.isError() || target.property("dimensions").toInt()!=dims) return false;
+            if (!wait([&]{return !target.property("movingView").toBool();})) return false;
+            const int current=target.property("current").toInt();
+            const auto xy=[&] {
+                const auto point=target.property("screenPoints").property(current);
+                return QPointF(point.property("x").toNumber(),point.property("y").toNumber());
+            };
+
+            const QPointF delta(48,27);
+            if (dims==2) {
+                const auto points=target.property("screenPoints");
+                for (const auto &id:target.property("mapIds").toVariant().toList())
+                    if (qAbs(points.property(id.toInt()).property("z").toNumber())>.01) return false;
+                capture(graph==atlas ? "Map2D.png" : "Files2D.png",35);
+            }
+            const auto start=xy();
+            target.property("dragNode").callWithInstance(target,{current,delta.x(),delta.y()});
+            call("tick",{1.0/60});
+            const auto actual=xy()-start;
+            const auto held=target.property("grabbed").toInt();
+            target.property("releaseNode").callWithInstance(target);
+            if (held!=current || (actual-delta).manhattanLength()>2 ||
+                target.property("grabbed").toInt()!=-1 || graph->property("currentId")!=identity) {
+                qWarning()<<"Pearl drag failed"<<graph->objectName()<<dims<<held<<current<<start<<actual;
+                return false;
+            }
+            return true;
+        };
+        if (!drag(2) || !drag(3)) return false;
+        target.property("resetCamera").callWithInstance(target);
         return graph->property("currentId")==identity && qAbs(zoom()-before)<.001 &&
                offset().manhattanLength()<1;
     };
@@ -258,6 +292,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const int appChildren=focusCheck(map);
     if (appChildren<1) return 112;
     capture("AppsFocus.png");
+    if (QCoreApplication::arguments().contains("--screenshots")) {
+        map.property("switchView").callWithInstance(map,{2});
+        capture("Apps2D.png",85);
+        map.property("switchView").callWithInstance(map,{3});
+    }
     if (!checkScroll(atlas,"mapNeighbors")) return 114;
     map.property("openSelection").callWithInstance(map);
     if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;

@@ -4,3 +4,4 @@ and Plasma licenses and the font licenses are alongside this notice.
 You may replace the shared libraries with interface-compatible versions
 and reverse engineer the application to debug such modifications.
 The desktop build recipe is in apps/home-desktop in the source archive.
+The native graph ports and upstream licenses are listed in ForceGraph.txt.

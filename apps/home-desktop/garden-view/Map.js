@@ -41,61 +41,99 @@ function edges(rows) {
     return out
 }
 
-// Start on a Fibonacci sphere with no preferred plane. Each relationship
-// acts as a spring, including weaker cross-branch references. A fixed root
-// and deterministic initial conditions make returning to an edit repeatable.
-function settle(rows,prior) {
-    // Preserve the established camera frame as new Cruxes grow from a pearl.
-    if (prior && prior.length) {
-        const next=prior.slice(0,rows.length)
-        for (let i=next.length;i<rows.length;++i) {
-            const p=next[rows[i].parent] || next[0], a=i*2.399963
-            next.push({x:p.x+130*Math.cos(a),y:p.y+130*Math.sin(a),z:p.z+48*Math.sin(2*a)})
+// Port of the D3 engine used by force-graph and 3d-force-graph.
+// Source revisions and notices in ../licenses/ForceGraph.txt. Use the same
+// simulation in both dimensions, with Qt's presentation clock as the timer.
+// Only simulate the rendered neighborhood. Even at 80 pearls a direct sum
+// needs just 3,160 pairs and avoids allocating a tree on the GUI thread.
+function simulation(ids, edges, dimensions, prior) {
+    const flat=dimensions===2, points=[], degree=[]
+    const nodes=ids.map((id,i)=>{
+        const r=10*(flat ? Math.sqrt(i+.5) : Math.cbrt(i+.5))
+        const a=i*Math.PI*(3-Math.sqrt(5)), b=i*Math.PI*20/(9+Math.sqrt(221))
+        const seed=prior && prior[id]
+        const p={
+            id, x:seed ? seed.x : flat ? r*Math.cos(a) : r*Math.sin(a)*Math.cos(b),
+            y:seed ? seed.y : flat ? r*Math.sin(a) : r*Math.cos(a),
+            z:flat ? 0 : seed ? seed.z : r*Math.sin(a)*Math.sin(b),
+            vx:0, vy:0, vz:0
         }
-        for (let i=1;i<next.length;i++) {
-            const p=next[i], b=next[rows[i].parent]
-            const d=Math.hypot(p.x-b.x,p.y-b.y,p.z-b.z)
-            if (d>310) next[i]={x:b.x+(p.x-b.x)*.48,y:b.y+(p.y-b.y)*.48,z:b.z+(p.z-b.z)*.48}
-        }
-        return next
-    }
-    if (rows.length>96) return settle(rows, [{x:0,y:0,z:0}])
-    const springs = edges(rows)
-    const points = rows.map((_,i) => {
-        const a = i*2.399963, z = i ? 1-2*(i-.5)/(rows.length-1) : 0
-        const r = i ? Math.sqrt(1-z*z)*155 : 0
-        return {x:r*Math.cos(a), y:r*Math.sin(a), z:z*155, vx:0,vy:0,vz:0}
+        points[id]=p
+        degree[id]=0
+        return p
     })
-    function pair(a,b,rest,stiffness) {
-        const x=b.x-a.x, y=b.y-a.y, z=b.z-a.z
-        const length=Math.max(.001,Math.sqrt(x*x+y*y+z*z))
-        const force=stiffness ? stiffness*(length-rest) :
-            -4700/(length*length+240)-.24*Math.max(0,95-length)
-        const f=force/length
-        a.vx+=x*f; a.vy+=y*f; a.vz+=z*f
-        b.vx-=x*f; b.vy-=y*f; b.vz-=z*f
+    for (const e of edges) { degree[e.from]++; degree[e.to]++ }
+    const springs=edges.map(e=>{
+        const a=degree[e.from], b=degree[e.to]
+        return {source:points[e.from],target:points[e.to],
+                bias:a/(a+b), strength:(e.link ? .28 : 1)/Math.min(a,b)}
+    })
+    return {nodes,points,springs,flat,alpha:1,held:-1,elapsed:0}
+}
+
+function stepForce(s) {
+    const nodes=s.nodes
+    // Both upstream drag handlers raise alphaTarget to .3 until release.
+    s.alpha+=((s.held<0 ? 0 : .3)-s.alpha)*.0228
+    const charge=(s.flat ? -30 : -60)*s.alpha
+    for (const link of s.springs) {
+        const a=link.source, b=link.target
+        const x=b.x+b.vx-a.x-a.vx, y=b.y+b.vy-a.y-a.vy, z=b.z+b.vz-a.z-a.vz
+        const d=Math.sqrt(x*x+y*y+z*z) || 1
+        const f=(d-30)/d*s.alpha*link.strength
+        const u=f*link.bias, v=f-u
+        b.vx-=x*u; b.vy-=y*u; b.vz-=z*u
+        a.vx+=x*v; a.vy+=y*v; a.vz+=z*v
     }
-    for (let step=0;step<360;++step) {
-        for (let i=1;i<points.length;++i)
-            for (let j=0;j<i;++j) pair(points[i],points[j],0,0)
-        for (const e of springs)
-            pair(points[e.from],points[e.to],e.link?182:e.from?103:171,e.link?.012:.078)
-        for (let i=1;i<points.length;++i) {
-            const p=points[i]
-            p.vx=(p.vx-p.x*.002)*.79
-            p.vy=(p.vy-p.y*.002)*.79
-            p.vz=(p.vz-p.z*.002)*.79
-            p.x+=p.vx; p.y+=p.vy; p.z+=p.vz
+    let cx=0,cy=0,cz=0
+    for (let i=0;i<nodes.length;i++) {
+        const a=nodes[i]
+        cx+=a.x; cy+=a.y; cz+=a.z
+        for (let j=0;j<i;j++) {
+            const b=nodes[j]
+            let x=b.x-a.x, y=b.y-a.y, z=b.z-a.z
+            // Deterministic symmetry break for coincident drops.
+            if (!x && !y && !z) x=1e-6
+            const l=x*x+y*y+z*z
+            const f=charge/(l<1 ? Math.sqrt(l) : l)
+            a.vx+=x*f; a.vy+=y*f; a.vz+=z*f
+            b.vx-=x*f; b.vy-=y*f; b.vz-=z*f
         }
     }
-    // Rotate the settled volume as a unit to frame this sample on first open.
-    const a=-1.54,b=-.69,c=2.16
-    return points.map(p=>{
-        const x=p.x*Math.cos(a)+p.z*Math.sin(a), z=p.z*Math.cos(a)-p.x*Math.sin(a)
-        const y=p.y*Math.cos(b)-z*Math.sin(b)
-        return {x:x*Math.cos(c)-y*Math.sin(c),y:x*Math.sin(c)+y*Math.cos(c),
-                z:z*Math.cos(b)+p.y*Math.sin(b)}
-    })
+    cx/=nodes.length; cy/=nodes.length; cz/=nodes.length
+    for (const p of nodes) {
+        if (p.id===s.held) { p.vx=p.vy=p.vz=0; continue }
+        p.x+=(p.vx*=.6)-cx
+        p.y+=(p.vy*=.6)-cy
+        p.z+=(p.vz*=.6)-cz
+    }
+}
+
+// Step at the same rate on 60 and 120 Hz screens. Never replay an entire
+// suspension on resume. Stop all force work after cooling.
+function advance(s,dt) {
+    s.elapsed+=Math.min(dt,.05)*60
+    let changed=false
+    while (s.elapsed>=1) {
+        s.elapsed--
+        if (s.held<0 && s.alpha<.001) { s.elapsed=0; break }
+        stepForce(s)
+        changed=true
+    }
+    return changed
+}
+
+function pullNode(s,id,dx,dy,yaw,pitch,scale) {
+    // Invert the camera's rotation on the plane through the picked pearl.
+    // Keeping its depth fixed preserves the grab offset even in perspective.
+    if (s.flat) yaw=pitch=0
+    const x=dx/scale, y=dy/scale, z=-y*Math.sin(pitch)
+    const p=s.points[id]
+    p.x+=x*Math.cos(yaw)-z*Math.sin(yaw)
+    p.y+=y*Math.cos(pitch)
+    p.z+=x*Math.sin(yaw)+z*Math.cos(yaw)
+    s.held=id
+    s.alpha=Math.max(s.alpha,.12)
 }
 
 // The browser always lists the full collection. Bound the number of live
@@ -126,41 +164,79 @@ function neighborhood(rows,edges,focus,limit) {
     return {ids:ids.sort((a,b)=>a-b), edges:edges.filter(e=>included[e.from] && included[e.to])}
 }
 
-function project(points, yaw, pitch, scale, cx, cy, time, focus, pull, ids) {
+function project(s, yaw, pitch) {
+    if (s.flat) yaw=pitch=0
     const ca=Math.cos(yaw), sa=Math.sin(yaw), cb=Math.cos(pitch), sb=Math.sin(pitch)
-    const out = new Array(points.length)
-    if (!ids) ids=points.map((_,i)=>i)
-    for (const i of ids) {
-        const p=points[i]
-        const x = p.x*ca + p.z*sa, z = p.z*ca - p.x*sa
-        const y = p.y + (i ? 3*Math.sin(time*.38+i) : 0)
-        const depth = z*cb + y*sb
-        const k = 920/(920-Math.min(520,depth))
-        out[i]={x:x*k*scale, y:(y*cb-z*sb)*k*scale, z:depth, k:k}
+    const out=[]
+    for (const p of s.nodes) {
+        const x=p.x*ca+p.z*sa, z=p.z*ca-p.x*sa
+        const depth=z*cb+p.y*sb
+        const k=270/(270-Math.min(150,depth))
+        out[p.id]={x:x*k, y:(p.y*cb-z*sb)*k, z:depth*3, k}
     }
-    const dx=cx-out[focus].x*pull, dy=cy-out[focus].y*pull
-    for (const i of ids) { out[i].x+=dx; out[i].y+=dy }
     return out
 }
 
-// Work in projected screen coordinates. Reserve the lit pearls first, then
-// their labels in priority order. A faint background pearl can sit behind text.
+// Compute a stable starting frame once. Never chase a moving bounding box
+// during an orbit, drag or zoom.
+function frame(points,ids) {
+    let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity
+    for (const i of ids) {
+        const p=points[i]
+        left=Math.min(left,p.x); right=Math.max(right,p.x)
+        top=Math.min(top,p.y); bottom=Math.max(bottom,p.y)
+    }
+    return {x:(left+right)/2,y:(top+bottom)/2,w:right-left,h:bottom-top}
+}
+
+// Choose one opening angle, before showing the scene. Prefer views in
+// which pearls are individually pickable and the volume fills the viewport.
+// Never change the user's orientation on selection or on a data refresh.
+function opening(s,aspect) {
+    let best={score:-Infinity}
+    const nodes=s.nodes
+    const ids=nodes.map(n=>n.id)
+    for (let k=0;k<24;k++) {
+        const yaw=k*2.399963, pitch=Math.asin((k-12)/14)
+        const view=project(s,yaw,pitch), box=frame(view,ids)
+        const unit=Math.min(aspect/Math.max(1,box.w),1/Math.max(1,box.h))
+        let score=box.w*box.h*unit*unit
+        for (let i=1;i<nodes.length;i++) {
+            const p=view[nodes[i].id]
+            for (let j=0;j<i;j++) {
+                const q=view[nodes[j].id]
+                const d=((q.x-p.x)**2+(q.y-p.y)**2)*unit*unit
+                score-=Math.max(0,1-d/.032)**2
+            }
+        }
+        if (score>best.score) best={score,yaw:yaw%(2*Math.PI),pitch}
+    }
+    return best
+}
+
+// Keep labels off pearls and preserve each side while it still fits during
+// an orbit. The selected name takes precedence over background pearls.
 function labelSlots(nodes, focus, hover, width, height) {
     const priority=n=>n.id===focus ? 0 : n.id===hover ? 1 : 2
     nodes.sort((a,b)=>priority(a)-priority(b) || a.id-b.id)
-    const taken=nodes.map(n=>({x:n.x-n.r,y:n.y-n.r,w:2*n.r,h:2*n.r}))
+    const taken=nodes.map(n=>({x:n.x-n.r,y:n.y-n.r,w:2*n.r,h:2*n.r,dim:n.lit===false}))
     const result={}
     for (const n of nodes) {
+        if (n.lit===false) continue
         const gap=n.r+6, side=n.x<width/2 ? -1 : 1
         const positions=[[-n.w/2,gap],[-n.w/2,-gap-n.h],
                          [side<0 ? -gap-n.w : gap,-n.h/2],
-                         [side<0 ? gap : -gap-n.w,-n.h/2]]
-        for (const [dx,dy] of positions) {
+                         [side<0 ? gap : -gap-n.w,-n.h/2],
+                         [gap,gap],[-gap-n.w,gap],[gap,-gap-n.h],[-gap-n.w,-gap-n.h]]
+        for (let k=-1;k<positions.length;k++) {
+            const choice=k<0 ? n.previous : k
+            if (!positions[choice]) continue
+            const [dx,dy]=positions[choice]
             const x=n.x+dx, y=n.y+dy
             if (x<0 || y<0 || x+n.w>width || y+n.h>height) continue
-            if (taken.some(b=>x<b.x+b.w+4 && x+n.w+4>b.x &&
+            if (taken.some(b=>(!b.dim || priority(n)>1) && x<b.x+b.w+4 && x+n.w+4>b.x &&
                               y<b.y+b.h+4 && y+n.h+4>b.y)) continue
-            result[n.id]={dx,dy}
+            result[n.id]={dx,dy,choice}
             taken.push({x,y,w:n.w,h:n.h})
             break
         }

@@ -10,6 +10,14 @@ Home eases into the full camera movement as the interface recedes for idle explo
 
 ## Route motion
 
+### Finding your place in the Garden
+
+Start with a readable 3D angle. When someone selects a Crux, keep the orientation, move toward the selection and leave the branch and its way back in view. **Fit** brings the visible neighborhood into frame without changing the selected Crux. On the first switch to 2D, seed the planar layout from the projection. Keep the two simulations independent afterwards. A pearl drag adjusts the visualization only. Preserve the actual placement, selection and navigation history.
+
+[Garden View](../../../../apps/home-desktop/garden-view/GardenView.qml) adapts [3d-force-graph](https://github.com/vasturiano/3d-force-graph) and [force-graph](https://github.com/vasturiano/force-graph) for Qt Quick. The [solver](../../../../apps/home-desktop/garden-view/Map.js) uses the D3 link, charge and center forces with a 60 Hz simulation clock. Weaken Graft springs so placement remains legible. Sum charges directly within the 80-pearl limit, 36 in compact Files. Stop the solver after cooling. Keep the native Plasma shaders and retain the complete list. See the [pinned sources and licenses](../../../../apps/home-desktop/licenses/ForceGraph.txt).
+
+### Light and transitions
+
 In Garden Map and Files, let the light follow the selected Crux. Give the selected pearl a soft halo and bring up its immediate children and the lines to them over the Plasma transition interval. Keep ancestors and other branches dim enough to read as context. Let hover reveal one more pearl without moving the camera. Search highlights matches. Reserve room for the selected label first, then hover and child labels. When space runs out, preserve the sidebar as a complete list.
 
 Carry the weather clock and cloud light from Home into both graphs. Rain, wind and flower motion should continue through a route change. Pausing the graph should leave the weather alone. Reduced motion holds the forest still.
