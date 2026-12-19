@@ -33,6 +33,8 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     auto *manager=window->findChild<QObject *>("fileManager");
     if (!manager) return 171;
     auto files=engine.newQObject(manager);
+    if (QCoreApplication::arguments().contains("--ai-off") &&
+        (files.property("gyroAccess").toString()!="off" || files.property("gyroLimit").toString()!="off")) return 170;
     const auto rows=files.property("rows");
     QString camera,photo,next;
     for (int i=0;i<rows.property("length").toInt();i++) {
@@ -230,6 +232,156 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         if (!checkCamera(manager,files.property("host"),false) || !view.property("filesOpen").toBool()) return 118;
         qInfo()<<"Graph pad, zoom, fit, rotation, focus and dismissal passed in Atlas and Files";
         return 0;
+    }
+    if (QCoreApplication::arguments().contains("--atlas-folder")) {
+        auto *desk=window->findChild<QQuickItem *>("atlasWorkspace");
+        auto *search=manager->findChild<QQuickItem *>("filesSearch");
+        if (!desk || !search) return 100;
+        auto workspace=engine.newQObject(desk);
+        const auto click=[](QObject *owner,const char *name) {
+            auto *item=owner->findChild<QQuickItem *>(name);
+            return item && item->isVisible() && item->isEnabled() && QMetaObject::invokeMethod(item,"click");
+        };
+        // Leave a filtered Columns shelf underneath Atlas at an unrelated row.
+        map.property("dismissed").callWithInstance(map);
+        window->resize(1600,920);
+        spin(600);
+        files.property("setMode").callWithInstance(files,{0});
+        spin(500);
+        files.property("layout").callWithInstance(files,{"Columns"});
+        search->setProperty("text","#vacation");
+        spin(500);
+        shelf->forceActiveFocus(Qt::TabFocusReason);
+        shelf->setProperty("currentIndex",137);
+        grid.property("positionViewAtIndex").callWithInstance(grid,{137,1});
+        spin(300);
+        const auto y=offset();
+        const auto original=rowAt(137).property("id").toString();
+        key(Qt::Key_B);
+        if (!until([&]{return view.property("mapOpen").toBool() && map.property("available").toBool() &&
+                map.property("currentId").toString()==original;})) return 101;
+        spin(500);
+        if (!click(desk,"atlasAddPane")) return 102;
+        auto right=workspace.property("currentPane");
+        if (!until([&]{return right.property("currentId").toString()==original && right.property("available").toBool();})) return 103;
+        const auto byTitle=[&](QString name){
+            for (int i=0;i<rows.property("length").toInt();i++)
+                if (rows.property(i).property("title").toString()==name) return rows.property(i).property("id").toString();
+            return QString();
+        };
+        const auto conversation=byTitle("Planning the trip");
+        if (conversation.isEmpty()) return 104;
+        right.property("jump").callWithInstance(right,{conversation});
+        if (!until([&]{return right.property("currentId").toString()==conversation && right.property("available").toBool();})) return 105;
+        right.property("switchView").callWithInstance(right,{0});
+        auto *pane=desk->findChild<QObject *>("secondaryAtlas");
+        auto *links=pane ? pane->findChild<QQuickItem *>("mapNeighbors") : nullptr;
+        if (!links) return 106;
+        links->forceActiveFocus(Qt::TabFocusReason);
+        const auto related=right.property("results");
+        int attachment=-1;
+        for (int i=0;i<related.property("length").toInt();i++)
+            if (right.property("rowId").callWithInstance(right,{related.property(i)}).toString()==photo) attachment=i;
+        if (attachment<0) return 107;
+        right.property("highlight").callWithInstance(right,{related.property(attachment)});
+        const auto inspecting=[&]{return view.property("mapOpen").toBool() &&
+            right.property("currentId").toString()==conversation && right.property("detail").property("id").toString()==photo &&
+            map.property("currentId").toString()==original && workspace.property("activeIndex").toInt()==1;};
+        if (!until(inspecting)) return 108;
+        const auto rename=[&](QString id,QString name) {
+            auto params=engine.newObject();
+            params.setProperty("title",name);
+            for (int i=0;i<files.property("rows").property("length").toInt();i++)
+                if (files.property("rows").property(i).property("id").toString()==id) return mutate("rename",i,params);
+            return false;
+        };
+        const auto replacement=QStringLiteral("Morning at the lake.png");
+        for (int pass=0;pass<2;pass++) {
+            spin(600);
+            capture(pass?"RenamedAttachment":"Attachment");
+            if (pass) {
+                auto *reveal=pane->findChild<QQuickItem *>("showInFolder");
+                key(Qt::Key_Right);
+                key(Qt::Key_Right);
+                if (!reveal || !reveal->hasActiveFocus()) return 109;
+                key(Qt::Key_Select);
+            } else if (!click(pane,"showInFolder")) return 109;
+            const auto located=[&] {
+                const int slot=shelf->property("currentIndex").toInt();
+                return !view.property("mapOpen").toBool() && view.property("filesOpen").toBool() &&
+                    search->property("text").toString().isEmpty() && shelf->hasActiveFocus() && slot>=0 &&
+                    rowAt(slot).property("id").toString()==photo && files.property("host").property("currentId").toString()==camera &&
+                    !files.property("host").property("expanded").toBool();
+            };
+            if (!until(located)) {
+                qWarning()<<"Reveal"<<view.property("mapOpen").toBool()<<shelf->hasActiveFocus()<<shelf->property("currentIndex")
+                          <<files.property("notice").toString()<<files.property("host").property("currentId").toString()<<photo;
+                return 110;
+            }
+            spin(450);
+            capture(pass?"RenamedLocation":"Location");
+            if (!pass) {
+                if (!rename(photo,replacement) || !rename(next,"Photo 0437.png")) return 111;
+                if (!click(manager,"filesBack")) return 112;
+            } else {
+                if (rowAt(436).property("title").toString()!=replacement || rowAt(437).property("id").toString()!=next ||
+                    rowAt(437).property("title").toString()!="Photo 0437.png") return 113;
+                key(Qt::Key_Back);
+            }
+            if (!until(inspecting) || right.property("detail").property("title").toString()!=replacement ||
+                !links->hasActiveFocus() || links->property("currentIndex").toInt()!=attachment) {
+                qWarning()<<"Return"<<pass<<view.property("mapOpen").toBool()<<right.property("currentId").toString()
+                          <<right.property("previewId").toString()<<links->hasActiveFocus()<<links->property("currentIndex");
+                return 114;
+            }
+        }
+        // From the same attachment, distinguish hierarchy, root and Back.
+        right.property("jump").callWithInstance(right,{photo});
+        if (!until([&]{return right.property("available").toBool() && right.property("currentId").toString()==photo;})) return 117;
+        const auto entries=right.property("results");
+        int up=-1;
+        for (int i=0;i<entries.property("length").toInt();i++)
+            if (entries.property(i).property("group").toString()=="Up" &&
+                right.property("rowId").callWithInstance(right,{entries.property(i)}).toString()==camera) up=i;
+        if (up<0) return 118;
+        right.property("selectResult").callWithInstance(right,{entries.property(up)});
+        const auto arrive=[&](const QString &id){return until([&]{
+            return right.property("available").toBool() && right.property("currentId").toString()==id;});};
+        if (!arrive(camera) || !click(pane,"atlasBack") || !arrive(photo)) return 119;
+        const auto home=right.property("rows").property(0).property("id").toString();
+        if (!click(pane,"atlasHome") || !arrive(home) || !click(pane,"atlasBack") || !arrive(photo) ||
+            !click(pane,"atlasBack") || !until(inspecting)) return 120;
+        // Move the original to Library. The old name now refers to a different
+        // file in Camera. Reveal must follow placement and forget a lost link.
+        const auto byId=[&](const QString &id){
+            const auto current=files.property("rows");
+            for (int i=0;i<current.property("length").toInt();i++)
+                if (current.property(i).property("id").toString()==id) return i;
+            return -1;
+        };
+        if (!click(pane,"showInFolder") || !until([&]{return shelf->hasActiveFocus();}) ||
+            !mutate("move",byId(photo),0) || !click(manager,"filesBack") || !until(inspecting)) return 121;
+        if (right.property("detail").property("parent").toString()!=rows.property(0).property("id").toString() ||
+            !click(pane,"showInFolder") || !until([&]{return shelf->hasActiveFocus() && shelf->property("currentIndex").toInt()>=0 &&
+                rowAt(shelf->property("currentIndex").toInt()).property("id").toString()==photo;})) return 122;
+        if (!mutate("trash",byId(photo),QJSValue::NullValue) || !click(manager,"filesBack") ||
+            !until([&]{return view.property("mapOpen").toBool() && right.property("available").toBool() &&
+                right.property("currentId").toString()==conversation && links->hasActiveFocus();})) return 123;
+        spin(400);
+        if (right.property("detail").property("id").toString()==photo || right.property("previewId").toString()==photo) return 124;
+        const auto remaining=right.property("results");
+        for (int i=0;i<remaining.property("length").toInt();i++)
+            if (right.property("rowId").callWithInstance(right,{remaining.property(i)}).toString()==photo) return 125;
+        qInfo()<<"Folder, Up, Home, Back, move and removed attachment passed";
+        right.property("dismissed").callWithInstance(right);
+        spin(750);
+        const bool restored=shelf->hasActiveFocus() && shelf->property("currentIndex").toInt()==137 &&
+            rowAt(137).property("id").toString()==original && std::abs(offset()-y)<=1 &&
+            search->property("text").toString()=="#vacation" && files.property("mode").toString()=="Columns";
+        qInfo()<<"Attachment, rename, name reuse, two reveals, Back, filtered Columns origin"<<restored<<y<<offset();
+        for (int i=0;i<4;i++)
+            if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 115;
+        return restored?0:116;
     }
     if (QCoreApplication::arguments().contains("--atlas-collections")) {
         auto *saved=atlas->findChild<QObject *>("savedPlaces");

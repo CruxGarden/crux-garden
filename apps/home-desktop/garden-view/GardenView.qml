@@ -28,6 +28,8 @@ Rectangle {
     readonly property real paneReveal: browserMotion.progress
     readonly property real paneSide: sideMotion.progress
     function goBack() { files.back() }
+    function showInFolder(id,origin) { return files.showInFolder(id,origin) }
+    function leaveFolder() { files.folderVisit=null; files.pendingReveal="" }
     function shelfOrigin() { return files.atlasReturn || files.shelfPosition() }
     function resumeFiles(entry) {
         if (!entry || entry.id!==currentId || entry.filter!==files.filterKey || files.offline) return false
@@ -294,6 +296,7 @@ Rectangle {
     function step(direction) {
         if (branchStep) { branchStep(direction); return }
         if (expanded) { showCrux(false); return }
+        if (fileMode && !navigator && direction<0 && files.folderVisit) { files.back(); return }
         if (fileMode && !navigator && files.page) { files.stepPage(direction); return }
         if (cursor+direction<0 || cursor+direction>=journal.length) return
         let at=cursor+direction
@@ -1306,5 +1309,5 @@ Rectangle {
     Shortcut { sequences:[StandardKey.Undo]; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !win.expanded && !search.activeFocus; onActivated:win.undo() }
     Shortcut { sequences:win.fileInspector?.backKeys || [StandardKey.Back]; autoRepeat:false; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(-1) }
     Shortcut { sequences:win.fileInspector?.forwardKeys || [StandardKey.Forward]; autoRepeat:false; enabled:!win.navigator && win.visible && win.enabled && !win.editing; onActivated:win.step(1) }
-    Shortcut { sequence:"Escape"; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?files.up():win.choose(0) }
+    Shortcut { sequence:"Escape"; enabled:!win.navigator && win.visible && win.enabled && !win.editing && !search.activeFocus && !help.opened; onActivated:win.expanded?win.showCrux(false):fileMode?(files.folderVisit?files.back():files.up()):win.choose(0) }
 }

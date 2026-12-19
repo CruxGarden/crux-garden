@@ -62,6 +62,15 @@ Item {
         }
         return state
     }
+    // A folder is a temporary Files visit. Keep the two Atlas trails and
+    // cameras separate. Re-read each branch before showing either preview.
+    function folderOrigin() {
+        return {first:first.map.position(),second:paired ? extra.item.map.position() : null}
+    }
+    function returnFromFolder(origin) {
+        first.map.returnFromFolder(origin.first)
+        if (paired && origin.second) extra.item.map.returnFromFolder(origin.second)
+    }
     function resume(state) {
         pendingPair=state.pair || null
         extra.active=!!pendingPair
@@ -110,6 +119,7 @@ Item {
             onNewPane:desk.addPane()
             onDismissed:desk.dismissed()
             onOpened:(identity,garden)=>{ desk.activate(pane.index,false); desk.opened(identity,garden) }
+            onFolderRequested:identity=>{ desk.activate(pane.index,false); desk.homeScene.showInFolder(identity) }
             onForwardRequested:{ desk.activate(pane.index,false); desk.forwardRequested() }
             onResumeReady:shelf=>desk.ready(pane.index,shelf)
         }

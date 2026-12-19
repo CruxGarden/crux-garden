@@ -103,7 +103,7 @@ Item {
         else toast("Atlas is busy. Try again.")
     }
     readonly property bool resumeShelf:!!atlasReturn && !host.homeScene.mapOpen &&
-            (!host.homeScene.filesOpen || (enabled && !busy && !externalChange && !dialogVisible))
+            (!host.homeScene.filesOpen || (enabled && !busy && !externalChange && !dialogVisible && !shelf.reflow))
     onResumeShelfChanged: if (resumeShelf) Qt.callLater(function(){
         if (!ui.resumeShelf) return
         const entry=ui.atlasReturn
@@ -243,6 +243,89 @@ Item {
         const row=rows[chosen]
         if (!row || busy || offline || (job && !importing) || !host.embedded || Lib.hidden(rows,chosen)) return
         host.revealRequested(row.id,!!row.garden)
+    }
+    // Borrow the single Files session for a reveal. Save only view state
+    // and identities, never the rows or the preview from a prior revision.
+    property var folderVisit:null
+    property string pendingReveal:""
+    function showInFolder(id,origin) {
+        if (!id || offline || importing || job || editing || selecting || dialogVisible ||
+                folderVisit || (busy && revision) || externalChange || scan) return false
+        const entry=atlasReturn || shelfPosition()
+        const place=scope(entry.id,entry.start)
+        place.collection=collection
+        folderVisit={origin,entry,place,visits,location,columns,wanted:host.wanted,mapOnly:host.mapOnly,
+                     journal:host.journal.map(i=>rows[i]?.id),cursor:host.cursor}
+        atlasReturn=null
+        pendingReveal=id
+        if (!busy) Qt.callLater(revealFile)
+        return true
+    }
+    function revealFile() {
+        if (!folderVisit || !pendingReveal || busy) return
+        if (job || offline) { pendingReveal=""; toast("Item unavailable"); return }
+        if (host.expanded) host.showCrux(false)
+        selected()
+        sortByName=false
+        refreshPage.stop()
+        if (!paneShown) setMode(small?0:1)
+        visits=[]; location=-1
+        if (page) loadPage(pendingReveal,0,true)
+        else finishReveal()
+    }
+    function finishReveal() {
+        const id=pendingReveal
+        pendingReveal=""
+        const index=rows.findIndex(row=>row.id===id)
+        if (index<0 || rows[index].garden || Lib.hidden(rows,index) || (page && !page.ids.includes(id))) {
+            toast("Item unavailable")
+            return
+        }
+        // Focus the containing folder in the graph and its child on the
+        // shelf. Selecting the file as the container would open a cover and
+        // push the last row out of a compact viewport.
+        const parent=rows[index].parent
+        host.choose(parent,false)
+        host.journal=[parent]; host.cursor=0
+        if (page) rememberPage(host.currentId,page.start,true)
+        const slot=items.indexOf(index)
+        if (slot<0) { toast("Item unavailable"); return }
+        shelf.forceLayout()
+        shelf.currentIndex=slot
+        shelf.positionViewAtIndex(slot,GridView.Center)
+        keys=true
+        shelf.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function backToAtlas() {
+        if (busy || importing || dialogVisible) return
+        const state=folderVisit
+        folderVisit=null
+        pendingReveal=""
+        selected()
+        columns=state.columns
+        host.wanted=state.wanted; host.mapOnly=state.mapOnly
+        visits=state.visits; location=state.location
+        const entry=state.entry
+        const place=state.place
+        if (page && !offline && entry.id) {
+            returning=Object.assign({},place,entry)
+            loadPage(entry.id,entry.start)
+        } else if (!page && !offline) {
+            const index=rows.findIndex(row=>row.id===entry.id)
+            const valid=index>=0 && !Lib.hidden(rows,index)
+            host.choose(valid ? index : 0,false)
+            const indices=new Map(rows.map((row,i)=>[row.id,i]))
+            const available=state.journal.map(id=>indices.get(id)).map(i=>i!==undefined && !Lib.hidden(rows,i) ? i : -1)
+            host.journal=valid ? available.filter(i=>i>=0) : [0]
+            host.cursor=Math.max(0,available.slice(0,state.cursor+1).filter(i=>i>=0).length-1)
+            if (!valid || !host.journal.length) { host.journal=[host.current]; host.cursor=0 }
+            if (valid) {
+                find.text=place.query; trash=place.trash; favorites=place.favorites
+                collection=place.collection; sortByName=place.sort
+            }
+        }
+        host.homeScene.returnFromFolder(state.origin)
+        if (state.origin.filesOpen && !offline) atlasReturn=entry
     }
     property string destination: ""
     function openDestination(id) {
@@ -481,6 +564,7 @@ Item {
     }
     function unavailable() {
         if (offline) return
+        pendingReveal=""
         const interrupted=(busy || importing) && revision!==""
         busy=false; importOp=""; offline=true; pausing=false
         canUndo=false; canRedo=false
@@ -514,6 +598,15 @@ Item {
         }
     }
     function back() {
+        if (folderVisit && !selecting && !searching && !favorites && !trash && paneShown) {
+            if (busy || pendingReveal) return
+            if (page ? location<=0 : host.cursor<=0) { backToAtlas(); return }
+            if (!page) {
+                host.cursor--
+                host.choose(host.journal[host.cursor],false)
+                return
+            }
+        }
         if (page && location>0 && !selecting && !searching && !favorites && !trash && paneShown)
             stepPage(-1)
         else up()
@@ -844,6 +937,14 @@ Item {
                 host.choose(at,false)
                 ui.previewText=null
             }
+            if (ui.pendingReveal && ui.command==="read") {
+                if (reply.error || reply.shelf?.unavailable) {
+                    ui.pendingReveal=""
+                    ui.toast("Item unavailable")
+                } else ui.finishReveal()
+                return
+            }
+            if (ui.pendingReveal) Qt.callLater(ui.revealFile)
             if (ui.destination) {
                 const target=ui.destination
                 ui.destination=""
@@ -1183,6 +1284,7 @@ Item {
             x:pane.margin; y:16; spacing:5
             Btn {
                 visible:!ui.selecting && (host.embedded || ui.chosen>0 || ui.trash || ui.favorites || ui.searching)
+                objectName:"filesBack"
                 vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.back()
             }
             Btn {

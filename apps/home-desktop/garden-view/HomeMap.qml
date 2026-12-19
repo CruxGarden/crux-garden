@@ -281,14 +281,17 @@ GardenView {
     // or newly hidden identity silently turn into the root or an old preview.
     function resume(state) {
         pendingResume=state
+        restorePlace(state.place)
+    }
+    function restorePlace(place) {
         highlightedId=""
         leaveTopic()
         clearSearch()
         hits=null
         lookup.stop()
         restored.stop()
-        returning=state.place
-        browse(state.place.id,state.place.start)
+        returning=place
+        browse(place.id,place.start)
     }
     // The sibling never reopens the shell or inherits its Forward action.
     function resumePeer(state,forward) {
@@ -303,6 +306,10 @@ GardenView {
         returning=to
         awaitingRevision=true
         browse(to.id,to.start)
+    }
+    function returnFromFolder(place) {
+        awaitingRevision=true
+        restorePlace(place)
     }
     function finishResume() {
         const state=pendingResume
@@ -392,6 +399,7 @@ GardenView {
     branchVisit: id=>jump(id)
     required property var navigation
     signal opened(string identity, bool garden)
+    signal folderRequested(string identity)
     property string revision: ""
     property string targetId: ""
     property string feedback: ""
@@ -758,6 +766,7 @@ GardenView {
     }
     component Action: C.Button {
         id:button
+        Keys.onSelectPressed:event=>{if(!event.isAutoRepeat) click()}
         Keys.onReturnPressed:event=>{if(!event.isAutoRepeat) click()}
         Keys.onEnterPressed:event=>{if(!event.isAutoRepeat) click()}
         height:40; implicitWidth:Math.max(58,label.implicitWidth+30)
@@ -767,7 +776,7 @@ GardenView {
             keyboard:button.visualFocus
         }
     }
-    AtlasPreview { host:atlas; z:2 }
+    AtlasPreview { id:metaPane; host:atlas; z:2 }
     AtlasSaved { id:saved; host:atlas; objectName:"savedPlaces" }
     Row {
         id: views
@@ -783,7 +792,7 @@ GardenView {
             C.ToolTip.text:Accessible.name; C.ToolTip.visible:hovered; C.ToolTip.delay:600
             onClicked:atlas.newPane()
         }
-        Action { text:"Home"; visible:atlas.width-atlas.gutter>440; onClicked:{atlas.inspect(0); atlas.fitAll()} }
+        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.width-atlas.gutter>440; onClicked:{atlas.inspect(0); atlas.fitAll()} }
     }
     Row {
         id: graphTools
@@ -989,7 +998,8 @@ GardenView {
                 text:atlas.showPreview ? (atlas.detail?.version?"Read version":"Open") : atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"
                 enabled:atlas.available && !atlas.addressing && (!atlas.showPreview || !!atlas.detail)
                 onClicked:atlas.openSelection()
-                KeyNavigation.up:list; KeyNavigation.left:list; KeyNavigation.right:markAction
+                KeyNavigation.up:list; KeyNavigation.left:list
+                KeyNavigation.right:metaPane.folderButton.visible && metaPane.folderButton.enabled ? metaPane.folderButton : markAction
             }
             Action {
                 text:"Browse"; visible:atlas.showPreview && !!atlas.detail?.garden && atlas.previewId!==atlas.currentId

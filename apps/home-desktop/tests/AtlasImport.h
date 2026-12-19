@@ -12,6 +12,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QTimer>
 
 // Measure the complete field edit to first visible result swap, including
@@ -107,6 +108,59 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     window->requestActivate();
     spin(1800);
     auto view=engine.newQObject(window);
+    if (QCoreApplication::arguments().contains("--atlas-folder-cold")) {
+        auto until=[&](auto ready) {
+            QElapsedTimer timeout;
+            timeout.start();
+            while (!ready() && timeout.elapsed()<10000) spin(20);
+            return ready();
+        };
+        if (!until([&]{
+                if (!view.property("mapOpen").toBool()) view.property("openMap").callWithInstance(view);
+                return view.property("mapOpen").toBool();
+            })) return 203;
+        auto *atlas=window->findChild<QObject *>("homeMap");
+        if (!atlas || !until([&]{return atlas->property("available").toBool();})) return 204;
+        auto *query=atlas->findChild<QQuickItem *>("mapSearch");
+        auto map=engine.newQObject(atlas);
+        map.property("switchView").callWithInstance(map,{0});
+        if (!query) return 205;
+        query->setProperty("text","Specimen 9999");
+        if (!until([&]{return map.property("detail").property("title").toString()=="Specimen 9999.txt";})) return 206;
+        const auto target=map.property("detail").property("id").toString();
+        auto *button=atlas->findChild<QQuickItem *>("showInFolder");
+        if (!button || !button->isEnabled() || !QMetaObject::invokeMethod(button,"click")) return 207;
+        auto *files=window->findChild<QObject *>("homeFiles");
+        auto *manager=files ? files->findChild<QObject *>("fileManager") : nullptr;
+        auto *shelf=files ? files->findChild<QQuickItem *>("filesShelf") : nullptr;
+        if (!manager || !shelf) return 208;
+        auto owner=engine.newQObject(manager);
+        const auto focused=[&]{
+            const int slot=shelf->property("currentIndex").toInt();
+            return !owner.property("busy").toBool() && slot>=0 && shelf->hasActiveFocus() &&
+                   owner.property("page").property("ids").property(slot).toString()==target;
+        };
+        if (!until(focused)) return 209;
+        key(Qt::Key_Back);
+        if (!until([&]{return view.property("mapOpen").toBool() && !view.property("filesOpen").toBool() &&
+                map.property("detail").property("id").toString()==target;})) return 210;
+        qInfo()<<"Atlas first reveal before opening Files and Back passed";
+        // Deliver the real failure signal on a second visit. The shell must
+        // offer recovery without reopening a blank or stale Atlas overlay.
+        if (!button->isEnabled() || !QMetaObject::invokeMethod(button,"click") || !until(focused)) return 211;
+        auto *session=engine.rootContext()->contextProperty("fileSession").value<QObject *>();
+        auto *navigation=engine.rootContext()->contextProperty("gardenNav").value<QObject *>();
+        if (!session || !navigation || !QMetaObject::invokeMethod(session,"failed") ||
+            !owner.property("offline").toBool() || navigation->property("error").toString().isEmpty()) return 212;
+        key(Qt::Key_Back);
+        spin(500);
+        if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool() ||
+            !view.property("headerEnabled").toBool()) return 213;
+        view.property("openMap").callWithInstance(view);
+        if (view.property("mapOpen").toBool()) return 214;
+        qInfo()<<"Folder visit owner failure returned to Home with Retry";
+        return 0;
+    }
     if (QCoreApplication::arguments().contains("--files-history")) {
         auto until=[&](auto ready) {
             QElapsedTimer timeout;
@@ -160,6 +214,53 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         key(Qt::Key_Back);
         if (!until([&] {return ready() && current()==root;})) return 191;
         qInfo()<<"Files history fallback, Forward, filters and Back passed";
+        // A folder reveal is unfiltered even when its origin is a sorted,
+        // paged Files search. Keep the query private until the return read.
+        files.setProperty("sortByName",true);
+        field->setProperty("text","type:csv");
+        if (!until([&]{return ready() && files.property("page").property("total").toInt()>=25000;})) return 192;
+        files.property("loadPage").callWithInstance(files,{root,96});
+        if (!until([&]{return ready() && files.property("page").property("start").toInt()==96;})) return 193;
+        auto grid=engine.newQObject(shelf);
+        shelf->forceActiveFocus(Qt::TabFocusReason);
+        shelf->setProperty("currentIndex",43);
+        grid.property("positionViewAtIndex").callWithInstance(grid,{43,1});
+        spin(350);
+        auto rowY=[&]{
+            auto *row=shelf->property("currentItem").value<QQuickItem *>();
+            return row ? row->mapToItem(shelf,QPointF()).y() : -1000.;
+        };
+        const auto source=files.property("page").property("ids").property(43).toString();
+        const auto before=rowY();
+        key(Qt::Key_B);
+        auto *atlas=window->findChild<QObject *>("homeMap");
+        if (!atlas || !until([&]{return atlas->property("available").toBool() && atlas->property("currentId").toString()==source;})) return 194;
+        auto map=engine.newQObject(atlas);
+        auto *query=atlas->findChild<QQuickItem *>("mapSearch");
+        if (!query) return 195;
+        map.property("switchView").callWithInstance(map,{0});
+        query->setProperty("text","Specimen 9999");
+        if (!until([&]{return map.property("detail").property("title").toString()=="Specimen 9999.txt";})) return 196;
+        const auto target=map.property("detail").property("id").toString();
+        const auto parent=map.property("detail").property("parent").toString();
+        auto *button=atlas->findChild<QQuickItem *>("showInFolder");
+        if (!button || !button->isEnabled() || !QMetaObject::invokeMethod(button,"click")) return 197;
+        if (!until([&]{return ready() && current()==parent && !view.property("mapOpen").toBool();})) return 198;
+        const auto page=files.property("page");
+        const int slot=shelf->property("currentIndex").toInt();
+        qInfo()<<"Unfiltered reveal"<<page.property("start").toInt()<<slot<<rowY()<<shelf->hasActiveFocus();
+        if (page.property("start").toInt()!=9984 || !field->property("text").toString().isEmpty() ||
+            page.property("ids").property(slot).toString()!=target || !shelf->hasActiveFocus() || rowY()<0 || rowY()>=shelf->height()) return 199;
+        key(Qt::Key_Back);
+        if (!until([&]{return ready() && view.property("mapOpen").toBool() &&
+            map.property("detail").property("id").toString()==target && map.property("currentId").toString()==source;})) return 200;
+        map.property("dismissed").callWithInstance(map);
+        if (!until([&]{return ready() && shelf->hasActiveFocus() && shelf->property("currentIndex").toInt()==43;})) return 201;
+        spin(250);
+        qInfo()<<"Recovered filtered Files origin"<<files.property("page").property("start").toInt()<<before<<rowY();
+        if (current()!=root || !files.property("sortByName").toBool() || field->property("text").toString()!="type:csv" ||
+            files.property("page").property("start").toInt()!=96 || files.property("page").property("ids").property(43).toString()!=source ||
+            std::abs(before-rowY())>1) return 202;
         return 0;
     }
     QElapsedTimer timer;

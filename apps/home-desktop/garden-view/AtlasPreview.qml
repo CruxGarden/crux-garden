@@ -5,6 +5,7 @@ import "Palettes.js" as Palette
 Rectangle {
     id: pane
     required property var host
+    readonly property alias folderButton:showFolder
     readonly property var item: host.detail || ({})
     readonly property bool small: width<450 || height<300
     readonly property int pad: small ? 16 : 26
@@ -26,6 +27,11 @@ Rectangle {
     component PathButton: C.Button {
         id:part
         height:36; width:Math.min(label.implicitWidth+26,body.width)
+        Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) click() }
+        onActiveFocusChanged:if (activeFocus) {
+            const y=mapToItem(body,0,0).y
+            view.contentY=Math.max(0,Math.min(y,Math.max(view.contentY,y+height-view.height)))
+        }
         Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
         Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
         contentItem:Ink {
@@ -145,7 +151,7 @@ Rectangle {
                 width:parent.width; spacing:8
                 Flow {
                     id:crumbs
-                    width:pane.small ? parent.width : parent.width-copyButton.width-parent.spacing
+                    width:pane.small || showFolder.visible ? parent.width : parent.width-copyButton.width-parent.spacing
                     spacing:6
                     Repeater {
                         model:pane.item.ancestors || []
@@ -160,6 +166,15 @@ Rectangle {
                             onClicked:pane.host.jump(modelData.id)
                         }
                     }
+                }
+                PathButton {
+                    id:showFolder; objectName:"showInFolder"
+                    Keys.onLeftPressed:pane.host.railFocus()
+                    KeyNavigation.right:copyButton
+                    text:"Show in folder"
+                    visible:!!pane.item.file && !pane.item.garden && !pane.item.version && !!pane.host.homeScene
+                    enabled:pane.host.canStep && pane.item.id===pane.host.previewId
+                    onClicked:pane.host.folderRequested(pane.item.id)
                 }
                 PathButton {
                     id:copyButton; objectName:"copyAtlasAddress"
