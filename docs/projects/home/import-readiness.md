@@ -83,7 +83,7 @@ The Mac was locked. Qt reported the window exposed but inactive in both trials. 
 
 ### Scoped search costs
 
-December 19, M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.
+December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.
 
 | Query | Scope | Results | Median ms | p95 ms | Mean CPU ms |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -94,11 +94,32 @@ December 19, M3 Pro, 100K files. The [local API probe](../../../apps/home-deskto
 | `year:1986` | All | 0 | 133.60 | 145.58 | 134.82 |
 | `year:1986` | Here | 0 | 11.97 | 12.77 | 12.02 |
 
-The zero-result year case still evaluates local modification dates across candidates. It exceeds the full 100 ms interaction budget on the owner alone. Measure a date index against cold-open time, memory and edit costs before adopting it. The title index remains quick. The [owner regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) separately imports a file actually modified in 1986 and distinguishes it from a note with those digits in its title.
+The zero-result year case still evaluates local modification dates across candidates. It exceeded the full 100 ms interaction budget on the owner alone. The title index remains quick. The [owner regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) separately imports a file actually modified in 1986 and distinguishes it from a note with those digits in its title.
 
 In a separate 100K desktop run, the first 40 literal title searches after launch reached a window swap in 55.77 ms median for the broad query (60.67 p95, 65.71 worst) and 48.88 ms for the single match (52.05 p95, 52.56 worst). None took over 100 ms. Qt reported an exposed, inactive window and 119.98 swaps/s. Two searches later in the longer navigation trial took 217 and 138 ms through the debounce check. The Mac was locked. These measurements do not establish performance for a focused window.
 
 That longer trial restored both anchors. Branch changes averaged 119.76 swaps/s with three intervals above 16.67 ms out of 676 (11.94 ms p95, 26.41 ms worst). 3D averaged 120.07 swaps/s and 2D 120.08 with zero gaps above 16.67 ms out of 1,735. Sampling Qt and the local service roughly every half second gave 412 MiB peak summed RSS and 109% peak sampled CPU, where 100% is one core. The timed command recorded 17.82 s user and 2.17 s system CPU in 58.74 s including waits. Summed RSS can double-count shared pages. Only the earlier [scale comparison](#atlas-navigation-at-scale) spans multiple library sizes.
+
+### Search after timestamp projection
+
+The owner now reads the original timestamp and file role when building the authorized temporary table. It compares timestamps against local midnight boundaries, looking up the live Crux update time for notes and other entries without an original time. The name index retains phrase positions and skips unused ranking statistics. No persistent schema change. The [calendar tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) passed in New York, UTC and Kathmandu, including leap day, fractional milliseconds, daylight saving boundaries and edits after opening.
+
+Repeating the [scope probe](#scoped-search-costs) before and after on the same M3 Pro gave these owner timings in milliseconds. The 1M stress trial duplicates metadata and shares the original bytes. Here searches the same 10,000-file folder at both sizes.
+
+| Files | Search | Previous median | New median | New p95 | New mean CPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100K | All, year 1986, no hits | 126.44 | 6.29 | 8.44 | 6.73 |
+| 100K | Here, year 1986 | 11.70 | 0.91 | 0.94 | 0.91 |
+| 100K | All, CSV | 50.87 | 12.76 | 16.21 | 13.05 |
+| 1M | All, year 1986, no hits | 2,381.53 | 112.64 | 116.07 | 113.07 |
+| 1M | Here, year 1986 | 24.30 | 0.94 | 1.33 | 0.99 |
+| 1M | All, CSV | 814.88 | 160.37 | 174.58 | 163.51 |
+
+At 1M the global filters still exceed 100 ms before paint. First open took 6.29 s before and 6.22 s after. Peak process RSS moved from 194 to 195 MiB and Atlas page p95 from 0.63 to 0.60 ms. A separate timestamp index reduced the empty year lookup to 44.89 ms but increased first open to 6.54 s and added about 16 MiB. We left it out.
+
+A separate paired 100K experiment alternated five fresh process runs per build on disposable copies. Each ran three populated year queries and twelve alternating renames of the same item. The median of the run medians for `year:2026` with at least 100,000 matches improved from 143.39 to 20.89 ms. First open measured 559.78 and 550.47 ms, rename 4.98 and 4.93 ms and peak RSS 162 MiB for both. The startup and rename ranges overlap. The OS could cache files between runs.
+
+In the updated 100K Qt Release trial, 40 **title** queries reached a swap in 54.90 ms median for broad matches (58.33 p95) and 49.58 ms for a single match (52.84 p95). Two later searches in the longer journey took 217 and 216 ms through debounce. The Mac was locked and the window inactive. Repeat with focus before claiming visible latency. Branch changes averaged 119.67 swaps/s with two of 673 intervals over 16.67 ms, p95 11.56 and worst 21.10 ms. 3D and 2D averaged 119.97 and 120.09 with no such gaps. Combined sampled peak RSS was 406 MiB and CPU 92% of one core. The command used 19.04 s user and 2.38 s system in 58.91 s including waits.
 
 ### Where scale hurts
 

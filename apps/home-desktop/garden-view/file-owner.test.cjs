@@ -1346,6 +1346,82 @@ test('paged migration persists one compact checkpoint and detects changed invent
   }
 });
 
+test('Atlas uses local calendar boundaries, original times and fresh note dates after edits', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'calendar.db'),
+  );
+  t.after(() => db.close());
+  const root = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    homeId: settings['cruxgarden:local:homeId'],
+    authorId: settings['cruxgarden:local:authorId'],
+  };
+  const shell = await installHome(db, scope, root, settings);
+  async function add(name, modified) {
+    const id = randomUUID();
+    await db.createCrux({
+      ...scope,
+      id,
+      slug: id,
+      title: name,
+      gardenId: shell.filesRoot,
+      kind: 'page',
+      meta: {
+        files:
+          modified === undefined
+            ? { file: 'note.txt' }
+            : { file: 'original', modified },
+      },
+    });
+    return id;
+  }
+  const boundary = new Date(1987, 0, 1).getTime();
+  const photo = await add('Last.JPG', boundary - 0.25);
+  const first = await add('First.jpg', boundary);
+  const note = await add('Journal');
+  await db.run('UPDATE cruxes SET updated=? WHERE id=?', [
+    new Date(boundary - 1).toISOString(),
+    note,
+  ]);
+  const atlas = await atlasPages(db, scope, shell);
+  const find = async (q) => (await atlas.search(q, 0)).items.map((r) => r.id);
+  assert.deepEqual(await find('year:1986 type:jpg'), [photo]);
+  assert.deepEqual(await find('year:1987 type:jpg'), [first]);
+  assert.deepEqual(await find('year:1986 type:note'), [note]);
+  await db.run('UPDATE cruxes SET updated=? WHERE id=?', [
+    new Date(boundary).toISOString(),
+    note,
+  ]);
+  assert.ok(await atlas.update([{ op: 'edit', id: note }], note));
+  assert.deepEqual(await find('year:1986 type:note'), []);
+  assert.deepEqual(await find('year:1987 type:note'), [note]);
+  const day = new Date(2026, 2, 8).getTime();
+  const nextDay = new Date(2026, 2, 9).getTime();
+  for (const [name, time] of [
+    ['Sunrise', day],
+    ['Sunset', nextDay - 1],
+    ['Next', nextDay],
+  ]) {
+    const id = await add(name + '.png', time);
+    assert.ok(await atlas.update([{ op: 'create', id: shell.filesRoot }], id));
+  }
+  const dayHits = await atlas.search(
+    'after:2026-03-08 before:2026-03-09 type:png',
+    0,
+  );
+  assert.deepEqual(
+    dayHits.items.map((r) => r.title),
+    ['Sunrise.png', 'Sunset.png'],
+  );
+  assert.match((await atlas.search('after:2026-02-29', 0)).hint, /date/);
+});
+
 test('Atlas reopens the same result after earlier insertions, a rename, and removal', async (t) => {
   const { randomUUID } = require('node:crypto');
   const { atlasPages } = require('./atlas-pages.cjs');

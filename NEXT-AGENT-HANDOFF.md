@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 19 · Faster date search.** See [owner measurements](docs/projects/home/import-readiness.md#search-after-timestamp-projection). The Home service now keeps original modification times and file roles in its authorized temporary Atlas table. Global `year:1986` fell from 126.44 to 6.29 ms median at 100K and from 2,381.53 to 112.64 ms at 1M. At 100K a year with 100K matches took 20.89 ms. First open and rename showed no clear regression.
+
+**Checks.** New York, UTC and Kathmandu date tests, 173 service tests, both 2,000-photo journeys, the offscreen device run, ad hoc macOS package, root gate and 31 desktop Python tests passed. At 100K sampled combined RSS peaked at 406 MiB and CPU at 92%. Branch changes averaged 119.67 swaps/s with two intervals over 16.67 ms. All 40 initial title searches reached a swap within 100 ms. Two later searches took over 200 ms through debounce on the locked Mac. Focused performance remains unverified.
+
+**Next.** Stay on Qt. Verify local addresses and breadcrumbs, privacy and revocation during inspection and history, independent panes, views and input before Parity. Global million-row filters still exceed 100 ms before paint. The million-row trial shares original bytes and does not change the 250K admission limit. Leave merges, releases and live accounts to Daniel.
+
 **December 19 · Offline Atlas search.** See [Search in Atlas and Files](apps/home-desktop/README.md#search-in-atlas-and-files). Enter submits one visit and focuses results. Back and Forward restore the search including its scope. Search Here follows membership below the current container. All covers the authorized local Home. Typing 1986 matches titles. The filter offers the modification year as a separate choice. The rail shows the match reason beside the location.
 
 **Checks.** The 2,000-photo trial used 1986 as a title and a year, scoped to Camera, refined to PNG and verified one submission, Back and Forward. Owner tests separately imported a file with a 1986 modification time and created a different note titled 1986. Scoped queries covered descendants, inaccessible or invalid roots, tags, body filters and anchor restoration. Both Release photo runs, 172 service tests, the offscreen device journey, the ad hoc Mac package, the root gate and 31 desktop Python tests passed.

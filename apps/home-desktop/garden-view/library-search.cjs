@@ -6,10 +6,12 @@ const advanced = (text) =>
     text.trim(),
   );
 
-// Preserve the original file's calendar day when known. A local note
-// instead uses the last update to its Crux. Neither is a capture date.
-const modifiedDay =
-  "coalesce(date(json_extract(c.meta,'$.files.modified')/1000,'unixepoch','localtime'),date(c.updated,'localtime'))";
+// Compare original timestamps directly. Read the current update time only
+// for rows without an original timestamp, including notes edited since open.
+// Resolve each midnight separately so a local day can have 23 or 25 hours.
+const modified =
+  "coalesce(n.modified,(SELECT unixepoch(updated, 'subsec')*1000 FROM cruxes WHERE id=n.id))";
+const midnight = (day) => Date.parse(day + 'T00:00:00');
 
 function filters(query) {
   const conditions = ['n.version=0'],
@@ -31,22 +33,29 @@ function filters(query) {
       args.push(part.slice(1));
     } else if (part.startsWith('type:')) {
       const kind = part.slice(5).replace(/^\./, '');
-      const original = "json_extract(c.meta,'$.files.file')='original'";
+      const original = 'n.original=1';
       if (kind === 'folder') conditions.push('n.garden=1');
       else if (kind === 'note') conditions.push('n.note=1');
       else if (kind === 'file') conditions.push(original);
       else if (/^[a-z0-9_-]{1,24}$/.test(kind)) {
-        conditions.push(original, 'substr(lower(n.title),-length(?))=?');
+        conditions.push(
+          original,
+          'substr(n.title,-length(?))=? COLLATE NOCASE',
+        );
         args.push('.' + kind, '.' + kind);
       } else return { hint: 'Try type:note, type:folder or type:pdf' };
     } else if (part.startsWith('year:')) {
       const year = part.slice(5);
       if (!/^\d{4}$/.test(year))
         return { hint: 'Use year:YYYY, for example year:1986' };
-      conditions.push(`substr(${modifiedDay},1,4)=?`);
-      args.push(year);
+      const begin = midnight(year + '-01-01');
+      const end = new Date(begin);
+      end.setFullYear(Number(year) + 1, 0, 1);
+      end.setHours(0, 0, 0, 0);
+      conditions.push(`${modified}>=? AND ${modified}<?`);
+      args.push(begin, end.getTime());
     } else if (/^(before|after):/.test(part)) {
-      const date = part.split(':')[1];
+      const date = part.slice(part.indexOf(':') + 1);
       if (
         !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
         !Number.isFinite(Date.parse(date)) ||
@@ -54,8 +63,8 @@ function filters(query) {
       )
         return { hint: 'Use a date like 2026-12-18' };
       const op = part.startsWith('before:') ? '<' : '>=';
-      conditions.push(`${modifiedDay} ${op} ?`);
-      args.push(date);
+      conditions.push(`${modified} ${op} ?`);
+      args.push(midnight(date));
     } else title.push(part);
   }
   if (title.length) {
@@ -72,7 +81,7 @@ function filters(query) {
   }
   if (body)
     conditions.push(
-      "(n.note=1 OR (json_extract(c.meta,'$.files.file')='original' AND json_extract(c.meta,'$.files.size')<=131072))",
+      "(n.note=1 OR (n.original=1 AND json_extract(c.meta,'$.files.size')<=131072))",
     );
   if (conditions.length > 32) return { hint: 'Use fewer filters' };
   return { where: conditions.join(' AND '), args, body };
@@ -88,7 +97,8 @@ function contentSearch(db, manifest) {
     if (hint) return { hint, total: 0 };
     // Restrict candidates before inspecting any content or reporting progress.
     const scope = scoped ? ' AND n.parent IN temp.atlas_folders' : '';
-    const from = `FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id WHERE ${where}${scope}`;
+    const source = body ? ' JOIN cruxes c ON c.id=n.id' : '';
+    const from = `FROM temp.atlas_nodes n${source} WHERE ${where}${scope}`;
     if (!body) {
       const result = await db.run(
         'INSERT INTO temp.atlas_hits(seq) SELECT n.seq ' +

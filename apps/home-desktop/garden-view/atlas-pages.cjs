@@ -25,21 +25,26 @@ async function atlasPages(db, scope, shell, content) {
     'atlas_nodes',
   ])
     await run('DROP TABLE IF EXISTS temp.' + table);
+  // Keep only the original file role and modification timestamp alongside
+  // the names we already project. Note update times are mutable and must
+  // still come from the current Crux. Both flags are virtual SQLite columns.
   await run(`CREATE TEMP TABLE atlas_nodes(
-    seq INTEGER PRIMARY KEY, id TEXT NOT NULL, parent TEXT,
-    title TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', garden INTEGER, note INTEGER, version INTEGER DEFAULT 0)`);
+    seq INTEGER PRIMARY KEY, version INTEGER DEFAULT 0, modified REAL, garden INTEGER,
+    file TEXT, title TEXT NOT NULL, id TEXT NOT NULL, parent TEXT, tags TEXT NOT NULL DEFAULT '[]',
+    note INTEGER AS (file IS 'note.txt'), original INTEGER AS (file IS 'original'))`);
   await run(
-    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note)
-    SELECT value->>'id',value->>'parentId',value->>'title',value->>'garden',0
+    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,file)
+    SELECT value->>'id',value->>'parentId',value->>'title',value->>'garden',NULL
     FROM json_each(?)`,
     [builtins],
   );
   // Only allow the installation's own membership edges. A second parent is
   // ambiguous and fails the unique constraint rather than exposing the node.
   await run(
-    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note,tags)
-    SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file')='note.txt',
-      CASE WHEN json_type(c.meta,'$.tags')='array' THEN json_extract(c.meta,'$.tags') ELSE '[]' END
+    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,file,tags,modified)
+    SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),
+      CASE WHEN json_type(c.meta,'$.tags')='array' THEN json_extract(c.meta,'$.tags') ELSE '[]' END,
+      json_extract(c.meta,'$.files.modified')
     FROM cruxes c JOIN dimensions d ON d.target_id=c.id
     WHERE c.author_id=? AND c.home_id=? AND c.deleted IS NULL
       AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
@@ -64,8 +69,8 @@ async function atlasPages(db, scope, shell, content) {
     [home, home],
   );
   await run(
-    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,note,version)
-    SELECT c.id,d.source_id,c.title,0,0,1
+    `INSERT INTO temp.atlas_nodes(id,parent,title,garden,file,version)
+    SELECT c.id,d.source_id,c.title,0,NULL,1
     FROM dimensions d JOIN temp.atlas_nodes n ON n.id=d.source_id AND n.note=1
     JOIN cruxes c ON c.id=d.target_id WHERE d.type='growth' AND d.home_id=?
       AND c.kind='snapshot' AND c.author_id=? AND c.home_id=?
@@ -127,7 +132,7 @@ async function atlasPages(db, scope, shell, content) {
   );
   await run(`INSERT OR IGNORE INTO temp.atlas_tags
     SELECT j.value,n.seq FROM temp.atlas_nodes n,json_each(n.tags) j
-    WHERE j.type='text' AND length(j.value) BETWEEN 1 AND 50 AND j.value NOT GLOB '*[^a-z0-9-]*'`);
+    WHERE n.tags<>'[]' AND j.type='text' AND length(j.value) BETWEEN 1 AND 50 AND j.value NOT GLOB '*[^a-z0-9-]*'`);
   await run('CREATE INDEX temp.atlas_tag_node ON atlas_tags(seq)');
   // Here includes descendants through membership only. Cache folder IDs
   // for repeated refinements. An unknown or hidden root yields an empty set.
@@ -316,9 +321,11 @@ async function atlasPages(db, scope, shell, content) {
       if (shown.has(link.dst)) edges.push({ ...link, placement: false });
     return { nodes, edges, window: { focus: id, count, start, total, ids } };
   }
-  // The name index never contains hidden rows. Build it once per revision.
+  // Searches use exact substring matches in sequence order. Keep trigram
+  // positions for phrases, but skip the per-document size table used for ranking.
+  // Index only the authorized rows, once per projection.
   await run(
-    "CREATE VIRTUAL TABLE temp.atlas_names USING fts5(title,content='atlas_nodes',content_rowid='seq',tokenize='trigram')",
+    "CREATE VIRTUAL TABLE temp.atlas_names USING fts5(title,content='atlas_nodes',content_rowid='seq',tokenize='trigram',columnsize=0)",
   );
   await run("INSERT INTO temp.atlas_names(atlas_names) VALUES('rebuild')");
   await run(
@@ -516,14 +523,13 @@ async function atlasPages(db, scope, shell, content) {
     const parents = new Set();
     if (op === 'create') {
       parents.add(ids[0]);
-      const node = await db.get(
-        "SELECT title,kind='garden' garden,json_extract(meta,'$.files.file')='note.txt' note FROM cruxes WHERE id=?",
-        [focus],
+      const inserted = await run(
+        `INSERT INTO temp.atlas_nodes(id,parent,title,garden,file,modified)
+         SELECT id,?,title,kind='garden',json_extract(meta,'$.files.file'),json_extract(meta,'$.files.modified')
+         FROM cruxes WHERE id=?`,
+        [ids[0], focus],
       );
-      await run(
-        'INSERT INTO temp.atlas_nodes(id,parent,title,garden,note) VALUES(?,?,?,?,?)',
-        [focus, ids[0], node.title, node.garden, node.note],
-      );
+      if (inserted.changes !== 1) return false;
       await run(
         'INSERT INTO temp.atlas_names(rowid,title) SELECT seq,title FROM temp.atlas_nodes WHERE id=?',
         [focus],
