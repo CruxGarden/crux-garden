@@ -490,8 +490,13 @@ struct LinkedHome: View {
           : GardenItem(id: "search", title: query, parent: nil, garden: true, links: [])
         PearlGraph(
           current: center, neighbors: Array(near.dropFirst(graphStart).prefix(6)).map(\.pearl),
-          select: { browse($0, 0, "", 1) }
-        ).frame(height: 370).buttonStyle(.plain)
+          select: { browse($0, 0, "", 1) },
+          inspect: {
+            if !query.isEmpty { mode = 0 }
+            else if data.detail != nil { mode = 2 }
+            else { browse(item.id, 0, "", 2) }
+          }, style: style
+        ).id(graphStart).frame(height: 430).buttonStyle(.plain)
         HStack {
           if graphStart > 0 { Button("Previous group") { graphStart -= 6 } }
           if graphStart + 6 < near.count { Button("Next group") { graphStart += 6 } }

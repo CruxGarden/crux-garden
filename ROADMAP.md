@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Atlas camera on the web and phones.** See [Atlas camera controls](tools/parity/README.md#exercise-atlas-camera-controls). The bundled React browser and the iOS and Android trials now orbit in 3D, pan in 2D, zoom and reset inside Graph. A drag leaves the selection intact. A tap follows a connection. Meta still inspects the selection. These views project a small group of neighbors. The desktop Qt force layout remains separate.
+
+**Next.** Preserve the paired identity and page when navigating away from search results and back. Review large-library traversal and stale edits before starting the included Migrate app. The existing one-way cloud plan still applies. Hardware frame times, native pinch feel, rotation and real-network behavior need physical checks. No release, merge or real cloud access.
+
 **December 19 · Plasma on personal devices and the bundled web app.** See the [shared shader](apps/home-scene/plasma.frag), [lighting](apps/home-scene/lighting.json) and [device checks](tools/parity/README.md#check-the-connected-plasma-scene). The earlier mobile study put Qt WebAssembly in two WebViews. These clients use SwiftUI with Metal, Kotlin with GLES 3 and React with WebGL 2. They share a compact scene with a rotating pearl, three independently turning hoops and the desktop flower folds. Graph gives the canvas to the selected Crux. The phone menus remember one of five lighting presets. The Home browser also supports local time. The public site and Qt renderer are unchanged.
 
 **Scope.** The compact scene targets 30 background draws per second with bounded resolution. It does not render every Qt pass. Mobile controls use platform type and menus. The projected neighborhood still needs the full Atlas interaction review. Check device battery, frame pacing, legibility, real Wi-Fi, suspension and rotation before enabling weather, idle exploration or continuous local lighting on phones. Keep Migrate behind the platform review and on the host. Retain the existing Migrate plan and one-way import policy.

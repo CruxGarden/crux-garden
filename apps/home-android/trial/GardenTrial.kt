@@ -595,7 +595,7 @@ class GardenTrial : Activity() {
                 page.addView(neighborhood(center,children.drop(group).take(6)){next->
                     if(!pending && next!=center) exchange{readLive(next.id,mode="Graph")}
                     else if(!pending && detail!=null){liveMode="Meta";showLive()}
-                },full,dp(380))
+                },full,dp(436))
                 if(group>0)control("Previous group"){group-=6;showLive()}
                 if(group+6<children.size)control("Next group"){group+=6;showLive()}
             }else{
@@ -677,17 +677,98 @@ class GardenTrial : Activity() {
     private fun neighborhood(center: GardenItem, nearby:List<GardenItem> = nav.neighborhood,
                              tap:((GardenItem)->Unit)?=null): View {
         val nodes = nearby + center
-        // Project a tilted circle. Depth affects both the projected position and pearl size.
-        val points = nodes.indices.map { i ->
-            if (i == nearby.size) return@map Triple(0f,0f,1f)
-            val angle = 2*PI*i/nearby.size - PI/2
-            val scale = 1f/(1f-.13f*sin(angle).toFloat())
-            Triple(cos(angle).toFloat()*.32f*scale, sin(angle).toFloat()*.336f*scale,scale)
+        val prefs = getPreferences(MODE_PRIVATE)
+        var spatial = prefs.getBoolean("atlasSpatial", true)
+        var turn = 0f
+        var tilt = .42f
+        var zoom = 1f
+        var panX = 0f
+        var panY = 0f
+        val tools = row().apply {
+            background = Plasma.fill(style.well, dp(28).toFloat())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        return object : ViewGroup(this) {
+        val map = object : ViewGroup(this) {
+            val points = Array(nodes.size) { PointF() }
+            val depth = FloatArray(nodes.size)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = density }
+            val slop = ViewConfiguration.get(context).scaledTouchSlop
+            var dragging = false
+            var lastX = 0f
+            var lastY = 0f
+            var span = 0f
+
+            fun project() {
+                val pitch = if (spatial) tilt else 0f
+                for (i in nodes.indices) {
+                    val angle = 2*PI*i/maxOf(1, nearby.size) - PI/2 + (if (spatial) turn else 0f)
+                    val y = sin(angle).toFloat()
+                    val active = i == nearby.size
+                    depth[i] = if (active) 1f else 1f / (1f - .3f*y*sin(pitch))
+                    val radius = if (active) 0f else .32f*zoom*depth[i]
+                    val point = points[i]
+                    point.set(width*(.5f + panX + radius*cos(angle).toFloat()), height*(.46f + panY + radius*y*cos(pitch)))
+                    val child = getChildAt(i)
+                    child.translationX = point.x - child.measuredWidth/2f
+                    child.translationY = point.y - dp(31)
+                }
+                invalidate()
+            }
+
+            fun adjust(factor: Float, x: Float = width*.5f, y: Float = height*.46f, dx: Float = 0f, dy: Float = 0f) {
+                if (width == 0 || height == 0) return
+                val next = (zoom * factor).coerceIn(.7f,3f)
+                val delta = next/zoom - 1f
+                panX = (panX + (.5f+panX-x/width)*delta + dx/width).coerceIn(-.44f,.44f)
+                panY = (panY + (.46f+panY-y/height)*delta + dy/height).coerceIn(-.4f,.4f)
+                zoom = next
+                project()
+            }
+
+            // Intercept only once movement exceeds tap slop. The framework
+            // cancels the child press as soon as the camera takes over.
+            override fun onInterceptTouchEvent(event: MotionEvent) = dragging
+            override fun onTouchEvent(event: MotionEvent) = true
+            override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+                val second = e.pointerCount == 2
+                val x = if (second) (e.x+e.getX(1))/2 else e.x
+                val y = if (second) (e.y+e.getY(1))/2 else e.y
+                val distance = if (second) maxOf(8f,hypot(e.x-e.getX(1),e.y-e.getY(1))) else 0f
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        parent.requestDisallowInterceptTouchEvent(true)
+                        dragging = false
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> dragging = true
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = x-lastX
+                        val dy = y-lastY
+                        if (!dragging && hypot(dx,dy) < slop) return super.dispatchTouchEvent(e)
+                        dragging = true
+                        if (second && span > 0f) adjust(distance/span,lastX,lastY,dx,dy)
+                        else if (e.pointerCount == 1 && spatial) {
+                            turn += 2f*PI.toFloat()*dx/width
+                            tilt = (tilt + PI.toFloat()*dy/height).coerceIn(-.96f,.96f)
+                            project()
+                        } else if (e.pointerCount == 1) adjust(1f,dx=dx,dy=dy)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent.requestDisallowInterceptTouchEvent(false)
+                }
+                if (e.actionMasked == MotionEvent.ACTION_POINTER_UP && second) {
+                    val remaining = 1-e.actionIndex
+                    lastX = e.getX(remaining)
+                    lastY = e.getY(remaining)
+                    span = 0f
+                } else {
+                    lastX = x
+                    lastY = y
+                    span = distance
+                }
+                return super.dispatchTouchEvent(e)
+            }
             init {
                 setWillNotDraw(false)
-                for ((i, item) in nodes.withIndex()) {
+                for (item in nodes) {
                     val active = item.id == center.id
                     val node = column()
                     // Draw the glow on the map itself so it can extend beyond the hit area.
@@ -697,7 +778,9 @@ class GardenTrial : Activity() {
                             gravity = Gravity.CENTER
                             setShadowLayer(dp(6).toFloat(),0f,0f,Color.BLACK)
                         }
-                        node.addView(caption, if (points[i].second < -.01f) 0 else 1,
+                        caption.maxLines = 2
+                        caption.ellipsize = android.text.TextUtils.TruncateAt.END
+                        node.addView(caption,
                             LinearLayout.LayoutParams(full,wrap))
                     }
                     node.action(item.title) {
@@ -717,26 +800,59 @@ class GardenTrial : Activity() {
                 }
             }
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-                for ((i, p) in points.withIndex()) {
+                for (i in nodes.indices) {
                     val child = getChildAt(i)
-                    val x = (width*(.5f+p.first)).roundToInt()-child.measuredWidth/2
-                    val above = if (p.second < -.01f) child.measuredHeight-dp(62) else 0
-                    val y = (height*(.46f+p.second)).roundToInt()-dp(31)-above
-                    child.layout(x,y,x+child.measuredWidth,y+child.measuredHeight)
+                    child.layout(0,0,child.measuredWidth,child.measuredHeight)
                 }
+                project()
             }
             override fun onDraw(canvas: Canvas) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {strokeWidth = density}
+                val focus = points.last()
                 for ((i, item) in nearby.withIndex()) {
                     val point = points[i]
                     paint.color = if (item.id == center.parent || item.parent == center.id) Plasma.stem else Plasma.link
-                    canvas.drawLine(width*.5f,height*.46f,width*(.5f+point.first),height*(.46f+point.second),paint)
+                    canvas.drawLine(focus.x,focus.y,point.x,point.y,paint)
                 }
-                for ((i, p) in points.withIndex()) {
-                    val radius = if (i == nearby.size) 25f else 13f*p.third
-                    Plasma.pearl(canvas,width*(.5f+p.first),height*(.46f+p.second),radius*density,nodes[i].id)
+                for ((i, point) in points.withIndex()) {
+                    val radius = if (i == nearby.size) 25f else 13f*depth[i]
+                    Plasma.pearl(canvas,point.x,point.y,radius*density,nodes[i].id)
                 }
             }
+        }
+
+        fun tool(title: String, name: String = title, run: () -> Unit) {
+            val button = pill(title, false, run).apply {
+                setPadding(0,0,0,0)
+                contentDescription = name
+            }
+            tools.addView(button,LinearLayout.LayoutParams(0,dp(48),1f))
+        }
+        fun mode(useDepth: Boolean) {
+            spatial = useDepth
+            prefs.edit().putBoolean("atlasSpatial",spatial).apply()
+            for (i in 0..1) {
+                val button = tools.getChildAt(i)
+                button.isSelected = (i == 1) == spatial
+                button.background = Plasma.fill(if (button.isSelected) style.active else Color.TRANSPARENT,dp(24).toFloat())
+            }
+            map.project()
+        }
+        tool("2D") { mode(false) }
+        tool("3D") { mode(true) }
+        tool("−","Zoom out") { map.adjust(.8f) }
+        tool("+","Zoom in") { map.adjust(1.25f) }
+        tool("↺","Reset graph") {
+            panX = 0f
+            panY = 0f
+            zoom = 1f
+            turn = 0f
+            tilt = .42f
+            map.project()
+        }
+        mode(spatial)
+        return column().apply {
+            addView(tools,full,wrap)
+            addView(map,LinearLayout.LayoutParams(full,0,1f))
         }
     }
 }

@@ -67,6 +67,29 @@ final class NavigationTests: XCTestCase {
     try tap("#dawn")
     try tap("Graph")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 7))
+    let match = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "pearl-", "Dewdrop")
+    ).firstMatch
+    XCTAssertTrue(match.waitForExistence(timeout: 5))
+    let start = match.frame.midY
+    try tap("2D")
+    XCTAssertTrue(app.buttons["2D"].isSelected)
+    try tap("Zoom in")
+    let deadline = Date().addingTimeInterval(4)
+    while Date() < deadline && match.frame.midY >= start - 8 {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    let zoom = XCTAttachment(screenshot: app.screenshot())
+    zoom.name = "zoom"
+    zoom.lifetime = .keepAlways
+    add(zoom)
+    XCTAssertLessThan(match.frame.midY, start - 8)
+    try tap("Reset graph")
+    try tap("3D")
+    XCTAssertTrue(app.buttons["3D"].isSelected)
+    XCTAssertEqual(match.frame.midY, start, accuracy: 2)
+    XCTAssertLessThan(match.frame.height, app.frame.height / 8)
+    XCTAssertTrue(match.isHittable)
     let graph = XCTAttachment(screenshot: app.screenshot())
     graph.name = "tags"
     graph.lifetime = .keepAlways

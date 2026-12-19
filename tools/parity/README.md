@@ -324,3 +324,30 @@ WebGL 2 and Android GLES 3 consume the fragment shader directly. Run
 both sources. The iOS app compiles that source with Metal on device.
 `npm run verify` checks the source digest and the control contrast against
 the solid palette values. Check the actual composited colors visually too.
+
+### Exercise Atlas camera controls
+
+The [bundled browser](../../apps/home-web/src/Neighborhood.tsx), [iPhone
+trial](../../apps/home-ios/trial/GardenTrial.swift) and [Android
+trial](../../apps/home-android/trial/GardenTrial.kt) draw a small
+neighborhood around the current Crux or search. The focused pearl stays
+on the same item while you move the camera. Use the group buttons to
+see more matches. The phone trials retain the dimension preference locally.
+
+- In Graph, drag to orbit in **3D** or pan in **2D**. Pinch or use the
+  zoom buttons. Reset restores the framing in the selected dimension.
+- In the browser, Shift-drag pans in either dimension. Use a precision
+  trackpad to pan, pinch to zoom, or use a mouse wheel to zoom. With a
+  pearl focused use arrow keys, Shift and arrows, +, − and 0.
+- Follow a pearl, then use Meta to inspect the result. Test with a tag whose
+  matches have similar names. The text labels can shorten names, while the
+  accessible names keep the original titles.
+
+The connected trials check the zoomed and reset positions on a tag. The
+sample trials check dragging a pearl without opening it and tapping after
+reset. The [browser interaction test](../home-runtime/browser.test.cjs)
+uses a disposable Home profile and Chromium input events. Run these
+separately from the five shared Files logic checks. The projection uses a
+tilted ring of neighbors. Qt still has the larger force layout. On devices
+check two-finger gestures, page scrolling outside the graph, large type
+and rotation before claiming touch or frame-rate parity.

@@ -46,6 +46,15 @@ final class NavigationTests: XCTestCase {
         try tap("Graph")
         XCTAssertTrue(app.buttons["pearl-7"].waitForExistence(timeout: 4))
         capture("map", film)
+        // Starting a drag on a pearl must turn the view without opening it.
+        let pearl = app.buttons["pearl-7"]
+        let before = pearl.frame
+        let source = pearl.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let dx: CGFloat = before.midX < app.frame.midX ? 65 : -65
+        source.press(forDuration: 0.12, thenDragTo: source.withOffset(CGVector(dx: dx, dy: 0)))
+        XCTAssertGreaterThan(hypot(pearl.frame.midX - before.midX, pearl.frame.midY - before.midY), 12)
+        try tap("Reset graph")
+        XCTAssertEqual(pearl.frame.midX, before.midX, accuracy: 2)
         try tap("pearl-7")
         capture("score", "Tidal Forms")
         XCTAssertEqual(app.staticTexts["breadcrumb"].label, "My Garden   ›   Music")

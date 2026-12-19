@@ -121,6 +121,56 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await press('Save');
   await press('#dawn');
   await press('Atlas');
+  const sky = page.locator('.sky');
+  const pearl = sky.locator('.pearl:not(.core)').first();
+  await pearl.scrollIntoViewIfNeeded();
+  const first = await pearl.boundingBox();
+  const center = await sky.locator('.core').boundingBox();
+  const x = first.x + first.width / 2,
+    y = first.y + first.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 65, y + 25, { steps: 6 });
+  await page.mouse.up();
+  // A drag that starts on a pearl must never follow a link on release.
+  assert.ok(Math.abs((await pearl.boundingBox()).x - first.x) > 15);
+  await press('2D');
+  await page.mouse.move(center.x + 20, center.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 55, center.y + 40, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(
+    Math.abs((await sky.locator('.core').boundingBox()).x - center.x - 35) < 2,
+  );
+  await press('3D');
+  await press('Reset');
+  assert.ok(Math.abs((await pearl.boundingBox()).x - first.x) < 1);
+  await press('Zoom in');
+  assert.ok((await pearl.boundingBox()).y < first.y - 10);
+  await press('Zoom out');
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, radius) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: radius
+        ? [-1, 1].map((sign, i) => ({
+            id: i + 1,
+            x: center.x + 20 + sign * radius,
+            y: center.y + 20,
+          }))
+        : [],
+    });
+  await touch('touchStart', 40);
+  await touch('touchMove', 56);
+  await touch('touchEnd', 0);
+  await page.waitForFunction(
+    (y) =>
+      document.querySelector('.sky .pearl:not(.core)').getBoundingClientRect()
+        .y <
+      y - 10,
+    first.y,
+  );
+  await press('Reset');
   await page
     .getByRole('group', { name: 'Connections' })
     .getByRole('button', { name: 'Sunlight.txt' })

@@ -87,6 +87,23 @@ def check(out):
     tap('Graph')
     tree = screen('map', film, location)
     require_selected(film)
+    def position(tree):
+        match = next(n for n in tree if n['content-desc']=='Tidal Forms' and n['clickable']=='true')
+        l,t,r,b = map(int, re.findall(r'\d+',match['bounds']))
+        return (l+r)//2, (t+b)//2
+    x,y = position(tree)
+    center = next(n for n in tree if n['content-desc']==film and n['selected']=='true')
+    l,_,r,_ = map(int, re.findall(r'\d+',center['bounds']))
+    dx = 170 if x < (l+r)//2 else -170
+    call('shell','input','swipe',str(x),str(y),str(x+dx),str(y),'440')
+    tree = screen('orbit', film, location)
+    a,b = position(tree)
+    if abs(a-x) + abs(b-y) < 35:
+        raise ValueError('Dragging a pearl must orbit without opening')
+    tap('Reset graph')
+    tree = screen('framed', film, location)
+    if position(tree) != (x,y):
+        raise ValueError('Reset moved the starting pearl')
     tap('Tidal Forms')
     tree = screen('score', 'Tidal Forms', 'My Garden   ›   Music')
     require_selected('Tidal Forms')
@@ -198,7 +215,21 @@ def connected(runtime, screen):
         action('#dawn')
         screen('tagged','#dawn','Dewdrop')
         action('Graph')
-        screen('tag-graph','#dawn','Dewdrop')
+        def pearl(nodes):
+            match = next(n for n in nodes if n['content-desc']=='Dewdrop' and n['clickable']=='true')
+            return list(map(int, re.findall(r'\d+',match['bounds'])))
+        initial = pearl(screen('tag-graph','#dawn','Dewdrop'))
+        action('2D')
+        action('Zoom in')
+        flat = screen('zoom','#dawn','Dewdrop')
+        if not any(n['content-desc']=='2D' and n['selected']=='true' for n in flat):
+            raise ValueError('Wrong graph mode')
+        if pearl(flat)[1] >= initial[1] - 10:
+            raise ValueError('Zoom did not move the linked pearl')
+        action('Reset graph')
+        action('3D')
+        if pearl(screen('reset','#dawn','Dewdrop')) != initial:
+            raise ValueError('Reset did not frame the tag')
         action('Home options')
         action('Lighting')
         action('Dawn')

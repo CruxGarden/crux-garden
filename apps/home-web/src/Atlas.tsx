@@ -1,3 +1,4 @@
+import { Neighborhood } from './Neighborhood';
 import { useState, useEffect } from 'react';
 
 type Node = {
@@ -45,6 +46,7 @@ export function Atlas({
 }: Props) {
   const [trail, visit] = useState<string[]>([]);
   const focus = trail.at(-1) ?? selected;
+  const [spatial, setSpatial] = useState(true);
   const [meta, inspect] = useState(false);
   const [start, page] = useState(0);
   const [branch, show] = useState<Branch>();
@@ -120,10 +122,6 @@ export function Atlas({
   const near = [...new Set([...extra.slice(0, 2), ...group])].flatMap((id) =>
     nodes.filter((n) => n.id === id),
   );
-  const points = near.map((n, i) => {
-    const angle = (i * 2 * Math.PI) / near.length - Math.PI / 2;
-    return { ...n, x: 50 + Math.cos(angle) * 36, y: 48 + Math.sin(angle) * 36 };
-  });
   const location = detail.location;
   return (
     <div className="atlas" role="region" aria-label="Atlas">
@@ -221,43 +219,15 @@ export function Atlas({
         </dl>
       ) : (
         <>
-          <div
-            key={item.id}
-            className="sky"
-            role="group"
-            aria-label="Connections"
-          >
-            <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              {points.map((p) => (
-                <line key={p.id} x1="50" y1="48" x2={p.x} y2={p.y} />
-              ))}
-            </svg>
-            <button
-              className="pearl core"
-              aria-label={'Inspect ' + item.title}
-              onClick={() => inspect(true)}
-            />
-            {points.map((p) => (
-              <button
-                key={p.id}
-                className="pearl"
-                style={{ left: p.x + '%', top: p.y + '%' }}
-                title={p.title}
-                aria-label={p.title}
-                onClick={() => go(p.id)}
-              >
-                <span>
-                  {p.title.length > 23
-                    ? p.title.slice(0, 11) + '…' + p.title.slice(-9)
-                    : p.title}
-                </span>
-              </button>
-            ))}
-          </div>
+          <Neighborhood
+            key={JSON.stringify([item.id, start, matches?.title])}
+            item={item}
+            near={near}
+            go={go}
+            inspect={() => inspect(true)}
+            spatial={spatial}
+            setSpatial={setSpatial}
+          />
           {range.total > 6 && (
             <div className="actions">
               <button

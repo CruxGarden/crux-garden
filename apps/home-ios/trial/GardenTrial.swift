@@ -294,7 +294,7 @@ private struct Explorer: View {
     }
 
     private var graph: some View {
-        PearlGraph(current:nav.current,neighbors:neighbors,select:{nav.select($0)})
+        PearlGraph(current:nav.current,neighbors:neighbors,select:{nav.select($0)},inspect:{nav.atlasMode = .meta})
     }
 
     private var preview: some View {
@@ -402,47 +402,147 @@ private struct Waves: View {
     }
 }
 
-struct PearlGraph: View {
-    let current:GardenItem
-    let neighbors:[GardenItem]
-    let select:(String)->Void
-    var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            let center = CGPoint(x: size.width / 2, y: size.height * 0.46)
-            let nodes = neighbors
-            let points = nodes.indices.map { index in
-                let angle = 2 * CGFloat.pi * CGFloat(index) / CGFloat(nodes.count) - .pi / 2
-                let scale = 1 / (1 - 0.13 * sin(angle))
-                return CGPoint(x: center.x + cos(angle) * size.width * 0.32 * scale,
-                               y: center.y + sin(angle) * size.height * 0.336 * scale)
-            }
-            Path { path in
-                for point in points {
-                    path.move(to: center)
-                    path.addLine(to: point)
-                }
-            }.stroke(ink.opacity(0.26), lineWidth: 1)
-            Pearl(item: current, diameter: 49).position(center)
-                .accessibilityHidden(true)
-            ForEach(nodes.indices, id: \.self) { index in
-                let point = points[index]
-                let node = nodes[index]
-                Button { select(node.id) } label: {
-                    Pearl(item: node, diameter: 26)
-                        .frame(width: 52, height: 52).contentShape(Circle())
-                        .overlay {
-                            Text(node.title).lineLimit(2).font(.footnote.weight(.medium))
-                                .multilineTextAlignment(.center).frame(width: size.width * 0.33)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .offset(y: point.y < center.y - 1 ? -42 : 42)
-                        }
-                }
-                .accessibilityLabel(node.title)
-                .accessibilityIdentifier("pearl-" + node.id)
-                .position(point)
-            }
-        }
-    }
+private struct AtlasCamera {
+  var x: CGFloat = 0
+  var y: CGFloat = 0
+  var zoom: CGFloat = 1
+  var turn: CGFloat = 0
+  var tilt: CGFloat = 0.42
 
+  mutating func pan(_ dx: CGFloat, _ dy: CGFloat) {
+    x = max(-0.44, min(0.44, x + dx))
+    y = max(-0.40, min(0.40, y + dy))
+  }
+
+  mutating func scale(_ ratio: CGFloat, around point: UnitPoint = UnitPoint(x: 0.5, y: 0.46)) {
+    let next = max(0.7, min(3, zoom * ratio))
+    pan((x + 0.5 - point.x) * (next / zoom - 1), (y + 0.46 - point.y) * (next / zoom - 1))
+    zoom = next
+  }
+}
+
+struct PearlGraph: View {
+  let current: GardenItem
+  let neighbors: [GardenItem]
+  let select: (String) -> Void
+  let inspect: () -> Void
+  var style: LightingStyle = .night
+  @AppStorage("atlas.spatial") private var spatial = true
+  @State private var camera = AtlasCamera()
+  @GestureState private var dragging: CGSize = .zero
+  @GestureState private var pinch: MagnifyGesture.Value?
+  @Environment(\.accessibilityReduceMotion) private var reduce
+
+  private func offset(_ translation: CGSize, in size: CGSize, from camera: AtlasCamera)
+    -> AtlasCamera
+  {
+    var result = camera
+    let dx = translation.width / max(1, size.width)
+    let dy = translation.height / max(1, size.height)
+    if spatial {
+      result.turn += dx * 2 * .pi
+      result.tilt = min(0.96, max(-0.96, camera.tilt + dy * .pi))
+    } else {
+      result.pan(dx, dy)
+    }
+    return result
+  }
+
+  private func live(_ size: CGSize) -> AtlasCamera {
+    var result = offset(dragging, in: size, from: camera)
+    if let pinch { result.scale(pinch.magnification, around: pinch.startAnchor) }
+    return result
+  }
+
+  private func control(_ title: String, _ icon: String, _ change: @escaping () -> Void) -> some View
+  {
+    Button {
+      withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { change() }
+    } label: {
+      Image(systemName: icon).frame(width: 44, height: 44).contentShape(Circle())
+    }.accessibilityLabel(title)
+  }
+
+  var body: some View {
+    VStack(spacing: 4) {
+      HStack(spacing: 4) {
+        ForEach([false, true], id: \.self) { is3D in
+          Button {
+            withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { spatial = is3D }
+          } label: {
+            Text(is3D ? "3D" : "2D").frame(minWidth: 44, minHeight: 44)
+              .background(spatial == is3D ? style.color(\.action) : .clear, in: Capsule())
+              .contentShape(Capsule())
+          }.accessibilityAddTraits(spatial == is3D ? .isSelected : [])
+        }
+        control("Zoom out", "minus") { camera.scale(0.8) }.disabled(camera.zoom <= 0.7)
+        control("Zoom in", "plus") { camera.scale(1.25) }.disabled(camera.zoom >= 3)
+        control("Reset graph", "arrow.counterclockwise") { camera = AtlasCamera() }
+      }.padding(4).background(style.color(\.field), in: Capsule()).foregroundStyle(
+        style.color(\.ink))
+      GeometryReader { proxy in
+        let size = proxy.size
+        let view = live(size)
+        let center = CGPoint(x: size.width * (0.5 + view.x), y: size.height * (0.46 + view.y))
+        let points = neighbors.indices.map { index -> (CGPoint, CGFloat) in
+          let angle =
+            2 * CGFloat.pi * CGFloat(index) / CGFloat(neighbors.count) - .pi / 2
+            + (spatial ? view.turn : 0)
+          let tilt = spatial ? view.tilt : 0
+          let depth = 1 / (1 - 0.3 * sin(angle) * sin(tilt))
+          let radius = 0.32 * depth * view.zoom
+          return (
+            CGPoint(
+              x: center.x + cos(angle) * size.width * radius,
+              y: center.y + sin(angle) * cos(tilt) * size.height * radius), depth
+          )
+        }
+        ZStack(alignment: .topLeading) {
+          Path { path in
+            for (point, _) in points {
+              path.move(to: center)
+              path.addLine(to: point)
+            }
+          }.stroke(ink.opacity(0.26), lineWidth: 1)
+          // Give the center its own target so a single linked pearl never
+          // inherits the whole graph as its VoiceOver activation area.
+          Button(action: inspect) {
+            Pearl(item: current, diameter: 49)
+              .frame(width: 52, height: 52).contentShape(Circle())
+          }.accessibilityLabel(current.id == "search" ? "Show matches in Files" : "Inspect " + current.title)
+            .offset(x: center.x - 26, y: center.y - 26)
+          ForEach(neighbors.indices, id: \.self) { index in
+            let point = points[index].0
+            let node = neighbors[index]
+            Button {
+              select(node.id)
+            } label: {
+              Pearl(item: node, diameter: 26 * points[index].1)
+                .frame(width: 52, height: 52).contentShape(Circle())
+                .overlay {
+                  Text(node.title).lineLimit(1).truncationMode(.middle).font(
+                    .footnote.weight(.medium)
+                  )
+                  .multilineTextAlignment(.center).frame(width: size.width * 0.33)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .offset(y: 39)
+                  .allowsHitTesting(false)
+                }
+            }.accessibilityLabel(node.title).accessibilityIdentifier("pearl-" + node.id)
+              .offset(x: point.x - 26, y: point.y - 26)
+          }
+        }.frame(width: size.width, height: size.height).clipped().contentShape(Rectangle())
+          .highPriorityGesture(
+            DragGesture(minimumDistance: 9)
+              .updating($dragging) { value, state, _ in state = value.translation }
+              .onEnded { camera = offset($0.translation, in: size, from: camera) }
+          )
+          .simultaneousGesture(
+            MagnifyGesture()
+              .updating($pinch) { value, state, _ in state = value }
+              .onEnded { camera.scale($0.magnification, around: $0.startAnchor) })
+          .accessibilityElement(children: .contain)
+      }
+    }.buttonStyle(.plain)
+  }
 }
