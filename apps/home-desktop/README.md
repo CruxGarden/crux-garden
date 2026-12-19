@@ -347,8 +347,10 @@ renames, moves and Trash stay intact. This checks a receipt, so use
 **Export copy** to test an actual restore.
 
 **A changed export copies the whole set again** if you confirm. Renaming
-the part folders counts as a change. Automatic sync and provider sign-in
-remain planned.
+the part folders counts as a change. Published builds use downloaded
+folders. The [Dropbox sign-in trial](../../docs/projects/home/import-readiness.md#dropbox-change-pages-in-an-isolated-home)
+is opt-in for configured desktop builds. It requires approval for each
+batch and reconnecting after quitting.
 
 **Check for changes** reads every file on each check. It skips previously
 copied versions, including renames on the same drive. Replacing a file or

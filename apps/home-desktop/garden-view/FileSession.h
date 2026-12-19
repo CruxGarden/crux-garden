@@ -43,6 +43,15 @@ public:
                     }
                     continue;
                 }
+                if (reply.object().contains("authorizeDropbox")) {
+#ifdef HOME_DROPBOX_APP_KEY
+                    const QUrl url(reply.object()["authorizeDropbox"].toString(),QUrl::StrictMode);
+                    if (url.isValid() && url.scheme()=="https" && url.authority()=="www.dropbox.com" &&
+                        url.path()=="/oauth2/authorize" && !url.hasFragment())
+                        QDesktopServices::openUrl(url);
+#endif
+                    continue;
+                }
                 if (reply.object().contains("changed")) { emit changed(); continue; }
                 if (reply.object().contains("done")) {
                     emit progress(reply.object()["done"].toInt(),reply.object()["total"].toInt());
@@ -130,7 +139,11 @@ public:
                              args.contains("--gyro-files-read-only") ? "search" : "drafts";
 #ifdef HOME_SERVICE
         const bool check=args.contains("--files-check") || args.contains("--home-files-check");
-        child.start(node,{"--jitless",host,directory,access,check ? QString("check") : QString("home")});
+        QStringList launchArgs{"--jitless",host,directory,access,check ? QString("check") : QString("home")};
+#ifdef HOME_DROPBOX_APP_KEY
+        if (!check) launchArgs.append(QStringLiteral(HOME_DROPBOX_APP_KEY));
+#endif
+        child.start(node,launchArgs);
 #else
         child.start(node,{host,runtime,directory,access});
 #endif

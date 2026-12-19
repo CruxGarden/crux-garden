@@ -55,8 +55,11 @@ async function openFiles(
   gyroLimit = () => 'off',
   demo = true,
   service,
-  dropboxClient,
+  providedDropbox,
+  connection,
 ) {
+  const currentDropbox = () =>
+    connection ? connection.client : providedDropbox;
   // The profile location can vary for isolated tests, never the storage policy.
   const capacity = 250_000;
   const maximum = capacity.toLocaleString('en-US');
@@ -358,7 +361,8 @@ async function openFiles(
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
         watch: watch.summary(),
-        dropboxConnected: !!dropboxClient,
+        dropboxConnected: !!currentDropbox(),
+        dropboxState: connection?.state,
         migration: job
           ? {
               count: job.count,
@@ -871,6 +875,7 @@ async function openFiles(
       const scoped = msg.windowed && paged;
       if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
+      const dropboxClient = currentDropbox();
       let focus, error, commands;
       try {
         const draft = proposal;
@@ -879,6 +884,14 @@ async function openFiles(
           msg.revision === revision,
           'Files changed. Check the result before trying again.',
         );
+        if (msg.op === 'connectDropbox' || msg.op === 'disconnectDropbox') {
+          requireOk(
+            connection && !msg.browser && msg.id === root && msg.value == null,
+          );
+          if (msg.op === 'connectDropbox') await connection.begin();
+          else connection.disconnect();
+          return answer(root);
+        }
         if (msg.op === 'discardGyro') return answer(root);
         if (msg.op === 'confirmGyro') {
           requireOk(
@@ -993,7 +1006,11 @@ async function openFiles(
                 store,
                 { db, capacity, scope },
               );
-            } catch {
+            } catch (e) {
+              if (e?.code === 'DROPBOX_EXPORT_REQUIRED')
+                throw Error(
+                  'This Dropbox batch includes a document that needs a separate export. No files were copied. Try a downloaded folder instead.',
+                );
               throw Error(
                 'Could not verify the Dropbox page. Check the connection, source and free space, then try again.',
               );
@@ -1140,6 +1157,16 @@ async function openFiles(
                 ? 'Could not complete the file operation.'
                 : e.message;
       }
+      if (
+        error &&
+        dropboxClient?.retrySeconds &&
+        (msg.op === 'migrate' ||
+          (msg.op === 'inspect' && msg.value?.folder === 'dropbox'))
+      )
+        error =
+          'Dropbox is busy. Try again in ' +
+          dropboxClient.retrySeconds +
+          ' seconds.';
       // Note content has no effect on the frozen membership projection.
       // Keep that index alive even on conflicts so no in-flight rows leak.
       if (msg.op === 'edit' && visibleUntil !== undefined) {

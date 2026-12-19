@@ -157,6 +157,10 @@ async function page(client, db, scope) {
     const name = safeName(v.path_display.slice(1));
     portable(name, tag === 'file');
     if (tag === 'folder') continue;
+    if (v.is_downloadable === false)
+      throw Object.assign(Error('Separate export required.'), {
+        code: 'DROPBOX_EXPORT_REQUIRED',
+      });
     if (
       (v.is_downloadable !== undefined && v.is_downloadable !== true) ||
       typeof v.rev !== 'string' ||

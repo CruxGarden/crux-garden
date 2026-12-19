@@ -218,6 +218,7 @@ async function startHome(
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     dropboxClient,
+    dropboxSignIn,
   } = {},
 ) {
   const assets = new Map(
@@ -239,6 +240,9 @@ async function startHome(
   async function service() {
     if (queue?.length) await queue.shift()();
   }
+  const connection = dropboxSignIn
+    ? require('./dropbox-signin.cjs').dropboxSession(dropboxSignIn, changed)
+    : undefined;
   const owner = await openFiles(
     runtime,
     directory,
@@ -247,6 +251,7 @@ async function startHome(
     demo,
     service,
     dropboxClient,
+    connection,
   );
   let tail = Promise.resolve();
   function run(task) {
@@ -576,6 +581,7 @@ async function startHome(
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
       clearInterval(timer);
+      connection?.disconnect();
       dropboxClient?.close?.();
       pairing.stop();
       const closed = new Promise((resolve) => server.close(resolve));
@@ -597,6 +603,13 @@ if (require.main === module) {
   startHome(__dirname, process.argv[2], {
     progress: (done, total) => send({ done, total }),
     access: () => process.argv[3],
+    dropboxSignIn:
+      process.argv[5] && process.argv[4] === 'home'
+        ? {
+            clientId: process.argv[5],
+            open: (authorizeDropbox) => send({ authorizeDropbox }),
+          }
+        : undefined,
     demo: process.argv[4] === 'check',
     changed: () => send({ changed: true }),
   })

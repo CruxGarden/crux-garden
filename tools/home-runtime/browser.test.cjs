@@ -442,17 +442,18 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-cloud-ui-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const {
-    client,
+    config,
+    callback,
     file,
     page: batch,
     reads,
-  } = require('./dropbox-fixture.cjs').dropboxFixture();
+  } = require('./dropbox-fixture.cjs').signInFixture();
   batch('private-cursor', [
     file('d', 'Dawn.txt', 'First light'),
     file('r', 'Rain.txt', 'Water on the leaves'),
   ]);
   const home = await startHome(process.env.HOME_RUNTIME, dir, {
-    dropboxClient: client,
+    dropboxSignIn: config,
   });
   t.after(() => home.close());
   const browser = await chromium.launch({ headless: true });
@@ -473,6 +474,17 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
     .evaluateHandle((el) => el);
   const initial = await home.request({ op: 'read' });
   const id = initial.rows[0].id;
+  const waiting = await home.request({
+    op: 'connectDropbox',
+    id,
+    revision: initial.revision,
+  });
+  assert.equal(waiting.dropboxState, 'waiting');
+  assert.equal(await page.getByText(/Dropbox/i).count(), 0);
+  const login = await browser.newPage();
+  await login.goto(callback().href);
+  await login.getByText('Dropbox connected.', { exact: false }).waitFor();
+  await login.close();
   const plan = await home.request({
     op: 'inspect',
     id,
@@ -499,6 +511,12 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
     },
   });
   assert.ifError(copied.error);
+  const disconnected = await home.request({
+    op: 'disconnectDropbox',
+    id,
+    revision: copied.revision,
+  });
+  assert.equal(disconnected.dropboxState, 'available');
   await open('Dropbox');
   await page.getByText('Dawn.txt', { exact: true }).first().waitFor();
   await page.setViewportSize({ width: 390, height: 844 });

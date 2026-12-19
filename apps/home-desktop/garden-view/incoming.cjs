@@ -45,7 +45,8 @@ async function review(db, scope, job) {
       `CREATE TEMP TABLE incoming_known AS
      SELECT c.id, json_extract(c.meta,'$.files.incoming.object') object,
        coalesce(json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
-       json_extract(c.meta,'$.files.job') batch, json_extract(c.meta,'$.files.source') path, 1 held
+       json_extract(c.meta,'$.files.job') batch,
+       coalesce(json_extract(c.meta,'$.files.incoming.pathKey'),json_extract(c.meta,'$.files.source')) path, 1 held
      FROM cruxes c
      WHERE c.author_id=? AND c.home_id=? AND c.kind='page'
        AND json_extract(c.meta,'$.files.incoming.source')=?
@@ -95,7 +96,7 @@ async function review(db, scope, job) {
           prior.held ||
           (await db.get(
             'SELECT 1 FROM temp.incoming_known WHERE path=? AND held=1 LIMIT 1',
-            [file.path],
+            [file.incoming.pathKey ?? file.path],
           ))
         ) {
           counts.held++;

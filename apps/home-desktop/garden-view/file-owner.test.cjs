@@ -3118,3 +3118,58 @@ test('Dropbox relists only after an explicit cursor reset, preserving the old ch
   assert.deepEqual(reads, ['id:a', 'id:b']);
   await send('cancel');
 });
+
+test('Dropbox respects a local removal across case and Unicode spelling changes, a new provider ID and a moved original', async (t) => {
+  const { client, page, file, reads, cursors } = dropboxFixture();
+  const { send, approve, restart } = await setup(t, undefined, client);
+  const review = () => send('inspect', 0, { folder: 'dropbox' });
+  page('one', [file('old', 'Rain/Été.txt', 'saved')]);
+  await review();
+  const initial = await approve();
+  const index = initial.rows.findIndex(
+    (row, i) => i >= 27 && row.title === 'Été.txt',
+  );
+  assert.ok(index > 0);
+  await send('rename', index, { title: 'Local.txt' });
+  page('two', [
+    { '.tag': 'deleted', path_lower: '/rain/été.txt' },
+    file('old', 'Cloud/Water.txt', 'saved'),
+  ]);
+  const moved = await review();
+  assert.equal(moved.migration.incoming.unchanged, 1);
+  assert.equal(moved.migration.count, 0);
+  assert.equal(
+    (await approve({ keepLocal: true })).rows[index].title,
+    'Local.txt',
+  );
+  await send('trash', initial.rows[index].parent);
+  await restart();
+  page('three', [
+    file('new', 'RAIN/E\u0301TE\u0301.TXT', 'replacement'),
+    file('old', 'Cloud/Water.txt', 'new version', 'abbccc12345'),
+  ]);
+  const held = await review();
+  assert.equal(held.migration.count, 0);
+  assert.equal(held.migration.incoming.held, 2);
+  await approve({}, true);
+  await approve({ keepLocal: true });
+  assert.deepEqual(reads, ['id:old']);
+  assert.deepEqual(cursors, [null, 'one', 'two']);
+});
+
+test('Dropbox keeps a mixed page pending when a cloud document needs a separate export', async (t) => {
+  const { client, page, file, reads, cursors } = dropboxFixture();
+  const { send, approve } = await setup(t, undefined, client);
+  const draft = file('d', 'Document.paper', 'unavailable');
+  const leaf = file('a', 'Photo.png', 'image');
+  page('blocked', [leaf, { ...draft, is_downloadable: false }]);
+  const blocked = await send('inspect', 0, { folder: 'dropbox' }, true);
+  assert.match(blocked.error, /separate export/);
+  assert.equal(blocked.migration, null);
+  assert.deepEqual(reads, []);
+  page('next', [leaf]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  await approve();
+  assert.deepEqual(cursors, [null, null]);
+  assert.deepEqual(reads, ['id:a']);
+});

@@ -249,6 +249,16 @@ Item {
     property string notice:""
     property var job:null
     property bool dropboxConnected:false
+    property string dropboxState:""
+    readonly property bool signingIn:dropboxState==="waiting"
+    readonly property string signInLabel:signingIn?"Cancel sign-in":dropboxConnected?"Disconnect Dropbox":"Connect Dropbox"
+    readonly property string connectionNote:signingIn?"Finish signing in through your browser. No files will download yet.":
+        dropboxState==="failed"?"Dropbox sign-in ended. Connect again to continue.":
+        dropboxConnected?"Connected until you quit. Local copies stay here.":
+        "Allow read access in your browser. Review files here before downloading."
+    function toggleDropbox(){
+        apply(signingIn || dropboxConnected ? "disconnectDropbox":"connectDropbox",0,null)
+    }
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
     function confirmCopy() {
         const approval=job?.cloud && !job.started ?
@@ -392,7 +402,7 @@ Item {
     }
     // Never replace an open draft. The owner checks its original revision on save.
     property bool externalChange:false
-    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && (!sheet.visible || dialog==="Migrate") && !job && !review.visible && !selecting
+    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && (!sheet.visible || dialog==="Migrate") && ((!job && !review.visible) || (!!job?.cloud && signingIn)) && !selecting
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -451,6 +461,7 @@ Item {
             if (reply.resumeSearch) refreshPage.restart()
             ui.watchedFolder=reply.watch || null
             ui.dropboxConnected=!!reply.dropboxConnected
+            ui.dropboxState=reply.dropboxState || ""
             ui.gyroAccess=reply.gyroAccess
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
@@ -546,7 +557,7 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
-            if (ui.command==="discardGyro") return
+            if (["discardGyro","connectDropbox","disconnectDropbox"].includes(ui.command)) return
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
@@ -632,6 +643,7 @@ Item {
     }
     function action(label) {
         const i=subject
+        if(dialog==="Migrate" && dropboxState && label===signInLabel) {toggleDropbox();return}
         if(label==="Gyro in Files") {menu(label,0);return}
         if (["New note","New folder","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
@@ -669,7 +681,7 @@ Item {
     function actions(){
         if(dialog==="Migrate") return (watchedFolder ?
             ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
-            ["Choose export folder","Choose split export","Check for changes"]).concat(dropboxConnected?["Review Dropbox"]:[])
+            ["Choose export folder","Choose split export","Check for changes"]).concat(dropboxConnected?["Review Dropbox"]:[]).concat(dropboxState?[signInLabel]:[])
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -1185,7 +1197,7 @@ Item {
                 ui.apply("discardGyro",0,null)
             }
         }
-        width:Math.min(370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
+        width:Math.min(ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         contentItem:Flickable {
@@ -1200,17 +1212,16 @@ Item {
                 }
                 Column {
                     visible:ui.dialog==="Migrate"
-                    width:parent.width; spacing:12; bottomPadding:12
+                    width:parent.width; spacing:5; bottomPadding:8
                     Ink {
-                        width:parent.width; wrapMode:Text.Wrap
-                        text:ui.watchedFolder ? "Watching “"+ui.watchedFolder.name+"”" :
-                            "Unpack your export first. Put each part of a split export in a separate folder inside one parent folder."
-                        maximumLineCount:2
+                        visible:!!ui.watchedFolder
+                        width:parent.width
+                        text:ui.watchedFolder ? "Watching “"+ui.watchedFolder.name+"”" : ""
                     }
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                         text:ui.watchedFolder ? ui.folderStatus() :
-                            "To copy only new and changed files, choose Check for changes. You can watch one downloaded folder."
+                            "Unpack exports first. For a split export, put each part in its own folder under one parent."
                     }
                 }
                 Column {
@@ -1313,11 +1324,17 @@ Item {
                         required property string modelData
                         text:modelData; width:parent.width
                         active:modelData==="Review changes"
-                        quiet:modelData==="Stop watching"
+                        quiet:modelData==="Stop watching" || modelData==="Disconnect Dropbox"
+                        enabled:!ui.busy
                         onClicked:ui.action(modelData)
                     }
                 }
-                Btn { text:"Cancel"; width:parent.width; quiet:true; onClicked:sheet.close() }
+                Ink {
+                    visible:ui.dialog==="Migrate" && !!ui.dropboxState
+                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    text:ui.connectionNote
+                }
+                Btn { text:ui.dialog==="Migrate"?"Close":"Cancel"; width:parent.width; quiet:true; onClicked:sheet.close() }
             }
         }
     }
@@ -1421,8 +1438,19 @@ Item {
             Ink {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
+            Ink {
+                visible:!!ui.job?.cloud && !!ui.dropboxState && !ui.dropboxConnected
+                width:review.availableWidth; wrapMode:Text.Wrap; color:ui.theme.secondary
+                text:ui.connectionNote
+            }
             Btn {
-                visible:!reviewBody.done
+                visible:!!ui.job?.cloud && !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice)
+                enabled:!ui.busy
+                width:review.availableWidth; text:ui.signInLabel
+                onClicked:ui.toggleDropbox()
+            }
+            Btn {
+                visible:!reviewBody.done && (!ui.job?.cloud || ui.dropboxConnected)
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":
                      ui.job?.cloud && !ui.job.started ?

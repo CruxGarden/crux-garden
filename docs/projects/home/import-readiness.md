@@ -196,21 +196,49 @@ the 100,000 files into Library a second time.
 
 ### Dropbox change pages in an isolated Home
 
-**Engineering test only.** The desktop app still requires a downloaded
-folder. We injected a read-only client with synthetic account, listing,
-metadata and download responses into the [Home service](../../../apps/home-desktop/garden-view/home.cjs).
-This exercised the actual Files owner, SQLite, byte store and HTTP view of
-Library. There is no live account connection, OAuth flow or cloud scheduler
-in the installed app yet.
+**Engineering preview.** Published builds still require a downloaded
+folder. In a desktop build configured for Dropbox, open **Apps → Migrate →
+Connect Dropbox**. Allow read access in the browser, then return to
+**Review Dropbox**. Connecting alone never downloads file contents.
+**Disconnect Dropbox** ends this local session. Local copies and the last
+confirmed cursor remain. Quitting also ends access. To resume an approved
+transfer after restarting Home, reconnect the same account and personal
+folder. There is no stored login or unattended provider sync.
 
-The private [HTTP client](../../../apps/home-desktop/garden-view/dropbox-transport.cjs)
-accepts an in-memory grant with the three read scopes. Only the owner can
-attach it. The test injects a synthetic request function, exercises renewal
-during a review, and checks the account and personal namespace again before
-using the new grant. Closing Home aborts open transfers. The test also
-covers revoked access, unexpected grants, redirects, missing response
-metadata and disconnect during a stream. No live token was used. The
-desktop has no sign-in button or persistent account store yet.
+The desktop owner accepts a public app key at build time through
+`-DHOME_DROPBOX_APP_KEY=<public-key>`. Leave it unset for normal builds.
+Device builds reject it. Never put an app secret or grant there. Register
+the exact callback `http://127.0.0.1:53683/callback/dropbox` with Dropbox
+before an authorized trial. The [sign-in flow](../../../apps/home-desktop/garden-view/dropbox-signin.cjs)
+uses the system browser, a single-use state and an S256 challenge, following
+the [Dropbox OAuth guide](https://developers.dropbox.com/oauth-guide) and
+[native app loopback pattern](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3).
+The local listener expires after five minutes. The callback and exchange
+stay separate from the Home web server and paired devices.
+
+The [HTTP client](../../../apps/home-desktop/garden-view/dropbox-transport.cjs)
+requires `account_info.read`, `files.metadata.read` and `files.content.read`.
+The access and renewal credentials live only in memory. Renewing verifies
+the same account and personal namespace before reading any more files.
+Revoked access closes the reader. A rate limit or unavailable service
+pauses the operation for manual retry. A zero-second [Retry-After](https://developers.dropbox.com/dbx-performance-guide)
+allows one immediate retry before stopping. Home never automatically
+replays a partially consumed stream.
+
+**Offline verification.** The [service tests](../../../tools/home-runtime/home.test.cjs)
+cover cancellation, expiry, repeated and invalid callbacks, changed
+accounts, restart and throttling. An isolated child runs the packaged
+service with `--jitless` and replaces the outgoing HTTPS socket with a
+fixture. Keep that test. Node 22.19's built-in fetch failed with WebAssembly
+disabled in the Qt child. The client now uses `node:https` with streaming
+responses. The on-device runtime policy is unchanged.
+
+A separate Qt trial built with a synthetic key intercepted the browser
+launch, exercised the real loopback handler with simulated replies, reviewed
+and copied two files, then disconnected. The [browser test](../../../tools/home-runtime/browser.test.cjs)
+also uses Chromium to visit the callback on a disposable port. The bundled
+web app sees the copied files after disconnect. No live Dropbox account,
+registration, external authorization page or network download was tested.
 
 The [Dropbox reader](../../../apps/home-desktop/garden-view/dropbox.cjs)
 ports the personal namespace and revision checks from commit `314ee31`.
@@ -219,7 +247,16 @@ It identifies each original by provider object ID and representation.
 A path change alone therefore does not download the original again.
 A different object with identical bytes is a distinct file. Each page
 must fit the local job limits. Unsupported or ambiguous entries stop the
-page for review. Missing entries in a partial page never imply deletion.
+page for review. A cloud document requiring a separate export stops
+the entire page before downloads and leaves the cursor unchanged.
+Missing entries in a partial page never imply deletion.
+
+A local removal also blocks a replacement with a different provider ID
+at the same imported path. This check ignores case and normalizes Unicode,
+including when a parent folder is in Trash. It covers paths recorded on
+copies. A remote rename without a new copy currently leaves no record
+of the new path. A later replacement at that new path may be offered as
+a new file. Review the proposed additions before approving a copy.
 
 **Review before downloading.** The owner reads account and listing
 metadata, finds already copied versions and writes a private, bounded
@@ -272,9 +309,9 @@ during download 301, before the first Library copy. Restart reused all
 These Mac trials used in-memory provider replies. Internet performance
 remains unmeasured.
 
-Before offering a connection, rehearse interactive authorization, explicit
-disconnect and reconnection, rate limits and retry behavior offline.
-Reconcile move events, unsupported formats and ambiguous replacements.
+Before enabling sign-in for public builds, reconcile move events, unsupported
+formats and ambiguous replacements. Test the registered callback, actual
+browser launch and real provider behavior with an authorized test account.
 Keep credentials on the owner and out of inventories and browser replies.
 
 ## Before trusting a complete cloud exit

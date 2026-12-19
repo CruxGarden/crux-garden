@@ -1765,3 +1765,286 @@ test('disconnecting the Dropbox reader aborts a pending stream and closes the se
   assert.equal(cancelled, true);
   await assert.rejects(reader.account(), /Reconnect/);
 });
+
+test('Dropbox sign-in is native only, uses a one-time loopback callback and keeps access out of HTTP and SQLite', async (t) => {
+  const {
+    config,
+    urls,
+    callback,
+    requests,
+    reads,
+    file,
+    page,
+    cursors,
+    client,
+  } = require('./dropbox-fixture.cjs').signInFixture();
+  const options = { dropboxSignIn: config };
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-signin-'));
+  let local = await startHome(runtime, dir, options);
+  t.after(async () => {
+    await local.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const leak =
+    /test-auth-code|test-auth-token|test-renewal-token|code_verifier|code_challenge/;
+  const command = async (op, value = null, signal) => {
+    const state = await local.request({ op: 'read' });
+    const reply = await local.request(
+      {
+        op,
+        revision: state.revision,
+        id: state.rows[0].id,
+        value,
+        windowed: true,
+      },
+      signal,
+    );
+    assert.doesNotMatch(JSON.stringify(reply), leak);
+    return reply;
+  };
+  const begin = () => command('connectDropbox');
+  const inspect = () => command('inspect', { folder: 'dropbox' });
+  const approve = (review) => ({
+    approve: review.migration.cloud.review,
+    downloadBytes: review.migration.bytes,
+  });
+  const connect = async () => {
+    const waiting = await begin();
+    assert.ifError(waiting.error);
+    assert.equal(waiting.dropboxState, 'waiting');
+    const result = await fetch(callback());
+    assert.match(await result.text(), /Dropbox connected/);
+    const connected = await command('read');
+    assert.equal(connected.dropboxState, 'connected');
+    assert.equal(connected.dropboxConnected, true);
+  };
+  const url = new URL(local.url);
+  const http = async (op) =>
+    fetch(url.origin + '/api/files', {
+      method: op ? 'POST' : 'GET',
+      headers: {
+        Authorization: 'Bearer ' + url.hash.slice(1),
+        'Content-Type': 'application/json',
+      },
+      body: op ? JSON.stringify({ op }) : undefined,
+    });
+  for (const op of ['connectDropbox', 'disconnectDropbox'])
+    assert.ok((await http(op)).status >= 400);
+  assert.ok((await command('connectDropbox', { clientId: 'injected' })).error);
+  assert.equal(urls.length, 0);
+  assert.equal((await begin()).dropboxState, 'waiting');
+  const first = urls[0],
+    params = first.searchParams;
+  assert.equal(
+    first.origin + first.pathname,
+    'https://www.dropbox.com/oauth2/authorize',
+  );
+  assert.equal(params.get('code_challenge_method'), 'S256');
+  assert.equal(params.has('code_verifier'), false);
+  assert.equal(params.has('client_secret'), false);
+  assert.equal(
+    params.get('scope'),
+    'account_info.read files.metadata.read files.content.read',
+  );
+  assert.equal(params.get('response_type'), 'code');
+  assert.match(params.get('state'), /^[a-f0-9]{64}$/);
+  assert.ok((await begin()).error);
+  for (const scenario of ['state', 'duplicate', 'path', 'method']) {
+    const bad = callback();
+    if (scenario === 'state') bad.searchParams.set('state', 'wrong');
+    if (scenario === 'duplicate')
+      bad.searchParams.append('state', params.get('state'));
+    if (scenario === 'path') bad.pathname = '/';
+    const reply = await fetch(bad, {
+      method: scenario === 'method' ? 'POST' : 'GET',
+    });
+    assert.equal(reply.status, 400);
+    assert.equal(reply.headers.get('cache-control'), 'no-store');
+    assert.doesNotMatch(await reply.text(), leak);
+  }
+  const denied = callback();
+  denied.searchParams.set('error', 'access_denied');
+  assert.match(await (await fetch(denied)).text(), /incomplete/);
+  assert.equal((await command('read')).dropboxState, 'failed');
+  assert.deepEqual(requests, []);
+  await connect();
+  assert.notEqual(urls.at(-1).searchParams.get('state'), params.get('state'));
+  assert.ok((await http('disconnectDropbox')).status >= 400);
+  assert.doesNotMatch(
+    await (await http()).text(),
+    /dropbox|test-auth|test-renewal/i,
+  );
+  page('signed-page', [file('a', 'Water.txt', 'drop')]);
+  const review = await inspect();
+  assert.ifError(review.error);
+  assert.deepEqual(reads, []);
+  const pause = new AbortController();
+  pause.abort();
+  const stopped = await command('migrate', approve(review), pause.signal);
+  assert.equal(stopped.migration.started, true);
+  assert.equal((await command('disconnectDropbox')).dropboxConnected, false);
+  assert.ok((await command('migrate')).error);
+  await local.close();
+  for (const name of fs
+    .readdirSync(dir)
+    .filter((name) => name.startsWith('files.db')))
+    assert.doesNotMatch(
+      fs.readFileSync(join(dir, name)).toString('latin1'),
+      leak,
+    );
+  local = await startHome(runtime, dir, options);
+  const pending = await command('read');
+  assert.equal(pending.dropboxState, 'available');
+  assert.equal(pending.migration.started, true);
+  assert.ok((await command('migrate')).error);
+  const original = client.account;
+  client.account = async () => ({
+    account_id: 'dbid:different',
+    root_info: { home_namespace_id: '100' },
+  });
+  await connect();
+  assert.match((await command('migrate')).error, /original Dropbox account/);
+  assert.deepEqual(reads, []);
+  await command('disconnectDropbox');
+  client.account = original;
+  await connect();
+  const saved = await command('migrate');
+  assert.ifError(saved.error);
+  assert.deepEqual(reads, ['id:a']);
+  assert.equal(saved.rows.at(-1).title, 'Water.txt');
+  const offline = await command('disconnectDropbox');
+  assert.equal(offline.dropboxState, 'available');
+  assert.equal(offline.rows.at(-1).title, 'Water.txt');
+  assert.ok((await inspect()).error);
+  await connect();
+  page('next', []);
+  assert.equal((await inspect()).migration.count, 0);
+  assert.deepEqual(cursors, [null, 'signed-page']);
+  await command('cancel');
+});
+
+test('Dropbox callback cancellation, expiry and repeated requests cannot install a late grant', async (t) => {
+  const { config, urls, callback } =
+    require('./dropbox-fixture.cjs').signInFixture();
+  const request = config.request;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  config.request = async (...args) => {
+    const result = await request(...args);
+    started.resolve();
+    await release.promise;
+    return result;
+  };
+  const { home } = await session(t, { dropboxSignIn: config });
+  const state = await home.request({ op: 'read' });
+  const cmd = (op) =>
+    home.request({ op, id: state.rows[0].id, revision: state.revision });
+  assert.equal((await cmd('connectDropbox')).dropboxState, 'waiting');
+  const url = callback();
+  const pending = fetch(url).catch(() => null);
+  await started.promise;
+  assert.equal((await fetch(url)).status, 400);
+  assert.equal((await cmd('disconnectDropbox')).dropboxState, 'available');
+  release.resolve();
+  await pending;
+  assert.equal((await cmd('read')).dropboxConnected, false);
+  assert.equal(urls.length, 1);
+  const other = await session(t, { dropboxSignIn: { ...config, timeout: 30 } });
+  const initial = await other.home.request({ op: 'read' });
+  await other.home.request({
+    op: 'connectDropbox',
+    id: initial.rows[0].id,
+    revision: initial.revision,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(
+    (await other.home.request({ op: 'read' })).dropboxState,
+    'failed',
+  );
+  await assert.rejects(fetch(callback()));
+});
+
+test('Dropbox waits for Retry-After, retries one zero-delay read and never replays a consumed body', async () => {
+  const { connectDropbox } = require(join(runtime, 'home.cjs'));
+  const { config, file, page, requests } =
+    require('./dropbox-fixture.cjs').signInFixture();
+  const grant = {
+    access_token: 'test-auth-token',
+    scope: 'account_info.read files.metadata.read files.content.read',
+    expires_in: 120,
+  };
+  const item = file('a', 'Snow.txt', 'snow');
+  page('snow', [item]);
+  let now = 0,
+    delays = ['3', '0'],
+    attempts = 0;
+  const reader = await connectDropbox({
+    clientId: config.clientId,
+    grant,
+    now: () => now,
+    request: async (url, options) => {
+      if (!url.endsWith('users/get_current_account')) {
+        attempts++;
+        if (delays.length)
+          return new Response(null, {
+            status: 429,
+            headers: { 'retry-after': delays.shift() },
+          });
+      }
+      return config.request(url, options);
+    },
+  });
+  await assert.rejects(reader.list({}));
+  assert.equal(reader.retrySeconds, 3);
+  now = 2999;
+  await assert.rejects(reader.account());
+  assert.equal(requests.length, 1);
+  now = 3000;
+  assert.equal((await reader.list({})).cursor, 'snow');
+  assert.equal(attempts, 3);
+  delays = ['0', '0', '0'];
+  await assert.rejects(reader.read({ path: item.id, rev: item.rev }));
+  assert.equal(attempts, 5);
+  assert.equal(reader.retrySeconds, 1);
+  reader.close();
+});
+
+test('packaged --jitless Home completes a Dropbox connection and download through the native HTTPS path', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'jitless-signin-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = `
+    const assert=require('node:assert/strict');
+    const fixture=require(process.argv[1]).offlineProvider();
+    fixture.page('first',[fixture.file('a','Rain.txt','quiet')]);
+    (async()=>{
+      const home=await require(process.argv[2]+'/home.cjs').startHome(process.argv[2],process.argv[3],{dropboxSignIn:fixture.config});
+      try{
+        const send=async(op,value)=>{
+          const current=await home.request({op:'read'});
+          const reply=await home.request({op,value,id:current.rows[0].id,revision:current.revision});
+          assert.ifError(reply.error);
+          return reply;
+        };
+        assert.equal((await send('connectDropbox')).dropboxState,'waiting');
+        assert.match(await fixture.complete(),/Dropbox connected/);
+        const {migration}=await send('inspect',{folder:'dropbox'});
+        assert.deepEqual(fixture.reads,[]);
+        const copied=await send('migrate',{approve:migration.cloud.review,downloadBytes:migration.bytes});
+        assert.deepEqual(fixture.reads,['id:a']);
+        assert.equal(copied.rows.at(-1).title,'Rain.txt');
+      }finally{await home.close()}
+    })().catch(e=>{console.error(e);process.exitCode=1});
+  `;
+  await require('node:util').promisify(require('node:child_process').execFile)(
+    process.execPath,
+    [
+      '--jitless',
+      '-e',
+      script,
+      require.resolve('./dropbox-fixture.cjs'),
+      runtime,
+      dir,
+    ],
+    { timeout: 30000 },
+  );
+});

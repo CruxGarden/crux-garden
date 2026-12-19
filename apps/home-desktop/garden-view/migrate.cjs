@@ -325,6 +325,9 @@ async function inspect(
           object: f.object,
           revision: f.revision,
           dropboxHash: f.hash,
+          // Remember the same portable spelling used for collision checks.
+          // A replacement must not bypass a removal by changing case.
+          pathKey: f.path.normalize('NFC').toLowerCase(),
         };
       } else {
         const source = await checkedPath(root, f.path);

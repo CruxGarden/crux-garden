@@ -13,6 +13,27 @@ const access = [
 const denied = () => Error('Reconnect Dropbox with read access.');
 const invalid = () => Error('Could not verify the Dropbox response.');
 
+// The packaged Qt owner runs Node with --jitless. Its built-in fetch
+// requires WebAssembly for HTTP parsing. node:https works with this policy,
+// has no cookie jar and never follows a redirect.
+function postDropbox(url, { headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const outgoing = require('node:https').request(
+      url,
+      { method: 'POST', headers, signal },
+      (res) => {
+        resolve({
+          status: res.statusCode,
+          headers: { get: (name) => res.headers[name.toLowerCase()] ?? null },
+          body: Readable.toWeb(res, { strategy: { highWaterMark: 1 } }),
+        });
+      },
+    );
+    outgoing.on('error', reject);
+    outgoing.end(body);
+  });
+}
+
 async function json(response, limit) {
   const chunks = [];
   let length = 0;
@@ -29,13 +50,19 @@ async function json(response, limit) {
 async function connectDropbox({
   clientId,
   grant,
-  request = fetch,
+  request = postDropbox,
   now = Date.now,
+  setupSignal,
 }) {
   if (typeof clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(clientId))
     throw denied();
   const controller = new AbortController();
-  let token, refresh, expires, renewing, identity;
+  let token,
+    refresh,
+    expires,
+    renewing,
+    identity,
+    retryAt = 0;
   const closed = controller.signal;
   function close() {
     controller.abort();
@@ -82,7 +109,10 @@ async function connectDropbox({
     if (closed.aborted) throw denied();
     if (renewing) return renewing;
     if (now() < expires - 60000) return;
-    if (!refresh) throw denied();
+    if (!refresh) {
+      close();
+      throw denied();
+    }
     renewing = (async () => {
       const result = await post(
         api + 'oauth2/token',
@@ -123,13 +153,27 @@ async function connectDropbox({
     const download = route === 'files/download';
     if (download) headers['Dropbox-API-Arg'] = JSON.stringify(args);
     else headers['Content-Type'] = 'application/json';
-    const result = await post(
-      download ? content : api + '2/' + route,
-      headers,
-      download ? undefined : JSON.stringify(args),
-      signal,
-    );
-    if (result.status === 200) return result;
+    // Retry one explicitly zero-delay read. Never sleep inside the Home
+    // writer queue or replay a partially consumed download. The next manual
+    // review or resume must honor a provider cooldown across all routes.
+    let result;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (now() < retryAt) throw invalid();
+      result = await post(
+        download ? content : api + '2/' + route,
+        headers,
+        download ? undefined : JSON.stringify(args),
+        signal,
+      );
+      if (result.status === 200) return result;
+      if (result.status !== 429 && result.status !== 503) break;
+      await result.body?.cancel();
+      const raw = result.headers.get('retry-after');
+      if (raw === '0' && !attempt) continue;
+      const seconds = raw && /^\d{1,9}$/.test(raw) ? Number(raw) : 30;
+      retryAt = Math.max(retryAt, now() + 1000 * Math.max(1, seconds));
+      throw invalid();
+    }
     if (route === 'files/list_folder/continue' && result.status === 409) {
       const failure = await json(result, 65536);
       if (failure?.error?.['.tag'] === 'reset')
@@ -143,7 +187,12 @@ async function connectDropbox({
     }
     throw invalid();
   }
-  const timeout = () => AbortSignal.any([closed, AbortSignal.timeout(30000)]);
+  const timeout = () =>
+    AbortSignal.any([
+      closed,
+      AbortSignal.timeout(30000),
+      ...(setupSignal ? [setupSignal] : []),
+    ]);
   async function rpc(route, args, checking = false) {
     try {
       const result = await open(route, args, timeout(), checking);
@@ -176,7 +225,14 @@ async function connectDropbox({
   accept(grant, true);
   grant = undefined;
   await account();
+  setupSignal = undefined;
   return {
+    get closed() {
+      return closed.aborted;
+    },
+    get retrySeconds() {
+      return Math.max(0, Math.ceil((retryAt - now()) / 1000));
+    },
     identity,
     close,
     account: () => account(),
@@ -246,4 +302,40 @@ async function connectDropbox({
     },
   };
 }
-module.exports = { connectDropbox };
+async function exchangeDropbox({
+  clientId,
+  request = postDropbox,
+  code,
+  verifier,
+  redirect,
+  signal,
+}) {
+  const url = api + 'oauth2/token';
+  const result = await request(url, {
+    method: 'POST',
+    redirect: 'error',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      code,
+      code_verifier: verifier,
+      grant_type: 'authorization_code',
+      redirect_uri: redirect,
+    }).toString(),
+  });
+  if (
+    result.status !== 200 ||
+    result.redirected ||
+    (result.url && result.url !== url)
+  ) {
+    await result.body?.cancel();
+    throw denied();
+  }
+  const grant = await json(result, 65536);
+  signal.throwIfAborted();
+  return connectDropbox({ clientId, request, grant, setupSignal: signal });
+}
+module.exports = { connectDropbox, exchangeDropbox, access };
