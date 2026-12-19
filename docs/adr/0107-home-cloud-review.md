@@ -171,6 +171,23 @@ restore a trashed item or write a new receipt for a read-only check.
 Do not infer account completeness or use these checks as permission to
 remove the source.
 
+### Reviewing the results
+
+Keep a temporary SQLite index of the latest check on the owner connection.
+Group reachable copies by outcome with a stable position within each group.
+Insert at most 64 records at once. Retain identity and content references
+without duplicating paths or names. The index grows with the number of
+linked versions. The check response stays bounded.
+
+The desktop requests one row by check ID, outcome and position. Resolve
+its current Library name and parent under the same member and root.
+Recheck the membership chain, source link, import batch and content head
+before displaying the result and again before revealing the selected ID.
+An unreadable copy can have a missing head. A missing or changed link
+cannot be substituted by name. Changing the Library revision, restarting
+the service or starting another check invalidates the selection. No row
+details enter exported receipts, the browser API or paired responses.
+
 ## Alternatives and limits
 
 Matching on path alone mistakes replacements for edits. Matching on ID

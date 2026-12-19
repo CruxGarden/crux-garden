@@ -818,6 +818,25 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if(!receiptClick("dismissMigration") ||
        !wait([&]{return idle() && !manager->property("dialogVisible").toBool();}))return 193;
     observed.insert("transfer-history",true);
+    if(!openWatch() || !wait(readyDialog) || !receiptClick("transferHistory") ||
+       !wait([&]{return readyDialog() && receipt().property("verified").toInt()==1;}) ||
+       !receiptClick("checkCopies") || !wait([&]{return readyDialog() && check().isObject();})) return 196;
+    const auto detail=[&]{return ui.property("copyDetail");};
+    if(!receiptClick("reviewCopies") ||
+       !wait([&]{return readyDialog() && detail().property("state").toString()=="verified" &&
+                        detail().property("total").toInt()==3;})) return 197;
+    const auto firstCopy=detail().property("id").toString();
+    if(!receiptClick("nextCheckedCopy") ||
+       !wait([&]{return readyDialog() && detail().property("index").toInt()==1;})) return 198;
+    const auto secondCopy=detail().property("id").toString();
+    if(secondCopy==firstCopy || detail().property("title").toString()!="River.txt" ||
+       detail().property("folder").toString().isEmpty()) return 199;
+    capture("MigrateCopyItem.png",25);
+    if(!receiptClick("showInLibrary") ||
+       !wait([&]{return idle() && !manager->property("dialogVisible").toBool() &&
+                        pane->property("currentId").toString()==secondCopy;})) return 200;
+    capture("MigrateCopyLocation.png",25);
+    observed.insert("checked-copy",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;

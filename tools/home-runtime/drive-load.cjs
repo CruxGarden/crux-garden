@@ -203,6 +203,26 @@ async function run(dir) {
       assert.equal(copies.pending, deferred);
       assert.equal(reads.length, before + migration.count);
       assert.ok(JSON.stringify(check).length < 1024);
+      if (copies.verified) {
+        const { copy } = await home.request({
+          op: 'checkedCopy',
+          id,
+          revision,
+          value: {
+            checkId: check.checkId,
+            state: 'verified',
+            index: copies.verified - 1,
+          },
+        });
+        assert.equal(copy.total, copies.verified);
+        assert.ok(JSON.stringify(copy).length < 1024);
+        const located = await send('read', null, {
+          shelf: { id: copy.id, locate: true },
+        });
+        assert.equal(located.focus, copy.id);
+        assert.ok(located.shelf.ids.includes(copy.id));
+        if (step === 'list') assert.ok(located.shelf.start > 0);
+      }
       if (step === 'list') {
         folder = result.rows.find(
           (r) => r.garden && r.title === 'Google Drive',

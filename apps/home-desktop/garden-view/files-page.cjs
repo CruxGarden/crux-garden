@@ -157,12 +157,21 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       }
       cached = key;
     }
-    const start =
+    let start =
       Number.isSafeInteger(input.start) &&
       input.start >= 0 &&
       input.start < total
         ? input.start
         : 0;
+    // Showing a checked copy must also bring its shelf cell into view.
+    // Resolve its rank after applying the current sort and membership.
+    if (input.locate === true && !filtered && !trash && id !== folder) {
+      const hit = await db.get(
+        'SELECT pos FROM temp.files_results WHERE id=?',
+        [id],
+      );
+      if (hit) start = Math.floor((hit.pos - 1) / limit) * limit;
+    }
     const page = await db.all(
       'SELECT id,parent,trashed FROM temp.files_results WHERE pos>? ORDER BY pos LIMIT ?',
       [start, limit],

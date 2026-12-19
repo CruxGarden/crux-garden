@@ -650,7 +650,7 @@ fixture. Allow room for both the input and the stored copy.
 HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/local-check-load.cjs "$trial"
 ```
 
-The script removes only its generated input before verification. It stops
+The script moves its generated input before verification. It stops
 the first check during the read and restarts from the beginning. In one
 Mac run, the check finished in 1.32 seconds and the bundled web client's
 paged shelf request returned three items in 7 ms during the read. Peak
@@ -662,6 +662,48 @@ A separate diagnostic using the full `/api/files` endpoint returned
 101,025 rows in 736 ms with peak RSS of 449 MiB. Keep the bundled web app
 on `/api/shelf` and use paged requests for new clients. These measurements
 came from separate processes under different loads.
+
+## Reviewing individual copies
+
+After **Check local copies**, choose **Review unreadable copies**,
+**Review local edits** or **View matching copies**. Only groups with
+results appear. Use **Previous** and **Next** to inspect a filename and
+its containing folder. **Show in Library** selects that exact copy
+without opening the file. Check a separate backup before deciding what
+to do about an unreadable file. Nothing is repaired or deleted.
+
+A new check replaces the previous results. If the Library changes,
+reopen Transfer history and check again. Files held outside Library and
+missing links have counts only. The detailed review stays on the desktop
+that owns the import. The bundled web app and paired devices can still
+browse committed Library files with their normal permissions.
+
+The [desktop journey](../../../apps/home-desktop/navigation/HomeJourney.h)
+checks the second of three same-name versions. The
+[owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
+exercise a relocated backup with two damaged files, an absent content
+head, a hidden parent, a lost link, edited bytes, stale results and an
+offline source. The [Drive fixture](../../../tools/home-runtime/drive-load.cjs)
+requests the last matching copy and verifies that its ID appears on the
+returned Files page even beyond the first 96 items.
+
+For the many-file test, allow space for 100,000 small files, the
+temporary Home profile and its indexes. This run creates its own source
+and profile, then removes both. The timer starts after generation.
+
+```sh
+HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/local-check-load.cjs --many
+```
+
+The packaged Mac service imported a new folder of 100,000 generated
+64-byte files in 1,000 subfolders. Startup, review and copy took
+748.5 seconds. With the source moved away, the test stopped an initial check,
+then verified all 100,000 versions in 192.3 seconds. The paged web request
+during verification took 360 ms. Fetching the last result by index took
+1 ms and returned 198 bytes. The service found its ID on the correct
+Files page. Peak RSS over the run was 306 MiB. This measures small files on
+one Mac alongside other builds. It does not predict media throughput
+or UI frame rate.
 
 ## Before trusting a complete cloud exit
 

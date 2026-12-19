@@ -72,6 +72,7 @@ async function setup(t, progress, client) {
     if (
       op !== 'saveReceipt' &&
       op !== 'checkCopies' &&
+      op !== 'checkedCopy' &&
       op !== 'transferHistory' &&
       op !== 'folderChange' &&
       op !== 'dropboxIssue' &&
@@ -3965,7 +3966,35 @@ test('source check counts only linked local versions, held ancestors and unresol
   assert.ok(receipt.checkable);
   const check = (value = selection, fail = false, override = {}, signal) =>
     send('checkCopies', 0, value, fail, override, signal);
-  const first = (await check()).copies;
+  const { copies: first, checkId } = await check();
+  const item = { checkId, state: 'edited', index: 0 };
+  const detail = async (value, fail = false, override) =>
+    send('checkedCopy', 0, value, fail, override);
+  const { copy } = await detail(item);
+  assert.equal(copy.id, local.id);
+  assert.equal(copy.title, 'Private.txt');
+  assert.equal(copy.total, 1);
+  assert.ok(copy.folder);
+  assert.doesNotMatch(JSON.stringify(copy), /dbid|sha256|file:|[a-f0-9]{64}/);
+  await detail(item, true, { browser: true });
+  await detail(item, true, { revision: 'other' });
+  await send('checkedCopy', other, item, true);
+  for (const invalid of [
+    { state: 'held' },
+    { index: -1 },
+    { index: 0.5 },
+    { index: 1 },
+    { index: '0' },
+    { expectedId: 'bad' },
+    { checkId: 'other' },
+  ])
+    await detail({ ...item, ...invalid }, true);
+  await changeOriginal(dir, local.id, 'changed again');
+  await detail(item, true);
+  const nextCheck = await check();
+  await detail(item, true);
+  const current = { ...item, checkId: nextCheck.checkId };
+  assert.equal((await detail(current)).copy.id, local.id);
   assert.equal(first.pending, 1);
   assert.equal(first.edited, 1);
   assert.equal(first.more, true);
@@ -3976,6 +4005,7 @@ test('source check counts only linked local versions, held ancestors and unresol
   await check(selection, true, { revision: 'bad' });
   await send('checkCopies', other, selection, true);
   await send('trash', other);
+  await detail(current, true);
   page('two', [file('file', 'Spring.txt', 'v2', 'abcdef12346')]);
   await inspect();
   await check(selection, true);
@@ -3986,7 +4016,16 @@ test('source check counts only linked local versions, held ancestors and unresol
   };
   await check(selection, true);
   const older = { ...selection, index: 1 };
-  const state = (await check(older)).copies;
+  const { copies: state, checkId: offline } = await check(older);
+  assert.equal((await detail({ ...item, checkId: offline })).copy.id, local.id);
+  assert.equal(
+    (await detail({ ...item, checkId: offline, state: 'verified' })).copy.title,
+    'Spring.txt',
+  );
+  await detail(
+    { ...item, checkId: offline, state: 'verified', index: 1 },
+    true,
+  );
   assert.equal(state.batches, 2);
   assert.equal(state.linked, 3);
   assert.equal(state.objects, 2);
@@ -4054,14 +4093,34 @@ test('source check verifies a restored folder offline, detects corrupt packed by
     const input = { index: 0, stamp: entry.stamp };
     const check = async (signal) => owner.send('checkCopies', input, signal);
     assert.ok((await check(AbortSignal.abort())).error);
-    const good = (await check()).copies;
+    const { copies: good, checkId: before } = await check();
     assert.equal(good.verified, 2);
     assert.equal(good.verifiedBytes, music.length + 5);
     assert.equal(good.unreadable, 0);
     packed(restored, hash('water'), 'wrong');
     const movie = join(restored, 'objects', hash(music));
     fs.renameSync(movie, movie + '.missing');
-    const damaged = (await check()).copies;
+    const { copies: damaged, checkId } = await check();
+    const item = { checkId, state: 'unreadable', index: 0 };
+    assert.ok(
+      (
+        await owner.send('checkedCopy', {
+          ...item,
+          state: 'verified',
+          checkId: before,
+        })
+      ).error,
+    );
+    const titles = [];
+    for (const index of [0, 1]) {
+      const { copy } = await owner.send('checkedCopy', { ...item, index });
+      assert.equal(copy.state, 'unreadable');
+      assert.equal(copy.total, 2);
+      titles.push(copy.title);
+    }
+    assert.deepEqual(titles.sort(), ['story.txt', 'tune.wav']);
+    assert.ok((await check(AbortSignal.abort())).error);
+    assert.ok((await owner.send('checkedCopy', item)).error);
     assert.equal(damaged.unreadable, 2);
     assert.equal(damaged.verified, 0);
     assert.equal(damaged.verifiedBytes, 0);
@@ -4130,4 +4189,43 @@ test('source check separates two folders with identical names and content, detec
   assert.equal(damaged.linked, 1);
   assert.equal(damaged.verified, 1);
   assert.deepEqual(await check(0), stopped);
+});
+test('source check can locate a missing head but will not follow a lost link or hidden parent', async (t) => {
+  const { source, dir, send } = await setup(t);
+  fs.writeFileSync(join(source, 'private.txt'), 'private');
+  await send('inspect', 0, { folder: 'incoming', urls: [url(source)] });
+  const imported = await send('migrate');
+  const file = imported.rows.find((row) => row.title === 'private.txt');
+  const parent = imported.rows[file.parent].id;
+  const { stamp } = await send('transferHistory', 0, { index: 0 });
+  const inspect = () => send('checkCopies', 0, { index: 0, stamp });
+  const { checkId } = await inspect();
+  const select = { checkId, state: 'verified', index: 0, expectedId: file.id };
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'files.db'), { fileMustExist: true });
+  try {
+    db.prepare('DELETE FROM file_content_heads WHERE crux_id=?').run(file.id);
+    await send('checkedCopy', 0, select, true);
+    const gone = await inspect();
+    assert.equal(gone.copies.unreadable, 1);
+    const item = { ...select, checkId: gone.checkId, state: 'unreadable' };
+    assert.equal((await send('checkedCopy', 0, item)).copy.id, file.id);
+    db.prepare('UPDATE cruxes SET deleted=CURRENT_TIMESTAMP WHERE id=?').run(
+      parent,
+    );
+    const hidden = await send('checkedCopy', 0, item, true);
+    assert.doesNotMatch(JSON.stringify(hidden), /private/);
+    db.prepare('UPDATE cruxes SET deleted=NULL WHERE id=?').run(parent);
+    db.prepare(
+      "UPDATE cruxes SET meta=json_remove(meta,'$.files.incoming') WHERE id=?",
+    ).run(file.id);
+    await send('checkedCopy', 0, item, true);
+    const lost = await inspect();
+    assert.equal(lost.copies.missing, 1);
+    assert.equal(lost.copies.linked, 0);
+  } finally {
+    db.close();
+  }
 });

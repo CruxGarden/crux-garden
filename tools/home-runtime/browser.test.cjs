@@ -745,7 +745,7 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
     revision: saved.revision,
     value: { index: 0 },
   });
-  const { copies } = await home.request({
+  const { copies, checkId } = await home.request({
     op: 'checkCopies',
     id,
     revision: saved.revision,
@@ -754,9 +754,24 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   assert.equal(copies.verified, 2);
   assert.equal(copies.pending, 2);
   assert.equal(copies.objects, 1);
+  const ids = new Set();
+  for (const index of [0, 1]) {
+    const { copy } = await home.request({
+      op: 'checkedCopy',
+      id,
+      revision: saved.revision,
+      value: { checkId, state: 'verified', index },
+    });
+    assert.equal(copy.total, 2);
+    ids.add(copy.id);
+    await files.getByRole('button', { name: copy.title }).first().waitFor();
+  }
+  assert.equal(ids.size, 2);
   assert.equal(
     await page
-      .getByText(/Local copies|Pending exports|Check local copies/)
+      .getByText(
+        /Local copies|Pending exports|Check local copies|View matching copies|Show in Library/,
+      )
       .count(),
     0,
   );

@@ -44,14 +44,16 @@ Item {
         return {id:id,start:start,query:find.text,trash:trash,favorites:favorites,
                 collection:collection?.role || "",sort:sortByName}
     }
-    function loadPage(id,start) {
+    function loadPage(id,start,locate=false) {
         if (busy || offline) return
         refreshPage.stop()
         command="read"
         requestedId=id
         requestedStart=start
         busy=true
-        if (!fileSession.send({op:"read",revision:revision,shelf:scope(id,start)})) unavailable()
+        const spec=scope(id,start)
+        if (locate) spec.locate=true
+        if (!fileSession.send({op:"read",revision:revision,shelf:spec})) unavailable()
     }
     // Shelf positions change on every fetch. Keep history by stable identity.
     property var visits:[]
@@ -288,6 +290,30 @@ Item {
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
     property var activity:null
     property var copyCheck:null
+    property string checkId:""
+    property var copyDetail:null
+    property string locatingCopy:""
+    function showCheckedCopy(state,index,reveal=false){
+        if (!copyCheck || busy || offline) return
+        const value={checkId:checkId,state:state,index:index}
+        if (reveal) value.expectedId=copyDetail.id
+        receiptNotice=""
+        locatingCopy=value.expectedId || ""
+        apply("checkedCopy",0,value)
+    }
+    function selectCheckedCopy(id){
+        const index=rows.findIndex(row=>row.id===id)
+        if (index<0 || Lib.hidden(rows,index) || (page && !items.includes(index))) {
+            toast("Copy unavailable. Check local copies again.")
+            return
+        }
+        visit(index)
+        const slot=items.indexOf(index)
+        shelf.currentIndex=slot
+        shelf.forceLayout()
+        shelf.positionViewAtIndex(slot,GridView.Contain)
+        shelf.forceActiveFocus()
+    }
     readonly property bool checkingCopies:busy && command==="checkCopies"
     property string checkProgress:""
     function verifyLocalCopies(){
@@ -500,11 +526,30 @@ Item {
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
                 return
             }
+            if (ui.command==="checkedCopy") {
+                const target=ui.locatingCopy
+                ui.locatingCopy=""
+                if(!ui.activity || !review.visible)return
+                if(reply.error || reply.revision!==ui.revision || !reply.copy || (target && target!==reply.copy.id)) {
+                    ui.copyDetail=null
+                    ui.copyCheck=null
+                    ui.receiptNotice=reply.error || "Library changed. Reopen transfer history."
+                } else if(target) {
+                    review.close()
+                    ui.selected()
+                    if(ui.page){
+                        ui.locatingCopy=target
+                        ui.loadPage(target,0,true)
+                    } else ui.selectCheckedCopy(target)
+                } else ui.copyDetail=reply.copy
+                review.contentItem.contentY=0
+                return
+            }
             if (ui.command==="checkCopies") {
                 if(!ui.activity || !review.visible)return
                 if(reply.error || reply.revision!==ui.revision)
                     ui.receiptNotice=reply.error || "Library changed. Reopen transfer history."
-                else ui.copyCheck=reply.copies
+                else {ui.checkId=reply.checkId; ui.copyCheck=reply.copies}
                 review.contentItem.contentY=0
                 return
             }
@@ -519,6 +564,7 @@ Item {
                     ui.externalChange=true
                     ui.toast(reply.error || "Reopen transfer history to refresh.")
                 } else if (ui.visible) {
+                    ui.copyDetail=null
                     ui.copyCheck=null
                     ui.activity=reply
                     review.contentItem.contentY=0
@@ -639,6 +685,11 @@ Item {
                 const target=ui.destination
                 ui.destination=""
                 Qt.callLater(()=>ui.openDestination(target))
+            }
+            if(ui.command==="read" && ui.locatingCopy) {
+                const target=ui.locatingCopy
+                ui.locatingCopy=""
+                if (!reply.error) ui.selectCheckedCopy(target)
             }
             if (ui.command==="edit" && reply.error) {
                 ui.notice=reply.error
@@ -1513,6 +1564,8 @@ Item {
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         onClosed:{
             ui.exportReport=null
+            ui.copyDetail=null
+            ui.checkId=""
             ui.copyCheck=null
             ui.activity=null
             // A fast transfer can return a second review while this one is
@@ -1557,9 +1610,10 @@ Item {
                     enabled:!ui.offline && (!ui.busy || (ui.checkingCopies && !ui.pausing))
                     width:parent.width
                     text:ui.checkingCopies ? (ui.pausing?"Stopping…":"Stop check") :
-                         ui.copyCheck?"Back to receipt":"Check local copies"
+                         ui.copyDetail?"Back to results":ui.copyCheck?"Back to receipt":"Check local copies"
                     onClicked:{
                         if(ui.checkingCopies)ui.pausing=fileSession.pauseMigration()
+                        else if(ui.copyDetail){ui.copyDetail=null;review.contentItem.contentY=0}
                         else if(ui.copyCheck){ui.copyCheck=null;review.contentItem.contentY=0}
                         else ui.verifyLocalCopies()
                     }
@@ -1568,8 +1622,79 @@ Item {
                     width:parent.width; wrapMode:Text.Wrap
                     visible:!!ui.receiptNotice; text:ui.receiptNotice
                 }
+                Column {
+                    visible:!!ui.copyCheck && !ui.copyDetail
+                    width:parent.width; spacing:8
+                    Btn {
+                        visible:(ui.copyCheck?.unreadable ?? 0)>0
+                        width:parent.width; enabled:!ui.busy && !ui.offline
+                        text:"Review unreadable copies"
+                        onClicked:ui.showCheckedCopy("unreadable",0)
+                    }
+                    Btn {
+                        visible:(ui.copyCheck?.edited ?? 0)>0
+                        width:parent.width; enabled:!ui.busy && !ui.offline
+                        text:"Review local edits"
+                        onClicked:ui.showCheckedCopy("edited",0)
+                    }
+                    Btn {
+                        objectName:"reviewCopies"; visible:(ui.copyCheck?.verified ?? 0)>0
+                        width:parent.width; enabled:!ui.busy && !ui.offline
+                        text:"View matching copies"
+                        onClicked:ui.showCheckedCopy("verified",0)
+                    }
+                }
+                Column {
+                    id:detailBody
+                    readonly property var item:ui.copyDetail
+                    visible:!!item; width:parent.width; spacing:12
+                    Rectangle {
+                        width:parent.width; height:copyLabels.implicitHeight+28
+                        color:ui.theme.well; radius:ui.theme.radius
+                        Column {
+                            id:copyLabels; x:16; y:14; width:parent.width-32; spacing:7
+                            Ink {
+                                width:parent.width; color:ui.theme.secondary
+                                text:detailBody.item?.state==="unreadable"?"Unreadable":
+                                    detailBody.item?.state==="edited"?"Edited locally":"Matches original"
+                            }
+                            Ink { width:parent.width; wrapMode:Text.WrapAnywhere; text:detailBody.item?.title ?? "" }
+                            Ink { width:parent.width; wrapMode:Text.WrapAnywhere; color:ui.theme.secondary
+                                text:"In "+(detailBody.item?.folder ?? "") }
+                        }
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        visible:detailBody.item?.state!=="verified"
+                        text:detailBody.item?.state==="unreadable"?
+                            "Keep your original. Check a separate backup before making changes.":
+                            "This version differs from the imported file. Your changes are still here."
+                    }
+                    Row {
+                        visible:(detailBody.item?.total ?? 0)>1; width:parent.width
+                        Btn {
+                            id:prevCopy; text:"Previous"
+                            enabled:!ui.busy && (detailBody.item?.index ?? 0)>0; quiet:!enabled
+                            onClicked:ui.showCheckedCopy(detailBody.item.state,detailBody.item.index-1)
+                        }
+                        Ink {
+                            width:parent.width-prevCopy.width-nextCopy.width; height:44; horizontalAlignment:Text.AlignHCenter
+                            text:detailBody.item?(detailBody.item.index+1)+" of "+detailBody.item.total:""
+                        }
+                        Btn {
+                            id:nextCopy; text:"Next"; objectName:"nextCheckedCopy"
+                            enabled:!ui.busy && !!detailBody.item && detailBody.item.index+1<detailBody.item.total; quiet:!enabled
+                            onClicked:ui.showCheckedCopy(detailBody.item.state,detailBody.item.index+1)
+                        }
+                    }
+                    Btn {
+                        objectName:"showInLibrary"; text:"Show in Library"; width:parent.width
+                        enabled:!ui.busy && !ui.offline
+                        onClicked:ui.showCheckedCopy(detailBody.item.state,detailBody.item.index,true)
+                    }
+                }
                 Rectangle {
-                    visible:!!activityBody.entry && !ui.checkingCopies
+                    visible:!!activityBody.entry && !ui.checkingCopies && !ui.copyDetail
                     width:parent.width; height:figures.implicitHeight+28
                     color:ui.theme.well; radius:ui.theme.radius
                     Column {
@@ -1606,7 +1731,7 @@ Item {
                 }
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                    visible:!!activityBody.entry && !ui.checkingCopies
+                    visible:!!activityBody.entry && !ui.checkingCopies && !ui.copyDetail
                     text:{
                         const c=ui.copyCheck
                         if(c)return (c.missing || c.unreadable ? "Keep your originals. Check a separate backup. " : "")+

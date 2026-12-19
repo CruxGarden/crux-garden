@@ -2742,7 +2742,15 @@ test('Drive copies can be organized through paired Files and Atlas without grant
     value: { index: 0, stamp: selected.stamp },
   };
   assert.equal((await call('/api/shelf', token, check)).status, 403);
-  assert.equal((await home.request(check)).copies.verified, 2);
+  const complete = await home.request(check);
+  assert.equal(complete.copies.verified, 2);
+  const item = {
+    ...check,
+    op: 'checkedCopy',
+    value: { checkId: complete.checkId, state: 'verified', index: 0 },
+  };
+  assert.equal((await call('/api/shelf', token, item)).status, 403);
+  assert.ok((await home.request(item)).copy.title);
   const after = await view();
   assert.doesNotMatch(JSON.stringify(after), forbidden);
   assert.equal(after.shelf.ids.length, 1);
@@ -3940,7 +3948,7 @@ test('source check yields to Atlas and web reads, stops between pages and can be
   let checking = false,
     observed;
   const pages = [];
-  const { home, get } = await session(t, {
+  const { home, get, post } = await session(t, {
     dropboxClient: client,
     progress(done, total) {
       if (!checking) return;
@@ -4019,5 +4027,17 @@ test('source check yields to Atlas and web reads, stops between pages and can be
   const retried = await home.request(request);
   assert.ifError(retried.error);
   assert.equal(retried.copies.verified, 71);
+  const item = {
+    ...request,
+    op: 'checkedCopy',
+    value: { checkId: retried.checkId, state: 'verified', index: 70 },
+  };
+  const { copy } = await home.request(item);
+  assert.equal(copy.total, 71);
+  assert.equal(copy.index, 70);
+  assert.match(copy.title, /File [0-9]+[.]txt/);
+  assert.ok((await home.request({ ...item, browser: true })).error);
+  assert.ok((await post(item)).status >= 400);
+  assert.doesNotMatch(JSON.stringify(await get()), /checkId|checkedCopy/);
   assert.equal(reads.length, 71);
 });

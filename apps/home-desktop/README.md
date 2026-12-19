@@ -356,6 +356,11 @@ copies, missing links and pending exports separately. **Stop check**
 leaves everything untouched. Keep the original source and a separate
 backup. This local check cannot tell you what you never imported.
 
+Select a result group to review one copy at a time. **Show in Library**
+selects that version in its current folder, even when other copies have
+the same name. It leaves the file closed. If a result expires, reopen
+Transfer history and run the check again.
+
 Check the file and part counts against the download before you confirm.
 Migrate can't detect a missing archive. It merges matching folders and
 adds part numbers to clashing filenames, keeping even identical copies

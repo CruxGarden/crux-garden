@@ -1,5 +1,6 @@
-// Check a large synthetic original after removing only its generated input.
-// The trial harness accepts only a closed, packed Atlas fixture and copies it.
+// Check generated copies after moving the source out of reach.
+// The large-file run uses a copy of a closed, packed Atlas fixture.
+// --many generates its own isolated source and empty profile instead.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -8,7 +9,30 @@ const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const runtime = resolve(process.env.HOME_RUNTIME);
 const { startHome } = require(join(runtime, 'home.cjs'));
-const size = 2 * 1024 ** 3;
+const many = process.argv[2] === '--many';
+const count = many ? 100000 : 1;
+const size = many ? count * 64 : 2 * 1024 ** 3;
+
+function generate(source) {
+  if (many) {
+    for (let n = 0; n < count; n++) {
+      const folder = join(source, 'Batch ' + Math.floor(n / 100));
+      if (n % 100 === 0) fs.mkdirSync(folder);
+      fs.writeFileSync(
+        join(folder, 'Note ' + n + '.txt'),
+        String(n).padStart(64, '0'),
+        { flag: 'wx' },
+      );
+    }
+  } else {
+    const fd = fs.openSync(join(source, 'Large file.bin'), 'wx', 0o600);
+    try {
+      fs.ftruncateSync(fd, size);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+}
 
 // Use the web app's paged endpoint. Node's fetch needs WebAssembly, which
 // is absent in the packaged --jitless service.
@@ -41,20 +65,23 @@ async function readShelf(home) {
   return { items: items.length, readMs: Math.round(performance.now() - start) };
 }
 async function run(dir) {
-  const source = fs.mkdtempSync(join(tmpdir(), 'garden-large-check-'));
+  const base = fs.mkdtempSync(join(tmpdir(), 'garden-large-check-'));
+  const source = join(base, 'Input');
+  fs.mkdirSync(source);
   const stop = new AbortController();
   let home, onStart;
   try {
-    const path = join(source, 'Large file.bin');
-    const fd = fs.openSync(path, 'wx', 0o600);
-    try {
-      fs.ftruncateSync(fd, size);
-    } finally {
-      fs.closeSync(fd);
-    }
+    generate(source);
+    const begin = performance.now();
+    let stage = 'review';
+    let mark = 0;
     home = await startHome(runtime, dir, {
       progress(done, total) {
-        if (done === 0 && total === 1) onStart?.();
+        if (done === 0 && total === count) onStart?.();
+        if (many && done >= mark + 10000) {
+          mark = done;
+          console.log(stage, done, Math.round(performance.now() - begin));
+        }
       },
     });
     const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
@@ -75,11 +102,18 @@ async function run(dir) {
       urls: [pathToFileURL(source).href],
     });
     assert.equal(review.migration.bytes, size);
+    assert.equal(review.migration.count, count);
+    stage = 'import';
+    mark = 0;
     await send('migrate');
+    const importMs = Math.round(performance.now() - begin);
+    mark = 0;
+    stage = 'check';
     const record = await send('transferHistory', { index: 0 });
     assert.equal(record.receipt.verifiedBytes, size);
     const value = { index: 0, stamp: record.stamp };
-    fs.unlinkSync(path);
+    // Simulate the source disappearing without removing any files yet.
+    fs.renameSync(source, source + '-offline');
     onStart = () => setTimeout(() => stop.abort(), 100);
     const interrupted = await send('checkCopies', value, stop.signal);
     assert.match(interrupted.error, /stopped/);
@@ -88,16 +122,43 @@ async function run(dir) {
       web = readShelf(home).catch((error) => ({ error }));
     };
     const start = performance.now();
-    const { copies } = await send('checkCopies', value);
+    const { copies, checkId } = await send('checkCopies', value);
     const checkMs = Math.round(performance.now() - start);
     assert.equal(copies.verifiedBytes, size);
-    assert.equal(copies.verified, 1);
+    assert.equal(copies.verified, count);
+    const last = performance.now();
+    const result = await send('checkedCopy', {
+      checkId,
+      state: 'verified',
+      index: count - 1,
+    });
+    assert.equal(result.copy.total, count);
+    const detailBytes = Buffer.byteLength(JSON.stringify(result));
+    assert.ok(detailBytes < 1024);
+    const detailMs = Math.round(performance.now() - last);
+    const found = await home.request({
+      op: 'read',
+      revision,
+      windowed: true,
+      shelf: { id: result.copy.id, locate: true },
+    });
+    assert.ifError(found.error);
+    assert.ok(found.rows.length <= 144);
+    assert.ok(
+      (found.shelf?.ids || found.rows.map((row) => row.id)).includes(
+        result.copy.id,
+      ),
+    );
     const shelf = await web;
     assert.ifError(shelf.error);
     assert.ok(shelf.readMs < checkMs);
     console.log(
       JSON.stringify({
+        count,
+        importMs,
         checkMs,
+        detailMs,
+        detailBytes,
         ...shelf,
         bytes: copies.verifiedBytes,
         peakMiB: Math.round(process.resourceUsage().maxRSS / 1024),
@@ -107,11 +168,19 @@ async function run(dir) {
     try {
       await home?.close();
     } finally {
-      fs.rmSync(source, { recursive: true, force: true });
+      fs.rmSync(base, { recursive: true, force: true });
     }
   }
 }
-require('./cloud-trial.cjs')(run).catch((error) => {
+async function emptyProfile() {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'garden-many-check-'));
+  try {
+    await run(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+(many ? emptyProfile() : require('./cloud-trial.cjs')(run)).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

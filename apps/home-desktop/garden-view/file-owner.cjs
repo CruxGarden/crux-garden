@@ -839,7 +839,36 @@ async function openFiles(
       }
       return { ...job.issues[index], index, total: job.issues.length };
     }
+    let checked;
     async function request(msg, signal) {
+      if (msg.op === 'checkedCopy') {
+        try {
+          requireOk(
+            !msg.browser &&
+              msg.id === root &&
+              !staged &&
+              !pending &&
+              msg.revision === revision &&
+              checked &&
+              checked.revision === revision &&
+              msg.value?.checkId === checked.checkId,
+          );
+          const copy = await require('./check-copies.cjs').checkedCopy(
+            db,
+            scope,
+            root,
+            checked,
+            msg.value,
+          );
+          requireOk(revision === msg.revision);
+          return { revision, copy };
+        } catch {
+          return {
+            revision,
+            error: 'Copy unavailable. Reopen transfer history and check again.',
+          };
+        }
+      }
       // One private review entry per request. Never refresh the file tree,
       // invalidate a draft or resend the inventory just to page through names.
       if (
@@ -864,6 +893,7 @@ async function openFiles(
               };
             if (checking) {
               if (staged || pending || !origin) throw Error();
+              checked = undefined;
               const copies = await require('./check-copies.cjs').checkCopies({
                 db,
                 scope,
@@ -875,7 +905,14 @@ async function openFiles(
                 progress,
               });
               if (msg.revision !== revision) throw Error();
-              return { revision, copies };
+              const checkId = randomUUID();
+              checked = {
+                checkId,
+                revision,
+                source: origin.source,
+                copies: { ...copies },
+              };
+              return { revision, copies, checkId };
             }
             if (
               path.extname(fileURLToPath(msg.value.url)).toLowerCase() !==

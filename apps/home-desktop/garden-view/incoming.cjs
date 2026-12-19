@@ -21,7 +21,7 @@ async function identity(path, directory = false) {
 
 // Follow the import receipt, never a name. Only a small display projection
 // leaves the owner. A changed head or placement invalidates the approval.
-async function snapshot(db, scope, destination, id) {
+async function snapshot(db, scope, destination, id, allowMissingHead = false) {
   const row = await db.get(
     `WITH RECURSIVE chain(id) AS (
     SELECT ? UNION SELECT d.source_id FROM chain v
@@ -32,7 +32,7 @@ async function snapshot(db, scope, destination, id) {
   ) SELECT c.id,c.title,c.meta,p.id parent,p.title folder,f.root,f.revision
     FROM cruxes c JOIN dimensions d ON d.target_id=c.id
     JOIN cruxes p ON p.id=d.source_id
-    JOIN file_content_heads f ON f.crux_id=c.id
+    LEFT JOIN file_content_heads f ON f.crux_id=c.id
     WHERE c.id=? AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
       AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL AND d.home_id=c.home_id
       AND p.deleted IS NULL AND p.home_id=c.home_id AND p.author_id=c.author_id
@@ -48,7 +48,7 @@ async function snapshot(db, scope, destination, id) {
       destination,
     ],
   );
-  if (!row) throw stale();
+  if (!row || (!allowMissingHead && row.revision == null)) throw stale();
   return {
     row,
     stamp: createHash('sha256').update(JSON.stringify(row)).digest('hex'),
@@ -363,4 +363,4 @@ function watcher(db, scope, settings, scan) {
   };
 }
 
-module.exports = { buildKnown, identity, review, recheck, watcher };
+module.exports = { snapshot, buildKnown, identity, review, recheck, watcher };
