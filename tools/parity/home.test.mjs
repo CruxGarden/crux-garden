@@ -53,7 +53,7 @@ test('personal Files assigns shared outcomes with separate client and test paths
   };
   for (const [role, paths] of Object.entries(owners)) {
     const job = jobs.find(j => j.role === role);
-    assert.deepEqual(job.criteria.map(c => c.test), ['find','placement','recovery']);
+    assert.deepEqual(job.criteria.map(c => c.test), ['find','placement','recovery','atlas','tags']);
     for (const path of paths) {
       assert.deepEqual(jobs.filter(j => j.writeOnly.includes(path)).map(j => j.role), [role]);
     }

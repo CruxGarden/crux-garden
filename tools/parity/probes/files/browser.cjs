@@ -28,6 +28,27 @@ module.exports = async function browser(url, observe) {
     const report = { find: await find(), placement: [], recovery: [] };
     await results.getByText('First light', { exact: false }).first().click();
     await page.getByText('Morning in the Garden', { exact: true }).waitFor();
+    await click('Tags');
+    await page
+      .getByLabel('Tags, separated by commas')
+      .fill('#Dawn, field-notes');
+    await confirm('Save');
+    await click('#dawn');
+    report.tags = await results.count();
+    await click('Atlas');
+    await click('Meta');
+    const meta = await page.getByRole('definition').allTextContents();
+    const selected = await page
+      .getByRole('heading', { name: 'First light' })
+      .isVisible();
+    await click('Graph');
+    report.atlas = [
+      selected && meta.includes('Observatory'),
+      await page
+        .getByRole('button', { name: 'Inspect First light' })
+        .isVisible(),
+    ];
+    await click('Open in Files');
     for (const dest of ['Library', 'Observatory']) {
       await click('Move');
       const select = page.getByLabel('Destination');

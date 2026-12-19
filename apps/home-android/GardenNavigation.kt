@@ -9,6 +9,7 @@ data class GardenItem(
     val text: String? = null,
     val modifiable: Boolean = false,
     val canCreate: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 /** Local navigation over a snapshot. Moves are in-memory proposals only. */
@@ -18,6 +19,16 @@ class GardenNavigation(entries: List<GardenItem>) {
     private val moves = ArrayDeque<Pair<String, String>>()
     var selection = entries.single { it.parent == null }.id
         private set
+    enum class AtlasMode { GRAPH, META }
+    var atlasMode = AtlasMode.GRAPH
+    val neighborhood: List<GardenItem> get() {
+        val focus = current
+        return entries.filter { item -> item.id != focus.id &&
+            (item.id == focus.parent || item.parent == focus.id ||
+             item.id in focus.links || focus.id in item.links) }
+    }
+    data class Details(val item: GardenItem, val parent: GardenItem?, val connections: Int)
+    val metadata get() = Details(current, current.parent?.let { items[it] }, neighborhood.size)
     var previewing = false
         private set
 
@@ -67,9 +78,21 @@ class GardenNavigation(entries: List<GardenItem>) {
 
     val entries get() = items.values.filter { visible(it.id) }
 
+    fun updateTags(value: String): Boolean {
+        if (!current.modifiable || !visible(selection)) return false
+        val tags = value.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            .map { it.removePrefix("#") }.distinct()
+        if (!tags.all { it.matches(Regex("[a-z0-9-]{1,50}")) }) return false
+        items[selection] = current.copy(tags = tags)
+        return true
+    }
+
     fun matches(text: String): List<GardenItem> {
         val query = text.trim()
         if (query.isEmpty()) return emptyList()
+        if (query.startsWith("#")) return entries.filter {
+            if (query == "#") it.tags.isNotEmpty() else query.drop(1).lowercase() in it.tags
+        }
         return entries.filter { it.parent != null &&
             (it.title.contains(query, ignoreCase = true) || it.text?.contains(query, ignoreCase = true) == true) }
     }

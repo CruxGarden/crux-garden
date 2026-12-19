@@ -80,6 +80,9 @@ private struct Explorer: View {
     @State private var map = false
     @State private var searching = false
     @State private var query = ""
+    @State private var tagging = false
+    @State private var tagDraft = ""
+    @State private var tagError = false
     @State private var confirmTrash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -88,12 +91,30 @@ private struct Explorer: View {
         _nav = State(initialValue: sample.initial)
     }
 
-    private var neighbors: [GardenItem] {
-        let current = nav.current
-        return nav.entries.filter {
-            $0.id == current.parent || $0.parent == current.id ||
-            current.links.contains($0.id) || $0.links.contains(current.id)
-        }
+    private var neighbors: [GardenItem] { nav.neighborhood }
+
+    private var inspector: some View {
+        let info = nav.metadata
+        return VStack(alignment:.leading,spacing:17) {
+            HStack(spacing:14) {
+                Pearl(item: info.item, diameter:34)
+                Text(info.item.title).font(.title3.weight(.medium))
+                    .accessibilityIdentifier("meta-title")
+            }
+            Divider()
+            LabeledContent("Kind", value:sample.details[info.item.id]?.type ?? "Folder")
+            if let parent=info.parent {
+                LabeledContent("Location") {
+                    Button(parent.title) { nav.select(parent.id) }
+                }
+            }
+            LabeledContent("Connections",value:String(info.connections))
+            ForEach(info.item.tags,id: \.self) { label in
+                Button("#"+label) { query="#"+label; searching=true }
+            }
+            if let text=info.item.text, !text.isEmpty { Text(text).foregroundStyle(ink.opacity(0.8)) }
+        }.padding(21).frame(maxWidth:.infinity,alignment:.leading)
+         .background(glass, in:RoundedRectangle(cornerRadius:27))
     }
 
     var body: some View {
@@ -112,6 +133,11 @@ private struct Explorer: View {
                         Menu {
                             Button("Search Files", systemImage: "magnifyingglass") { searching = true }
                             if nav.current.modifiable {
+                                Button("Tags",systemImage:"tag") {
+                                    tagDraft=nav.current.tags.joined(separator:", ")
+                                    tagError=false
+                                    tagging=true
+                                }
                                 Menu("Move to", systemImage: "folder") {
                                     ForEach(nav.entries.filter { nav.propose("move",id:nav.selection,destination:$0.id) != nil }) { item in
                                         Button(nav.path(to:item.id).map(\.title).joined(separator:" › ")) {
@@ -131,7 +157,7 @@ private struct Explorer: View {
                         }.accessibilityLabel("File actions")
                         HStack(spacing: 0) {
                             mode("Browse", isMap: false)
-                            mode("Map", isMap: true)
+                            mode("Atlas", isMap: true)
                         }.padding(4).background(well, in: Capsule())
                     }
                 }
@@ -146,7 +172,7 @@ private struct Explorer: View {
                                     .accessibilityIdentifier("breadcrumb")
                             }
                             Text(nav.current.title)
-                                .font(.system(.largeTitle, design: .serif))
+                                .font(.largeTitle.weight(.medium))
                                 .accessibilityIdentifier("heading")
                         }
                         if nav.previewing {
@@ -160,7 +186,15 @@ private struct Explorer: View {
                                 }.accessibilityIdentifier("open")
                             }
                             if map {
-                                graph.frame(height: max(390, viewport.size.height * 0.59))
+                                Picker("Atlas view", selection:$nav.atlasMode) {
+                                    Text("Graph").tag(GardenNavigation.AtlasMode.graph)
+                                    Text("Meta").tag(GardenNavigation.AtlasMode.meta)
+                                }.pickerStyle(.segmented)
+                                if nav.atlasMode == .meta {
+                                    inspector
+                                } else {
+                                    graph.frame(height: max(355, viewport.size.height * 0.50))
+                                }
                             } else {
                                 rows
                             }
@@ -176,13 +210,29 @@ private struct Explorer: View {
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role:.destructive) { nav.trashCurrent() }
         }
+        .sheet(isPresented:$tagging) {
+            NavigationStack {
+                Form {
+                    TextField("Tags, separated by commas",text:$tagDraft)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if tagError { Text("Use letters a–z, numbers or hyphens, up to 50 characters per tag.") }
+                }
+                .navigationTitle("Tags")
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) { Button("Cancel") { tagging=false } }
+                    ToolbarItem(placement:.confirmationAction) {
+                        Button("Save") { tagError = !nav.updateTags(tagDraft); tagging=tagError }
+                    }
+                }
+            }.presentationDetents([.medium,.large])
+        }
         .sheet(isPresented:$searching, onDismiss:{query=""}) {
             NavigationStack {
                 List(nav.matches(query)) { item in
                     Button(item.title) { nav.select(item.id); searching=false }
                 }
                 .navigationTitle("Search Files")
-                .searchable(text:$query, prompt:"Title or text")
+                .searchable(text:$query, prompt:"Title, text or #tag")
                 .toolbar { Button("Done") { searching=false } }
             }
         }
@@ -191,6 +241,7 @@ private struct Explorer: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.selection)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.previewing)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: map)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: nav.atlasMode)
     }
 
     private func mode(_ title: String, isMap: Bool) -> some View {

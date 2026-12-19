@@ -10,7 +10,20 @@ while let line = readLine() {
 let navigation = GardenNavigation(entries.reversed())!
 let args = CommandLine.arguments
 precondition(navigation.propose("trash", id: navigation.current.id) == nil)
-if args[1] == "find" {
+if args[1] == "tags" {
+    var local = navigation
+    local.select(args[2])
+    precondition(local.updateTags("#Dawn, field-notes, dawn"))
+    precondition(!local.updateTags("bad tag") && local.current.tags.count==2 && local.matches("#daw").isEmpty)
+    print(local.matches("#dawn").map(\.id).joined(separator:"\t"))
+} else if args[1] == "atlas" {
+    var local = navigation
+    local.select(args[2])
+    local.atlasMode = .meta
+    let info = local.metadata
+    local.atlasMode = .graph
+    print([info.item.id, info.parent!.id, local.selection, local.neighborhood.first!.id].joined(separator:"\t"))
+} else if args[1] == "find" {
     // Also exercise the trial's offline state transitions through a separate copy.
     if let note = navigation.matches(args[2]).first, let folder = note.parent {
         var local = navigation

@@ -87,7 +87,17 @@ async function mobile([bin, ...args], api, observe, { library, folder, note }) {
   }
   const hits = client('find', 'MORNING');
   assert.deepEqual(hits, [note]);
-  const report = { find: hits.length, placement: [], recovery: [] };
+  const [metadata, parent, focus, linked] = client('atlas', note);
+  const report = {
+    find: hits.length,
+    tags: client('tags', note).filter((id) => id === note).length,
+    placement: [],
+    recovery: [],
+    atlas: [
+      metadata === note && parent === folder,
+      focus === note && linked === folder,
+    ],
+  };
   async function change(action, to = '') {
     const [op, id, parent, destination] = client(action, note, to);
     assert.equal(op, action);

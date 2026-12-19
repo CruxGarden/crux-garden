@@ -55,6 +55,8 @@ Use **More actions (…) → Open in browser** to work in the same Garden from t
 
 Create a Garden in Qt and open it in the browser. Save a note in that Garden. It should appear in Files. Edit it on the desktop and the browser should refresh within a few seconds. A conflict leaves your draft available to copy. Back up important material separately.
 
+In the local browser choose **Atlas**. Select a pearl to explore connections, switch to **Meta** to inspect the current item, then choose **Open in Files**. Use **Tags** on a personal item and search for `#dawn` after adding the tag `dawn`. Large folders load in pages of up to 96 entries. The browser shows a compact 2D graph. The full 3D view stays in Qt.
+
 In the browser, search titles and note text, create Gardens, write notes, rename personal items or move them to another Garden. Back and Forward follow your visits. After a move to Trash, use **Restore** before the next change or reload. The desktop Trash keeps the recovery path after that. The browser never receives hidden descendants or a list of deleted notes. Use the desktop for file import, migration and export. The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
 ## Shared device build

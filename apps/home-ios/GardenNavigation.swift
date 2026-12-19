@@ -9,6 +9,7 @@ struct GardenItem: Identifiable {
     var text: String? = nil
     var modifiable = false
     var canCreate = false
+    var tags: [String] = []
 }
 
 /// Local navigation over a snapshot. Moves are in-memory proposals only.
@@ -18,6 +19,18 @@ struct GardenNavigation {
     private var history: [String] = []
     private var moves: [(id: String, parent: String)] = []
     private(set) var selection: String
+    enum AtlasMode { case graph, meta }
+    var atlasMode = AtlasMode.graph
+    var neighborhood: [GardenItem] {
+        let focus = current
+        return entries.filter { item in
+            item.id != focus.id && (item.id == focus.parent || item.parent == focus.id ||
+                focus.links.contains(item.id) || item.links.contains(focus.id))
+        }
+    }
+    var metadata: (item:GardenItem, parent:GardenItem?, connections:Int) {
+        (current, path(to:selection).dropLast().last, neighborhood.count)
+    }
     private(set) var previewing = false
     var canGoBack: Bool { previewing || !history.isEmpty }
 
@@ -79,9 +92,27 @@ struct GardenNavigation {
     // A snapshot carries capabilities. The API checks them again on commit.
     var entries: [GardenItem] { order.filter(visible).compactMap { items[$0] } }
 
+    mutating func updateTags(_ value:String) -> Bool {
+        guard current.modifiable, visible(selection) else { return false }
+        var labels:[String] = []
+        for part in value.split(separator:",") {
+            var tag = part.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+            if tag.isEmpty { continue }
+            if tag.first=="#" { tag.removeFirst() }
+            guard (1...50).contains(tag.utf8.count),
+                  tag.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0==45 }) else { return false }
+            if !labels.contains(tag) { labels.append(tag) }
+        }
+        items[selection]?.tags=labels
+        return true
+    }
+
     func matches(_ text: String) -> [GardenItem] {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return [] }
+        if q.hasPrefix("#") {
+            return entries.filter { q == "#" ? !$0.tags.isEmpty : $0.tags.contains(String(q.dropFirst())) }
+        }
         return entries.filter { $0.parent != nil &&
             ($0.title.lowercased().contains(q) || $0.text?.lowercased().contains(q) == true) }
     }

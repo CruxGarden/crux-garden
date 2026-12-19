@@ -31,6 +31,25 @@
         true,
         true
       ]
+    },
+    {
+      "id": "AC-personal-files-4",
+      "level": "logic",
+      "require": "all",
+      "test": "atlas",
+      "expect": "Atlas Meta describes the selected identity. Returning to Graph keeps that selection.",
+      "expected": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "AC-personal-files-5",
+      "level": "logic",
+      "require": "all",
+      "test": "tags",
+      "expect": "Assign #Dawn and field-notes, then find the selected item once with #dawn.",
+      "expected": 1
     }
   ]
 }

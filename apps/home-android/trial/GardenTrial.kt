@@ -124,18 +124,36 @@ class GardenTrial : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    private fun search(query: String) {
+        val results = nav.matches(query)
+        choose(if (results.isEmpty()) "No results" else "Results", results) { nav.select(it.id) }
+    }
+
+    private fun editTags() {
+        val tags = EditText(this).apply {
+            setText(nav.current.tags.joinToString(", "))
+            hint = "Tags, separated by commas"
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Tags").setView(tags)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (nav.updateTags(tags.text.toString())) { dialog.dismiss(); render() }
+            else tags.error = "Use letters a–z, numbers or hyphens, up to 50 characters per tag."
+        }
+    }
+
     private fun actions(anchor: View) {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
         PopupMenu(this, anchor).apply {
             menu.add("Search Files").setOnMenuItemClickListener {
-                val query = EditText(this@GardenTrial).apply { hint = "Title or text"; setSingleLine() }
+                val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
                     .setPositiveButton("Search") { _, _ ->
-                        val results = nav.matches(query.text.toString())
-                        choose(if (results.isEmpty()) "No results" else "Results", results) { nav.select(it.id) }
+                        search(query.text.toString())
                     }.setNegativeButton("Cancel", null).show()
                 true
             }
+            if (nav.current.modifiable) menu.add("Tags").setOnMenuItemClickListener { editTags(); true }
             if (destinations.isNotEmpty()) menu.add("Move to").setOnMenuItemClickListener {
                 choose("Move to", destinations) { nav.move(nav.selection,it.id) }
                 true
@@ -172,7 +190,7 @@ class GardenTrial : Activity() {
             val modes = row()
             modes.background = Plasma.fill(Plasma.well, dp(26).toFloat())
             for (map in listOf(false,true)) {
-                modes.addView(pill(if (map) "Map" else "Browse", state.map==map) {
+                modes.addView(pill(if (map) "Atlas" else "Browse", state.map==map) {
                     state.map=map
                     render()
                 }, wrap, dp(48))
@@ -186,7 +204,7 @@ class GardenTrial : Activity() {
         page.addView(label(context, 15, Plasma.muted))
         gap(9)
         page.addView(label(item.title, 35).apply {
-            typeface = Typeface.SERIF
+            typeface = Typeface.DEFAULT
             isAccessibilityHeading = true
         })
         gap(24)
@@ -205,12 +223,39 @@ class GardenTrial : Activity() {
                 page.addView(cover,full,dp(255))
                 gap(26)
                 page.addView(label(sample.getJSONObject(item.id.toInt()).getString("description"),21).apply {
-                    typeface = Typeface.SERIF
+                    typeface = Typeface.DEFAULT
                     setLineSpacing(0f,1.2f)
                 })
             }
             state.map -> {
-                page.addView(neighborhood(item), full, dp(492))
+                val tabs=row().apply { background=Plasma.fill(Plasma.well,dp(25).toFloat()) }
+                for (mode in GardenNavigation.AtlasMode.values()) {
+                    tabs.addView(pill(if(mode==GardenNavigation.AtlasMode.GRAPH) "Graph" else "Meta",nav.atlasMode==mode) {
+                        nav.atlasMode=mode
+                        render()
+                    },LinearLayout.LayoutParams(0,dp(48),1f))
+                }
+                page.addView(tabs,full,wrap)
+                gap(16)
+                if (nav.atlasMode==GardenNavigation.AtlasMode.META) {
+                    val info=nav.metadata
+                    val panel=column().apply {
+                        background=Plasma.fill(Plasma.panel,dp(26).toFloat())
+                        setPadding(dp(22),dp(22),dp(22),dp(22))
+                    }
+                    panel.addView(pearl(info.item,15f),dp(78),dp(78))
+                    panel.addView(label(sample.getJSONObject(item.id.toInt()).optString("type","Folder"),19))
+                    info.parent?.let { parent -> panel.addView(listEntry(parent),full,wrap) }
+                    panel.addView(label("Connections   "+info.connections,16,Plasma.muted))
+                    info.item.tags.forEach { label ->
+                        panel.addView(pill("#"+label) { search("#"+label) },wrap,dp(48))
+                    }
+                    info.item.text?.takeIf { it.isNotBlank() }?.let {
+                        panel.addView(label(it,18).apply { setPadding(0,dp(19),0,0) })
+                    }
+                    page.addView(panel,full,wrap)
+                    gap(22)
+                } else page.addView(neighborhood(item), full, dp(404))
                 if (!item.garden) page.addView(pill("Open",true) { nav.openPreview(); render() },full,dp(52))
             }
             else -> {
@@ -237,8 +282,7 @@ class GardenTrial : Activity() {
 
     /** One hop, with a distinct line for references across branches. */
     private fun neighborhood(center: GardenItem): View {
-        val nearby = (items.filter { it.id == center.parent } + children(center) +
-            nav.linked + items.filter { center.id in it.links }).distinctBy { it.id }
+        val nearby = nav.neighborhood
         val nodes = nearby + center
         // Project a tilted circle. Depth affects both the projected position and pearl size.
         val points = nodes.indices.map { i ->

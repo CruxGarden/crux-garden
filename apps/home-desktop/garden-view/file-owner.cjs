@@ -8,7 +8,7 @@ const { createInterface } = require('node:readline');
 const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
-const { filesPage } = require('./files-page.cjs');
+const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
@@ -800,7 +800,15 @@ async function openFiles(
       } finally {
         if (paged) dropModel();
       }
-      if ((!paged && !(shell && advanced(msg.shelf?.query))) || !result.rows)
+      if (
+        (!paged &&
+          !(
+            shell &&
+            (advanced(msg.shelf?.query) ||
+              (msg.browser && rows.length > shelfSize))
+          )) ||
+        !result.rows
+      )
         return result;
       const atlas = await projection();
       listFiles ??= filesPage(db, scope, shell, prefs, store, atlas);
@@ -1352,6 +1360,36 @@ async function openFiles(
     }
     return {
       currentRevision: () => revision,
+      // The loopback client may inspect one reachable branch. Never accept
+      // an arbitrary navigation packet, destination role or a filesystem path.
+      async atlasPage(id, start) {
+        const atlas = await projection();
+        const branch = await atlas.branch(id || root, start);
+        const detail = await atlas.detail(branch.window.focus);
+        return { ...branch, detail, revision };
+      },
+      async browserContext(input) {
+        if (!paged) return request({ op: 'read' });
+        try {
+          dropModel();
+          const ids = [
+            shell.ids.library,
+            input.id,
+            input.parent,
+            input.to,
+          ].filter((x) => typeof x === 'string' && x.length <= 128);
+          const subset = await editContext(
+            db,
+            scope,
+            root,
+            ids.map((id) => ({ id })),
+          );
+          await refresh(true, subset);
+          return answer(root);
+        } finally {
+          dropModel();
+        }
+      },
       request,
       navigate,
       gyro,

@@ -230,4 +230,4 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
   }
   return list;
 }
-module.exports = { filesPage };
+module.exports = { filesPage, shelfSize: limit };

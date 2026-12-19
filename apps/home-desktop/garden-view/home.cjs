@@ -6,7 +6,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { openFiles, serve } = require('./file-owner.cjs');
 
-function snapshot({ rows, revision, focus }) {
+function snapshot({ rows, revision, focus, shelf }) {
   const items = [];
   for (const row of rows) {
     let ancestor = row;
@@ -21,16 +21,28 @@ function snapshot({ rows, revision, focus }) {
       modifiable: row.modifiable === true,
       canCreate: row.canCreate === true,
       text: note ? row.description : undefined,
+      tags: row.tags,
     });
   }
-  return { revision, items, focus };
+  return { revision, items, focus, shelf };
 }
 
-async function browserCommand(owner, input, tag) {
+async function browserCommand(owner, input, tag, shelf) {
   if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
-  const state = await owner.request({ op: 'read' });
+  const windowed = !!shelf;
+  const state =
+    input && windowed
+      ? await owner.browserContext(input)
+      : await owner.request({
+          op: 'read',
+          windowed,
+          browser: windowed,
+          shelf,
+          revision: owner.currentRevision(),
+        });
+  if (state.progress) return [200, { progress: state.progress }];
   if (!input) return [200, snapshot(state)];
-  if (['move', 'trash', 'restore', 'rename'].includes(input.op)) {
+  if (['move', 'trash', 'restore', 'rename', 'syncTags'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
     // destination, and cannot toggle a visible Crux back into Trash.
     const { op, id, parent, revision } = input;
@@ -55,6 +67,16 @@ async function browserCommand(owner, input, tag) {
         return [400];
       value = input.to;
     }
+    if (op === 'syncTags') {
+      if (typeof input.text !== 'string' || input.text.length > 32767)
+        return [400];
+      value = {
+        labels: input.text
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+      };
+    }
     if (op === 'rename') {
       if (
         typeof input.title !== 'string' ||
@@ -65,6 +87,8 @@ async function browserCommand(owner, input, tag) {
       value = { title: input.title };
     }
     const changed = await owner.request({
+      windowed,
+      browser: windowed,
       op: op === 'restore' ? 'trash' : op,
       id,
       revision,
@@ -105,6 +129,8 @@ async function browserCommand(owner, input, tag) {
     };
   } else if (target.text === undefined) return [400];
   const result = await owner.request({
+    windowed,
+    browser: windowed,
     op: input.op,
     id: target.id,
     revision: state.revision,
@@ -211,8 +237,48 @@ async function startHome(
         return send(403);
       if (req.method === 'GET' && assets.has(req.url))
         return send(200, ...assets.get(req.url));
-      if (req.url !== '/api/files') return send(404);
+      const path = req.url.split('?')[0];
+      if (
+        ![
+          '/api/files',
+          '/api/shelf',
+          '/api/atlas',
+          '/api/destinations',
+        ].includes(path)
+      )
+        return send(404);
       if (req.headers.authorization !== 'Bearer ' + key) return send(401);
+      const params = new URLSearchParams(req.url.split('?')[1]);
+      const id = params.get('id') || undefined;
+      const start = Number(params.get('start') || 0);
+      const query = params.get('query') || '';
+      if (
+        (id && id.length > 128) ||
+        query.length > 256 ||
+        !Number.isSafeInteger(start) ||
+        start < 0
+      )
+        return send(400);
+      if (path === '/api/atlas' || path === '/api/destinations') {
+        if (req.method !== 'GET') return send(405);
+        try {
+          const result = await betweenItems(() =>
+            path === '/api/atlas'
+              ? owner.atlasPage(id, start)
+              : owner.request({
+                  op: 'folders',
+                  id,
+                  start,
+                  windowed: true,
+                  revision: owner.currentRevision(),
+                  exclude: [params.get('exclude')].filter(Boolean),
+                }),
+          );
+          return send(200, JSON.stringify(result), 'application/json');
+        } catch {
+          return send(500);
+        }
+      }
       let input;
       if (req.method === 'POST') {
         if (req.headers['content-type'] !== 'application/json')
@@ -239,6 +305,7 @@ async function startHome(
             owner,
             input,
             req.headers['if-none-match'],
+            path === '/api/shelf' ? { id, start, query } : undefined,
           );
           // Even a rejected owner mutation advances its revision.
           if (input && [200, 422].includes(result[0])) changed();

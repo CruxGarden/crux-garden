@@ -62,7 +62,13 @@ def check(out):
     tree = screen('preview', film, 'Preview')
     tap('Back')
     tree = screen('return', film, location)
-    tap('Map')
+    tap('Atlas')
+    tree = screen('atlas', film, location)
+    tap('Meta')
+    tree = screen('meta', film, location)
+    if not any(n['text'] == 'Film' for n in tree):
+        raise ValueError('Incorrect Atlas metadata')
+    tap('Graph')
     tree = screen('map', film, location)
     require_selected(film)
     tap('Tidal Forms')
@@ -95,7 +101,17 @@ def check(out):
     tap('File actions')
     action('Restore')
     action('My Garden › Music › ' + film)
-    screen('recovered',film,'My Garden   ›   Music')
+    tree = screen('recovered',film,'My Garden   ›   Music')
+    tap('File actions')
+    action('Tags')
+    action('Tags, separated by commas')
+    call('shell','input','text','dawn')
+    action('Save')
+    action('Atlas')
+    action('Meta')
+    tree = screen('tagged',film,'My Garden   ›   Music')
+    if not any(n['text'] == '#dawn' for n in tree):
+        raise ValueError('Tag missing after restore')
     print('Compact Garden navigation passed on Android API', call('shell', 'getprop', 'ro.build.version.sdk'))
 
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
+import { Atlas, Destination } from './Atlas';
 import './home.css';
 
 type Item = {
@@ -9,12 +10,25 @@ type Item = {
   title: string;
   garden: boolean;
   text?: string;
+  tags?: string[];
   modifiable: boolean;
   canCreate: boolean;
 };
-type Garden = { items: Item[]; revision: string; focus: string };
+type Garden = {
+  progress?: unknown;
+  shelf?: {
+    ids: string[];
+    total: number;
+    start: number;
+    limit: number;
+    notice?: string;
+  };
+  items: Item[];
+  revision: string;
+  focus: string;
+};
 type Draft = {
-  op: 'create' | 'edit' | 'rename' | 'move' | 'trash' | 'restore';
+  op: 'create' | 'edit' | 'rename' | 'move' | 'trash' | 'restore' | 'syncTags';
   parent?: string;
   to?: string;
   id: string;
@@ -27,8 +41,12 @@ const key = location.hash.slice(1) || sessionStorage.getItem('home');
 history.replaceState(location.hash ? null : history.state, '', '/');
 if (key) sessionStorage.setItem('home', key);
 
-async function files(draft?: Draft, revision?: string): Promise<Garden | null> {
-  const response = await fetch('/api/files', {
+async function files(
+  draft?: Draft,
+  revision?: string,
+  params = '',
+): Promise<Garden | null> {
+  const response = await fetch('/api/shelf' + params, {
     method: draft ? 'POST' : 'GET',
     headers: {
       Authorization: 'Bearer ' + key,
@@ -69,15 +87,19 @@ function App() {
   const [mode, setMode] = useState<Lighting>('Local time');
   const [garden, setGarden] = useState<Garden>();
   const [selected, setSelected] = useState<string>(history.state?.item ?? '');
+  const [atlas, setAtlas] = useState(false);
+  const [start, page] = useState(0);
   const [query, setQuery] = useState('');
   const [restore, setRestore] = useState<Draft>();
   function select(id: string) {
     if (history.state?.item !== id) history.pushState({ item: id }, '', '/');
+    page(0);
     setSelected(id);
     setQuery('');
   }
   useEffect(() => {
     const back = () => {
+      page(0);
       setSelected(history.state?.item ?? '');
       setQuery('');
     };
@@ -88,7 +110,7 @@ function App() {
   const editing = !!draft;
   const [error, report] = useState('');
   const [saving, save] = useState(false);
-  const version = useRef('');
+
   const [light, tick] = useState(() => period(mode));
   useEffect(() => {
     tick(period(mode));
@@ -101,17 +123,30 @@ function App() {
       window.addEventListener('beforeunload', guard);
       return () => window.removeEventListener('beforeunload', guard);
     }
+    let previous = '',
+      retry: number | undefined;
+    const params =
+      '?' +
+      new URLSearchParams({
+        id: selected,
+        start: String(start),
+        query,
+      }).toString();
     let active = true,
       pending = false;
     async function refresh() {
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const next = await files(undefined, version.current);
+        const next = await files(undefined, previous || undefined, params);
         if (!active) return;
+        if (next?.progress) {
+          retry = window.setTimeout(refresh, 60);
+          return;
+        }
         report('');
         if (next) {
-          version.current = next.revision;
+          previous = next.revision;
           setGarden(next);
         }
       } catch (e) {
@@ -120,15 +155,17 @@ function App() {
         pending = false;
       }
     }
-    void refresh();
+    const delay = window.setTimeout(refresh, query ? 145 : 0);
     const interval = setInterval(refresh, 2000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       active = false;
+      window.clearTimeout(delay);
+      window.clearTimeout(retry);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [editing]);
+  }, [editing, selected, query, start]);
   const items = garden?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0];
   const folder = current?.garden
@@ -146,13 +183,20 @@ function App() {
     return parts;
   }
   const term = query.trim().toLowerCase();
-  const children = items.filter((i) =>
-    term
-      ? i.parent &&
-        (i.title.toLowerCase().includes(term) ||
-          i.text?.toLowerCase().includes(term))
-      : i.parent === folder?.id,
-  );
+  const shelf = garden?.shelf;
+  const children = shelf
+    ? shelf.ids.flatMap((id) => byId.get(id) ?? [])
+    : items.filter((i) =>
+        term
+          ? i.parent &&
+            (term.startsWith('#')
+              ? term === '#'
+                ? !!i.tags?.length
+                : i.tags?.includes(term.slice(1))
+              : i.title.toLowerCase().includes(term) ||
+                i.text?.toLowerCase().includes(term))
+          : i.parent === folder?.id,
+      );
   const destinations =
     draft?.op === 'move'
       ? items.filter(
@@ -162,7 +206,7 @@ function App() {
             !ancestry(i).some((a) => a.id === draft.id),
         )
       : [];
-  function manage(op: 'move' | 'rename' | 'trash') {
+  function manage(op: 'move' | 'rename' | 'trash' | 'syncTags') {
     if (!garden || !current?.modifiable || !current.parent) return;
     edit({
       op,
@@ -170,7 +214,7 @@ function App() {
       parent: current.parent,
       title: current.title,
       garden: current.garden,
-      text: '',
+      text: op === 'syncTags' ? (current.tags ?? []).join(', ') : '',
       revision: garden.revision,
     });
   }
@@ -194,7 +238,7 @@ function App() {
     try {
       const next = await files(draft);
       if (next) {
-        version.current = next.revision;
+        setAtlas(false);
         setGarden(next);
         setRestore(
           draft.op === 'trash'
@@ -233,6 +277,26 @@ function App() {
             </div>
           )}
           <nav aria-label="Location">
+            <button
+              disabled={editing}
+              aria-pressed={atlas}
+              onClick={() => setAtlas(!atlas)}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <ellipse cx="12" cy="12" rx="4.5" ry="10" />
+                <path d="M2 12h20" />
+              </svg>{' '}
+              Atlas
+            </button>
             {path.map((i) => (
               <button
                 key={i.id}
@@ -256,8 +320,33 @@ function App() {
                 aria-label="Search Files"
                 placeholder="Search Files"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                maxLength={256}
+                onChange={(e) => {
+                  page(0);
+                  setQuery(e.target.value);
+                }}
               />
+              {shelf?.notice && <p>{shelf.notice}</p>}
+              {shelf && shelf.total > shelf.limit && (
+                <div className="actions">
+                  <button
+                    disabled={!shelf.start}
+                    onClick={() => page(shelf.start - shelf.limit)}
+                  >
+                    Previous
+                  </button>
+                  <small>
+                    {shelf.start + 1}–{shelf.start + shelf.ids.length} of{' '}
+                    {shelf.total}
+                  </small>
+                  <button
+                    disabled={shelf.start + shelf.limit >= shelf.total}
+                    onClick={() => page(shelf.start + shelf.limit)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
               {children.length === 0 && (
                 <p>{term ? 'No results' : 'This Garden is empty.'}</p>
               )}
@@ -292,156 +381,225 @@ function App() {
               ))}
             </section>
             <article>
-              {!draft && current.modifiable && (
-                <div className="actions">
-                  <button onClick={() => manage('rename')}>Rename</button>
-                  <button onClick={() => manage('move')}>Move</button>
-                  <button onClick={() => manage('trash')}>Move to Trash</button>
-                </div>
-              )}
-              {draft ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void submit();
+              {atlas && !draft ? (
+                <Atlas
+                  key={current.id}
+                  token={key!}
+                  revision={garden.revision}
+                  selected={current.id}
+                  open={(id) => {
+                    select(id);
+                    setAtlas(false);
                   }}
-                >
-                  <h1>
-                    {draft.op !== 'create'
-                      ? draft.title
-                      : draft.garden
-                        ? 'New Garden'
-                        : 'New Crux'}
-                  </h1>
-                  {draft.op === 'move' && (
-                    <label>
-                      Destination
-                      <select
-                        required
-                        value={draft.to || ''}
-                        onChange={(e) => edit({ ...draft, to: e.target.value })}
-                      >
-                        <option value="">
-                          {destinations.length
-                            ? 'Choose a Garden'
-                            : 'No other Garden available'}
-                        </option>
-                        {destinations.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {ancestry(d)
-                              .map((a) => a.title)
-                              .join(' › ')}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {draft.op === 'trash' && (
-                    <p>
-                      Move this{' '}
-                      {draft.garden ? 'Garden and its contents' : 'Crux'} to
-                      Trash?
-                    </p>
-                  )}
-                  {draft.op === 'restore' && (
-                    <p>Restore to the original Garden?</p>
-                  )}
-                  {(draft.op === 'create' || draft.op === 'rename') && (
-                    <label>
-                      Name
-                      <input
-                        autoFocus
-                        required
-                        maxLength={120}
-                        value={draft.title}
-                        onChange={(e) =>
-                          edit({ ...draft, title: e.target.value })
-                        }
-                      />
-                    </label>
-                  )}
-                  {(draft.op === 'edit' ||
-                    (draft.op === 'create' && !draft.garden)) && (
-                    <label>
-                      Note
-                      <textarea
-                        autoFocus={draft.op === 'edit'}
-                        maxLength={12000}
-                        value={draft.text}
-                        onChange={(e) =>
-                          edit({ ...draft, text: e.target.value })
-                        }
-                      />
-                    </label>
-                  )}
-                  <div className="actions">
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => {
-                        edit(undefined);
-                        report('');
-                      }}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      className="primary"
-                      disabled={
-                        saving ||
-                        !draft.title.trim() ||
-                        (draft.op === 'move' && !draft.to)
-                      }
-                    >
-                      {saving
-                        ? 'Saving…'
-                        : draft.op === 'trash'
-                          ? 'Confirm trash'
-                          : draft.op === 'restore'
-                            ? 'Confirm restore'
-                            : draft.op === 'move'
-                              ? 'Move here'
-                              : 'Save'}
-                    </button>
-                  </div>
-                </form>
-              ) : current.garden ? (
-                <div className="center">
-                  <img src="/mark.png" alt="" />
-                  <h1>{current.title}</h1>
-                  <p>
-                    {term
-                      ? 'Choose a result to see its location.'
-                      : children.length
-                        ? children.length +
-                          (children.length === 1 ? ' item' : ' items')
-                        : 'Create a Crux to start a note.'}
-                  </p>
-                </div>
+                  search={(tag) => {
+                    page(0);
+                    setQuery(tag);
+                  }}
+                />
               ) : (
                 <>
-                  <h1>{current.title}</h1>
-                  {current.text !== undefined ? (
-                    <>
-                      <p className="note">{current.text || 'Empty note'}</p>
-                      <button
-                        className="primary"
-                        onClick={() =>
-                          edit({
-                            op: 'edit',
-                            id: current.id,
-                            revision: garden.revision,
-                            title: current.title,
-                            garden: false,
-                            text: current.text ?? '',
-                          })
-                        }
-                      >
-                        Edit note
+                  {!draft && current.modifiable && (
+                    <div className="actions">
+                      <button onClick={() => manage('rename')}>Rename</button>
+                      <button onClick={() => manage('syncTags')}>Tags</button>
+                      <button onClick={() => manage('move')}>Move</button>
+                      <button onClick={() => manage('trash')}>
+                        Move to Trash
                       </button>
-                    </>
+                    </div>
+                  )}
+                  {draft ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submit();
+                      }}
+                    >
+                      <h1>
+                        {draft.op !== 'create'
+                          ? draft.title
+                          : draft.garden
+                            ? 'New Garden'
+                            : 'New Crux'}
+                      </h1>
+                      {draft.op === 'move' && shelf && items[0] && (
+                        <Destination
+                          token={key!}
+                          root={items[0].id}
+                          exclude={draft.id}
+                          parent={draft.parent}
+                          choose={(to) => edit({ ...draft, to })}
+                        />
+                      )}
+                      {draft.op === 'move' && !shelf && (
+                        <label>
+                          Destination
+                          <select
+                            required
+                            value={draft.to || ''}
+                            onChange={(e) =>
+                              edit({ ...draft, to: e.target.value })
+                            }
+                          >
+                            <option value="">
+                              {destinations.length
+                                ? 'Choose a Garden'
+                                : 'No other Garden available'}
+                            </option>
+                            {destinations.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {ancestry(d)
+                                  .map((a) => a.title)
+                                  .join(' › ')}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {draft.op === 'trash' && (
+                        <p>
+                          Move this{' '}
+                          {draft.garden ? 'Garden and its contents' : 'Crux'} to
+                          Trash?
+                        </p>
+                      )}
+                      {draft.op === 'restore' && (
+                        <p>Restore to the original Garden?</p>
+                      )}
+                      {draft.op === 'syncTags' && (
+                        <label>
+                          Tags, separated by commas
+                          <input
+                            autoFocus
+                            maxLength={32767}
+                            pattern="([ ]*#?[a-zA-Z0-9\-]{1,50}[ ]*,)*[ ]*#?[a-zA-Z0-9\-]{1,50}[ ]*"
+                            value={draft.text}
+                            onChange={(e) =>
+                              edit({ ...draft, text: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      {(draft.op === 'create' || draft.op === 'rename') && (
+                        <label>
+                          Name
+                          <input
+                            autoFocus
+                            required
+                            maxLength={120}
+                            value={draft.title}
+                            onChange={(e) =>
+                              edit({ ...draft, title: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      {(draft.op === 'edit' ||
+                        (draft.op === 'create' && !draft.garden)) && (
+                        <label>
+                          Note
+                          <textarea
+                            autoFocus={draft.op === 'edit'}
+                            maxLength={12000}
+                            value={draft.text}
+                            onChange={(e) =>
+                              edit({ ...draft, text: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      <div className="actions">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => {
+                            edit(undefined);
+                            report('');
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="primary"
+                          disabled={
+                            saving ||
+                            !draft.title.trim() ||
+                            (draft.op === 'move' && !draft.to)
+                          }
+                        >
+                          {saving
+                            ? 'Saving…'
+                            : draft.op === 'trash'
+                              ? 'Confirm trash'
+                              : draft.op === 'restore'
+                                ? 'Confirm restore'
+                                : draft.op === 'move'
+                                  ? 'Move here'
+                                  : 'Save'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : current.garden ? (
+                    <div className="center">
+                      <img src="/mark.png" alt="" />
+                      <h1>{current.title}</h1>
+                      {current.tags?.map((tag) => (
+                        <button
+                          key={tag}
+                          onClick={() => {
+                            page(0);
+                            setQuery('#' + tag);
+                          }}
+                        >
+                          #{tag}
+                        </button>
+                      ))}
+                      <p>
+                        {term
+                          ? 'Choose a result to see its location.'
+                          : children.length
+                            ? (shelf?.total ?? children.length) +
+                              (children.length === 1 ? ' item' : ' items')
+                            : 'Create a Crux to start a note.'}
+                      </p>
+                    </div>
                   ) : (
-                    <p>Open this file in the desktop app.</p>
+                    <>
+                      <h1>{current.title}</h1>
+                      {current.tags?.map((tag) => (
+                        <button
+                          key={tag}
+                          onClick={() => {
+                            page(0);
+                            setQuery('#' + tag);
+                          }}
+                        >
+                          #{tag}
+                        </button>
+                      ))}
+                      {current.text !== undefined ? (
+                        <>
+                          <p className="note">{current.text || 'Empty note'}</p>
+                          <button
+                            className="primary"
+                            onClick={() =>
+                              edit({
+                                op: 'edit',
+                                id: current.id,
+                                revision: garden.revision,
+                                title: current.title,
+                                garden: false,
+                                text: current.text ?? '',
+                              })
+                            }
+                          >
+                            Edit note
+                          </button>
+                        </>
+                      ) : (
+                        <p>Open this file in the desktop app.</p>
+                      )}
+                    </>
                   )}
                 </>
               )}

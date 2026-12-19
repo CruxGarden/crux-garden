@@ -354,6 +354,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!flatMode || !spaceMode || !atlas->property("showPreview").toBool() ||
         !wait([&]{return !flatMode->isVisible() && !spaceMode->isVisible();})) return 147;
     if (!inspect(ids["apps"].toString()) || !map.property("detail").property("children").toInt()) return 133;
+    const bool atlasMatches = map.property("detail").property("id").toString()==atlas->property("currentId").toString();
     capture("PreviewGarden.png");
     const auto options=map.property("results");
     for(int i=0;i<options.property("length").toInt();++i)
@@ -363,6 +364,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("PreviewApp.png");
     if (!click(graphTab) || !wait([&]{return atlas->property("graphReveal").toReal()==1;}) ||
         atlas->property("panX")!=beforePan || atlas->property("currentId").toString()!=ids["apps"].toString()) return 135;
+    const bool returnedToGraph = atlas->property("currentId").toString()==ids["apps"].toString();
     if (!click(flatMode) || !map.property("flat").toBool()) return 148;
     capture("Apps2D.png",85);
     if (!click(metaTab) || !inspect(ids["apps"].toString()) || !click(graphTab) ||
@@ -384,6 +386,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     QJsonObject observed{{"map",QJsonArray::fromStringList(members)},
         {"return",QJsonArray{section,nav.page()["item"].toMap()["title"].toString(),
         window->findChild<QObject *>("homeFiles")->property("currentId").toString()==note}}};
+    observed.insert("atlas",QJsonArray{atlasMatches,returnedToGraph});
     auto *pane=window->findChild<QObject *>("homeFiles");
     if(!pane) return 63;
     auto *manager=pane->findChild<QObject *>("fileManager");
@@ -416,6 +419,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     ui.property("save").callWithInstance(ui);
     if (!wait([&]{return idle() && ui.property("revision").toString()!=beforeTags;})) return 127;
     search->setProperty("text","#dawn");
+    observed.insert("tags",ui.property("items").property("length").toInt());
     if (ui.property("items").property("length").toInt()!=1) return 128;
     search->setProperty("text","");
     ui.property("menu").callWithInstance(ui,{"Move",index});

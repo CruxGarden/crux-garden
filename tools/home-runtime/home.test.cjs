@@ -974,3 +974,91 @@ test(
     );
   },
 );
+
+test('browser shelves and Atlas use bounded authenticated reads, preserve tags and hide deleted selections', async (t) => {
+  const { home, url, headers, get } = await session(t);
+  const origin = url.origin;
+  const source = fs.mkdtempSync(join(tmpdir(), 'home-shelf-'));
+  t.after(() => fs.rmSync(source, { recursive: true, force: true }));
+  for (let i = 0; i < 108; i++)
+    fs.writeFileSync(join(source, 'Entry ' + i + '.txt'), 'Body ' + i);
+  const initial = await get(),
+    root = initial.items[0].id;
+  const plan = await home.request({
+    op: 'inspect',
+    id: root,
+    windowed: true,
+    revision: initial.revision,
+    value: {
+      folder: true,
+      urls: [require('node:url').pathToFileURL(source).href],
+    },
+  });
+  assert.ifError(plan.error);
+  const copy = await home.request({
+    op: 'migrate',
+    windowed: true,
+    id: root,
+    revision: plan.revision,
+  });
+  assert.ifError(copy.error);
+  for (const route of ['shelf', 'atlas', 'destinations']) {
+    assert.equal((await fetch(origin + '/api/' + route)).status, 401);
+    assert.equal(
+      (await fetch(origin + '/api/' + route + '?start=-1', { headers })).status,
+      400,
+    );
+  }
+  const request = async (path, input, status = 200) => {
+    const response = await fetch(origin + '/api/' + path, {
+      headers,
+      method: input ? 'POST' : 'GET',
+      body: input && JSON.stringify(input),
+    });
+    assert.equal(response.status, status);
+    if (status === 200) return response.json();
+  };
+  const top = await request('shelf');
+  assert.equal(top.items.length, 2);
+  const parent = top.shelf.ids[0];
+  const first = await request('shelf?id=' + parent);
+  const last = await request('shelf?id=' + parent + '&start=96');
+  assert.equal(first.shelf.ids.length, 96);
+  assert.equal(last.shelf.ids.length, 12);
+  assert.ok(last.shelf.ids.every((x) => !first.shelf.ids.includes(x)));
+  const id = last.shelf.ids[0];
+  const input = {
+    op: 'syncTags',
+    text: 'Dawn, #dawn',
+    id,
+    parent,
+    revision: top.revision,
+  };
+  const saved = await request('shelf', input);
+  await request('shelf', input, 409);
+  const filtered = await request('shelf?query=%23dawn');
+  assert.deepEqual(filtered.shelf.ids, [id]);
+  const graph = await request('atlas?id=' + id);
+  assert.equal(graph.detail.id, id);
+  assert.deepEqual(graph.detail.tags, ['dawn']);
+  assert.equal(graph.detail.location, require('node:path').basename(source));
+  assert.ok(!JSON.stringify(graph).includes(source));
+  await request('atlas', { op: 'trash', id }, 405);
+  await request('shelf', { op: 'migrate', id, revision: saved.revision }, 400);
+  const trash = await request('shelf', {
+    op: 'trash',
+    id,
+    parent,
+    revision: saved.revision,
+  });
+  const after = await request('atlas?id=' + id);
+  assert.ok(!after.nodes.some((node) => node.id === id));
+  assert.notEqual(after.detail.id, id);
+  await request('shelf', {
+    op: 'restore',
+    id,
+    parent,
+    revision: trash.revision,
+  });
+  assert.deepEqual((await request('shelf?query=%23dawn')).shelf.ids, [id]);
+});

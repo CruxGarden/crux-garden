@@ -9,7 +9,18 @@ fun main(args: Array<String>) {
     }.toList()
     val nav = GardenNavigation(items.reversed())
     check(nav.propose("trash", nav.current.id) == null)
-    if (args[0] == "find") {
+    if (args[0] == "tags") {
+        nav.select(args[1])
+        check(nav.updateTags("#Dawn, field-notes, dawn"))
+        check(!nav.updateTags("bad tag") && nav.current.tags.size==2 && nav.matches("#daw").isEmpty())
+        println(nav.matches("#dawn").joinToString("\t") { it.id })
+    } else if (args[0] == "atlas") {
+        nav.select(args[1])
+        nav.atlasMode = GardenNavigation.AtlasMode.META
+        val details = nav.metadata
+        nav.atlasMode = GardenNavigation.AtlasMode.GRAPH
+        println(listOf(details.item.id, details.parent!!.id, nav.selection, nav.neighborhood.single().id).joinToString("\t"))
+    } else if (args[0] == "find") {
         nav.matches(args[1]).firstOrNull()?.let { note ->
             val local = GardenNavigation(items)
             check(local.move(note.id,local.selection))

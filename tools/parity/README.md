@@ -119,7 +119,7 @@ npm run --silent crux-build -- run android-trial --json
 The [check](android-trial.py) builds the APK, starts an isolated virtual
 device, verifies its identity and sends Android input events to controls
 located through the accessibility hierarchy. It checks the selected film,
-preview, Map, score, system Back, moving, Trash and restore. Results include eleven screenshots and
+preview, Atlas, score, system Back, moving, Trash, restore and tags. Results include screenshots and
 `build/GardenTrial.apk` under GARDEN_ANDROID_OUTPUT. Omit the variable to
 discard the trial after testing. The emulator is removed either way.
 
@@ -133,9 +133,9 @@ access and integration with the household owner remain open.
 The [SwiftUI trial](../../apps/home-ios/trial/GardenTrial.swift) runs on
 iPhone Simulator. It reads the same sample directly from its app bundle
 and uses the [Swift navigation model](../../apps/home-ios/GardenNavigation.swift).
-Browse a film, open its illustrated preview, go back, switch to Map, tap
+Browse a film, open its illustrated preview, go back, switch to Atlas, tap
 the Tidal Forms pearl and open the score. Back twice restores the film
-in Map. Browse keeps that selection. The images are generated cover art.
+in Atlas. Browse keeps that selection. The images are generated cover art.
 The sample has no account, network client, AI or access to personal files.
 
 Use an Apple silicon Mac with Xcode, the iPhone 17 device type and the
@@ -149,8 +149,8 @@ npm run --silent crux-build -- run ios-trial --json
 
 The [runner](ios-trial.py) creates a fresh simulator, runs the
 [UI test](../../apps/home-ios/trial/NavigationTests.swift) and removes
-that simulator on success or failure. It checks for eleven screenshots,
-including `map.png` and `waves.png`. The output also contains
+that simulator on success or failure. It checks for screenshots,
+including `map.png`, `meta.png` and `tagged.png`. The output also contains
 `build.log`, `trial.xcresult` and the simulator app under
 `derived/Build/Products/Debug-iphonesimulator/`. For manual exploration,
 open the GardenTrial Xcode project in apps/home-ios/trial and run the
@@ -228,6 +228,10 @@ It finds a note by its contents, moves it and returns it to its parent, then
 hides and restores it with the same identity. The desktop uses undo. The
 browser uses a destination picker, history and a restore action. A phone can
 use a native menu and sheet. All clients must preserve placement and identity.
+Switch between Graph and Meta without losing selection. Assign two tags
+and find the same item once by a case-insensitive tag query. The shared
+checks cover these five outcomes. They leave gesture design and rendering
+to each client.
 
 1. Commit the contract, probes and allowed paths. Require each intended target.
    Before adding a runner, confirm its strict check reports the missing case.
@@ -252,7 +256,7 @@ receive disposable Home snapshots through a local test harness. The harness
 submits their placement proposals to the actual loopback API and reads back
 the results. No session grant is passed to either phone model. This checks
 logic. The separate compact trials use local sample state that resets on app
-restart. Their file menus support search, move, Trash and restore. They do
+restart. Their file menus support search, tags, move, Trash and restore. They do
 not pair with a household or access its data. Use the optional simulator jobs
 above to exercise the native controls. Leave complete map and device checks
 open until they run at those levels.
