@@ -9,6 +9,7 @@ const { installHome, mapHome, collectionFor } = require('./home-graph.cjs');
 const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
+const { atlasCollections } = require('./atlas-collections.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
@@ -226,6 +227,7 @@ async function openFiles(
       return { action: 'draft', token, garden, title };
     }
     let prefs = JSON.parse(settings['files:layout'] || '{}');
+    const collections = atlasCollections(db, scope);
     const savedKey = `atlas:saved:${scope.homeId}:${scope.authorId}`;
     let savedIds;
 
@@ -1633,6 +1635,11 @@ async function openFiles(
         const atlas = await projection();
         if (cruxId !== undefined && !(await atlas.visible(cruxId)))
           return unavailable();
+        if (packet.collection !== undefined) {
+          if (editing) return unavailable();
+          const data = await collections(packet);
+          return data ? reply({ revision, ...data }) : unavailable();
+        }
         if (!savedIds) {
           const stored = JSON.parse(settings[savedKey] ?? '[]');
           if (

@@ -595,7 +595,9 @@ async function startHome(
     navigate: (packet) => {
       if (
         ['hello', 'open', 'map', 'atlasPreview'].includes(packet.op) ||
-        (packet.op === 'atlasSaved' && packet.saved === undefined)
+        (packet.op === 'atlasSaved' &&
+          packet.saved === undefined &&
+          packet.collection?.action === undefined)
       )
         return betweenItems(() => owner.navigate(packet));
       if (queue)

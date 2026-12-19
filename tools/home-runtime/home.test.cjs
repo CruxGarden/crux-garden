@@ -403,6 +403,121 @@ test('native and web writes respect installation-owned Crux identities', async (
   assert.equal((await get()).items.length, 1);
 });
 
+test('Atlas named collections keep visible references across changes and never own the file', async (t) => {
+  let profile = await session(t),
+    serial = 0;
+  const first = await profile.get();
+  let revision = first.revision;
+  const send = async (collection, cruxId, extra = {}) =>
+    (
+      await profile.home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'atlasSaved',
+        revision,
+        collection,
+        cruxId,
+        ...extra,
+      })
+    ).result;
+  const write = async (op, id, title) => {
+    const r = await profile.home.request({
+      op,
+      id,
+      revision,
+      value: title ? { title } : undefined,
+    });
+    assert.ifError(r.error);
+    revision = r.revision;
+    return r.focus;
+  };
+  const denied = { status: 'unavailable' };
+  assert.deepEqual((await send({})).items, []);
+  for (const invalid of [
+    null,
+    [],
+    { action: 'create', title: ' ' },
+    { id: 'unknown' },
+    { action: 'drop' },
+    { action: 'add' },
+  ])
+    assert.deepEqual(await send(invalid), denied);
+  const make = async (title) =>
+    (await send({ action: 'create', title })).collection.id;
+  const id = await make(' Vacation ');
+  const other = await make('Print');
+  assert.equal(
+    (await send({ action: 'create', title: 'VACATION' })).conflict,
+    true,
+  );
+  assert.equal(
+    (await send({ id, action: 'rename', title: 'print' })).conflict,
+    true,
+  );
+  assert.equal(
+    (await send({ id, action: 'rename', title: 'Vacation 1986' })).collection
+      .title,
+    'Vacation 1986',
+  );
+  const ids = [];
+  for (let i = 0; i < 27; i++)
+    ids.push(await write('create', first.items[0].id, 'Photo ' + i));
+  const add = { id, action: 'add' };
+  assert.deepEqual(
+    await send(add, ids[0], { revision: first.revision }),
+    denied,
+  );
+  assert.deepEqual(await send(add, ids[0], { saved: true }), denied);
+  assert.deepEqual(await send(add, 'invisible'), denied);
+  for (const invalid of [
+    [],
+    [ids[0], 'hidden'],
+    [ids[0], null],
+    Array(129).fill(ids[0]),
+  ])
+    assert.deepEqual(await send({ ...add, ids: invalid }), denied);
+  assert.equal((await send({ id })).total, 0);
+  assert.equal((await send({ ...add, ids })).total, 27);
+  for (const crux of ids) assert.equal((await send(add, crux)).current, true);
+  const target = ids[24];
+  assert.equal((await send(add, target)).total, 27);
+  await send({ id: other, action: 'add' }, target);
+  await send(undefined, target, { saved: true });
+  assert.equal((await send({ id })).items.length, 24);
+  assert.equal((await send({ id, anchors: [target] })).start, 24);
+  await write('rename', target, 'Beach');
+  await write('create', first.items[0].id, 'Photo 24');
+  profile = await profile.restart();
+  revision = (await profile.get()).revision;
+  const page = await send({ id, query: 'beach' }, target);
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].id, target);
+  assert.equal(page.items[0].title, 'Beach');
+  assert.equal((await send({ id, query: 'Photo 24' })).total, 0);
+  await write('trash', ids[0]);
+  const shifted = await send({ id, anchors: [ids[0], target] }, target, {
+    offset: 24,
+  });
+  assert.equal(shifted.total, 26);
+  assert.equal(shifted.start, 0);
+  assert.equal(shifted.items[23].id, target);
+  const remove = { id, action: 'remove' };
+  assert.equal((await send(remove, target)).current, false);
+  assert.equal((await send(remove, target)).total, 25);
+  assert.equal((await send(add, target)).total, 26);
+  assert.equal((await send({ id, action: 'delete' })).total, 1);
+  assert.deepEqual(await send({ id }), denied);
+  assert.deepEqual(await send(add, target), denied);
+  assert.equal((await send({ id: other }, target)).current, true);
+  assert.equal((await send(undefined, target)).current, true);
+  assert.equal((await profile.get()).revision, revision);
+  assert.notEqual(await make('Vacation 1986'), id);
+  profile = await session(t);
+  revision = (await profile.get()).revision;
+  assert.deepEqual(await send({ id: other }), denied);
+  assert.equal((await send({})).total, 0);
+});
+
 test('Atlas saves local identities and rechecks titles, membership and scope on every read', async (t) => {
   let profile = await session(t);
   let serial = 0;
@@ -688,6 +803,15 @@ test('Atlas drops both directions of a lost link without hiding the remaining co
       .current,
     true,
   );
+  const { collection } = await send('atlasSaved', {
+    revision,
+    collection: { action: 'create', title: 'Trip' },
+  });
+  const selected = await send('atlasSaved', {
+    revision,
+    collection: { id: collection.id, action: 'add', ids: [person, photo] },
+  });
+  assert.equal(selected.total, 2);
   // Keep the Grafts and placement intact. Only the middle record changes
   // owner, as distinct from Trash, which is recoverable by this profile.
   profile = await profile.restart((db) =>
@@ -703,7 +827,24 @@ test('Atlas drops both directions of a lost link without hiding the remaining co
     assert.deepEqual(await send(op, args), { status: 'unavailable' });
   const saved = await send('atlasSaved', { revision: current });
   assert.equal(saved.total, 0);
-  absent([saved, await inspect(person, false), await inspect(person, true)]);
+  const members = await send('atlasSaved', {
+    revision: current,
+    collection: { id: collection.id, anchors: [person, photo] },
+  });
+  assert.equal(members.total, 1);
+  assert.equal(members.items[0].id, photo);
+  const filtered = await send('atlasSaved', {
+    revision: current,
+    collection: { id: collection.id, query: 'Mira' },
+  });
+  assert.equal(filtered.total, 0);
+  absent([
+    members,
+    filtered,
+    saved,
+    await inspect(person, false),
+    await inspect(person, true),
+  ]);
 });
 
 test('Atlas resolves a saved identity after name reuse and denies it outside its profile or after removal', async (t) => {

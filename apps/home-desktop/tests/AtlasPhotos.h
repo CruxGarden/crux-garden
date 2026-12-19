@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QTimer>
+#include <QUuid>
 #include <QSet>
 #include <QtTest/QTest>
 #include <QQmlApplicationEngine>
@@ -228,6 +229,127 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         spin(550);
         if (!checkCamera(manager,files.property("host"),false) || !view.property("filesOpen").toBool()) return 118;
         qInfo()<<"Graph pad, zoom, fit, rotation, focus and dismissal passed in Atlas and Files";
+        return 0;
+    }
+    if (QCoreApplication::arguments().contains("--atlas-collections")) {
+        auto *saved=atlas->findChild<QObject *>("savedPlaces");
+        auto *entries=atlas->findChild<QQuickItem *>("savedEntries");
+        auto *draft=atlas->findChild<QQuickItem *>("collectionName");
+        auto *filter=atlas->findChild<QQuickItem *>("collectionSearch");
+        if (!saved || !entries || !draft || !filter) return 131;
+        const auto places=engine.newQObject(saved);
+        const auto click=[&](const char *name) {
+            auto *control=atlas->findChild<QQuickItem *>(name);
+            return control && control->isEnabled() && control->isVisible() && QMetaObject::invokeMethod(control,"click");
+        };
+        const auto ready=[&] { return places.property("opened").toBool() && places.property("ready").toBool(); };
+        const auto page=[&]{ return places.property("page"); };
+        const auto directory=[&]{return ready() && places.property("directory").toBool();};
+        const auto members=[&]{return ready() && places.property("members").toBool();};
+        const auto jump=[&](QString id) {
+            map.property("jump").callWithInstance(map,{id});
+            return until([&]{return map.property("available").toBool() && map.property("currentId").toString()==id;});
+        };
+        const auto open=[&](QString id) {
+            return jump(id) && click("atlasSaved") && until(ready) && places.property("target").toString()==id &&
+                click("collectionSection") && until(directory);
+        };
+        map.property("switchView").callWithInstance(map,{3});
+        spin(450);
+        if (!open(photo) || !click("collectionEdit")) return 132;
+        const auto name=QString("Vacation ")+QUuid::createUuid().toString(QUuid::Id128).left(6);
+        draft->setProperty("text",name);
+        key(Qt::Key_Return);
+        if (!until(members) || page().property("collection").property("title").toString()!=name) return 133;
+        const auto collection=page().property("collection").property("id").toString();
+        if (!click("toggleSaved") || !until([&]{return members() && page().property("current").toBool();})) return 134;
+        if (!click("closeSaved") || !until([&]{return !places.property("visible").toBool();}) || !open(next)) return 135;
+        int index=-1;
+        for (int i=0;i<page().property("items").property("length").toInt();i++)
+            if (page().property("items").property(i).property("id").toString()==collection) index=i;
+        if (index<0) return 136;
+        const auto choose=[&](int i){
+            entries->forceActiveFocus(Qt::TabFocusReason);
+            entries->setProperty("currentIndex",i);
+            key(Qt::Key_Return);
+        };
+        choose(index);
+        if (!until(members) || page().property("current").toBool()) return 137;
+        if (!click("toggleSaved") || !until([&]{return members() && page().property("total").toInt()==2;})) return 138;
+        filter->forceActiveFocus(Qt::TabFocusReason);
+        filter->setProperty("text","0437");
+        key(Qt::Key_Return);
+        if (!until([&]{return members() && page().property("total").toInt()==1;})) return 139;
+        spin(500);
+        capture("Collection");
+        choose(0);
+        if (!until([&]{return !places.property("visible").toBool() && map.property("currentId").toString()==photo;})) return 140;
+        map.property("step").callWithInstance(map,{-1});
+        if (!until([&]{return members() && entries->hasActiveFocus();}) ||
+            filter->property("text").toString()!="0437" || page().property("items").property(0).property("id").toString()!=photo ||
+            map.property("currentId").toString()!=next || places.property("target").toString()!=next) return 141;
+        if (!click("toggleSaved") || !until([&]{return members() && !page().property("current").toBool();})) return 142;
+        // Fill the set through the real command pipe in bounded selections.
+        // Return from a linked visit to page 19, then use the very next key.
+        filter->forceActiveFocus(Qt::TabFocusReason);
+        filter->setProperty("text","");
+        key(Qt::Key_Return);
+        if (!until(members) || !click("closeSaved") || !until([&]{return !places.property("visible").toBool();}) ||
+            !open(photo)) return 145;
+        choose(index);
+        if (!until(members) || !click("toggleSaved") || !until([&]{return members() && page().property("total").toInt()==0;})) return 146;
+        for (int start=0;start<2000;start+=128) {
+            const int end=std::min(2000,start+128);
+            auto ids=engine.newArray(end-start);
+            for (int i=start;i<end;i++) ids.setProperty(i-start,rowAt(i).property("id"));
+            auto command=engine.newObject();
+            command.setProperty("action","add");
+            command.setProperty("id",collection);
+            command.setProperty("ids",ids);
+            places.property("load").callWithInstance(places,{0,QJSValue::UndefinedValue,command});
+            if (!until([&]{return members() && page().property("total").toInt()==end;})) return 147;
+        }
+        places.property("load").callWithInstance(places,{432});
+        if (!until([&]{return members() && page().property("start").toInt()==432;}) ||
+            page().property("items").property(4).property("id").toString()!=photo) return 148;
+        spin(500);
+        entries->forceActiveFocus(Qt::TabFocusReason);
+        entries->setProperty("currentIndex",4);
+        auto list=engine.newQObject(entries);
+        list.property("positionViewAtIndex").callWithInstance(list,{4,1});
+        spin(250);
+        const auto rowY=[&]() {
+            auto *row=entries->property("currentItem").value<QQuickItem *>();
+            return row ? row->mapToItem(entries,QPointF()).y() : -1000.;
+        };
+        const auto y=rowY();
+        qInfo()<<"Collection starting row"<<y<<entries->height()<<entries->property("contentY");
+        if (y<0 || y>=entries->height()) return 149;
+        capture("VacationCollection");
+        key(Qt::Key_Return);
+        if (!until([&]{return !places.property("visible").toBool() && map.property("currentId").toString()==photo;})) return 150;
+        const auto follow=[&](QString name) {
+            const auto results=map.property("results");
+            for (int i=0;i<results.property("length").toInt();i++) {
+                if (results.property(i).property("title").toString()!=name) continue;
+                map.property("activate").callWithInstance(map,{results.property(i)});
+                return until([&]{return map.property("selected").property("title").toString()==name;});
+            }
+            return false;
+        };
+        if (!follow("Mira") || !follow("Planning the trip")) return 151;
+        if (!click("atlasBack") || !until([&]{return map.property("selected").property("title").toString()=="Mira";}) ||
+            !click("atlasBack") || !until([&]{return map.property("currentId").toString()==photo;}) ||
+            !click("atlasBack") || !until([&]{return members() && entries->hasActiveFocus();})) return 152;
+        spin(500);
+        qInfo()<<"Collection return"<<page().property("start").toInt()<<entries->property("currentIndex")<<y<<rowY();
+        if (page().property("start").toInt()!=432 || entries->property("currentIndex").toInt()!=4 ||
+            std::abs(rowY()-y)>1) return 153;
+        key(Qt::Key_Down);
+        if (entries->property("currentIndex").toInt()!=5) return 154;
+        if (!click("collectionDelete") || !click("collectionConfirm") || !until(directory)) return 143;
+        if (!click("closeSaved") || !until([&]{return !places.property("visible").toBool();}) || !jump(photo) || !jump(next)) return 144;
+        qInfo()<<"Atlas collection, current membership, filter, Back, remove and delete passed";
         return 0;
     }
     if (QCoreApplication::arguments().contains("--atlas-panes")) {

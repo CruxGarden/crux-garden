@@ -245,6 +245,7 @@ GardenView {
         panX=to.panX; panY=to.panY; yaw=to.yaw; pitch=to.pitch
         zoom=to.zoom; orbit=to.orbit; overview=to.overview
         dirty=true
+        if (to.collection && selectedPane) saved.present(to.collection)
         if (!to.anchor) { if (selectedPane) railFocus(); return }
         let index=-1
         for (const key of [to.anchor,to.next,to.previous]) {
@@ -371,12 +372,14 @@ GardenView {
     }
     Shortcut { sequences:atlas.navigation?.backKeys || []; autoRepeat:false; enabled:atlas.selectedPane && atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
     Shortcut { sequences:atlas.navigation?.forwardKeys || []; autoRepeat:false; enabled:atlas.selectedPane && atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
-    function jump(id) {
+    function jump(id,collection) {
         if (!available) return
         returning=null
-        if (inTopic && id===currentId) { fitAll(); return }
-        if (id!==currentId || finding) {
-            backTrail=backTrail.concat(position()).slice(-50)
+        if (!collection && inTopic && id===currentId) { fitAll(); return }
+        if (collection || id!==currentId || finding) {
+            const origin=position()
+            if (collection) origin.collection=collection
+            backTrail=backTrail.concat(origin).slice(-50)
             forwardTrail=[]
             resumed=false
         }
