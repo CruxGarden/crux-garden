@@ -40,6 +40,20 @@ Daniel picked the **choral pad** in Retrocausal Memories’ [Winter Ambient Musi
 
 For an original Garden sound, let the lower voices hold while upper voices swell at different times. Keep the edges soft enough that it is hard to tell where a breath begins. Leave space for rain. Gyro’s rotation can have its own pulse while the Garden remains independent of it. The clip is reference material only.
 
+### Listen to the studies
+
+**Afterglow** is a soft suspended pad. **Hush** places a small closed-mouth ensemble in front of it. Lower the upper voices gradually toward Midnight. Keep the hum steady enough to disappear into the leaves. In the product, change the balance over hours without restarting a voice or competing with conversation. Never normalize the two mixes independently at playback.
+
+To render outside the checkout, install FFmpeg and uv, then run from the repository root. Use a fresh directory because each run replaces the generated audio beside its script.
+
+```sh
+sound=$(mktemp -d)
+cp tools/ambience/*.py "$sound/"
+(cd "$sound" && uv run choir.py && uv run hush.py && uv run midnight.py)
+```
+
+[Afterglow](../../../../tools/ambience/choir.py) produces the first loop. [Hush](../../../../tools/ambience/hush.py) uses it to make two synchronized 78-second 24-bit stereo loops and listening copies with fades. In Hush-Rain, rain enters at 9 seconds and the voices shift from Dawn to Midnight between 25 and 45 seconds. The rain recedes at 61 seconds. [Midnight Canopy](../../../../tools/ambience/midnight.py) holds Midnight for four minutes with overlapping, independently generated rain. Only the WAV files are loop sources. These are offline auditions.
+
 ## Compare the key states
 
 | Home with AI off | Listening |

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · [Plasma listening studies](docs/projects/home/design/README.md#plasma-ambience).** Preserve Afterglow as the gentle pad. Audition Hush as a closed-mouth hum under natural sounds. At Midnight it should be barely present. Blend over local hours and keep the soundscape independent of Gyro. The original synthesis scripts are available for experiments. No change to app playback.
+
 **December 18 · Desktop trial.** [Atlas and Files](apps/home-desktop/README.md#atlas-with-100000-files) browsed 100,000 real small files in an isolated Garden after a verified pause and resume. [Tags](apps/home-desktop/README.md#navigate-by-tag) provide cross-folder navigation for personal Cruxes. The public caps are unchanged. The [measurements](NEXT-AGENT-HANDOFF.md#tldr) still show occasional late frames.
 
 **Personal import capacity · Design goal.** At least 95% of people should be able to import everything in the sources they connect without hitting a count limit or manually splitting the job. Measure one total per person across all their selected sources, before any preview caps or batching. Count each intended file entry even if identical bytes share storage. Budget additional Cruxes for folders, built-ins, existing work and history. Track available storage and per-file size separately.
@@ -236,7 +238,7 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 
 ## Moods as 3D places
 
-**Plasma ambience · December 18.** Keep [Daniel’s choral pad reference](docs/projects/home/design/README.md#plasma-ambience) for the Garden soundscape. The listening notes include a timed swell and recurring pitches from the December 18 clip. An original synthesis study remains open.
+**Plasma ambience · December 18.** Keep [Daniel’s choral pad reference](docs/projects/home/design/README.md#plasma-ambience) for the Garden soundscape. The listening notes include a timed swell and recurring pitches from the December 18 clip. The first listening studies are available above. Evaluate longer listening before choosing a runtime design.
 
 **Concept · December 12, 2026.** A Mood could put the room around you inside a place. Show a real-time 3D environment behind the interface, with a soundscape, lighting, environmental effects and occasional events. A person could leave the TV and speakers on just to spend time there. Plasma takes its identity from the alien forest. These other settings are future ideas.
 
