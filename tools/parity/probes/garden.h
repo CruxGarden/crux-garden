@@ -18,7 +18,7 @@ static int observeGarden(QQuickWindow *window) {
                                 window->property("expanded").toBool()});
     };
     if (QCoreApplication::arguments().contains("--files")) {
-        // Two actual tiles, then the Make Garden button in the film cover.
+        // Two actual tiles, then the Convert to Garden button in the film cover.
         click({146,282});
         click({146,282});
         // The cover's Row is laid out on polish, after selection. Wait for
@@ -30,7 +30,7 @@ static int observeGarden(QQuickWindow *window) {
                 if (!item->isVisible() || !item->isEnabled() || item->x() <= 0 ||
                     item->width() <= 0 || item->height() <= 0 ||
                     item->metaObject()->indexOfSignal("clicked()") < 0 ||
-                    item->property("text").toString() != "Make Garden") continue;
+                    item->property("text").toString() != "Convert to Garden") continue;
                 makeGarden = item->mapToScene(item->boundingRect().center()).toPoint();
                 return window->contentItem()->contains(makeGarden);
             }
