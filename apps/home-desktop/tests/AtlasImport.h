@@ -1,6 +1,8 @@
 #pragma once
 // Compiled only for an explicitly pinned, isolated trial. Exercise the real
 // display clock and service. Image capture is outside the measured intervals.
+#include "../garden-view/FileSession.h"
+#include <QPointer>
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -150,8 +152,13 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (!button->isEnabled() || !QMetaObject::invokeMethod(button,"click") || !until(focused)) return 211;
         auto *session=engine.rootContext()->contextProperty("fileSession").value<QObject *>();
         auto *navigation=engine.rootContext()->contextProperty("gardenNav").value<QObject *>();
-        if (!session || !navigation || !QMetaObject::invokeMethod(session,"failed") ||
-            !owner.property("offline").toBool() || navigation->property("error").toString().isEmpty()) return 212;
+        const bool stop=QCoreApplication::arguments().contains("--atlas-owner-exit");
+        auto *runtime=qobject_cast<FileSession *>(session);
+        if (!runtime || !navigation) return 212;
+        if (stop) {
+            if (!runtime->stopTrialOwner()) return 215;
+        } else if (!QMetaObject::invokeMethod(session,"failed")) return 212;
+        if (!owner.property("offline").toBool() || navigation->property("error").toString().isEmpty()) return 212;
         key(Qt::Key_Back);
         spin(500);
         if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool() ||
@@ -159,6 +166,36 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         view.property("openMap").callWithInstance(view);
         if (view.property("mapOpen").toBool()) return 214;
         qInfo()<<"Folder visit owner failure returned to Home with Retry";
+        if (!stop) return 0;
+        // Retry must dispose both stale views and obtain the new revision.
+        const auto oldRevision=owner.property("revision").toString();
+        QPointer<QObject> previousAtlas(atlas),previousFiles(manager);
+        key(Qt::Key_Return);
+        if (!until([&]{return navigation->property("error").toString().isEmpty() &&
+                !navigation->property("busy").toBool() && view.property("headerEnabled").toBool();})) return 216;
+        if (previousAtlas || previousFiles) return 217;
+        view.property("openMap").callWithInstance(view);
+        atlas=window->findChild<QObject *>("homeMap");
+        if (!atlas || !until([&]{return atlas->property("available").toBool();})) return 218;
+        map=engine.newQObject(atlas);
+        query=atlas->findChild<QQuickItem *>("mapSearch");
+        if (!query || !query->property("text").toString().isEmpty()) return 219;
+        map.property("switchView").callWithInstance(map,{0});
+        query->setProperty("text","Specimen 9999");
+        if (!until([&]{return map.property("detail").property("id").toString()==target;})) return 220;
+        button=atlas->findChild<QQuickItem *>("showInFolder");
+        if (!button || !button->isEnabled() || !QMetaObject::invokeMethod(button,"click")) return 221;
+        files=window->findChild<QObject *>("homeFiles");
+        manager=files ? files->findChild<QObject *>("fileManager") : nullptr;
+        shelf=files ? files->findChild<QQuickItem *>("filesShelf") : nullptr;
+        if (!manager || !shelf) return 222;
+        owner=engine.newQObject(manager);
+        if (!until(focused) || owner.property("offline").toBool() || owner.property("revision").toString()==oldRevision ||
+            owner.property("gyroAccess").toString()!="off") return 223;
+        key(Qt::Key_Back);
+        if (!until([&]{return view.property("mapOpen").toBool() && !view.property("filesOpen").toBool() &&
+                map.property("detail").property("id").toString()==target;})) return 224;
+        qInfo()<<"Retry reopened the owner with fresh Atlas, Files and AI Off";
         return 0;
     }
     if (QCoreApplication::arguments().contains("--files-history")) {

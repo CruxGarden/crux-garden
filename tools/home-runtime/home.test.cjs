@@ -439,6 +439,8 @@ test('Atlas named collections keep visible references across changes and never o
     { action: 'create', title: ' ' },
     { id: 'unknown' },
     { action: 'drop' },
+    { sort: 'title DESC' },
+    { sort: ['added'] },
     { action: 'add' },
   ])
     assert.deepEqual(await send(invalid), denied);
@@ -485,6 +487,24 @@ test('Atlas named collections keep visible references across changes and never o
   await send(undefined, target, { saved: true });
   assert.equal((await send({ id })).items.length, 24);
   assert.equal((await send({ id, anchors: [target] })).start, 24);
+  const recent = await send({ id, sort: 'newest', anchors: [ids[0]] });
+  assert.equal(recent.start, 24);
+  assert.deepEqual(
+    recent.items.map((item) => item.id),
+    ids.slice(0, 3).reverse(),
+  );
+  const nameOrder = await send({ id, sort: 'name', anchors: [ids[9]] });
+  assert.equal(nameOrder.start, 24);
+  assert.equal(nameOrder.items.at(-1).id, ids[9]);
+  const filtered = await send({
+    id,
+    sort: 'name',
+    query: 'photo 1',
+    anchors: [ids[9], ids[1]],
+  });
+  assert.equal(filtered.total, 11);
+  assert.equal(filtered.items[0].id, ids[1]);
+  assert.equal((await send({ id })).items[0].id, ids[0]);
   await write('rename', target, 'Beach');
   await write('create', first.items[0].id, 'Photo 24');
   profile = await profile.restart();
@@ -501,6 +521,15 @@ test('Atlas named collections keep visible references across changes and never o
   assert.equal(shifted.total, 26);
   assert.equal(shifted.start, 0);
   assert.equal(shifted.items[23].id, target);
+  const sorted = await send(
+    { id, sort: 'name', anchors: [ids[0], target] },
+    target,
+    { offset: 24 },
+  );
+  assert.equal(sorted.total, 26);
+  assert.equal(sorted.start, 0);
+  assert.equal(sorted.items[0].id, target);
+  assert.ok(!sorted.items.some((r) => r.id === ids[0]));
   const remove = { id, action: 'remove' };
   assert.equal((await send(remove, target)).current, false);
   assert.equal((await send(remove, target)).total, 25);
@@ -1884,7 +1913,12 @@ test('a restored phone grant belongs to the issuing Home and owner', async (t) =
   assert.equal(fs.existsSync(file(first)), false);
 });
 
-test('revocation takes effect during a paired Atlas inspection', async (t) => {
+test('revocation takes effect during a paired Atlas inspection', (t) =>
+  revokeDuringRead(t, false));
+test('revocation hides an in-flight folder, its contents and the return to Atlas', (t) =>
+  revokeDuringRead(t, true));
+
+async function revokeDuringRead(t, folder) {
   const { devices, call, code, host } = await phoneSession(t);
   const { token } = await call('/api/pair', code, {});
   const invite = await devices({
@@ -1895,24 +1929,39 @@ test('revocation takes effect during a paired Atlas inspection', async (t) => {
   });
   const reader = await call('/api/pair', invite.code.split(':').pop(), {});
   const shelf = await call('/api/shelf', token);
-  const { focus } = await call('/api/shelf', token, {
+  const parent = await call('/api/shelf', token, {
     op: 'create',
     id: shelf.items[0].id,
+    title: 'Trip',
+    garden: true,
+    text: '',
+    revision: shelf.revision,
+  });
+  assert.ok(parent.focus);
+  const { focus } = await call('/api/shelf', token, {
+    op: 'create',
+    id: parent.focus,
     title: 'Private subject',
     garden: false,
     text: 'Draft',
-    revision: shelf.revision,
+    revision: parent.revision,
   });
   assert.ok(focus);
-  const address = '/api/atlas?compact=1&id=' + focus;
+  const meta = '/api/atlas?compact=1&id=' + focus;
+  const address = folder ? '/api/shelf?view=files&id=' + parent.focus : meta;
+  assert.equal((await call(meta, token)).items[0].title, 'Private subject');
   const prototype = require(runtime).LocalGraphRuntime.prototype;
-  const get = prototype.get;
+  const method = folder ? 'all' : 'get';
+  const read = prototype[method];
   const started = Promise.withResolvers(),
     resume = Promise.withResolvers();
   // Stop after reading the item but before constructing the HTTP response.
-  t.mock.method(prototype, 'get', async function (sql, values) {
-    const row = await get.call(this, sql, values);
-    if (row?.title === 'Private subject' && Object.hasOwn(row, 'descendants')) {
+  t.mock.method(prototype, method, async function (sql, values) {
+    const row = await read.call(this, sql, values);
+    const reached = folder
+      ? row.some((r) => r.id === focus && r.title === 'Private subject')
+      : row?.title === 'Private subject' && Object.hasOwn(row, 'descendants');
+    if (reached) {
       started.resolve();
       await resume.promise;
     }
@@ -1943,11 +1992,14 @@ test('revocation takes effect during a paired Atlas inspection', async (t) => {
   }
   assert.deepEqual(await reading, { status: 403 });
   assert.deepEqual(await call(address, token), { status: 403 });
+  assert.deepEqual(await call(meta, token), { status: 403 });
   assert.equal(
-    (await call(address, reader.token)).items[0].title,
+    (await call(meta, reader.token)).items[0].title,
     'Private subject',
   );
-});
+  if (folder)
+    assert.deepEqual((await call(address, reader.token)).shelf.ids, [focus]);
+}
 
 test('phone grants are scoped, one-use and revocable across restarts', async (t) => {
   const { devices, call, host, code, restart } = await phoneSession(t);

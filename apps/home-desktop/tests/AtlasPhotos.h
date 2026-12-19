@@ -326,6 +326,12 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
             } else {
                 if (rowAt(436).property("title").toString()!=replacement || rowAt(437).property("id").toString()!=next ||
                     rowAt(437).property("title").toString()!="Photo 0437.png") return 113;
+                // The open attachment belongs to the second pane. Cross the
+                // split threshold while in Files and keep both places on Back.
+                if (!workspace.property("divided").toBool()) return 126;
+                window->resize(960,640);
+                spin(600);
+                if (workspace.property("divided").toBool() || !located()) return 127;
                 key(Qt::Key_Back);
             }
             if (!until(inspecting) || right.property("detail").property("title").toString()!=replacement ||
@@ -333,6 +339,13 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
                 qWarning()<<"Return"<<pass<<view.property("mapOpen").toBool()<<right.property("currentId").toString()
                           <<right.property("previewId").toString()<<links->hasActiveFocus()<<links->property("currentIndex");
                 return 114;
+            }
+            if (pass) {
+                window->resize(1600,920);
+                spin(600);
+                if (!workspace.property("divided").toBool() || !inspecting() ||
+                    !links->hasActiveFocus() || links->property("currentIndex").toInt()!=attachment) return 128;
+                qInfo()<<"Attachment kept both panes, preview and focus across tabs and split";
             }
         }
         // From the same attachment, distinguish hierarchy, root and Back.
@@ -499,6 +512,42 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
             std::abs(rowY()-y)>1) return 153;
         key(Qt::Key_Down);
         if (entries->property("currentIndex").toInt()!=5) return 154;
+        // Keep the same photo selected when it moves to another page.
+        key(Qt::Key_Up);
+        const auto anchored=[&](QString sort,int start,int slot) {
+            return members() && page().property("sort").toString()==sort &&
+                page().property("start").toInt()==start && entries->property("currentIndex").toInt()==slot &&
+                page().property("items").property(slot).property("id").toString()==photo;
+        };
+        if (!click("collectionView") || !click("collectionLarger")) return 155;
+        spin(450);
+        const auto columns=entries->property("columns").toInt();
+        const auto size=entries->property("cellHeight").toReal();
+        if (columns<2 || !click("collectionSort") ||
+            !until([&]{return anchored("newest",1560,3);})) return 156;
+        entries->forceActiveFocus(Qt::TabFocusReason);
+        list.property("positionViewAtIndex").callWithInstance(list,{3,1});
+        spin(400);
+        const auto tileY=rowY();
+        if (tileY<0 || tileY+size>entries->height()+1) return 157;
+        capture("VacationGrid");
+        key(Qt::Key_Return);
+        if (!until([&]{return !places.property("visible").toBool() && map.property("currentId").toString()==photo;})) return 158;
+        if (!follow("Mira") || !follow("Planning the trip")) return 159;
+        if (!click("atlasBack") || !until([&]{return map.property("selected").property("title").toString()=="Mira";}) ||
+            !click("atlasBack") || !until([&]{return map.property("currentId").toString()==photo;}) ||
+            !click("atlasBack") || !until([&]{return anchored("newest",1560,3) && entries->hasActiveFocus();})) return 160;
+        spin(500);
+        qInfo()<<"Collection grid return"<<columns<<size<<tileY<<rowY()<<entries->property("currentIndex");
+        if (entries->property("columns").toInt()!=columns || entries->property("cellHeight").toReal()!=size ||
+            std::abs(rowY()-tileY)>1) return 161;
+        key(Qt::Key_Down);
+        if (entries->property("currentIndex").toInt()!=3+columns) return 162;
+        key(Qt::Key_Up);
+        if (!click("collectionSort") || !until([&]{return anchored("name",432,4);})) return 163;
+        if (!click("collectionSmaller") || !click("collectionView")) return 164;
+        spin(450);
+        if (entries->property("columns").toInt()!=1 || !anchored("name",432,4)) return 165;
         if (!click("collectionDelete") || !click("collectionConfirm") || !until(directory)) return 143;
         if (!click("closeSaved") || !until([&]{return !places.property("visible").toBool();}) || !jump(photo) || !jump(next)) return 144;
         qInfo()<<"Atlas collection, current membership, filter, Back, remove and delete passed";

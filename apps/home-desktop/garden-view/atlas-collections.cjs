@@ -30,11 +30,12 @@ function atlasCollections(db, { homeId, authorId }) {
       Array.isArray(collection)
     )
       return;
-    const { action, title, anchors, query = '' } = collection;
+    const { action, title, anchors, query = '', sort = 'added' } = collection;
     let { id } = collection;
     if (
       (id !== undefined &&
         (typeof id !== 'string' || !id || id.length > 128)) ||
+      !['added', 'newest', 'name'].includes(sort) ||
       typeof query !== 'string' ||
       query.length > 128 ||
       (action !== undefined &&
@@ -153,15 +154,29 @@ function atlasCollections(db, { homeId, authorId }) {
       'SELECT count(*) total ' + source + match,
       args,
     );
+    // Rank the anchor in the same filtered order as the requested page.
+    // Equal titles always retain collection order.
+    const order =
+      sort === 'name'
+        ? 'a.title COLLATE NOCASE,m.seq'
+        : sort === 'newest'
+          ? 'm.seq DESC'
+          : 'm.seq';
     for (const anchor of visitAnchors(anchors)) {
       const row = await db.get(
-        'SELECT m.seq ' + source + match + ' AND m.crux_id=?',
+        'SELECT m.seq,a.title ' + source + match + ' AND m.crux_id=?',
         [...args, anchor],
       );
       if (!row) continue;
+      const earlier =
+        sort === 'name'
+          ? '(a.title COLLATE NOCASE,m.seq)<(?,?)'
+          : sort === 'newest'
+            ? 'm.seq>?'
+            : 'm.seq<?';
       const { pos } = await db.get(
-        'SELECT count(*) pos ' + source + match + ' AND m.seq<?',
-        [...args, row.seq],
+        'SELECT count(*) pos ' + source + match + ' AND ' + earlier,
+        sort === 'name' ? [...args, row.title, row.seq] : [...args, row.seq],
       );
       start = pageOf(pos);
       break;
@@ -169,10 +184,10 @@ function atlasCollections(db, { homeId, authorId }) {
     if (start >= total) start = pageOf(Math.max(0, total - 1));
     const items = await db.all(
       `SELECT a.id,a.title,p.title AS location ${source}
-      LEFT JOIN atlas_nodes p ON p.id=a.parent ${match} ORDER BY m.seq LIMIT ? OFFSET ?`,
+      LEFT JOIN atlas_nodes p ON p.id=a.parent ${match} ORDER BY ${order} LIMIT ? OFFSET ?`,
       [...args, limit, start],
     );
-    return { collection: info, current, items, start, total };
+    return { collection: info, sort, current, items, start, total };
   };
 }
 module.exports = { atlasCollections };

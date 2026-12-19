@@ -563,10 +563,28 @@ public:
             request(future.last(), Forward, origin);
     }
     Q_INVOKABLE void retry() {
-        if (!connected)
-            start();
-        else
+        if (connected) {
             request(requested, mode, pendingOrigin);
+            return;
+        }
+#ifdef HOME_SERVICE
+        if (busy()) return;
+        if (!session.reconnect()) return fail("Garden disconnected");
+        // Drop stale page models and return snapshots before the handshake.
+        // Keep the shortcut IDs pinned to this Home and the serial monotonic.
+        emit resettingSession();
+        beginResetModel();
+        rows={};
+        shown={};
+        catalog={};
+        past.clear();
+        future.clear();
+        current=requested=Visit{};
+        pendingOrigin={};
+        dirty=false;
+        endResetModel();
+#endif
+        start();
     }
     Q_INVOKABLE void nextChoices() {
         if (shown["status"] != "choose")
@@ -595,6 +613,7 @@ public:
     void restartTest() { child.kill(); }
 #endif
 signals:
+    void resettingSession();
     void changed();
     void resumeAtlas(QJsonObject origin);
     void mapResult(QJsonObject result);

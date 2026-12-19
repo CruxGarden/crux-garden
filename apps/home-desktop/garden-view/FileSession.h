@@ -96,6 +96,15 @@ public:
             child.waitForFinished();
         }
     }
+#ifdef HOME_GARDEN_TRIAL
+    // The pinned test stops only its own disposable service.
+    bool stopTrialOwner() {
+        if (directory!=QString::fromUtf8(HOME_GARDEN_TRIAL)+"/Home-v1" ||
+            child.state()!=QProcess::Running) return false;
+        child.kill();
+        return child.waitForFinished(5000);
+    }
+#endif
     QUrl localUrl() const { return browserUrl; }
     bool browserAvailable() const {
 #ifdef HOME_DEVICE
@@ -110,8 +119,19 @@ public:
     Q_INVOKABLE bool start() {
         return (launched || launch()) && send({{"op","read"}});
     }
+    bool reconnect() {
+        // A protocol error can leave a live owner. Never start a second
+        // process or replay an unconfirmed file operation.
+        if (child.state()!=QProcess::NotRunning) return !pending && !importing;
+        pending=importing=launched=false;
+        buffer.clear();
+        migrationRevision.clear();
+        lastRevision.clear();
+        return launch();
+    }
     bool launch() {
-        if (directory.isEmpty() || !QDir().mkpath(directory) || !lock.tryLock(0)) return false;
+        if (child.state()!=QProcess::NotRunning || directory.isEmpty() ||
+            !QDir().mkpath(directory) || (!lock.isLocked() && !lock.tryLock(0))) return false;
         const auto bin=QCoreApplication::applicationDirPath();
 #ifdef HOME_SERVICE
 #if defined(Q_OS_MACOS)

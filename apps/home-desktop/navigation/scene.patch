@@ -160,10 +160,13 @@
 +        else if(menuOpen) deviceOverlay.item.select(deviceOverlay.item.choice)
          else if(preview>=0) discuss()
          else if(customizing) openSetting(settingsDetail ? detailIndex : choiceRow)
-@@ -476,8 +534,14 @@
-         } else if(activeTab===2 && appIndex<0) appIndex=0
+@@ -474,10 +532,16 @@
+             if(historyOpen) selectTopic(historyCursor)
+             else composer.forceActiveFocus()
+-        } else if(activeTab===2 && appIndex<0) appIndex=0
++        } else if(linked && gardenNav.error) gardenNav.retry()
++        else if(activeTab===2 && appIndex<0) appIndex=0
          else if(activeTab===2) openExample(appIndex+4)
-+        else if(linked && gardenNav.error) gardenNav.retry()
 +        else if(linked && activeTab===1) {
 +            if(gardenNav.count) gardenNav.select(Math.max(0,libraryIndex))
 +            else gardenNav.up()

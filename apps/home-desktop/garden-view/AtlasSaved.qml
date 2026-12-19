@@ -15,6 +15,12 @@ C.Popup {
     property string filter:""
     property string warning:""
     property var restore:null
+    property bool tiled:false
+    property int zoom:0
+    readonly property bool grid:members && tiled
+    readonly property string order:page?.sort || "added"
+    RouteMotion { id:reflow; kind:RouteMotion.Page; instant:sheet.host.immediate }
+
     readonly property bool directory:!!page?.directory
     readonly property bool members:!!page?.collection
     readonly property bool pending:requestId!==0
@@ -25,7 +31,7 @@ C.Popup {
     width:Math.min(500,parent.width-28)
     height:Math.min(parent.height-28,Math.max(280,Math.min(570,(members ? 286 : 186)+56*(page?.items.length || 1))))
     Behavior on height {
-        enabled:sheet.visible && !sheet.host.immediate
+        enabled:sheet.visible && !sheet.restore && !sheet.host.immediate
         NumberAnimation { duration:sheet.host.mood.graph.seconds*1000; easing.type:Easing.OutCubic }
     }
     enter:RouteTransition { entering:true; instant:sheet.host.immediate }
@@ -42,8 +48,10 @@ C.Popup {
         title=source?.title || ""
         restore=place || null
         filter=place?.query || ""
+        tiled=place?.grid || false
+        zoom=place?.zoom || 0
         open()
-        if (place) load(place.start,undefined,{id:place.id,anchors:place.anchors,query:filter})
+        if (place) load(place.start,undefined,{id:place.id,anchors:place.anchors,query:filter,sort:place.sort})
         else load(0)
     }
     function edit(action) {
@@ -79,25 +87,46 @@ C.Popup {
             if (members) command={id:page.collection.id,query:filter}
             else if (directory) command={}
         }
-        if (command) data.collection=command
+        if (command) {
+            if (members && command.id===page.collection.id && !command.sort) command.sort=order
+            data.collection=command
+        }
         requestId=host.navigation.savedPlaces(data,host.paneIndex)
         if (!requestId) page=null
     }
     function resetPage() {
-        restore=null; filter=""; editing=""; draft.text=""; search.text=""; warning=""
+        tiled=false; zoom=0; restore=null; filter=""; editing=""; draft.text=""; search.text=""; warning=""
         requestId=0; page=null; target=""; title=""; base=""
     }
     function discard() {
         resetPage()
         if (visible) close()
     }
+    function placeAt(index) {
+        if (!members || !page.items[index]) return null
+        return {id:page.collection.id,start:page.start,query:filter,sort:order,grid:tiled,zoom,
+            anchors:[page.items[index].id,page.items[index+1]?.id || "",page.items[index-1]?.id || ""],
+            y:entries.topOf(index)+entries.originY-entries.contentY}
+    }
+    function changeLayout(gridMode,level) {
+        if (!ready) return
+        restore=placeAt(entries.currentIndex)
+        tiled=gridMode
+        zoom=level
+        reflow.replay()
+        Qt.callLater(restoreRow)
+    }
+    function changeOrder() {
+        if (!ready) return
+        restore=placeAt(entries.currentIndex)
+        const sort=order==="added" ? "newest" : order==="newest" ? "name" : "added"
+        load(page.start,undefined,{id:page.collection.id,query:filter,sort,anchors:restore?.anchors || []})
+    }
     function visit(index) {
         if (!ready || !page.items[index] || !host.available || host.awaitingRevision) return
         const id=page.items[index].id
         if (directory) { load(0,undefined,{id}); return }
-        const place=members ? {id:page.collection.id,start:page.start,query:filter,
-            anchors:[id,page.items[index+1]?.id || "",page.items[index-1]?.id || ""],
-            y:index*entries.rowHeight+entries.originY-entries.contentY} : null
+        const place=placeAt(index)
         close()
         host.jump(id,place)
     }
@@ -110,8 +139,8 @@ C.Popup {
             if (index<0) continue
             entries.forceLayout()
             entries.currentIndex=index
-            const y=Math.max(0,Math.min(place.y,entries.height-entries.rowHeight))
-            entries.contentY=entries.originY+Math.max(0,Math.min(index*entries.rowHeight-y,entries.contentHeight-entries.height))
+            const y=Math.max(0,Math.min(place.y,entries.height-entries.cellHeight))
+            entries.contentY=entries.originY+Math.max(0,Math.min(entries.topOf(index)-y,entries.contentHeight-entries.height))
             break
         }
         entries.forceActiveFocus(Qt.TabFocusReason)
@@ -142,7 +171,8 @@ C.Popup {
             }
             const changed=sheet.page?.collection?.id!==data.collection?.id || sheet.directory!==!!data.directory || !!sheet.editing
             sheet.warning=""; sheet.editing=""; draft.text=""
-            if (!data.collection) sheet.filter=""
+            if (!data.collection) { sheet.filter=""; sheet.tiled=false; sheet.zoom=0; sheet.restore=null }
+            if (sheet.members && data.sort!==sheet.order) reflow.replay()
             search.text=sheet.filter
             sheet.page=data
             if (changed && sheet.opened) closeButton.forceActiveFocus(Qt.TabFocusReason)
@@ -160,6 +190,7 @@ C.Popup {
     component Button:C.Button {
         id:control
         height:40; implicitWidth:Math.max(40,caption.implicitWidth+28)
+        Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) click()}
         Keys.onReturnPressed:event=>{if (!event.isAutoRepeat) click()}
         Keys.onEnterPressed:event=>{if (!event.isAutoRepeat) click()}
         contentItem:Label { id:caption; text:control.text; horizontalAlignment:Text.AlignHCenter }
@@ -220,6 +251,7 @@ C.Popup {
                 visible:sheet.members; enabled:sheet.ready; text:"Delete"
                 onClicked:sheet.edit("delete")
                 KeyNavigation.up:closeButton; KeyNavigation.down:current.visible ? toggle : entries
+                KeyNavigation.right:sizing.visible && !sizing.stacked ? (smaller.enabled ? smaller : larger) : layoutButton
             }
         }
         Item {
@@ -269,15 +301,64 @@ C.Popup {
         }
         Field {
             id:search; objectName:"collectionSearch"
+            KeyNavigation.right:sortButton
             y:current.visible ? current.y+current.height+6 : 92
             visible:sheet.members && !sheet.editing && (!sheet.small || !!sheet.filter)
-            width:parent.width; maximumLength:128; placeholderText:"Find in collection"
+            width:Math.max(0,sortButton.x-6); maximumLength:128
+            placeholderText:width<180 ? "Find" : "Find in collection"
             onAccepted:if (sheet.ready) { sheet.filter=text; sheet.load(0) }
             KeyNavigation.up:current.visible ? toggle : primary; KeyNavigation.down:entries
         }
-        ListView {
+        Button {
+            id:layoutButton; objectName:"collectionView"
+            visible:tools.visible && sheet.members
+            anchors.right:parent.right; y:tools.y
+            text:sheet.grid ? "List" : "Grid"
+            enabled:sheet.ready
+            Accessible.name:"Show as "+text.toLowerCase()
+            onClicked:sheet.changeLayout(!sheet.tiled,sheet.zoom)
+            KeyNavigation.up:closeButton; KeyNavigation.down:current.visible ? toggle : sortButton
+            KeyNavigation.left:sizing.visible && !sizing.stacked ? (larger.enabled ? larger : smaller) : remove
+        }
+        Row {
+            id:sizing; spacing:4; visible:layoutButton.visible && sheet.grid
+            readonly property bool stacked:layoutButton.x-width-4<=tools.width
+            anchors.right:stacked ? parent.right : layoutButton.left
+            anchors.rightMargin:stacked ? 0 : 4
+            y:stacked ? search.y : tools.y
+            Button {
+                id:smaller; objectName:"collectionSmaller"; text:"−"; width:40
+                Accessible.name:"Smaller tiles"; enabled:sheet.ready && sheet.zoom>-1
+                onClicked:sheet.changeLayout(true,sheet.zoom-1)
+                KeyNavigation.right:larger; KeyNavigation.down:entries
+            }
+            Button {
+                id:larger; objectName:"collectionLarger"; text:"+"; width:40
+                Accessible.name:"Larger tiles"; enabled:sheet.ready && sheet.zoom<1
+                onClicked:sheet.changeLayout(true,sheet.zoom+1)
+                KeyNavigation.right:layoutButton; KeyNavigation.down:entries
+            }
+        }
+        Button {
+            id:sortButton; objectName:"collectionSort"
+            visible:search.visible; y:search.y; enabled:sheet.ready
+            x:(sizing.visible && sizing.y===search.y ? sizing.x-4 : parent.width)-width
+            text:sheet.order==="name" ? "Name" : sheet.order==="newest" ? "Newest" : "Added"
+            Accessible.name:"Sort by "+text.toLowerCase()+". Change order"
+            onClicked:sheet.changeOrder()
+            KeyNavigation.right:sizing.visible && sizing.stacked ? (smaller.enabled ? smaller : larger) : null
+            KeyNavigation.up:current.visible ? toggle : layoutButton
+            KeyNavigation.down:entries
+        }
+        GridView {
             id:entries; objectName:"savedEntries"; visible:!sheet.editing
-            readonly property int rowHeight:sheet.small ? 44 : 56
+            readonly property int columns:sheet.grid ? Math.max(1,Math.min(3-sheet.zoom,Math.floor(width/108))) : 1
+            cellWidth:Math.max(1,Math.floor(width/columns))
+            cellHeight:sheet.grid ? 90+sheet.zoom*16 : sheet.small ? 44 : 56
+            function topOf(index) { return Math.floor(index/columns)*cellHeight }
+            opacity:reflow.progress
+            transform:Translate { y:reflow.offset }
+            keyNavigationEnabled:true
             anchors.top:search.visible ? search.bottom : current.visible ? current.bottom : tools.visible ? tools.bottom : closeButton.bottom
             anchors.topMargin:sheet.small ? 4 : 12
             anchors.bottom:pager.visible ? pager.top : parent.bottom
@@ -286,6 +367,7 @@ C.Popup {
             model:sheet.page?.items || []
             KeyNavigation.up:search.visible ? search : current.visible ? toggle : tools.visible ? primary : closeButton
             KeyNavigation.down:pager.visible ? (next.enabled ? next : previous) : closeButton
+            Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) sheet.visit(currentIndex)}
             Keys.onReturnPressed:event=>{if (!event.isAutoRepeat) sheet.visit(currentIndex)}
             Keys.onEnterPressed:event=>{if (!event.isAutoRepeat) sheet.visit(currentIndex)}
             C.ScrollBar.vertical:C.ScrollBar {}
@@ -293,25 +375,34 @@ C.Popup {
                 id:entry
                 required property var modelData
                 required property int index
-                width:entries.width; height:entries.rowHeight
+                width:entries.cellWidth; height:entries.cellHeight
+                padding:0
+                leftInset:sheet.grid ? 3 : 0; rightInset:leftInset
+                topInset:leftInset; bottomInset:leftInset
                 text:modelData.title
                 Accessible.name:modelData.location ? text+", "+modelData.location : text
                 onClicked:sheet.visit(index)
                 contentItem:Item {
                     Label {
-                        x:10; width:parent.width-20
+                        x:14; width:parent.width-28
                         height:entry.modelData.location ? parent.height*.55 : parent.height
                         text:entry.text
+                        elide:sheet.grid ? Text.ElideMiddle : Text.ElideRight
+                        horizontalAlignment:sheet.grid ? Text.AlignHCenter : Text.AlignLeft
+                        verticalAlignment:sheet.grid ? Text.AlignBottom : Text.AlignVCenter
                     }
                     Label {
-                        x:10; width:parent.width-20; y:parent.height*.55; height:parent.height-y
+                        x:14; width:parent.width-28; y:parent.height*.55; height:parent.height-y
                         font.pixelSize:14; color:sheet.host.mood.secondary
                         text:entry.modelData.location || ""
+                        horizontalAlignment:sheet.grid ? Text.AlignHCenter : Text.AlignLeft
+                        verticalAlignment:sheet.grid ? Text.AlignTop : Text.AlignVCenter
                     }
                 }
                 background:ControlFrost {
                     mood:sheet.host.finishColors; bright:false; hovered:entry.hovered; pressed:entry.down
-                    keyboard:entry.visualFocus || (entries.activeFocus && entry.ListView.isCurrentItem)
+                    resting:sheet.grid; radius:sheet.grid ? Math.min(sheet.host.mood.radius,height/4) : height/2
+                    keyboard:entry.visualFocus || (entries.activeFocus && entry.GridView.isCurrentItem)
                 }
             }
         }
