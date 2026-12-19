@@ -324,6 +324,7 @@ async function atlasPages(db, scope, shell, content) {
         json_extract(c.meta,'$.files.file') file,json_extract(c.meta,'$.files.size') size,
         json_extract(c.meta,'$.files.captured') captured,json_extract(c.meta,'$.files.album') album,
         json_extract(c.meta,'$.files.tracks') tracks,
+        json_extract(c.meta,'$.files.part') part,
         json_extract(c.meta,'$.files.modified') modified,json_extract(c.meta,'$.files.type') type,
         coalesce(s.children,0) children,coalesce(s.descendants,0) descendants
        FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id

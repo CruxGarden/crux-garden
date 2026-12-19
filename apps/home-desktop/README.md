@@ -317,19 +317,28 @@ Content search covers notes and readable UTF-8 originals up to 128 KiB. The firs
 
 ### Migrate on desktop
 
-Unpack a downloaded export on your computer. Open **Apps → Migrate → Choose
-export folder**. Review what will go into Library. This version works offline
-with one extracted folder at a time. You can disconnect the provider before
-starting.
+Open **Apps → Migrate**. Download your export and unpack it first. The
+import runs offline and leaves the original files alone.
 
-If every relative filename and file's bytes match a previously verified
-Migrate import into Library, choose **Done**. No second copy is added. A
-renamed, moved or trashed local item stays where you left it. This checks a
-receipt, so use **Export copy** to test an actual restore.
+- **Choose export folder** for one extracted folder.
+- **Choose split export** for several parts of one export. Unpack each
+  part into its own folder, such as `01` and `02`, inside one empty parent
+  folder. Select that parent. Include only folders from this export.
 
-**A changed export copies the whole folder again** if you confirm. It does
-not update earlier copies. Automatic sync, signing in to providers and
-combining multiple archive parts are still planned.
+Check the file and part counts against the download before you confirm.
+Migrate can't detect a missing archive. It merges matching folders and
+adds part numbers to clashing filenames, keeping even identical copies
+separate. Part numbers follow folder name order. Atlas Meta shows the
+part number for each file.
+
+If the included relative filenames and bytes match a verified Migrate
+import in the same mode, choose **Done**. No second copy is added. Local
+renames, moves and Trash stay intact. This checks a receipt, so use
+**Export copy** to test an actual restore.
+
+**A changed export copies the whole set again** if you confirm. Renaming
+the part folders counts as a change. Automatic sync and provider sign-in
+remain planned.
 
 For a different destination or a deliberate second copy, open a folder
 in Files, then choose **+ → Import files** or **Import folder**. You can

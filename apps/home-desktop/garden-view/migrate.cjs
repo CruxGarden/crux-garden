@@ -13,6 +13,7 @@ const {
 } = require('../../../packages/migration-engine/src/files.ts');
 const { streamLimit, hashStream, partialSize } = require('./object-store.cjs');
 const exportsInfo = require('./export-context.cjs');
+const { parts: exportParts } = require('./export-parts.cjs');
 const idle = () => {};
 const key = 'files:migrate:1';
 // Reusing a path after a pause does not guarantee it still refers to the
@@ -171,7 +172,9 @@ async function inspect(
 ) {
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
-  const reviewLimit = folder === 'export' ? capacity : limit;
+  const combined = folder === 'parts';
+  const isExport = combined || folder === 'export';
+  const reviewLimit = isExport ? capacity : limit;
   if (
     !Number.isSafeInteger(limit) ||
     !Number.isSafeInteger(reviewLimit) ||
@@ -180,10 +183,11 @@ async function inspect(
     throw Error('Library is full.');
   // An export receipt identifies a complete set of reviewed originals in
   // this destination. It says nothing about remote identity or local state.
-  const exportHash =
-    folder === 'export'
-      ? createHash('sha256').update(JSON.stringify([destination]))
-      : null;
+  const exportHash = isExport
+    ? createHash('sha256').update(
+        JSON.stringify(combined ? [destination, 'parts-v1'] : [destination]),
+      )
+    : null;
   const paths = urls.map(fileURLToPath);
   if (folder === 'drop') {
     const directories = paths.filter((p) => fs.lstatSync(p).isDirectory());
@@ -218,13 +222,15 @@ async function inspect(
     length: 0,
   };
   let linkBudget = 8 * 1024 * 1024;
-  const files = folder
-    ? walk(root, job, '', !!exportHash)
-    : await inventory(
-        root,
-        idle,
-        paths.map((p) => path.basename(p)),
-      );
+  const files = combined
+    ? exportParts(root, job, service)
+    : folder
+      ? walk(root, job, '', !!exportHash)
+      : await inventory(
+          root,
+          idle,
+          paths.map((p) => path.basename(p)),
+        );
   let entries = [],
     stage;
   const hashes = [],
@@ -235,7 +241,8 @@ async function inspect(
     entries = [];
   }
   try {
-    for await (const f of files) {
+    for await (const next of files) {
+      const f = combined ? next.entry : next;
       if (service) await service();
       if (
         !Number.isSafeInteger(f.size) ||
@@ -245,7 +252,7 @@ async function inspect(
         throw Error('Choose files up to 256 GiB each.');
       job.bytes += f.size;
       if (job.bytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
-      const parts = f.path.split('/'),
+      const parts = (f.logical ?? f.path).split('/'),
         title = parts.pop();
       if (folder && folder !== 'upload') parts.unshift(path.basename(root));
       let depth = 0;
@@ -279,9 +286,15 @@ async function inspect(
       };
       await checkSource(root, file, true);
       exportHash?.update(JSON.stringify([file.path, file.size, file.sha256]));
-      if (exportsInfo.possible(file.path)) {
+      if (combined && next.overlap) {
+        file.ambiguous = true;
+        if (next.overlap.has(file.sha256)) job.parts.repeats++;
+        next.overlap.add(file.sha256);
+      }
+      const logical = file.logical ?? file.path;
+      if (!file.ambiguous && exportsInfo.possible(logical)) {
         file.context = exportsInfo.parse(
-          file,
+          { path: logical },
           file.size <= 128 * 1024 ? await readReviewed(root, file) : null,
         );
         if (file.context?.tracks) {
@@ -465,6 +478,7 @@ async function transfer({
               type: 'File',
               art: 11,
               source: file.path,
+              ...(file.part ? { part: file.part } : {}),
               modified: file.modified,
               sha256: file.sha256,
               job: job.job,

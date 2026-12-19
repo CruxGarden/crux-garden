@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Combine extracted export parts.** See [Migrate on desktop](apps/home-desktop/README.md#migrate-on-desktop). In Qt, choose Apps → Migrate → Choose split export and select a parent of unpacked part folders. Check the count manually. Matching folders combine. Name collisions keep both originals, even when contents match. Atlas Meta displays the part number. A changed set still copies everything on confirmation.
+
+**Next.** Start one-way source updates with an isolated local folder fixture, stable source and object identity, durable SQLite checkpoints and conflicts that preserve local edits, moves and Trash. Never trust a downloaded manifest as authorization to overwrite Library content. See the Migrate section of the monorepo ROADMAP. No provider credentials or live authorizations. Continue to keep actual cloud integrations distinct from the offline export rehearsal.
+
 **December 19 · Review a downloaded export in Migrate.** See [Migrate on desktop](apps/home-desktop/README.md#migrate-on-desktop). Apps now includes Migrate in the Qt preview. An existing Home gets a ninth managed app without changing other IDs. Pick one extracted folder, review the count and available space and copy verified originals into Library. Repeating an identical Migrate import leaves local edits and Trash alone. A changed export still makes a full new copy on confirmation.
 
 **Next.** Continue Migrate with multi-part export review. Start with disjoint and overlapping extracted parts, preserve both originals on a name conflict and rehearse a restart. Follow the Migrate section of the monorepo ROADMAP for watched folders and one-way updates. The exact-match SQLite receipt is a history of successful imports. Never use it as a provider identity or evidence that every local object still exists. Keep the desktop owner, stable provider identity and separate last-applied local content and placement. Preserve both versions on conflict and retain local files on remote deletion. No live account, merge, installer refresh or release. Physical device tests and native picker interaction remain open.
@@ -582,7 +586,7 @@ shared behavior checks in each client before claiming parity.
 
 ## Migrate — From the Cloud to the Garden
 
-**December 19.** The [first included desktop preview](apps/home-desktop/README.md#migrate-on-desktop) reviews a single extracted export and prevents identical repeat imports. The [rehearsal](docs/projects/home/import-readiness.md#reviewing-a-downloaded-export) covered interruption and offline recovery. Multi-part reconciliation, live providers and incremental updates are still planned.
+**December 19.** The [first included desktop preview](apps/home-desktop/README.md#migrate-on-desktop) reviews single and split extracted exports and prevents identical repeat imports. The [rehearsal](docs/projects/home/import-readiness.md#reviewing-a-downloaded-export) covered interruption and offline recovery. Split parts now merge shared folders and preserve conflicting files. Live providers and incremental updates are still planned.
 
 **Goal.** A connection brings work into ordinary, editable Cruxes. Disconnecting the service must leave those Cruxes usable. Every imported item should answer three questions. Where did it come from? Is it up to date? Can I open it without the provider?
 

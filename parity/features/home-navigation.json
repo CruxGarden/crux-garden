@@ -91,6 +91,14 @@
       "test": "migrate",
       "expect": "Launch Migrate from Apps, copy a reviewed export into Library, then recognize it on a second review without altering the original.",
       "expected": ["Migrate", "River.txt", true]
+    },
+    {
+      "id": "AC-home-navigation-10",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "export-parts",
+      "expect": "Review two extracted parts with distinct originals under the same name and confirm the combined copy.",
+      "expected": [2, 1, 0]
     }
   ]
 }

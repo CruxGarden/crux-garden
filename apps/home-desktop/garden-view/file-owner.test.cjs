@@ -2379,3 +2379,133 @@ test('extracted photo exports survive re-extraction and restore from a closed pr
     await restored.close();
   }
 });
+
+test('Migrate combines extracted parts, keeps collisions and links only unambiguous context', async (t) => {
+  const { base, source, send, get, restart } = await setup(t);
+  const entries = {
+    '02/Mix/dawn.jpg.supplemental-metadata.json': JSON.stringify({
+      title: 'dawn.jpg',
+      photoTakenTime: { timestamp: '1630258942' },
+    }),
+    '01/Mix/dawn.jpg': 'first',
+    '02/Mix/night.flac': 'alternate',
+    '01/Mix/night.flac': 'night',
+    '01/Mix/night (part 1).flac': 'different title',
+    '02/Mix/river.flac': 'song',
+    '01/Mix/music.m3u8': 'river.flac\nnight.flac\n',
+    '01/Mix/same.txt': 'retained',
+    '02/Mix/same.txt': 'retained',
+    '01/Archive': 'loose file',
+    '02/Archive/other.txt': 'nested',
+  };
+  for (const [name, text] of Object.entries(entries)) {
+    const file = join(source, name);
+    fs.mkdirSync(require('node:path').dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  const review = () =>
+    send('inspect', 0, { urls: [url(source)], folder: 'parts' });
+  const plan = (await review()).migration;
+  assert.equal(plan.count, 11);
+  assert.equal(plan.parts.count, 2);
+  assert.equal(plan.parts.collisions, 3);
+  assert.equal(plan.parts.repeats, 1);
+  assert.equal(plan.reconciliation.photos, 1);
+  assert.equal(plan.reconciliation.matched, 1);
+  assert.equal(plan.reconciliation.unmatched, 1);
+  assert.equal(JSON.stringify(plan).includes(base), false);
+  const { rows } = await send('migrate');
+  const saved = rows.slice(27);
+  assert.deepEqual(
+    saved
+      .filter((x) => x.garden)
+      .map((x) => x.title)
+      .sort(),
+    ['Archive', 'Mix', 'samples'],
+  );
+  assert.equal(
+    new Set(saved.map((x) => x.title.toLowerCase())).size,
+    saved.length,
+  );
+  assert.equal(
+    saved
+      .find((x) => x.title === 'music.m3u8')
+      .uses.map((i) => get(i).title)
+      .join(','),
+    'river.flac',
+  );
+  const ids = saved.map((x) => x.id);
+  await restart();
+  assert.equal((await review()).migration.previous, true);
+  assert.deepEqual(
+    (await send('cancel')).rows.slice(27).map((x) => x.id),
+    ids,
+  );
+  const actual = [];
+  for (const [i, row] of saved.entries())
+    if (row.file) {
+      const out = join(base, 'out-' + i);
+      await send('export', 27 + i, url(out));
+      actual.push(fs.readFileSync(out, 'utf8'));
+    }
+  assert.deepEqual(actual.sort(), Object.values(entries).sort());
+  // A normal import of the wrapper is a different operation.
+  assert.equal(
+    (await send('inspect', 0, { urls: [url(source)], folder: 'export' }))
+      .migration.previous,
+    false,
+  );
+  await send('cancel');
+});
+
+test('Migrate rejects mixed, missing, empty and symlinked parts before transfer', async (t) => {
+  const { source, send } = await setup(t);
+  const check = async () => {
+    const reply = await send(
+      'inspect',
+      0,
+      { urls: [url(source)], folder: 'parts' },
+      true,
+    );
+    assert.equal(reply.migration, null);
+    assert.equal(reply.rows.length, 27);
+  };
+  fs.mkdirSync(join(source, 'one'));
+  fs.writeFileSync(join(source, 'one', 'x'), 'one');
+  await check();
+  fs.mkdirSync(join(source, 'two'));
+  await check();
+  fs.writeFileSync(join(source, 'two', 'y'), 'two');
+  fs.writeFileSync(join(source, 'extra.txt'), 'not a part');
+  await check();
+  fs.unlinkSync(join(source, 'extra.txt'));
+  fs.symlinkSync(join(source, 'one'), join(source, 'third'));
+  await check();
+});
+
+test('a multi-part transfer checks the next part after a paged restart', async (t) => {
+  const controller = new AbortController();
+  const { base, source, send, restart } = await setup(t, (done, total) => {
+    if (total && done === 256) controller.abort();
+  });
+  for (const part of ['a', 'b']) fs.mkdirSync(join(source, part));
+  for (let i = 0; i < 255; i++)
+    fs.writeFileSync(join(source, 'a', 'item-' + i), String(i));
+  const folder = join(source, 'b');
+  fs.writeFileSync(join(folder, 'last.txt'), 'last');
+  await send('inspect', 0, { urls: [url(source)], folder: 'parts' });
+  const paused = await send('migrate', 0, null, false, {}, controller.signal);
+  assert.equal(paused.migration.completed, 256);
+  await restart();
+  fs.renameSync(folder, join(base, 'old'));
+  fs.mkdirSync(folder);
+  fs.writeFileSync(join(folder, 'last.txt'), 'last');
+  const refused = await send('migrate', 0, null, true);
+  assert.match(refused.error, /original folder/);
+  assert.equal(refused.migration.parts.count, 2);
+  fs.renameSync(folder, join(base, 'new'));
+  fs.renameSync(join(base, 'old'), folder);
+  const result = await send('migrate');
+  assert.equal(result.rows.length, 27 + 257);
+  assert.equal(result.rows.at(-1).title, 'last.txt');
+});

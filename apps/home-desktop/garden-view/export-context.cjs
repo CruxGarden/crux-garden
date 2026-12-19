@@ -78,7 +78,7 @@ function inventory() {
     if (!hint) return;
     if (hint.unread) report.unread++;
     if (hint.album) {
-      albums.set(posix.dirname(file.path), hint.album);
+      albums.set(posix.dirname(file.logical ?? file.path), hint.album);
       report.albums++;
     }
     if (hint.target) {
@@ -95,13 +95,14 @@ function inventory() {
     }
   }
   function resolve({ file, id }) {
-    if (!file) return;
-    const photo = photos.get(file.path);
+    if (!file || file.ambiguous) return;
+    const name = file.logical ?? file.path;
+    const photo = photos.get(name);
     if (photo) {
       photo.found = true;
       report.photos++;
     }
-    if (tracks.has(file.path)) tracks.set(file.path, id);
+    if (tracks.has(name)) tracks.set(name, id);
   }
   function finish() {
     for (const photo of photos.values())
@@ -117,8 +118,10 @@ function inventory() {
     return report;
   }
   function metadata({ id, file }) {
-    const photo = photos.get(file.path);
-    const album = media.test(file.path) && albums.get(posix.dirname(file.path));
+    if (file.ambiguous) return {};
+    const name = file.logical ?? file.path;
+    const photo = photos.get(name);
+    const album = media.test(name) && albums.get(posix.dirname(name));
     const members = lists.get(id);
     return {
       ...(photo ? { captured: photo.captured, uses: [photo.id] } : {}),

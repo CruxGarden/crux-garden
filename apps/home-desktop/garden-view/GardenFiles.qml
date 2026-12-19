@@ -632,13 +632,16 @@ Item {
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
         if(label==="Import files") importFiles.open()
         if(label==="Import folder") importFolder.open()
-        if(label==="Choose export folder") exportSource.open()
+        if(label==="Choose export folder" || label==="Choose split export") {
+            exportSource.splitExport=label==="Choose split export"
+            exportSource.open()
+        }
         if(label==="Export copy") exportFile.open()
         if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
-        if(dialog==="Migrate") return ["Choose export folder"]
+        if(dialog==="Migrate") return ["Choose export folder","Choose split export"]
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -669,10 +672,14 @@ Item {
     function reviewExport(folderUrl) {
         apply("inspect",0,{urls:[folderUrl],folder:"export"})
     }
+    function reviewParts(folderUrl) {
+        apply("inspect",0,{urls:[folderUrl],folder:"parts"})
+    }
     Native.FolderDialog {
         id:exportSource
-        title:"Choose an extracted export"
-        onAccepted:ui.reviewExport(selectedFolder.toString())
+        property bool splitExport:false
+        title:splitExport?"Choose the folder containing all extracted parts":"Choose an extracted export"
+        onAccepted:splitExport?ui.reviewParts(selectedFolder.toString()):ui.reviewExport(selectedFolder.toString())
     }
     Native.FolderDialog {
         id:importFolder
@@ -1170,11 +1177,11 @@ Item {
                     width:parent.width; spacing:12; bottomPadding:12
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap
-                        text:"Unpack your cloud export first. Choose its folder to review the files before copying them into Library."
+                        text:"Unpack your export first. For a split export, unpack each part into its own folder and select the folder that holds them all."
                     }
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                        text:"Your originals stay in place. A changed export makes a new copy of the entire folder."
+                        text:"Review before copying to Library. A changed export makes a new copy of the whole set."
                     }
                 }
                 Column {
@@ -1308,7 +1315,22 @@ Item {
             }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary
+                wrapMode:Text.WrapAnywhere
                 text:ui.job?ui.job.names.join("   ·   "):""
+            }
+            Ink {
+                visible:!!ui.job?.parts; width:review.availableWidth; wrapMode:Text.Wrap
+                text:{
+                    const set=ui.job?.parts
+                    if(!set) return ""
+                    let detail=set.count+" parts found. Check that all parts are present."
+                    if(set.collisions) {
+                        detail+="\n"+set.collisions+(set.collisions===1?" shared name":" shared names")+
+                            " ("+set.examples.join(", ")+"). Part numbers keep every copy separate."
+                        if(set.repeats) detail+="\n"+set.repeats+(set.repeats===1?" copy has":" copies have")+" identical contents."
+                    }
+                    return detail
+                }
             }
             Ink {
                 visible:!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap

@@ -358,6 +358,7 @@ async function openFiles(
               reconciliation: job.reconciliation,
               started: !!pending,
               previous: job.previous,
+              parts: job.parts,
               destination: rowIds
                 ? rows[byId(job.destination)]?.title
                 : undefined,

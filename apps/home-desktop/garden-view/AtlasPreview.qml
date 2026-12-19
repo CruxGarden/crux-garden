@@ -49,6 +49,7 @@ Rectangle {
         [item.version ? "Note" : "Location", item.location],
         ["Size",sizeText(item.size)],
         ["Album",item.album],
+        ["Export part",item.part?String(item.part):""],
         ["Captured",dateText(item.captured)],
         ["Matched tracks",typeof item.tracks==="number"?String(item.tracks):""],
         ["Modified",dateText(item.modified || (!item.role && !item.version ? item.updated : ""))],

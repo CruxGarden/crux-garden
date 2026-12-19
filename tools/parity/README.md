@@ -213,7 +213,9 @@ service kit on macOS and opens an isolated Garden. The Qt probe reads Home's
 members from the map, visits Apps, returns to the same note and opens it in
 Files. It also navigates to Migrate in the second row, reviews a temporary
 export, confirms the copy and recognizes the same export on the next review.
-The required target is Qt desktop. The browser Files client and mobile
+It then combines two part folders whose River.txt files have different
+contents and checks the collision count before confirming. The required
+target is Qt desktop. The browser Files client and mobile
 trials do not yet implement this complete journey. Keep the outstanding observations
 planned until there is a runner on each client. The older `garden-view` checks
 exercise the sample and separate mobile logic.

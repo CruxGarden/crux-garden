@@ -119,6 +119,25 @@ byte for byte. Only the matching Takeout sidecar supplied a capture time.
 The CSV, paired video and Flickr JSON were retained as files. These are
 fixture checks, with no real provider access or media decoding.
 
+### Split exports
+
+The [desktop flow](../../../apps/home-desktop/README.md#migrate-on-desktop)
+expects one parent containing at least two extracted part folders. Hidden
+entries are skipped. A loose file, link, empty part or ambiguous directory
+name stops the review. Part order is lexical. Migrate checks the original
+folder identities again when resuming. A parent folder with numbered
+children alone cannot establish that every download arrived.
+
+A synthetic set of 11 originals covered shared names, equal contents,
+a filename that already had a part suffix, a file and folder at the same
+path, a timestamp sidecar in a separate part and a playlist. The owner
+preserved all 11 byte sequences, associated the unambiguous timestamp
+and track, left the ambiguous track unlinked and recognized the full set
+on the next review. A separate import paused at entry 256, refused a
+substituted second part after restart and finished after restoring the
+original directory. The Qt test checks the two-part review and transfer.
+These checks use unpacked folders and do not read ZIP files.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

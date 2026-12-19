@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QElapsedTimer>
+#include <QDir>
 #include <QFile>
 #include <QKeyEvent>
 #include <QTemporaryDir>
@@ -718,6 +719,23 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     ui.property("apply").callWithInstance(ui,{"cancel",0,QJSValue::NullValue});
     if (!wait([&]{return idle() && !manager->property("dialogVisible").toBool();})) return 171;
     if (!original.open(QIODevice::ReadOnly) || original.readAll()!="water") return 172;
+    QTemporaryDir split;
+    if (!split.isValid()) return 173;
+    for (const auto &part:QStringList{"01","02"}) {
+        if (!QDir(split.path()).mkdir(part)) return 174;
+        QFile file(split.filePath(part+"/River.txt"));
+        if (!file.open(QIODevice::WriteOnly) || file.write(part.toUtf8())!=2) return 175;
+    }
+    ui.property("reviewParts").callWithInstance(ui,{QUrl::fromLocalFile(split.path()).toString()});
+    if (!wait([&]{return manager->property("dialogVisible").toBool() &&
+                         ui.property("job").property("parts").property("collisions").toInt()==1;})) return 176;
+    capture("MigrateParts.png");
+    const auto parts=ui.property("job").property("parts");
+    observed.insert("export-parts",QJsonArray{parts.property("count").toInt(),parts.property("collisions").toInt(),
+                                             parts.property("repeats").toInt()});
+    ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
+    if (!wait([&]{return idle() && !manager->property("importing").toBool() &&
+                        ui.property("job").isNull() && !manager->property("dialogVisible").toBool();})) return 177;
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;
 }
