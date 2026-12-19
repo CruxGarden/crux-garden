@@ -576,7 +576,7 @@ test('served Home keeps its scene and shows only confirmed Dropbox files on desk
 test('Drive exports appear in Files on the bundled web app after owner approval, with the Plasma scene intact', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-drive-ui-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const { config, callback, pages, file, reads, client } =
+  const { config, callback, pages, file, reads, client, delta } =
     require('./drive-fixture.cjs').driveLogin();
   const read = client.read;
   client.read = async (path, query) => {
@@ -688,5 +688,86 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  // Follow the same source across a rename while the phone-width
+  // browser is looking at the first committed document.
+  pages.push(
+    delta(
+      file(
+        'a',
+        'Moonlight revised',
+        'edited words',
+        'document',
+        undefined,
+        '2',
+      ),
+    ),
+  );
+  const update = await home.request({
+    op: 'inspect',
+    id,
+    revision: copied.revision,
+    value: { folder: 'drive' },
+  });
+  assert.ifError(update.error);
+  const next = update.migration.cloud;
+  assert.equal(next.issue.local.bytes, 5);
+  const find = page.getByRole('searchbox', { name: 'Search Files' });
+  await find.fill('Moonlight');
+  const matches = files.getByRole('button', { name: /Moonlight.*[.]docx/ });
+  await matches.first().waitFor();
+  assert.equal(
+    await page.getByText(/Moonlight revised|Keep both versions/).count(),
+    0,
+  );
+  const saved = await home.request({
+    op: 'migrate',
+    id,
+    revision: update.revision,
+    value: {
+      approve: next.review,
+      downloadBytes: update.migration.bytes,
+      formats: next.formats,
+    },
+  });
+  assert.ifError(saved.error);
+  await files
+    .getByRole('button', { name: /Moonlight revised.*[.]docx/ })
+    .first()
+    .waitFor();
+  await files
+    .getByRole('button', { name: /Moonlight(?! revised).*[.]docx/ })
+    .first()
+    .waitFor();
+  assert.ok((await matches.count()) >= 2);
+  const pairVisible = () =>
+    files.evaluate((panel) => {
+      const rows = [...panel.querySelectorAll('.row')];
+      const { top, bottom } = panel.getBoundingClientRect();
+      return (
+        rows.length === 2 &&
+        rows.every((row) => {
+          const rect = row.getBoundingClientRect();
+          return rect.top >= top && rect.bottom <= bottom;
+        })
+      );
+    });
+  assert.ok(
+    await pairVisible(),
+    'Show both versions and their locations without scrolling',
+  );
+  assert.ok(
+    await scene.evaluate(
+      (el) => el === document.querySelector('canvas.understory'),
+    ),
+  );
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 320, height: 568 });
+  assert.ok(await pairVisible(), 'Keep the last location readable at 320px');
+  assert.ok(await trail.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.setViewportSize({ width: 390, height: 844 });
   assert.deepEqual(errors, []);
 });

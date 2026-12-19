@@ -72,6 +72,7 @@ async function setup(t, progress, client) {
     if (
       op !== 'saveReceipt' &&
       op !== 'transferHistory' &&
+      op !== 'folderChange' &&
       op !== 'dropboxIssue' &&
       op !== 'dropboxExports'
     )
@@ -3753,4 +3754,187 @@ test('transfer history exports only the selected receipt, never a name, credenti
   assert.equal(fs.existsSync(join(base, 'stale.json')), false);
   await save(join(base, 'older.json'), false, {}, 1);
   assert.equal(fs.readFileSync(join(base, 'older.json'), 'utf8'), data);
+});
+
+// Simulate another command changing an original through the same local
+// API. The Files editor itself accepts notes only.
+function originalWriter(t) {
+  const creation = t.mock.method(require(api).LocalGraphRuntime, 'create');
+  return async (dir, id, text) => {
+    const db = await creation.mock.calls[0].result;
+    const store = require('./object-store.cjs').blobStore(api, dir, '2');
+    try {
+      const expected = await db.fileContentHead(id);
+      const { entry } = await db.lookupFileContent(
+        { cruxId: id, expected, path: 'original' },
+        store,
+      );
+      const bytes = Buffer.from(text);
+      const fingerprint = require('node:crypto')
+        .createHash('sha256')
+        .update(bytes)
+        .digest('hex');
+      await db.editFileContent(
+        {
+          cruxId: id,
+          expected,
+          changes: [
+            { put: { ...entry, fingerprint, size: bytes.length }, bytes },
+          ],
+        },
+        store,
+      );
+    } finally {
+      store.close();
+    }
+  };
+}
+test('change review compares local edits, moves and tags against a renamed Dropbox source and links the next copy', async (t) => {
+  const changeOriginal = originalWriter(t);
+  const { client, file, page, reads } = dropboxFixture();
+  const { send, dir, base, approve, get, restart } = await setup(
+    t,
+    undefined,
+    client,
+  );
+  const inspect = async () =>
+    (await send('inspect', 0, { folder: 'dropbox' })).migration;
+  page('first', [file('file', 'A.txt', 'first')]);
+  await inspect();
+  const first = (await approve()).rows.findIndex(
+    (row) => row.title === 'A.txt',
+  );
+  const id = get(first).id;
+  await send('rename', first, { title: 'My draft.txt' });
+  await send('move', first, 1);
+  await send('syncTags', first, { labels: ['private'] });
+  await changeOriginal(dir, id, 'local');
+  await restart();
+  page('second', [file('file', 'B.txt', 'second', 'abcdef12346')]);
+  const review = await inspect();
+  const local = review.cloud.issue.local;
+  assert.equal(local.id, id);
+  assert.equal(local.title, 'My draft.txt');
+  assert.equal(local.folder, get(1).title);
+  assert.ok(local.renamed && local.moved && local.edited && local.tagged);
+  assert.equal(local.bytes, 5);
+  assert.equal(review.conflicts, 1);
+  assert.doesNotMatch(
+    JSON.stringify(review),
+    /private|dbid|sha256|staging|stamp/,
+  );
+  await approve({}, true);
+  await approve({ preserve: 2 }, true);
+  assert.equal(reads.length, 1);
+  const copied = await approve({ preserve: 1 });
+  const b = copied.rows.findIndex((r) => r.title === 'B.txt');
+  assert.notEqual(copied.rows[b].id, id);
+  const nextId = get(b).id;
+  await send('export', first, url(join(base, 'one')));
+  await send('export', b, url(join(base, 'two')));
+  assert.equal(fs.readFileSync(join(base, 'one'), 'utf8'), 'local');
+  assert.equal(fs.readFileSync(join(base, 'two'), 'utf8'), 'second');
+  assert.equal(
+    (await send('transferHistory', 0, { index: 0 })).receipt.conflicts,
+    1,
+  );
+  await restart();
+  page('third', [file('file', 'C.txt', 'third', 'abcdef12347')]);
+  const third = await inspect();
+  assert.equal(third.cloud.issue.local.id, nextId);
+  assert.equal(third.cloud.issue.local.edited, false);
+  assert.equal(third.cloud.issue.local.moved, false);
+  await approve();
+});
+test('change review catches an edit made during approval and does not advance the cursor or download', async (t) => {
+  const changeOriginal = originalWriter(t);
+  const { client, file, page, reads, cursors } = dropboxFixture();
+  const { send, dir, approve, restart } = await setup(t, undefined, client);
+  const inspect = async () =>
+    (await send('inspect', 0, { folder: 'dropbox' })).migration;
+  page('first', [file('file', 'Tide.txt', 'first')]);
+  await inspect();
+  const id = (await approve()).rows.find((row) => row.title === 'Tide.txt').id;
+  page('second', [file('file', 'Tide.txt', 'second', 'abcdef12346')]);
+  await inspect();
+  await changeOriginal(dir, id, 'local edit');
+  const refused = await approve({}, true);
+  assert.match(refused.error, /local copy changed/i);
+  assert.equal(reads.length, 1);
+  await send('cancel');
+  await restart();
+  assert.equal((await inspect()).conflicts, 1);
+  assert.deepEqual(cursors, [null, 'first', 'first']);
+  await approve({ preserve: 1 });
+});
+test('change review pages through a large folder without sending the full change list', async (t) => {
+  const changeOriginal = originalWriter(t);
+  const { source, send, dir } = await setup(t);
+  const set = (text) => {
+    for (let i = 0; i < 270; i++)
+      fs.writeFileSync(
+        join(source, 'item-' + String(i).padStart(3, '0') + '.txt'),
+        text + i,
+      );
+  };
+  const inspect = async () =>
+    (await send('inspect', 0, { folder: 'incoming', urls: [url(source)] }))
+      .migration;
+  set('first');
+  await inspect();
+  const rows = (await send('migrate')).rows;
+  const id = rows.find((r) => r.title === 'item-269.txt').id;
+  await changeOriginal(dir, id, 'local only');
+  set('second');
+  const review = await inspect();
+  const { issue, review: token } = review.folderReview;
+  assert.equal(issue.total, 270);
+  assert.equal(issue.index, 0);
+  assert.equal(issue.local.edited, true);
+  assert.equal(issue.local.id, id);
+  assert.equal(review.conflicts, 1);
+  assert.ok(JSON.stringify(review).length < 4096);
+  const page = (index, fail = false, override = {}, review = token) =>
+    send('folderChange', 0, { review, index }, fail, override);
+  await page(270, true);
+  await page(0, true, { browser: true });
+  await page(1, true, {}, 'stale');
+  const last = (await page(269)).issue;
+  assert.equal(last.path, 'item-268.txt');
+  assert.equal(last.local.edited, false);
+  assert.equal((await page(1)).issue.path, 'item-000.txt');
+  await send('migrate', 0, null, true);
+  await send('migrate', 0, { approve: token, preserve: 1 });
+  await page(1, true);
+  assert.equal((await inspect()).count, 0);
+});
+test('change review blocks a local edit during download even after a restart', async (t) => {
+  const changeOriginal = originalWriter(t);
+  const { client, file, page, reads, cursors } = dropboxFixture();
+  const { send, dir, approve, restart } = await setup(t, undefined, client);
+  const inspect = async () =>
+    (await send('inspect', 0, { folder: 'dropbox' })).migration;
+  page('first', [file('file', 'Wave.txt', 'old')]);
+  await inspect();
+  const initial = await approve();
+  const id = initial.rows.find((row) => row.title === 'Wave.txt').id;
+  page('second', [file('file', 'Wave.txt', 'new', 'abcdef12346')]);
+  await inspect();
+  const read = client.read;
+  client.read = async (input) => {
+    client.read = read;
+    await changeOriginal(dir, id, 'a local update');
+    return read(input);
+  };
+  const refused = await approve({}, true);
+  assert.match(refused.error, /local copy changed/i);
+  assert.equal(refused.rows.length, initial.rows.length);
+  await restart();
+  const replay = await send('migrate', 0, null, true);
+  assert.match(replay.error, /local copy changed/i);
+  assert.equal(reads.length, 2);
+  await send('cancel');
+  assert.equal((await inspect()).conflicts, 1);
+  assert.deepEqual(cursors, [null, 'first', 'first']);
+  await approve({ preserve: 1 });
 });

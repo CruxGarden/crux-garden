@@ -290,10 +290,11 @@ Item {
     property string receiptNotice:""
     function showTransfer(index) { apply("transferHistory",0,{index:index}) }
     property var exportReport:null
-    readonly property var reviewIssue:exportReport?.issue ?? job?.cloud?.issue ?? null
+    readonly property var reviewIssue:exportReport?.issue ?? job?.cloud?.issue ?? job?.folderReview?.issue ?? null
     function showIssue(index) {
         if(!reviewIssue || index<0 || index>=reviewIssue.total) return
         if(exportReport) apply(exportReport.drive?"driveExports":"dropboxExports",0,{index:index})
+        else if(job?.folderReview) apply("folderChange",0,{review:job.folderReview.review,index:index})
         else apply(reviewingDrive?"driveIssue":"dropboxIssue",0,{review:job.cloud.review,index:index})
     }
     readonly property int oversized:job?.cloud?.oversized ?? 0
@@ -302,12 +303,13 @@ Item {
         if(oversized && !reviewIssue)return
         const approval=oversized ? {approve:job.cloud.review,deferExports:oversized} :
             job?.cloud && !job.started ?
-            {approve:job.cloud.review,downloadBytes:job.bytes,reviewNew:job.cloud.reviewNew,keepLocal:keepLocal,formats:job.cloud.formats ?? [],deferExports:job.cloud.blocked ?? 0} : null
+            {approve:job.cloud.review,preserve:job.conflicts,downloadBytes:job.bytes,reviewNew:job.cloud.reviewNew,keepLocal:keepLocal,formats:job.cloud.formats ?? [],deferExports:job.cloud.blocked ?? 0} :
+            job.conflicts && !job.started ? {approve:job.folderReview.review,preserve:job.conflicts} : null
         apply("migrate",folder,approval)
     }
     property var watchedFolder:null
     property bool justWatched:false
-    function copyAndWatch() { apply("migrate",0,{watch:true}) }
+    function copyAndWatch() { apply("migrate",0,{watch:true,approve:job.folderReview?.review,preserve:job.conflicts}) }
     function folderStatus() {
         const saved=watchedFolder
         if (!saved) return ""
@@ -511,8 +513,10 @@ Item {
                 }
                 return
             }
-            if (ui.command==="dropboxIssue" || ui.command==="driveIssue") {
+            if (ui.command==="folderChange" || ui.command==="dropboxIssue" || ui.command==="driveIssue") {
                 if (reply.error) ui.notice=reply.error
+                else if (ui.command==="folderChange" && reply.review===ui.job?.folderReview?.review && reply.revision===ui.revision)
+                    ui.job=Object.assign({},ui.job,{folderReview:{review:reply.review,issue:reply.issue}})
                 else if (reply.review===ui.job?.cloud?.review && reply.revision===ui.revision)
                     ui.job=Object.assign({},ui.job,{cloud:Object.assign({},ui.job.cloud,{issue:reply.issue})})
                 return
@@ -1533,7 +1537,7 @@ Item {
                                 const size=r.verifiedBytes
                                 return [["Verified files",r.verified],
                                         ["Verified size",size<1048576?size.toLocaleString(Qt.locale(),"f",0)+" bytes":ui.spaceLabel(size)],
-                                        ["Converted",r.converted],["Already copied",r.unchanged],
+                                        ["Local edits preserved",r.conflicts],["Converted",r.converted],["Already copied",r.unchanged],
                                         ["Skipped after local removal",r.held],["No longer available",r.removed],
                                         ["Hidden entries",r.excluded],["Empty folders",r.empty],
                                         ["Deferred exports",r.deferred],["Unresolved exports",r.unresolved],
@@ -1626,6 +1630,12 @@ Item {
                         (ui.job.count?"\nNew and changed files go in a separate folder. Nothing is overwritten.":"")
                 }
             }
+            Ink {
+                visible:!!ui.job?.conflicts && !ui.job?.started
+                width:review.availableWidth; wrapMode:Text.Wrap
+                text:(ui.job?.conflicts===1?"One file changed here too.":(ui.job?.conflicts ?? 0)+" files changed here too.")+
+                     " Keep both versions in Library?"
+            }
             Rectangle {
                 visible:!!ui.reviewIssue; width:review.availableWidth
                 radius:ui.theme.radius; color:ui.theme.well
@@ -1638,7 +1648,8 @@ Item {
                             new:"New on this page · Check before copying",
                             oversized:"Export separately from Google Drive",
                             held:"Skipped after local removal",
-                            changed:"Changed in "+ui.cloudName+" · Copy separately",
+                            changed:ui.reviewIssue.local?.edited?"Both versions changed":
+                                ui.job?.cloud?"Changed in "+ui.cloudName+" · Copy separately":"Source changed · Copy separately",
                             moved:"Moved in "+ui.cloudName+" · Keep local name",
                             removed:"Removed in "+ui.cloudName+" · No local deletion",
                             export:"Separate export required",
@@ -1652,6 +1663,21 @@ Item {
                     Ink {
                         width:parent.width; wrapMode:Text.WrapAnywhere
                         text:ui.reviewIssue?.path ?? ""
+                    }
+                    Ink {
+                        visible:!!ui.reviewIssue?.local
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        textFormat:Text.PlainText
+                        text:{
+                            const copy=ui.reviewIssue?.local
+                            if(!copy)return ""
+                            const details=[copy.bytes<1048576?copy.bytes+" bytes":ui.spaceLabel(copy.bytes)]
+                            if(copy.edited)details.push("Edited")
+                            if(copy.moved)details.push("Moved")
+                            if(copy.renamed)details.push("Renamed")
+                            if(copy.tagged)details.push("Tagged")
+                            return "In Library · "+copy.folder+" › "+copy.title+"\n"+details.join(" · ")
+                        }
                     }
                     Row {
                         visible:(ui.reviewIssue?.total ?? 0)>1
@@ -1764,6 +1790,7 @@ Item {
                          ui.job.cloud.reviewNew===1?"Copy including 1 new file":"Copy including "+ui.job.cloud.reviewNew+" new files") :
                      ui.job?.cloud?.blocked && !ui.job.started ?
                         "Defer "+ui.job.cloud.blocked+(ui.job.count?" and download":(ui.job.cloud.blocked===1?" document":" documents")) :
+                     ui.job?.conflicts && !ui.job.started ? (ui.job.cloud?"Keep both and download":"Keep both versions") :
                      ui.job?.cloud && !ui.job.started ?
                         (ui.job.count ? (ui.keepLocal?"Keep local and download":"Download and copy") :
                                         (ui.keepLocal?"Keep local copies":"Finish review")) :

@@ -429,6 +429,11 @@ async function openFiles(
               previous: job.previous,
               parts: job.parts,
               incoming: job.incoming,
+              conflicts: job.conflicts ?? 0,
+              folderReview:
+                !pending && !job.cloud && job.incoming?.changed
+                  ? { review: job.job, issue: issueAt(job, 0) }
+                  : undefined,
               follow: job.follow,
               cloud: job.cloud
                 ? {
@@ -824,8 +829,9 @@ async function openFiles(
       redo.length = 0;
     }
     function issueAt(job, index) {
-      if (job.cloud.sizeReview) {
+      if (!job.cloud || job.cloud.sizeReview) {
         try {
+          if (!job.cloud) return migration.folderIssue(dir, job, index);
           return migration.sizeIssue(dir, job, index);
         } catch {
           return undefined;
@@ -902,22 +908,33 @@ async function openFiles(
             'Pending exports unavailable. Reopen Migrate and check the connection.',
         };
       }
-      if (msg.op === 'dropboxIssue' || msg.op === 'driveIssue') {
+      if (
+        msg.op === 'dropboxIssue' ||
+        msg.op === 'driveIssue' ||
+        msg.op === 'folderChange'
+      ) {
         const index = msg.value?.index;
         const job = pending ?? staged;
         const review = job?.cloud?.sizeReview ?? job?.job;
+        const folder = msg.op === 'folderChange';
         if (
           !msg.browser &&
           msg.id === root &&
           msg.revision === revision &&
-          job?.cloud &&
-          (!pending || job.cloud.sizeReview) &&
-          (msg.op === 'driveIssue') === (job.cloud.provider === 'drive') &&
+          (folder
+            ? !pending && !job?.cloud && job?.incoming?.changed
+            : job?.cloud &&
+              (!pending || job.cloud.sizeReview) &&
+              (msg.op === 'driveIssue') === (job.cloud.provider === 'drive')) &&
           msg.value?.review === review &&
           Number.isSafeInteger(index) &&
           index >= 0 &&
           index <
-            (job.cloud.sizeReview ? job.cloud.oversized : job.issues.length)
+            (folder
+              ? job.incoming.changed
+              : job.cloud.sizeReview
+                ? job.cloud.oversized
+                : job.issues.length)
         ) {
           const issue = issueAt(job, index);
           if (issue) return { revision, review, issue };
@@ -1238,6 +1255,13 @@ async function openFiles(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
           if (job.previous) throw Error('This export was already imported.');
+          if (!pending && job.conflicts)
+            requireOk(
+              !msg.browser &&
+                msg.value?.approve === job.job &&
+                msg.value?.preserve === job.conflicts,
+              'Confirm that both versions should be kept.',
+            );
           if (job.cloud) {
             const name = migration.label(job.cloud);
             requireOk(!msg.browser && client && !msg.value?.watch);
@@ -1298,6 +1322,8 @@ async function openFiles(
             staged = null;
             return answer(root);
           }
+          if (!pending || (job.cloud && !job.cloud.ready))
+            await migration.validateChanges(db, scope, dir, job, service);
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;

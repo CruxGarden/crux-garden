@@ -335,6 +335,13 @@ first. Migrate reads your files locally and leaves the originals alone.
   numbered folder in Library. Your edits and earlier copies stay put.
   Missing files stay in Library. Files in Trash stay there.
 
+When a file changes on a repeat folder check or in a connected account,
+use **Previous** and **Next** to compare it with its most recent Library
+copy. You'll see the current folder, filename and size. Files edited on
+both sides appear first. Keeping both versions saves the incoming file in
+a separate updates folder. Your local copy stays where you put it. If it
+changes during review, cancel and check again.
+
 Open **Transfer history** in Migrate to review the last 100 batches on
 this Home, including web drops and transfers you stopped. **Older** and
 **Newer** move between receipts. **Save receipt** writes a summary to a

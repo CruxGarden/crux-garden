@@ -123,6 +123,14 @@
       "test": "transfer-history",
       "expect": "Open Migrate after disconnecting, check the verified file and byte counts, visit an older unchanged batch and return to the latest receipt.",
       "expected": true
+    },
+    {
+      "id": "AC-home-navigation-14",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "change-review",
+      "expect": "Compare a changed source file with the previous Library copy, including its name, size and local edit status, before copying.",
+      "expected": true
     }
   ]
 }

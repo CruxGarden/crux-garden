@@ -15,6 +15,8 @@ async function run(dir) {
     ),
   );
   const limits = process.argv.includes('--limits');
+  const many = process.argv.includes('--changes');
+  assert.ok(!(many && limits), 'Run the change and export trials separately.');
   const read = client.read;
   let folder;
   const steps = limits
@@ -93,6 +95,17 @@ async function run(dir) {
           undefined,
           '2',
         );
+        if (many) {
+          for (let i = 1; i < batch.length; i++)
+            batch[i] = file(
+              initial[i].id,
+              initial[i].name,
+              'revised ' + i,
+              i % 10 ? '' : 'document',
+              undefined,
+              '2',
+            );
+        }
         if (hold) batch[1] = file('other', 'Draft 1', 'replacement');
         pages.push({ ...delta(...batch), newStartPageToken: step });
       }
@@ -103,13 +116,33 @@ async function run(dir) {
       assert.equal(reads.length, before);
       const expected = {
         list: 500,
-        update: 1,
+        update: many ? 500 : 1,
         hold: 0,
         replay: 0,
         recover: 50,
       };
       assert.equal(migration.count, expected[step]);
       assert.equal(migration.incoming.held, hold ? 500 : 0);
+      if (step === 'update') {
+        const { issue, review } = migration.cloud;
+        assert.equal(issue.total, expected.update);
+        assert.equal(issue.local.edited, false);
+        assert.ok(JSON.stringify(migration).length < 8192);
+        if (many) {
+          const last = await home.request({
+            op: 'driveIssue',
+            id,
+            revision,
+            value: { review, index: 499 },
+          });
+          assert.ifError(last.error);
+          assert.equal(last.issue.index, 499);
+          assert.equal(last.issue.local.edited, false);
+          assert.notEqual(last.issue.local.id, issue.local.id);
+          assert.ok(JSON.stringify(last).length < 2048);
+        }
+        assert.equal(reads.length, before);
+      }
       let result = await send('migrate', {
         approve: migration.cloud.review,
         downloadBytes: migration.bytes,
@@ -147,7 +180,9 @@ async function run(dir) {
       assert.equal(receipt.unchanged, migration.incoming.unchanged);
       assert.equal(
         receipt.converted,
-        step === 'list' ? 50 - deferred : receipt.verified,
+        step === 'list' || (many && step === 'update')
+          ? 50 - deferred
+          : receipt.verified,
       );
       assert.equal(activity.total, steps.indexOf(step) + 1);
       assert.equal(reads.length, before + migration.count);

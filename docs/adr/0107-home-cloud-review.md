@@ -106,6 +106,27 @@ response. Stopping, disconnecting or losing the original session also
 invalidates it. A detected change waits for owner review. No timer can
 approve a download, write a checkpoint or retain account access on quit.
 
+## Comparing one-way changes
+
+Within an account or watched folder, identify the most recent imported
+Crux for each changed source object by its receipt and insertion order.
+Keep the original parent and title with the import. Store the previous
+Crux ID on the new copy. A later rename, tag or move belongs to the user.
+A differing original fingerprint requires explicit approval to keep both.
+Continue to honor exclusions and suppress already imported versions.
+
+Bind the comparison to the current local content head, metadata, title,
+parent and visibility in Library. Recheck before downloading and before
+creating the separate copy, including on resume. A stale review stops the
+transfer without advancing the provider cursor. A successful transfer
+never rewrites the earlier Crux. This is a guard against stale approvals,
+not an atomic lock on all future edits.
+
+The desktop receives one comparison at a time. Local folders keep two
+counts per staged page to locate edited and ordinary copies independently.
+The owner retains the comparison digest privately and records only a count
+of verified conflicts in the exportable receipt.
+
 ## Local transfer receipts
 
 The [owner](../../apps/home-desktop/garden-view/migrate.cjs) counts files,

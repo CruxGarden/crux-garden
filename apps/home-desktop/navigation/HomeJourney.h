@@ -754,6 +754,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!original.open(QIODevice::WriteOnly) || original.write("new water")!=9) return 179;
     original.close();
     if (!checkFolder(0,1)) return 180;
+    const auto change=ui.property("reviewIssue"), priorCopy=change.property("local");
+    observed.insert("change-review",change.property("path").toString()=="River.txt" &&
+        priorCopy.property("title").toString()=="River.txt" && priorCopy.property("bytes").toInt()==5 &&
+        priorCopy.property("edited").isBool() && !priorCopy.property("edited").toBool());
     capture("MigrateChanges.png");
     if (!finishCopy() || !checkFolder(0,0)) return 181;
     const auto known=ui.property("job").property("incoming").property("unchanged").toInt();

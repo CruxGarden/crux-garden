@@ -215,7 +215,8 @@ Files. It also navigates to Migrate in the second row, reviews a temporary
 export, confirms the copy and recognizes the same export on the next review.
 It then combines two part folders whose River.txt files have different
 contents and checks the collision count before confirming. Finally, it
-checks a local folder, copies a changed file into a second batch and
+checks a local folder, compares River.txt to its five-byte unedited
+Library copy, copies the changed file into a second batch and
 verifies that the next review finds nothing new. The watch check opts in,
 revisits the folder after an edit and stops watching it. The transfer
 history check opens the latest receipt, verifies the file and byte counts,

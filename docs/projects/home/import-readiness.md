@@ -509,6 +509,55 @@ The owner refused transfer approval and deferred-list requests from the
 paired client. These tests do not establish document fidelity in Office,
 physical phone performance or interoperability with a real Google account.
 
+## Reviewing changed copies
+
+Open **Apps → Migrate** and check a previously imported folder or a
+connected source. A changed source file shows the latest linked copy's
+current Library folder, name and size. A move, rename or tag can explain
+why the local item looks different. An older receipt without an original
+parent cannot establish a move.
+
+When the local file's contents have changed since import, the review
+puts it first and asks to keep both versions. Confirming leaves the local
+item untouched and creates a new Crux in the updates folder. The next
+review follows that new copy. If the local item changes before a download
+or while Home prepares the new copy, cancel and start a fresh review.
+Already verified copies stay in Library. A missing upstream file never
+authorizes a local deletion.
+
+The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
+exercise a 270-file folder across inventory pages, a renamed Dropbox
+source, a local move, tags, edits before and during download, restart and
+byte-for-byte export of both versions. The edit uses the local API in an
+isolated profile. Files currently edits notes directly. Folder checks
+compare the last stored fingerprint with the current content manifest.
+They do not reread every local original or prove that a backup is usable.
+
+The [service tests](../../../tools/home-runtime/home.test.cjs) cover
+duplicate Drive names and a paired client tagging the previous copy.
+The [bundled browser test](../../../tools/home-runtime/browser.test.cjs)
+checks that the incoming name stays private during review. After approval,
+both 390 × 844 and 320 × 568 viewports show the two test files and
+their locations together without cutting off the breadcrumb.
+The Midnight scene remains mounted. Provider controls stay on the desktop.
+
+To exercise a full page of changed files, use the same closed, generated
+100,000-file fixture as the [Drive load trial](#drive-load-trial).
+
+```sh
+HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/drive-load.cjs "$trial" --changes
+```
+
+On a Mac with the packaged service, the initial review took 312 ms.
+After restart, comparing 500 changed files took 2.42 seconds. The first
+review response stayed below 8 KiB and requesting the last comparison
+returned less than 2 KiB. Each comparison referred to its own Library
+copy. No file downloaded before approval. All 500 updates then verified
+as separate copies. Two further checks held all 500 after the first
+folder went to Trash. Peak service RSS was 359 MiB. These are timings
+for local processing of small simulated documents, excluding network
+latency. The review timing excludes the subsequent copy.
+
 ## Transfer history
 
 Open **Apps → Migrate → Transfer history** on the desktop. Each receipt
@@ -523,6 +572,7 @@ without filenames or account information.
 | --- | --- |
 | Verified files and bytes | Files that passed read-back at the saved checkpoint. Excludes folders and temporary downloads. Bytes are logical file sizes before deduplication. |
 | Converted | Verified documents exported into another format. Already included in verified files. |
+| Local edits preserved | Verified separate copies whose linked originals had local content edits at review time. Older receipts omit this count. |
 | Already copied | Previously imported versions skipped on this check. Their stored bytes were not reread. |
 | Skipped after local removal | Incoming items held because of a local exclusion, including a folder in Trash. |
 | Deferred exports | Documents deferred on **this page**. Reconnect and check Pending exports for the current outstanding list. |

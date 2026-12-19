@@ -2268,6 +2268,29 @@ test('Drive owner captures a baseline before listing, preserves duplicate names,
   );
   assert.equal(follow.incoming.changed, 1);
   assert.equal(follow.incoming.unchanged, 1);
+  const changed = follow.cloud.issue;
+  assert.equal(changed.kind, 'changed');
+  assert.equal(changed.local.renamed, false);
+  assert.match(changed.local.folder, /^Writing /);
+  assert.ok(
+    copied.rows.some(
+      (r) => r.id === changed.local.id && r.title === changed.local.title,
+    ),
+  );
+  const browser = await http().get();
+  assert.doesNotMatch(
+    JSON.stringify(browser),
+    /folderReview|conflicts|driveVersion|incoming|migration/,
+  );
+  for (const op of ['driveIssue', 'folderChange']) {
+    const rejected = await http().post({
+      op,
+      id,
+      revision: browser.revision,
+      value: { index: 0, review: follow.cloud.review },
+    });
+    assert.ok(rejected.status >= 400);
+  }
   await copy();
   assert.equal(reads.length, 7);
   assert.doesNotMatch(
@@ -2696,6 +2719,54 @@ test('Drive copies can be organized through paired Files and Atlas without grant
     text: 'Dawn',
   });
   assert.equal(saved.status, 200);
+  fixture.pages.push(
+    fixture.delta(
+      fixture.file(
+        'b',
+        'Moonlight',
+        'new slides',
+        'presentation',
+        undefined,
+        '2',
+      ),
+    ),
+  );
+  const update = await home.request({
+    op: 'inspect',
+    id,
+    revision: saved.revision,
+    value: { folder: 'drive' },
+  });
+  assert.ifError(update.error);
+  const next = update.migration.cloud;
+  assert.equal(next.issue.local.id, fid);
+  assert.equal(next.issue.local.tagged, true);
+  assert.equal(next.issue.local.edited, false);
+  assert.equal(
+    (
+      await call('/api/shelf', token, {
+        op: 'folderChange',
+        id,
+        revision: update.revision,
+        value: { index: 0, review: next.review },
+      })
+    ).status,
+    403,
+  );
+  assert.deepEqual((await view()).shelf.ids, [fid]);
+  const published = await home.request({
+    ...accept,
+    revision: update.revision,
+    value: {
+      approve: next.review,
+      downloadBytes: update.migration.bytes,
+      formats: next.formats,
+    },
+  });
+  assert.ifError(published.error);
+  const both = await view();
+  assert.equal(both.shelf.ids.length, 2);
+  assert.doesNotMatch(JSON.stringify(both), forbidden);
   await restart();
   assert.deepEqual(
     (await call('/api/shelf?view=files&query=%23dawn', token)).shelf.ids,

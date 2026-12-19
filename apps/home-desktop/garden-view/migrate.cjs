@@ -302,13 +302,23 @@ async function inspect(
     stage;
   const hashes = [],
     parents = [];
+  // Keep a pair of counts per page, rather than all changed names, in RAM.
+  const changePages = [];
+  function indexChanges() {
+    if (!checking || remote) return;
+    const counts = [0, 0];
+    for (const { file } of entries)
+      if (file?.change) counts[Number(file.change.local.edited)]++;
+    changePages.push(counts);
+  }
   function flush() {
+    indexChanges();
     stage ??= staging(profile, job);
     hashes.push(writePage(stage, 'page-' + hashes.length, entries));
     entries = [];
   }
   const updates = checking
-    ? await incoming.review(db, scope, job, remote)
+    ? await incoming.review(db, scope, job, remote, store)
     : null;
   let reviewedBytes = 0;
   if (updates) job.visited = 0;
@@ -425,6 +435,10 @@ async function inspect(
         job.cloud.physical = updates.physical;
         // Keep names out of per-entry checkpoints. Hold the immutable
         // outcomes beside the inventory until all new copies verify.
+        if (job.conflicts)
+          remote.issues.sort(
+            (a, b) => Number(!!b.local?.edited) - Number(!!a.local?.edited),
+          );
         Object.defineProperty(job, 'issues', { value: remote.issues });
         job.cloud.links = writePage(stage, 'links', updates.links);
         if (remote.outcomes.length)
@@ -443,7 +457,12 @@ async function inspect(
     if (stage) {
       flush();
       job.manifest = writePage(stage, 'manifest', hashes);
-    } else job.entries = entries;
+    } else {
+      indexChanges();
+      job.entries = entries;
+    }
+    if (!remote && job.incoming?.changed)
+      Object.defineProperty(job, 'changePages', { value: changePages });
     if (exportHash) {
       job.receipt = exportHash.digest('hex');
       job.previous = !!(await db.get('SELECT 1 FROM settings WHERE key=?', [
@@ -663,6 +682,45 @@ function cloudInventory(stage, cloud) {
       : [],
   ];
 }
+function folderIssue(dir, job, index) {
+  const edited = index < (job.conflicts ?? 0);
+  let offset = edited ? index : index - (job.conflicts ?? 0);
+  for (const [i, counts] of job.changePages.entries()) {
+    const count = counts[Number(edited)];
+    if (offset >= count) {
+      offset -= count;
+      continue;
+    }
+    let page = job.entries;
+    if (!page) {
+      const stage = staging(dir, job);
+      const hashes = readPage(stage, 'manifest', job.manifest);
+      page = readPage(stage, 'page-' + i, hashes[i]);
+    }
+    const { file } = page.filter(
+      (e) => e.file?.change?.local.edited === edited,
+    )[offset];
+    return {
+      kind: 'changed',
+      index,
+      total: job.incoming.changed,
+      path: file.path,
+      local: file.change.local,
+    };
+  }
+}
+
+async function validateChanges(db, scope, dir, job, service) {
+  if (!job.incoming?.changed) return;
+  for (const page of pages(job, staging(dir, job))) {
+    for (const { file } of page) {
+      if (!file?.change) continue;
+      await incoming.recheck(db, scope, job, file);
+      if (service) await service();
+    }
+  }
+}
+
 function sizeIssue(dir, job, index) {
   const [, outcomes] = cloudInventory(staging(dir, job), job.cloud);
   const list = outcomes.filter((e) => e.oversized);
@@ -699,6 +757,7 @@ function receipt(scope, job, stopped = false) {
     verified,
     verifiedBytes: job.verifiedBytes ?? 0,
     converted: job.converted ?? 0,
+    conflicts: job.conflictsCopied ?? 0,
     remaining: job.count - verified,
     unchanged: counts?.unchanged ?? 0,
     held: counts?.held ?? 0,
@@ -819,7 +878,8 @@ async function transfer({
   // directory entries, staged downloads or in-flight copies.
   let verified = 0,
     verifiedBytes = 0,
-    converted = 0;
+    converted = 0,
+    conflictsCopied = 0;
   // Checkpointed copies still need to exist and verify. Only the first
   // outstanding ID can have committed just before a process interruption.
   let index = -1;
@@ -866,6 +926,8 @@ async function transfer({
         // the source, even after a crash between create and checkpoint.
         const nextFile =
           file || page.slice(position + 1).find((e) => e.file)?.file;
+        if (!file && nextFile?.change)
+          await incoming.recheck(db, scope, job, nextFile);
         await checkSource(job.root, nextFile);
         const input = {
           ...scope,
@@ -897,7 +959,17 @@ async function transfer({
               art: 11,
               source: file.path,
               ...(file.incoming
-                ? { incoming: { ...file.incoming, local: id } }
+                ? {
+                    incoming: {
+                      ...file.incoming,
+                      local: id,
+                      parent,
+                      title,
+                      ...(file.change
+                        ? { previous: file.change.local.id }
+                        : {}),
+                    },
+                  }
                 : {}),
               ...(file.part ? { part: file.part } : {}),
               modified: file.modified,
@@ -920,6 +992,7 @@ async function transfer({
                 },
               }
             : store;
+        if (file?.change) await incoming.recheck(db, scope, job, file);
         await db.createCrux(input, undefined, sourceStore);
       }
       if (file) {
@@ -950,6 +1023,7 @@ async function transfer({
         verified++;
         verifiedBytes += file.size;
         if (file.exportMime) converted++;
+        if (file.change?.local.edited) conflictsCopied++;
       }
       if (index < through) continue;
 
@@ -958,6 +1032,7 @@ async function transfer({
         verified,
         verifiedBytes,
         converted,
+        conflictsCopied,
       };
       await db.putSetting(key, JSON.stringify({ ...job, ...checkpoint }));
       Object.assign(job, checkpoint);
@@ -968,7 +1043,7 @@ async function transfer({
     throw Error('Incomplete migration inventory.');
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
-  Object.assign(job, { verified, verifiedBytes, converted });
+  Object.assign(job, { verified, verifiedBytes, converted, conflictsCopied });
   if (job.cloud) await finishCloud(db, scope, dir, job);
   else {
     await watch?.reviewed(job);
@@ -1031,6 +1106,8 @@ module.exports = {
   reader,
   inspectCloud,
   sizeIssue,
+  folderIssue,
+  validateChanges,
   finishCloud,
   history,
   settle,

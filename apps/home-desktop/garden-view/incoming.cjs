@@ -19,7 +19,79 @@ async function identity(path, directory = false) {
     .digest('hex');
 }
 
-async function review(db, scope, job, remote) {
+// Follow the import receipt, never a name. Only a small display projection
+// leaves the owner. A changed head or placement invalidates the approval.
+async function snapshot(db, scope, destination, id) {
+  const row = await db.get(
+    `WITH RECURSIVE chain(id) AS (
+    SELECT ? UNION SELECT d.source_id FROM chain v
+    CROSS JOIN dimensions d ON d.target_id=v.id
+    CROSS JOIN cruxes p ON p.id=d.source_id
+    WHERE d.type='garden' AND d.kind='membership' AND d.deleted IS NULL
+      AND d.home_id=? AND p.author_id=? AND p.home_id=? AND p.deleted IS NULL
+  ) SELECT c.id,c.title,c.meta,p.id parent,p.title folder,f.root,f.revision
+    FROM cruxes c JOIN dimensions d ON d.target_id=c.id
+    JOIN cruxes p ON p.id=d.source_id
+    JOIN file_content_heads f ON f.crux_id=c.id
+    WHERE c.id=? AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
+      AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL AND d.home_id=c.home_id
+      AND p.deleted IS NULL AND p.home_id=c.home_id AND p.author_id=c.author_id
+      AND EXISTS (SELECT 1 FROM chain WHERE id=?)`,
+    [
+      id,
+      scope.homeId,
+      scope.authorId,
+      scope.homeId,
+      id,
+      scope.authorId,
+      scope.homeId,
+      destination,
+    ],
+  );
+  if (!row) throw stale();
+  return {
+    row,
+    stamp: createHash('sha256').update(JSON.stringify(row)).digest('hex'),
+  };
+}
+function stale() {
+  return Error('The local copy changed. Cancel this batch and review again.');
+}
+async function recheck(db, scope, job, file) {
+  const { stamp } = await snapshot(
+    db,
+    scope,
+    job.destination,
+    file.change.local.id,
+  );
+  if (stamp !== file.change.stamp) throw stale();
+}
+async function compare(db, scope, job, store, id) {
+  const { row, stamp } = await snapshot(db, scope, job.destination, id);
+  const { files, tags } = JSON.parse(row.meta);
+  const expected = await db.fileContentHead(id);
+  const { entry } = await db.lookupFileContent(
+    { cruxId: id, expected, path: 'original' },
+    store,
+  );
+  if (!entry) throw stale();
+  return {
+    stamp,
+    local: {
+      id,
+      title: row.title,
+      folder: row.folder,
+      bytes: entry.size,
+      moved: !!files.incoming.parent && files.incoming.parent !== row.parent,
+      renamed:
+        row.title !== (files.incoming.title ?? files.source.split('/').at(-1)),
+      tagged: !!tags?.length,
+      edited: entry.fingerprint !== files.sha256,
+    },
+  };
+}
+
+async function review(db, scope, job, remote, store) {
   const physical = await identity(job.root, true);
   const source = job.cloud?.source ?? physical;
   const counts = (job.incoming = {
@@ -43,7 +115,7 @@ async function review(db, scope, job, remote) {
     );
     await db.run(
       `CREATE TEMP TABLE incoming_known AS
-     SELECT c.id, json_extract(c.meta,'$.files.incoming.object') object,
+     SELECT c.id,c.rowid imported, json_extract(c.meta,'$.files.incoming.object') object,
        coalesce(json_extract(c.meta,'$.files.incoming.driveVersion'),json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
        json_extract(c.meta,'$.files.job') batch,
        coalesce(json_extract(c.meta,'$.files.incoming.pathKey'),json_extract(c.meta,'$.files.source')) path, 1 held
@@ -106,7 +178,7 @@ async function review(db, scope, job, remote) {
           );
         const path = file.incoming.pathKey ?? file.path;
         const prior = await db.get(
-          'SELECT count(*) n, max(version=?) same, max(held) held, max(path=?) atPath FROM temp.incoming_known WHERE object=?',
+          'SELECT count(*) n,max(imported) latest, max(version=?) same, max(held) held, max(path=?) atPath FROM temp.incoming_known WHERE object=?',
           [
             file.incoming.driveVersion ??
               file.incoming.dropboxHash ??
@@ -149,7 +221,14 @@ async function review(db, scope, job, remote) {
           return false;
         }
         if (prior.n) {
-          remote?.issues.push({ kind: 'changed', path: file.path });
+          const { id } = await db.get(
+            'SELECT id FROM temp.incoming_known WHERE object=? AND imported=?',
+            [object, prior.latest],
+          );
+          file.change = await compare(db, scope, job, store, id);
+          const { local } = file.change;
+          if (local.edited) job.conflicts = (job.conflicts ?? 0) + 1;
+          remote?.issues.push({ kind: 'changed', path: file.path, local });
           counts.changed++;
         } else {
           counts.added++;
@@ -277,4 +356,4 @@ function watcher(db, scope, settings, scan) {
   };
 }
 
-module.exports = { identity, review, watcher };
+module.exports = { identity, review, recheck, watcher };
