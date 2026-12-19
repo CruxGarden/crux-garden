@@ -212,6 +212,10 @@ GardenView {
         }
         ListView {
             id:list
+            objectName: "mapNeighbors"
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: Math.ceil(height)
+            PanelScroll { id: neighborScroll; view: list }
             opacity: neighborsMotion.progress
             transform: Translate { y: neighborsMotion.offset }
             x:12; y:98; width:parent.width-24; height:Math.max(0,parent.height-y-60)
@@ -237,13 +241,14 @@ GardenView {
                 required property var modelData
                 width:list.width; height:39; horizontalPadding:10
                 text:modelData.title; onClicked:atlas.inspect(modelData.index)
-                onHoveredChanged: {
-                    if (hovered) atlas.hot=modelData.index
+                readonly property bool previewing: hovered && !neighborScroll.scrolling
+                onPreviewingChanged: {
+                    if (previewing) atlas.hot=modelData.index
                     else if (atlas.hot===modelData.index) atlas.hot=-1
                 }
                 contentItem:Caption {text:neighbor.text}
                 background:ControlFrost {
-                    bright:false; mood:atlas.finishColors; hovered:neighbor.hovered; pressed:neighbor.down
+                    bright:false; mood:atlas.finishColors; hovered:neighbor.previewing; pressed:neighbor.down
                     keyboard:neighbor.visualFocus || (list.activeFocus && neighbor.ListView.isCurrentItem)
                 }
             }

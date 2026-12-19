@@ -36,7 +36,9 @@ The 40 selected images are HTML/CSS design mockups using native Gyro artwork and
 
 ## Plasma ambience
 
-Daniel picked the **choral pad** in Retrocausal Memories’ [Winter Ambient Music LIVESTREAM](https://www.youtube.com/watch?v=gUx-We2CTNI) for Crux Garden ambience. The stream changes. In the passage heard on December 18, soft, wordless voices seemed to swell out of a steady lower tone, then recede into it. Use that texture as the reference for the Garden itself. Keep Gyro’s rotation sound separate. Aim for a sustained, gentle feeling of anticipation, with space for rain and long stretches of stillness.
+Daniel picked the **choral pad** in Retrocausal Memories’ [Winter Ambient Music LIVESTREAM](https://www.youtube.com/watch?v=gUx-We2CTNI) for Crux Garden ambience. The stream changes. In Daniel’s 31-second December 18 clip, listen from 0:12 to 0:18. A high, wordless vowel emerges from the lower voices and dissolves back into them. The harmony barely shifts. Strong pitches recur near G2, B2, D3 and G3 (98, 124, 147 and 196 Hz), with a quieter A adding some tension. Use the pitches as listening cues.
+
+For an original Garden sound, let the lower voices hold while upper voices swell at different times. Keep the edges soft enough that it is hard to tell where a breath begins. Leave space for rain. Gyro’s rotation can have its own pulse while the Garden remains independent of it. The clip is reference material only.
 
 ## Compare the key states
 

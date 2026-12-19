@@ -188,6 +188,7 @@ Item {
         else if (host.embedded) host.dismissed()
     }
     function setMode(mode) {
+        if (!small && (mode===0)!==(host.layoutMode===0)) shelf.saveAnchor()
         if (small) host.mapOnly=mode===2
         else host.wanted=mode
         host.hot=-1
@@ -445,7 +446,7 @@ Item {
             id:inner; text:b.text; horizontalAlignment:Text.AlignHCenter
             Image {
                 anchors.centerIn:parent; width:21; height:21; visible:!!b.vector
-                source:!visible?"":"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
+                source:!b.vector?"":"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
                     '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="0 0 24 24"><path fill="none" stroke="'+ui.theme.ink+'" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" d="'+b.vector+'"/></svg>')
                 mipmap:true
             }
@@ -489,7 +490,9 @@ Item {
         width: host.paneWidth+(fullWidth-host.paneWidth)*expansion
         x: ui.gap+(fullWidth-width)*host.paneSide+
            (ui.small ? 0 : (2*host.paneSide-1)*(width+ui.gap)*(1-host.paneReveal))
-        readonly property int margin:width<430?14:23
+        function inset(w) { return w<430 ? 14 : 23 }
+        readonly property real margin: ui.small ? inset(width) :
+            inset(host.paneWidth)+(inset(fullWidth)-inset(host.paneWidth))*expansion
         MouseArea { anchors.fill:parent; onWheel:e=>e.accepted=true }
         Row {
             id:bar
@@ -513,7 +516,8 @@ Item {
         Ink {
             id:heading; x:pane.margin+4; y:bar.y+51
             width:pane.width-x*2; height:54
-            font.family:ui.theme.display; font.pixelSize:pane.width<400?34:43
+            font.family:ui.theme.display
+            font.pixelSize:ui.small ? (pane.width<400?34:43) : host.paneWidth<400 ? 34+9*pane.expansion : 43
             text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.collection?ui.collection.title:ui.searching?"Search":ui.rows[ui.folder].title
         }
         Rectangle {
@@ -589,9 +593,48 @@ Item {
             x:pane.margin-5; width:parent.width-2*x
             y:cover.y+(cover.height+12)*coverMotion.progress; height:Math.max(1,parent.height-y-12)
             clip:true; boundsBehavior:Flickable.StopAtBounds; model:ui.items
-            readonly property int columns:ui.mode==="List"?1:Math.max(ui.mode==="Grid"?2:1,Math.floor(width/(ui.mode==="Grid"?193:325)))
-            cellWidth:Math.floor(width/columns)
-            cellHeight:ui.mode==="List"?75:Math.min(290,Math.round(cellWidth*(ui.mode==="Grid"?.57:.51))+69)
+            objectName: "filesShelf"
+            PanelScroll { id: shelfScroll; view: shelf; enabled: !shelf.reflow }
+            cacheBuffer: Math.ceil(height)
+            // Resolve just the two endpoint grids. During a reveal keep the
+            // wider grid's delegates alive and move them between their slots.
+            // Recomputing columns from the animated width made folders jump
+            // rows and repeatedly rebuilt their miniature covers.
+            function grid(w) {
+                const span=w-2*(pane.inset(w)-5)
+                const columns=ui.mode==="List" ? 1 : Math.max(ui.mode==="Grid"?2:1,
+                    Math.floor(span/(ui.mode==="Grid"?193:325)))
+                const cell=Math.floor(span/columns)
+                return {columns, cell, row:ui.mode==="List"?75:
+                    Math.min(290,Math.round(cell*(ui.mode==="Grid"?.57:.51))+69)}
+            }
+            readonly property var splitGrid: grid(host.paneWidth)
+            readonly property var fullGrid: grid(pane.fullWidth)
+            readonly property bool reflow: pane.expansion>0 && pane.expansion<1
+            readonly property var layoutGrid: pane.expansion>0 ? fullGrid : splitGrid
+            function interpolate(a,b) { return a+(b-a)*pane.expansion }
+            // Pin the first visible row through expansion, including reversal.
+            property real splitScroll: 0
+            property real fullScroll: 0
+            function saveAnchor() {
+                if (reflow) return
+                cancelFlick()
+                const row=Math.max(0,contentY-originY)/layoutGrid.row
+                const first=Math.floor(row)*layoutGrid.columns
+                function offset(grid) {
+                    const top=(Math.floor(first/grid.columns)+row%1)*grid.row
+                    return Math.min(top,Math.max(0,Math.ceil(count/grid.columns)*grid.row-height))
+                }
+                splitScroll=offset(splitGrid)
+                fullScroll=offset(fullGrid)
+            }
+            onReflowChanged: {
+                if (ui.small) return
+                forceLayout()
+                contentY=originY+(pane.expansion>0 ? fullScroll : splitScroll)
+            }
+            cellWidth: reflow ? Math.floor(width/layoutGrid.columns) : layoutGrid.cell
+            cellHeight: layoutGrid.row
             keyNavigationEnabled:true; focus:true
             C.ScrollBar.vertical:C.ScrollBar {}
             Keys.onReturnPressed:if(currentIndex>=0) {
@@ -615,11 +658,28 @@ Item {
                 readonly property var item:ui.rows[modelData] || ({})
                 readonly property bool line:ui.mode==="List"
                 readonly property var childrenIds:item.garden?Lib.members(ui.rows,modelData):[]
-                width:shelf.cellWidth; height:shelf.cellHeight
+                readonly property var startGrid:shelf.splitGrid
+                readonly property var endGrid:shelf.fullGrid
+                width:shelf.interpolate(startGrid.cell,endGrid.cell)
+                height:shelf.interpolate(startGrid.row,endGrid.row)
+                transform: Translate {
+                    // Round the corner as a folder joins the preceding row.
+                    // Moving diagonally cut straight through its neighbor's name.
+                    readonly property real t: pane.expansion
+                    readonly property real across: 1-Math.pow(1-t,3)
+                    readonly property real up: t*t*t
+                    x: !shelf.reflow ? 0 : tile.width*(
+                        (tile.index%tile.startGrid.columns)*(1-across)+
+                        (tile.index%tile.endGrid.columns)*across)-tile.x
+                    y: !shelf.reflow ? 0 : tile.height*(
+                        Math.floor(tile.index/tile.startGrid.columns)*(1-up)+
+                        Math.floor(tile.index/tile.endGrid.columns)*up)-tile.y+
+                        shelf.contentY-shelf.interpolate(shelf.splitScroll,shelf.fullScroll)
+                }
                 Rectangle {
                     anchors.fill:parent; anchors.margins:2; radius:17
                     color:ui.dropId===tile.modelData || (ui.selecting?ui.selection.includes(tile.modelData):ui.chosen===tile.modelData)?ui.theme.selected:
-                          (!fixedClock && hit.containsMouse) || host.hot===tile.modelData?ui.theme.hover:"transparent"
+                          hit.previewing || host.hot===tile.modelData?ui.theme.hover:"transparent"
                     border.width:tile.GridView.isCurrentItem && shelf.activeFocus && ui.keys?2:0
                     border.color:ui.theme.focus
                 }
@@ -671,8 +731,12 @@ Item {
                     acceptedButtons:Qt.LeftButton|Qt.RightButton
                     property point start
                     property bool dragged:false
-                    onEntered:if(!fixedClock)host.hot=tile.modelData
-                    onExited:if(host.hot===tile.modelData)host.hot=-1
+                    readonly property bool previewing: containsMouse && !fixedClock &&
+                        !shelfScroll.scrolling && !shelf.reflow
+                    onPreviewingChanged: {
+                        if (previewing) host.hot=tile.modelData
+                        else if (host.hot===tile.modelData) host.hot=-1
+                    }
                     onPressed:m=>{ui.keys=false;dragged=false;start=Qt.point(m.x,m.y)}
                     onPressAndHold:if(!ui.selecting)ui.menu("Crux",tile.modelData)
                     onClicked:m=>{

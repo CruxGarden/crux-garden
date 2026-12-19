@@ -54,14 +54,24 @@
 +    Shortcut { enabled: !win.filesOpen && (!win.menuOpen && !win.engaged); sequence: "G"; onActivated: win.hidden=!win.hidden }
      // Only automatic idle consumes the wake gesture. A deliberate H or
      // background click still leaves the manual ambient controls available.
-@@ -383,5 +384,5 @@
+@@ -383,9 +384,8 @@
      Shortcut {
          sequence: "W"
 -        enabled: !win.menuOpen && !win.engaged && !weatherTour && !frozen && climateChoice===0 && !weatherActive
 +        enabled: !win.filesOpen && (!win.menuOpen && !win.engaged && !weatherTour && !frozen && climateChoice===0 && !weatherActive)
          onActivated: win.nextShower=win.fieldTime
      }
-@@ -462,7 +463,7 @@
+     function sceneTick(dt) {
+-        if (!frozen) fieldTime += dt
+         if (tabTour && !systemStill) {
+             activeTab=fieldTime<3 || fieldTime>=20 ? 0 : fieldTime<9 || fieldTime>=15 ? 1 : 2
+@@ -441,5 +441,4 @@
+             highlightPosition=systemStill || Math.abs(distance)<.0001 ? activeTab :
+                 highlightPosition+distance*(1-Math.exp(-dt/sky.tabSeconds))
+-        if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
+         if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
+         if (weatherTour && !startHome && !noGyro) {
+@@ -462,7 +461,7 @@
          quiet = !quiet
      }
 -    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "H"; onActivated: win.toggleHome() }
@@ -72,7 +82,7 @@
 +    Shortcut { enabled: !win.filesOpen && (!win.menuOpen && !win.engaged); sequence: "R"; onActivated: win.frozen = !win.frozen }
 
      readonly property bool menuOpen: deviceOverlay.item !== null && deviceOverlay.item.opened
-@@ -552,6 +553,6 @@
+@@ -552,6 +551,6 @@
          historyList.positionViewAtIndex(historyCursor,ListView.Contain)
      }
 -    Shortcut { sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.historyOpen && !win.editingText; onActivated: win.moveHistory(-1) }
@@ -81,7 +91,7 @@
 +    Shortcut { sequence: "Down"; enabled: !win.filesOpen && (!win.menuOpen && win.engaged && win.historyOpen && !win.editingText); onActivated: win.moveHistory(1) }
      function showHistory(show) {
          historyCursor=topicIndex
-@@ -647,4 +648,10 @@
+@@ -647,4 +646,10 @@
          const line=composer.text.trim()
          if (!line) return
 +        if (!showingDemo && !capture && /^(open files|(find|create note|create garden) .+)$/i.test(line)) {
@@ -92,7 +102,7 @@
 +        }
          const title=topic.name==="New conversation" ? line.slice(0,48) : topic.name
          // The demo only responds to local keywords. Never send or execute text.
-@@ -685,13 +692,13 @@
+@@ -685,13 +690,13 @@
      }
      Shortcut {
 -        sequence: "Tab"; enabled: !win.menuOpen && win.engaged && !win.editingText
@@ -109,7 +119,7 @@
 +        sequence: "Ctrl+H"; enabled: !win.filesOpen && (!win.menuOpen && win.engaged && win.reading && !win.editingText)
          onActivated: win.showHistory(!win.historyOpen)
      }
-@@ -821,10 +828,10 @@
+@@ -821,10 +826,10 @@
      Shortcut {
          sequence: "F9"; autoRepeat: false
 -        enabled: !win.engaged && !win.menuOpen && !win.quiet
@@ -122,7 +132,7 @@
 +        enabled: !win.filesOpen && (!television)
          onActivated: win.visibility===Window.FullScreen ? win.showNormal() : win.showFullScreen()
      }
-@@ -832,8 +839,12 @@
+@@ -832,8 +837,15 @@
      onMeasuringChanged: if(!television) frameStats.measure(measuring)
      Shortcut {
 -        sequence: "F8"; autoRepeat: false; enabled: !television
@@ -130,13 +140,16 @@
          onActivated: win.measuring=!win.measuring
      }
      function tick(dt) {
++        // The climate keeps running when an overlay owns navigation and idle is suspended.
++        if (!frozen) fieldTime += dt
++        if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
 +        if (filesOpen) {
 +            if (filesPane.item) filesPane.item.tick(dt)
 +            return
 +        }
          if(showingDemo) demoTick(dt)
          chatTick(dt)
-@@ -855,17 +866,67 @@
+@@ -855,17 +867,67 @@
      readonly property real railHeight: 38
      readonly property real railWidth: 74
 -    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
@@ -211,7 +224,7 @@
 +        visible: filesPane.opacity<1
          width: 960; height: 540
          anchors.centerIn: parent
-@@ -1941,9 +2002,9 @@
+@@ -1940,9 +2002,9 @@
                      }
                      Shortcut {
 -                        sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen

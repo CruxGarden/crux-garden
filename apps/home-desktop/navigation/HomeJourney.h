@@ -5,9 +5,11 @@
 #include <QKeyEvent>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
+#include <QPointer>
 #include <QQuickItem>
 #include <QThread>
 #include <QWheelEvent>
+#include <QVector4D>
 #include "GardenNavigation.h"
 
 // Exercise the installed scene and its real child with a temporary profile.
@@ -116,7 +118,54 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     QPointingDevice mouse("Test wheel", 9002, QInputDevice::DeviceType::Mouse,
         QPointingDevice::PointerType::Generic, QInputDevice::Capability::Position, 1, 3);
     QJsonArray checks, panning;
+    const auto checkScroll=[&](QObject *graph, const QString &name) {
+        auto *list=graph->findChild<QQuickItem *>(name);
+        if (!list || !wait([&]{return list->isVisible() && list->property("contentHeight").toReal()>60
+                                      && list->opacity()==1;})) return false;
+        // Constrain the disposable viewport so the fixture scrolls even on a large TV.
+        const auto height=list->height();
+        const auto clipped=qMin(height,list->property("contentHeight").toReal()-32);
+        if (clipped<height) list->setHeight(clipped);
+        QCoreApplication::processEvents();
+        const auto origin=list->property("originY").toReal();
+        list->setProperty("contentY",origin);
+        const auto point=list->mapToScene(list->boundingRect().center());
+        const auto send=[&](int dy, Qt::ScrollPhase phase) {
+            QWheelEvent event(point,window->mapToGlobal(point),{0,dy},{0,dy*2},
+                Qt::NoButton,Qt::NoModifier,phase,false,Qt::MouseEventNotSynthesized,&pad);
+            QCoreApplication::sendEvent(window,&event);
+        };
+        send(0,Qt::ScrollBegin);
+        send(-13,Qt::ScrollUpdate);
+        send(-6,Qt::ScrollMomentum);
+        send(0,Qt::ScrollEnd);
+        const auto distance=list->property("contentY").toReal()-origin;
+        if (clipped<height) list->setHeight(height);
+        list->setProperty("contentY",origin);
+        if (qAbs(distance-19)>.1 || !qFuzzyIsNull(graph->property("panY").toReal())) {
+            qWarning()<<"Panel scroll failed"<<name<<distance<<point;
+            return false;
+        }
+        return true;
+    };
     const auto checkMap=[&](QObject *graph) {
+        auto *forest=graph->findChild<QObject *>("gardenForest");
+        auto *grade=graph->findChild<QObject *>("gardenAtmosphere");
+        if (!forest || !grade) return false;
+        const auto climate=window->property("climateChoice");
+        const auto time=window->property("fieldTime").toReal();
+        for (int i=1;i<=4;++i) {
+            if (!call("choose",{4,i}) || !call("tick",{.125})) return false;
+            const auto light=grade->property("weatherLight").value<QVector4D>();
+            if (forest->property("weather")!=window->property("weather") ||
+                forest->property("snowfall")!=window->property("snowfall") ||
+                forest->property("windLeft")!=window->property("windLeft") ||
+                light!=view.property("finishColors").property("light").toVariant().value<QVector4D>() ||
+                (i==1)!=qFuzzyIsNull(light.w()) ||
+                qAbs(forest->property("clockTime").toReal()-window->property("cycle").toReal())>.001) return false;
+        }
+        window->setProperty("climateChoice",climate);
+        if (window->property("frozen").toBool() != (window->property("fieldTime").toReal()==time)) return false;
         auto *panel=graph->property("sidePanel").value<QQuickItem *>();
         if (!panel) return false;
         const auto original=window->property("lightChoice");
@@ -209,6 +258,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const int appChildren=focusCheck(map);
     if (appChildren<1) return 112;
     capture("AppsFocus.png");
+    if (!checkScroll(atlas,"mapNeighbors")) return 114;
     map.property("openSelection").callWithInstance(map);
     if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;
     const auto section=nav.page()["role"].toString();
@@ -357,6 +407,25 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const int noteChildren=focusCheck(filesView);
     if (noteChildren!=0) return 113;
     observed.insert("map-focus",QJsonArray{homeChildren,appChildren,noteChildren});
+    // Use actual folder thumbnails across the two- and four-column grids.
+    ui.property("visit").callWithInstance(ui,{0});
+    for (const auto &name : {"Archive","Studio","Works","Drawings","Recordings"}) {
+        auto folder=engine.newObject();
+        folder.setProperty("garden",true);
+        folder.setProperty("title",name);
+        const auto before=ui.property("revision").toString();
+        ui.property("apply").callWithInstance(ui,{"create",0,folder,0});
+        if (!wait([&]{return idle() && ui.property("revision").toString()!=before;})) return 116;
+    }
+    auto *shelf=manager->findChild<QQuickItem *>("filesShelf");
+    if (!shelf || !wait([&]{return shelf->opacity()==1 && !manager->property("busy").toBool();})) return 117;
+    if (shelf->property("count").toInt()<6) {
+        qWarning()<<"Folder fixture"<<shelf->property("count")<<manager->property("notice")
+                  <<manager->property("folder")<<shelf->height();
+        return 117;
+    }
+    if (!checkScroll(pane,"filesShelf")) return 115;
+    capture("Folders.png",15);
     // Exercise both ends of the layout transition and interrupt a live
     // expansion. Direct manipulation must never reset the selected Crux.
     const auto mode=[&](int index) {
@@ -376,18 +445,24 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     auto *browser=pane->property("sidePanel").value<QQuickItem *>();
     if (!browser || !complete(1)) return 97;
     const auto splitWidth=browser->width();
+    const auto firstTile=[&] {return shelf->property("currentItem").value<QQuickItem *>();};
+    QPointer<QQuickItem> folderTile=firstTile();
+    if (!folderTile) return 118;
+    const auto initialWidth=folderTile->width();
     mode(0);
     if (!immediate) {
         if (!wait([&]{return browser->width()>splitWidth;})) return 98;
         const auto partial=browser->width();
         if (partial>=browser->property("fullWidth").toReal()) return 108;
+        if (!folderTile || firstTile()!=folderTile || !shelf->property("reflow").toBool()) return 119;
         capture("Expanding.png",0);
         mode(1);
         if (browser->width()!=partial || !wait([&]{return layout(1);})) return 99;
     }
     if (!complete(0) || browser->width()<=splitWidth) return 100;
     capture("Expanded.png",0);
-    if (!complete(1) || browser->width()!=splitWidth) return 101;
+    if (!complete(1) || browser->width()!=splitWidth || !folderTile || firstTile()!=folderTile ||
+        !qFuzzyCompare(initialWidth,folderTile->width())) return 101;
     pane->setProperty("reversed",true);
     if (!wait([&]{return pane->property("paneSide").toReal()==1 && browser->x()>splitWidth;})) return 102;
     capture("Swapped.png",0);

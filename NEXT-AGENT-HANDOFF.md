@@ -2,9 +2,11 @@
 
 ## TL;DR
 
+**December 18 · Keep one climate across routes.** Desktop and device use the same [Garden View](apps/home-desktop/garden-view/GardenView.qml). Advance the weather clock before handing the frame to either graph. The raw forest needs the same cloud light Gyro applies on Home. Use [the motion guide](docs/projects/home/design/motion.md#route-motion) and run the installed `--check-home-navigation --rain --twilight --screenshots` in scratch. Check the Apps title at native scale, scroll both panels and reverse an expansion with folders visible. Repeat with `--reduce-motion`. Local Mac checks used the shared Qt 6.9.3 kit. Physical trackpad feel and TV rendering still need a person to judge.
+
 **December 18 · Graph focus.** [GardenView](apps/home-desktop/garden-view/GardenView.qml) uses placement parentage for both graphs. Keep cross-links distinct. The selected pearl and child threads light up together, with hover and query exceptions. [Map.js](apps/home-desktop/garden-view/Map.js) reserves space for the visible pearls before placing names in screen coordinates. [The installed check](apps/home-desktop/navigation/HomeJourney.h) exercises Home, Apps, hover, search and a leaf note in Files. Use `--check-home-navigation --screenshots --dawn` to compare Map, AppsFocus and Versions in a disposable profile.
 
-**December 18 · Plasma sound.** [The listening note](docs/projects/home/design/README.md#plasma-ambience) identifies the choral pad Daniel chose for the Garden. It is a live stream, so the link may play a different passage. No audio is bundled.
+**December 18 · Plasma sound.** [The listening note](docs/projects/home/design/README.md#plasma-ambience) identifies the choral pad Daniel chose for the Garden. The 31-second recording confirmed the upper swell at 0:12–0:18 over a steady low harmony. The guide includes the measured pitches. No audio is bundled.
 
 **December 18 · Route transitions.** See the [motion guide](docs/projects/home/design/motion.md#route-motion) and [RouteMotion.qml](apps/home-desktop/navigation/RouteMotion.qml). The Qt scene is assembled by applying `navigation/scene.patch` and then `garden-view/live.patch` to the prepared Home scene. Keep transitions separate from route identity and storage. Leave API refreshes in place, accept visible page changes at zero visibility, and retain closing loaders until the exit finishes.
 

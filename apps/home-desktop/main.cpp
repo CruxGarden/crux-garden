@@ -75,6 +75,10 @@ int main(int argc, char **argv) {
     format.setGreenBufferSize(8);
     format.setBlueBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
+    // The panels move over translucent layers and run on displays with
+    // different subpixel layouts. Keep glyph edges neutral on every surface.
+    if (qEnvironmentVariableIsEmpty("QSG_DISTANCEFIELD_ANTIALIASING"))
+        qputenv("QSG_DISTANCEFIELD_ANTIALIASING", "gray");
     QGuiApplication app(argc, argv);
     app.setApplicationName("Crux Garden Home");
     app.setApplicationVersion(HOME_VERSION);

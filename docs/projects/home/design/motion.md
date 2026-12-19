@@ -12,6 +12,10 @@ Home eases into the full camera movement as the interface recedes for idle explo
 
 In Garden Map and Files, let the light follow the selected Crux. Give the selected pearl a soft halo and bring up its immediate children and the lines to them over the Plasma transition interval. Keep ancestors and other branches dim enough to read as context. Let hover reveal one more pearl without moving the camera. Search highlights matches. Reserve room for the selected label first, then hover and child labels. When space runs out, preserve the sidebar as a complete list.
 
+Carry the weather clock and cloud light from Home into both graphs. Rain, wind and flower motion should continue through a route change. Pausing the graph should leave the weather alone. Reduced motion holds the forest still.
+
+Scroll the sidebar under the pointer without moving the graph or lighting up each Crux in passing. In Files, let folders move between the split and expanded grid positions. Reversing the transition should bring the same folders back along their paths.
+
 Give each navigation change a departure and an arrival. Respond to input on the next available frame. Keep the place the person came from recognizable as the new view arrives. Leave the background steady. Direct gestures, dividers, focus and typing should track input immediately.
 
 Use [RouteMotion](../../../../apps/home-desktop/navigation/RouteMotion.qml) in Qt Home. Choose the kind by what stays on screen. Durations, curves and lift are defined together using the Plasma palette. These are implementation choices that can change without changing API routes or navigation history.

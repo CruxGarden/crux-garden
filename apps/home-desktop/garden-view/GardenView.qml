@@ -146,10 +146,18 @@ Rectangle {
     readonly property real centerX: width/2+(1-2*paneSide)*gutter/2
     readonly property real centerY: (navigator && width<800 ? height*.35 : height*.475)-(previewing && (!fileMode || layoutMode===2)?66:0)
     readonly property real fit: navigator ? Math.min((width-gutter)/650,(height-(width<800?220:80))/580) : Math.min((width-gutter)/850,(height-120)/715)
+    // Light the graph, connectors and folder dyes with the same diffuse sky
+    // as the forest. Keep the text on the contrast-protected ink tokens.
+    readonly property var tones: mood.colors.map(value=>{
+        const c=Qt.tint(value,"transparent"), light=finishColors.light
+        const y=.2126*c.r+.7152*c.g+.0722*c.b
+        return Qt.rgba(c.r*(1-light.w)+light.x*y,c.g*(1-light.w)+light.y*y,
+                       c.b*(1-light.w)+light.z*y,c.a)
+    })
     function tone(i) {
-        if (!i || !rows[i]) return sw[5]
+        if (!i || !rows[i]) return tones[0]
         const root=Graph.path(rows,i)[1]
-        return mood.colors[1+Math.floor((root-1)/5)%5]
+        return tones[1+Math.floor((root-1)/5)%5]
     }
     // The parent field represents placement. A cross-link or a breadcrumb
     // never makes its destination a child. Null means no active query.
@@ -413,24 +421,35 @@ Rectangle {
         squall: win.embedded ? win.homeScene.squall : 0
         windLeft: win.embedded ? win.homeScene.windLeft : Qt.vector4d(0,0,0,0)
         windRight: win.embedded ? win.homeScene.windRight : Qt.vector4d(0,0,0,0)
-        clockTime: win.seconds
+        clockTime: win.embedded ? win.homeScene.cycle : win.seconds
         travel: 0
-        bloom: 0
+        bloom: win.embedded ? win.homeScene.flowering : 0
         weather: win.embedded ? win.homeScene.weather : Qt.vector4d(0,0,0,0)
         lamp: Qt.vector4d(win.origin.x,win.origin.y,.86,1)
-        resolution: Qt.vector2d(1280,Math.round(1280*win.height/win.width))
+        resolution: Qt.vector2d(backdrop.textureSize.width,backdrop.textureSize.height)
     }
     Forest { id:deep; rear:1 }
     ShaderEffectSource {
         id: distant
         visible:false; sourceItem:deep; hideSource:true; smooth:true
-        textureSize: Qt.size(320,Math.round(320*win.height/win.width))
+        textureSize: Qt.size(Math.round(backdrop.textureSize.width/4), Math.round(backdrop.textureSize.height/4))
     }
-    Forest { id: understory; farField:distant }
+    Forest { id: understory; objectName: "gardenForest"; farField:distant }
     ShaderEffectSource {
         id: backdrop
         anchors.fill:parent; sourceItem:understory; hideSource:true; smooth:true
-        textureSize: Qt.size(1280,Math.round(1280*win.height/win.width))
+        visible: false
+        readonly property int pixels: Math.max(1,Math.round(Math.min(maxGardenWidth,width*Screen.devicePixelRatio)))
+        textureSize: Qt.size(pixels,Math.max(1,Math.round(pixels*height/Math.max(1,width))))
+    }
+    // Home applies the weather grade in Gyro's final composite. Graph routes
+    // have no Gyro. Grade only the forest here, leaving preview textures raw.
+    ShaderEffect {
+        objectName: "gardenAtmosphere"
+        anchors.fill: parent
+        property variant panorama: backdrop
+        property vector4d weatherLight: win.finishColors.light
+        fragmentShader: "qrc:/atmosphere.frag.qsb"
     }
     component Label: Text {
         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:16

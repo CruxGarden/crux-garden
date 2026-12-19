@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Garden continuity.** Local Qt Home and device previews carry the weather into Garden Map and Files. [Panel motion](docs/projects/home/design/motion.md#route-motion) now follows trackpad displacement and interpolates between folder layouts. The local navigation check exercises both panels, four fixed weather settings and interrupted expansion.
+
 **December 18 · Graph focus.** In [Garden Map and Files](apps/home-desktop/README.md#one-home-installation), light follows the selected Crux and one generation of children. Distant pearls remain interactive. Hover previews a single Crux and search lights the matching pearls. Projected labels give the current selection priority.
 
 **December 18 · Home route motion.** [Native navigation](docs/projects/home/design/motion.md#route-motion) now uses paired departure and arrival phases for pages and overlays. Files animates expansion, split, side changes and compact layouts. Preserve direct camera and divider input. [Parity](parity/features/home-navigation.json) verifies the Qt journey. Future motion choices can share this policy. No new user preference or mobile implementation shipped.
@@ -202,7 +204,7 @@
 
 ## Moods as 3D places
 
-**Plasma ambience · December 18.** Keep [Daniel’s choral pad reference](docs/projects/home/design/README.md#plasma-ambience) for the Garden soundscape. The recording is a listening reference.
+**Plasma ambience · December 18.** Keep [Daniel’s choral pad reference](docs/projects/home/design/README.md#plasma-ambience) for the Garden soundscape. The listening notes include a timed swell and recurring pitches from the December 18 clip. An original synthesis study remains open.
 
 **Concept · December 12, 2026.** A Mood could put the room around you inside a place. Show a real-time 3D environment behind the interface, with a soundscape, lighting, environmental effects and occasional events. A person could leave the TV and speakers on just to spend time there. Plasma takes its identity from the alien forest. These other settings are future ideas.
 
