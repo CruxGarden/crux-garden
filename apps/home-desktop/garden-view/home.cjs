@@ -27,8 +27,8 @@ function snapshot({ rows, revision, focus }) {
 }
 
 async function browserCommand(owner, input, tag) {
+  if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
   const state = await owner.request({ op: 'read' });
-  if (!input && tag === '"' + state.revision + '"') return [304];
   if (!input) return [200, snapshot(state)];
   if (['move', 'trash', 'restore', 'rename'].includes(input.op)) {
     // Re-resolve both ends against this revision. Restore never takes a
@@ -127,12 +127,60 @@ async function startHome(
       [readFileSync(join(runtime, 'web', file)), type],
     ]),
   );
-  const owner = await openFiles(runtime, directory, progress, access, demo);
+  // Let independent reads take turns between import operations. No concurrent
+  // graph writes, nested owner transactions or unsynchronized TEMP-table use.
+  let readers = null;
+  async function service() {
+    if (readers?.length) await readers.shift()();
+  }
+  const owner = await openFiles(
+    runtime,
+    directory,
+    progress,
+    access,
+    demo,
+    service,
+  );
   let tail = Promise.resolve();
   function run(task) {
     const reply = tail.then(task);
     tail = reply.catch(() => {});
     return reply;
+  }
+  function browse(task) {
+    if (!readers) return run(task);
+    if (readers.length >= 64)
+      return Promise.reject(Error('Too many pending reads.'));
+    return new Promise((resolve, reject) => {
+      readers.push(async () => {
+        try {
+          resolve(await task());
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+  }
+  function request(msg, signal) {
+    const task = () => owner.request(msg, signal);
+    if (
+      msg.op === 'read' ||
+      (msg.op === 'preview' && msg.windowed && msg.contentOnly)
+    )
+      return browse(task);
+    if (readers)
+      return Promise.resolve({ error: 'Finish the active import first.' });
+    if (!['inspect', 'migrate'].includes(msg.op)) return run(task);
+    readers = [];
+    return run(async () => {
+      try {
+        return await task();
+      } finally {
+        const remaining = readers;
+        readers = null;
+        for (const read of remaining) await read();
+      }
+    });
   }
   const key = randomBytes(32).toString('hex');
   let origin;
@@ -178,7 +226,8 @@ async function startHome(
         }
       } else if (req.method !== 'GET') return send(405);
       try {
-        const [status, data] = await run(async () => {
+        if (input && readers) return send(409);
+        const [status, data] = await (input ? run : browse)(async () => {
           const result = await browserCommand(
             owner,
             input,
@@ -206,8 +255,19 @@ async function startHome(
   }
   return {
     url: origin + '/#' + key,
-    request: (...args) => run(() => owner.request(...args)),
-    navigate: (packet) => run(() => owner.navigate(packet)),
+    request,
+    concurrent: true,
+    navigate: (packet) => {
+      if (['hello', 'open', 'map', 'atlasPreview'].includes(packet.op))
+        return browse(() => owner.navigate(packet));
+      if (readers)
+        return Promise.resolve({
+          v: 1,
+          id: packet.id,
+          result: { status: 'unavailable' },
+        });
+      return run(() => owner.navigate(packet));
+    },
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
       const closed = new Promise((resolve) => server.close(resolve));

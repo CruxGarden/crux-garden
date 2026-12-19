@@ -5,6 +5,28 @@ const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { openFiles } = require('./file-owner.cjs');
 const api = resolve(process.env.FILES_API || '../api/build/local-runtime');
+function packed(dir, hash, value) {
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'objects.db'), { fileMustExist: true });
+  try {
+    const key = Buffer.from(hash, 'hex');
+    if (value === undefined)
+      return db
+        .prepare('SELECT data FROM objects WHERE hash=?')
+        .pluck()
+        .get(key);
+    assert.equal(
+      db
+        .prepare('UPDATE objects SET data=? WHERE hash=?')
+        .run(Buffer.from(value), key).changes,
+      1,
+    );
+  } finally {
+    db.close();
+  }
+}
 function temp(t) {
   const base = fs.mkdtempSync(join(require('node:os').tmpdir(), 'files-test-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -378,11 +400,10 @@ test('a failed subtree copy leaves no partial copies or Trash entries', async (t
     .createHash('sha256')
     .update('Test content')
     .digest('hex');
-  const file = join(dir, 'objects', fingerprint);
-  const bytes = fs.readFileSync(file);
-  fs.writeFileSync(file, 'broken');
+  const bytes = packed(dir, fingerprint);
+  packed(dir, fingerprint, 'broken');
   const failure = await send('duplicate', 1, 6, true);
-  fs.writeFileSync(file, bytes);
+  packed(dir, fingerprint, bytes);
   assert.equal(failure.rows.length, 28);
   await restart();
   assert.equal(get(28), undefined);
@@ -586,14 +607,13 @@ test('Migrate verifies completed copies before importing remaining sources', asy
     .createHash('sha256')
     .update(files[0])
     .digest('hex');
-  const blob = join(dir, 'objects', key);
-  assert.equal(fs.readFileSync(blob, 'utf8'), files[0]);
-  fs.writeFileSync(blob, 'damaged');
+  assert.equal(packed(dir, key).toString(), files[0]);
+  packed(dir, key, 'damaged');
   await restart();
   const retry = await send('migrate', 1, null, true);
   assert.equal(retry.rows.length, 28);
   assert.equal(retry.migration.completed, 1);
-  fs.writeFileSync(blob, files[0]);
+  packed(dir, key, files[0]);
   fs.writeFileSync(files[1], 'replacement');
   const changed = await send('migrate', 1, null, true);
   assert.equal(changed.rows.length, 28);
@@ -1739,4 +1759,82 @@ test('a hard stop between inventory pages resumes the ordinary folder import exa
   assert.equal(imported.length, 520);
   assert.equal(fs.readdirSync(source).length, 520);
   assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+});
+
+test('large originals stream through import, duplicate, verified export and tamper detection', async (t) => {
+  const { dir, source, base, send, restart, get } = await setup(t);
+  const file = join(source, 'interview.wav'),
+    copy = join(source, 'second.wav');
+  // Over the old limit with a partial final chunk.
+  const length = 33 * 1024 ** 2 + 5;
+  const hash = require('node:crypto').createHash('sha256');
+  const fd = fs.openSync(file, 'wx');
+  try {
+    for (let i = 0; i < length; i += 1024 ** 2) {
+      const block = Buffer.alloc(
+        Math.min(1024 ** 2, length - i),
+        i / 1024 ** 2,
+      );
+      fs.writeFileSync(fd, block);
+      hash.update(block);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  const key = hash.digest('hex');
+  fs.copyFileSync(file, copy);
+  await send('inspect', 1, { urls: [url(file), url(copy)], folder: false });
+  await send('migrate', 1);
+  await restart();
+  assert.equal(get(27).size, length);
+  assert.equal(get(28).size, length);
+  await send('duplicate', 27, 6);
+  assert.deepEqual(fs.readdirSync(join(dir, 'objects')), [key]);
+  const dest = join(base, 'export.wav');
+  await send('export', 29, url(dest));
+  const {
+    hashFile,
+  } = require('../../../packages/migration-engine/src/files.ts');
+  assert.equal(await hashFile(dest, () => {}), key);
+  const bad = fs.openSync(join(dir, 'objects', key), 'r+');
+  fs.writeSync(bad, Buffer.from([99]), 0, 1, length - 1);
+  fs.closeSync(bad);
+  await send('export', 28, url(join(base, 'bad')), true);
+  assert.equal(fs.existsSync(join(base, 'bad')), false);
+  await send('duplicate', 28, 6, true);
+  assert.equal(get(30), undefined);
+});
+test('packed object boundary and old loose bytes survive upgrade, missing pack fails closed', async (t) => {
+  const { blobStore, packLimit } = require('./object-store.cjs');
+  const dir = temp(t);
+  fs.mkdirSync(join(dir, 'objects'));
+  fs.writeFileSync(join(dir, 'files.version'), '1');
+  const hash = (b) =>
+    require('node:crypto').createHash('sha256').update(b).digest('hex');
+  const prior = Buffer.from('original v1'),
+    small = Buffer.alloc(packLimit),
+    large = Buffer.alloc(packLimit + 1);
+  fs.writeFileSync(join(dir, 'objects', hash(prior)), prior);
+  let store = blobStore(api, dir, '1');
+  try {
+    assert.deepEqual(await store.read(hash(prior)), prior);
+    await store.write(hash(prior), prior);
+    assert.equal(fs.readFileSync(join(dir, 'files.version'), 'utf8'), '1');
+    for (const bytes of [small, small, large])
+      await store.write(hash(bytes), bytes);
+  } finally {
+    store.close();
+  }
+  assert.equal(fs.readFileSync(join(dir, 'files.version'), 'utf8'), '2');
+  assert.deepEqual(packed(dir, hash(small)), small);
+  assert.equal(packed(dir, hash(large)), undefined);
+  store = blobStore(api, dir, '2');
+  try {
+    for (const bytes of [prior, small, large])
+      assert.deepEqual(await store.read(hash(bytes)), bytes);
+  } finally {
+    store.close();
+  }
+  fs.renameSync(join(dir, 'objects.db'), join(dir, 'backup'));
+  assert.throws(() => blobStore(api, dir, '2'), /missing/);
 });

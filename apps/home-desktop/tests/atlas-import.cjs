@@ -157,6 +157,11 @@ async function verify() {
       'tools/home-runtime/node_modules/@cruxgarden/local-api',
   );
   const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  const store = require('../garden-view/object-store.cjs').blobStore(
+    api,
+    dir,
+    fs.readFileSync(join(dir, 'files.version'), 'utf8'),
+  );
   try {
     const summary =
       await db.get(`SELECT count(*) n,count(distinct json_extract(meta,'$.files.source')) paths
@@ -197,7 +202,7 @@ async function verify() {
         const source = fs.readFileSync(join(root, ...path));
         const hash = createHash('sha256').update(source).digest('hex');
         assert.equal(hash, file.sha256);
-        assert.ok(source.equals(fs.readFileSync(join(dir, 'objects', hash))));
+        assert.ok(source.equals(await store.read(hash)));
         count++;
         bytes += source.length;
       }
@@ -213,6 +218,7 @@ async function verify() {
       'bytes',
     );
   } finally {
+    store.close();
     await db.close();
   }
   const startup = performance.now();

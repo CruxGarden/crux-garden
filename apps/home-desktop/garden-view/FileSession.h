@@ -18,7 +18,7 @@ class FileSession final : public QObject {
     QByteArray buffer;
     QString directory;
     QLockFile lock;
-    bool pending = false;
+    bool pending = false, importing = false;
     QString migrationRevision, lastRevision;
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
@@ -48,8 +48,10 @@ public:
                     emit progress(reply.object()["done"].toInt(),reply.object()["total"].toInt());
                     continue;
                 }
-                pending = false;
-                migrationRevision.clear();
+                if (reply.object().contains("importResult")) {
+                    importing = false;
+                    migrationRevision.clear();
+                } else pending = false;
                 if (!reply.isObject()) emit failed();
                 else {
                     const auto revision = reply.object()["revision"].toString();
@@ -145,16 +147,22 @@ public:
     }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
+        const auto op=request.value("op").toString();
+        if (importing && op!="read" && op!="preview") return false;
+        const bool background=op=="inspect" || op=="migrate";
+        if (background) request.insert("background",true);
         request.insert("windowed",true);
         auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
-        pending=child.write(data)==data.size();
-        if (pending && request.value("op").toString()=="migrate")
-            migrationRevision=request.value("revision").toString();
-        return pending;
+        if (child.write(data)!=data.size()) return false;
+        if (background) {
+            importing=true;
+            if (op=="migrate") migrationRevision=request.value("revision").toString();
+        } else pending=true;
+        return true;
     }
     // One-way control. The original migrate request still owns the only reply.
     Q_INVOKABLE bool pauseMigration() {
-        if (!pending || migrationRevision.isEmpty() || child.state()!=QProcess::Running) return false;
+        if (!importing || migrationRevision.isEmpty() || child.state()!=QProcess::Running) return false;
         const auto data=QJsonDocument(QJsonObject{{"op","pause"},{"revision",migrationRevision}})
                             .toJson(QJsonDocument::Compact)+'\n';
         return child.write(data)==data.size();

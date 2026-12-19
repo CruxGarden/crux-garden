@@ -20,7 +20,7 @@ cp "$runtime"/{LICENSE,package.json,provenance.json} "$service/"
 ditto "$runtime/dist" "$service/dist"
 cp "$nodebin" "$service/node"
 cp "$license" "$service/LICENSE-Node"
-cp apps/home-desktop/garden-view/{sample.json,file-owner.cjs,migrate.cjs,home-graph.cjs,map-window.cjs,atlas-pages.cjs,files-page.cjs,edit-context.cjs,library-search.cjs} "$service/apps/home-desktop/garden-view/"
+cp apps/home-desktop/garden-view/{sample.json,file-owner.cjs,object-store.cjs,migrate.cjs,home-graph.cjs,map-window.cjs,atlas-pages.cjs,files-page.cjs,edit-context.cjs,library-search.cjs} "$service/apps/home-desktop/garden-view/"
 cp packages/migration-engine/src/files.ts "$service/packages/migration-engine/src/"
 (
   cd "$service"

@@ -299,7 +299,12 @@ Cruxes with the original bytes. Checkpoints reserve identities and verify the
 stored bytes before advancing. Starting the copy clears session Undo and Redo.
 Nothing permanently empties Trash here.
 
-Choose **Pause after this item** to finish the current entry and stop before
+Review and transfer run in the background. Browse Files and Atlas, search,
+or preview an existing item. Changes are blocked while importing. The new
+items appear after a pause, failure or completion. Reopen Files to see a
+review or pause control after navigating away.
+
+Choose **Pause** to finish the current entry and stop before
 the next one. If the final entry is already underway, the transfer finishes.
 Choose **Resume** to continue or **Keep completed copies** to end the job
 and discard its private staging files. Originals stay in place.
@@ -321,7 +326,7 @@ reserves new identities.
 
 Use test copies. **Import folder** walks an entire tree. **Import files**
 accepts up to 500 individual files from one directory. The current review
-limits are 32 MiB per file and 1 TiB per job. The desktop profile counts
+limits are 256 GiB per file and 1 TiB per job. A large file resumes from its beginning. The desktop profile counts
 up to 250,000 entries including the Files root, folders and Trash. Empty
 folders, links, attributes, resource forks and permissions are outside this
 preview. Folder import skips dot-prefixed entries before descending into them.
@@ -410,7 +415,17 @@ The harness pins a disposable profile and adds measurement commands. It uses the
 
 After verification, optionally run `node apps/home-desktop/tests/atlas-import.cjs "$trial" bulk` on a disposable fixture. It moves, duplicates and trashes 96 files, undoes the operations and reopens the database. The duplicate records remain in Trash. The Home build applies a [small API extension](../../tools/home-runtime/batch-trash.patch) to verified private copies of two pinned modules. It checks protected references together before grouped Trash writes in the same owner transaction. The original package remains untouched. Retire the patch when the upstream API supplies a batch command.
 
-On macOS a regular profile lives in `~/Library/Application Support/Crux Garden Home/Home-v1/`. `files.db` stores the library and its content references. The `objects/` directory holds hash-named content and manifests. Import copies originals. Use **Export copy** to retrieve named files. Close Home and back up the whole profile together. Editing or deleting individual objects can break multiple files or versions.
+On macOS a regular profile lives in `~/Library/Application Support/Crux Garden Home/Home-v1/`. `files.db` stores the library and its content references. New objects up to 64 KiB go into `objects.db`. Larger objects and existing loose data live in `objects/`. Files over 1 MiB stream in 1 MiB chunks. **Back up the closed profile before trying this build.** Its first new packed write upgrades an existing profile to version 2. Older builds cannot open that profile. Existing objects stay in place. See [storage and recovery](../../docs/adr/0105-home-storage.md). Import copies originals. Use **Export copy** to retrieve named files. Close Home and back up the whole profile together. Editing or deleting individual objects can break multiple files or versions.
+
+### Testing mixed media
+
+See the [import readiness report](../../docs/projects/home/import-readiness.md). The [media exercise](../../tools/home-runtime/library-load.cjs) measures reads through the bundled service while importing. Use a small generated fixture with visible regular files and enough free space for copies and one additional export. The first mode exports and hashes every file after reopening. The second copies the closed, packed 100K fixture from the previous section into temporary storage, imports media and checks the new folder. Both modes remove their temporary profiles. Use the built runtime with the [streaming patch](../../tools/home-runtime/stream-import.patch).
+
+```sh
+export HOME_RUNTIME="$out/kit/src/runtime"
+node --jitless tools/home-runtime/library-load.cjs "$media"
+node --jitless tools/home-runtime/library-load.cjs "$media" "$trial"
+```
 
 ### Navigate by tag
 

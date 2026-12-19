@@ -27,7 +27,7 @@ Rectangle {
     readonly property real paneSide: sideMotion.progress
     function goBack() { files.up() }
     function checkShortcut() {
-        if (files.busy) return "waiting"
+        if (files.busy || files.importing) return "waiting"
         if (files.gyroLimit==="off") return !files.searching && files.notice.includes("off") ? "ok" : "Gyro Off"
         return files.searching && files.items[0]===29 ? "ok" : "Find from Gyro failed"
     }
@@ -395,7 +395,7 @@ Rectangle {
     // Exercised only by --files-check with a disposable owner and fixture.
     property int checkStep:0
     function checkFiles() {
-        if (files.busy) return "waiting"
+        if (files.busy || files.importing) return "waiting"
         if (files.offline || !files.revision) return "No service"
         switch (checkStep++) {
         case 0: files.apply("create",1,{title:"Test",description:"Seed"},-1); break

@@ -31,13 +31,13 @@ function nameOf(value) {
   );
   return value.trim();
 }
-function put(path, bytes) {
+function put(path, bytes, file) {
   return {
     put: {
       id: randomUUID(),
       path,
-      fingerprint: hash(bytes),
-      size: bytes.length,
+      fingerprint: file?.sha256 ?? hash(bytes),
+      size: file?.size ?? bytes.length,
       mimeType: 'application/octet-stream',
       encoding: 'binary',
       mode: 0o644,
@@ -46,49 +46,14 @@ function put(path, bytes) {
     bytes,
   };
 }
-function blobStore(folder) {
-  const location = (key) => {
-    requireOk(/^[a-f0-9]{64}$/.test(key));
-    return path.join(folder, key);
-  };
-  return {
-    async read(key) {
-      try {
-        const bytes = fs.readFileSync(location(key));
-        requireOk(
-          hash(bytes) === key,
-          'A stored file failed its integrity check.',
-        );
-        return bytes;
-      } catch (e) {
-        if (e.code === 'ENOENT') return null;
-        throw e;
-      }
-    },
-    async publish(key, tmp) {
-      requireOk(hash(fs.readFileSync(tmp)) === key);
-      if (await this.read(key)) fs.rmSync(tmp, { force: true });
-      else fs.renameSync(tmp, location(key));
-    },
-    async write(key, bytes) {
-      requireOk(hash(bytes) === key);
-      if (await this.read(key)) return;
-      const tmp = path.join(folder, randomUUID());
-      try {
-        fs.writeFileSync(tmp, bytes, { flag: 'wx', mode: 0o600, flush: true });
-        fs.renameSync(tmp, location(key));
-      } finally {
-        fs.rmSync(tmp, { force: true });
-      }
-    },
-  };
-}
+const { blobStore, mark, streamLimit } = require('./object-store.cjs');
 async function openFiles(
   runtime,
   dir,
   progress = () => {},
   gyroLimit = () => 'off',
   demo = true,
+  service,
 ) {
   // The profile location can vary for isolated tests, never the storage policy.
   const capacity = 250_000;
@@ -105,16 +70,16 @@ async function openFiles(
   }
   const state = fs.readFileSync(marker, 'utf8');
   requireOk(
-    state === 'creating' || (state === '1' && fs.existsSync(filename)),
+    state === 'creating' ||
+      (['1', '2'].includes(state) && fs.existsSync(filename)),
     'The database is missing or incompatible.',
   );
-  const folder = path.join(dir, 'objects');
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const store = blobStore(folder);
+  let store;
   const db = await (fs.existsSync(filename)
     ? LocalGraphRuntime.open(filename)
     : LocalGraphRuntime.create(filename));
   try {
+    store = blobStore(runtime, dir, state);
     const homeId = (await db.enterLocalGarden()).id;
     const settings = Object.fromEntries(
       (await db.listSettings()).map((x) => [x.key, x.value]),
@@ -155,7 +120,7 @@ async function openFiles(
           },
         });
       }
-      fs.writeFileSync(marker, '1', { flush: true });
+      mark(dir);
     }
     const accessKey = 'files:gyro:1';
     const levels = ['off', 'search', 'drafts'];
@@ -223,6 +188,9 @@ async function openFiles(
       ));
     }
     let paged = await largeCollection();
+    // Freeze the existing library until the writer reaches a pause, failure or
+    // completion. The only changes before this boundary are append-only.
+    let visibleUntil;
     const contentIndex = contentSearch(db, new FileManifest(store));
     async function projection() {
       indexed ??= await atlasPages(db, scope, shell, contentIndex);
@@ -254,8 +222,14 @@ async function openFiles(
       let raw =
         subset?.raw ??
         (await db.all(
-          'SELECT id,title,description,meta,kind,deleted FROM cruxes WHERE author_id=? AND home_id=? AND kind IN (?,?) ORDER BY rowid',
-          [scope.authorId, scope.homeId, 'garden', 'page'],
+          'SELECT id,title,description,meta,kind,deleted FROM cruxes WHERE author_id=? AND home_id=? AND kind IN (?,?) AND rowid<=? ORDER BY rowid',
+          [
+            scope.authorId,
+            scope.homeId,
+            'garden',
+            'page',
+            visibleUntil ?? Number.MAX_SAFE_INTEGER,
+          ],
         ));
       if (shell) {
         raw = raw.filter(
@@ -475,7 +449,7 @@ async function openFiles(
             // giving the clone a fresh file identity and independent head.
             const expected = await fileContent.head(r.id);
             requireOk(expected, 'The original file has no content head.');
-            const file = await fileContent.read(
+            const file = await fileContent.lookup(
               { cruxId: r.id, expected, path: r.file },
               store,
             );
@@ -590,7 +564,12 @@ async function openFiles(
         inverse = { op, id, value: prior.text };
       } else if (op === 'export') {
         requireOk(r.file, 'No downloadable file.');
-        const bytes = await content(id);
+        const expected = await db.fileContentHead(id);
+        const { entry } = await db.lookupFileContent(
+          { cruxId: id, expected, path: r.file },
+          store,
+        );
+        requireOk(entry, 'Missing stored file.');
         const target = fileURLToPath(value);
         const dest = path.join(
           fs.realpathSync(path.dirname(target)),
@@ -602,15 +581,19 @@ async function openFiles(
         );
         const tmp = path.join(path.dirname(dest), '.crux-' + randomUUID());
         try {
-          fs.writeFileSync(tmp, bytes, {
-            flag: 'wx',
-            mode: 0o600,
-            flush: true,
-          });
-          requireOk(
-            hash(fs.readFileSync(tmp)) === hash(bytes),
-            'Copy verification failed.',
-          );
+          if (entry.size > streamLimit) await store.exportCopy(entry, tmp);
+          else {
+            const bytes = await content(id);
+            fs.writeFileSync(tmp, bytes, {
+              flag: 'wx',
+              mode: 0o600,
+              flush: true,
+            });
+            requireOk(
+              hash(fs.readFileSync(tmp)) === hash(bytes),
+              'Copy verification failed.',
+            );
+          }
           fs.linkSync(tmp, dest);
         } finally {
           fs.rmSync(tmp, { force: true });
@@ -772,7 +755,11 @@ async function openFiles(
           error: 'The folder changed. Reopen Files to try again.',
         };
       }
-      if (paged && msg.op === 'preview' && msg.contentOnly) {
+      if (
+        (paged || (shell && service)) &&
+        msg.op === 'preview' &&
+        msg.contentOnly
+      ) {
         try {
           const atlas = await projection();
           requireOk(msg.revision === revision && (await atlas.visible(msg.id)));
@@ -946,6 +933,7 @@ async function openFiles(
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
+          if (service && scoped) dropModel();
           staged = await migration.inspect(
             dir,
             msg.value.urls,
@@ -953,6 +941,7 @@ async function openFiles(
             msg.id,
             capacity - (await size()),
             progress,
+            service,
           );
         } else if (msg.op === 'cancel') {
           await db.removeSetting(migration.key);
@@ -966,16 +955,27 @@ async function openFiles(
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;
-          const finished = await migration.transfer({
-            job,
-            db,
-            dir,
-            scope,
-            store,
-            put,
-            progress,
-            signal,
-          });
+          if (service) {
+            if (scoped) dropModel();
+            if (shell) await projection();
+            visibleUntil = (await db.get('SELECT max(rowid) n FROM cruxes')).n;
+          }
+          let finished;
+          try {
+            finished = await migration.transfer({
+              job,
+              db,
+              dir,
+              scope,
+              store,
+              put,
+              progress,
+              signal,
+              service,
+            });
+          } finally {
+            visibleUntil = undefined;
+          }
           focus = job.destination;
           if (finished) pending = staged = null;
         } else if (pending || staged)
@@ -1136,7 +1136,12 @@ async function openFiles(
         }
         return reply({ revision, detail });
       }
-      if (op === 'map' && (paged || advanced(packet.query))) {
+      if (
+        op === 'map' &&
+        (paged ||
+          (visibleUntil !== undefined && packet.windowed) ||
+          advanced(packet.query))
+      ) {
         const atlas = await projection();
         if (typeof packet.query === 'string')
           return reply({
@@ -1282,6 +1287,19 @@ async function openFiles(
       );
       if (page.status !== 'ready' || page.chain[0]?.id !== homeId)
         return unavailable();
+      // The navigation API resolves authorization and ancestry against the
+      // live graph. Page only the membership that existed at import start.
+      if (visibleUntil !== undefined && !page.cruxId) {
+        const children = await db.all(
+          `SELECT c.id,c.slug,c.title,c.kind
+         FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id
+         WHERE n.parent=? AND n.version=0 AND c.id>? AND c.rowid<=?
+         ORDER BY c.id LIMIT 5`,
+          [page.garden.id, after ?? '', visibleUntil],
+        );
+        page.items = children.slice(0, 4);
+        page.next = children.length > 4 ? page.items[3].id : null;
+      }
       const destination = builtins.get(page.item.id);
       if (destination) page.item.title = destination.title;
       let item = rowIds ? rows[byId(page.item.id)] : null;
@@ -1318,8 +1336,21 @@ async function openFiles(
         type: item.type,
       });
     }
-    return { request, navigate, gyro, close: () => db.close() };
+    return {
+      currentRevision: () => revision,
+      request,
+      navigate,
+      gyro,
+      close: async () => {
+        try {
+          await db.close();
+        } finally {
+          store.close();
+        }
+      },
+    };
   } catch (e) {
+    store?.close();
     await db.close();
     throw e;
   }
@@ -1328,7 +1359,9 @@ async function serve(owner) {
   // Keep a single writer. A one-way pause may arrive before the current
   // request replies, even in the same input chunk as the migrate command.
   const lines = createInterface({ input: process.stdin });
-  let transfer, failure;
+  let transfer,
+    failure,
+    importing = false;
   let response = Promise.resolve();
   try {
     for await (const line of lines) {
@@ -1338,7 +1371,18 @@ async function serve(owner) {
           transfer.control.abort();
         continue;
       }
-      await response;
+      // Qt sends only one foreground Files command, separately from the
+      // tagged import reply. Navigation already has its own request IDs.
+      if (
+        !importing ||
+        !owner.concurrent ||
+        !(
+          msg.navigation ||
+          msg.op === 'read' ||
+          (msg.op === 'preview' && msg.contentOnly && msg.windowed)
+        )
+      )
+        await response;
       if (failure) break;
       if (msg.navigation && owner.navigate) {
         const navigation = await owner.navigate(msg.navigation).catch(() => ({
@@ -1355,11 +1399,19 @@ async function serve(owner) {
         );
         continue;
       }
+      if (importing && owner.concurrent) {
+        const read = await owner.request(msg);
+        process.stdout.write(JSON.stringify(read) + '\n');
+        continue;
+      }
+      importing = msg.op === 'inspect' || msg.op === 'migrate';
       if (msg.op === 'migrate')
         transfer = { revision: msg.revision, control: new AbortController() };
       response = owner
         .request(msg, transfer?.control.signal)
         .then((reply) => {
+          if (importing && msg.background) reply.importResult = msg.op;
+          importing = false;
           transfer = undefined;
           process.stdout.write(JSON.stringify(reply) + '\n');
         })

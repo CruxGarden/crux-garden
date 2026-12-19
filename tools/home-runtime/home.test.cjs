@@ -718,3 +718,145 @@ test('bulk Trash rejects the entire selection for protected entries, history or 
   await trash(a, c);
   assert.equal(await count(), 2);
 });
+
+test('readers keep their revision through review and copy while writes are refused', async (t) => {
+  const base = fs.mkdtempSync(join(tmpdir(), 'library-read-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const dir = join(base, 'profile'),
+    source = join(base, 'sample');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(source);
+  for (let i = 0; i < 520; i++)
+    fs.writeFileSync(join(source, i + '.md'), 'note ' + i);
+  const observed = {};
+  let home, root, revision;
+  const progress = (done, total) => {
+    const stage = total ? 'copy' : 'review';
+    if (observed[stage]) return;
+    const url = new URL(home.url);
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + url.hash.slice(1),
+    };
+    const request = () => fetch(url.origin + '/api/files', { headers });
+    observed[stage] = Promise.all([
+      home.navigate({ v: 1, id: 10, op: 'map', focus: root, windowed: true }),
+      home.navigate({ v: 1, id: 11, op: 'open', gardenId: root }),
+      home.request({ op: 'read', windowed: true, shelf: { id: root } }),
+      request().then((r) => r.json()),
+      home.request({
+        op: 'create',
+        id: root,
+        revision,
+        value: { title: 'Blocked', garden: true },
+      }),
+      fetch(url.origin + '/api/files', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ op: 'trash' }),
+      }),
+    ]);
+  };
+  home = await startHome(runtime, dir, { progress });
+  try {
+    const first = await home.request({ op: 'read', windowed: true });
+    root = first.rows[0].id;
+    revision = first.revision;
+    for (const [op, stage] of [
+      ['inspect', 'review'],
+      ['migrate', 'copy'],
+    ]) {
+      const response = await home.request({
+        op,
+        revision,
+        id: root,
+        windowed: true,
+        value: {
+          folder: true,
+          urls: [require('node:url').pathToFileURL(source).href],
+        },
+      });
+      assert.ifError(response.error);
+      const [map, opened, files, web, write, post] = await observed[stage];
+      for (const view of [map.result, opened.result, files, web])
+        assert.equal(view.revision, revision);
+      assert.equal(opened.result.items.length, 0);
+      assert.equal(files.rows.length, 1);
+      assert.equal(web.items.length, 1);
+      assert.ok(!map.result.nodes.some((n) => n.title === 'sample'));
+      assert.match(write.error, /active import/);
+      assert.equal(post.status, 409);
+      revision = response.revision;
+    }
+    const final = await home.request({ op: 'read', windowed: true });
+    assert.equal(final.rows.length, 522);
+    assert.equal(final.migration, null);
+  } finally {
+    await home.close();
+  }
+});
+
+test(
+  'the packaged Qt pipe serves Atlas and Files before the transfer reply, and still pauses',
+  { timeout: 30000 },
+  async (t) => {
+    const base = fs.mkdtempSync(join(tmpdir(), 'library-pipe-'));
+    const dir = join(base, 'profile'),
+      source = join(base, 'media');
+    fs.mkdirSync(dir);
+    fs.mkdirSync(source);
+    for (let i = 0; i < 128; i++)
+      fs.writeFileSync(join(source, i + '.txt'), 'file ' + i);
+    const child = require('node:child_process').spawn(
+      process.execPath,
+      ['--jitless', join(runtime, 'home.cjs'), dir, 'off', 'home'],
+      { stdio: ['pipe', 'pipe', 'ignore'] },
+    );
+    t.after(async () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        const ended = require('node:events').once(child, 'close');
+        child.stdin.end();
+        await ended;
+      }
+      fs.rmSync(base, { recursive: true, force: true });
+    });
+    const replies = require('node:readline')
+      .createInterface({ input: child.stdout })
+      [Symbol.asyncIterator]();
+    const send = (msg) =>
+      child.stdin.write(JSON.stringify({ ...msg, windowed: true }) + '\n');
+    async function read() {
+      for (;;) {
+        const line = await replies.next();
+        assert.ok(!line.done);
+        const packet = JSON.parse(line.value);
+        if (!('done' in packet || 'web' in packet)) return packet;
+      }
+    }
+    send({ op: 'read' });
+    const first = await read(),
+      id = first.rows[0].id;
+    send({
+      op: 'inspect',
+      id,
+      background: true,
+      revision: first.revision,
+      value: {
+        folder: true,
+        urls: [require('node:url').pathToFileURL(source).href],
+      },
+    });
+    const plan = await read();
+    assert.equal(plan.importResult, 'inspect');
+    const revision = plan.revision;
+    send({ op: 'migrate', id, background: true, revision });
+    send({ navigation: { op: 'map', id: 8, v: 1, windowed: true, focus: id } });
+    send({ op: 'read', revision });
+    assert.equal((await read()).navigation.result.revision, revision);
+    assert.equal((await read()).revision, revision);
+    send({ op: 'pause', revision });
+    const paused = await read();
+    assert.equal(paused.importResult, 'migrate');
+    assert.ok(paused.migration.completed < paused.migration.total);
+  },
+);

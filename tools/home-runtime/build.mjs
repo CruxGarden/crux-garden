@@ -34,11 +34,15 @@ const common = {
 };
 // Temporary Home extension to the pinned local API. Patch private copies
 // only, retaining the package's imports and original dependency provenance.
-const patch = join(import.meta.dirname, 'batch-trash.patch');
+const patches = ['batch-trash.patch', 'stream-import.patch'].map((name) =>
+  join(import.meta.dirname, name),
+);
 const scratch = mkdtempSync(join(tmpdir(), 'home-runtime-'));
 const overrides = new Map();
 try {
   for (const name of [
+    'graph-runtime.js',
+    'file-manifest.js',
     'crux-lifecycle.repository.js',
     'crux-lifecycle.service.js',
   ]) {
@@ -51,20 +55,24 @@ try {
     cpSync(file, join(scratch, name));
     overrides.set(file, join(scratch, name));
   }
-  execFileSync('git', ['apply', '--no-index', patch], { cwd: scratch });
+  for (const patch of patches)
+    execFileSync('git', ['apply', '--no-index', patch], { cwd: scratch });
   for (const [file, copy] of overrides)
     overrides.set(file, readFileSync(copy, 'utf8'));
-  cpSync(patch, join(out, 'batch-trash.patch'));
+  for (const patch of patches) cpSync(patch, join(out, basename(patch)));
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
 const backend = await build({
   plugins: [
     {
-      name: 'home-batch-trash',
+      name: 'home-local-api',
       setup(builder) {
         builder.onLoad(
-          { filter: /crux-lifecycle\.(repository|service)\.js$/ },
+          {
+            filter:
+              /(crux-lifecycle\.(repository|service)|graph-runtime|file-manifest)\.js$/,
+          },
           ({ path }) =>
             overrides.has(path)
               ? { contents: overrides.get(path), loader: 'js' }

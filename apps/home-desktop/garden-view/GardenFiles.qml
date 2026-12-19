@@ -33,7 +33,7 @@ Item {
     Timer {
         id:refreshPage; interval:ui.scan?12:150
         onTriggered: {
-            if ((!ui.page && !filters.filtering) || ui.offline || ui.job || !ui.visible || ui.draftToken) return
+            if ((!ui.page && !filters.filtering) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return
             if (ui.busy) {restart(); return}
             ui.loadPage(host.currentId,0)
         }
@@ -91,7 +91,7 @@ Item {
     property int anchorItem:-1
     property string batchOp:""
     property string pendingRequest:""
-    readonly property bool canSelect:!fixedClock && paneShown && !busy && !offline && !searching && !favorites && !trash && items.length>0
+    readonly property bool canSelect:!fixedClock && paneShown && !importing && !busy && !offline && !searching && !favorites && !trash && items.length>0
     function finishSelection() {
         selecting=false
         selection=[]
@@ -129,7 +129,7 @@ Item {
     function closeDraft() { sheet.close() }
     property var collection:null
     function openCollection(app) {
-        if (offline || editing || job) return
+        if (offline || editing || (job && !importing)) return
         if (host.expanded) host.showCrux(false)
         setMode(small?0:1)
         visit(0)
@@ -137,12 +137,12 @@ Item {
     }
     function revealInGarden() {
         const row=rows[chosen]
-        if (!row || busy || offline || job || !host.embedded || Lib.hidden(rows,chosen)) return
+        if (!row || busy || offline || (job && !importing) || !host.embedded || Lib.hidden(rows,chosen)) return
         host.revealRequested(row.id,!!row.garden)
     }
     property string destination: ""
     function openDestination(id) {
-        if (offline || editing || job) return
+        if (offline || editing || (job && !importing)) return
         if (busy || externalChange) { destination=id; return }
         const index=rows.findIndex(row=>row.id===id)
         if (page && index<0) {
@@ -160,7 +160,7 @@ Item {
         if (!request && collection && !editing) selected()
         if (!request || offline) return
         if (busy) { pendingRequest=request; return }
-        if (job || editing || host.expanded) return
+        if (job || importing || editing || host.expanded) return
         apply("gyro",0,request)
     }
     property string gyroAccess:"off"
@@ -182,10 +182,16 @@ Item {
             titleInput.text=reply.title
         }
     }
+    // Import has its own reply. Browsing retains the single foreground slot.
+    property string importOp:""
+    readonly property bool importing: importOp!==""
+    property string importStatus:""
+    property var deferredImport:null
     property bool busy:false
+    onVisibleChanged: if (visible && job && !importing && !busy) review.open()
     property bool pausing:false
     function pauseMigration() {
-        if (!busy || command!=="migrate" || pausing || offline) return
+        if (importOp!=="migrate" || pausing || offline) return
         pausing=fileSession.pauseMigration()
         if (!pausing) notice="Couldn’t request a pause. Try again."
     }
@@ -243,8 +249,8 @@ Item {
     }
     function unavailable() {
         if (offline) return
-        const interrupted=busy && revision!==""
-        busy=false; offline=true; pausing=false
+        const interrupted=(busy || importing) && revision!==""
+        busy=false; importOp=""; offline=true; pausing=false
         canUndo=false; canRedo=false
         notice=interrupted ? "Files stopped before confirming. Quit and reopen the app to check what was saved before trying again."
               : revision ? "Files stopped. Quit and reopen the app to reconnect."
@@ -287,6 +293,7 @@ Item {
     function undo() { if (canUndo) apply("undo",folder,null,-1) }
     function apply(op,i,value,focus) {
         if (busy || offline || !rows[i]) return
+        if (importing && op!=="read" && op!=="preview") { toast("Files are read-only during import"); return }
         dismiss.stop()
         notice=""
         if (fixedClock) {
@@ -305,11 +312,17 @@ Item {
                    expectedParent:i?rows[rows[i].parent].id:""}
         if (page) msg.shelf=scope(remembered>=0 ? rows[remembered]?.id : "",page.start)
         if (op==="preview") msg.contentOnly=true
+        if (op==="inspect" || op==="migrate") {
+            importOp=op
+            importStatus=op==="inspect"?"Reviewing files…":"Verifying files…"
+            busy=false
+            review.close()
+        }
         if (!fileSession.send(msg)) unavailable()
     }
     // Never replace an open draft. The owner checks its original revision on save.
     property bool externalChange:false
-    readonly property bool canRefresh:externalChange && !busy && !offline && !sheet.visible && !job && !review.visible && !selecting
+    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && !sheet.visible && !job && !review.visible && !selecting
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -319,10 +332,23 @@ Item {
         target:host.navigator?null:fileSession
         function onChanged(){ui.externalChange=true}
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
-        function onProgress(done,total){ui.notice=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
+        function onProgress(done,total){ui.importStatus=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
         function onResult(reply) {
+            if (reply.importResult) {
+                if (ui.busy) { ui.deferredImport=reply; return }
+                ui.importOp=""
+                ui.command=reply.importResult
+                ui.importStatus=""
+            } else if (ui.deferredImport) {
+                // Completion wins over a last in-flight page or preview.
+                reply=ui.deferredImport
+                ui.deferredImport=null
+                ui.importOp=""
+                ui.command=reply.importResult
+                ui.importStatus=""
+            }
             ui.busy=false
-            ui.pausing=false
+            if (!ui.importing) ui.pausing=false
             if (ui.command==="folders") {
                 if (reply.error) { sheet.close(); ui.toast(reply.error); ui.externalChange=true }
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
@@ -418,11 +444,12 @@ Item {
                 ui.destination=""
                 Qt.callLater(()=>ui.openDestination(target))
             }
+            if (ui.importing) return
             ui.job=reply.migration || null
             ui.notice=""
             if (ui.job) {
                 if (reply.error) ui.notice=reply.error
-                if (!review.visible) review.open()
+                if (ui.visible && !review.visible) review.open()
                 return
             }
             if (reply.error) {
@@ -450,7 +477,7 @@ Item {
         }
     }
     function menu(name,i) {
-        if (busy || offline) return
+        if (busy || offline || importing) return
         notice=""
         subject=i; dialog=name; picker=0
         directory=null
@@ -490,7 +517,7 @@ Item {
                           type:dialog==="New folder"?"":"Note",description:noteInput.text,art:12},-1)
     }
     function paste() {
-        if (!clipboard || busy || offline) return
+        if (!clipboard || busy || offline || importing) return
         command=cutting?"move":"duplicate"
         busy=true
         remembered=cutting?folder:-1
@@ -571,7 +598,7 @@ Item {
 
     DropArea {
         anchors.fill:parent
-        enabled:fileMode && !fixedClock && !ui.busy && !ui.offline && !ui.editing && !ui.selecting && !ui.trash && !ui.searching && !ui.favorites && !host.expanded
+        enabled:fileMode && !fixedClock && !ui.busy && !ui.importing && !ui.offline && !ui.editing && !ui.selecting && !ui.trash && !ui.searching && !ui.favorites && !host.expanded
         onEntered:drag=>{
             drag.accepted=drag.hasUrls && (drag.supportedActions & Qt.CopyAction) !== 0 &&
                 Array.from(drag.urls).every(url=>url.toString().startsWith("file:"))
@@ -661,15 +688,15 @@ Item {
                 vector:"M15 5 L8 12 L15 19"; hint:"Back"; onClicked:ui.up()
             }
             Btn {
-                id:more; visible:!ui.selecting; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
+                id:more; visible:!ui.selecting && !ui.importing; vector:"M4 12h.5 M12 12h.5 M20 12h.5"; hint:"More actions"
                 onClicked:ui.menu("Options",ui.folder)
             }
-            Btn { visible:!ui.selecting; vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
+            Btn { visible:!ui.selecting && !ui.importing; vector:"M12 4v16 M4 12h16"; hint:"Add"; active:true; onClicked:ui.menu("New",ui.folder) }
         }
         Row {
             anchors.right:parent.right; anchors.rightMargin:pane.margin; y:bar.y; spacing:5
             visible:!ui.selecting
-            Btn { visible:ui.canUndo && pane.width>440; vector:"M4 12a8 8 0 1 1 2 6 M4 5v7h7"; hint:"Undo"; onClicked:ui.undo() }
+            Btn { visible:!ui.importing && ui.canUndo && pane.width>440; vector:"M4 12a8 8 0 1 1 2 6 M4 5v7h7"; hint:"Undo"; onClicked:ui.undo() }
             Btn { text:ui.small?"Map":ui.mapShown?"Expand":"Split"; onClicked:ui.setMode(ui.small?2:ui.mapShown?0:1) }
         }
         Ink {
@@ -1168,15 +1195,37 @@ Item {
                 onClicked:ui.apply("migrate",ui.folder,null)
             }
             Btn {
-                enabled:!ui.offline && !ui.pausing && (!ui.busy || ui.command==="migrate")
+                enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
-                text:ui.pausing?"Pausing…":ui.busy?"Pause after this item":ui.job?.started?"Keep completed copies":"Cancel"
-                onClicked:ui.busy?ui.pauseMigration():ui.apply("cancel",ui.folder,null)
+                text:ui.job?.started?"Keep completed copies":"Cancel"
+                onClicked:ui.apply("cancel",ui.folder,null)
             }
         }
     }
     Rectangle {
-        visible:(!review.visible && (!!ui.notice || ui.busy))
+        visible:ui.importing
+        anchors.horizontalCenter:parent.horizontalCenter
+        y:parent.height-height-ui.gap
+        width:Math.min(parent.width-2*ui.gap,380);height:56;radius:height/2
+        color:ui.theme.panel
+        Ink {
+            anchors.left:parent.left;anchors.leftMargin:18
+            anchors.right:pauseButton.visible?pauseButton.left:parent.right;anchors.rightMargin:8
+            anchors.verticalCenter:parent.verticalCenter
+            text:ui.importStatus
+        }
+        Btn {
+            id:pauseButton
+            anchors.right:parent.right;anchors.rightMargin:6;anchors.verticalCenter:parent.verticalCenter
+            visible:ui.importOp==="migrate"
+            text:ui.pausing?"Pausing…":"Pause"
+            hint:"Pause after this item"
+            enabled:!ui.pausing
+            onClicked:ui.pauseMigration()
+        }
+    }
+    Rectangle {
+        visible:(!review.visible && (!!ui.notice || (ui.busy && !ui.importing)))
         x:(parent.width-width)/2; y:parent.height-height-84
         width:Math.min(parent.width-30,message.implicitWidth+42); height:message.implicitHeight+30
         color:ui.theme.selected;radius:20

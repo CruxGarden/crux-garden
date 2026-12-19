@@ -1,0 +1,60 @@
+--- a/graph-runtime.js
++++ b/graph-runtime.js
+@@ -640,8 +640,10 @@
+         if (content && !store)
+             throw new Error('Initial files require the API content store');
+         const capturedStore = store
+-            ? { read: store.read.bind(store), write: store.write.bind(store) }
++            ? { read: store.read.bind(store), write: store.write.bind(store), chunks: store.chunks?.bind(store) }
+             : null;
++        if (content && !content.files.length && capturedStore?.chunks)
++            await require("./file-manifest").prepareStreams(capturedStore, content.edits);
+         return this.executeChanged(async ({ lifecycle, garden, fileContent }) => {
+             const { gardenId, ...details } = captured;
+             const id = await lifecycle.create(details, prepareFolder);
+--- a/file-manifest.js
++++ b/file-manifest.js
+@@ -4,6 +4,31 @@
+ exports.captureFileEdits = captureFileEdits;
+ const crypto_1 = require("crypto");
+ const LIMIT = 64;
++// Only immutable originals. Bind verification to a fresh, private store
++// captured for this one create. Never trust caller-supplied proofs.
++const checked = new WeakMap();
++async function verifyStream(store, entry) {
++    const hash = (0, crypto_1.createHash)('sha256');
++    let length = 0;
++    for await (const chunk of store.chunks(entry.fingerprint, entry.size)) {
++        length += chunk.byteLength;
++        if (length > entry.size)
++            return fail('File size mismatch');
++        hash.update(chunk);
++    }
++    if (length !== entry.size || hash.digest('hex') !== entry.fingerprint)
++        return fail('File integrity check failed');
++}
++exports.prepareStreams = async (store, edits) => {
++    const sizes = new Map();
++    for (const { put } of edits) {
++        if (put && put.size > 1048576) {
++            await verifyStream(store, put);
++            sizes.set(put.fingerprint, put.size);
++        }
++    }
++    checked.set(store, sizes);
++};
+ const sha = (bytes) => (0, crypto_1.createHash)('sha256').update(bytes).digest('hex');
+ const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+ const fail = (message) => {
+@@ -262,6 +287,11 @@
+         const captured = captureFileEdits(edits);
+         for (const edit of captured)
+             if ('put' in edit) {
++                if (this.store.chunks && edit.put.size > 1048576) {
++                    if (checked.get(this.store)?.get(edit.put.fingerprint) !== edit.put.size)
++                        await verifyStream(this.store, edit.put);
++                    continue;
++                }
+                 const bytes = await this.bytes(edit.put.fingerprint);
+                 if (bytes.byteLength !== edit.put.size)
+                     return fail('File size mismatch');

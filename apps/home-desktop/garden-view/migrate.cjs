@@ -11,6 +11,7 @@ const {
   safeName,
   hashFile,
 } = require('../../../packages/migration-engine/src/files.ts');
+const { streamLimit, hashStream } = require('./object-store.cjs');
 const idle = () => {};
 const key = 'files:migrate:1';
 // Reusing a path after a pause does not guarantee it still refers to the
@@ -116,6 +117,7 @@ async function inspect(
   destination,
   limit,
   progress = idle,
+  service,
 ) {
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw Error('Library is full.');
@@ -162,8 +164,13 @@ async function inspect(
   }
   try {
     for await (const f of files) {
-      if (f.size > 32 * 1024 * 1024)
-        throw Error('Choose files up to 32 MiB each.');
+      if (service) await service();
+      if (
+        !Number.isSafeInteger(f.size) ||
+        f.size < 0 ||
+        f.size > 256 * 1024 ** 3
+      )
+        throw Error('Choose files up to 256 GiB each.');
       job.bytes += f.size;
       if (job.bytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
       const parts = f.path.split('/'),
@@ -193,7 +200,10 @@ async function inspect(
       const file = {
         ...f,
         folders: await folderFingerprint(root, f.path),
-        sha256: await hashFile(source, idle),
+        sha256:
+          f.size > streamLimit
+            ? await hashStream(source, f.size, service)
+            : await hashFile(source, idle),
       };
       await checkSource(root, file, true);
       entries.push({
@@ -259,44 +269,17 @@ async function readReviewed(root, file) {
     fs.closeSync(fd);
   }
 }
-// Flush small upcoming blobs concurrently into private staging. Recheck the
-// source at commit and publish only on the runtime's normal store.write call.
-async function prepare(job, stage, group, store) {
-  const ready = new Map();
-  await Promise.all(
-    group.map(async ({ file }) => {
-      if (!file || file.size > 256 * 1024 || ready.has(file.sha256)) return;
-      const tmp = path.join(stage, randomUUID());
-      ready.set(file.sha256, tmp);
-      try {
-        await checkSource(job.root, file);
-        const bytes = await readReviewed(job.root, file);
-        await fs.promises.writeFile(tmp, bytes, {
-          flag: 'wx',
-          mode: 0o600,
-          flush: true,
-        });
-      } catch {
-        // The foreground path must report any error in source order.
-        ready.delete(file.sha256);
-        fs.rmSync(tmp, { force: true });
-      }
-    }),
-  );
-  return {
-    read: store.read.bind(store),
-    async write(key, bytes) {
-      const tmp = ready.get(key);
-      if (!tmp) return store.write(key, bytes);
-      await store.publish(key, tmp);
-      ready.delete(key);
-    },
-    dispose() {
-      for (const tmp of ready.values()) fs.rmSync(tmp, { force: true });
-    },
-  };
-}
-async function transfer({ job, db, dir, scope, store, put, progress, signal }) {
+async function transfer({
+  job,
+  db,
+  dir,
+  scope,
+  store,
+  put,
+  progress,
+  signal,
+  service,
+}) {
   const through = job.completed;
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
     throw Error('Invalid migration checkpoint.');
@@ -306,93 +289,112 @@ async function transfer({ job, db, dir, scope, store, put, progress, signal }) {
   // outstanding ID can have committed just before a process interruption.
   let index = -1;
   for (const page of pages(job, stage)) {
-    let prepared;
-    try {
-      for (const [position, entry] of page.entries()) {
-        index++;
-        // Finish each in-flight item through verification and its checkpoint.
-        // Yield even during replay, when all reads may resolve synchronously.
-        await new Promise((resolve) => setImmediate(resolve));
-        if (signal?.aborted) return false;
+    for (const [position, entry] of page.entries()) {
+      index++;
+      // Finish each in-flight item through verification and its checkpoint.
+      // Yield even during replay, when all reads may resolve synchronously.
+      await new Promise((resolve) => setImmediate(resolve));
+      if (service) await service();
+      if (signal?.aborted) return false;
+      const { id, title, parent, file } = entry;
+      const prior = await db.get(
+        'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
+        [id],
+      );
+      if (prior) {
+        const origin = JSON.parse(prior.meta || '{}')?.files;
+        const parents = await db.gardenParents(id);
         if (
-          job.manifest &&
-          index >= through &&
-          (position % 32 === 0 || !prepared)
-        ) {
-          prepared?.dispose();
-          prepared = await prepare(
-            job,
-            stage,
-            page.slice(position, position + 32),
+          index > through ||
+          prior.deleted ||
+          prior.author_id !== scope.authorId ||
+          prior.home_id !== scope.homeId ||
+          prior.title !== title ||
+          prior.kind !== (file ? 'page' : 'garden') ||
+          parents.length !== 1 ||
+          parents[0].id !== parent ||
+          (file &&
+            (origin?.job !== job.job ||
+              origin.source !== file.path ||
+              origin.sha256 !== file.sha256))
+        )
+          throw Error(
+            'A migrated item changed. Review the copies before starting again.',
+          );
+      } else {
+        if (index < through)
+          throw Error(
+            'A migrated item is missing. Review the copies before starting again.',
+          );
+        // A new Garden immediately precedes its first leaf. Check that leaf
+        // before creating empty ancestors. Already verified copies never need
+        // the source, even after a crash between create and checkpoint.
+        const nextFile =
+          file || page.slice(position + 1).find((e) => e.file)?.file;
+        await checkSource(job.root, nextFile);
+        const input = {
+          ...scope,
+          id,
+          slug: id,
+          title,
+          gardenId: parent,
+          kind: file ? 'page' : 'garden',
+        };
+        if (file) {
+          if (file.size > streamLimit) {
+            const source = await checkedPath(job.root, file.path);
+            await store.streamIn(source, file, stage, service);
+            await checkSource(job.root, file);
+            input.initialFiles = [put('original', undefined, file)];
+          } else
+            input.initialFiles = [
+              put('original', await readReviewed(job.root, file)),
+            ];
+          input.description =
+            title + '   ·   ' + file.size.toLocaleString('en-US') + ' bytes';
+          input.meta = {
+            files: {
+              file: 'original',
+              size: file.size,
+              type: 'File',
+              art: 11,
+              source: file.path,
+              modified: file.modified,
+              sha256: file.sha256,
+              job: job.job,
+            },
+          };
+        }
+        // Stream before the owner transaction so even a long recording
+        // leaves room for reads. The manifest checks every byte itself.
+        const sourceStore =
+          service && file?.size > streamLimit
+            ? {
+                ...store,
+                async *chunks(key, size) {
+                  for await (const part of store.chunks(key, size)) {
+                    yield part;
+                    await service();
+                  }
+                },
+              }
+            : store;
+        await db.createCrux(input, undefined, sourceStore);
+      }
+      if (file) {
+        const expected = await db.fileContentHead(id);
+        if (file.size > streamLimit) {
+          const saved = await db.lookupFileContent(
+            { cruxId: id, path: 'original', expected },
             store,
           );
-        }
-        const { id, title, parent, file } = entry;
-        const prior = await db.get(
-          'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
-          [id],
-        );
-        if (prior) {
-          const origin = JSON.parse(prior.meta || '{}')?.files;
-          const parents = await db.gardenParents(id);
           if (
-            index > through ||
-            prior.deleted ||
-            prior.author_id !== scope.authorId ||
-            prior.home_id !== scope.homeId ||
-            prior.title !== title ||
-            prior.kind !== (file ? 'page' : 'garden') ||
-            parents.length !== 1 ||
-            parents[0].id !== parent ||
-            (file &&
-              (origin?.job !== job.job ||
-                origin.source !== file.path ||
-                origin.sha256 !== file.sha256))
+            saved?.entry.fingerprint !== file.sha256 ||
+            saved.entry.size !== file.size
           )
-            throw Error(
-              'A migrated item changed. Review the copies before starting again.',
-            );
+            throw Error('Stored reference does not match the source.');
+          await store.verify(saved.entry, service);
         } else {
-          if (index < through)
-            throw Error(
-              'A migrated item is missing. Review the copies before starting again.',
-            );
-          // A new Garden immediately precedes its first leaf. Check that leaf
-          // before creating empty ancestors. Already verified copies never need
-          // the source, even after a crash between create and checkpoint.
-          const nextFile =
-            file || page.slice(position + 1).find((e) => e.file)?.file;
-          await checkSource(job.root, nextFile);
-          const input = {
-            ...scope,
-            id,
-            slug: id,
-            title,
-            gardenId: parent,
-            kind: file ? 'page' : 'garden',
-          };
-          if (file) {
-            const bytes = await readReviewed(job.root, file);
-            input.initialFiles = [put('original', bytes)];
-            input.description =
-              title + '   ·   ' + file.size.toLocaleString('en-US') + ' bytes';
-            input.meta = {
-              files: {
-                file: 'original',
-                size: file.size,
-                type: 'File',
-                art: 11,
-                source: file.path,
-                modified: file.modified,
-                sha256: file.sha256,
-                job: job.job,
-              },
-            };
-          }
-          await db.createCrux(input, undefined, prepared ?? store);
-        }
-        if (file) {
-          const expected = await db.fileContentHead(id);
           const saved = await db.readFileContent(
             { cruxId: id, path: 'original', expected },
             store,
@@ -404,15 +406,13 @@ async function transfer({ job, db, dir, scope, store, put, progress, signal }) {
           )
             throw Error('Could not verify stored bytes.');
         }
-        if (index < through) continue;
-
-        const completed = index + 1;
-        await db.putSetting(key, JSON.stringify({ ...job, completed }));
-        job.completed = completed;
-        progress(job.completed, total(job));
       }
-    } finally {
-      prepared?.dispose();
+      if (index < through) continue;
+
+      const completed = index + 1;
+      await db.putSetting(key, JSON.stringify({ ...job, completed }));
+      job.completed = completed;
+      progress(job.completed, total(job));
     }
   }
   if (job.completed !== total(job))

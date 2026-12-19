@@ -20,7 +20,8 @@ const catalog = [
 // or decode an imported file.
 const media = {
   photos: /\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i,
-  music: /\.(aac|aiff|flac|m4a|mp3|ogg|opus|wav)$/i,
+  music:
+    /\.(aac|aif|aiff|alac|caf|flac|m4a|m4b|mp3|oga|ogg|opus|wav|wave|wma)$/i,
   films: /\.(avi|m4v|mkv|mov|mp4|webm)$/i,
   books: /\.(epub|mobi|pdf)$/i,
   calendar: /\.ics$/i,
