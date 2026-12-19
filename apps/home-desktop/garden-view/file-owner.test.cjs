@@ -2120,9 +2120,11 @@ test('the ordinary owner pages edits, folder destinations and content filters be
       i === 1986 ? 'Winter' : 'Item ' + i,
       i < 30 ? 'garden' : 'page',
     ]);
+    // The first range contains two members and then tombstones. Retain
+    // both members when widening the prefix before and after indexing.
+    rows[0][0] = '00000000-1111-4333-8444-123456789000';
+    rows[1][0] = '00000000-1111-4333-8444-123456789001';
     ordered = rows.map((row) => row[0]).sort();
-    // The first ID prefix is all tombstones. Skipping it must still return
-    // four authorized members and a valid cursor, before and after indexing.
     const denied = Array.from({ length: 130 }, (_, i) => [
       '00000000-1122-4333-8444-' + String(i).padStart(12, '0'),
       randomUUID(),
@@ -2248,6 +2250,37 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   // An unrelated navigation must finish without draining the pending count.
   assert.deepEqual(await routes(), coldRoutes);
   assert.equal((await totalFor('Winter', true)).hits.total, 1);
+  const turn = async (offset, secondPane = false, query = 'Item') =>
+    (await map({ query, firstRows: true, offset, secondPane })).hits;
+  // Reverse a pending page without losing the other pane's position.
+  // Do not count the entire match set to move the rail.
+  const page2 = await turn(24);
+  assert.equal(page2.counting, true);
+  assert.equal(page2.total, undefined);
+  assert.equal(page2.start, 24);
+  assert.equal(page2.items[0].title, 'Item 24');
+  assert.equal(page2.items[23].title, 'Item 47');
+  assert.equal(page2.items[0].seq, undefined);
+  const other = await turn(0, true, 'Ite');
+  assert.equal(other.counting, true);
+  const page3 = await turn(48);
+  assert.equal(page3.items[0].title, 'Item 48');
+  assert.equal(page3.counting, true);
+  assert.deepEqual(await turn(24), page2);
+  assert.equal((await turn(24, true, 'Ite')).counting, true);
+  assert.deepEqual(await turn(0), first);
+  assert.equal((await turn(0, true, 'Winter')).total, 1);
+  // A canceled search must not use an earlier query's page cursor.
+  assert.equal((await turn(48, true, 'Ite')).total, 10029);
+  const almost = await turn(0, true, 'Item 100');
+  assert.equal(almost.counting, true);
+  const partial = await turn(24, true, 'Item 100');
+  assert.equal(partial.start, 24);
+  assert.equal(partial.total, 41);
+  assert.equal(partial.items.length, 17);
+  assert.equal(partial.items.at(-1).title, 'Item 10029');
+  assert.equal((await turn(0, true, 'Item 10')).counting, true);
+  assert.equal((await turn(-24, true, 'Item 10')).start, 0);
   const complete = (await totalFor('Item')).hits;
   assert.equal(complete.total, 10029);
   assert.equal(complete.items, undefined);

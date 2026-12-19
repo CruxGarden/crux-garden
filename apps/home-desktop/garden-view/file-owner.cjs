@@ -1687,7 +1687,7 @@ async function openFiles(
            FROM atlas_nodes n INDEXED BY ${range ? 'atlas_identity' : 'atlas_parent'} CROSS JOIN cruxes c ON c.id=n.id
            WHERE n.parent=? AND n.version=0 ${range?.clause('n.id') ?? ''} AND c.id>? AND c.rowid<=?
              AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
-           ORDER BY c.id LIMIT 5`,
+           ORDER BY n.id LIMIT 5`,
               [
                 parent,
                 ...(range?.args ?? []),
@@ -1712,15 +1712,25 @@ async function openFiles(
             [parent],
           );
       if (wide) {
-        const edge = await db.get(
-          'SELECT id FROM cruxes WHERE id>? ORDER BY id LIMIT 1 OFFSET 127',
-          [after],
-        );
-        const prefix = await read({
-          clause: (key) => `AND ${key}>?` + (edge ? ` AND ${key}<=?` : ''),
-          args: edge ? [after, edge.id] : [after],
-        });
-        if (prefix.length === 5 || !edge) return prefix;
+        // A cluster of unrelated or deleted IDs can hide a very wide
+        // Library. Widen once, retaining eligible rows from the first
+        // range. Never walk the whole ID index to find a sparse parent.
+        let floor = after;
+        const prefix = [];
+        for (const size of [128, 2048]) {
+          const edge = await db.get(
+            'SELECT id FROM cruxes WHERE id>? ORDER BY id LIMIT 1 OFFSET ?',
+            [floor, size - 1],
+          );
+          prefix.push(
+            ...(await read({
+              clause: (key) => `AND ${key}>?` + (edge ? ` AND ${key}<=?` : ''),
+              args: edge ? [floor, edge.id] : [floor],
+            })),
+          );
+          if (prefix.length >= 5 || !edge) return prefix.slice(0, 5);
+          floor = edge.id;
+        }
       }
       return read();
     }

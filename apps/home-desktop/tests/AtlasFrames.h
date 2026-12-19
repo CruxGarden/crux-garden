@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <memory>
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QQuickWindow>
@@ -45,6 +47,14 @@ public:
         if (swaps.size()<2) return false;
         QVector<double> gaps;
         for (int i=1;i<swaps.size();++i) gaps.push_back(swaps[i]-swaps[i-1]);
+        // Correlate pauses with owner traces without logging on the render thread.
+        if (QCoreApplication::arguments().contains("--atlas-trace-frames")) {
+            const auto origin=QDateTime::currentMSecsSinceEpoch()-data->clock.elapsed();
+            qInfo()<<"Atlas sample UTC ms"<<origin+qRound64(swaps.first())<<origin+qRound64(swaps.last());
+            for (int i=0;i<gaps.size();++i)
+                if (gaps[i]>1000./60)
+                    qInfo()<<"Atlas gap UTC ms"<<origin+qRound64(swaps[i])<<gaps[i];
+        }
         std::sort(gaps.begin(),gaps.end());
         qInfo()<<label<<"FPS"<<gaps.size()*1000./(swaps.last()-swaps.first())
                <<"median"<<gaps[gaps.size()/2]<<"p95"<<gaps[int(.95*gaps.size())]<<"p99"<<gaps[int(.99*gaps.size())]

@@ -123,6 +123,34 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
             std::abs(row->mapToItem(rail,QPointF()).y()-y)>1) return 236;
         qInfo()<<"First page swap ms"<<ms<<"Down handled ms"<<keyMs
                <<"retained row and focus through exact count, additional ms"<<countTimer.elapsed();
+
+        // Navigate immediately, before the rail asks for an exact count.
+        auto *range=window->findChild<QQuickItem *>("atlasPageRange");
+        if (!range || !sample("First li",9000*copies,true)) return 237;
+        const auto firstId=map.property("hits").property("items").property(0).property("id").toString();
+        auto turn=[&](int direction,int start,const QString &label) {
+            if (!map.property("hits").property("counting").toBool()) return false;
+            QElapsedTimer elapsed;
+            elapsed.start();
+            map.property("turnPage").callWithInstance(map,{direction});
+            while (map.property("loading").toBool() && elapsed.elapsed()<5000) spin(2);
+            const auto hits=map.property("hits");
+            qInfo()<<"Pending page"<<start<<"model ms"<<elapsed.nsecsElapsed()/1.e6;
+            return hits.property("start").toInt()==start && hits.property("counting").toBool() &&
+                hits.property("items").property("length").toInt()==24 &&
+                range->property("text").toString()==label;
+        };
+        if (firstId.isEmpty() || !turn(1,24,"25–48") ||
+            map.property("hits").property("items").property(0).property("id").toString()==firstId ||
+            !turn(1,48,"49–72") || !turn(-1,24,"25–48") || !turn(-1,0,"1–24") ||
+            map.property("hits").property("items").property(0).property("id").toString()!=firstId)
+            return 238;
+        if (!sample("Specimen 9999",1)) return 239;
+        spin(200);
+        const auto latest=map.property("hits");
+        if (latest.property("query").toString()!="Specimen 9999" || latest.property("total").toInt()!=1 ||
+            latest.property("counting").toBool()) return 240;
+        qInfo()<<"Paging during count and replacing the pending search passed";
     }
     return 0;
 }

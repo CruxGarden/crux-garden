@@ -952,8 +952,15 @@ GardenView {
             visible:atlas.pages
             Action { text:"‹"; Accessible.name:"Previous page"; enabled:atlas.available && atlas.paging?.start>0; onClicked:atlas.turnPage(-1) }
             Caption {
+                objectName:"atlasPageRange"
                 width:rail.width-152; height:40; horizontalAlignment:Text.AlignHCenter
-                text:atlas.paging?.counting ? "1–24" : atlas.paging && atlas.pages?(atlas.paging.start+1)+"–"+Math.min(atlas.paging.start+24,atlas.paging.total)+" of "+atlas.paging.total:""
+                text: {
+                    const page=atlas.paging
+                    if (!page || !atlas.pages) return ""
+                    const range=(page.start+1)+"–"+(page.start+24)
+                    if (page.counting) return range
+                    return (page.start+1)+"–"+Math.min(page.start+24,page.total)+" of "+page.total
+                }
             }
             Action { text:"›"; Accessible.name:"Next page"; enabled:atlas.available && (atlas.paging?.counting || atlas.paging?.start+24<atlas.paging?.total); onClicked:atlas.turnPage(1) }
         }

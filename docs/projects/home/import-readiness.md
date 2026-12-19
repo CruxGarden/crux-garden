@@ -146,6 +146,27 @@ The new path serves three built-in destinations between batches. Atlas, Files an
 
 **Remaining stalls.** In a separate cold filter run preparation appeared at 430 ms and the branch opened after 18.20 s. Combined peak was 363 MiB. Launch CPU was 13.2% and 56.2% of one core for Qt and its child. Despite 70.63 swaps/s on average, 38 of 959 intervals exceeded 16.67 ms and the worst gap reached 210 ms. A warm repeat reached 120.00 swaps/s with p95 spacing 10.06 ms. The next measurements need to isolate UUID sorting, title-index writes, sparse parents and foreground rendering under controlled load.
 
+### Paging while counting and tracing frame gaps
+
+**December 19 · Release Qt, Apple M3 Pro, locked and inactive, 1920 × 1080.** A newly expanded 1.6M fixture contained 1,616,381 identities. The [scale monitor](../../../apps/home-desktop/tests/atlas-monitor.py) can log long swap intervals with `--atlas-trace-frames`. The trial compared approximate UTC timestamps after the run with a local timing probe in a disposable API bundle. The probe buffered statement timings in memory. The bundled product does not log SQL or query text.
+
+| File filter run | Atlas open | Swaps/s | Worst gap | Intervals over 16.67 ms | Qt + child peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold, timing probe | 18.33 s | 63.60 | 206 ms | 46 of 917 | 350 MiB |
+| Warm, timing probe, 35 s wait | 77 ms | 6.49 | 213 ms | 170 of 176 | 331 MiB |
+| Warm, immediate, regular bundle | 71 ms | 120.00 | 14.50 ms | 0 of 1,210 | 336 MiB |
+| Warm, regular bundle, 35 s wait | 87 ms | 6.82 | 212 ms | 177 of 187 | 331 MiB |
+
+**The long gaps came after indexing.** The UUID sort took 1,008 ms and finished 3.38 s before the cold filter sample began. All 395 title writes finished by 5.97 s into the sample. Their median duration was 7 ms and the longest took 25 ms. The first long frame arrived at 7.26 s, about 1.29 s after the last write. All 38 gaps above 100 ms occurred after that write. With a warm index and a 35-second wait the monitor reproduced the slowdown without a single title write. Qt and the child used 5.6% and 0.4% of one core during the delayed probe run, versus 19.6% and 0.7% in the immediate warm run. This is consistent with inactive-window throttling. Repeat in the foreground before drawing a conclusion about user-visible frame rate. UUID sorting remains a separate latency issue for shell requests during preparation.
+
+**Pending results.** With the regular bundle, warm title search reached 120.00 swaps/s and 10.22 ms p95 spacing. Combined peak was 339 MiB. Search CPU averaged 18.3% and 0.5% of one core. The first 24 matches appeared in 45.13 ms. Down took 0.22 ms to dispatch and focus survived another 153 ms to the exact total. A second broad search went to pages 2 and 3, back to 2 and 1, then to a single match. Page model changes took 4.64–16.63 ms each. This measures model availability separately from frame swaps. The [paired query test](../../../apps/home-desktop/tests/atlas-scale.cjs) compared the title and CSV pages in both directions with the final exact results.
+
+**Two graph panes.** At 3200 × 1840 the panes loaded 139 and 94 nodes. Two 3D views and a 3D view alongside a 2D view both measured 120 swaps/s, with no intervals over 16.67 ms across 1,713 samples. Combined peak was 348 MiB. Qt averaged 32.6% of one core and the child rounded to 0.0%. Offscreen regression tests ran concurrently. These were short inactive-window samples.
+
+**Local API.** On a separate cold copy, open took 104 ms and Home took 1.51 ms. The branch took 10.94 s and 10.22 CPU seconds with 132 MiB peak through that stage. The first title and CSV pages took 2.70 and 0.23 ms. The single exact calls after title preparation took 31.50 and 10.14 ms. On reopening, the branch took 1.48 ms. A separate append trial passed ten frozen reads, pause, owner restart, resume and a second reopen.
+
+**Sparse start to a wide Library.** In a 100K fixture, put the files directly under Library except for a run of 1,024 IDs starting after the first two. Keep those in Expeditions. Before widening the ID range, four cards took 162.09 ms with no projection and 68.84 ms indexed. [Widening once](../../adr/0109-atlas-index.md#short-reads-during-navigation) reduced those observations to 6.57 and 2.01 ms. The first twelve IDs matched across cold and warm reads. A much sparser first range can still require the parent lookup.
+
 ### Files graph labels
 
 On December 19 the [2,000-photo check](../../../apps/home-desktop/README.md#return-to-a-photo-from-atlas) exposed a problem that the larger, paged library missed. Camera showed 80 pearls beside the Files grid. As each pearl moved, the previous QML binding repeatedly recalculated collisions for all the labels. Qt now groups those requests with `Qt.callLater` and places the labels after updating the delegates. The graph density, label rules and visual effects stayed the same.

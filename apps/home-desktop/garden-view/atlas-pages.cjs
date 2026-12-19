@@ -514,6 +514,7 @@ async function atlasPages(
   // page. Keep only a cursor per pane. No timer or database work survives
   // a client that stops asking. Never trust a client-supplied partial total.
   const counting = new Map();
+  const pendingPages = new Map();
   const titleQuery = (q) =>
     !advanced(q) && !q.startsWith('#') && Array.from(q).length >= 3;
   const titleArgs = (q) => ['"' + q.replaceAll('"', '""') + '"'];
@@ -572,12 +573,19 @@ async function atlasPages(
     secondPane,
     firstRows = false,
   ) {
+    const q = query.trim().toLowerCase();
+    const pane = secondPane === true;
+    const prior = pendingPages.get(pane);
+    const adjacent =
+      offset > 0 &&
+      prior?.q === q &&
+      (offset === prior.start + pageSize || offset === prior.start - pageSize);
     const quick =
       firstRows === true &&
-      !offset &&
+      (!offset || adjacent) &&
       !visitAnchors(anchors).length &&
       within === undefined;
-    const q = query.trim().toLowerCase();
+    if (!quick || !offset) pendingPages.delete(pane);
     const title = titleQuery(q);
     const filter =
       within === undefined && !title
@@ -592,32 +600,54 @@ async function atlasPages(
     const where = title ? 'atlas_names MATCH ?' : filter.where;
     const source = title ? 'atlas_names' : filter.source;
     const seq = title ? 'rowid' : 'seq';
-    const readPage = (size, skip, reverse = false) =>
+    const readPage = (size, skip, reverse = false, boundary, pending = false) =>
       db.all(
-        `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+        `SELECT ${pending ? 'a.seq,' : ''}a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
        FROM (SELECT ${seq} AS hit FROM ${source} WHERE ${where}
+         ${boundary === undefined ? '' : `AND ${seq}${reverse ? '<' : '>'}CAST(? AS INTEGER)`}
          ORDER BY ${seq} ${reverse ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?) h
        CROSS JOIN atlas_nodes a ON a.seq=h.hit
        LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent
        ORDER BY a.seq`,
-        [...args, size, skip],
+        [...args, ...(boundary === undefined ? [] : [boundary]), size, skip],
       );
-    // The FTS cursor advances in sequence order. Later slices can add
-    // matches at the end, never ahead of the first complete page. Check
-    // one extra row before offering Next. Other clients, scoped queries
-    // and Back by identity still receive the exact page and rank.
+    // The title index grows in sequence order. A page with one more
+    // match is stable. Seek from the owner's previous page in this pane
+    // without counting or scanning through all earlier matches.
     if (quick && (title ? !totals.has(q) : filter.total === undefined)) {
-      const items = await readPage(pageSize + 1, 0);
-      if (items.length > pageSize)
-        return {
-          query,
-          start: 0,
-          items: items.slice(0, pageSize),
-          counting: true,
-        };
+      const start = offset || 0;
+      const reverse = start > 0 && start < prior.start;
+      const boundary = start ? (reverse ? prior.first : prior.last) : undefined;
+      const rows = await readPage(
+        reverse ? pageSize : pageSize + 1,
+        0,
+        reverse,
+        boundary,
+        true,
+      );
+      const items = rows
+        .slice(0, pageSize)
+        .map(({ id, title, group }) => ({ id, title, group }));
+      // Going back, the page we came from is the lookahead.
+      if (reverse || rows.length > pageSize) {
+        pendingPages.set(pane, {
+          q,
+          start,
+          first: rows[0].seq,
+          last: rows[pageSize - 1].seq,
+        });
+        return { query, start, items, counting: true };
+      }
       if (progress) return { query, start: 0, total: 0, items: [], progress };
-      return { query, start: 0, total: rememberCount(q, items.length), items };
+      pendingPages.delete(pane);
+      return {
+        query,
+        start,
+        total: rememberCount(q, start + items.length),
+        items,
+      };
     }
+    pendingPages.delete(pane);
     const total = title
       ? await matchCount(
           q,
@@ -804,6 +834,7 @@ async function atlasPages(
     searches.clear();
     totals.clear();
     counting.clear();
+    pendingPages.clear();
     // A Note save during import can invalidate search state. Never publish
     // the frozen, pre-transfer membership as a complete persistent index.
     if (frozen) return true;

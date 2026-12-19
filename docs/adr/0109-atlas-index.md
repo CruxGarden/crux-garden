@@ -30,11 +30,13 @@ Keep the uniqueness check, reachability pruning and completion record. Intermedi
 
 ### Short reads during navigation
 
-A built-in destination with more than 256 candidate children can try the next 128 Crux IDs in display order. Apply the usual placement, access and snapshot rules inside that range. Return the four cards only after finding a fifth eligible row or exhausting all IDs. If the prefix is sparse, fall back to the parent lookup with the original cursor. This avoids another persistent index and keeps the order identical for cold and indexed reads.
+A built-in destination with more than 256 candidate children can try the next 128 Crux IDs in display order. Apply the usual placement, access and snapshot rules inside that range. Return the four cards only after finding a fifth eligible row or exhausting all IDs. If the prefix has fewer than five eligible rows, retain them and try the next 2,048 IDs. If that still leaves the page unresolved, fall back to the parent lookup with the original cursor. This avoids another persistent index and keeps the order identical for cold and indexed reads.
 
 For global first pages with an outstanding total, let Qt request one count step at a time. The owner holds at most one cursor per pane and checks the revision on every request. Each step advances title preparation or counts up to 8,192 initial hits, then 32,768 per step over at most 131,072 sequence IDs. Bind the FTS rowid bounds as integers. With REAL bounds SQLite returned the same results but repeatedly traversed the posting list in the scale probe. Only completed counts enter the revision cache. Discard partial counts on projection changes. No count request can supply a running total or return matching rows.
 
-Next, anchored return, scoped and compound searches still take their usual paths. Separating the total adds round trips. Measure interaction during that interval as well as time to the exact result.
+While a count is pending, retain the first and last sequence numbers of the displayed page privately per pane. An adjacent page for the same normalized query can seek from either boundary. Forward needs a lookahead match and Previous already knows the following page exists. If the title index has not yet supplied enough matches, keep indexing before declaring the last page. Display the actual range without a total until the final count arrives. Drop boundaries on a different search or projection change. No sequence number crosses the pipe.
+
+Anchored return, nonadjacent jumps, scoped and compound searches still take their usual paths. Separating the total adds round trips. Measure interaction during that interval as well as time to the exact result.
 
 ## Trade-offs
 

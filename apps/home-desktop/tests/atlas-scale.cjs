@@ -113,9 +113,27 @@ async function run() {
           query,
           secondPane: !!pane,
           revision: page.revision,
+          pages: new Map([[0, page.hits.items]]),
           times: [],
           done: 0,
         });
+      }
+      for (const offset of [24, 48, 24, 0]) {
+        for (const { query, secondPane, pages } of work) {
+          const { hits } = await map({
+            query,
+            secondPane,
+            firstRows: true,
+            offset,
+          });
+          assert.equal(hits.start, offset);
+          assert.equal(hits.items.length, 24);
+          assert.equal(hits.counting, true);
+          assert.equal(hits.total, undefined);
+          if (pages.has(offset))
+            assert.deepEqual(hits.items, pages.get(offset));
+          pages.set(offset, hits.items);
+        }
       }
       const routes = [];
       while (work.length) {
@@ -143,6 +161,10 @@ async function run() {
           const cached = await map({ query, firstRows: true, secondPane });
           assert.equal(cached.hits.total, hits.total);
           assert.equal(cached.hits.items.length, 24);
+          for (const [offset, items] of step.pages) {
+            const exact = await map({ query, secondPane, offset });
+            assert.deepEqual(exact.hits.items, items);
+          }
           console.log(
             JSON.stringify({
               name: 'count-step-' + query,
