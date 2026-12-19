@@ -22,6 +22,8 @@ The upper left shows where you are. **Library › Observatory** becomes **Observ
 
 Select the **globe** beside the current path or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
 
+Inside Atlas, use **‹** and **›** to retrace a branch or search. Back and Forward remember the focused result, its position in the sidebar and your graph view while Atlas stays open. If the page has changed, Atlas looks for that result on the reloaded page, then its next or previous neighbor. Closing Atlas ends this trail. The [desktop navigation plan](../../ROADMAP.md#atlas-navigation-mvp) tracks returns across Files and other screens.
+
 ### Meta in Atlas
 
 Choose **Meta** beside **Graph** to see details and a preview. Select a sidebar row or use the arrow keys. **Browse** steps into a Garden within Atlas. **Open** visits the selected destination. Choose **Read version** to compare a saved version. Choose **Graph** to resume the same view, including your **2D** or **3D** choice. Choosing a different Garden with **Browse** changes the branch.

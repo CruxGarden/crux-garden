@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Return to the same Atlas result.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). The desktop navigation brief is integrated into the roadmap. Keep new implementation in Qt until the desktop acceptance journeys pass. In an open Atlas session, Back and Forward now restore the focused row by identity on the returned page, its sidebar offset, graph camera, dimension and Graph or Meta mode. Mobile trials currently use fixed gradients and a compact graph. Match the animated Qt pearl, focus and branch lighting during the later client pass.
+
+**Next.** Finish desktop Atlas before starting any new Parity work. Support lookup around an ID across page shifts, changed and revoked results, slow loads and focus after Meta. Connect shell, Atlas and Files visits for the 2,000-photo journey through person and conversation. Test photo 437 via keyboard and remote, then continue through the remaining desktop acceptance checks in the roadmap. Keep the per-surface trails distinct until their return behavior is coordinated. Defer Migrate inventory and client rollout. Continue using disposable fixtures. Leave live accounts, merges and releases to Daniel.
+
 **December 19 · Recover a failed source review.** See [reviewing a failed source check](docs/projects/home/import-readiness.md#reviewing-a-failed-source-check). In desktop Migrate, Source checks becomes Check status when a manual review of a watched folder, My Drive or Dropbox fails or is interrupted. Keep the earlier success visible and retry from the prior checkpoint. Reconnecting the same account restores its status. No private review details are exposed to the bundled web client or paired apps.
 
 **Next.** Prioritize desktop Atlas per the December 19 navigation brief before new Parity work. Deferred Migrate work includes a bounded source inventory for the owner. Distinguish known copied originals, pending exports, removals, unsupported items and unknown coverage when listings are partial. Prove a stopped or retried page cannot inflate counts. Keep receipt history, manual attempts and automatic hints distinct. Do not label the entire account backed up. Carry the web and paired Files checks forward. Leave live provider access, hardware, merges and releases to Daniel.
@@ -437,6 +441,41 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **MVP proposal.** Ship one customizable Plasma Mood. Let people tune a small set of controls while keeping the experience coherent. Candidates include palette and iridescence, background detail, glass finish, motion and Gyro appearance or pace. The launch scope and exact controls remain open.
 
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
+
+## Atlas navigation MVP
+
+December 19 · Desktop first. This integrates Daniel's *Atlas — Universal navigation for Crux Garden OS*, draft 1.0, with the Qt implementation. Atlas is how people find their way through Home, including Files, apps, conversations and settings. The graph is one way of seeing those places. Gyro can help, but the core journey must work offline with AI Off.
+
+**What matters most is a dependable return.** A photograph can belong to a trip, appear in a conversation and live in a folder. All three lead to the same Crux. A favorite or edit follows the object. Removing a collection membership leaves the original alone. Back from an attachment returns to the conversation. Up follows hierarchy, Show in folder follows storage and Home reaches a known starting point.
+
+### Build on what works
+
+- [Home navigation](apps/home-desktop/navigation/GardenNavigation.h) and the local API already resolve Crux IDs, drive routes and expose history. [Atlas](apps/home-desktop/garden-view/HomeMap.qml) has its own short trail, a global entry point, 2D and 3D Graph, Meta inspection, tag pivots and paged search. [Files](apps/home-desktop/garden-view/GardenFiles.qml) has separate browsing, selection, editing and recovery. Keep these capabilities and the Plasma transitions. A route ID alone cannot restore a working view.
+- Keep existing Crux identity, placement, Growth and links. Treat source and owning Garden plus durable ID as the object. A destination adds scope or context. A visit records private return state in one pane. Representation is the view of that result set. Two visits to one address can differ. These distinctions do not require four new stores.
+- Resolve addresses against current permissions. A name or path is a hint. A reused name must never redirect a bookmark. Copy Address, Copy Link to This View and Share have different purposes. Include only the intended context. Keep grants, local paths and history out of links. Validate portable syntax on native and web before freezing it.
+- Keep state bounded. Capture focus separately from selection, anchor ID and screen offset, views, filters, sort, expansion, camera and reader position as applicable. Re-resolve a page around the anchor on return. If it disappeared, try the next surviving neighbor, previous, then a useful control. Clamp to a resized viewport. Never retain entire pages or thumbnails in the trail.
+
+### Desktop delivery order
+
+| Stage | Exit test |
+| --- | --- |
+| 1. Return within Atlas | Restore the active row, offset, view, query, result page and camera on Back and Forward. Test real directional input after a detour. Check tags, delayed responses and changed pages. |
+| 2. One journey across surfaces | Coordinate Atlas, Files and shell visits. Open and submitted search commit once. Focus, typing, scrolling, preview steps and representation changes stay within the visit. Dismiss a transient overlay first. Recheck access on restore. Ignore superseded loads and keep Back and Home usable during failure. Pass A01–A05 below. |
+| 3. Find, inspect and keep | Add one local address and search bar with explicit Here and Everywhere I can access scopes, kind, source and match reasons. Keep filters editable and actions deliberate. Support breadcrumbs, safe Quick Look with adjacent previews, favorites and curated collections. Pass A06–A08. |
+| 4. Parallel work and input | Preserve anchors across grid, list and columns. Provide independent histories in tabs and split panes. Verify keyboard, pointer, remote/controller and accessible alternatives to dragging, readable focus, reduced motion and immediate feedback. Pass desktop A09–A11. |
+
+**First demonstration.** Use 2,000 ordered local photo fixtures, vacation membership, storage folder, a linked person and a conversation with an attachment. Use simple linked records for the latter two. Include a second profile without permission. Keep a single identity for photo 437.
+
+- **A01–A03** Open 437 from both paths. Bookmark, rename and reuse the old name. Inspect and dismiss, then open photo → person → conversation. Three Back actions must reveal person → photo → original grid with 437 at the same offset and the next arrow working immediately. Repeat after inserting ten earlier photos and after removing 437.
+- **A04–A05** Deliver a slow preview after a newer one. Revoke access and revisit by history, bookmark and different profile. No stale focus, labels, counts, thumbnails or relationships. Use a neutral unavailable state if existence is private. Check both ends of every link at the source.
+- **A06–A08** Distinguish all four ways out. Inspect twenty neighbors without polluting history. Open one and count one visit. Search for 1986 offline, distinguish year from title, refine by kind and scope and recover the submitted search on return.
+- **A09–A11** Switch view and pane, exercise visible and hardware Back/Forward separately and confirm one transition per action. Verify removal leaves originals intact, device inspection has no side effects and private visits cannot surface in recents or session restore. Scope state to profile and device, clear on switch and avoid offline protected remote derivatives without explicit rights.
+
+Measure cold and warm input to first visible response (target under 50 ms), indexed search to first useful paint including debounce (under 100 ms), and frame intervals during navigation, scrolling and previews (60 fps or better, 16.7 ms at 60 Hz). Report median, p95, worst, missed frames, hardware, refresh, corpus and changed-state fallbacks separately. Repeat at 100K with bounded windows. A service timing or an offscreen test cannot certify the TV experience.
+
+**Parity gate.** Finish and verify the desktop journey before new web, iOS or Android implementation. Then adapt controls and density, keeping identity, history, return behavior and accessible focus consistent. Browser Back must consume one visit without route loops. Compare paired pearls to [Qt's shader](apps/home-desktop/garden-view/bloom.frag) in matching lighting and focus. Mobile currently uses native radial gradients and a six-neighbor view. Retain touch targets and test motion, legibility and frame cost separately.
+
+**After MVP.** A12–A14 cover saved queries versus curated references, labeled capture/import/activity/history time, explainable and correctable relationships, authorized cross-Garden search and handoff with partial results, geographic views with unlocated items, and editable Gyro proposals. Preserve the longer vision of calendar, canvas, table and media views, read-only historical exploration with deliberate restore, private or synced trails with retention controls, linked workspaces and a temporary Shelf of references. Recognition, assistant recall and clipboard history require separate choices.
 
 ## Home visual direction
 

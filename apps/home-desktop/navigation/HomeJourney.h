@@ -332,6 +332,34 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (row["group"]=="Contents") members << row["title"].toString();
     }
     members.sort();
+    // Small libraries resolve synchronously. Three detours must preserve the
+    // selected sibling and the original camera, even after changing dimension.
+    auto *rail=atlas->findChild<QQuickItem *>("mapNeighbors");
+    if (!rail) return 206;
+    const auto results=map.property("results");
+    int appsRow=-1;
+    for (int i=0;i<results.property("length").toInt();++i)
+        if (results.property(i).property("title").toString()=="Apps") appsRow=i;
+    if (appsRow<=0) return 207;
+    map.property("moveCamera").callWithInstance(map,{23,-8});
+    const int originalMode=map.property("dimensions").toInt();
+    map.property("selectResult").callWithInstance(map,{results.property(appsRow)});
+    map.property("switchView").callWithInstance(map,{originalMode==2 ? 3 : 2});
+    map.property("jump").callWithInstance(map,{ids["home"].toString()});
+    map.property("jump").callWithInstance(map,{ids["library"].toString()});
+    for (const auto &expected : {"home","apps","home"}) {
+        map.property("step").callWithInstance(map,{-1});
+        if (map.property("currentId").toString()!=ids[expected].toString()) return 208;
+    }
+    if (!rail->hasActiveFocus() || rail->property("currentIndex").toInt()!=appsRow ||
+        map.property("dimensions").toInt()!=originalMode ||
+        qAbs(map.property("panX").toNumber()-23)>.01 || qAbs(map.property("panY").toNumber()+8)>.01)
+        return 209;
+    capture("AtlasBack.png",40);
+    map.property("step").callWithInstance(map,{1});
+    if (map.property("currentId").toString()!=ids["apps"].toString() ||
+        map.property("dimensions").toInt()==originalMode) return 210;
+    map.property("step").callWithInstance(map,{-1});
     if (!choose(ids["apps"].toString())) return 60;
     const auto parent=map.property("neighbors").property(0);
     if (parent.property("group").toString()!="Up" || parent.property("title").toString()!="Home" ||

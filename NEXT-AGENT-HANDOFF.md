@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 19 · Return to the same Atlas result.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). The desktop navigation brief is integrated into the roadmap. Keep new implementation in Qt until the desktop acceptance journeys pass. In an open Atlas session, Back and Forward now restore the focused row by identity on the returned page, its sidebar offset, graph camera, dimension and Graph or Meta mode. Mobile trials currently use fixed gradients and a compact graph. Match the animated Qt pearl, focus and branch lighting during the later client pass.
+
+**Checks.** Root verification, offscreen Qt device shell and the ad hoc Mac package passed. The short trial follows three branches with a dimension change and tests Forward. The separate 100,000-file fixture tested result 17 on the second page of 9,000 matches. Before the fix Back reset to row one and lost pan and zoom. After the fix it restored the 151 px offset, zoom 1.4375 and pan X 38.75. Down moved to the next row immediately and Forward then Back preserved it. On the M3 Pro at 1920×1080 the Qt trial averaged 119.1 fps in 3D, 120.1 in 2D and 117.9 during branch changes. Respectively 2 of 816, 0 of 833 and 7 of 684 frame gaps exceeded 16.67 ms. Search took 167 and 189 ms to the model including debounce, already over the 100 ms paint target. No mobile, web or Parity implementation changes in this step. No release or merge.
+
+**Next.** Finish desktop Atlas before starting any new Parity work. Support lookup around an ID across page shifts, changed and revoked results, slow loads and focus after Meta. Connect shell, Atlas and Files visits for the 2,000-photo journey through person and conversation. Test photo 437 via keyboard and remote, then continue through the remaining desktop acceptance checks in the roadmap. Keep the per-surface trails distinct until their return behavior is coordinated. Defer Migrate inventory and client rollout. Continue using disposable fixtures. Leave live accounts, merges and releases to Daniel.
+
 **December 19 · Recover a failed source review.** See [reviewing a failed source check](docs/projects/home/import-readiness.md#reviewing-a-failed-source-check). In desktop Migrate, Source checks becomes Check status when a manual review of a watched folder, My Drive or Dropbox fails or is interrupted. Keep the earlier success visible and retry from the prior checkpoint. Reconnecting the same account restores its status. No private review details are exposed to the bundled web client or paired apps.
 
 **Checks.** Passed 166 service, owner and Chromium tests, 31 desktop Python tests, root verification and 71 required Parity checks with 105 planned. The Mac package and offscreen Qt desktop opened Check status after the generated folder moved, then reviewed an edit once it returned. The isolated service exited mid-list, restarted and retried. Simulated provider failures left the approved cursor intact and Files accessible. The older local Files packaging script now copies both review helpers. Verified the script syntax and loaded its staged modules separately. Paired iPhone simulator and Android API 35 emulator trials passed against the updated package, including persistence, Atlas, conflicts, offline recovery and revocation. No live cloud accounts, physical phones, release or merge.
@@ -469,6 +475,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+An **Atlas visit** records one stop in a pane's history with enough private state to return to the focused object. Several visits can refer to the same destination.
 
 ### Standalone package and builder direction
 

@@ -8,6 +8,8 @@ The [standalone Qt preview](../../../apps/home-desktop/README.md) integrates the
 
 **Start here** · [Platform decision](../../adr/0101-home-platform.md) · [OS plan](../os/README.md) · [Visual guide](design/README.md) · [40 mockups and 124 views](design/screens.md) · [Motion](design/motion.md)
 
+See the [Atlas navigation MVP](../../../ROADMAP.md#atlas-navigation-mvp) for the desktop journey, acceptance tests and order of work across clients.
+
 ## What exists in this checkout
 
 | Evidence | What it demonstrates |

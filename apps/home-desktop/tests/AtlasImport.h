@@ -6,6 +6,8 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QMutex>
+#include <QKeyEvent>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QTimer>
@@ -175,15 +177,51 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             capture("Search");
             map.property("turnPage").callWithInstance(map,{1});
             spin(500);
-            auto entry=map.property("results").property(0);
-            if (map.property("paging").property("start").toInt()!=24) return 138;
-            map.property("selectResult").callWithInstance(map,{entry});
+            // Return to a scrolled row, not just the correct page of results.
+            auto *rail=item->findChild<QQuickItem *>("mapNeighbors");
+            if (!rail || map.property("paging").property("start").toInt()!=24) return 138;
+            const auto key=[&](int code) {
+                for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
+                    QKeyEvent event(type,code,Qt::NoModifier);
+                    QCoreApplication::sendEvent(window,&event);
+                }
+            };
+            rail->forceActiveFocus(Qt::TabFocusReason);
+            rail->setProperty("currentIndex",16);
+            auto list=engine.newQObject(rail);
+            list.property("positionViewAtIndex").callWithInstance(list,{16,1}); // ListView.Center
+            map.property("moveCamera").callWithInstance(map,{31,-14});
+            map.property("zoomAt").callWithInstance(map,{1.25});
+            spin(400);
+            const auto offset=[&] {
+                auto *row=rail->property("currentItem").value<QQuickItem *>();
+                return row ? row->mapToItem(rail,QPointF()).y() : -1000.;
+            };
+            const auto y=offset();
+            const auto zoom=map.property("zoom").toNumber(), pan=map.property("panX").toNumber();
+            const auto entry=map.property("results").property(16).property("id").toString();
+            if (entry.isEmpty() || y<0 || y>=rail->height()) return 147;
+            key(Qt::Key_Return);
             spin(600);
-            if (map.property("currentId").toString()!=entry.property("id").toString()) return 139;
+            if (map.property("currentId").toString()!=entry) return 139;
             map.property("step").callWithInstance(map,{-1});
             spin(700);
+            qInfo()<<"Atlas return row"<<rail->property("currentIndex")<<"offset"<<y<<offset()
+                   <<"zoom"<<zoom<<map.property("zoom").toNumber()<<"pan"<<pan<<map.property("panX").toNumber();
             if (map.property("paging").property("start").toInt()!=24 ||
-                map.property("results").property(0).property("id").toString()!=entry.property("id").toString()) return 140;
+                map.property("results").property(16).property("id").toString()!=entry ||
+                !rail->hasActiveFocus() || rail->property("currentIndex").toInt()!=16 ||
+                std::abs(offset()-y)>1 || std::abs(map.property("zoom").toNumber()-zoom)>.001 ||
+                std::abs(map.property("panX").toNumber()-pan)>.1) return 140;
+            capture("AtlasReturn");
+            key(Qt::Key_Down);
+            if (rail->property("currentIndex").toInt()!=17) return 148;
+            map.property("step").callWithInstance(map,{1});
+            spin(500);
+            if (map.property("currentId").toString()!=entry) return 149;
+            map.property("step").callWithInstance(map,{-1});
+            spin(700);
+            if (rail->property("currentIndex").toInt()!=17 || !rail->hasActiveFocus()) return 150;
         }
     }
     map.property("selectResult").callWithInstance(map,{map.property("results").property(0)});

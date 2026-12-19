@@ -102,6 +102,9 @@ GardenView {
             return
         }
         if (!item.id && item.index<0) return
+        // A pointer click need not have moved keyboard focus first.
+        const index=results.indexOf(item)
+        if (index>=0) list.currentIndex=index
         if ((inTopic || branchPage) && item.id) jump(item.id)
         else inspect(item.index)
     }
@@ -109,10 +112,52 @@ GardenView {
     // tag projection and re-read it before resolving the saved result offset.
     property var backTrail:[]
     property var forwardTrail:[]
+    // Only store identifiers and viewport numbers. A trail must not retain
+    // a QML delegate, a search response or an entire force simulation.
+    property var returning: null
+    function anchorAt(index) {
+        const item=results[index]
+        return item?.label ? "#"+item.label : rowId(item)
+    }
     function position() {
+        const i=list.currentIndex
+        const y=list.currentItem ? list.currentItem.y-list.contentY : 0
         return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
                 start:branchPage?.start || 0, query:query.text, result:hits?.start ?? lookupOffset,
-                mode:showPreview ? 0 : dimensions}
+                mode:dimensions, meta:showPreview, zoom,panX,panY,yaw,pitch,orbit,overview,
+                anchor:anchorAt(i), next:anchorAt(i+1), previous:anchorAt(i-1), y}
+    }
+    function restoreVisit() {
+        const to=returning
+        if (!to || loading || !enabled || reviewing || marking) return
+        if (finding && remoteSearch && (hits?.query!==query.text || hits.progress)) return
+        returning=null
+        const branch=inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId
+        if (branch!==to.id || query.text!==to.query) return
+        stopOrbit()
+        panX=to.panX; panY=to.panY; yaw=to.yaw; pitch=to.pitch
+        zoom=to.zoom; orbit=to.orbit; overview=to.overview
+        dirty=true
+        if (!to.anchor) { list.forceActiveFocus(Qt.TabFocusReason); return }
+        let index=-1
+        for (const key of [to.anchor,to.next,to.previous]) {
+            if (key) index=results.findIndex((_,i)=>anchorAt(i)===key)
+            if (index>=0) break
+        }
+        if (!results.length) { query.forceActiveFocus(Qt.TabFocusReason); return }
+        list.cancelFlick()
+        list.forceLayout()
+        list.currentIndex=Math.max(0,index)
+        list.positionViewAtIndex(list.currentIndex,ListView.Contain)
+        list.forceLayout()
+        const row=list.currentItem
+        if (index>=0 && row) {
+            const y=Math.max(0,Math.min(to.y,list.height-row.height))
+            const bottom=list.originY+Math.max(0,list.contentHeight-list.height)
+            list.contentY=Math.max(list.originY,Math.min(bottom,row.y-y))
+        }
+        list.forceActiveFocus(Qt.TabFocusReason)
+        if (showPreview) highlight(results[list.currentIndex])
     }
     readonly property bool canStep: enabled && visible && available && !reviewing && !marking
     branchStep: direction=>{
@@ -130,19 +175,25 @@ GardenView {
         }
         query.clear()
         switchView(to.mode)
+        if (to.meta) switchView(0)
         if (!branchPage) choose(byIdentity.get(to.id) ?? 0,false)
         query.text=to.query
         lookupOffset=to.result
+        returning=to
         if (branchPage) {
             lookup.stop()
             browse(to.id,to.start)
-        } else if (inTopic && to.result) localTopic(to.result)
-        list.forceActiveFocus(Qt.TabFocusReason)
+        } else {
+            if (inTopic && to.result) localTopic(to.result)
+            restoreVisit()
+        }
+        if (returning) list.forceActiveFocus(Qt.TabFocusReason)
     }
     Shortcut { sequences:[StandardKey.Back]; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(-1) }
     Shortcut { sequences:[StandardKey.Forward]; enabled:atlas.canStep && !query.activeFocus; onActivated:atlas.step(1) }
     function jump(id) {
         if (!available) return
+        returning=null
         if (inTopic && id===currentId) { fitAll(); return }
         if (id!==currentId || finding) {
             backTrail=backTrail.concat(position()).slice(-50)
@@ -215,6 +266,7 @@ GardenView {
         jump(id)
     }
     function begin(id,search) {
+        returning=null
         backTrail=[]; forwardTrail=[]
         highlightedId=""
         lookup.stop()
@@ -413,9 +465,10 @@ GardenView {
                         else if (data.hits.skipped) atlas.feedback=data.hits.skipped+" unreadable or non-text items skipped"
                     }
                     list.positionViewAtBeginning()
+                    atlas.restoreVisit()
                 } else if (atlas.revision!==data.revision) atlas.refreshBranch()
             }
-            else if(data.nodes) atlas.showGraph(data)
+            else if(data.nodes) { atlas.showGraph(data); atlas.restoreVisit() }
             else if(data.text!==undefined) {
                 atlas.review=data
                 version.confirming=false
@@ -428,11 +481,12 @@ GardenView {
                 restored.restart()
             } else {
                 if (version.visible) version.close()
+                atlas.returning=null
                 atlas.feedback="Contents changed. Reopen Atlas."
             }
         }
         function onChanged() {
-            if(atlas.navigation.error) { atlas.loading=false; atlas.feedback=atlas.navigation.error }
+            if(atlas.navigation.error) { atlas.returning=null; atlas.loading=false; atlas.feedback=atlas.navigation.error }
             else if(atlas.enabled && atlas.available && atlas.navigation.page.revision &&
                     atlas.revision!==atlas.navigation.page.revision) atlas.refreshBranch()
         }
@@ -532,6 +586,7 @@ GardenView {
                 border.width:query.activeFocus?1:0; border.color:atlas.mood.focus
             }
             onTextChanged: {
+                atlas.returning=null
                 atlas.leaveTopic()
                 atlas.lookupOffset=0
                 atlas.hits=null
