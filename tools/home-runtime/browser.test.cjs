@@ -85,6 +85,37 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
   }
 });
 
+test('Devices explains a profile mismatch without displaying old names', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-repair-ui-'));
+  let home;
+  const browser = await chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    await home?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const open = () =>
+    startHome(process.env.HOME_RUNTIME, dir, { loopbackPairing: true });
+  home = await open();
+  await home.close();
+  fs.writeFileSync(
+    join(dir, 'paired-devices.json'),
+    JSON.stringify({ devices: [{ name: 'Other owner phone' }] }),
+    { mode: 0o600 },
+  );
+  home = await open();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  await page.getByRole('button', { name: 'Devices' }).click();
+  await page.getByText(/Pair each phone again/).waitFor();
+  assert.equal(await page.getByText('Other owner phone').count(), 0);
+  await page.getByText('Create pairing code').click();
+  await page.getByLabel('Pairing code').waitFor();
+  await page.getByText('Cancel invitation').click();
+  await page.getByText(/Pair each phone again/).waitFor();
+});
+
 test('served Home can import a browser drop and manage a phone invitation', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-drop-ui-'));
   const home = await startHome(process.env.HOME_RUNTIME, dir, {

@@ -1935,6 +1935,9 @@ async function openFiles(
           polls.push(checks.drive.poll(), checks.dropbox.poll());
         return (await Promise.all(polls)).some(Boolean);
       },
+      // Pairing follows the identities in the open database, never the
+      // directory name or an identity supplied by an HTTP client.
+      pairingScope: Object.freeze({ ...scope }),
       currentRevision: () => revision,
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.

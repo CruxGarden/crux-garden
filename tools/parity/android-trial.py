@@ -322,6 +322,27 @@ def connected(runtime, screen):
         if any(n['text']=='Edit note' or n['content-desc']=='File options' for n in note):
             raise ValueError('Read-only pairing exposed write actions')
 
+        def check_revoked(name):
+            lost = screen(name,'Access revoked','Pair again')
+            forbidden = {'Dewdrop','forestGolden','Back','Open in Files','Retry connection'}
+            if any(n[k] in forbidden for n in lost for k in ('text','content-desc')):
+                raise ValueError('Revocation left private content or history visible')
+
+        owner.step('inspect')
+        action('Meta')
+        check_revoked('inspection-denied')
+        action('Pair again')
+        pair(owner.step('history'))
+        fresh = screen('new-reader','Library','Dewdrop')
+        if any('Back' in (n['text'],n['content-desc']) for n in fresh):
+            raise ValueError('Inspection history survived pairing')
+        action('Dewdrop')
+        action('Meta')
+        screen('before-history','Dewdrop','Open in Files')
+        owner.step('revoke-history')
+        action('Back')
+        check_revoked('history-denied')
+
 
 def trial(work, out):
     if SERIAL in devices():

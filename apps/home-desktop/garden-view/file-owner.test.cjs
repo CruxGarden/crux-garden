@@ -1452,6 +1452,11 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const boundary = new Date(1987, 0, 1).getTime();
   const photo = await add('Last.JPG', boundary - 0.25);
   const first = await add('First.jpg', boundary);
+  const special = await add('岩.℗.A_B', boundary);
+  await add('Other.axb', boundary);
+  await add('Not an original.a_b');
+  await add('Compound.a_b.txt', boundary);
+  await add('Missing dotA_B', boundary);
   const note = await add('Journal');
   await db.run('UPDATE cruxes SET updated=? WHERE id=?', [
     new Date(boundary - 1).toISOString(),
@@ -1461,6 +1466,8 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const find = async (q) => (await atlas.search(q, 0)).items.map((r) => r.id);
   assert.deepEqual(await find('year:1986 type:jpg'), [photo]);
   assert.deepEqual(await find('year:1987 type:jpg'), [first]);
+  assert.deepEqual(await find('type:.a_b'), [special]);
+  assert.deepEqual(await find('type:a_b year:1987'), [special]);
   assert.deepEqual(await find('year:1986 type:note'), [note]);
   await db.run('UPDATE cruxes SET updated=? WHERE id=?', [
     new Date(boundary).toISOString(),

@@ -1576,6 +1576,7 @@ async function phoneSession(t, { manage = false, driveClient } = {}) {
 
   return {
     home,
+    dir,
     devices,
     call,
     host,
@@ -1586,6 +1587,52 @@ async function phoneSession(t, { manage = false, driveClient } = {}) {
     },
   };
 }
+test('a restored phone grant belongs to the issuing Home and owner', async (t) => {
+  const first = await phoneSession(t);
+  const second = await phoneSession(t);
+  const grant = await first.call('/api/pair', first.code, {});
+  assert.equal(grant.status, 200);
+  const file = (profile) => join(profile.dir, 'paired-devices.json');
+  const saved = fs.readFileSync(file(first), 'utf8');
+  // Simulate restoring the wrong pairing file alongside another database.
+  await first.devices({ op: 'stop' });
+  await second.devices({ op: 'cancel' });
+  const check = async (profile, data) => {
+    fs.writeFileSync(file(profile), data, { mode: 0o600 });
+    await profile.restart();
+    const roster = await profile.devices();
+    assert.equal(roster.active, false);
+    assert.equal(roster.devices.length, 0);
+    assert.equal(roster.pairAgain, true);
+    assert.equal(roster.host, undefined);
+    assert.equal(fs.readFileSync(file(profile), 'utf8') === data, true);
+  };
+  await check(second, saved);
+  // Either identity changing must invalidate an otherwise valid grant.
+  const original = JSON.parse(saved);
+  for (const key of ['authorId', 'homeId']) {
+    await check(
+      first,
+      JSON.stringify({
+        ...original,
+        [key]: require('node:crypto').randomUUID(),
+      }),
+    );
+  }
+  delete original.authorId;
+  delete original.homeId;
+  await check(first, JSON.stringify(original));
+  const invite = await first.devices({
+    op: 'invite',
+    host: first.host,
+    name: 'New phone',
+  });
+  assert.equal(invite.pending, true);
+  assert.equal(invite.devices.length, 0);
+  await first.devices({ op: 'stop' });
+  assert.equal(fs.existsSync(file(first)), false);
+});
+
 test('revocation takes effect during a paired Atlas inspection', async (t) => {
   const { devices, call, code, host } = await phoneSession(t);
   const { token } = await call('/api/pair', code, {});

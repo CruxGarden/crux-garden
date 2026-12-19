@@ -213,5 +213,27 @@ final class NavigationTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["Edit note"].exists)
     XCTAssertFalse(app.buttons["File options"].exists)
+
+    func checkRevoked() {
+      XCTAssertTrue(app.staticTexts["Access revoked"].waitForExistence(timeout: 12))
+      XCTAssertFalse(app.staticTexts["ForestGolden"].exists)
+      XCTAssertFalse(app.staticTexts["Dewdrop"].exists)
+      XCTAssertFalse(app.buttons["Dewdrop"].exists)
+      XCTAssertFalse(app.buttons["linkedBack"].exists)
+      XCTAssertFalse(app.buttons["Open in Files"].exists)
+      XCTAssertFalse(app.buttons["Retry connection"].exists)
+    }
+    _ = try await step("inspect")
+    try tap("Meta")
+    checkRevoked()
+    try tap("Pair again")
+    try await pair("history")
+    XCTAssertFalse(app.buttons["linkedBack"].exists)
+    try tap("Dewdrop")
+    try tap("Meta")
+    XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
+    _ = try await step("revoke-history")
+    try tap("linkedBack")
+    checkRevoked()
   }
 }

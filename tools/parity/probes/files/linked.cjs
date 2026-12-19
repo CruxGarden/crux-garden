@@ -103,6 +103,34 @@ async function main() {
           manage: write,
         })
       ).code;
+    const revoke = async (name) => {
+      const { devices } = await api('devices');
+      assert.equal(devices.length, 2);
+      const device = devices.find((d) => d.name === name);
+      assert.ok(device);
+      if (name === 'Reader') assert.ok(!device.edit && !device.manage);
+      const after = await api('devices', { op: 'revoke', id: device.id });
+      assert.deepEqual(
+        after.devices.map((d) => d.name),
+        ['Trial'],
+      );
+    };
+    // Stop the disposable owner at the same read as the service regression.
+    // The phone must receive a refusal while the other grant stays active.
+    let inspected = false;
+    function revokeDuringInspection() {
+      const prototype = require(process.argv[2]).LocalGraphRuntime.prototype;
+      const get = prototype.get;
+      prototype.get = async function (sql, values) {
+        const row = await get.call(this, sql, values);
+        if (row?.title === 'Dewdrop' && Object.hasOwn(row, 'descendants')) {
+          prototype.get = get;
+          await revoke('Reader');
+          inspected = true;
+        }
+        return row;
+      };
+    }
     const steps = [
       ['invite', () => invite('Trial', true)],
       [
@@ -123,20 +151,17 @@ async function main() {
       // that grant so revoking the second one returns 403 instead of closing
       // the listener, which would look like another network interruption.
       ['second', () => invite('Replacement', true)],
+      ['revoke', () => revoke('Replacement')],
+      ['reader', () => invite('Reader', false)],
+      ['inspect', revokeDuringInspection],
       [
-        'revoke',
-        async () => {
-          const { devices } = await api('devices');
-          assert.equal(devices.length, 2);
-          const device = devices.find((d) => d.name === 'Replacement');
-          const after = await api('devices', { op: 'revoke', id: device.id });
-          assert.deepEqual(
-            after.devices.map((d) => d.name),
-            ['Trial'],
-          );
+        'history',
+        () => {
+          assert.ok(inspected);
+          return invite('Reader', false);
         },
       ],
-      ['reader', () => invite('Reader', false)],
+      ['revoke-history', () => revoke('Reader')],
     ];
     let pending = false;
     control.on('request', async (req, res) => {
@@ -176,9 +201,10 @@ async function main() {
       if (message.toString().trim() === 'check') {
         assert.equal(steps.length, 0);
         const { devices } = await api('devices');
-        assert.equal(devices.length, 2);
-        const reader = devices.find((d) => d.name === 'Reader');
-        assert.ok(reader && !reader.edit && !reader.manage);
+        assert.deepEqual(
+          devices.map((d) => d.name),
+          ['Trial'],
+        );
         assert.ok(concurrentEdit);
         assert.ok(!(await concurrentEdit).error);
         const row = (await api('shelf')).items.find((i) => i.id === note.focus);

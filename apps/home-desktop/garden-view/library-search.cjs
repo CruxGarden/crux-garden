@@ -38,11 +38,10 @@ function filters(query) {
       else if (kind === 'note') conditions.push('n.note=1');
       else if (kind === 'file') conditions.push(original);
       else if (/^[a-z0-9_-]{1,24}$/.test(kind)) {
-        conditions.push(
-          original,
-          'substr(n.title,-length(?))=? COLLATE NOCASE',
-        );
-        args.push('.' + kind, '.' + kind);
+        // Reject nonmatching titles before reading the file role. SQLite
+        // LIKE folds ASCII case. The grammar allows a literal underscore.
+        conditions.push("n.title LIKE ? ESCAPE '!'", original);
+        args.push('%.' + kind.replaceAll('_', '!_'));
       } else return { hint: 'Try type:note, type:folder or type:pdf' };
     } else if (part.startsWith('year:')) {
       const year = part.slice(5);
@@ -52,8 +51,10 @@ function filters(query) {
       const end = new Date(begin);
       end.setFullYear(Number(year) + 1, 0, 1);
       end.setHours(0, 0, 0, 0);
-      conditions.push(`${modified}>=? AND ${modified}<?`);
-      args.push(begin, end.getTime());
+      // Historical years can reject newer items at the first comparison.
+      // Keep the upper bound exclusive for fractional timestamps.
+      conditions.push(`${modified}<? AND ${modified}>=?`);
+      args.push(end.getTime(), begin);
     } else if (/^(before|after):/.test(part)) {
       const date = part.slice(part.indexOf(':') + 1);
       if (

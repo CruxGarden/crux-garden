@@ -564,6 +564,7 @@ async function startHome(
   const pairing = await require('./devices.cjs').devices(
     directory,
     handle,
+    owner.pairingScope,
     loopbackPairing,
   );
   const server = createServer(

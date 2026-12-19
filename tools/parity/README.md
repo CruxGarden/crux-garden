@@ -302,6 +302,8 @@ single-use loopback invitations. The iPhone UI test builds in a temporary
 checkout. Android routes one port into a new emulator. The app pairs, edits,
 relaunches, visits Graph and Meta, moves the Note in both directions,
 trashes and restores it, assigns a tag and views the matching graph.
+The test owner also revokes a read-only phone while preparing a Meta response, then revokes a second read-only session just before Back. Each phone must hide the Note, its contents and history controls. A separate draft test preserves unsent input for manual recovery. These checks use a second active grant so the phone receives an explicit refusal. Removing the last grant can instead look like an offline Home.
+
 The owner independently checks the final ID, parent, text and tags.
 Keep build products and test logs private. Never supply a real device
 invitation. This does not test Wi-Fi discovery, physical devices or store

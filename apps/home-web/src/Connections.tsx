@@ -6,6 +6,7 @@ type Devices = {
   host?: string;
   active: boolean;
   pending: boolean;
+  pairAgain?: boolean;
   code?: string;
   devices: { id: string; name: string; edit: boolean; manage?: boolean }[];
 };
@@ -94,6 +95,12 @@ export function Connections({ token }: { token: string }) {
         )}
         {state && (
           <fieldset disabled={busy}>
+            {state.pairAgain && !state.pending && (
+              <p role="status">
+                Home couldn’t verify the saved pairings for this profile. Pair
+                each phone again to restore access.
+              </p>
+            )}
             {state.devices.map((d) => (
               <div key={d.id} className="actions">
                 <span>

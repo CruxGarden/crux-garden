@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Pairing across restores and Atlas search.** See [Home pairing](docs/adr/0106-home-pairing.md) and [the loaded search comparison](docs/projects/home/import-readiness.md#global-search-with-other-work-running). A copied device file reactivated sharing on a second disposable profile. Home now checks both the author and Home from SQLite before restoring grants. Mismatches and earlier pairing files stay inactive. Devices asks the owner to pair again. A backup of the same identities can still revive an old grant, so keep the restore precaution.
+
+**Next.** Continue the Qt desktop Atlas journey before new cross-platform work. Check linked photo privacy and input, including a physical remote when available. Measure foreground frame timing when the Mac is unlocked and measure through a visible frame for populated filters. Follow with Parity, Migrate, then Gyro AI starting with AI Off and local-only. Leave merges, releases and live accounts to Daniel.
+
 **December 19 · Private returns in Files and Atlas.** See [100K Files history](apps/home-desktop/README.md#atlas-with-100000-files) and [photo returns](apps/home-desktop/README.md#return-to-a-photo-from-atlas). Qt Files now waits for the owner to confirm a history destination before restoring its filters. Unknown locations open the first unfiltered Library page with an unavailable notice and preserve Forward. Back closes the filter popup first in Files and Atlas. Atlas dismisses it on revision invalidation.
 
 **Next.** Keep desktop Atlas and Files first. Check profile changes and paired device cleanup during inspection and history. Retest physical input, cold startup and global filters at scale. Continue with Parity, Migrate, then Gyro starting with AI Off and local-only. Leave merges, releases and live accounts to Daniel.

@@ -100,6 +100,36 @@ In a separate 100K desktop run, the first 40 literal title searches after launch
 
 That longer trial restored both anchors. Branch changes averaged 119.76 swaps/s with three intervals above 16.67 ms out of 676 (11.94 ms p95, 26.41 ms worst). 3D averaged 120.07 swaps/s and 2D 120.08 with zero gaps above 16.67 ms out of 1,735. Sampling Qt and the local service roughly every half second gave 412 MiB peak summed RSS and 109% peak sampled CPU, where 100% is one core. The timed command recorded 17.82 s user and 2.17 s system CPU in 58.74 s including waits. Summed RSS can double-count shared pages. Only the earlier [scale comparison](#atlas-navigation-at-scale) spans multiple library sizes.
 
+### Global search with other work running
+
+December 19, Apple M3 Pro. Using the [same owner probe](../../../apps/home-desktop/tests/atlas-scale.cjs) at one million file records, I compared the previous query order with checking the literal extension before the file role and the exclusive end of a year before its start. The new extension comparison treats underscores literally and still checks that a match is an imported file. No new index or startup step.
+
+Each version ran in three fresh processes on one disposable database with shared source bytes. The order was old, new, new, old, old, new. Each process alternated between the measured filter and an unrelated search for ten trials per filter. The rows show medians of the three process measurements in milliseconds. The CPU column is the median of per-process means. A software-rendered Android emulator ran concurrently and other checks overlapped. Use this to assess contention, separately from the quieter measurements below.
+
+| Search | Previous median | New median | Previous p95 | New p95 | Previous CPU | New CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All, CSV, 250,000 hits | 201.35 | 183.68 | 270.45 | 254.83 | 178.05 | 156.02 |
+| All, 1986, no hits | 122.77 | 123.23 | 184.35 | 163.80 | 124.18 | 105.12 |
+| Here, CSV, 2,500 hits | 1.91 | 1.61 | 2.59 | 3.43 | 2.00 | 1.97 |
+| Here, 1986, no hits | 1.02 | 0.86 | 2.03 | 1.56 | 1.11 | 0.94 |
+
+Both versions peaked at 197 MiB owner RSS. Median startup was 9.05 s before and 8.95 s after. Median Atlas page reads were 0.58 and 0.79 ms. The year filter used less CPU with little change in elapsed time. Checking the upper bound first helps when most files are newer than the requested year. Older collections may give different results. Both global filters still miss the 100 ms target even before UI work. Repeat on a quiet machine and measure through a visible frame before making a user-facing speed claim.
+
+A separate instrumented opening under load spent 5.66 s of 10.12 s building authorized nodes, 1.25 s building the title index and 0.74 s numbering children. A scratch SQLite comparison of the node query used the same scope predicates and an empty built-in exclusion list. The optimizer’s plan took 3.78 and 4.02 s. Forcing a table scan took 3.11 and 3.79 s, with CPU times overlapping the original. Starting with relationships took 3.79 and 4.43 s and required a separate sort. Keep the optimizer’s choice until a quieter comparison across different owner sizes establishes a repeatable benefit.
+
+### Global search after the emulator stopped
+
+I repeated the same six launches and query sequence after the mobile tests and desktop build ended. The database and source bytes were unchanged. These figures measure the local API on the M3 Pro with filesystem caches available. They exclude debounce and drawing.
+
+| Search | Previous median | New median | Previous p95 | New p95 | Previous CPU | New CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All, CSV | 159.16 | 128.56 | 166.46 | 135.37 | 159.04 | 127.67 |
+| All, 1986 | 109.42 | 89.59 | 116.93 | 95.34 | 112.07 | 89.96 |
+| Here, CSV | 1.84 | 1.49 | 2.26 | 1.87 | 1.92 | 1.56 |
+| Here, 1986 | 0.92 | 0.78 | 1.35 | 1.19 | 0.97 | 0.84 |
+
+The 1986 query returned no matches. It now takes under 100 ms at the API in these conditions. The populated global CSV filter still exceeds the target. Median opening time changed little (6.16 to 6.11 s), median Atlas page reads took 0.53 and 0.50 ms and both versions peaked at 195 MiB owner RSS.
+
 ### Search after timestamp projection
 
 The owner now reads the original timestamp and file role when building the authorized temporary table. It compares timestamps against local midnight boundaries, looking up the live Crux update time for notes and other entries without an original time. The name index retains phrase positions and skips unused ranking statistics. No persistent schema change. The [calendar tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) passed in New York, UTC and Kathmandu, including leap day, fractional milliseconds, daylight saving boundaries and edits after opening.

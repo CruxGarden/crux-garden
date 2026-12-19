@@ -62,16 +62,31 @@ async function identity(host) {
     devices: [],
   };
 }
-async function devices(directory, handle, localOnly = false) {
+async function devices(
+  directory,
+  handle,
+  { homeId, authorId },
+  localOnly = false,
+) {
   const file = join(directory, 'paired-devices.json');
   const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
   // A damaged pairing file must never keep the local library from opening.
   let state = null;
+  let pairAgain = false;
   try {
     const stat = fs.lstatSync(file);
     if (stat.isFile() && stat.size < 65536) {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // Never silently adopt the previous owner's devices after a restore.
+      // Leave the file untouched until a new pairing is confirmed.
       if (
+        !homeId ||
+        !authorId ||
+        saved.homeId !== homeId ||
+        saved.authorId !== authorId
+      ) {
+        pairAgain = true;
+      } else if (
         Array.isArray(saved.devices) &&
         saved.devices.length > 0 &&
         saved.devices.length <= 16 &&
@@ -102,6 +117,7 @@ async function devices(directory, handle, localOnly = false) {
       fs.renameSync(tmp, file);
     } else fs.rmSync(file, { force: true });
     state = next;
+    pairAgain = false;
   }
   function stop() {
     clearTimeout(expiry);
@@ -193,6 +209,8 @@ async function devices(directory, handle, localOnly = false) {
     let code;
     if (input?.op === 'invite') {
       if (
+        !homeId ||
+        !authorId ||
         !hosts().includes(input.host) ||
         typeof input.name !== 'string' ||
         !input.name.trim() ||
@@ -202,7 +220,11 @@ async function devices(directory, handle, localOnly = false) {
       )
         throw Error();
       if (!live) {
-        const config = state || (await identity(input.host));
+        const config = state || {
+          ...(await identity(input.host)),
+          homeId,
+          authorId,
+        };
         await start(config);
         state = config;
       }
@@ -253,6 +275,7 @@ async function devices(directory, handle, localOnly = false) {
       host: state?.host,
       active: !!live,
       pending: !!invite,
+      ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
         state?.devices.map(({ id, name, edit, manage }) => ({
