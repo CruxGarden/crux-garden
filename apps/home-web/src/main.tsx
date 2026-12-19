@@ -1,3 +1,4 @@
+import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
 import { Plasma, type Light } from './Plasma';
 import { useEffect, useState } from 'react';
@@ -63,8 +64,7 @@ async function files(
     throw Error(
       'Files changed or a migration is in progress. Copy your draft before reloading.',
     );
-  if (response.status === 401)
-    throw Error('Open this page again from Files in Crux Garden Home.');
+  if (response.status === 401) throw Error(expiredMessage);
   if (!response.ok)
     throw Error('Couldn’t complete that change. Check Files on the desktop.');
   return response.json();
@@ -136,7 +136,7 @@ function App() {
     let active = true,
       pending = false;
     async function refresh() {
-      if (pending || document.hidden) return;
+      if (!active || pending || document.hidden) return;
       pending = true;
       try {
         const next = await files(undefined, previous || undefined, params);
@@ -151,7 +151,13 @@ function App() {
           setGarden(next);
         }
       } catch (e) {
-        if (active) report(message(e));
+        if (!active) return;
+        if (message(e) === expiredMessage) {
+          setGarden(undefined);
+          setRestore(undefined);
+          active = false;
+        }
+        report(message(e));
       } finally {
         pending = false;
       }
@@ -159,12 +165,14 @@ function App() {
     const delay = window.setTimeout(refresh, query ? 145 : 0);
     const interval = setInterval(refresh, 2000);
     document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
     return () => {
       active = false;
       window.clearTimeout(delay);
       window.clearTimeout(retry);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
     };
   }, [editing, selected, query, start, reload]);
   const items = garden?.items ?? [];

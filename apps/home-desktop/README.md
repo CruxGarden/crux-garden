@@ -70,6 +70,13 @@ In desktop Files choose **More actions → Open in browser**. Home serves this R
 
 These are owner-only previews for iPhone Simulator and Android test devices. Each device can see personal filenames, Note contents and tags across the owner's library. A phone displays six neighbors at a time in Graph. Select a pearl and switch to Meta to see its location and details. Open in Files to work there. Search across folders by name, Note content, `#tag`, `type:pdf` or `text:words`. Tap a tag and choose Graph to view matches together. Pages keep large libraries off the phone. Choose **Move**, browse from the root, then **Move here**. **Trash → Restore** returns items to the original folder, including after restarting Home. Restore a deleted parent first. The browser also has a persistent Trash view. Native file payloads, full desktop graph controls, version management and offline edits remain outside the linked UI. The bundled exploration sample is still separate. See [the pairing decision](../../docs/adr/0106-home-pairing.md).
 
+### If Home disconnects
+
+- **Home unavailable**. Check the connection and reopen Home on the computer. Choose **Retry connection** on the phone to reload your last Files or Atlas view. When the last grant is removed the sharing service stops, so the phone may also report Home unavailable. If access ended, choose **Forget on this phone** and ask for a fresh code.
+- **Access revoked**. The phone hides the library when a request is refused. Choose **Pair again** to clear the local pairing and use a new code. Forgetting a phone locally leaves its old grant in **Devices** until you revoke it there.
+- **Save unconfirmed**. Copy the draft before dismissing it. Check the current Note in Home before deciding whether to save again. Retry only reads the current view. Keep the app open because unsaved edits can disappear if the phone stops the app.
+- **Browser**. Retry a failed read in the affected panel. If the session expires, open a new page from desktop Files. Keep private browser links on the computer running Home.
+
 ## Drop files into Home
 
 - **Desktop** — Open Files and drop either files from one directory or one folder onto the current folder view. Check the destination and review the import before copying. Normal migration limits and recovery apply.

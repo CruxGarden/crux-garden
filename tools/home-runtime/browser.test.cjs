@@ -325,3 +325,88 @@ test('Atlas restores filtered groups, current metadata and Files history without
   assert.equal(await target.count(), 0);
   assert.deepEqual(errors, []);
 });
+
+test('interrupted Home reads retry in place without replaying writes or showing expired content', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-reconnect-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  t.after(() => home.close());
+  // Force the real paged picker. Small libraries have a local select.
+  const source = fs.mkdtempSync(join(tmpdir(), 'home-destination-'));
+  t.after(() => fs.rmSync(source, { recursive: true, force: true }));
+  for (let i = 0; i < 108; i++)
+    fs.writeFileSync(join(source, 'Entry ' + i + '.txt'), 'Entry ' + i);
+  const initial = await home.request({ op: 'read' });
+  const id = initial.rows[0].id;
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    windowed: true,
+    revision: initial.revision,
+    value: {
+      folder: true,
+      urls: [require('node:url').pathToFileURL(source).href],
+    },
+  });
+  assert.ifError(plan.error);
+  const copy = await home.request({
+    op: 'migrate',
+    windowed: true,
+    id,
+    revision: plan.revision,
+  });
+  assert.ifError(copy.error);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  let posts = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posts++;
+  });
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto(home.url);
+  await press('New Crux');
+  await page.getByLabel('Name').fill('Evening');
+  await page.getByLabel('Note').fill('Still water');
+  await press('Save');
+  await page.getByText('Still water', { exact: true }).waitFor();
+  const writes = posts;
+  async function interrupt(path, button) {
+    await page.route('**/api/' + path + '*', (r) => r.abort(), { times: 1 });
+    await press(button);
+    await press('Retry connection');
+  }
+  await interrupt('atlas', 'Atlas');
+  await page.getByRole('heading', { name: 'Evening' }).waitFor();
+  await press('Open in Files');
+  // First the network fails, then the owner refuses the read.
+  await page.route(
+    '**/api/destinations*',
+    (r) => r.fulfill({ json: { error: 'busy' } }),
+    { times: 1 },
+  );
+  await interrupt('destinations', 'Move');
+  await press('Retry connection');
+  await page.getByRole('group', { name: 'Destination' }).waitFor();
+  await press('Cancel');
+  await interrupt('devices', 'Devices');
+  await page.getByText('Create pairing code').waitFor();
+  await press('Done');
+  await page.route('**/api/trash*', (r) => r.abort(), { times: 1 });
+  await press('Trash');
+  await page.getByRole('button', { name: 'Retry connection' }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.getByText('Trash is empty.').waitFor();
+  await press('Done');
+  assert.equal(posts, writes);
+  await page.route('**/api/shelf*', (r) => r.fulfill({ status: 401 }));
+  await page
+    .getByText('Open this page again from Files in Crux Garden Home.')
+    .waitFor();
+  assert.equal(await page.getByText('Still water', { exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Devices' }).count(), 0);
+});

@@ -71,6 +71,20 @@ The packaged web client now uses the same Home owner through authenticated loopb
 
 The API test created, edited, moved, trashed and restored a Note, then verified its text. Chromium navigated Graph and Meta, returned to Files and checked a 375-pixel layout. These tests establish paging and behavior on this fixture. They do not establish mobile memory use or sustained frame rate.
 
+### Reconnecting to a large library
+
+On December 19 we repeated the [100,000-file trial](../../../apps/home-desktop/README.md#atlas-with-100000-files) against isolated copies of the closed test library. The shared Parity checks still use small fixtures. These additional runs used the real Home owner and synthetic data on one Mac.
+
+| Check | Result |
+|---|---|
+| Local Chromium | Back restored connections 31–36 of 91. The 375-pixel layout kept the background in place while scrolling. Retrying a failed destination lookup sent no Move request. |
+| Paired API | After restarting Home the last Atlas page contained the same IDs. A Note retained its identity and tag across edit, move, Trash, restore and a second restart. |
+| iPhone simulator and Android emulator | Atlas showed the last group again after restarting Home. Opening Meta and going back kept the same page. |
+
+For the phone test, pair a read-only device to the test owner and open **Expeditions → Field recordings 2017 → Aurora → Graph**. Choose **Next** four times to reach the last page of 100 files. Stop Home, refresh, restart the same owner and choose **Retry connection**. Select **West wind 6.txt**, inspect Meta and return. Use a disposable profile throughout. The separate [interruption tests](../../../tools/parity/README.md#check-connection-recovery) cover revoked access and unsaved Notes.
+
+The paired API test recorded 19 library responses. The largest serialized result was 21,247 bytes including the test status field. No response contained more than 101 items. The combined Node test client and Home process peaked at 253 MiB. These figures describe this fixture, exclude phone memory and say nothing about Wi-Fi throughput or frame pacing. Long names, tags and Note bodies can increase payload sizes.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

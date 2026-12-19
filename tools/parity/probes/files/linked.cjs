@@ -1,17 +1,20 @@
-// Disposable, loopback-only Home fixture. The parent consumes the invitation
-// through a private pipe. Never print its value in a test report.
+// Disposable, loopback-only Home fixture. Keep control and device credentials
+// out of screenshots, console output and test reports.
+const { createServer } = require('node:http');
+const { randomBytes } = require('node:crypto');
 const { channel } = require('node:diagnostics_channel');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
-  const home = await startHome(process.argv[2], process.argv[3], {
-    loopbackPairing: true,
-  });
+  const launch = () =>
+    startHome(process.argv[2], process.argv[3], { loopbackPairing: true });
+  let home = await launch();
+  const control = createServer({ requestTimeout: 10000, headersTimeout: 5000 });
   try {
-    const url = new URL(home.url);
     async function api(path, body) {
+      const url = new URL(home.url);
       const response = await fetch(url.origin + '/api/' + path, {
         headers: {
           Authorization: 'Bearer ' + url.hash.slice(1),
@@ -54,7 +57,7 @@ async function main() {
     }
     // Only the isolated test process observes the phone's first read. Once
     // the response has left Home, make a real second write on the same Note.
-    // No sleeps, second listener, or hooks in the production server.
+    // No sleeps or hooks in the production server.
     let concurrentEdit;
     const finished = channel('http.server.response.finish');
     function afterRead({ request, response }) {
@@ -64,7 +67,7 @@ async function main() {
         response.statusCode !== 200
       )
         return;
-      const address = new URL(request.url, url.origin);
+      const address = new URL(request.url, home.url);
       if (
         address.pathname !== '/api/shelf' ||
         address.searchParams.get('id') !== note.focus
@@ -79,16 +82,95 @@ async function main() {
       });
     }
     finished.subscribe(afterRead);
-    const invite = await api('devices', {
-      op: 'invite',
-      name: 'Trial',
-      host: '127.0.0.1',
-      edit: true,
-      manage: true,
+    // The UI runner can advance only this one script, on a disposable
+    // loopback owner. The phone app never receives the control credential.
+    const key = randomBytes(32).toString('hex');
+    const invite = async (name, write) =>
+      (
+        await api('devices', {
+          op: 'invite',
+          name,
+          host: '127.0.0.1',
+          edit: write,
+          manage: write,
+        })
+      ).code;
+    const steps = [
+      ['invite', () => invite('Trial', true)],
+      [
+        'pause',
+        async () => {
+          await home.close();
+          home = null;
+        },
+      ],
+      [
+        'resume',
+        async () => {
+          home = await launch();
+          assert.ok((await api('devices')).active);
+        },
+      ],
+      // Forgetting on the phone leaves the first grant at the owner. Keep
+      // that grant so revoking the second one returns 403 instead of closing
+      // the listener, which would look like another network interruption.
+      ['second', () => invite('Replacement', true)],
+      [
+        'revoke',
+        async () => {
+          const { devices } = await api('devices');
+          assert.equal(devices.length, 2);
+          const device = devices.find((d) => d.name === 'Replacement');
+          const after = await api('devices', { op: 'revoke', id: device.id });
+          assert.deepEqual(
+            after.devices.map((d) => d.name),
+            ['Trial'],
+          );
+        },
+      ],
+      ['reader', () => invite('Reader', false)],
+    ];
+    let pending = false;
+    control.on('request', async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (
+        req.method !== 'POST' ||
+        req.headers.origin ||
+        req.headers.authorization !== 'Bearer ' + key ||
+        pending ||
+        !steps.length ||
+        req.url !== '/' + steps[0][0]
+      ) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      pending = true;
+      try {
+        const value = await steps[0][1]();
+        steps.shift();
+        res.end(value || 'ok');
+      } catch {
+        res.writeHead(500);
+        res.end();
+      } finally {
+        pending = false;
+      }
     });
-    process.stdout.write('INVITE ' + invite.code + '\n');
+    await new Promise((resolve, reject) => {
+      control.once('error', reject);
+      control.listen(0, '127.0.0.1', resolve);
+    });
+    process.stdout.write(
+      'CONTROL ' + control.address().port + ' ' + key + '\n',
+    );
     for await (const message of process.stdin) {
       if (message.toString().trim() === 'check') {
+        assert.equal(steps.length, 0);
+        const { devices } = await api('devices');
+        assert.equal(devices.length, 2);
+        const reader = devices.find((d) => d.name === 'Reader');
+        assert.ok(reader && !reader.edit && !reader.manage);
         assert.ok(concurrentEdit);
         assert.ok(!(await concurrentEdit).error);
         const row = (await api('shelf')).items.find((i) => i.id === note.focus);
@@ -100,7 +182,9 @@ async function main() {
       throw Error('Trial interrupted');
     }
   } finally {
-    await home.close();
+    control.close();
+    control.closeAllConnections();
+    await home?.close();
   }
 }
 main().catch((error) => {

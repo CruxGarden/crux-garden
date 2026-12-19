@@ -148,7 +148,7 @@ def check(out):
 
 
 def connected(runtime, screen):
-    from paired import invitation
+    from paired import paired_owner
 
     def action(label):
         time.sleep(.5)
@@ -161,16 +161,19 @@ def connected(runtime, screen):
         x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
         call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
 
-    with invitation(runtime) as code:
+    def pair(code):
         tunnel='tcp:'+code.split(':')[2]
         call("reverse",tunnel,tunnel)
-        action("File actions")
-        action("Connect to Home")
         action("Pairing code")
         for j in range(0, len(code), 20):
             call('shell', 'input', 'text', code[j:j+20])
         action("Pair device")
-        time.sleep(5)
+        time.sleep(3)
+
+    with paired_owner(runtime) as owner:
+        action("File actions")
+        action("Connect to Home")
+        pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
         action('Observatory')
         action('Graph')
@@ -186,6 +189,10 @@ def connected(runtime, screen):
         action('Edit note')
         call('shell','input','keyevent','MOVE_END')
         call('shell','input','text','fog')
+        call('shell','input','keyevent','HOME')
+        time.sleep(1)
+        call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
+        screen('resume-draft','fogSilver','SAVE')
         action('Save')
         screen('conflict','fogSilver','Files changed. Copy your draft and refresh before trying again.')
         action('Cancel')
@@ -263,6 +270,42 @@ def connected(runtime, screen):
         action('Dawn')
         action('Files')
         screen('dawn','#dawn','Dewdrop')
+        owner.step('pause')
+        action('Home options')
+        action('Refresh')
+        screen('offline','Home unavailable','Retry connection')
+        owner.step('resume')
+        action('Retry connection')
+        screen('retry','#dawn','Dewdrop')
+        action('Home options')
+        action('Forget on this phone')
+        action('File actions')
+        action('Connect to Home')
+        pair(owner.step('second'))
+        screen('second','Library','Dewdrop')
+        action('Dewdrop')
+        action('Edit note')
+        call('shell','input','keyevent','MOVE_END')
+        call('shell','input','text','mist')
+        owner.step('revoke')
+        action('Save')
+        warning = 'Save unconfirmed. Copy your draft and check Home before trying again.'
+        local = screen('unsent','mistforestGolden',warning)
+        if not any(n['text']=='SAVE' and n['enabled']=='false' for n in local):
+            raise ValueError('A rejected draft still allows saving')
+        action('Cancel')
+        lost = screen('revoked','Access revoked','Pair again')
+        if any(n['text']=='Dewdrop' for n in lost):
+            raise ValueError('Revoked content still visible')
+        action('Pair again')
+        pair(owner.step('reader'))
+        fresh = screen('reader','Library','Dewdrop')
+        if any('Back' in (n['text'],n['content-desc']) for n in fresh):
+            raise ValueError('Previous device history survived pairing')
+        action('Dewdrop')
+        note = screen('readonly','Dewdrop','forestGolden')
+        if any(n['text']=='Edit note' or n['content-desc']=='File options' for n in note):
+            raise ValueError('Read-only pairing exposed write actions')
 
 
 def trial(work, out):

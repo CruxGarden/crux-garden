@@ -45,7 +45,10 @@ private struct Link: Codable {
     else { return nil }
     return try? JSONDecoder().decode(Link.self, from: bytes)
   }
-  static func remove() { SecItemDelete(query as CFDictionary) }
+  static func remove() -> Bool {
+    let result = SecItemDelete(query as CFDictionary)
+    return result == errSecSuccess || result == errSecItemNotFound
+  }
   func store() throws {
     var values = Self.query
     values[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -202,10 +205,11 @@ struct LinkedHome: View {
   private var well: Color { style.color(\.field) }
   private var glass: Color { style.color(\.rest) }
   private var active: Color { style.color(\.action) }
-  private var ink: Color { mode == 1 && browsing ? Color.white : style.color(\.ink) }
+  private var ink: Color { mode == 1 && browsing && interruption == nil ? Color.white : style.color(\.ink) }
   @State private var searching = false
   private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
   private var route: String {
+    if let interruption { return interruption == .offline ? "offline" : "revoked" }
     if bin != nil { return "trash" }
     if let destination { return "move-" + destination.id }
     return op.isEmpty ? "view-\(mode)-\(data?.focus ?? "")-\(query)-\(data?.shelf?.start ?? 0)" : op
@@ -222,6 +226,9 @@ struct LinkedHome: View {
   @State private var draft = ""
   @State private var busy = false
   @State private var notice = ""
+  private enum Connection { case offline, revoked }
+  @State private var interruption: Connection?
+  @State private var retryVisit: Visit?
   @State private var graphStart = 0
   @State private var term = ""
   @State private var query = ""
@@ -255,7 +262,29 @@ struct LinkedHome: View {
     notice = ""
     Task { @MainActor in
       defer { busy = false }
-      do { try await task() } catch { notice = error.localizedDescription }
+      do {
+        try await task()
+      } catch {
+        if link != nil && (error is URLError || error as? LinkError == .access) {
+          let rejected = error as? LinkError == .access
+          if rejected {
+            trail.removeAll()
+            retryVisit = nil
+          } else if let location {
+            retryVisit = location
+          }
+          interruption = rejected ? .revoked : .offline
+          destination = nil
+          bin = nil
+          confirming = false
+          data = nil
+          if !op.isEmpty {
+            notice = "Save unconfirmed. Copy your draft and check Home before trying again."
+          }
+        } else {
+          notice = error.localizedDescription
+        }
+      }
     }
   }
   private func read(
@@ -266,6 +295,8 @@ struct LinkedHome: View {
     let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1"
     let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
     let next: Shelf = try await home.call(path)
+    interruption = nil
+    retryVisit = nil
     data = next
     graphStart =
       next.focus == id && (next.shelf?.start ?? 0) == start && group < next.results.count
@@ -563,6 +594,58 @@ struct LinkedHome: View {
       }
     }
   }
+  private func forget() {
+    guard Link.remove() else {
+      notice = "Couldn’t remove this pairing. Unlock the phone and try again."
+      return
+    }
+    link = nil
+    data = nil
+    notice = ""
+    code = ""
+    trail.removeAll()
+    graphStart = 0
+    lastFile = ""
+    term = ""
+    query = ""
+    mode = 0
+    searching = false
+    interruption = nil
+    retryVisit = nil
+    destination = nil
+    bin = nil
+    confirming = false
+    op = ""
+    draft = ""
+    title = ""
+  }
+
+  @ViewBuilder private func recovery(_ reason: Connection) -> some View {
+    Text(reason == .revoked ? "Access revoked" : "Home unavailable").font(.title2)
+    if !op.isEmpty {
+      // Never replay a write whose response may have been lost.
+      if !title.isEmpty { Text(title).textSelection(.enabled) }
+      if !draft.isEmpty { Text(draft).textSelection(.enabled) }
+      Button("Discard draft", role: .destructive) {
+        op = ""
+        title = ""
+        draft = ""
+        notice = ""
+      }
+    } else if reason == .revoked {
+      Text("Get a new code from Devices in Home to reconnect.")
+      Button("Pair again", action: forget)
+    } else {
+      Text("Check that Home is running and connected to your network.")
+      Button("Retry connection") {
+        let visit = retryVisit
+        browse(visit?.id ?? "", visit?.page ?? 0, visit?.query ?? "", visit?.mode ?? 0,
+               group: visit?.group ?? 0)
+      }
+      Button("Forget on this phone", role: .destructive, action: forget)
+    }
+  }
+
   @ViewBuilder private var top: some View {
     HStack {
       Button {
@@ -571,14 +654,14 @@ struct LinkedHome: View {
         Label("Home", systemImage: "chevron.left")
       }
       .accessibilityLabel("Close").disabled(!op.isEmpty || busy)
-      if browsing && !trail.isEmpty {
+      if interruption == nil && browsing && !trail.isEmpty {
         Button(action: back) {
           Image(systemName: "arrow.uturn.backward").frame(minWidth: 44, minHeight: 44)
-        }.accessibilityLabel("Back").disabled(busy)
+        }.accessibilityLabel("Back").accessibilityIdentifier("linkedBack").disabled(busy)
       }
       Spacer()
       if busy { ProgressView() }
-      if link != nil && browsing {
+      if interruption == nil && link != nil && browsing {
         Menu {
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: $mood) {
@@ -591,19 +674,7 @@ struct LinkedHome: View {
             browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
           }
           if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
-          Button("Forget on this phone", role: .destructive) {
-            Link.remove()
-            link = nil
-            data = nil
-            notice = ""
-            trail.removeAll()
-            graphStart = 0
-            lastFile = ""
-            term = ""
-            query = ""
-            mode = 0
-            searching = false
-          }
+          Button("Forget on this phone", role: .destructive, action: forget)
         } label: {
           Image(systemName: "ellipsis").frame(width: 44, height: 44).background(glass, in: Circle())
         }
@@ -620,7 +691,9 @@ struct LinkedHome: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 16) {
             if !notice.isEmpty { Text(notice).textSelection(.enabled) }
-            if link == nil {
+            if let interruption {
+              recovery(interruption)
+            } else if link == nil {
               Text(
                 "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
               )
@@ -641,7 +714,7 @@ struct LinkedHome: View {
               if let data, let item = data.current { files(data, item) }
             }
           }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(
-            mode == 1 && browsing
+            mode == 1 && browsing && interruption == nil
               ? Color.clear : style.color(\.panel).opacity(0.94),
             in: RoundedRectangle(cornerRadius: 30)
           )
@@ -663,6 +736,6 @@ struct LinkedHome: View {
       style.color(\.ink)
     ).buttonStyle(PlasmaButton(style: style))
       .interactiveDismissDisabled(!op.isEmpty || busy)
-      .onAppear { if link != nil && data == nil { browse("") } }
+      .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
   }
 }

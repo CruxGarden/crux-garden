@@ -23,7 +23,7 @@ class GardenTrial : Activity() {
     }
     private var lighting="night"
     private val style get() = styles.getValue(if(connected) lighting else "night")
-    private val textInk get() = if(connected && liveMode=="Graph")Plasma.ink else style.ink
+    private val textInk get() = if(connected && exploring && liveMode=="Graph")Plasma.ink else style.ink
     private var hero = false
     override fun onResume(){super.onResume();scene?.onResume()}
     override fun onPause(){scene?.onPause();super.onPause()}
@@ -73,6 +73,7 @@ class GardenTrial : Activity() {
     private fun back() {
         if(connected){
             if(!pending)when{
+                interruption!=null -> finish()
                 directory!=null || bin!=null -> {directory=null;bin=null;showLive()}
                 visits.isNotEmpty() -> goBack()
                 filter.isNotEmpty() -> exchange{readLive(liveId)}
@@ -325,6 +326,16 @@ class GardenTrial : Activity() {
     private var liveId=""
     private var at=0
     private var pending=false
+    private enum class Interruption { OFFLINE, REVOKED }
+    private var interruption:Interruption?=null
+
+    private fun forget() {
+        HomeLink.forget(this)
+        visits.clear();group=0;liveId="";liveMode="Files";at=0
+        link=null;snapshot=null;connected=false;lastFile="";filter=""
+        directory=null;bin=null;interruption=null
+        render()
+    }
     private var group=0
 
     private fun exchange(warning:TextView?=null,task:()->Unit) {
@@ -337,18 +348,32 @@ class GardenTrial : Activity() {
                 if(isDestroyed || isFinishing)return@runOnUiThread
                 val error=result.exceptionOrNull()
                 if(error!=null){
-                    val message=when((error as? HomeLink.Failure)?.status){
+                    val status=(error as? HomeLink.Failure)?.status
+                    val interrupted=link!=null && (status==403 || error is java.io.IOException)
+                    val message=when(status){
                         403->"Access expired or revoked. Pair again from Home."
                         409->"Files changed. Copy your draft and refresh before trying again."
                         422->"Check your changes and try again."
                         else->"Couldn’t reach Home. Check the code, Wi-Fi and desktop app."
                     }
+                    if(interrupted){
+                        // Keep only enough state to retry the last read. Never replay a write.
+                        interruption=if(status==403)Interruption.REVOKED else Interruption.OFFLINE
+                        snapshot=null;bin=null;directory=null
+                        if(status==403){
+                            visits.clear();group=0;liveId="";liveMode="Files";at=0;lastFile="";filter=""
+                        }
+                    }
                     if(warning!=null && warning.isAttachedToWindow){
-                        warning.text=message
+                        warning.text=if(interrupted)"Save unconfirmed. Copy your draft and check Home before trying again." else message
                         warning.visibility=View.VISIBLE
-                    }else Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                        if(interrupted)warning.rootView.findViewById<Button>(android.R.id.button1)?.isEnabled=false
+                    }else if(!interrupted)Toast.makeText(this,message,Toast.LENGTH_LONG).show()
                     if(snapshot==null && link!=null)showLive()
-                }else showLive()
+                }else {
+                    interruption=null
+                    showLive()
+                }
             }
         }.start()
     }
@@ -471,8 +496,8 @@ class GardenTrial : Activity() {
             change(op,item.id,item.parent,revision,title.text.toString(),text.text.toString(),dialog,warning)
         }
     }
+    private val exploring get() = interruption == null && directory == null && bin == null
     private fun showLive() {
-        val exploring = directory == null && bin == null
         val map = exploring && liveMode=="Graph"
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
         scene?.light(style)
@@ -510,9 +535,7 @@ class GardenTrial : Activity() {
                         if(link?.manage==true)menu.add("Trash").setOnMenuItemClickListener {trash();true}
                         menu.add("Forget on this phone").setOnMenuItemClickListener {
                             if(!pending){
-                                HomeLink.forget(this@GardenTrial)
-                                visits.clear();group=0;liveId="";liveMode="Files";at=0
-                                link=null;snapshot=null;connected=false;lastFile="";filter="";render()
+                                forget()
                             }
                             true
                         }
@@ -550,6 +573,19 @@ class GardenTrial : Activity() {
                 page.translationY=dp(9).toFloat()
                 page.animate().alpha(1f).translationY(0f).setDuration(260).start()
             }
+        }
+        interruption?.let { reason ->
+            if(reason==Interruption.REVOKED){
+                page.addView(label("Access revoked",24));gap()
+                page.addView(label("Get a new code from Devices in Home to reconnect.",17));gap()
+                control("Pair again"){if(!pending){forget();connect()}}
+            }else{
+                page.addView(label("Home unavailable",24));gap()
+                page.addView(label("Check that Home is running and connected to your network.",17));gap()
+                control("Retry connection"){exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group)}}
+                control("Forget on this phone"){if(!pending)forget()}
+            }
+            mount();return
         }
         bin?.let{trash->
             page.addView(label("Trash",30));gap()

@@ -1,7 +1,21 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
-  @MainActor func testHome() throws {
+  private func step(_ action: String) async throws -> String {
+    let url = URL(string: "http://127.0.0.1:FIXTURE_PORT/" + action)!
+    var request = URLRequest(url: url, timeoutInterval: 20)
+    request.httpMethod = "POST"
+    request.setValue("Bearer FIXTURE_KEY", forHTTPHeaderField: "Authorization")
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let (bytes, reply) = try await session.data(for: request)
+    guard (reply as? HTTPURLResponse)?.statusCode == 200 else {
+      throw NSError(domain: "Fixture " + action, code: 1)
+    }
+    return String(decoding: bytes, as: UTF8.self)
+  }
+
+  @MainActor func testHome() async throws {
     let app = XCUIApplication()
     app.launch()
     func tap(_ label: String) throws {
@@ -11,12 +25,16 @@ final class NavigationTests: XCTestCase {
     }
     try tap("File actions")
     try tap("Connect to Home")
-    let code = app.secureTextFields.firstMatch
-    XCTAssertTrue(code.waitForExistence(timeout: 5))
-    code.tap()
-    code.typeText("TEMPORARY_INVITE")
-    try tap("Pair device")
-    XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 18))
+    func pair(_ action: String) async throws {
+      let code = app.secureTextFields.firstMatch
+      XCTAssertTrue(code.waitForExistence(timeout: 8))
+      code.tap()
+      let invitation = try await step(action)
+      code.typeText(invitation)
+      try tap("Pair device")
+      XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 18))
+    }
+    try await pair("invite")
     let library = XCTAttachment(screenshot: app.screenshot())
     library.name = "library"
     library.lifetime = .keepAlways
@@ -28,10 +46,10 @@ final class NavigationTests: XCTestCase {
     try tap("Trail 7")
     try tap("Meta")
     XCTAssertTrue(app.staticTexts["In Observatory"].waitForExistence(timeout: 10))
-    try tap("Back")
+    try tap("linkedBack")
     XCTAssertTrue(app.buttons["Previous group"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Trail 7"].exists)
-    try tap("Back")
+    try tap("linkedBack")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 10))
     try tap("Dewdrop")
     try tap("Edit note")
@@ -39,6 +57,9 @@ final class NavigationTests: XCTestCase {
     XCTAssertTrue(edit.waitForExistence(timeout: 5))
     edit.tap()
     edit.typeText("Fog")
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertEqual(edit.value as? String, "FogSilver")
     try tap("Save")
     let warning = app.staticTexts.matching(
       NSPredicate(format: "label BEGINSWITH %@", "Files changed.")).firstMatch
@@ -124,9 +145,9 @@ final class NavigationTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["In Library"].waitForExistence(timeout: 10))
     try tap("Open in Files")
     XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
-    try tap("Back")
+    try tap("linkedBack")
     XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
-    try tap("Back")
+    try tap("linkedBack")
     XCTAssertTrue(app.staticTexts["#dawn"].waitForExistence(timeout: 10))
     XCTAssertTrue(match.waitForExistence(timeout: 8))
     try tap("Home options")
@@ -138,5 +159,45 @@ final class NavigationTests: XCTestCase {
     sunrise.name = "dawn"
     sunrise.lifetime = .keepAlways
     add(sunrise)
+    _ = try await step("pause")
+    try tap("Home options")
+    try tap("Refresh")
+    XCTAssertTrue(app.buttons["Retry connection"].waitForExistence(timeout: 20))
+    let offline = XCTAttachment(screenshot: app.screenshot())
+    offline.name = "offline"
+    offline.lifetime = .keepAlways
+    add(offline)
+    _ = try await step("resume")
+    try tap("Retry connection")
+    XCTAssertTrue(app.buttons["Clear"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Dewdrop"].exists)
+    try tap("Home options")
+    try tap("Forget on this phone")
+    try await pair("second")
+    try tap("Dewdrop")
+    try tap("Edit note")
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
+    edit.typeText("Mist")
+    let localDraft = try XCTUnwrap(edit.value as? String)
+    XCTAssertTrue(localDraft.contains("Mist"))
+    _ = try await step("revoke")
+    try tap("Save")
+    XCTAssertTrue(app.staticTexts["Access revoked"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts[localDraft].exists)
+    XCTAssertFalse(app.buttons["Save"].exists)
+    try tap("Discard draft")
+    XCTAssertFalse(app.buttons["Dewdrop"].exists)
+    let revoked = XCTAttachment(screenshot: app.screenshot())
+    revoked.name = "revoked"
+    revoked.lifetime = .keepAlways
+    add(revoked)
+    try tap("Pair again")
+    try await pair("reader")
+    XCTAssertFalse(app.buttons["linkedBack"].exists)
+    try tap("Dewdrop")
+    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Edit note"].exists)
+    XCTAssertFalse(app.buttons["File options"].exists)
   }
 }

@@ -1,3 +1,4 @@
+import { useHomeRead } from './useHomeRead';
 import { useEffect, useRef, useState } from 'react';
 
 type Devices = {
@@ -81,7 +82,16 @@ export function Connections({ token }: { token: string }) {
           <h2>Paired devices</h2>
           <button onClick={() => panel.current?.close()}>Done</button>
         </div>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">
+            {error}{' '}
+            {!state && (
+              <button type="button" onClick={() => void request()}>
+                Retry connection
+              </button>
+            )}
+          </p>
+        )}
         {state && (
           <fieldset disabled={busy}>
             {state.devices.map((d) => (
@@ -319,29 +329,11 @@ export function Trash({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [offset, page] = useState<number>();
-  const [data, show] = useState<TrashPage>();
-  const [error, fail] = useState(false);
-  useEffect(() => {
-    if (offset === undefined) return;
-    const controller = new AbortController();
-    show(undefined);
-    fail(false);
-    fetch('/api/trash?start=' + offset, {
-      headers: { Authorization: 'Bearer ' + token },
-      signal: controller.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw Error();
-        return response.json();
-      })
-      .then((value) => {
-        if (!controller.signal.aborted) show(value);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) fail(true);
-      });
-    return () => controller.abort();
-  }, [offset, revision, token]);
+  const { data, recovery } = useHomeRead<TrashPage>(
+    offset === undefined ? undefined : '/api/trash?start=' + offset,
+    token,
+    revision,
+  );
   return (
     <>
       <button
@@ -358,15 +350,14 @@ export function Trash({
         aria-label="Trash"
         onClose={() => {
           page(undefined);
-          show(undefined);
         }}
       >
         <div className="actions">
           <h2>Trash</h2>
           <button onClick={() => dialog.current?.close()}>Done</button>
         </div>
-        {error ? (
-          <p role="alert">Reopen Trash to reconnect to Home.</p>
+        {recovery ? (
+          recovery
         ) : !data ? (
           <p>Opening Trash…</p>
         ) : (

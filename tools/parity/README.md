@@ -280,7 +280,7 @@ unset GARDEN_PAIRED_RUNTIME
 ```
 
 Each run creates an empty owner, a synthetic Note, an Observatory folder and
-a single-use loopback invitation. The iPhone UI test builds in a temporary
+single-use loopback invitations. The iPhone UI test builds in a temporary
 checkout. Android routes one port into a new emulator. The app pairs, edits,
 relaunches, visits Graph and Meta, moves the Note in both directions,
 trashes and restores it, assigns a tag and views the matching graph.
@@ -383,3 +383,32 @@ edits tags through the browser while the desktop form is open. After
 two Save attempts, the desktop draft must still say morning and the
 owner’s current tag must still say dusk. This checks retry behavior when
 the first rejection returns a fresh revision.
+
+### Check connection recovery
+
+Run the [connected native checks](#connected-native-checks) with new
+output directories. The [test owner](probes/files/linked.cjs) grants the
+test runner a temporary loopback control port. It accepts one sequence of
+authorized requests. Only the test runner receives the control key. Keep
+that key, codes, build output and diagnostic logs private. The control
+server is absent from the app.
+
+1. Background the phone with an unsaved Note, return and confirm the
+   draft survives in the same process. Complete the conflict and tag checks.
+2. Stop Home while the phone is showing the filtered Files list. Refresh,
+   check **Home unavailable**, restart the same owner and retry. Expect
+   the same tag and Note.
+3. Forget the local pairing. Keep the first grant on the owner so sharing
+   remains available while revoking a second grant. Revoke that second
+   grant during an edit. Check that the rejected draft can still be copied
+   and the phone cannot submit it again. Dismiss the draft.
+4. Pair again with a read-only code. Check that the old trail and edit
+   controls are gone. The owner independently checks the grants and the
+   unchanged Note text, identity, tags and parent.
+
+The [browser check](../home-runtime/browser.test.cjs) interrupts reads of
+Atlas, Move, Devices and Trash. Recover manually and via an online event.
+The retry must never submit the Move form or send another write. Return an
+expired response to the shelf and check that the library disappears.
+OS termination during an edit, physical Wi-Fi loss and device performance
+require separate checks.

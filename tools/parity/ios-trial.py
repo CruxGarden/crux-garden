@@ -15,7 +15,7 @@ def project(runtime):
     if not runtime:
         yield Path("apps/home-ios/trial/GardenTrial.xcodeproj")
         return
-    from paired import invitation
+    from paired import paired_owner
     # Build a throwaway test target, leaving the app and source checkout intact.
     with tempfile.TemporaryDirectory(prefix="paired-test-") as work:
         ios = Path(work) / "apps/home-ios"
@@ -26,9 +26,9 @@ def project(runtime):
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
-        with invitation(runtime) as code:
+        with paired_owner(runtime) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
-                test.read_text().replace("TEMPORARY_INVITE", code))
+                test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key))
             yield ios / "trial/GardenTrial.xcodeproj"
 
 
@@ -73,7 +73,7 @@ def main():
     screens = output / "screens"
     pending = {"home", "films", "film", "preview", "returned", "map", "meta", "score", "waves", "restored", "trashed", "recovered", "tagged"}
     if runtime:
-        pending = {"library", "persist", "tags", "dawn"}
+        pending = {"library", "persist", "tags", "dawn", "offline", "revoked"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]

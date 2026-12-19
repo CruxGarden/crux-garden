@@ -1,6 +1,7 @@
 import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useHomeRead } from './useHomeRead';
 
 type Node = {
   id: string;
@@ -56,33 +57,16 @@ export function Atlas({
   const inspect = (meta: boolean) => project({ meta });
   const page = (group: number) => project({ group });
   const setSpatial = (spatial: boolean) => project({ spatial });
-  const [branch, show] = useState<Branch>();
-  const [failed, fail] = useState(false);
   // A filter is a temporary center. Clicking through follows the real
   // relationships and Back returns to this search without moving any files.
   const matches = !graph.focus ? results : undefined;
-  useEffect(() => {
-    if (matches) return;
-    const controller = new AbortController();
-    fail(false);
-    const params = new URLSearchParams({ id: focus, start: String(requested) });
-    fetch('/api/atlas?' + params, {
-      headers: { Authorization: 'Bearer ' + token },
-      signal: controller.signal,
-    })
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.json();
-      })
-      .then((value) => {
-        if (!controller.signal.aborted) show(value);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) fail(true);
-      });
-    return () => controller.abort();
-  }, [token, focus, revision, requested, matches]);
-  if (failed) return <p role="alert">Reopen Atlas to reconnect to Home.</p>;
+  const params = new URLSearchParams({ id: focus, start: String(requested) });
+  const { data: branch, recovery } = useHomeRead<Branch>(
+    matches ? undefined : '/api/atlas?' + params,
+    token,
+    revision,
+  );
+  if (recovery) return recovery;
   const source: Branch | undefined = matches
     ? {
         nodes: [
@@ -272,34 +256,20 @@ export function Destination({
   choose: (id: string) => void;
 }) {
   const [at, set] = useState({ id: root, start: 0 });
-  const [dir, show] = useState<Directory>();
-  const [failed, fail] = useState(false);
-  useEffect(() => {
-    const ctl = new AbortController();
-    const params = new URLSearchParams({
-      id: at.id,
-      start: String(at.start),
-      exclude,
-    });
-    fetch('/api/destinations?' + params, {
-      headers: { Authorization: 'Bearer ' + token },
-      signal: ctl.signal,
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (!data.directory) throw Error();
-        if (!ctl.signal.aborted) show(data.directory);
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted) fail(true);
-      });
-    return () => ctl.abort();
-  }, [at, exclude, token]);
-  if (failed) return <p role="alert">Reopen Move to refresh folders.</p>;
+  const params = new URLSearchParams({
+    id: at.id,
+    start: String(at.start),
+    exclude,
+  });
+  const { data, recovery } = useHomeRead<{ directory: Directory }>(
+    '/api/destinations?' + params,
+    token,
+  );
+  if (recovery) return recovery;
+  const dir = data?.directory;
   if (!dir) return <p>Finding folders…</p>;
   function navigate(id: string, start = 0) {
     choose('');
-    show(undefined);
     set({ id, start });
   }
   return (
