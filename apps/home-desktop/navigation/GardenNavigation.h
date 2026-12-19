@@ -58,7 +58,7 @@ class GardenNavigation final : public QAbstractListModel {
     int choiceStart = 0;
     QJsonArray rows, shortcuts;
     QJsonObject shown, staged, catalog;
-    int mapRequest = 0, previewRequest = 0;
+    int mapRequest = 0, previewRequest = 0, savedRequest = 0;
     QString message, film, films;
 #ifdef HOME_SERVICE
     FileSession &session;
@@ -70,11 +70,11 @@ class GardenNavigation final : public QAbstractListModel {
 #endif
     QTimer timeout;
     int serial = 0, pending = 0, edit = 0;
-    bool connected = false, dirty = false;
+    bool connected = false, dirty = false, readingMap = false;
     static constexpr int maxBytes = 256 * 1024;
 
     void fail(QString text = QStringLiteral("Garden unavailable")) {
-        pending = edit = mapRequest = previewRequest = 0;
+        pending = edit = mapRequest = previewRequest = savedRequest = 0;
         staged = {};
         timeout.stop();
         message = text;
@@ -146,6 +146,11 @@ class GardenNavigation final : public QAbstractListModel {
         }
         if (packet["event"] == "invalidate") {
             if (!connected) return;
+            // Never deliver a label or preview from a superseded revision.
+            savedRequest = previewRequest = 0;
+            const bool dropped = readingMap && mapRequest;
+            if (dropped) mapRequest = 0;
+            emit atlasInvalidated(dropped);
             if (!staged.isEmpty())
                 request(requested, mode, pendingOrigin);
             else if (pending || edit)
@@ -156,16 +161,23 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
+        if (savedRequest && id == savedRequest) {
+            savedRequest = 0;
+            if (!pending && !edit && !mapRequest && !previewRequest) timeout.stop();
+            result.insert("requestId",id);
+            emit savedResult(result);
+            return;
+        }
         if (previewRequest && id == previewRequest) {
             previewRequest = 0;
-            if (!pending && !edit && !mapRequest) timeout.stop();
+            if (!pending && !edit && !mapRequest && !savedRequest) timeout.stop();
             result.insert("requestId",id);
             emit previewResult(result);
             return;
         }
         if (mapRequest && id == mapRequest) {
             mapRequest = 0;
-            if (!pending && !edit && !previewRequest) timeout.stop();
+            if (!pending && !edit && !previewRequest && !savedRequest) timeout.stop();
             emit mapResult(result);
             return;
         }
@@ -361,6 +373,12 @@ public:
         request(target,Push,origin);
     }
     // Browsing quickly may supersede an inspection, never a map operation.
+    Q_INVOKABLE int savedPlaces(QVariantMap fields) {
+        if (!connected) return 0;
+        fields.insert("op","atlasSaved");
+        savedRequest = send(QJsonObject::fromVariantMap(fields));
+        return savedRequest;
+    }
     Q_INVOKABLE int inspectCrux(QString id, QString revision) {
         if (!connected) return 0;
         previewRequest=send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
@@ -368,8 +386,10 @@ public:
     }
     Q_INVOKABLE void mapCommand(QVariantMap query) {
         const auto op=query.value("op").toString();
-        if (connected && (op=="map" || op=="mark" || op=="version" || op=="restoreVersion"))
+        if (connected && (op=="map" || op=="mark" || op=="version" || op=="restoreVersion")) {
+            readingMap=op=="map" || op=="version";
             mapRequest=send(QJsonObject::fromVariantMap(query));
+        }
     }
     QVariantMap page() const { return shown.toVariantMap(); }
     int count() const { return rows.size(); }
@@ -531,6 +551,8 @@ signals:
     void resumeAtlas(QJsonObject origin);
     void mapResult(QJsonObject result);
     void previewResult(QJsonObject result);
+    void savedResult(QJsonObject result);
+    void atlasInvalidated(bool droppedRead);
     void launchView(QString role, QString filesIntent);
     void ready(int tab);
     void cancelled();

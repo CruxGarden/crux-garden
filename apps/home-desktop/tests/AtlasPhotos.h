@@ -218,8 +218,64 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     };
     const auto original=rowAt(436).property("title").toString();
     const auto replacement=QStringLiteral("Morning at the lake.png");
+    // Save from Graph before the rename. Re-enter through the other
+    // file after it takes the old name, then follow the private reference.
+    auto *saved=atlas->findChild<QObject *>("savedPlaces");
+    if (!saved) return 242;
+    auto places=engine.newQObject(saved);
+    const auto click=[&](const QString &name) {
+        auto *control=atlas->findChild<QQuickItem *>(name);
+        if (!control || !control->isEnabled() || !control->isVisible()) return false;
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
+            control->mapToScene(control->boundingRect().center()).toPoint());
+        return true;
+    };
+    const auto openSaved=[&](int at,const QString &id) {
+        shelf->forceActiveFocus(Qt::TabFocusReason);
+        shelf->setProperty("currentIndex",at);
+        key(Qt::Key_B);
+        if (!until([&]{return view.property("mapOpen").toBool() && map.property("available").toBool() &&
+                map.property("currentId").toString()==id;})) return false;
+        spin(500);
+        return click("atlasSaved") && until([&]{return places.property("opened").toBool() &&
+            places.property("ready").toBool() && places.property("target").toString()==id;});
+    };
+    const auto setSaved=[&](bool state) {
+        return click("toggleSaved") && until([&]{return places.property("ready").toBool() &&
+            places.property("page").property("current").toBool()==state;});
+    };
+    if (!openSaved(436,photo) || !setSaved(true)) return 243;
+    if (!click("closeSaved") || !until([&]{return !places.property("visible").toBool();})) return 244;
+    map.property("step").callWithInstance(map,{-1});
+    spin(650);
     if (!mutate("star",byId(photo),QJSValue::NullValue)) return 234;
     if (!rename(photo,replacement) || !rename(next,original)) return 235;
+    const int other=files.property("items").property("indexOf").callWithInstance(files.property("items"),{byId(next)}).toInt();
+    if (other<0 || !openSaved(other,next)) return 245;
+    const auto page=places.property("page");
+    const auto first=page.property("items").property(0);
+    if (page.property("current").toBool() || page.property("total").toInt()!=1 ||
+        first.property("id").toString()!=photo || first.property("title").toString()!=replacement) return 246;
+    capture("SavedPlaces");
+    auto *entries=atlas->findChild<QQuickItem *>("savedEntries");
+    if (!entries) return 247;
+    entries->forceActiveFocus(Qt::TabFocusReason);
+    key(Qt::Key_Return);
+    if (!until([&]{return !places.property("visible").toBool() && map.property("available").toBool() &&
+            map.property("currentId").toString()==photo;})) return 248;
+    if (!click("atlasSaved") || !until([&]{return places.property("opened").toBool() &&
+            places.property("ready").toBool() && places.property("page").property("current").toBool();}) ||
+        !setSaved(false) || places.property("page").property("total").toInt()!=0) return 249;
+    key(Qt::Key_Escape);
+    if (!until([&]{return !places.property("visible").toBool();}) || !view.property("mapOpen").toBool()) return 250;
+    map.property("step").callWithInstance(map,{-1});
+    if (!until([&]{return map.property("available").toBool() && map.property("currentId").toString()==next;}))
+        return 251;
+    map.property("step").callWithInstance(map,{-1});
+    spin(650);
+    if (!shelf->hasActiveFocus() || rowAt(shelf->property("currentIndex").toInt()).property("id").toString()!=next)
+        return 252;
+    qInfo()<<"Saved identity survived name reuse and removal preserved the original";
     files.property("action").callWithInstance(files,{"Favorites"});
     spin(550);
     if (!files.property("favorites").toBool() || files.property("items").property("length").toInt()!=1 ||
@@ -417,5 +473,44 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         if (remaining.property(i).property("id").toString()==photo) return 226;
     if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 227;
     qInfo()<<"Removed origin stayed closed on Back";
+    // Invalidate a visible Saved sheet and Meta preview from the real
+    // owner while both still refer to the selected photo. A late reply
+    // from the old revision must not repopulate either surface.
+    view.property("openFiles").callWithInstance(view,{QString()});
+    spin(500);
+    files.property("openDestination").callWithInstance(files,{camera});
+    spin(450);
+    if (rowAt(436).property("id").toString()!=photo || !openSaved(436,photo)) return 253;
+    if (!setSaved(true)) return 254;
+    const auto oldRevision=map.property("revision").toString();
+    auto delayed=places.property("page");
+    places.property("load").callWithInstance(places,{0});
+    const int serial=places.property("requestId").toInt();
+    if (!serial) return 255;
+    delayed.setProperty("requestId",serial);
+    if (!mutate("trash",byId(photo),QJSValue::NullValue)) return 151;
+    if (!until([&]{return !places.property("visible").toBool() &&
+            map.property("revision").toString()!=oldRevision && map.property("available").toBool();})) return 152;
+    nav.property("savedResult").callWithInstance(nav,{delayed});
+    if (!places.property("page").isNull() || !places.property("title").toString().isEmpty() ||
+        map.property("previewId").toString()==photo || map.property("currentId").toString()==photo ||
+        map.property("detail").property("id").toString()==photo) return 153;
+    if (!click("atlasSaved") || !until([&]{return places.property("opened").toBool() &&
+            places.property("ready").toBool();}) || places.property("page").property("total").toInt()!=0)
+        return 154;
+    if (QCoreApplication::arguments().contains("--atlas-keys")) key(Qt::Key_Back);
+    else key(Qt::Key_Escape);
+    if (!until([&]{return !places.property("visible").toBool();}) || !view.property("mapOpen").toBool())
+    {
+        qWarning()<<"Dismiss Saved failed"<<places.property("visible").toBool()<<view.property("mapOpen").toBool()
+                  <<window->isActive()<<window->activeFocusItem();
+        return 155;
+    }
+    if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 156;
+    map.property("dismissed").callWithInstance(map);
+    spin(550);
+    if (!openSaved(436,photo) || !places.property("page").property("current").toBool() ||
+        !setSaved(false)) return 157;
+    qInfo()<<"Saved and Meta dropped the removed identity and ignored a delayed reply";
     return 0;
 }

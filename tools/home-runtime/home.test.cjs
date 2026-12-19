@@ -392,6 +392,129 @@ test('native and web writes respect installation-owned Crux identities', async (
   assert.equal((await get()).items.length, 1);
 });
 
+test('Atlas saves local identities and rechecks titles, membership and scope on every read', async (t) => {
+  let profile = await session(t);
+  let serial = 0;
+  async function send(op, fields = {}) {
+    return profile.home.navigate({ v: 1, id: ++serial, op, ...fields });
+  }
+  const { ids } = await send('hello');
+  const initial = await profile.get();
+  const parent = initial.items[0].id;
+  let revision = initial.revision;
+  async function write(op, id, title) {
+    const r = await profile.home.request({
+      op,
+      id,
+      revision,
+      value: title ? { title } : undefined,
+    });
+    assert.ifError(r.error);
+    revision = r.revision;
+    return r.focus;
+  }
+  async function saved(fields = {}) {
+    return (await send('atlasSaved', { revision, ...fields })).result;
+  }
+  const denied = { status: 'unavailable' };
+  const original = await write('create', parent, 'First');
+  const pin = { cruxId: original, saved: true };
+  assert.deepEqual((await saved()).items, []);
+  assert.deepEqual(await saved({ saved: true }), denied);
+  assert.deepEqual(await saved({ ...pin, saved: 'false' }), denied);
+  assert.deepEqual(await saved({ ...pin, revision: initial.revision }), denied);
+  assert.deepEqual(await saved({ ...pin, cruxId: '#trip' }), denied);
+  assert.equal((await saved(pin)).current, true);
+  assert.equal((await saved(pin)).total, 1);
+  assert.equal((await saved({ cruxId: ids.apps, saved: true })).total, 2);
+  assert.equal((await profile.get()).revision, revision);
+  await write('rename', original, 'Renamed');
+  const other = await write('create', parent, 'First');
+  profile = await profile.restart();
+  revision = (await profile.get()).revision;
+  const page = await saved({ cruxId: original });
+  assert.equal(page.current, true);
+  assert.deepEqual(
+    page.items.map((r) => r.id),
+    [ids.apps, original],
+  );
+  assert.equal(page.items[1].title, 'Renamed');
+  assert.equal((await saved({ cruxId: other })).current, false);
+  await write('trash', original);
+  assert.deepEqual(await saved(pin), denied);
+  assert.deepEqual(await saved({ cruxId: original }), denied);
+  const remaining = await saved();
+  assert.equal(remaining.total, 1);
+  assert.deepEqual(
+    remaining.items.map((r) => r.id),
+    [ids.apps],
+  );
+  assert.ok(!JSON.stringify(remaining).includes('Renamed'));
+  assert.equal((await saved({ cruxId: ids.apps, saved: false })).total, 0);
+  assert.equal((await saved({ cruxId: ids.apps, saved: false })).total, 0);
+  assert.equal(
+    (await send('open', { gardenId: ids.apps })).result.status,
+    'ready',
+  );
+  profile = await session(t);
+  revision = (await profile.get()).revision;
+  assert.deepEqual(await saved(pin), denied);
+  assert.equal((await saved()).total, 0);
+});
+
+test('Atlas saved pages count only reachable references and stay bounded', async (t) => {
+  const profile = await session(t);
+  const { home } = profile;
+  const initial = await profile.get();
+  let revision = initial.revision;
+  const create = async (id, title, garden = false) => {
+    const row = await home.request({
+      op: 'create',
+      id,
+      revision,
+      value: { title, garden },
+    });
+    assert.ifError(row.error);
+    revision = row.revision;
+    return row.focus;
+  };
+  const folder = await create(initial.items[0].id, 'Private', true);
+  const ids = [];
+  for (let i = 0; i < 26; i++) ids.push(await create(folder, 'Note ' + i));
+  let serial = 0;
+  const saved = async (args = {}) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: ++serial,
+        op: 'atlasSaved',
+        revision,
+        ...args,
+      })
+    ).result;
+  await Promise.all(ids.map((cruxId) => saved({ cruxId, saved: true })));
+  const first = await saved();
+  assert.equal(first.total, 26);
+  assert.equal(first.items.length, 24);
+  assert.ok(first.items.every((entry) => entry.location === 'Private'));
+  const last = await saved({ offset: 24 });
+  assert.equal(last.start, 24);
+  assert.deepEqual(
+    last.items.map((r) => r.id),
+    [ids[1], ids[0]],
+  );
+  const removed = await home.request({ op: 'trash', id: folder, revision });
+  assert.ifError(removed.error);
+  revision = removed.revision;
+  assert.deepEqual(await saved({ offset: 24 }), {
+    revision,
+    current: false,
+    total: 0,
+    start: 0,
+    items: [],
+  });
+});
+
 test('Atlas resolves a saved identity after name reuse and denies it outside its profile or after removal', async (t) => {
   const first = await session(t);
   const initial = await first.get();

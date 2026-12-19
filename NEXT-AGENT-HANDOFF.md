@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 19 · Saved in Atlas.** See [Saved in Atlas](apps/home-desktop/README.md#saved-in-atlas). The Qt rail now saves Graph and Meta destinations privately in the local Home API. Reopening resolves the original identity, even after its former name is reused. Removing a bookmark leaves the Crux and Files favorites alone. Unreachable references disappear from both labels and counts.
+
+**Desktop evidence.** Both 2,000-photo Release journeys passed. The Mac renderer used Escape and the offscreen run used a synthetic Back key to dismiss Saved without leaving Atlas. While Saved and Meta were open the owner removed photo 437. The client dropped the previous data, ignored an injected late reply and recovered the bookmark on Undo. The offscreen device build caught a race on Growth restore. Retry the destination of an interrupted branch read after invalidation, never replay the write. The rebuilt device and ad hoc macOS packages passed the Home navigation journey including Growth. The owner also rechecks the paired grant before sending a response. Actual loss of access while a phone is displaying cached content remains a separate test.
+
+**Regression checks.** 172 owner, browser and Home tests, the root gate and 31 desktop Python checks passed. On M3 Pro the pinned 100K journey restored Atlas and Files. Branch changes averaged 119.78 swaps/s (12.77 ms p95, 21.14 ms max, 3 of 676 above 16.67 ms). 3D averaged 119.85 and 2D 120.02. Later search took 226 and 258 ms including debounce while the Mac was locked. Repeat focused. Over 58.92 s the timed command reported 19.64 s user and 2.41 s system CPU, 259 MiB peak RSS and 551 MiB peak footprint. These counters do not measure total simultaneous memory across processes.
+
+[Photo journey](apps/home-desktop/README.md#return-to-a-photo-from-atlas) and [owner tests](tools/home-runtime/home.test.cjs).
+
+**Next.** Stay on the Qt desktop. Complete scoped offline search with an explicit submission, kind and match reasons. Cover remaining privacy, preview, pane and input cases in the Atlas MVP before Parity. Keep the pinned trials isolated. Leave merges, releases and live accounts to Daniel.
+
 **December 19 · Favorites and visible search results.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). The desktop trial now saves photo 437 as a Files favorite, renames it, gives 438 the old name and reopens the original ID in Atlas Meta. Back restores Favorites. The local owner undoes all three changes. This covers the Files favorite path. General Atlas bookmarks and clearing stale client views after revocation remain open.
 
 **Paired access.** In an isolated loopback TLS session, the same full and compact Atlas links and a tagged Files query worked before revocation. The revoked device then received an empty 403 for each path, including after owner restart. A second authorized reader still resolved the identity. This checks the service boundary. It does not exercise a physical phone, cached screen or a response already in flight.

@@ -529,6 +529,12 @@ Run the installed executable with the Qt libraries available. The test build pin
 
 The script imports ten folders through the desktop migration service, closes the owner, reopens it and verifies 900 files, 100 Gardens, map identities and one file preview. Each file has a Crux, with its bytes stored as content. Directories on imported paths become Garden Cruxes. Empty directories are skipped. Home adds 13 protected destinations. A filter can refer to existing identities.
 
+### Saved in Atlas
+
+Open Atlas and choose the bookmark beside the rail title. **Save** remembers the current Graph destination or the record shown in Meta. A tag hub is a temporary view. From a tag, use Meta to save a member. Escape or Back closes the sheet first. Select a saved row to navigate there within Atlas. **Back** retraces that visit. To remove a reference, visit the destination, open the bookmark and choose **Unsave**. This preserves the original, its memberships and its Files favorite.
+
+[Saved in Atlas](garden-view/AtlasSaved.qml) uses the [local owner](garden-view/file-owner.cjs) over the desktop pipe. It stores an ordered list of IDs in the local API’s SQLite settings for the active Home and author. Each page resolves up to 24 current names and parent labels through the same [reachable set](garden-view/atlas-pages.cjs) as search. Unreachable items disappear from both the page and count. Restoring the original identity makes the reference usable again. Reusing a title never transfers a bookmark. The bookmark list stays local to this profile. There is no sharing, browser endpoint or automatic history recording.
+
 ### Return to a photo from Atlas
 
 In Files, open a tile’s menu and choose **Show in Atlas**, or focus the tile and press **B**. Follow links in Graph or inspect an item in Meta. **Back** retraces each Atlas visit and then returns to the Files grid. **Close** leaves Atlas in one step. If the item disappears, Files tries its next neighbor and then its previous one.
@@ -544,6 +550,8 @@ The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation
 - Inspect 20 photos in Meta using Down without changing the route or adding visits. Ignore a delayed error and an older image.
 - Open one of the previews. Use Back to recover Meta and its selection, Forward to reopen the same item, then Back again. Verify that one Open added just one visit.
 - Open the linked conversation and come back to Graph. Also open from page two of the vacation tag and recover the same result and scroll offset.
+- Save 437 in Atlas and revisit it from a different record after renaming it. Unsave the reference and retrace the detour with Back.
+- Remove the photo while Saved and Meta are open. Inject the delayed bookmark reply, check that the title and count stay hidden, then Undo and resolve the same ID again.
 - Favorite photo 437, rename it and give 438 its former name. From Favorites, enter Atlas and inspect the renamed photo in Meta. Check its ID and title and return to the favorite. Undo the changes.
 - Enter Atlas from Camera and from the tag results. Follow the links and use Back three times. Check identity, keyboard focus, vertical position and the next Down key.
 - Repeat while duplicating ten earlier images in name order and while moving the original to Trash. Check that photo 438 takes its place after removal. The test undoes the changes, leaving the duplicate records in Trash. Use a fresh trial after interruption.

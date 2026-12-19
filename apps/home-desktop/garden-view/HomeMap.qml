@@ -92,7 +92,7 @@ GardenView {
     }
     property int lookupOffset:0
     function searchPage(offset) {
-        if (!finding || !enabled) return
+        if (!finding || !enabled || awaitingRevision) return
         if (!remoteSearch) return
         lookupOffset=offset
         if (loading) { lookup.restart(); return }
@@ -173,7 +173,7 @@ GardenView {
         list.forceActiveFocus(Qt.TabFocusReason)
         if (showPreview && to.highlighted) highlight(results[list.currentIndex])
     }
-    readonly property bool canStep: enabled && visible && available && !reviewing && !marking
+    readonly property bool canStep: enabled && visible && available && !reviewing && !marking && !saved.visible
     readonly property bool fromFiles:embedded && homeScene.filesOpen
     property bool resumed:false
     property var pendingResume:null
@@ -256,6 +256,7 @@ GardenView {
             forwardTrail=[]
             resumed=false
         }
+        highlightedId=""
         query.clear()
         if (branchPage) browse(id)
         else choose(byIdentity.get(id) ?? 0,false)
@@ -275,7 +276,7 @@ GardenView {
     readonly property var selected: rows[current] || ({})
     readonly property var neighbors: selected.neighbors || []
     readonly property bool narrow: width<800
-    readonly property bool available: !!revision && !loading
+    readonly property bool available: !!revision && !loading && !awaitingRevision
     // Preview keeps the current branch and camera intact. The highlighted row
     // can even be a search hit outside the loaded graph.
     property string highlightedId: ""
@@ -284,6 +285,9 @@ GardenView {
     // The previous request can finish while a new highlight is still
     // debouncing. Failures have no detail identity to compare.
     property int inspection: 0
+    // Hide the previous graph until the refreshed owner confirms visibility.
+    property bool awaitingRevision:false
+    visible:!awaitingRevision
     readonly property string previewId: {
         if (!showPreview || !enabled || !available) return ""
         if (highlightedId) return highlightedId
@@ -381,7 +385,11 @@ GardenView {
         if (selected.version) openAction.forceActiveFocus(Qt.TabFocusReason)
         else list.forceActiveFocus(Qt.TabFocusReason)
     }
+    // A successful write can start a new branch read just before the owner
+    // announces the revision change. Retry that destination, never its reply.
+    property var branchRead:null
     function request(data) {
+        branchRead=data.op==="map" && !data.query ? data : null
         loading=true
         feedback=""
         navigation.mapCommand(data)
@@ -398,6 +406,7 @@ GardenView {
         if (!finding && branchPage && data.window?.focus===currentId && data.revision===revision &&
                 nodes.length===rows.length && nodes.every((node,i)=>node.id===rows[i].id)) {
             branchPage=data.window
+            awaitingRevision=false
             list.positionViewAtBeginning()
             return
         }
@@ -444,6 +453,7 @@ GardenView {
         branchPage=data.window || null
         rows=model
         revision=data.revision
+        awaitingRevision=false
         journal=[0]; cursor=0
         choose(target,false)
         if (retained && target===wasCurrent && routeProgress===1) neighborsMotion.replay()
@@ -514,6 +524,14 @@ GardenView {
     RouteMotion { id: neighborsMotion; kind: RouteMotion.Page; instant: atlas.immediate }
     Connections {
         target:atlas.navigation
+        function onAtlasInvalidated(droppedRead) {
+            atlas.awaitingRevision=true
+            saved.discard()
+            lookup.stop()
+            if (droppedRead) atlas.loading=false
+            if (version.visible) version.close()
+            atlas.review=null
+        }
         function onPreviewResult(data) {
             if (!atlas.previewKey || !atlas.inspection || atlas.inspection!==data.requestId) return
             atlas.inspection=0
@@ -522,6 +540,7 @@ GardenView {
                 atlas.detail=data.detail
         }
         function onMapResult(data) {
+            atlas.branchRead=null
             atlas.loading=false
             if(data.hits) {
                 if (data.hits.query===query.text && atlas.revision===data.revision) {
@@ -558,9 +577,24 @@ GardenView {
             }
         }
         function onChanged() {
-            if(atlas.navigation.error) { atlas.pendingResume=null; atlas.returning=null; atlas.loading=false; atlas.feedback=atlas.navigation.error }
-            else if(atlas.enabled && atlas.available && atlas.navigation.page.revision &&
-                    atlas.revision!==atlas.navigation.page.revision) atlas.refreshBranch()
+            if (atlas.navigation.error) {
+                saved.discard()
+                atlas.awaitingRevision=true
+                atlas.branchRead=null
+                atlas.pendingResume=null
+                atlas.returning=null
+                atlas.loading=false
+                atlas.feedback=atlas.navigation.error
+                if (atlas.enabled) atlas.dismissed()
+            } else if (!atlas.loading && !atlas.navigation.busy && atlas.navigation.page.revision) {
+                if (atlas.pendingResume && atlas.awaitingRevision)
+                    atlas.resume(atlas.pendingResume)
+                else if (atlas.enabled && (atlas.awaitingRevision || atlas.revision!==atlas.navigation.page.revision)) {
+                    if (atlas.branchRead) atlas.browse(atlas.branchRead.focus,atlas.branchRead.offset)
+                    else if (!atlas.revision) atlas.browse(atlas.targetId)
+                    else atlas.refreshBranch()
+                }
+            }
         }
     }
     component Caption: Text {
@@ -580,6 +614,7 @@ GardenView {
         }
     }
     AtlasPreview { host:atlas; z:2 }
+    AtlasSaved { id:saved; host:atlas; objectName:"savedPlaces" }
     Row {
         id: views
         z:4
@@ -624,6 +659,19 @@ GardenView {
                 objectName:"atlasForward"; text:"›"; Accessible.name:"Forward"; width:40
                 visible:atlas.forwardTrail.length>0 || atlas.shellForward; enabled:atlas.canStep; onClicked:atlas.step(1)
             }
+            Action {
+                id:savedButton; objectName:"atlasSaved"
+                width:40; Accessible.name:"Saved in Atlas"
+                C.ToolTip.visible:hovered; C.ToolTip.text:"Saved in Atlas"; C.ToolTip.delay:620
+                Image {
+                    anchors.centerIn:parent; width:20; height:20
+                    sourceSize.width:48; sourceSize.height:48
+                    source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 20.5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15.5L12 16Z" stroke="'+atlas.mood.ink+'" stroke-width="1.8" stroke-linejoin="round" fill="none"/></svg>')
+                }
+                enabled:atlas.available
+                KeyNavigation.down:query
+                onClicked:saved.present()
+            }
         }
         Caption {
             id:title
@@ -644,7 +692,7 @@ GardenView {
         C.TextField {
             id:query; objectName:"mapSearch"
             x:14; y:56; width:parent.width-36-tagButton.width; height:38
-            KeyNavigation.down:list; KeyNavigation.up:exitMap
+            KeyNavigation.down:list; KeyNavigation.up:savedButton
             placeholderText:"Find or #tag"; Accessible.name:placeholderText
             font.family:atlas.mood.family; font.pixelSize:16
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
@@ -894,5 +942,5 @@ GardenView {
             }
         }
     }
-    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible && !mark.visible; onActivated:query.text?query.clear():atlas.dismissed()}
+    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible && !mark.visible && !saved.visible; onActivated:query.text?query.clear():atlas.dismissed()}
 }

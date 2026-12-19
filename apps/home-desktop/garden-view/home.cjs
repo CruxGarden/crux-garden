@@ -311,6 +311,12 @@ async function startHome(
   let uploading = false;
   async function handle(req, res, phone) {
     function send(status, body = '', type = 'text/plain') {
+      // A grant may have changed while the owner was resolving a shelf,
+      // Trash page or graph. Recheck immediately before writing any bytes.
+      if (phone && !phone.allowed()) {
+        status = 403;
+        body = '';
+      }
       res.writeHead(status, {
         'Content-Type': type,
         'Cache-Control': 'no-store',
@@ -576,7 +582,10 @@ async function startHome(
     request,
     concurrent: true,
     navigate: (packet) => {
-      if (['hello', 'open', 'map', 'atlasPreview'].includes(packet.op))
+      if (
+        ['hello', 'open', 'map', 'atlasPreview'].includes(packet.op) ||
+        (packet.op === 'atlasSaved' && packet.saved === undefined)
+      )
         return betweenItems(() => owner.navigate(packet));
       if (queue)
         return Promise.resolve({

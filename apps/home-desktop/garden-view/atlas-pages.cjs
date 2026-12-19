@@ -152,6 +152,22 @@ async function atlasPages(db, scope, shell, content) {
   let { count } = await db.get('SELECT count(*) count FROM temp.atlas_nodes');
   const visible = async (id) =>
     !!(await db.get('SELECT 1 FROM temp.atlas_nodes WHERE id=?', [id]));
+  // Saved references are private to this Home profile. Resolve the names,
+  // parent labels and even the count against the current reachable set.
+  // Walk the references and probe atlas_identity, never scan the library.
+  async function savedPage(ids, offset) {
+    const source = `FROM json_each(?) s CROSS JOIN temp.atlas_nodes a
+      ON a.id=s.value`;
+    const { total } = await db.get('SELECT count(*) total ' + source, [ids]);
+    const start = offsetOf(offset, total);
+    const items = await db.all(
+      `SELECT a.id,a.title,p.title AS location ${source}
+       LEFT JOIN temp.atlas_nodes p ON p.id=a.parent
+       ORDER BY s.key LIMIT ? OFFSET ?`,
+      [ids, pageSize, start],
+    );
+    return { total, start, items };
+  }
   // A move is independent of the visible shelf. Only folders on a reachable
   // membership path are destinations. The write still checks its revision,
   // expected parent and cycle constraints when the user confirms.
@@ -546,6 +562,7 @@ async function atlasPages(db, scope, shell, content) {
     folders,
     search,
     tagIndex,
+    savedPage,
     visible,
     get count() {
       return count;

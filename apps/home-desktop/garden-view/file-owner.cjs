@@ -226,6 +226,9 @@ async function openFiles(
       return { action: 'draft', token, garden, title };
     }
     let prefs = JSON.parse(settings['files:layout'] || '{}');
+    const savedKey = `atlas:saved:${scope.homeId}:${scope.authorId}`;
+    let savedIds;
+
     const undo = [],
       redo = [];
     let pending = settings[migration.key]
@@ -1591,6 +1594,41 @@ async function openFiles(
           ),
           apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
         };
+      if (op === 'atlasSaved') {
+        const editing = packet.saved !== undefined;
+        if (
+          packet.revision !== revision ||
+          (editing && (typeof packet.saved !== 'boolean' || !cruxId)) ||
+          (cruxId !== undefined && typeof cruxId !== 'string')
+        )
+          return unavailable();
+        const atlas = await projection();
+        if (cruxId !== undefined && !(await atlas.visible(cruxId)))
+          return unavailable();
+        if (!savedIds) {
+          const stored = JSON.parse(settings[savedKey] ?? '[]');
+          if (
+            !Array.isArray(stored) ||
+            stored.some((id) => typeof id !== 'string')
+          )
+            return unavailable();
+          savedIds = [...new Set(stored)];
+        }
+        // Explicit save/remove makes retries harmless. The setting contains
+        // no names, previews, queries, file paths or authority to read them.
+        if (editing && savedIds.includes(cruxId) !== packet.saved) {
+          const next = packet.saved
+            ? [cruxId, ...savedIds]
+            : savedIds.filter((id) => id !== cruxId);
+          await db.putSetting(savedKey, JSON.stringify(next));
+          savedIds = next;
+        }
+        return reply({
+          revision,
+          current: savedIds.includes(cruxId),
+          ...(await atlas.savedPage(savedIds, packet.offset)),
+        });
+      }
       if (op === 'atlasPreview') {
         if (typeof cruxId !== 'string' || packet.revision !== revision)
           return unavailable();
