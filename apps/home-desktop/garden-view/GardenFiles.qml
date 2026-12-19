@@ -252,6 +252,13 @@ Item {
     property string notice:""
     property var job:null
     property var cloudChecks:({})
+    property var sourceReviews:[]
+    readonly property bool sourceChecksVisible:sheet.visible && sheet.showingChecks
+    readonly property bool reviewWarning:sourceReviews.some(item=>item.unsaved ||
+        item.outcome==="failed" || item.outcome==="interrupted")
+    function reviewTime(value){
+        return value?Qt.formatDateTime(new Date(value),"MMM d, yyyy   h:mm:ss ap"):"None yet"
+    }
     function checkLabel(provider){
         const name=provider==="drive"?"Drive":"Dropbox"
         return cloudChecks[provider]?.state==="off"?"Check "+name+" every 15 min":"Stop "+name+" checks"
@@ -609,6 +616,7 @@ Item {
             ui.driveConnected=!!reply.driveConnected
             ui.driveState=reply.driveState || ""
             ui.cloudChecks=reply.cloudChecks || ({})
+            ui.sourceReviews=reply.sourceReviews || []
             ui.dropboxConnected=!!reply.dropboxConnected
             ui.dropboxState=reply.dropboxState || ""
             ui.gyroAccess=reply.gyroAccess
@@ -1376,6 +1384,13 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:sheet; modal:true; focus:true
+        property bool showingChecks:false
+        onAboutToShow:showingChecks=false
+        onShowingChecksChanged:{
+            optionsView.contentY=0
+            if(opened)checksMotion.replay()
+        }
+        RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         onAboutToHide:{
             if (ui.draftToken) {
@@ -1394,12 +1409,61 @@ Item {
             C.ScrollBar.vertical:C.ScrollBar {}
             Column {
                 id:body; width:parent.width; spacing:5
+                opacity:checksMotion.progress
+                transform:Translate { y:checksMotion.offset }
                 Ink {
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
-                    text:ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                    text:sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
                 }
                 Column {
-                    visible:ui.dialog==="Migrate"
+                    visible:sheet.showingChecks
+                    width:parent.width; spacing:10
+                    Ink {
+                        width:parent.width; color:ui.theme.secondary; wrapMode:Text.Wrap
+                        text:"Manual reviews only. Check Transfer history to see what was copied."
+                    }
+                    Repeater {
+                        model:sheet.showingChecks?ui.sourceReviews:[]
+                        delegate:Rectangle {
+                            id:reviewCard
+                            required property var modelData
+                            readonly property bool folder:modelData.provider==="folder"
+                            readonly property string label:folder?"Watched folder":
+                                modelData.provider==="drive"?"Google Drive":"Dropbox"
+                            width:parent.width; height:reviewLabels.implicitHeight+28
+                            color:ui.theme.well; radius:ui.theme.radius
+                            Column {
+                                id:reviewLabels
+                                x:16; y:14; width:parent.width-32; spacing:6
+                                Ink { width:parent.width; text:reviewCard.label }
+                                Ink {
+                                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                                    text:"Last successful review   "+ui.reviewTime(reviewCard.modelData.success)
+                                }
+                                Ink {
+                                    visible:reviewCard.modelData.outcome!=="complete"
+                                    width:parent.width; wrapMode:Text.Wrap
+                                    text:(reviewCard.modelData.outcome==="failed"?"Review failed":
+                                        reviewCard.modelData.outcome==="checking"?"Checking":"Review interrupted")+
+                                        "   "+ui.reviewTime(reviewCard.modelData.attempted)
+                                }
+                                Ink {
+                                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                                    visible:["failed","interrupted"].includes(reviewCard.modelData.outcome)
+                                    text:reviewCard.folder?
+                                        "Check the original folder is available, then choose Review changes.":
+                                        "Check your connection and free space, then choose Review "+reviewCard.label+"."
+                                }
+                                Ink {
+                                    width:parent.width; wrapMode:Text.Wrap; visible:!!reviewCard.modelData.unsaved
+                                    text:"Couldn’t save this status. Check free space before quitting."
+                                }
+                            }
+                        }
+                    }
+                }
+                Column {
+                    visible:ui.dialog==="Migrate" && !sheet.showingChecks
                     width:parent.width; spacing:5; bottomPadding:8
                     Ink {
                         visible:!!ui.watchedFolder
@@ -1507,6 +1571,7 @@ Item {
                     }
                 }
                 Flow {
+                    visible:!sheet.showingChecks
                     width:parent.width; spacing:14
                     readonly property real groupWidth:sheet.split ? (width-spacing)/2 : width
                     Column {
@@ -1522,12 +1587,25 @@ Item {
                                 onClicked:ui.action(modelData)
                             }
                         }
-                        Btn {
-                            objectName:"transferHistory"
+                        Flow {
+                            id:historyLinks
                             visible:ui.dialog==="Migrate" && !ui.fixedClock
-                            text:"Transfer history"; width:parent.width; quiet:true
-                            enabled:!ui.busy
-                            onClicked:{sheet.close(); ui.showTransfer(0)}
+                            width:parent.width; spacing:6
+                            readonly property real slot:ui.sourceReviews.length && width>=316?(width-spacing)/2:width
+                            Btn {
+                                objectName:"sourceChecks"
+                                visible:ui.sourceReviews.length>0
+                                text:ui.reviewWarning?"Check status":"Source checks"
+                                width:historyLinks.slot; quiet:!ui.reviewWarning
+                                enabled:!ui.busy
+                                onClicked:sheet.showingChecks=true
+                            }
+                            Btn {
+                                objectName:"transferHistory"
+                                text:"Transfer history"; width:historyLinks.slot; quiet:true
+                                enabled:!ui.busy
+                                onClicked:{sheet.close(); ui.showTransfer(0)}
+                            }
                         }
                         // Keep status above the fold when both accounts have actions.
                         Ink {
@@ -1554,7 +1632,15 @@ Item {
                         }
                     }
                 }
-                Btn { text:ui.dialog==="Migrate"?"Close":"Cancel"; width:parent.width; quiet:true; onClicked:sheet.close() }
+                Btn {
+                    objectName:"sourceChecksBack"
+                    text:sheet.showingChecks?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
+                    width:parent.width; quiet:true
+                    onClicked:{
+                        if(sheet.showingChecks)sheet.showingChecks=false
+                        else sheet.close()
+                    }
+                }
             }
         }
     }

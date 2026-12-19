@@ -558,6 +558,36 @@ folder went to Trash. Peak service RSS was 359 MiB. These are timings
 for local processing of small simulated documents, excluding network
 latency. The review timing excludes the subsequent copy.
 
+## Reviewing a failed source check
+
+On desktop open **Apps → Migrate → Check status** after a manual review
+fails or stops unexpectedly. If the most recent review succeeded, use
+**Source checks**. The status appears for a watched folder or connected
+account with a recorded manual check.
+
+| What happened | What to do |
+| --- | --- |
+| The watched folder went offline | Reconnect the original folder and choose **Review changes**. A replacement at the same path has a different identity. |
+| Drive or Dropbox failed | Check the connection and available space. Reconnect the same account if needed, then choose **Review Google Drive** or **Review Dropbox**. |
+| Home quit during a review | Reopen Home. For cloud sources, reconnect. Check the latest attempt and repeat the review. |
+| Home could not save a status | Check disk space. A prior status may appear after restart. Review the source again. |
+
+A successful review covers the folder or the current page. Use
+**Transfer history** for actual copies and **Check local copies** to
+verify the stored versions. The automatic change indicator is separate
+from the manual review. A failed attempt does not grant transfer consent.
+
+The [service tests](../../../tools/home-runtime/home.test.cjs) exit a
+disposable Home process during a simulated Dropbox listing, reopen it,
+check for an interruption and retry. They also exercise failed Drive and
+Dropbox pages before and after a copy, check that retries use the same
+cursor, switch accounts and read committed Files through the paired API.
+The [Chromium trial](../../../tools/home-runtime/browser.test.cjs) keeps
+both approved files visible at phone width during a failed source check.
+The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
+exercise a missing folder, restart, recovery, retention and storage
+errors. Live cloud accounts and physical device recovery remain unverified.
+
 ## Transfer history
 
 Open **Apps → Migrate → Transfer history** on the desktop. Each receipt
@@ -690,6 +720,10 @@ returned Files page even beyond the first 96 items.
 For the many-file test, allow space for 100,000 small files, the
 temporary Home profile and its indexes. This run creates its own source
 and profile, then removes both. The timer starts after generation.
+Both trials issue six sequential paged web requests after the commit
+and six more during the repeated check. Each series reports the first
+request and the median and maximum of the next five. The timing includes
+loopback transport and the Home service, excluding browser rendering.
 
 ```sh
 HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/local-check-load.cjs --many
@@ -704,6 +738,20 @@ during verification took 360 ms. Fetching the last result by index took
 Files page. Peak RSS over the run was 306 MiB. This measures small files on
 one Mac alongside other builds. It does not predict media throughput
 or UI frame rate.
+
+On the Mac alongside other builds, the latest run imported 100,000 generated
+documents in 1034.2 seconds, checked them offline in 211.5 seconds and reached
+280 MiB peak RSS. The final result took 1 ms to fetch and fit in
+198 bytes. Times below are for the paged web client endpoint.
+
+| Fixture | After commit | During verification |
+| --- | --- | --- |
+| 100,000 new documents | 8 ms first, 1 ms median and 2 ms max for the next five | 425 ms first, 275 ms median and 325 ms max for the next five |
+| 2 GiB file added to an existing 100K fixture | 5 ms first, 1 ms median and 1 ms max for the next five | 4 ms first, 2 ms median and 2 ms max for the next five |
+
+Each series begins after the preceding operation returns or verification
+signals its file count. Initializing the verification index happens before
+that signal. These timings exclude that interval.
 
 ## Before trusting a complete cloud exit
 

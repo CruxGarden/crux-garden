@@ -803,6 +803,23 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   );
   await page.setViewportSize({ width: 320, height: 568 });
   assert.ok(await pairVisible(), 'Keep the last location readable at 320px');
+  const failure = await home.request({
+    op: 'inspect',
+    id,
+    revision: saved.revision,
+    value: { folder: 'drive' },
+  });
+  assert.ok(failure.error);
+  assert.equal(failure.sourceReviews[0].outcome, 'failed');
+  assert.equal(
+    failure.sourceReviews[0].success,
+    saved.sourceReviews[0].success,
+  );
+  assert.ok(await pairVisible());
+  assert.equal(
+    await page.getByText(/Source checks|Last successful review/).count(),
+    0,
+  );
   assert.ok(await trail.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await page.setViewportSize({ width: 390, height: 844 });
   assert.deepEqual(errors, []);

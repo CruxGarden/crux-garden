@@ -141,6 +141,11 @@ async function openFiles(
     };
     const checkFor = (cloud) => checks[cloud.provider ?? 'dropbox'];
     const watch = migration.folderWatch(db, scope, settings);
+    const reviews = require('./source-reviews.cjs').sourceReviews(
+      db,
+      scope,
+      settings,
+    );
     const seedKey = 'files:seed:1';
     const seed = settings[seedKey] && JSON.parse(settings[seedKey]);
     const shell = demo
@@ -409,6 +414,13 @@ async function openFiles(
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
         watch: watch.summary(),
+        sourceReviews: reviews.summary({
+          folder: watch.identity(),
+          drive: drive && !drive.closed ? drive.identity : undefined,
+          dropbox: currentDropbox()?.closed
+            ? undefined
+            : currentDropbox()?.identity,
+        }),
         cloudChecks: {
           drive: checks.drive.summary(),
           dropbox: checks.dropbox.summary(),
@@ -1276,42 +1288,62 @@ async function openFiles(
           const watched = msg.value.folder === 'watched';
           if (watched || msg.value.folder === 'incoming')
             requireOk(!msg.browser && msg.id === root);
-          const saved = watched ? await watch.source() : null;
-          if (service && scoped) dropModel();
-          if (cloud) {
-            try {
-              checks[provider].interrupt();
-              staged = await migration.inspectCloud(
-                provider,
-                client,
+          let finish;
+          let complete = false;
+          try {
+            if (cloud) finish = await reviews.begin(provider, client.identity);
+            if (watched)
+              finish = await reviews.begin('folder', watch.identity());
+            const saved = watched ? await watch.source() : null;
+            if (service && scoped) dropModel();
+            if (cloud) {
+              try {
+                checks[provider].interrupt();
+                staged = await migration.inspectCloud(
+                  provider,
+                  client,
+                  dir,
+                  msg.id,
+                  capacity - (await size()),
+                  progress,
+                  service,
+                  store,
+                  { db, capacity, scope },
+                );
+              } catch {
+                throw Error(
+                  'Could not verify the ' +
+                    migration.label({ provider }) +
+                    ' page. Check the connection, source and free space, then try again.',
+                );
+              }
+            } else
+              staged = await migration.inspect(
                 dir,
+                saved ? [pathToFileURL(saved.root).href] : msg.value.urls,
+                saved ? 'incoming' : msg.value.folder,
                 msg.id,
                 capacity - (await size()),
                 progress,
                 service,
                 store,
-                { db, capacity, scope },
+                {
+                  db,
+                  capacity,
+                  scope,
+                  expectedSource: saved?.source,
+                  onSource: watched
+                    ? undefined
+                    : async (source) => {
+                        finish = await reviews.begin('folder', source);
+                      },
+                },
               );
-            } catch {
-              throw Error(
-                'Could not verify the ' +
-                  migration.label({ provider }) +
-                  ' page. Check the connection, source and free space, then try again.',
-              );
-            }
-          } else
-            staged = await migration.inspect(
-              dir,
-              saved ? [pathToFileURL(saved.root).href] : msg.value.urls,
-              saved ? 'incoming' : msg.value.folder,
-              msg.id,
-              capacity - (await size()),
-              progress,
-              service,
-              store,
-              { db, capacity, scope, expectedSource: saved?.source },
-            );
-          if (staged.incoming && !staged.count) await watch.reviewed(staged);
+            if (staged.incoming && !staged.count) await watch.reviewed(staged);
+            complete = true;
+          } finally {
+            await finish?.(complete);
+          }
         } else if (msg.op === 'cancel') {
           if (pending) await migration.settle(db, scope, pending, true);
           if (pending || staged) migration.cleanup(dir, pending || staged);

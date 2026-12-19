@@ -2677,7 +2677,7 @@ test('Drive copies can be organized through paired Files and Atlas without grant
   const { cloud, bytes } = plan.migration;
   const view = () => call('/api/shelf?view=files&query=Moonlight', token);
   const forbidden =
-    /drive:owner|home_root|Private shortcut|baseline|driveVersion|Pending exports|cloudChecks/;
+    /drive:owner|home_root|Private shortcut|baseline|driveVersion|Pending exports|cloudChecks|sourceReviews|attempted/;
   const reviewed = await view();
   assert.equal(reviewed.status, 200);
   assert.doesNotMatch(JSON.stringify(reviewed), /Moonlight|Private shortcut/);
@@ -2815,6 +2815,17 @@ test('Drive copies can be organized through paired Files and Atlas without grant
   const both = await view();
   assert.equal(both.shelf.ids.length, 2);
   assert.doesNotMatch(JSON.stringify(both), forbidden);
+  fixture.pages.push(Error('provider unavailable'));
+  const failed = await home.request({
+    op: 'inspect',
+    id,
+    revision: published.revision,
+    value: { folder: 'drive' },
+  });
+  assert.equal(failed.sourceReviews[0].outcome, 'failed');
+  const retained = await view();
+  assert.deepEqual(retained.shelf.ids, both.shelf.ids);
+  assert.doesNotMatch(JSON.stringify(retained), forbidden);
   await restart();
   assert.deepEqual(
     (await call('/api/shelf?view=files&query=%23dawn', token)).shelf.ids,
@@ -4040,4 +4051,169 @@ test('source check yields to Atlas and web reads, stops between pages and can be
   assert.ok((await post(item)).status >= 400);
   assert.doesNotMatch(JSON.stringify(await get()), /checkId|checkedCopy/);
   assert.equal(reads.length, 71);
+});
+
+for (const provider of ['drive', 'dropbox'])
+  test(
+    provider +
+      ' source review preserves the last complete scan and approved cursor on failure',
+    async (t) => {
+      const drive = provider === 'drive';
+      const fixture = drive
+        ? require('./drive-fixture.cjs').driveFixture()
+        : require('./dropbox-fixture.cjs').dropboxFixture();
+      let current = await session(t, { [provider + 'Client']: fixture.client });
+      const id = (await current.get()).items[0].id;
+      const send = async (op, value) =>
+        current.home.request({
+          op,
+          id,
+          value,
+          revision: (await current.get()).revision,
+        });
+      const inspect = () => send('inspect', { folder: provider });
+      const status = async () => (await send('read')).sourceReviews;
+      function fail() {
+        if (drive) fixture.pages.push(Error('do-not-store'));
+        else fixture.client.page = undefined;
+      }
+      fail();
+      const rejected = await inspect();
+      assert.ok(rejected.error);
+      assert.doesNotMatch(
+        JSON.stringify(rejected),
+        /do-not-store|home_root|dbid:|synthetic/,
+      );
+      assert.equal(rejected.sourceReviews[0].outcome, 'failed');
+      assert.equal(rejected.sourceReviews[0].success, null);
+      assert.equal((await send('transferHistory', { index: 0 })).total, 0);
+      current = await current.restart();
+      assert.deepEqual(await status(), rejected.sourceReviews);
+      const file = fixture.file('one', 'Original.txt', 'first');
+      if (drive) fixture.pages.push({ files: [file] });
+      else fixture.page('baseline', [file]);
+      const plan = await inspect();
+      assert.ifError(plan.error);
+      const done = await send('migrate', {
+        approve: plan.migration.cloud.review,
+        downloadBytes: plan.migration.bytes,
+      });
+      assert.ifError(done.error);
+      const success = done.sourceReviews[0].success;
+      assert.ok(success);
+      fail();
+      const failed = await inspect();
+      assert.ok(failed.error);
+      assert.equal(failed.sourceReviews[0].success, success);
+      assert.equal(failed.sourceReviews[0].outcome, 'failed');
+      assert.ok(failed.sourceReviews[0].attempted >= success);
+      assert.equal((await send('transferHistory', { index: 0 })).total, 1);
+      current = await current.restart();
+      assert.deepEqual(await status(), failed.sourceReviews);
+      const web = await current.get();
+      const original = done.rows.find((row) =>
+        row.title.startsWith('Original'),
+      );
+      assert.ok(original);
+      assert.ok(web.items.some((row) => row.id === original.id));
+      assert.doesNotMatch(
+        JSON.stringify(web),
+        /sourceReviews|attempted|baseline|do-not-store/,
+      );
+      if (drive) fixture.pages.push(fixture.delta());
+      else fixture.page('retry', []);
+      const retried = await inspect();
+      assert.ifError(retried.error);
+      assert.equal(retried.sourceReviews[0].outcome, 'complete');
+      assert.ok(
+        retried.sourceReviews[0].success >= failed.sourceReviews[0].attempted,
+      );
+      const cursors = drive
+        ? fixture.requests
+            .filter(([p]) => p === '/changes')
+            .map(([, q]) => q.pageToken)
+        : fixture.cursors.slice(-2);
+      assert.deepEqual(cursors, ['baseline', 'baseline']);
+      assert.equal(fixture.reads.length, 1);
+    },
+  );
+test('source review history follows only the connected Drive owner and disappears on disconnect', async (t) => {
+  const { login, send, state, pages } = await driveSignIn(t);
+  await login();
+  pages.push({ files: [] });
+  const first = await send('inspect', { folder: 'drive' });
+  assert.ifError(first.error);
+  assert.equal(first.sourceReviews[0].outcome, 'complete');
+  await send('cancel');
+  assert.deepEqual((await send('disconnectDrive')).sourceReviews, []);
+  state.owner = 'another';
+  await login();
+  assert.deepEqual((await send('read')).sourceReviews, []);
+  state.rate = 10;
+  const other = await send('inspect', { folder: 'drive' });
+  assert.ok(other.error);
+  assert.equal(other.sourceReviews[0].success, null);
+  await send('disconnectDrive');
+  state.owner = 'owner';
+  await login();
+  assert.deepEqual((await send('read')).sourceReviews, first.sourceReviews);
+});
+test('source review interrupted during a Dropbox list survives a process exit without inventing a receipt', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'review-exit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = `
+ (async()=>{
+   const {client}=require(process.argv[1]).dropboxFixture();
+   client.list=async()=>process.exit(0);
+   const home=await require(process.argv[2]+'/home.cjs').startHome(process.argv[2],process.argv[3],{dropboxClient:client});
+   const {revision,rows}=await home.request({op:'read'});
+   await home.request({op:'inspect',id:rows[0].id,revision,value:{folder:'dropbox'}});
+   process.exit(2);
+ })().catch(()=>process.exit(3));`;
+  await require('node:util').promisify(require('node:child_process').execFile)(
+    process.execPath,
+    [
+      '--jitless',
+      '-e',
+      script,
+      require.resolve('./dropbox-fixture.cjs'),
+      runtime,
+      dir,
+    ],
+    { timeout: 15000 },
+  );
+  const { client, page, cursors } =
+    require('./dropbox-fixture.cjs').dropboxFixture();
+  const home = await startHome(runtime, dir, { dropboxClient: client });
+  try {
+    const { revision, rows, sourceReviews } = await home.request({
+      op: 'read',
+    });
+    const id = rows[0].id;
+    assert.equal(sourceReviews[0].outcome, 'interrupted');
+    assert.equal(sourceReviews[0].success, null);
+    assert.equal(
+      (
+        await home.request({
+          op: 'transferHistory',
+          revision,
+          id,
+          value: { index: 0 },
+        })
+      ).total,
+      0,
+    );
+    page('again', []);
+    const retried = await home.request({
+      op: 'inspect',
+      revision,
+      id,
+      value: { folder: 'dropbox' },
+    });
+    assert.ifError(retried.error);
+    assert.deepEqual(cursors, [null]);
+    assert.equal(retried.sourceReviews[0].outcome, 'complete');
+  } finally {
+    await home.close();
+  }
 });

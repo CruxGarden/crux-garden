@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Recover a failed source review.** See [reviewing a failed source check](docs/projects/home/import-readiness.md#reviewing-a-failed-source-check). In desktop Migrate, Source checks becomes Check status when a manual review of a watched folder, My Drive or Dropbox fails or is interrupted. Keep the earlier success visible and retry from the prior checkpoint. Reconnecting the same account restores its status. No private review details are exposed to the bundled web client or paired apps.
+
+**Next.** Prioritize desktop Atlas per the December 19 navigation brief before new Parity work. Deferred Migrate work includes a bounded source inventory for the owner. Distinguish known copied originals, pending exports, removals, unsupported items and unknown coverage when listings are partial. Prove a stopped or retried page cannot inflate counts. Keep receipt history, manual attempts and automatic hints distinct. Do not label the entire account backed up. Carry the web and paired Files checks forward. Leave live provider access, hardware, merges and releases to Daniel.
+
 **December 19 · Inspect checked copies.** See [reviewing individual copies](docs/projects/home/import-readiness.md#reviewing-individual-copies). In desktop Migrate, choose Transfer history → Check local copies. Review unreadable files, edits or matching copies separately. Show in Library selects the exact version without opening it. Names stay out of receipts. The web and paired clients retain normal Files access. Only the desktop owner can request individual check results.
 
 **Next.** Cover failed or interrupted source checks before a receipt exists. Show the desktop owner the last successful check and the latest attempt separately, including what to do next. Keep credentials, provider messages, account IDs and paths private. Do not move cursors on failure. Exercise restart, retry, disconnect and account changes with isolated providers and confirm web and paired clients still read committed files. Profile the first web request after the 100K commit separately from warm reads. Account-wide reconciliation, live provider testing, physical hardware and release checks remain open. Leave accounts, merges and releases to Daniel.
@@ -327,6 +331,8 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 **Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
 
 ## Large personal imports
+
+**December 19 · [Source checks](docs/projects/home/import-readiness.md#reviewing-a-failed-source-check).** The desktop owner can inspect a manual review failure before the first transfer and retry from the previous checkpoint. The check does not change the provider cursor. Keep scheduled hints and completed copies separate.
 
 **December 19 · [Reviewing individual copies](docs/projects/home/import-readiness.md#reviewing-individual-copies).** Desktop Migrate can select a checked version by identity after disconnecting. Keep private result details with the owner and normal Files access on the clients. Recovery remains manual.
 

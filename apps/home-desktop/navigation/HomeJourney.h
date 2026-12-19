@@ -773,21 +773,48 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         return wait([&]{return manager->property("dialogVisible").toBool() &&
                                manager->property("dialog").toString()=="Migrate";});
     };
-    if(!openWatch()) return 183;
+    // Wait for pointer ownership to pass between the animated dialogs.
+    // Screenshot capture must never be the synchronization mechanism.
+    const auto readyDialog=[&]{return idle() && manager->property("dialogReady").toBool();};
+    // Returning from a local check restores the receipt rows and resizes
+    // the centered popup. Resolve pending layout before mapping pointer hits.
+    const auto receiptClick=[&](const char *name){
+        auto *control=manager->findChild<QQuickItem *>(QString::fromLatin1(name));
+        for(auto *item=control;item;item=item->parentItem()) item->ensurePolished();
+        return click(control);
+    };
+    if(!openWatch() || !wait(readyDialog)) return 183;
     capture("MigrateWatch.png");
+    // Temporarily detach the generated source. Failure must remain visible
+    // alongside the previous successful review, even without a new receipt.
+    const auto sourceStatus=[&]{return ui.property("sourceReviews").property(0);};
+    const auto previousSuccess=sourceStatus().property("success").toNumber();
+    QTemporaryDir offline;
+    if(!offline.isValid() || !(previousSuccess>0)) return 201;
+    const auto parked=offline.filePath("parked");
+    if(!QDir().rename(source.path(),parked)) return 202;
+    ui.property("action").callWithInstance(ui,{"Review changes"});
+    const bool missed=wait([&]{return idle() && !manager->property("importing").toBool() &&
+        !manager->property("dialogVisible").toBool() && sourceStatus().property("outcome").toString()=="failed";});
+    if(!QDir().rename(parked,source.path()) || !missed) return 203;
+    if(!openWatch() || !wait(readyDialog) || !receiptClick("sourceChecks") ||
+       !manager->property("sourceChecksVisible").toBool() ||
+       sourceStatus().property("success").toNumber()!=previousSuccess ||
+       !manager->property("reviewWarning").toBool()) return 204;
+    capture("MigrateSourceChecks.png",25);
+    if(!receiptClick("sourceChecksBack") || manager->property("sourceChecksVisible").toBool()) return 205;
     if(!original.open(QIODevice::WriteOnly) || original.write("river again")!=11) return 184;
     original.close();
     ui.property("action").callWithInstance(ui,{"Review changes"});
     if(!wait([&]{return idle() && manager->property("dialogVisible").toBool() &&
                         ui.property("job").property("incoming").property("changed").toInt()==1;})) return 185;
+    observed.insert("source-review",sourceStatus().property("outcome").toString()=="complete" &&
+        !manager->property("reviewWarning").toBool());
     const auto changes=ui.property("job").property("count").toInt();
     if(!finishCopy() || !openWatch()) return 186;
     ui.property("action").callWithInstance(ui,{"Stop watching"});
     if(!wait([&]{return idle() && !manager->property("dialogVisible").toBool() &&
                         watched().isNull();})) return 187;
-    // Wait for pointer ownership to pass between the animated dialogs.
-    // Screenshot capture must never be the synchronization mechanism.
-    const auto readyDialog=[&]{return idle() && manager->property("dialogReady").toBool();};
     if(!openWatch() || !wait(readyDialog)) return 188;
     capture("MigrateActivity.png",25);
     const auto receipt=[&]{return ui.property("activity").property("receipt");};
@@ -796,13 +823,6 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                         receipt().property("verified").toInt()==1;})) return 190;
     capture("MigrateReceipt.png",30);
     const auto check=[&]{return ui.property("copyCheck");};
-    // Returning from a local check restores the receipt rows and resizes
-    // the centered popup. Resolve pending layout before mapping pointer hits.
-    const auto receiptClick=[&](const char *name){
-        auto *control=manager->findChild<QQuickItem *>(QString::fromLatin1(name));
-        for(auto *item=control;item;item=item->parentItem()) item->ensurePolished();
-        return click(control);
-    };
     if(!receiptClick("checkCopies") ||
        !wait([&]{return readyDialog() && check().isObject();})) return 194;
     observed.insert("source-check",QJsonArray{check().property("objects").toInt(),

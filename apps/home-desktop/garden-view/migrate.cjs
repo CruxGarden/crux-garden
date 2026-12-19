@@ -227,7 +227,7 @@ async function inspect(
   progress = idle,
   service,
   store,
-  { db, capacity = limit, scope, expectedSource, remote } = {},
+  { db, capacity = limit, scope, expectedSource, remote, onSource } = {},
 ) {
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
@@ -325,6 +325,7 @@ async function inspect(
   try {
     if (expectedSource && updates?.source !== expectedSource)
       throw Error('Reconnect the original folder.');
+    if (updates && !remote && onSource) await onSource(updates.source);
     for await (const next of files) {
       const f = combined ? next.entry : next;
       if (service) await service();

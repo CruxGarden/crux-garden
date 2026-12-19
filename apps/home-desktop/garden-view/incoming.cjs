@@ -290,6 +290,7 @@ function watcher(db, scope, settings, scan) {
       throw Error('Folder changed.');
   }
   return {
+    identity: () => active?.source,
     summary() {
       return active
         ? { name: require('node:path').basename(active.root), state, checked }

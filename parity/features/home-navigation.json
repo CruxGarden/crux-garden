@@ -147,6 +147,14 @@
       "test": "checked-copy",
       "expect": "Inspect two same-name checked versions after disconnecting and reveal the second in Library by its exact identity.",
       "expected": true
+    },
+    {
+      "id": "AC-home-navigation-17",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "source-review",
+      "expect": "Review an unavailable watched folder, find the prior success in Source checks and retry after the same folder returns.",
+      "expected": true
     }
   ]
 }

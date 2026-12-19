@@ -4229,3 +4229,71 @@ test('source check can locate a missing head but will not follow a lost link or 
     db.close();
   }
 });
+
+test('source review of a vanished watched folder is private, survives restart and clears on retry', async (t) => {
+  const { send, source, base, restart } = await setup(t);
+  fs.writeFileSync(join(source, 'only.txt'), 'one');
+  await send('inspect', 0, { folder: 'incoming', urls: [url(source)] });
+  const initial = await send('migrate', 0, { watch: true });
+  const first = initial.sourceReviews[0];
+  assert.equal(first.provider, 'folder');
+  assert.equal(first.outcome, 'complete');
+  assert.ok(first.success);
+  const moved = join(base, 'offline');
+  fs.renameSync(source, moved);
+  const missed = await send('inspect', 0, { folder: 'watched' }, true);
+  assert.equal(missed.sourceReviews[0].outcome, 'failed');
+  assert.equal(missed.sourceReviews[0].success, first.success);
+  assert.doesNotMatch(
+    JSON.stringify(missed.sourceReviews),
+    /samples|offline|only[.]txt|[a-f0-9]{64}/,
+  );
+  await restart();
+  assert.deepEqual((await send('read')).sourceReviews, missed.sourceReviews);
+  fs.renameSync(moved, source);
+  const recovered = await send('inspect', 0, { folder: 'watched' });
+  assert.equal(recovered.sourceReviews[0].outcome, 'complete');
+  assert.ok(
+    recovered.sourceReviews[0].success >= missed.sourceReviews[0].attempted,
+  );
+  await send('cancel');
+  assert.deepEqual((await send('unwatch')).sourceReviews, []);
+});
+
+test('source reviews limit persisted diagnostics and reject stale or malformed private data', async () => {
+  const { sourceReviews } = require('./source-reviews.cjs');
+  const settings = {};
+  const scope = { homeId: 'mine', authorId: 'me' };
+  const db = {
+    async putSetting(key, data) {
+      settings[key] = data;
+    },
+  };
+  const reviews = sourceReviews(db, scope, settings);
+  for (let i = 0; i < 17; i++) {
+    const finish = await reviews.begin('drive', 'private-account-' + i);
+    await finish(i > 0);
+  }
+  const key = Object.keys(settings)[0];
+  assert.equal(JSON.parse(settings[key]).length, 16);
+  assert.doesNotMatch(JSON.stringify(settings), /private-account/);
+  assert.deepEqual(reviews.summary({ drive: 'private-account-0' }), []);
+  const current = { drive: 'private-account-16' };
+  assert.deepEqual(
+    sourceReviews(db, { ...scope, authorId: 'other' }, settings).summary(
+      current,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    sourceReviews(db, scope, { [key]: 'bad' }).summary(current),
+    [],
+  );
+  db.putSetting = async () => {
+    throw Error('full');
+  };
+  const finish = await reviews.begin('drive', current.drive);
+  assert.equal(reviews.summary(current)[0].outcome, 'checking');
+  await finish(false);
+  assert.equal(reviews.summary(current)[0].unsaved, true);
+});

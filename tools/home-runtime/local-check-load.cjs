@@ -64,6 +64,21 @@ async function readShelf(home) {
   assert.ok(items.length > 0 && items.length <= 144);
   return { items: items.length, readMs: Math.round(performance.now() - start) };
 }
+// Record the first request separately. A lone sample can include opening
+// the connection, switching shelves or queueing behind a batch of work.
+async function readSeries(home) {
+  const samples = [];
+  for (let i = 0; i < 6; i++) samples.push(await readShelf(home));
+  const [{ items, readMs }, ...warm] = samples;
+  assert.ok(warm.every((sample) => sample.items === items));
+  const times = warm.map((sample) => sample.readMs).sort((a, b) => a - b);
+  return {
+    items,
+    firstMs: readMs,
+    warmMedianMs: times[2],
+    warmMaxMs: times[4],
+  };
+}
 async function run(dir) {
   const base = fs.mkdtempSync(join(tmpdir(), 'garden-large-check-'));
   const source = join(base, 'Input');
@@ -107,6 +122,7 @@ async function run(dir) {
     mark = 0;
     await send('migrate');
     const importMs = Math.round(performance.now() - begin);
+    const afterCommit = await readSeries(home);
     mark = 0;
     stage = 'check';
     const record = await send('transferHistory', { index: 0 });
@@ -119,7 +135,12 @@ async function run(dir) {
     assert.match(interrupted.error, /stopped/);
     let web;
     onStart = () => {
-      web = readShelf(home).catch((error) => ({ error }));
+      web = readSeries(home)
+        .then((series) => ({
+          ...series,
+          elapsedMs: Math.round(performance.now() - start),
+        }))
+        .catch((error) => ({ error }));
     };
     const start = performance.now();
     const { copies, checkId } = await send('checkCopies', value);
@@ -151,7 +172,7 @@ async function run(dir) {
     );
     const shelf = await web;
     assert.ifError(shelf.error);
-    assert.ok(shelf.readMs < checkMs);
+    assert.ok(shelf.elapsedMs < checkMs);
     console.log(
       JSON.stringify({
         count,
@@ -159,7 +180,8 @@ async function run(dir) {
         checkMs,
         detailMs,
         detailBytes,
-        ...shelf,
+        afterCommit,
+        duringCheck: shelf,
         bytes: copies.verifiedBytes,
         peakMiB: Math.round(process.resourceUsage().maxRSS / 1024),
       }),

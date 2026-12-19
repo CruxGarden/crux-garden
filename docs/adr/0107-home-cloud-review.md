@@ -106,6 +106,31 @@ response. Stopping, disconnecting or losing the original session also
 invalidates it. A detected change waits for owner review. No timer can
 approve a download, write a checkpoint or retain account access on quit.
 
+## Manual review attempts
+
+A failed check may never create a batch. The
+[review log](../../apps/home-desktop/garden-view/source-reviews.cjs)
+keeps the latest attempt and last successful manual review separately
+from the [transfer receipts](#local-transfer-receipts). A success means
+Home finished building a review for a folder or one provider page. It
+does not mean the owner approved it, copied files or finished paging.
+
+Write an in-progress marker before requesting the provider page or
+validating the watched folder. A newly selected folder must first have a
+stable identity. Record the outcome after the review returns. On restart
+an unfinished marker is an interruption. A status write failure must
+never discard a valid review, change a provider cursor or block recovery.
+If the final status cannot be stored, flag it in the current session.
+After a storage failure the previous durable state may be incomplete.
+
+Keep at most 16 source identities per Home member. Bind those entries by
+a digest of the Home, member, provider and pinned identity. Save only
+that key, times and outcome. Only the current account for each provider
+and the active watched folder can appear in the desktop response.
+Disconnect hides that entry. Automatic metadata checks remain separate
+and follow their existing consent and lifetime rules. Neither web
+requests nor paired sessions receive review diagnostics.
+
 ## Comparing one-way changes
 
 Within an account or watched folder, identify the most recent imported

@@ -218,7 +218,9 @@ contents and checks the collision count before confirming. Finally, it
 checks a local folder, compares River.txt to its five-byte unedited
 Library copy, copies the changed file into a second batch and
 verifies that the next review finds nothing new. The watch check opts in,
-revisits the folder after an edit and stops watching it. The transfer
+temporarily moves the synthetic source out of reach, checks the failure
+and previous success in **Check status**, then restores the folder,
+reviews an edit and stops watching it. The transfer
 history check opens the latest receipt, verifies the file and byte counts,
 checks all three local versions of one original after disconnecting,
 visits an older unchanged batch and returns. The checked copy test opens

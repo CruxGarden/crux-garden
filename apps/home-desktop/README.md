@@ -342,6 +342,12 @@ both sides appear first. Keeping both versions saves the incoming file in
 a separate updates folder. Your local copy stays where you put it. If it
 changes during review, cancel and check again.
 
+Open **Source checks** in Migrate to see the last successful manual
+review of a watched folder or connected account. After an interruption
+or failure, **Check status** shows when it happened and how to retry.
+Reconnect the same account to see its status after a restart. Reviewing
+a source does not copy its files.
+
 Open **Transfer history** in Migrate to review the last 100 batches on
 this Home, including web drops and transfers you stopped. **Older** and
 **Newer** move between receipts. **Save receipt** writes a summary to a
