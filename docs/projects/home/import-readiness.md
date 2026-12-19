@@ -203,6 +203,15 @@ This exercised the actual Files owner, SQLite, byte store and HTTP view of
 Library. There is no live account connection, OAuth flow or cloud scheduler
 in the installed app yet.
 
+The private [HTTP client](../../../apps/home-desktop/garden-view/dropbox-transport.cjs)
+accepts an in-memory grant with the three read scopes. Only the owner can
+attach it. The test injects a synthetic request function, exercises renewal
+during a review, and checks the account and personal namespace again before
+using the new grant. Closing Home aborts open transfers. The test also
+covers revoked access, unexpected grants, redirects, missing response
+metadata and disconnect during a stream. No live token was used. The
+desktop has no sign-in button or persistent account store yet.
+
 The [Dropbox reader](../../../apps/home-desktop/garden-view/dropbox.cjs)
 ports the personal namespace and revision checks from commit `314ee31`.
 Its cursor belongs to one author, Home, account and home namespace.
@@ -212,44 +221,61 @@ A different object with identical bytes is a distinct file. Each page
 must fit the local job limits. Unsupported or ambiguous entries stop the
 page for review. Missing entries in a partial page never imply deletion.
 
-The owner stages new bytes privately during inspection. It compares
-the remote metadata before and after transfer, verifies the download
-response and the Dropbox block digest, then uses the ordinary SHA-256
-and stored-content checks. A confirmed change becomes a separate copy.
-Local names, moves and Trash stay authoritative. Removal events and
-locally excluded objects require an explicit decision to retain the
-local state. There is no remote write operation.
+**Review before downloading.** The owner reads account and listing
+metadata, finds already copied versions and writes a private, bounded
+inventory. No file contents are requested. In a test build with the
+read-only client attached, **Apps → Migrate → Review Dropbox** shows
+the batch size, estimated space for staging and storage, and whether
+there are more pages. It distinguishes new and changed files, local
+exclusions and remote removals. The native approval must identify the
+review and its exact byte count. A changed review needs a new decision.
 
-A pending job reserves its own IDs and resumes from verified staging.
-The cursor changes only after verification or a confirmed page with no
-copies. If the cursor write fails, the previous cursor and the transfer
-checkpoint survive. A retry checks the already committed bytes. An
-unconfirmed page is discarded on cancellation, close or recovery.
+- **Download and copy** verifies each revision before and after the
+  download, the response metadata, the Dropbox block digest and the
+  ordinary SHA-256. Home verifies the stored bytes again. New versions
+  go in a separate folder. No operation writes to Dropbox.
+- **Keep local copies** acknowledges removals without propagating them.
+  A mixed batch asks to keep local copies and download the additions.
+  Local names, moves and Trash remain intact. Skipping this decision
+  leaves the cursor unchanged.
+- **Resume** rechecks each completed download against the accepted
+  inventory and restarts the interrupted file. A failed download cannot
+  publish a partial file. No Crux is created until the entire batch has
+  passed download verification. During the subsequent copy, reserved
+  IDs let the owner retry without duplicating committed files.
+- **Cancel** discards the inventory and staged downloads. Copies already
+  committed to Library remain. Only a confirmed, verified batch advances
+  the cursor. A provider reset starts a fresh metadata review while
+  retaining the previous checkpoint until approval. An access error
+  does not trigger a rescan.
+
 The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
-include a forced SQLite cursor failure, namespace changes, a corrupt
-download, interruption at a file boundary, revision drift, duplicate
-paths, block boundaries, an empty file and an upstream removal. The
-[service test](../../../tools/home-runtime/home.test.cjs) verifies that
-a confirmed file becomes visible over HTTP, while account controls and
-private metadata stay on the owner. In a separate Chromium run the
-bundled web app picked up a confirmed folder, listed Dawn.txt and Rain.txt
-and selected Rain.txt. Opening the original contents still requires the
-desktop app. A separate process exited after inspection without closing
-Home. Reopening the same disposable profile removed the unconfirmed
-payload and replayed the original page.
+cover stale approval, namespace changes, corrupted cache entries, block
+boundaries, interrupted streams, expired cursors and SQLite commit failure.
+In a separate process test, closing during review left only metadata. An
+exit during the second download left a verified first file and a partial
+second file. Restart fetched only the second file. The
+[service test](../../../tools/home-runtime/home.test.cjs) denies HTTP
+approval even with a valid review ID. The [Chromium test](../../../tools/home-runtime/browser.test.cjs)
+keeps the same scene while the bundled web app opens the confirmed folder,
+narrows to a phone viewport and selects Rain.txt. Opening the
+original contents still requires the desktop app.
 
-In a disposable copy of the 100,000-file trial, we staged 500 small
-originals, stopped at entry 256 and reopened the owner. Resume completed
-without a second download. A subsequent page contained 498 unchanged
-originals, one addition and one edit. That page fetched exactly two files.
-Repeating it fetched none. The process peaked at 325 MiB RSS. These
-numbers describe a local simulation with in-memory provider replies.
+With 100,000 files already in a disposable Home, reviewing 500 small
+originals took 139 ms and fetched zero payloads. We approved the batch,
+paused after entry 256 and reopened Home. Resume completed without a
+second download. A second page with 498 unchanged files, one addition
+and one edit fetched two files after approval. Replay fetched none.
+The process peaked at 300 MiB RSS. In a second run we stopped
+during download 301, before the first Library copy. Restart reused all
+300 complete files. Only the interrupted file needed a second request.
+These Mac trials used in-memory provider replies. Internet performance
+remains unmeasured.
 
-Before offering a connection, add a consent screen with scope and cost,
-test account renewal, revocation, network interruption and expired cursors,
-and reconcile move events, unsupported formats and ambiguous replacements.
-The current reader stages a page before copy approval, so an authenticated
-client will also need explicit download consent before inspection.
+Before offering a connection, rehearse interactive authorization, explicit
+disconnect and reconnection, rate limits and retry behavior offline.
+Reconcile move events, unsupported formats and ambiguous replacements.
+Keep credentials on the owner and out of inventories and browser replies.
 
 ## Before trusting a complete cloud exit
 

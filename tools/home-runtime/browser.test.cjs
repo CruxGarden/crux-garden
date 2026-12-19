@@ -437,3 +437,84 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   assert.equal(await page.getByText('Still water', { exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Devices' }).count(), 0);
 });
+
+test('served Home keeps its scene and shows only confirmed Dropbox files on desktop and narrow screens', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-cloud-ui-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const {
+    client,
+    file,
+    page: batch,
+    reads,
+  } = require('./dropbox-fixture.cjs').dropboxFixture();
+  batch('private-cursor', [
+    file('d', 'Dawn.txt', 'First light'),
+    file('r', 'Rain.txt', 'Water on the leaves'),
+  ]);
+  const home = await startHome(process.env.HOME_RUNTIME, dir, {
+    dropboxClient: client,
+  });
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(home.url);
+  await page.getByText('New Garden').waitFor();
+  await page.getByLabel('Lighting').selectOption('Night');
+  await page.locator('main[data-light=night]').waitFor();
+  const scene = await page
+    .locator('canvas.understory')
+    .evaluateHandle((el) => el);
+  const initial = await home.request({ op: 'read' });
+  const id = initial.rows[0].id;
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    windowed: true,
+    revision: initial.revision,
+    value: { folder: 'dropbox' },
+  });
+  assert.ifError(plan.error);
+  const files = page.getByRole('region', { name: 'Files' });
+  const open = (name) => files.getByRole('button', { name }).first().click();
+  assert.equal(
+    await page.getByText(/Dropbox|Dawn[.]txt|Rain[.]txt/).count(),
+    0,
+  );
+  assert.deepEqual(reads, []);
+  const copied = await home.request({
+    op: 'migrate',
+    id,
+    windowed: true,
+    revision: plan.revision,
+    value: {
+      approve: plan.migration.cloud.review,
+      downloadBytes: plan.migration.bytes,
+    },
+  });
+  assert.ifError(copied.error);
+  await open('Dropbox');
+  await page.getByText('Dawn.txt', { exact: true }).first().waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open('Rain.txt');
+  await page.getByText('Rain.txt', { exact: true }).first().waitFor();
+  assert.equal(
+    await scene.evaluate(
+      (el) => el === document.querySelector('canvas.understory'),
+    ),
+    true,
+  );
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  assert.equal(page.url().includes('#'), false);
+  assert.deepEqual(errors, []);
+});

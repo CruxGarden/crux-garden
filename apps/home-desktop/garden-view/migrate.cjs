@@ -19,7 +19,7 @@ const dropbox = require('./dropbox.cjs');
 const idle = () => {};
 const key = 'files:migrate:1';
 const draftKey = 'files:dropbox:review:1';
-// A killed process can leave downloaded bytes in the private staging area.
+// A killed process can leave a reviewed inventory in the private staging area.
 // A confirmed transfer owns its page until resume or explicit cancellation.
 async function discardDraft(db, profile, id, pending) {
   if (!id) return;
@@ -145,9 +145,10 @@ function* pages(job, stage) {
     yield job.entries;
     return;
   }
-  const hashes = readPage(stage, 'manifest', job.manifest);
+  const prefix = job.cloud?.ready ? 'ready-' : '';
+  const hashes = readPage(stage, prefix + 'manifest', job.manifest);
   for (const [i, hash] of hashes.entries())
-    yield readPage(stage, 'page-' + i, hash);
+    yield readPage(stage, prefix + 'page-' + i, hash);
 }
 
 // Budget the remaining payload plus conservative overhead for metadata,
@@ -190,6 +191,22 @@ async function plan(profile, job, stage, store, service) {
   }
   job.reconciliation = context.finish();
   return context;
+}
+
+async function annotate(root, file, linkBudget) {
+  const logical = file.logical ?? file.path;
+  if (!file.ambiguous && exportsInfo.possible(logical)) {
+    file.context = exportsInfo.parse(
+      { path: logical },
+      file.size <= 128 * 1024 ? await readReviewed(root, file) : null,
+    );
+    if (file.context?.tracks) {
+      const cost = Buffer.byteLength(JSON.stringify(file.context.tracks));
+      if (cost > linkBudget) file.context = { unread: true };
+      else linkBudget -= cost;
+    }
+  }
+  return linkBudget;
 }
 
 async function inspect(
@@ -299,48 +316,33 @@ async function inspect(
       if (reviewedBytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
       if (updates && ++job.visited > capacity)
         throw Error('Too many source files for a single check.');
-      let origin, verified;
+      const file = { ...f };
       if (remote) {
-        origin = {
+        // Provider content hashes suffice to plan the review. Fetching even
+        // small sidecars must wait until the owner accepts this exact page.
+        file.incoming = {
           source: updates.source,
           object: f.object,
           revision: f.revision,
           dropboxHash: f.hash,
         };
-        if (!(await updates.include({ path: f.path, incoming: origin })))
-          continue;
-        const space = budget(profile, job.length + 1, job.bytes + 2 * f.size);
-        if (space.available < space.required)
-          throw Error('Free up space for the Dropbox transfer.');
-        verified = await dropbox.download(remote.client, root, f, service);
-      }
-      const source = await checkedPath(root, f.path);
-      const physical = updates
-        ? { object: await incoming.identity(source), source: updates.physical }
-        : null;
-      const file = {
-        ...f,
-        folders: await folderFingerprint(root, f.path),
-        sha256:
+      } else {
+        const source = await checkedPath(root, f.path);
+        if (updates)
+          file.incoming = {
+            object: await incoming.identity(source),
+            source: updates.physical,
+          };
+        file.folders = await folderFingerprint(root, f.path);
+        file.sha256 =
           f.size > streamLimit
             ? await hashStream(source, f.size, service)
-            : await hashFile(source, idle),
-      };
-      if (updates) {
-        // Re-check the private download's local identity on resume. Only the
-        // stable provider identity should survive a new staging directory.
-        if (remote) {
-          if (verified !== file.sha256)
-            throw Error('The downloaded bytes changed. Review the page again.');
-          file.physical = physical;
-          file.incoming = origin;
-          file.modified = (await fs.promises.lstat(source)).mtimeMs;
-        } else file.incoming = physical;
+            : await hashFile(source, idle);
+        await checkSource(root, file, true);
       }
-      await checkSource(root, file, true);
       if (updates) {
         if (job.visited % pageSize === 0) progress(job.visited, 0);
-        if (!remote && !(await updates.include(file))) continue;
+        if (!(await updates.include(file))) continue;
       }
       job.bytes += file.size;
       const parts = (f.logical ?? f.path).split('/'),
@@ -377,18 +379,8 @@ async function inspect(
         if (next.overlap.has(file.sha256)) job.parts.repeats++;
         next.overlap.add(file.sha256);
       }
-      const logical = file.logical ?? file.path;
-      if (!file.ambiguous && exportsInfo.possible(logical)) {
-        file.context = exportsInfo.parse(
-          { path: logical },
-          file.size <= 128 * 1024 ? await readReviewed(root, file) : null,
-        );
-        if (file.context?.tracks) {
-          const cost = Buffer.byteLength(JSON.stringify(file.context.tracks));
-          if (cost > linkBudget) file.context = { unread: true };
-          else linkBudget -= cost;
-        }
-        // Keep the job setting small even for a short selection of playlists.
+      if (!remote) {
+        linkBudget = await annotate(root, file, linkBudget);
         if (file.context?.tracks && !stage) stage = staging(profile, job);
       }
       entries.push({
@@ -405,6 +397,9 @@ async function inspect(
     if (updates) {
       await updates.finish();
       if (remote) {
+        stage ??= staging(profile, job);
+        job.cloud.physical = updates.physical;
+        job.space = budget(profile, job.length, 2 * job.bytes);
         if ((await dropbox.account(remote.client)) !== job.cloud.source)
           throw Error('Reconnect Dropbox.');
       } else {
@@ -427,7 +422,7 @@ async function inspect(
           'Not enough room in this library. Each file and folder counts as one item.',
         );
     }
-    if (store && job.count && !job.previous) {
+    if (!remote && store && job.count && !job.previous) {
       await plan(profile, job, stage, store, service);
     }
     return job;
@@ -481,6 +476,63 @@ async function readReviewed(root, file) {
 }
 const receiptKey = (job) => 'files:export:1:' + job.receipt;
 
+// Keep the approved inventory immutable. Publish a second, byte-verified
+// inventory only when every original and both account checks agree. Until
+// then a restart rechecks the cache against the original approved hashes.
+async function prepareDropbox(job, dir, stage, client, service, signal) {
+  let linkBudget = 8 * 1024 * 1024,
+    remaining = job.bytes;
+  const hashes = [];
+  function save(name, value) {
+    fs.rmSync(path.join(stage, name), { force: true });
+    return writePage(stage, name, value);
+  }
+  if (
+    job.completed ||
+    job.root !== path.join(stage, 'Dropbox') ||
+    (await incoming.identity(job.root, true)) !== job.cloud.physical
+  )
+    throw Error();
+  // A crash after linking a verified file may leave this second link.
+  await fs.promises.rm(path.join(stage, 'download.partial'), { force: true });
+  for (const page of pages(job, stage)) {
+    for (const { file } of page) {
+      if (file && (await dropbox.cached(job.root, file)))
+        remaining -= file.size;
+    }
+    if (service) await service();
+  }
+  job.space = budget(dir, job.length, job.bytes + remaining);
+  if (job.space.available < job.space.required) return false;
+  for (const page of pages(job, stage)) {
+    for (const { file } of page) {
+      if (!file) continue;
+      signal?.throwIfAborted();
+      file.sha256 = await dropbox.download(
+        client,
+        job.root,
+        file,
+        service,
+        signal,
+      );
+      const source = await checkedPath(job.root, file.path);
+      file.physical = {
+        object: await incoming.identity(source),
+        source: job.cloud.physical,
+      };
+      file.modified = (await fs.promises.lstat(source)).mtimeMs;
+      file.folders = await folderFingerprint(job.root, file.path);
+      await checkSource(job.root, file, true);
+      linkBudget = await annotate(job.root, file, linkBudget);
+    }
+    hashes.push(save('ready-page-' + hashes.length, page));
+  }
+  if ((await dropbox.account(client)) !== job.cloud.source) throw Error();
+  job.manifest = save('ready-manifest', hashes);
+  job.cloud.ready = true;
+  return true;
+}
+
 async function transfer({
   job,
   db,
@@ -492,14 +544,28 @@ async function transfer({
   signal,
   service,
   watch,
+  client,
 }) {
   const through = job.completed;
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
     throw Error('Invalid migration checkpoint.');
   const stage = staging(dir, job);
+  if (job.cloud && !job.cloud.ready) {
+    await db.putSetting(key, JSON.stringify(job));
+    await db.removeSetting(draftKey);
+    let prepared;
+    try {
+      prepared = await prepareDropbox(job, dir, stage, client, service, signal);
+    } catch {
+      if (signal?.aborted) return false;
+      throw Error(
+        'Could not verify this Dropbox download. Retry or cancel and review a fresh page.',
+      );
+    }
+    if (!prepared) throw Error('Free up space for the Dropbox transfer.');
+  }
   const context = await plan(dir, job, stage, store, service);
   await db.putSetting(key, JSON.stringify(job));
-  if (job.cloud) await db.removeSetting(draftKey);
   if (job.space.available < job.space.required)
     throw Error('Free up disk space and try again. Originals are unchanged.');
   // Checkpointed copies still need to exist and verify. Only the first

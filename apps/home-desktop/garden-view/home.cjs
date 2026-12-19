@@ -576,6 +576,7 @@ async function startHome(
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
       clearInterval(timer);
+      dropboxClient?.close?.();
       pairing.stop();
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();
@@ -586,7 +587,10 @@ async function startHome(
     },
   };
 }
-module.exports = { startHome };
+module.exports = {
+  startHome,
+  connectDropbox: require('./dropbox-transport.cjs').connectDropbox,
+};
 if (require.main === module) {
   console.log = console.info = console.debug = console.error;
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');

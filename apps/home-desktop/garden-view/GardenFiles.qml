@@ -248,6 +248,13 @@ Item {
     property point dragPoint
     property string notice:""
     property var job:null
+    property bool dropboxConnected:false
+    readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
+    function confirmCopy() {
+        const approval=job?.cloud && !job.started ?
+            {approve:job.cloud.review,downloadBytes:job.bytes,keepLocal:keepLocal} : null
+        apply("migrate",folder,approval)
+    }
     property var watchedFolder:null
     property bool justWatched:false
     function copyAndWatch() { apply("migrate",0,{watch:true}) }
@@ -376,7 +383,8 @@ Item {
         if (op==="inspect" || op==="migrate") {
             justWatched=!!value?.watch
             importOp=op
-            importStatus=op==="inspect"?"Reviewing files…":"Verifying files…"
+            importStatus=op==="inspect"?"Reviewing files…":
+                job?.cloud && job.count && (!job.started || job.cloud.downloading)?"Downloading and verifying…":"Verifying files…"
             busy=false
             review.close()
         }
@@ -442,6 +450,7 @@ Item {
             ui.scan=null
             if (reply.resumeSearch) refreshPage.restart()
             ui.watchedFolder=reply.watch || null
+            ui.dropboxConnected=!!reply.dropboxConnected
             ui.gyroAccess=reply.gyroAccess
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
@@ -644,6 +653,7 @@ Item {
         if(label==="Favorites") {selected(); favorites=true}
         if(label==="Trash") {selected(); trash=true}
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
+        if(label==="Review Dropbox") apply("inspect",0,{folder:"dropbox"})
         if(label==="Review changes") apply("inspect",0,{folder:"watched"})
         if(label==="Stop watching") apply("unwatch",0,null)
         if(label==="Import files") importFiles.open()
@@ -657,9 +667,9 @@ Item {
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function actions(){
-        if(dialog==="Migrate") return watchedFolder ?
+        if(dialog==="Migrate") return (watchedFolder ?
             ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
-            ["Choose export folder","Choose split export","Check for changes"]
+            ["Choose export folder","Choose split export","Check for changes"]).concat(dropboxConnected?["Review Dropbox"]:[])
         if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
@@ -1324,10 +1334,10 @@ Item {
           Column {
             id:reviewBody; width:review.availableWidth
             spacing:13
-            readonly property bool done:!!ui.job?.previous || (!!ui.job?.incoming && !ui.job.count)
+            readonly property bool done:!!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
-                text:ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                text:ui.job?.cloud?"Personal Dropbox":ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
             }
             Ink {
@@ -1335,12 +1345,26 @@ Item {
                 text:{
                     const s=ui.job?.incoming
                     if(!s)return ""
+                    if(ui.job.cloud) {
+                        const c=ui.job.cloud
+                        return (c.restarted?"The previous check expired. We rescanned from the beginning.\n":"")+
+                            s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied."+
+                            (c.removed?"\nRemoved in Dropbox · "+c.removed+". Local copies stay in Library.":"")+
+                            (s.held?"\nSkipped after local removal · "+s.held+". Trash stays untouched.":"")+
+                            (c.more?"\nMore files remain. Review Dropbox again after this batch.":"")
+                    }
                     if(s.initial) return "No previous check found. This copies the whole folder, including any files imported another way."
                     return s.added+" new, "+s.changed+" changed, "+s.unchanged+" already copied."+
                         (s.held?"\n"+s.held+" skipped to respect local removals.":"")+
                         (s.missing?"\n"+s.missing+" no longer found. Local copies stay in Library.":"")+
                         (ui.job.count?"\nNew and changed files go in a separate folder. Nothing is overwritten.":"")
                 }
+            }
+            Ink {
+                visible:!!ui.job?.cloud && !!ui.job?.count
+                width:review.availableWidth; wrapMode:Text.Wrap
+                text:ui.job?.cloud ? "Download · "+(ui.job.bytes<1048576 ? ui.job.bytes.toLocaleString(Qt.locale(),"f",0)+" bytes" : ui.spaceLabel(ui.job.bytes))+
+                    " in this batch. Data charges may apply. New copies go in a separate folder. Nothing is overwritten." : ""
             }
             Ink {
                 visible:!!ui.job?.previous; width:review.availableWidth; wrapMode:Text.Wrap
@@ -1373,7 +1397,7 @@ Item {
                 }
             }
             Ink {
-                visible:!reviewBody.done; width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!reviewBody.done && !!ui.job?.count; width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
             Ink {
@@ -1400,12 +1424,16 @@ Item {
             Btn {
                 visible:!reviewBody.done
                 active:true; enabled:!ui.busy; width:review.availableWidth
-                text:ui.busy?"Verifying…":ui.job?.space?.required>ui.job?.space?.available?"Recheck space":
+                text:ui.busy?"Verifying…":
+                     ui.job?.cloud && !ui.job.started ?
+                        (ui.job.count ? (ui.keepLocal?"Keep local and download":"Download and copy") :
+                                        (ui.keepLocal?"Keep local copies":"Finish review")) :
+                     ui.job?.space?.required>ui.job?.space?.available?"Recheck space":
                      ui.job?.started?(ui.job?.follow?"Resume and watch":"Resume"):"Copy and verify"
-                onClicked:ui.apply("migrate",ui.folder,null)
+                onClicked:ui.confirmCopy()
             }
             Column {
-                visible:!!ui.job?.incoming && !ui.job?.started && !ui.watchedFolder
+                visible:!!ui.job?.incoming && !ui.job?.cloud && !ui.job?.started && !ui.watchedFolder
                 width:review.availableWidth; spacing:7
                 Btn {
                     width:parent.width; enabled:!ui.offline && !ui.busy

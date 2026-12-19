@@ -1485,7 +1485,8 @@ test('a reviewed Dropbox page becomes ordinary Library files in the packaged Hom
     rev: 'afeffeaaaac',
     content_hash: sha(sha(body)).toString('hex'),
   };
-  let calls = 0;
+  let calls = 0,
+    reads = 0;
   const dropboxClient = {
     identity: 'dropbox:dbid:privateAccount:home:734',
     account: async () => ({
@@ -1501,7 +1502,10 @@ test('a reviewed Dropbox page becomes ordinary Library files in the packaged Hom
       };
     },
     metadata: async () => entry,
-    read: async () => ({ metadata: entry, body: [body] }),
+    read: async () => {
+      reads++;
+      return { metadata: entry, body: [body] };
+    },
   };
   const { home, get, post, restart } = await session(t, { dropboxClient });
   const initial = await get();
@@ -1517,13 +1521,21 @@ test('a reviewed Dropbox page becomes ordinary Library files in the packaged Hom
   assert.ifError(reviewed.error);
   assert.equal(reviewed.migration.cloud.provider, 'Dropbox');
   assert.equal((await get()).items.length, initial.items.length);
+  const value = {
+    approve: reviewed.migration.cloud.review,
+    downloadBytes: body.length,
+  };
+  assert.ok((await post({ ...request, op: 'migrate', value })).status >= 400);
+  assert.equal(reads, 0);
   const result = await home.request({
+    value,
     op: 'migrate',
     id: request.id,
     windowed: true,
     revision: reviewed.revision,
   });
   assert.ifError(result.error);
+  assert.equal(reads, 1);
   assert.equal(result.migration, null);
   const observed = await get();
   const original = observed.items.find((i) => i.title === 'Foam.txt');
@@ -1539,4 +1551,217 @@ test('a reviewed Dropbox page becomes ordinary Library files in the packaged Hom
   const reopened = await restart();
   assert.ok((await reopened.get()).items.some((i) => i.id === original.id));
   assert.equal(calls, 1);
+});
+
+test('owner Dropbox transport renews one grant and pins the personal namespace across review, copy and cursor reset', async (t) => {
+  const { connectDropbox } = require(join(runtime, 'home.cjs'));
+  const { client, file, page, reads, cursors } =
+    require('./dropbox-fixture.cjs').dropboxFixture();
+  const item = file('a', 'Autumn.txt', 'amber');
+  page('first', [item]);
+  let clock = 0,
+    renewals = 0,
+    token = 'sample-access',
+    label = '100',
+    reset = false;
+  const grant = {
+    access_token: token,
+    refresh_token: 'sample-renew',
+    scope: 'account_info.read files.metadata.read files.content.read',
+    expires_in: 120,
+  };
+  const calls = [];
+  async function request(url, options) {
+    const { headers, body, signal } = options;
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(signal.aborted, false);
+    calls.push(url);
+    if (url === 'https://api.dropboxapi.com/oauth2/token') {
+      assert.equal(headers.Authorization, undefined);
+      const args = new URLSearchParams(body);
+      assert.equal(args.get('client_id'), 'sample');
+      assert.equal(args.get('grant_type'), 'refresh_token');
+      assert.equal(args.get('refresh_token'), 'sample-renew');
+      token = 'sample-new-' + ++renewals;
+      return Response.json({ access_token: token, expires_in: 120 });
+    }
+    assert.equal(headers.Authorization, 'Bearer ' + token);
+    assert.equal(headers['Dropbox-API-Path-Root'], '{".tag":"home"}');
+    if (url === 'https://content.dropboxapi.com/2/files/download') {
+      assert.equal(body, undefined);
+      const args = JSON.parse(headers['Dropbox-API-Arg']);
+      assert.deepEqual(args, { path: item.id, rev: item.rev });
+      const r = await client.read(args);
+      return new Response(r.body, {
+        headers: {
+          'Dropbox-API-Result': JSON.stringify(r.metadata),
+          'Content-Length': '5',
+        },
+      });
+    }
+    const args = JSON.parse(body);
+    switch (url) {
+      case 'https://api.dropboxapi.com/2/users/get_current_account':
+        assert.equal(args, null);
+        return Response.json({
+          account_id: 'dbid:synthetic',
+          root_info: { home_namespace_id: label },
+        });
+      case 'https://api.dropboxapi.com/2/files/list_folder':
+        assert.deepEqual(args, {
+          path: '',
+          recursive: true,
+          include_deleted: true,
+          limit: 500,
+        });
+        return Response.json(await client.list(args));
+      case 'https://api.dropboxapi.com/2/files/list_folder/continue':
+        assert.deepEqual(args, { cursor: 'first' });
+        assert.ok(reset);
+        return Response.json({ error: { '.tag': 'reset' } }, { status: 409 });
+      case 'https://api.dropboxapi.com/2/files/get_metadata':
+        assert.deepEqual(args, { path: item.id, include_deleted: false });
+        return Response.json(await client.metadata(args.path));
+      default:
+        throw Error('unexpected route');
+    }
+  }
+  const reader = await connectDropbox({
+    grant,
+    clientId: 'sample',
+    request,
+    now: () => clock,
+  });
+  const { home } = await session(t, { dropboxClient: reader });
+  const initial = await home.request({ op: 'read' });
+  const id = initial.rows[0].id;
+  const inspect = (revision) =>
+    home.request({ op: 'inspect', id, revision, value: { folder: 'dropbox' } });
+  const review = await inspect(initial.revision);
+  assert.ifError(review.error);
+  assert.deepEqual(reads, []);
+  assert.doesNotMatch(JSON.stringify(review), /sample-|synthetic|dbid:/);
+  clock = 110000;
+  await Promise.all([reader.account(), reader.account()]);
+  assert.equal(renewals, 1);
+  const copied = await home.request({
+    op: 'migrate',
+    id,
+    revision: review.revision,
+    value: { approve: review.migration.cloud.review, downloadBytes: item.size },
+  });
+  assert.ifError(copied.error);
+  assert.deepEqual(reads, [item.id]);
+  assert.equal(copied.rows.at(-1).title, 'Autumn.txt');
+  reset = true;
+  page('second', [item]);
+  const renewed = await inspect(copied.revision);
+  assert.ifError(renewed.error);
+  assert.equal(renewed.migration.cloud.restarted, true);
+  assert.equal(renewed.migration.bytes, 0);
+  assert.deepEqual(cursors, [null, null]);
+  label = '200';
+  clock = 220000;
+  const n = calls.length;
+  await assert.rejects(reader.metadata(item.id), /Reconnect/);
+  assert.equal(renewals, 2);
+  assert.deepEqual(calls.slice(n), [
+    'https://api.dropboxapi.com/oauth2/token',
+    'https://api.dropboxapi.com/2/users/get_current_account',
+  ]);
+  await assert.rejects(reader.account(), /Reconnect/);
+  assert.equal(calls.length, n + 2);
+});
+
+test('owner Dropbox transport refuses excess grants, redirects, denied access and unbound content without leaking credentials', async () => {
+  const { connectDropbox } = require(join(runtime, 'home.cjs'));
+  const scope = 'account_info.read files.metadata.read files.content.read';
+  const grant = { scope, access_token: 'private-grant', expires_in: 3600 };
+  const account = {
+    account_id: 'dbid:synthetic',
+    root_info: { home_namespace_id: '100' },
+  };
+  let response,
+    calls = 0;
+  const request = async () =>
+    ++calls === 1 ? Response.json(account) : response();
+  const create = (extra) =>
+    connectDropbox({
+      clientId: 'sample',
+      grant: { ...grant, ...extra },
+      request,
+    });
+  for (const scopes of [
+    undefined,
+    'account_info.read',
+    scope + ' files.content.write',
+  ])
+    await assert.rejects(create({ scope: scopes }), /Reconnect/);
+  assert.equal(calls, 0);
+  const reader = await create();
+  response = () => Response.redirect('https://example.invalid/private-grant');
+  await assert.rejects(
+    reader.list({}),
+    /^Error: Could not verify the Dropbox response/,
+  );
+  response = () =>
+    new Response('private-grant', { headers: { 'Dropbox-API-Result': '{}' } });
+  await assert.rejects(
+    reader.read({ path: 'id:a', rev: 'aabcdef123' }),
+    /^Error: Could not verify the Dropbox response/,
+  );
+  response = () => {
+    throw Error('private-grant');
+  };
+  await assert.rejects(
+    reader.account(),
+    /^Error: Could not verify the Dropbox response/,
+  );
+  response = () => new Response('private-grant', { status: 401 });
+  await assert.rejects(reader.list({ cursor: 'abc' }), /Reconnect/);
+  const n = calls;
+  await assert.rejects(reader.account(), /Reconnect/);
+  assert.equal(n, calls);
+});
+
+test('disconnecting the Dropbox reader aborts a pending stream and closes the session', async () => {
+  const { connectDropbox } = require(join(runtime, 'home.cjs'));
+  const grant = {
+    scope: 'account_info.read files.metadata.read files.content.read',
+    access_token: 'sample-ephemeral',
+    expires_in: 3600,
+  };
+  const item = { id: 'id:a', rev: 'abced1234', size: 2 };
+  let cancelled = false;
+  const reader = await connectDropbox({
+    grant,
+    clientId: 'sample',
+    request: async (url) => {
+      if (url.endsWith('users/get_current_account'))
+        return Response.json({
+          account_id: 'dbid:sample',
+          root_info: { home_namespace_id: '100' },
+        });
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1]));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { headers: { 'dropbox-api-result': JSON.stringify(item) } },
+      );
+    },
+  });
+  const { body } = await reader.read({ path: item.id, rev: item.rev });
+  const stream = body[Symbol.asyncIterator]();
+  assert.equal((await stream.next()).value.length, 1);
+  reader.close();
+  await assert.rejects(stream.next(), { name: 'AbortError' });
+  assert.equal(cancelled, true);
+  await assert.rejects(reader.account(), /Reconnect/);
 });

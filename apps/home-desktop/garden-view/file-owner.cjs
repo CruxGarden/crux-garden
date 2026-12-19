@@ -358,6 +358,7 @@ async function openFiles(
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
         watch: watch.summary(),
+        dropboxConnected: !!dropboxClient,
         migration: job
           ? {
               count: job.count,
@@ -374,7 +375,10 @@ async function openFiles(
               cloud: job.cloud
                 ? {
                     provider: 'Dropbox',
+                    review: job.job,
+                    downloading: !!pending && !job.cloud.ready,
                     more: job.cloud.more,
+                    restarted: job.cloud.restarted,
                     removed: job.cloud.removed,
                   }
                 : undefined,
@@ -1027,6 +1031,12 @@ async function openFiles(
             } catch {
               throw Error('Reconnect the original Dropbox account.');
             }
+            if (!pending)
+              requireOk(
+                msg.value?.approve === job.job &&
+                  msg.value?.downloadBytes === job.bytes,
+                'Confirm this Dropbox review and its download size.',
+              );
             if (!pending && (job.cloud.removed || job.incoming.held))
               requireOk(
                 msg.value?.keepLocal === true,
@@ -1065,6 +1075,7 @@ async function openFiles(
             finished = await migration.transfer({
               job,
               watch,
+              client: dropboxClient,
               db,
               dir,
               scope,

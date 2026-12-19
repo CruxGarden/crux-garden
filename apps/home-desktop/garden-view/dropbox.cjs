@@ -3,6 +3,8 @@
 // No client request, export manifest or folder can supply one.
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
+const path = require('node:path');
 const {
   safeName,
   checkedPath,
@@ -53,19 +55,29 @@ const digest = (...fields) =>
 function invalid() {
   throw Error('Dropbox returned an incomplete or ambiguous change page.');
 }
-async function account(client) {
-  const a = await client.account();
+function personalIdentity(a) {
   const id = a?.account_id,
     ns = a?.root_info?.home_namespace_id;
   if (
     typeof id !== 'string' ||
     !/^dbid:[A-Za-z0-9_-]{1,512}$/.test(id) ||
     typeof ns !== 'string' ||
-    !/^\d{1,64}$/.test(ns) ||
-    client.identity !== 'dropbox:' + id + ':home:' + ns
+    !/^\d{1,64}$/.test(ns)
   )
     throw Error('Reconnect the original Dropbox account and personal folder.');
-  return digest('dropbox', id, ns, 'home', 'original');
+  return 'dropbox:' + id + ':home:' + ns;
+}
+async function account(client) {
+  const a = await client.account();
+  if (client.identity !== personalIdentity(a))
+    throw Error('Reconnect the original Dropbox account and personal folder.');
+  return digest(
+    'dropbox',
+    a.account_id,
+    a.root_info.home_namespace_id,
+    'home',
+    'original',
+  );
 }
 function key(scope, source) {
   return 'files:dropbox:1:' + digest(scope.homeId, scope.authorId, source);
@@ -81,11 +93,29 @@ async function current(db, scope, source) {
 async function page(client, db, scope) {
   const source = await account(client);
   const previous = await current(db, scope, source);
-  const data = await client.list(
-    previous === null
-      ? { path: '', recursive: true, include_deleted: true, limit: 500 }
-      : { cursor: previous },
-  );
+  const initial = () =>
+    client.list({
+      path: '',
+      recursive: true,
+      include_deleted: true,
+      limit: 500,
+    });
+  let data,
+    restarted = false;
+  try {
+    data =
+      previous === null
+        ? await initial()
+        : await client.list({ cursor: previous });
+  } catch (error) {
+    // Only an explicit reset from the trusted adapter can trigger a relist.
+    // Authorization and network failures never fall back to a fresh scan.
+    if (previous === null || error?.code !== 'DROPBOX_CURSOR_RESET')
+      throw error;
+    if ((await account(client)) !== source) invalid();
+    restarted = true;
+    data = await initial();
+  }
   if (
     !Array.isArray(data?.entries) ||
     data.entries.length > 2000 ||
@@ -157,6 +187,7 @@ async function page(client, db, scope) {
       previous,
       cursor: data.cursor,
       removed,
+      restarted,
       more: data.has_more,
     },
   };
@@ -172,40 +203,81 @@ function match(v, f) {
   )
     throw Error('A Dropbox file changed. Review the page again.');
 }
-// Verify the provider digest independently from the SHA-256 that the
-// ordinary Files transfer will verify again in the local store.
-async function download(client, root, file, service) {
+// Completed originals are the only reusable cache entries. A paused stream
+// leaves no reusable prefix and never publishes a partially verified file.
+async function cached(root, file) {
+  const local = await checkedPath(root, file.path, true);
+  const stat = await fs.lstat(local).catch((e) => {
+    if (e.code !== 'ENOENT') throw e;
+  });
+  if (!stat) return false;
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size !== file.size) invalid();
+  return true;
+}
+async function download(client, root, file, service, signal) {
+  signal?.throwIfAborted();
   match(await client.metadata(file.id), file);
   const local = await checkedPath(root, file.path, true);
-  const handle = await fs.open(local, 'wx', 0o600);
+  const reuse = await cached(root, file);
+  const scratch = path.join(path.dirname(root), 'download.partial');
   const checksum = new DropboxContentHash(),
     sha = createHash('sha256');
   let total = 0,
-    stream;
+    stream,
+    handle;
   try {
-    const result = await client.read({ path: file.id, rev: file.revision });
-    stream = result.body;
-    match(result.metadata, file);
-    for await (const chunk of stream) {
-      if (!(chunk instanceof Uint8Array) || (total += chunk.length) > file.size)
-        invalid();
-      checksum.update(chunk);
-      sha.update(chunk);
-      await handle.writeFile(chunk);
-      if (service) await service();
-    }
-    if (total !== file.size || checksum.digest() !== file.hash)
-      throw Error('Dropbox checksum or size mismatch.');
-    await handle.sync();
-  } finally {
     try {
-      stream?.destroy?.();
+      if (reuse) {
+        handle = await fs.open(
+          local,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.nlink !== 1 || stat.size !== file.size)
+          invalid();
+        stream = handle.createReadStream({ autoClose: false });
+      } else {
+        handle = await fs.open(scratch, 'wx', 0o600);
+        signal?.throwIfAborted();
+        const result = await client.read(
+          { path: file.id, rev: file.revision },
+          signal,
+        );
+        stream = result.body;
+        match(result.metadata, file);
+      }
+      for await (const chunk of stream) {
+        signal?.throwIfAborted();
+        if (
+          !(chunk instanceof Uint8Array) ||
+          (total += chunk.length) > file.size
+        )
+          invalid();
+        checksum.update(chunk);
+        sha.update(chunk);
+        if (!reuse) await handle.writeFile(chunk);
+        if (service) await service();
+      }
+      if (total !== file.size || checksum.digest() !== file.hash) invalid();
+      if (!reuse) await handle.sync();
     } finally {
-      await handle.close();
+      try {
+        stream?.destroy?.();
+      } finally {
+        await handle?.close();
+      }
     }
+    signal?.throwIfAborted();
+    match(await client.metadata(file.id), file);
+    if (!reuse) {
+      // Publish exclusively. A concurrent replacement must never be overwritten.
+      if ((await checkedPath(root, file.path)) !== local) invalid();
+      await fs.link(scratch, local);
+    }
+    return sha.digest('hex');
+  } finally {
+    if (!reuse) await fs.rm(scratch, { force: true });
   }
-  match(await client.metadata(file.id), file);
-  return sha.digest('hex');
 }
 // The serialized Home writer reaches here after read-back of the entire
 // page. A crash between this commit and clearing files:migrate:1 is safe.
@@ -217,4 +289,4 @@ async function finish(db, scope, checkpoint) {
     throw Error('Another Dropbox check completed. Review the page again.');
   await db.putSetting(key(scope, source), cursor);
 }
-module.exports = { page, download, account, finish };
+module.exports = { personalIdentity, page, cached, download, account, finish };
