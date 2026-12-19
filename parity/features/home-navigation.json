@@ -115,6 +115,14 @@
       "test": "watch-folder",
       "expect": "Opt in to watching one downloaded folder, review an edit without picking the folder again, copy it and disconnect.",
       "expected": [true, 1, true]
+    },
+    {
+      "id": "AC-home-navigation-13",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "transfer-history",
+      "expect": "Open Migrate after disconnecting, check the verified file and byte counts, visit an older unchanged batch and return to the latest receipt.",
+      "expected": true
     }
   ]
 }

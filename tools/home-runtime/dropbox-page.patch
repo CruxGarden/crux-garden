@@ -1,12 +1,38 @@
 --- a/graph-runtime.js
 +++ b/graph-runtime.js
-@@ -817,6 +817,67 @@
+@@ -817,6 +817,98 @@
              .prepare('SELECT key, value FROM settings ORDER BY key')
              .all().filter((row) => !(0, installation_settings_1.isCredentialSetting)(row.key))));
      }
++    // A receipt describes one settled batch, including a stopped partial copy.
++    // It shares the commit that retires the job and any provider checkpoint.
++    recordTransfer(connection, transfer) {
++        const { owner, id, report, exportKey } = transfer;
++        if (!/^[0-9a-f]{64}$/.test(owner) || !/^[0-9a-f-]{36}$/.test(id) ||
++            typeof report !== 'string' || report.length > 2048 ||
++            (exportKey && !/^files:export:1:[0-9a-f]{64}$/.test(exportKey)))
++            throw new Error('Invalid transfer receipt.');
++        const checkpoint = connection.prepare("SELECT value FROM settings WHERE key='files:migrate:1'").get();
++        if (checkpoint && JSON.parse(checkpoint.value).job !== id)
++            throw new Error('Another transfer is active.');
++        connection.exec(`CREATE TABLE IF NOT EXISTS files_transfer_receipts (
++            sequence INTEGER PRIMARY KEY, owner TEXT NOT NULL, job TEXT NOT NULL,
++            report TEXT NOT NULL, UNIQUE(owner,job))`);
++        connection.prepare('INSERT INTO files_transfer_receipts(owner,job,report) VALUES (?,?,?) ON CONFLICT(owner,job) DO NOTHING')
++            .run(owner,id,report);
++        connection.prepare(`DELETE FROM files_transfer_receipts WHERE owner=? AND sequence < (
++            SELECT sequence FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET 99)`).run(owner,owner);
++        if (exportKey) connection.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)').run(exportKey,id);
++        connection.prepare("DELETE FROM settings WHERE key='files:migrate:1' OR (key='files:dropbox:review:1' AND value=?)").run(id);
++    }
++    commitTransfer(receipt) {
++        const transfer = structuredClone(receipt);
++        return this.enqueue(() => this.withConnection(connection => connection.transaction(() =>
++            this.recordTransfer(connection, transfer)).immediate()));
++    }
 +    // Migrate publishes the path history and cursor in one owned transaction.
 +    // Keep the private review index and outstanding exports out of listSettings.
-+    commitCloudPage(key, previous, cursor, links, outcomes) {
++    commitCloudPage(key, previous, cursor, links, outcomes, receipt) {
 +        const hash = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 +        if (typeof key !== 'string' || !/^files:(?:dropbox|drive):1:[0-9a-f]{64}$/.test(key) ||
 +            typeof cursor !== 'string' || !cursor || cursor.length > 8192 ||
@@ -19,9 +45,13 @@
 +            !links.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(hash)))
 +            throw new Error('Invalid cloud checkpoint.');
 +        const captured = structuredClone(links), events = structuredClone(outcomes);
++        const transfer = structuredClone(receipt);
 +        return this.enqueue(() => this.withConnection(connection => connection.transaction(() => {
 +            const last = connection.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? null;
-+            if (last === cursor) return;
++            if (last === cursor) {
++                this.recordTransfer(connection, transfer);
++                return;
++            }
 +            if (last !== previous) throw new Error('Another cloud check completed. Review the page again.');
 +            if (captured.length) {
 +                connection.exec(`CREATE TABLE IF NOT EXISTS files_dropbox_paths (
@@ -63,6 +93,7 @@
 +                }
 +            }
 +            connection.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, cursor);
++            this.recordTransfer(connection, transfer);
 +        }).immediate()));
 +    }
      putSetting(key, value) {

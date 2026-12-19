@@ -108,6 +108,19 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   });
   await page.dispatchEvent('main', 'drop', { dataTransfer });
   await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
+  const snapshot = await home.request({ op: 'read' });
+  const history = await home.request({
+    op: 'transferHistory',
+    id: snapshot.rows[0].id,
+    revision: snapshot.revision,
+    value: { index: 0 },
+  });
+  assert.ifError(history.error);
+  assert.equal(history.total, 1);
+  assert.equal(history.receipt.source, 'Web import');
+  assert.equal(history.receipt.verified, 1);
+  assert.equal(history.receipt.verifiedBytes, 6);
+  assert.doesNotMatch(JSON.stringify(history), /Sunlight|txt/);
   await page.getByRole('button', { name: 'Devices' }).click();
   await page.getByLabel('Allow new notes', { exact: false }).check();
   await page.getByLabel('Allow rename', { exact: false }).check();

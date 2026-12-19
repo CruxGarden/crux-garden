@@ -106,6 +106,30 @@ response. Stopping, disconnecting or losing the original session also
 invalidates it. A detected change waits for owner review. No timer can
 approve a download, write a checkpoint or retain account access on quit.
 
+## Local transfer receipts
+
+The [owner](../../apps/home-desktop/garden-view/migrate.cjs) counts files,
+bytes and conversions only after reading back the stored copy. Save these
+totals alongside the per-entry checkpoint. Replay rebuilds the totals from
+zero, so a retry never adds an already verified prefix twice. A paused job
+keeps that checkpoint. A user who ends an active transfer gets a stopped
+receipt with outstanding counts. Closing an unapproved review adds nothing.
+
+The [SQLite transaction](../../tools/home-runtime/dropbox-page.patch)
+retires the active job together with its summary and either the provider
+cursor and outcomes or the exact-export marker, as applicable. A write
+failure keeps the job retryable. A receipt covers one batch, including
+an approved provider page with no new copies. It cannot establish account
+completeness or verify the current contents of edited files.
+
+Keep the newest 100 summaries per Home and member, in commit order.
+Pruning removes only summaries. It leaves exclusion history, import
+identity, pending documents and provider positions intact. Only the
+desktop owner can page through or export receipts. The JSON summary
+omits source paths, account identities, cursor data and credentials.
+The owner rereads the selected receipt before export and rejects a
+changed selection or an existing filename. This export has no signature.
+
 ## Alternatives and limits
 
 Matching on path alone mistakes replacements for edits. Matching on ID
@@ -124,6 +148,6 @@ The separate path association index stores scoped digests. It cannot reconstruct
 of every previous filename. A reused name can hold an unrelated replacement
 while the old original remains excluded. Keep these cases visible in review.
 The index grows with distinct associations. Expiration needs an explicit
-retention decision. A complete migration receipt, persisted account grants
+retention decision. Account-wide reconciliation, persisted account grants
 and unattended updates remain outside this preview. The [offline trial](../projects/home/import-readiness.md#dropbox-change-pages-in-an-isolated-home)
 documents the checks and their limits.

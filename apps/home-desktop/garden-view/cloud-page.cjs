@@ -226,7 +226,7 @@ async function pathHistory(db, scope, source, provider, items) {
     },
   };
 }
-async function finish(db, scope, checkpoint, links, outcomes) {
+async function finish(db, scope, checkpoint, links, outcomes, receipt) {
   const { source, previous, cursor, blocked } = checkpoint;
   if (outcomes.filter((item) => item.kind === 'defer').length !== blocked)
     invalid();
@@ -236,6 +236,7 @@ async function finish(db, scope, checkpoint, links, outcomes) {
     cursor,
     links,
     outcomes,
+    receipt,
   );
 }
 module.exports = {

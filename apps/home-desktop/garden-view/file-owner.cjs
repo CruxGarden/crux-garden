@@ -22,6 +22,37 @@ function requireOk(
 ) {
   if (!value) throw new Error(reason);
 }
+// Link verified bytes into an unused name. Never replace a user file or
+// publish inside Home storage, even through a symlinked parent directory.
+async function saveCopy(dir, value, bytes) {
+  const target = fileURLToPath(value);
+  const dest = path.join(
+    fs.realpathSync(path.dirname(target)),
+    path.basename(target),
+  );
+  requireOk(
+    !migration.inside(fs.realpathSync(dir), dest),
+    'Choose a location outside the Garden database.',
+  );
+  const tmp = path.join(path.dirname(dest), '.crux-' + randomUUID());
+  try {
+    if (typeof bytes === 'function') await bytes(tmp);
+    else {
+      fs.writeFileSync(tmp, bytes, {
+        flag: 'wx',
+        mode: 0o600,
+        flush: true,
+      });
+      requireOk(
+        hash(fs.readFileSync(tmp)) === hash(bytes),
+        'Copy verification failed.',
+      );
+    }
+    fs.linkSync(tmp, dest);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
 function nameOf(value) {
   requireOk(
     typeof value === 'string' &&
@@ -434,6 +465,8 @@ async function openFiles(
                 ? rows[byId(job.destination)]?.title
                 : undefined,
               completed: job.completed,
+              verified: job.verified ?? 0,
+              verifiedBytes: job.verifiedBytes ?? 0,
               total: migration.total(job),
               names:
                 job.names ??
@@ -646,34 +679,13 @@ async function openFiles(
           store,
         );
         requireOk(entry, 'Missing stored file.');
-        const target = fileURLToPath(value);
-        const dest = path.join(
-          fs.realpathSync(path.dirname(target)),
-          path.basename(target),
+        await saveCopy(
+          dir,
+          value,
+          entry.size > streamLimit
+            ? (tmp) => store.exportCopy(entry, tmp)
+            : await content(id),
         );
-        requireOk(
-          !migration.inside(fs.realpathSync(dir), dest),
-          'Choose a location outside the Garden database.',
-        );
-        const tmp = path.join(path.dirname(dest), '.crux-' + randomUUID());
-        try {
-          if (entry.size > streamLimit) await store.exportCopy(entry, tmp);
-          else {
-            const bytes = await content(id);
-            fs.writeFileSync(tmp, bytes, {
-              flag: 'wx',
-              mode: 0o600,
-              flush: true,
-            });
-            requireOk(
-              hash(fs.readFileSync(tmp)) === hash(bytes),
-              'Copy verification failed.',
-            );
-          }
-          fs.linkSync(tmp, dest);
-        } finally {
-          fs.rmSync(tmp, { force: true });
-        }
       } else if (op === 'syncTags') {
         requireOk(index > 0);
         inverse = await syncTags(id, value, r.tags);
@@ -824,6 +836,41 @@ async function openFiles(
     async function request(msg, signal) {
       // One private review entry per request. Never refresh the file tree,
       // invalidate a draft or resend the inventory just to page through names.
+      if (msg.op === 'transferHistory' || msg.op === 'saveReceipt') {
+        const save = msg.op === 'saveReceipt';
+        if (!msg.browser && msg.id === root && msg.revision === revision) {
+          try {
+            const report = await migration.history(db, scope, msg.value?.index);
+            if (!save) return { revision, ...report };
+            if (!report.receipt || msg.value.stamp !== report.stamp)
+              return {
+                revision,
+                error: 'The selection changed. Reopen transfer history.',
+              };
+            if (
+              path.extname(fileURLToPath(msg.value.url)).toLowerCase() !==
+              '.json'
+            )
+              return { revision, error: 'Choose a new JSON file.' };
+            const bytes = Buffer.from(
+              JSON.stringify({ version: 1, receipt: report.receipt }, null, 2) +
+                '\n',
+            );
+            await saveCopy(dir, msg.value.url, bytes);
+            return { revision, saved: true };
+          } catch {
+            if (save)
+              return {
+                revision,
+                error: 'Choose a new file outside Garden storage.',
+              };
+          }
+        }
+        return {
+          revision,
+          error: 'Transfer history unavailable. Reopen Migrate and try again.',
+        };
+      }
       if (msg.op === 'dropboxExports' || msg.op === 'driveExports') {
         const provider = msg.op === 'driveExports' ? 'drive' : 'dropbox';
         const client = provider === 'drive' ? currentDrive() : currentDropbox();
@@ -1181,7 +1228,7 @@ async function openFiles(
             );
           if (staged.incoming && !staged.count) await watch.reviewed(staged);
         } else if (msg.op === 'cancel') {
-          await db.removeSetting(migration.key);
+          if (pending) await migration.settle(db, scope, pending, true);
           if (pending || staged) migration.cleanup(dir, pending || staged);
           if (staged?.cloud) await db.removeSetting(migration.draftKey);
           pending = staged = null;
@@ -1246,6 +1293,7 @@ async function openFiles(
           if (job.incoming && !job.cloud && !job.count) {
             requireOk(job.follow && !pending, 'No new files to import.');
             await watch.reviewed(job);
+            await migration.settle(db, scope, job);
             migration.cleanup(dir, job);
             staged = null;
             return answer(root);

@@ -335,6 +335,13 @@ first. Migrate reads your files locally and leaves the originals alone.
   numbered folder in Library. Your edits and earlier copies stay put.
   Missing files stay in Library. Files in Trash stay there.
 
+Open **Transfer history** in Migrate to review the last 100 batches on
+this Home, including web drops and transfers you stopped. **Older** and
+**Newer** move between receipts. **Save receipt** writes a summary to a
+new JSON file without filenames, account details or sign-in information.
+The counts describe what Home verified at the time. Keep your originals
+until you’ve checked missing items and tested a restore.
+
 Check the file and part counts against the download before you confirm.
 Migrate can't detect a missing archive. It merges matching folders and
 adds part numbers to clashing filenames, keeping even identical copies

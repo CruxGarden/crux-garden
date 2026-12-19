@@ -276,6 +276,7 @@ async function inspect(
     destination,
     job: remote?.id ?? randomUUID(),
     cloud: remote?.checkpoint,
+    uploaded: folder === 'upload',
     count: 0,
     excluded: 0,
     bytes: 0,
@@ -674,12 +675,84 @@ function sizeIssue(dir, job, index) {
     total: list.length,
   };
 }
+// Keep the local activity list independent of live accounts. A receipt
+// summarizes just this batch, never a complete archive or a current backup.
+const activityOwner = (scope) => pageStore.digest(scope.homeId, scope.authorId);
+function receipt(scope, job, stopped = false) {
+  const { cloud, incoming: counts } = job;
+  const verified = job.verified ?? 0;
+  if (!stopped && verified !== job.count) throw Error('Incomplete transfer.');
+  const report = {
+    time: Date.now(),
+    source: cloud
+      ? label(cloud)
+      : job.parts
+        ? 'Split export'
+        : job.receipt
+          ? 'Export folder'
+          : counts
+            ? 'Folder check'
+            : job.uploaded
+              ? 'Web import'
+              : 'Local import',
+    stopped,
+    verified,
+    verifiedBytes: job.verifiedBytes ?? 0,
+    converted: job.converted ?? 0,
+    remaining: job.count - verified,
+    unchanged: counts?.unchanged ?? 0,
+    held: counts?.held ?? 0,
+    removed: cloud?.removed ?? counts?.missing ?? 0,
+    excluded: job.excluded ?? 0,
+    empty: job.empty ?? 0,
+    deferred: stopped ? 0 : (cloud?.blocked ?? 0),
+    unresolved: stopped ? (cloud?.blocked ?? 0) : 0,
+    more: !!cloud?.more,
+  };
+  return {
+    owner: activityOwner(scope),
+    id: job.job,
+    report: JSON.stringify(report),
+    exportKey: !stopped && job.receipt ? receiptKey(job) : undefined,
+  };
+}
+async function history(db, scope, index) {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= 100) throw Error();
+  const owner = activityOwner(scope);
+  const exists = await db.get(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_transfer_receipts'",
+  );
+  const total = exists
+    ? (
+        await db.get(
+          'SELECT count(*) n FROM files_transfer_receipts WHERE owner=?',
+          [owner],
+        )
+      ).n
+    : 0;
+  if (index >= Math.max(total, 1)) throw Error();
+  if (!total) return { total };
+  const row = await db.get(
+    'SELECT report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
+    [owner, index],
+  );
+  return {
+    total,
+    index,
+    stamp: pageStore.digest(row.report),
+    receipt: JSON.parse(row.report),
+  };
+}
+async function settle(db, scope, job, stopped = false) {
+  await db.commitTransfer(receipt(scope, job, stopped));
+}
 async function finishCloud(db, scope, dir, job) {
   await pageStore.finish(
     db,
     scope,
     job.cloud,
     ...cloudInventory(staging(dir, job), job.cloud),
+    receipt(scope, job),
   );
 }
 
@@ -742,6 +815,11 @@ async function transfer({
   await db.putSetting(key, JSON.stringify(job));
   if (job.space.available < job.space.required)
     throw Error('Free up disk space and try again. Originals are unchanged.');
+  // Replay starts at zero. Count only files that passed read-back, never
+  // directory entries, staged downloads or in-flight copies.
+  let verified = 0,
+    verifiedBytes = 0,
+    converted = 0;
   // Checkpointed copies still need to exist and verify. Only the first
   // outstanding ID can have committed just before a process interruption.
   let index = -1;
@@ -869,12 +947,20 @@ async function transfer({
           )
             throw Error('Could not verify stored bytes.');
         }
+        verified++;
+        verifiedBytes += file.size;
+        if (file.exportMime) converted++;
       }
       if (index < through) continue;
 
-      const completed = index + 1;
-      await db.putSetting(key, JSON.stringify({ ...job, completed }));
-      job.completed = completed;
+      const checkpoint = {
+        completed: index + 1,
+        verified,
+        verifiedBytes,
+        converted,
+      };
+      await db.putSetting(key, JSON.stringify({ ...job, ...checkpoint }));
+      Object.assign(job, checkpoint);
       progress(job.completed, total(job));
     }
   }
@@ -882,10 +968,12 @@ async function transfer({
     throw Error('Incomplete migration inventory.');
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
-  if (job.receipt) await db.putSetting(receiptKey(job), job.job);
+  Object.assign(job, { verified, verifiedBytes, converted });
   if (job.cloud) await finishCloud(db, scope, dir, job);
-  await watch?.reviewed(job);
-  await db.removeSetting(key);
+  else {
+    await watch?.reviewed(job);
+    await settle(db, scope, job);
+  }
   cleanup(dir, job);
   return true;
 }
@@ -944,6 +1032,8 @@ module.exports = {
   inspectCloud,
   sizeIssue,
   finishCloud,
+  history,
+  settle,
   draftKey,
   discardDraft,
   key,

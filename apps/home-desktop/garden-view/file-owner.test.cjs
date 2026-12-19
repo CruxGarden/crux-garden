@@ -69,7 +69,13 @@ async function setup(t, progress, client) {
     );
     if (fail) assert.ok(reply.error);
     else assert.ifError(reply.error);
-    if (op !== 'dropboxIssue' && op !== 'dropboxExports') data = reply;
+    if (
+      op !== 'saveReceipt' &&
+      op !== 'transferHistory' &&
+      op !== 'dropboxIssue' &&
+      op !== 'dropboxExports'
+    )
+      data = reply;
     return reply;
   }
   async function restart() {
@@ -2283,31 +2289,44 @@ test('a full library can still recognize a verified export but cannot start a ne
 });
 
 test('an interruption between receipt and checkpoint cleanup replays the same identities', async (t) => {
-  const { source, send, restart } = await setup(t);
+  const { source, send, restart, dir } = await setup(t);
   fs.writeFileSync(join(source, 'a.txt'), 'morning');
   const inspect = () =>
     send('inspect', 0, { urls: [url(source)], folder: 'export' });
   await inspect();
-  const proto = require(api).LocalGraphRuntime.prototype;
-  const remove = proto.removeSetting;
+  // Fail the actual SQLite delete inside the final transaction. Both the
+  // repeat-import marker and activity entry must roll back with it.
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'files.db'), { fileMustExist: true });
   let stopped;
   try {
-    proto.removeSetting = async function (key) {
-      if (key === require('./migrate.cjs').key)
-        throw Error('stop before cleanup');
-      return remove.call(this, key);
-    };
+    db.exec(`CREATE TRIGGER interrupt_export BEFORE DELETE ON settings WHEN OLD.key='files:migrate:1'
+      BEGIN SELECT RAISE(ABORT,'stop before cleanup'); END;`);
     stopped = await send('migrate', 0, null, true);
+    assert.equal(stopped.migration.verified, 1);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) FROM settings WHERE key LIKE 'files:export:1:%'",
+        )
+        .pluck()
+        .get(),
+      0,
+    );
+    assert.equal((await send('transferHistory', 0, { index: 0 })).total, 0);
+    db.exec('DROP TRIGGER interrupt_export');
   } finally {
-    proto.removeSetting = remove;
+    db.close();
   }
-  assert.equal(stopped.error, 'stop before cleanup');
   await restart();
   const done = await send('migrate');
   assert.deepEqual(
     done.rows.map((r) => r.id),
     stopped.rows.map((r) => r.id),
   );
+  assert.equal((await send('transferHistory', 0, { index: 0 })).total, 1);
   assert.equal((await inspect()).migration.previous, true);
   await send('cancel');
 });
@@ -3542,4 +3561,196 @@ test('Dropbox lists deferred documents in bounded replies and never treats a loc
   await restart();
   assert.equal((await report(499)).issue.kind, 'verify');
   assert.deepEqual(reads, ['id:held']);
+});
+
+test('transfer history counts verified files and bytes once across replay, excluding folders and hidden items', async (t) => {
+  const { source, send, restart } = await setup(t, (i) => {
+    if (i === 2) throw Error('interrupt');
+  });
+  const activity = (index = 0) => send('transferHistory', 0, { index });
+  assert.equal((await activity()).total, 0);
+  fs.writeFileSync(join(source, 'a.txt'), 'rain');
+  fs.writeFileSync(join(source, 'b.txt'), 'fog');
+  fs.writeFileSync(join(source, '.private'), 'secret');
+  await send('inspect', 0, { folder: 'export', urls: [url(source)] });
+  const partial = await send('migrate', 0, null, true);
+  assert.equal(partial.migration.verified, 1);
+  assert.equal(partial.migration.verifiedBytes, 4);
+  await restart();
+  assert.equal((await activity()).total, 0);
+  await send('migrate');
+  await restart();
+  const entry = await activity();
+  assert.equal(entry.total, 1);
+  assert.equal(entry.receipt.verified, 2);
+  assert.equal(entry.receipt.verifiedBytes, 7);
+  assert.equal(entry.receipt.excluded, 1);
+  assert.equal(entry.receipt.source, 'Export folder');
+  assert.equal(entry.receipt.stopped, false);
+  assert.ok(entry.receipt.time > 0);
+  assert.doesNotMatch(
+    JSON.stringify(entry),
+    /private|samples|rain|txt|secret|\.db/,
+  );
+  await send('inspect', 0, { folder: 'export', urls: [url(source)] });
+  await send('cancel');
+  assert.deepEqual(await activity().then((x) => x.receipt), entry.receipt);
+  await send('transferHistory', 0, { index: 0 }, true, { browser: true });
+  await send('transferHistory', 1, { index: 0 }, true);
+  await send('transferHistory', 0, { index: 0 }, true, { revision: 'stale' });
+  for (const index of [-1, 1, '0', 0.5, 100])
+    await send('transferHistory', 0, { index }, true);
+});
+test('transfer history keeps a partial receipt only for a stopped transfer', async (t) => {
+  const { source, send, restart } = await setup(t, () => {
+    throw Error('interrupt');
+  });
+  const urls = ['a', 'b'].map((name) => {
+    const path = join(source, name);
+    fs.writeFileSync(path, 'rain');
+    return url(path);
+  });
+  await send('inspect', 0, { folder: false, urls });
+  await send('cancel');
+  assert.equal((await send('transferHistory', 0, { index: 0 })).total, 0);
+  await send('inspect', 0, { folder: false, urls });
+  await send('migrate', 0, null, true);
+  await restart();
+  await send('cancel');
+  await restart();
+  const { receipt } = await send('transferHistory', 0, { index: 0 });
+  assert.equal(receipt.stopped, true);
+  assert.equal(receipt.verified, 1);
+  assert.equal(receipt.verifiedBytes, 4);
+  assert.equal(receipt.remaining, 1);
+});
+
+test('transfer history rolls back with the cloud cursor when retiring the job fails', async (t) => {
+  const { client, file, page, reads, cursors } = dropboxFixture();
+  const { send, dir, approve, restart } = await setup(t, undefined, client);
+  page('after', [file('one', 'Secret.txt', 'one')]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'files.db'), { fileMustExist: true });
+  try {
+    db.exec(`CREATE TRIGGER refuse_retirement BEFORE DELETE ON settings WHEN OLD.key='files:migrate:1'
+   BEGIN SELECT RAISE(ABORT,'interrupted'); END;`);
+    const partial = await approve({}, true);
+    assert.equal(partial.migration.verified, 1);
+    assert.equal((await send('transferHistory', 0, { index: 0 })).total, 0);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) FROM settings WHERE key LIKE 'files:dropbox:1:%'",
+        )
+        .pluck()
+        .get(),
+      0,
+    );
+    db.exec('DROP TRIGGER refuse_retirement');
+  } finally {
+    db.close();
+  }
+  await restart();
+  await send('migrate');
+  await restart();
+  const entry = await send('transferHistory', 0, { index: 0 });
+  assert.equal(entry.total, 1);
+  assert.equal(entry.receipt.source, 'Dropbox');
+  assert.equal(entry.receipt.verified, 1);
+  assert.equal(entry.receipt.verifiedBytes, 3);
+  page('after', []);
+  await send('inspect', 0, { folder: 'dropbox' });
+  await approve();
+  assert.equal((await send('transferHistory', 0, { index: 0 })).total, 2);
+  assert.deepEqual(reads, ['id:one']);
+  assert.deepEqual(cursors, [null, 'after']);
+});
+
+test('transfer history keeps the newest 100 batches per owner and no source paths', async (t) => {
+  const { client, page } = dropboxFixture();
+  const { send, dir, approve, restart } = await setup(t, undefined, client);
+  const get = (index) => send('transferHistory', 0, { index });
+  for (let i = 0; i < 101; i++) {
+    page(
+      'page' + i,
+      i === 0 ? [{ '.tag': 'deleted', path_lower: '/private.txt' }] : [],
+    );
+    await send('inspect', 0, { folder: 'dropbox' });
+    await approve({ keepLocal: true });
+    if (i === 0) assert.equal((await get(0)).receipt.removed, 1);
+  }
+  await restart();
+  const oldest = await get(99);
+  assert.equal(oldest.total, 100);
+  assert.equal(oldest.receipt.removed, 0);
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'files.db'), { fileMustExist: true });
+  try {
+    const raw = db.prepare('SELECT * FROM files_transfer_receipts').all();
+    assert.equal(raw.length, 100);
+    assert.doesNotMatch(
+      JSON.stringify(raw),
+      /private|page[0-9]|\.txt|cursor|remote/,
+    );
+    db.prepare(
+      "INSERT INTO files_transfer_receipts(owner,job,report) VALUES ('someone-else','other','{}')",
+    ).run();
+    assert.equal((await get(0)).total, 100);
+    assert.equal((await get(0)).receipt.source, 'Dropbox');
+  } finally {
+    db.close();
+  }
+});
+
+test('transfer history exports only the selected receipt, never a name, credential or writable Garden path', async (t) => {
+  const { client, file, page } = dropboxFixture();
+  const { send, base, dir, approve, restart } = await setup(
+    t,
+    undefined,
+    client,
+  );
+  page('private-cursor', [file('secret', 'My Secret.txt', 'private')]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  await approve();
+  const result = await send('transferHistory', 0, { index: 0 });
+  const dest = join(base, 'test.json');
+  const save = (path, fail = true, override = {}, index = 0) =>
+    send(
+      'saveReceipt',
+      0,
+      { index, stamp: result.stamp, url: url(path) },
+      fail,
+      override,
+    );
+  await save(dest, true, { browser: true });
+  await save(join(dir, 'test.json'));
+  assert.equal(fs.existsSync(join(dir, 'test.json')), false);
+  await save(join(base, 'test.html'));
+  await save(dest, true, {
+    value: { index: 0, stamp: 'other', url: url(dest) },
+  });
+  assert.equal(fs.existsSync(dest), false);
+  await save(dest, false);
+  const data = fs.readFileSync(dest, 'utf8');
+  assert.deepEqual(JSON.parse(data), { version: 1, receipt: result.receipt });
+  assert.doesNotMatch(
+    data,
+    /Secret|private|cursor|samples|stamp|staging|\.txt|token/,
+  );
+  fs.writeFileSync(dest, 'keep');
+  await save(dest);
+  assert.equal(fs.readFileSync(dest, 'utf8'), 'keep');
+  page('second', []);
+  await send('inspect', 0, { folder: 'dropbox' });
+  await approve();
+  await restart();
+  await save(join(base, 'stale.json'));
+  assert.equal(fs.existsSync(join(base, 'stale.json')), false);
+  await save(join(base, 'older.json'), false, {}, 1);
+  assert.equal(fs.readFileSync(join(base, 'older.json'), 'utf8'), data);
 });

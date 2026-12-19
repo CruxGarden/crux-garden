@@ -94,16 +94,16 @@ to the file picker's acceptance handler. It checks the review, transfer,
 repeat warning and unchanged source. Choosing a folder in each operating
 system's native dialog still needs a hands-on test.
 
-The SQLite owner records one receipt after verifying all entries. It
+The SQLite owner records a repeat-import marker after verifying all entries. It
 fingerprints the destination ID and the ordered relative names, sizes and
 content hashes of the included files. Folder location, timestamps, hidden
 items and empty directories don't participate. This only detects an exact
-repeat. The receipt cannot prove the current local copy is intact or
+repeat. The marker cannot prove the current local copy is intact or
 identify a cloud account or object.
 
 Owner tests resumed a 257-file export across the 256-entry checkpoint and
-recovered from a stop after writing the receipt but before checkpoint
-cleanup. The owner rejected a duplicate transfer and exported the original
+recovered from a simulated failure retiring the checkpoint. Both the
+marker and activity entry rolled back before replay. The owner rejected a duplicate transfer and exported the original
 bytes after a local rename, source disconnection and restart. An isolated copy of the earlier
 100,000-document library gained the new Apps entry. Reverification matched
 all 100,000 paths and all 7,096,744 bytes. That was an upgrade of an existing
@@ -508,6 +508,43 @@ its compact Atlas details, tag it and find it by that tag after restart.
 The owner refused transfer approval and deferred-list requests from the
 paired client. These tests do not establish document fidelity in Office,
 physical phone performance or interoperability with a real Google account.
+
+## Transfer history
+
+Open **Apps → Migrate → Transfer history** on the desktop. Each receipt
+summarizes one finished or stopped batch, even after disconnecting a
+provider. The newest 100 remain available for the current Home and member.
+**Save receipt** writes a version 1 JSON document containing `receipt`.
+The local display uses the system clock. The JSON time is milliseconds
+since the Unix epoch. The file contains counts and the type of source,
+without filenames or account information.
+
+| Count | What it means |
+| --- | --- |
+| Verified files and bytes | Files that passed read-back at the saved checkpoint. Excludes folders and temporary downloads. Bytes are logical file sizes before deduplication. |
+| Converted | Verified documents exported into another format. Already included in verified files. |
+| Already copied | Previously imported versions skipped on this check. Their stored bytes were not reread. |
+| Skipped after local removal | Incoming items held because of a local exclusion, including a folder in Trash. |
+| Deferred exports | Documents deferred on **this page**. Reconnect and check Pending exports for the current outstanding list. |
+| Unresolved exports and unverified files | Counts left when a transfer was stopped. A copy interrupted before its checkpoint can already appear in Library. Check it before retrying. |
+| Hidden entries, empty folders and unavailable items | Separate observations about the source. A hidden directory counts as one skipped entry. Its contents were never inventoried. |
+
+**Evidence.** The [desktop tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
+interrupt the SQLite transaction while retiring a transfer, reopen Home
+and verify that replay leaves one receipt and one copy. They also check
+owner separation, retention, cancellation and refusal to overwrite an
+export. [Chromium](../../../tools/home-runtime/browser.test.cjs) drops a
+file into the bundled web client and the owner sees the verified byte
+count. HTTP and paired clients cannot read the history. The Qt trial
+used simulated accounts and a temporary JSON destination. The system
+save picker still needs a hands-on check.
+
+In a repeat of the [Drive load trial](#drive-load-trial) with receipt
+assertions, 450 files verified and 50 conversions were deferred. The
+second batch verified 50 smaller revisions after restart. Peak service
+RSS was 292 MiB. The ordinary trial peaked at 304 MiB and verified that
+two 500-item exclusion receipts caused no additional downloads. These
+are separate local measurements with generated files.
 
 ## Before trusting a complete cloud exit
 

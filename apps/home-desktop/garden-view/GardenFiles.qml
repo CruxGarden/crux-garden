@@ -17,6 +17,7 @@ Item {
     readonly property int gap:small?10:20
     readonly property string mode:trash?"List":rows[folder].layout || "Grid"
     readonly property bool dialogVisible: sheet.visible || review.visible
+    readonly property bool dialogReady: (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
     readonly property bool editing: find.activeFocus || (sheet.visible && !sheet.exit.running) ||
@@ -285,6 +286,9 @@ Item {
         apply(signingIn || dropboxConnected ? "disconnectDropbox":"connectDropbox",0,null)
     }
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
+    property var activity:null
+    property string receiptNotice:""
+    function showTransfer(index) { apply("transferHistory",0,{index:index}) }
     property var exportReport:null
     readonly property var reviewIssue:exportReport?.issue ?? job?.cloud?.issue ?? null
     function showIssue(index) {
@@ -478,6 +482,23 @@ Item {
             if (ui.command==="folders") {
                 if (reply.error) { sheet.close(); ui.toast(reply.error); ui.externalChange=true }
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
+                return
+            }
+            if (ui.command==="saveReceipt") {
+                ui.receiptNotice=reply.saved?"Receipt saved":reply.error || "Couldn’t save the receipt."
+                return
+            }
+            if (ui.command==="transferHistory") {
+                ui.receiptNotice=""
+                if (reply.error || reply.revision!==ui.revision) {
+                    if (review.visible) review.close()
+                    ui.externalChange=true
+                    ui.toast(reply.error || "Reopen transfer history to refresh.")
+                } else if (ui.visible) {
+                    ui.activity=reply
+                    review.contentItem.contentY=0
+                    if (!review.visible) review.open()
+                }
                 return
             }
             if (ui.command==="dropboxExports" || ui.command==="driveExports") {
@@ -807,6 +828,13 @@ Item {
         id:editedCopy; fileMode:Native.FileDialog.OpenFile
         title:"Load edited note for review"
         onAccepted:ui.apply("draft",ui.subject,selectedFile.toString(),ui.subject)
+    }
+    Native.FileDialog {
+        id:receiptFile; title:"Save transfer receipt"
+        fileMode:Native.FileDialog.SaveFile
+        defaultSuffix:"json"; nameFilters:["JSON files (*.json)"]
+        onAccepted:if(ui.activity?.receipt) ui.apply("saveReceipt",0,{
+            index:ui.activity.index, stamp:ui.activity.stamp, url:selectedFile.toString()})
     }
     Native.FileDialog {
         id:exportFile; fileMode:Native.FileDialog.SaveFile
@@ -1416,6 +1444,13 @@ Item {
                                 onClicked:ui.action(modelData)
                             }
                         }
+                        Btn {
+                            objectName:"transferHistory"
+                            visible:ui.dialog==="Migrate" && !ui.fixedClock
+                            text:"Transfer history"; width:parent.width; quiet:true
+                            enabled:!ui.busy
+                            onClicked:{sheet.close(); ui.showTransfer(0)}
+                        }
                         // Keep status above the fold when both accounts have actions.
                         Ink {
                             visible:sheet.cloudOptions && (!!ui.dropboxState || !!ui.driveState)
@@ -1451,6 +1486,7 @@ Item {
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         onClosed:{
             ui.exportReport=null
+            ui.activity=null
             // A fast transfer can return a second review while this one is
             // still fading out. Recheck when the popup has actually closed.
             Qt.callLater(function(){
@@ -1468,11 +1504,88 @@ Item {
           Column {
             id:reviewBody; width:review.availableWidth
             spacing:13
-            readonly property bool done:!!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
+            readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
-                text:ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                text:ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
+            }
+            Column {
+                id:activityBody; visible:!!ui.activity
+                width:review.availableWidth; spacing:12
+                readonly property var entry:ui.activity?.receipt
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap
+                    text:activityBody.entry ? activityBody.entry.source+"   ·   "+
+                        Qt.formatDateTime(new Date(activityBody.entry.time), "MMM d, yyyy   h:mm ap") :
+                        "No transfers yet. Your latest 100 batches will appear here."
+                }
+                Rectangle {
+                    visible:!!activityBody.entry
+                    width:parent.width; height:figures.implicitHeight+28
+                    color:ui.theme.well; radius:ui.theme.radius
+                    Column {
+                        id:figures; x:16; y:14; width:parent.width-32; spacing:7
+                        Repeater {
+                            model:{
+                                const r=activityBody.entry
+                                if(!r) return []
+                                const size=r.verifiedBytes
+                                return [["Verified files",r.verified],
+                                        ["Verified size",size<1048576?size.toLocaleString(Qt.locale(),"f",0)+" bytes":ui.spaceLabel(size)],
+                                        ["Converted",r.converted],["Already copied",r.unchanged],
+                                        ["Skipped after local removal",r.held],["No longer available",r.removed],
+                                        ["Hidden entries",r.excluded],["Empty folders",r.empty],
+                                        ["Deferred exports",r.deferred],["Unresolved exports",r.unresolved],
+                                        ["Unverified files",r.remaining]].filter((item,i)=>i<2 || item[1]>0)
+                            }
+                            delegate:Row {
+                                required property var modelData
+                                width:figures.width; spacing:8
+                                Ink { width:parent.width-figure.width-8; wrapMode:Text.Wrap; color:ui.theme.secondary; text:modelData[0] }
+                                Ink { id:figure; text:modelData[1] }
+                            }
+                        }
+                    }
+                }
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    visible:!!activityBody.entry
+                    text:{
+                        const r=activityBody.entry
+                        if(!r) return ""
+                        if(r.stopped) return "Stopped early. Check the copies in Library before trying again."
+                        if(r.more) return "More pages were available at the time of this transfer."
+                        if(r.deferred) return "Review Pending exports for documents that still need attention."
+                        return "These counts apply to this batch at the time of transfer."
+                    }
+                }
+                Row {
+                    width:parent.width; visible:(ui.activity?.total ?? 0)>1
+                    Btn {
+                        id:newer; objectName:"newerTransfer"; text:"Newer"
+                        enabled:!ui.busy && (ui.activity?.index ?? 0)>0; quiet:!enabled
+                        onClicked:ui.showTransfer(ui.activity.index-1)
+                    }
+                    Ink {
+                        width:parent.width-newer.width-older.width; height:44; horizontalAlignment:Text.AlignHCenter
+                        text:ui.activity?.total ? (ui.activity.index+1)+" of "+ui.activity.total : ""
+                    }
+                    Btn {
+                        id:older; objectName:"olderTransfer"; text:"Older"
+                        enabled:!ui.busy && !!ui.activity && ui.activity.index+1<ui.activity.total; quiet:!enabled
+                        onClicked:ui.showTransfer(ui.activity.index+1)
+                    }
+                }
+                Btn {
+                    objectName:"saveReceipt"
+                    visible:!!activityBody.entry; enabled:!ui.busy && !ui.offline
+                    width:parent.width; text:"Save receipt"; onClicked:receiptFile.open()
+                }
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap
+                    visible:!!ui.receiptNotice; text:ui.receiptNotice
+                }
             }
             Ink {
                 visible:!!ui.exportReport; width:review.availableWidth; wrapMode:Text.Wrap
@@ -1623,7 +1736,7 @@ Item {
                     return parts.join("   ·   ")
                 }
             }
-            Ink { visible:!!ui.job?.started && !ui.notice && !ui.oversized; text:(ui.job?.completed || 0)+" of "+(ui.job?.total || 0)+" entries verified";width:review.availableWidth }
+            Ink { visible:!!ui.job?.started && !ui.oversized; text:(ui.job?.verified || 0)+" of "+(ui.job?.count || 0)+" files verified";width:review.availableWidth }
             Ink {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
@@ -1676,7 +1789,7 @@ Item {
                 width:review.availableWidth
                 objectName:"dismissMigration"
                 text:reviewBody.done?"Done":ui.oversized?"Cancel batch":ui.job?.started?"Keep completed copies":"Cancel"
-                onClicked:ui.exportReport ? review.close() : ui.apply("cancel",ui.folder,null)
+                onClicked:(ui.activity || ui.exportReport) ? review.close() : ui.apply("cancel",ui.folder,null)
             }
           }
         }

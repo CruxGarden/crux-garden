@@ -2661,6 +2661,17 @@ test('Drive copies can be organized through paired Files and Atlas without grant
   assert.equal(
     (
       await call('/api/shelf', token, {
+        op: 'transferHistory',
+        id,
+        revision: copied.revision,
+        value: { index: 0 },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await call('/api/shelf', token, {
         op: 'cloudCheck',
         id,
         revision: copied.revision,
@@ -3724,4 +3735,72 @@ test('Drive keeps only needed ancestors across staging pages and rejects a damag
       assert.match(done.rows[file.parent].title, /Parent/);
     }
   }
+});
+
+test('transfer history keeps cloud counts private across changes, exclusions, zero-copy pages and restart', async (t) => {
+  const { file, id, inspect, copy, pages, request, http, restart, delta } =
+    await driveSession(t);
+  const receipts = async (index = 0) => {
+    const report = await request('transferHistory', { index });
+    assert.ifError(report.error);
+    return report;
+  };
+  const item = file('first', 'Private', 'paper', 'document');
+  const other = file('second', 'Blue.txt', 'blue');
+  pages.push({
+    files: [item, other, file('secret', 'Missing', 's', 'shortcut')],
+  });
+  const review = await inspect();
+  await copy({ formats: review.cloud.formats, deferExports: 1 });
+  const root = (await request('read')).rows.find(
+    (r) => r.title === 'Google Drive',
+  ).id;
+  await restart();
+  let report = await receipts();
+  assert.equal(report.total, 1);
+  assert.equal(report.receipt.source, 'Google Drive');
+  assert.equal(report.receipt.deferred, 1);
+  assert.equal(report.receipt.verified, 2);
+  assert.equal(report.receipt.verifiedBytes, 9);
+  assert.equal(report.receipt.converted, 1);
+  assert.doesNotMatch(
+    JSON.stringify(report),
+    /Private|Missing|second|first|secret|Blue|owner|baseline|drive:/,
+  );
+  pages.push(delta(item, other));
+  await inspect();
+  await copy();
+  assert.equal((await receipts()).receipt.unchanged, 2);
+  assert.equal((await receipts()).receipt.verified, 0);
+  const view = await http().get();
+  const trash = await http().home.request({
+    op: 'trash',
+    id: root,
+    revision: view.revision,
+    expectedParent: id,
+  });
+  assert.ifError(trash.error);
+  await restart();
+  pages.push({ ...delta(item, other), newStartPageToken: 'newer' });
+  await inspect();
+  await copy({ keepLocal: true });
+  report = await receipts();
+  assert.equal(report.total, 3);
+  assert.equal(report.receipt.held, 2);
+  assert.equal(report.receipt.deferred, 0);
+  assert.equal((await receipts(2)).receipt.converted, 1);
+  assert.ok(
+    (
+      await http().post({
+        op: 'transferHistory',
+        id,
+        revision: report.revision,
+        value: { index: 0 },
+      })
+    ).status >= 400,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(await http().get()),
+    /verifiedBytes|deferred|transferHistory/,
+  );
 });

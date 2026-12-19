@@ -781,6 +781,24 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     ui.property("action").callWithInstance(ui,{"Stop watching"});
     if(!wait([&]{return idle() && !manager->property("dialogVisible").toBool() &&
                         watched().isNull();})) return 187;
+    // Wait for pointer ownership to pass between the animated dialogs.
+    // Screenshot capture must never be the synchronization mechanism.
+    const auto readyDialog=[&]{return idle() && manager->property("dialogReady").toBool();};
+    if(!openWatch() || !wait(readyDialog)) return 188;
+    capture("MigrateActivity.png",25);
+    const auto receipt=[&]{return ui.property("activity").property("receipt");};
+    if(!click(manager->findChild<QQuickItem *>("transferHistory"))) return 189;
+    if(!wait([&]{return readyDialog() && receipt().property("verifiedBytes").toInt()==11 &&
+                        receipt().property("verified").toInt()==1;})) return 190;
+    capture("MigrateReceipt.png",30);
+    if(!click(manager->findChild<QQuickItem *>("olderTransfer")) ||
+       !wait([&]{return readyDialog() && receipt().property("unchanged").toInt()==1 &&
+                        receipt().property("verified").toInt()==0;})) return 191;
+    if(!click(manager->findChild<QQuickItem *>("newerTransfer")) ||
+       !wait([&]{return readyDialog() && receipt().property("verifiedBytes").toInt()==11;})) return 192;
+    if(!click(manager->findChild<QQuickItem *>("dismissMigration")) ||
+       !wait([&]{return idle() && !manager->property("dialogVisible").toBool();}))return 193;
+    observed.insert("transfer-history",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;

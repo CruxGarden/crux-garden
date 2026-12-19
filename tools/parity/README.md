@@ -217,7 +217,10 @@ It then combines two part folders whose River.txt files have different
 contents and checks the collision count before confirming. Finally, it
 checks a local folder, copies a changed file into a second batch and
 verifies that the next review finds nothing new. The watch check opts in,
-revisits the folder after an edit and stops watching it. The separate
+revisits the folder after an edit and stops watching it. The transfer
+history check opens the latest receipt, verifies the file and byte counts,
+visits an older unchanged batch and returns. It waits for each dialog to
+finish opening before sending pointer input. The separate
 [service tests](../home-runtime/home.test.cjs) exercise the timer,
 relaunch, lost access and the HTTP boundary. The required
 target is Qt desktop. The browser Files client and mobile

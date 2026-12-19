@@ -133,6 +133,23 @@ async function run(dir) {
       }
       assert.equal(result.migration, null);
       if (limits) assert.equal(await pending(), deferred);
+      const activity = await home.request({
+        op: 'transferHistory',
+        id,
+        revision,
+        value: { index: 0 },
+      });
+      assert.ifError(activity.error);
+      const { receipt } = activity;
+      assert.equal(receipt.verified, migration.count - deferred);
+      assert.equal(receipt.deferred, deferred);
+      assert.equal(receipt.held, migration.incoming.held);
+      assert.equal(receipt.unchanged, migration.incoming.unchanged);
+      assert.equal(
+        receipt.converted,
+        step === 'list' ? 50 - deferred : receipt.verified,
+      );
+      assert.equal(activity.total, steps.indexOf(step) + 1);
       assert.equal(reads.length, before + migration.count);
       if (step === 'list') {
         folder = result.rows.find(
