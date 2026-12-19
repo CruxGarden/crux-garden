@@ -16,6 +16,11 @@ final class NavigationTests: XCTestCase {
     code.tap()
     code.typeText("TEMPORARY_INVITE")
     try tap("Pair device")
+    XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 18))
+    let library = XCTAttachment(screenshot: app.screenshot())
+    library.name = "library"
+    library.lifetime = .keepAlways
+    add(library)
     try tap("Dewdrop")
     try tap("Edit note")
     let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
@@ -35,17 +40,21 @@ final class NavigationTests: XCTestCase {
     try tap("Graph")
     try tap("Meta")
     try tap("Open in Files")
+    try tap("File options")
     try tap("Move")
     try tap("Observatory")
     try tap("Move here")
     try tap("Meta")
     XCTAssertTrue(app.staticTexts["In Observatory"].waitForExistence(timeout: 8))
     try tap("Open in Files")
+    try tap("File options")
     try tap("Move")
     try tap("Move here")
+    try tap("File options")
     try tap("Move to Trash")
     try tap("Confirm trash")
     XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 6))
+    try tap("Home options")
     try tap("Trash")
     try tap("Restore")
     XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
@@ -62,5 +71,14 @@ final class NavigationTests: XCTestCase {
     graph.name = "tags"
     graph.lifetime = .keepAlways
     add(graph)
+    try tap("Home options")
+    try tap("Lighting")
+    try tap("Dawn")
+    try tap("Files")
+    XCTAssertTrue(app.buttons["Clear"].waitForExistence(timeout: 10))
+    let sunrise = XCTAttachment(screenshot: app.screenshot())
+    sunrise.name = "dawn"
+    sunrise.lifetime = .keepAlways
+    add(sunrise)
   }
 }

@@ -288,3 +288,39 @@ The owner independently checks the final ID, parent, text and tags.
 Keep build products and test logs private. Never supply a real device
 invitation. This does not test Wi-Fi discovery, physical devices or store
 signing. Leave the variable unset to exercise the separate sample.
+
+### Check the connected Plasma scene
+
+The bundled Home browser, SwiftUI trial and Kotlin trial use a [compact
+scene](../../apps/home-scene/plasma.frag) derived from the Qt Understory
+and Gyro studies. This is a single pass. The foreground uses three rotating
+tubes and an occluding sphere. The garden layers folded flowers over haze.
+Qt remains the reference for material and motion. Keep these checks separate
+from the Files logic results.
+
+1. Pair a disposable phone, reopen Files and switch to Graph. The pearl
+   network needs the space occupied by Gyro in Files. Check a Note, a
+   tag and its matches. Look for clipped labels and motion behind text.
+2. In the upper menu choose **Lighting** and then **Dawn**. Compare the
+   flowers and panel color with Home in a browser. Switch to Night and
+   Midnight. The phone setting persists locally. Automatic local time is
+   currently available in the browser only among these three clients.
+3. Check reduced motion on the host. Rotate a phone, bring up the keyboard,
+   scroll and return from the background. Verify no display work continues
+   in a hidden page. Measure the device's frame times and energy use before
+   choosing the effects budget. Emulator captures establish appearance only.
+
+The two connected test scripts save the Note, tag graph, Library and Dawn
+screens. The default Android runner uses software rendering. Where supported,
+set `GARDEN_AVD_HOST_GPU=1` to use the host GPU. A separate disposable AVD
+can select another unused even port with `GARDEN_AVD_PORT`.
+
+The [lighting table](../../apps/home-scene/lighting.json) supplies shared
+scene parameters and phone control colors. Its six values per light are
+daylight, signed warmth, canopy red, green, blue and Midnight weight.
+WebGL 2 and Android GLES 3 consume the fragment shader directly. Run
+`apps/home-scene/metal` with Qt 6.9.3 qsb on PATH to regenerate
+[Metal source](../../apps/home-ios/trial/Plasma.msl) for Xcode. Commit
+both sources. The iOS app compiles that source with Metal on device.
+`npm run verify` checks the source digest and the control contrast against
+the solid palette values. Check the actual composited colors visually too.

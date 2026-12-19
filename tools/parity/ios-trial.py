@@ -21,6 +21,8 @@ def project(runtime):
         ios = Path(work) / "apps/home-ios"
         shutil.copytree("apps/home-ios", ios)
         sample = ios.parent / "home-desktop/garden-view"
+        (ios.parent / "home-scene").mkdir()
+        shutil.copy("apps/home-scene/lighting.json",ios.parent / "home-scene")
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
@@ -71,7 +73,7 @@ def main():
     screens = output / "screens"
     pending = {"home", "films", "film", "preview", "returned", "map", "meta", "score", "waves", "restored", "trashed", "recovered", "tagged"}
     if runtime:
-        pending = {"persist", "tags"}
+        pending = {"library", "persist", "tags", "dawn"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]

@@ -16,6 +16,17 @@ class GardenTrial : Activity() {
     private val nav get() = state.nav
     private val items get() = nav.entries
     private lateinit var sample: JSONArray
+    private var scene: Understory? = null
+    private val styles by lazy {
+        val data=JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
+        listOf("dawn","day","twilight","night","midnight").associateWith { LightingStyle(data.getJSONObject(it)) }
+    }
+    private var lighting="night"
+    private val style get() = styles.getValue(if(connected) lighting else "night")
+    private val textInk get() = if(connected && liveMode=="Graph")Plasma.ink else style.ink
+    private var hero = false
+    override fun onResume(){super.onResume();scene?.onResume()}
+    override fun onPause(){scene?.onPause();super.onPause()}
     private lateinit var stage: FrameLayout
     private val density get() = resources.displayMetrics.density
     private fun dp(value: Int) = (density * value).roundToInt()
@@ -37,14 +48,19 @@ class GardenTrial : Activity() {
         val root = object : FrameLayout(this) {
             override fun onDraw(canvas: Canvas) = Plasma.forest(canvas)
         }
-        root.setWillNotDraw(false)
+        val manager=getSystemService(android.app.ActivityManager::class.java)
+        if(manager.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
+            scene=Understory(this).also {root.addView(it,full,full)}
+        }else root.setWillNotDraw(false)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sides = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             stage.setPadding(sides.left, sides.top, sides.right, sides.bottom)
+            scene?.layoutScene(hero,sides.top)
             insets
         }
         root.addView(stage, full, full)
         setContentView(root)
+        lighting=getPreferences(MODE_PRIVATE).getString("light",null)?.takeIf{styles.containsKey(it)} ?: "night"
         link=HomeLink.load(this)
         if(link!=null)connect() else render()
     }
@@ -79,7 +95,7 @@ class GardenTrial : Activity() {
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    private fun label(value: String, size: Int, tint: Int = Plasma.ink) = TextView(this).apply {
+    private fun label(value: String, size: Int, tint: Int = textInk) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(tint)
@@ -99,10 +115,10 @@ class GardenTrial : Activity() {
     }
 
     private fun pill(name: String, selected: Boolean = false, run: () -> Unit) =
-        label(name, 16).apply {
+        label(name, 16, style.ink).apply {
             gravity = Gravity.CENTER
             setPadding(dp(17), 0, dp(17), 0)
-            background = Plasma.fill(if (selected) Plasma.active else Color.TRANSPARENT, dp(24).toFloat())
+            background = Plasma.fill(if (selected) style.active else Color.TRANSPARENT, dp(24).toFloat())
             isSelected = selected
             action(name, run)
         }
@@ -215,7 +231,9 @@ class GardenTrial : Activity() {
             header.addView(modes)
         }
         page.addView(header, full, dp(50))
-        gap(36)
+        hero = !nav.canGoBack && !state.map && !nav.previewing &&
+            resources.configuration.screenHeightDp > 640 && scene != null
+        gap(if (hero) 154 else 36)
         val path = nav.path(item.id).dropLast(1)
         val context = if (nav.previewing) "Preview" else path.joinToString("   ›   ") { it.title }.ifEmpty { "Files" }
         page.addView(label(context, 15, Plasma.muted))
@@ -293,6 +311,8 @@ class GardenTrial : Activity() {
                 }
             }
         }
+        scene?.light(style)
+        scene?.layoutScene(hero,stage.paddingTop)
         stage.removeAllViews()
         stage.addView(ScrollView(this).apply { addView(page, full, wrap) }, full, full)
     }
@@ -411,7 +431,49 @@ class GardenTrial : Activity() {
         }
     }
     private fun showLive() {
-        val page=column().apply {setPadding(dp(20),dp(16),dp(20),dp(28))}
+        val exploring = directory == null && bin == null
+        val map = exploring && liveMode=="Graph"
+        hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
+        scene?.light(style)
+        scene?.layoutScene(hero,stage.paddingTop)
+        val page=column().apply {
+            setPadding(dp(18),dp(18),dp(18),dp(22))
+            if(!map)background=Plasma.fill(style.frost,dp(30).toFloat())
+        }
+        val header=row().apply {
+            setPadding(dp(15),0,dp(15),0)
+            if(exploring){
+                addView(label("Home",19,Plasma.ink).apply{setPadding(dp(12),0,0,0)})
+                addView(Space(context),LinearLayout.LayoutParams(0,1,1f))
+                if(liveMode=="Files")addView(pill("Search"){search()}.apply {setTextColor(Plasma.ink)},wrap,dp(48))
+                val options=pill("⋯"){}
+                options.background=Plasma.fill(style.rest,dp(24).toFloat())
+                options.action("Home options"){
+                    PopupMenu(this@GardenTrial,options).apply{
+                        val lights=menu.addSubMenu("Lighting")
+                        for((key,choice) in styles){
+                            lights.add(choice.name).setOnMenuItemClickListener {
+                                lighting=key
+                                getPreferences(MODE_PRIVATE).edit().putString("light",key).apply()
+                                showLive()
+                                true
+                            }
+                        }
+                        menu.add("Refresh").setOnMenuItemClickListener {exchange{readLive(liveId,at,filter,liveMode)};true}
+                        if(link?.manage==true)menu.add("Trash").setOnMenuItemClickListener {trash();true}
+                        menu.add("Forget on this phone").setOnMenuItemClickListener {
+                            if(!pending){
+                                HomeLink.forget(this@GardenTrial)
+                                link=null;snapshot=null;connected=false;lastFile="";filter="";render()
+                            }
+                            true
+                        }
+                        show()
+                    }
+                }
+                addView(options,dp(48),dp(48))
+            }
+        }
         fun control(name:String,action:()->Unit) = page.addView(pill(name,true,action),full,dp(50))
         fun gap()=page.addView(Space(this),full,dp(12))
         fun actions(vararg buttons:Pair<String,()->Unit>){
@@ -422,8 +484,24 @@ class GardenTrial : Activity() {
             page.addView(line);gap()
         }
         fun mount(){
+            val content=column().apply {
+                if(exploring)addView(header,full,dp(52))
+                val scroll=ScrollView(context).apply {
+                    val area=column().apply {
+                        setPadding(dp(14),dp(if(hero)162 else 16),dp(14),dp(28))
+                        addView(page,full,wrap)
+                    }
+                    addView(area,full,wrap)
+                }
+                addView(scroll,full,full)
+            }
             stage.removeAllViews()
-            stage.addView(ScrollView(this).apply {addView(page,full,wrap)},full,full)
+            stage.addView(content,full,full)
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                page.alpha=0f
+                page.translationY=dp(9).toFloat()
+                page.animate().alpha(1f).translationY(0f).setDuration(260).start()
+            }
         }
         bin?.let{trash->
             page.addView(label("Trash",30));gap()
@@ -479,8 +557,27 @@ class GardenTrial : Activity() {
                 results!=null -> (0 until results.length()).mapNotNull{byId[results.getString(it)]}
                 else -> all.filter{it.parent==item.id}
             }
-            val head=row()
-            if(item.parent!=null) head.addView(pill("Up"){exchange{readLive(item.parent,mode=liveMode)}},wrap,dp(48))
+            val heading=row()
+            if(item.parent!=null){
+                val up=pill("‹"){}.apply {
+                    textSize=28f
+                    setPadding(0,0,0,0)
+                    background=Plasma.fill(style.rest,dp(24).toFloat())
+                    action("Up"){exchange{readLive(item.parent,mode=liveMode)}}
+                }
+                heading.addView(up,dp(48),dp(48))
+                heading.addView(Space(this),dp(12),1)
+            }
+            heading.addView(label(filter.ifEmpty{item.title},28).apply {
+                maxLines=2
+                ellipsize=android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0,wrap,1f))
+            page.addView(heading)
+            gap()
+            val head=row().apply {
+                background=Plasma.fill(style.well,dp(28).toFloat())
+                setPadding(dp(4),dp(4),dp(4),dp(4))
+            }
             val openable=rows.getJSONObject(0).optBoolean("openable",true)
             for(mode in listOf("Files","Graph","Meta")){
                 head.addView(pill(mode,mode==liveMode){
@@ -492,7 +589,7 @@ class GardenTrial : Activity() {
                 },LinearLayout.LayoutParams(0,dp(48),1f))
             }
             page.addView(head)
-            gap();page.addView(label(filter.ifEmpty{item.title},30));gap()
+            gap()
             if(liveMode=="Graph"){
                 val center=if(filter.isEmpty())item else GardenItem("search",filter,null,true,emptyList())
                 page.addView(neighborhood(center,children.drop(group).take(6)){next->
@@ -521,20 +618,32 @@ class GardenTrial : Activity() {
                 if(liveMode=="Files"){
                     if(link?.edit==true && filter.isEmpty()){
                         if(item.canCreate)actions("New note" to {editLive(item,"create")},"New folder" to {editLive(item,"folder")})
-                        if(item.modifiable && item.text!=null)actions("Edit note" to {editLive(item,"edit")})
-                        if(item.modifiable)actions("Tags" to {editLive(item,"syncTags")})
-                        if(link?.manage==true && item.modifiable){
-                            actions("Rename" to {editLive(item,"rename")},"Move" to {folders(item,all.first().id)})
-                            actions("Move to Trash" to {
-                                android.app.AlertDialog.Builder(this).setMessage("Move "+item.title+" to Trash?")
-                                    .setNegativeButton("Cancel",null).setPositiveButton("Confirm trash"){_,_->
-                                        change("trash",item.id,item.parent,revision)
-                                    }.show()
-                            })
+                        if(item.modifiable) {
+                            val tools=row()
+                            if(item.text!=null)tools.addView(pill("Edit note",true){editLive(item,"edit")},wrap,dp(48))
+                            tools.addView(pill("Tags"){editLive(item,"syncTags")},wrap,dp(48))
+                            if(link?.manage==true) {
+                                val more=pill("⋯"){}
+                                more.action("File options"){
+                                    PopupMenu(this,more).apply {
+                                        menu.add("Rename").setOnMenuItemClickListener{editLive(item,"rename");true}
+                                        menu.add("Move").setOnMenuItemClickListener{folders(item,all.first().id);true}
+                                        menu.add("Move to Trash").setOnMenuItemClickListener {
+                                            android.app.AlertDialog.Builder(this@GardenTrial)
+                                                .setMessage("Move "+item.title+" to Trash?")
+                                                .setNegativeButton("Cancel",null).setPositiveButton("Confirm trash"){_,_->
+                                                    change("trash",item.id,item.parent,revision)
+                                                }.show()
+                                            true
+                                        }
+                                        show()
+                                    }
+                                }
+                                tools.addView(more,dp(52),dp(48))
+                            }
+                            page.addView(tools)
                         }
                     }
-                    if(link?.manage==true)actions("Search" to {search()},"Trash" to {trash()})
-                    else actions("Search" to {search()})
                     if(filter.isNotEmpty()){
                         actions("Clear" to {exchange{readLive(item.id)}})
                         if(children.isEmpty())page.addView(label("No matches",17))
@@ -544,7 +653,7 @@ class GardenTrial : Activity() {
                 if(liveMode=="Files" && (item.garden || filter.isNotEmpty()))for(child in children){
                     gap()
                     val cell=row().apply{
-                        background=Plasma.fill(Plasma.panel,dp(20).toFloat())
+                        background=Plasma.fill(style.rest,dp(20).toFloat())
                         addView(pearl(child,10f),dp(48),dp(52))
                         addView(label(child.title,18))
                         action(child.title){exchange{readLive(child.id)}}
@@ -561,8 +670,6 @@ class GardenTrial : Activity() {
                 }
             }
         }
-        gap();control("Refresh"){exchange{readLive(liveId,at,filter,liveMode)}}
-        gap();control("Forget on this phone"){if(!pending){HomeLink.forget(this);link=null;snapshot=null;connected=false;lastFile="";filter="";render()}}
         mount()
     }
 

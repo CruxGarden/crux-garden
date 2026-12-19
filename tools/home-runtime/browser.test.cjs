@@ -135,3 +135,50 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await press('Confirm restore');
   await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
 });
+
+test('Home keeps one scene across Atlas, lighting changes and reduced motion', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-scene-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(8500);
+  await page.goto(home.url);
+  const canvas = page.locator('canvas.understory');
+  await page.locator('.presence').waitFor();
+  const available = await page.evaluate(() =>
+    Boolean(document.createElement('canvas').getContext('webgl2')),
+  );
+  if (available) {
+    await page.locator('canvas[data-ready]').waitFor();
+    const mark = await canvas.evaluateHandle((el) => el);
+    await page.getByLabel('Lighting').selectOption('Dawn');
+    await page.locator('main[data-light=dawn]').waitFor();
+    await page.getByRole('button', { name: 'Atlas', exact: true }).click();
+    await page.locator('.sky').waitFor();
+    assert.ok(
+      await mark.evaluate(
+        (el) => el === document.querySelector('canvas.understory'),
+      ),
+    );
+    assert.equal(await canvas.count(), 1);
+  } else {
+    assert.equal(await canvas.getAttribute('data-ready'), null);
+    assert.match(
+      await page
+        .locator('.presence')
+        .evaluate((el) => getComputedStyle(el).backgroundImage),
+      /mark\.png/,
+    );
+  }
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+});

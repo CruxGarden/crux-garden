@@ -51,6 +51,7 @@
     }
   },
   "contract": [
+    "apps/home-scene/",
     "tools/parity/probes.py",
     "tools/parity/garden.py",
     "tools/parity/home_navigation.py",

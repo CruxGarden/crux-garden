@@ -110,7 +110,8 @@ for (const name of ['lib', 'prebuilds', 'LICENSE', 'package.json'])
     recursive: true,
   });
 const client = await build({
-  external: ['/*.ttf'],
+  external: ['/*.ttf', '/mark.png'],
+  loader: { '.frag': 'text' },
   entryPoints: ['apps/home-web/src/main.tsx'],
   bundle: true,
   metafile: true,

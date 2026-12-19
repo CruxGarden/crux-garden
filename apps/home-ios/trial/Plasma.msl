@@ -1,0 +1,486 @@
+// Generated from plasma.frag by apps/home-scene/metal.
+// plasma.frag SHA256 14bb4719d9b3241307ff10658b1984a5d0ea027fc520a2a87b9fc3ecb740c49f
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Scene
+{
+    float4 frame;
+    float4 anchor;
+    float4 sky;
+};
+
+struct main0_out
+{
+    float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline))
+float hash(thread const float2& p)
+{
+    float3 x = fract(p.xyx * float3(0.103100001811981201171875, 0.10300000011920928955078125, 0.097300000488758087158203125));
+    x += float3(dot(x, x.yzx + float3(33.3300018310546875)));
+    return fract((x.x + x.y) * x.z);
+}
+
+static inline __attribute__((always_inline))
+float _noise(thread const float2& p)
+{
+    float2 a = floor(p);
+    float2 b = fract(p);
+    b = (b * b) * (float2(3.0) - (b * 2.0));
+    float2 param = a;
+    float2 param_1 = a + float2(1.0, 0.0);
+    float2 param_2 = a + float2(0.0, 1.0);
+    float2 param_3 = a + float2(1.0);
+    return mix(mix(hash(param), hash(param_1), b.x), mix(hash(param_2), hash(param_3), b.x), b.y);
+}
+
+static inline __attribute__((always_inline))
+float haze(thread float2& p)
+{
+    float2x2 m = float2x2(float2(1.62999999523162841796875, 1.25), float2(-1.25, 1.62999999523162841796875));
+    float2 param = p;
+    float n = 0.5 * _noise(param);
+    p = (m * p) + float2(19.0);
+    float2 param_1 = p;
+    n += (0.2599999904632568359375 * _noise(param_1));
+    p = (m * p) + float2(5.0);
+    float2 param_2 = p;
+    n += (0.14000000059604644775390625 * _noise(param_2));
+    p = (m * p) + float2(3.0);
+    float2 param_3 = p;
+    n += (0.070000000298023223876953125 * _noise(param_3));
+    p = (m * p) + float2(3.0);
+    float2 param_4 = p;
+    return n + (0.02999999932944774627685546875 * _noise(param_4));
+}
+
+static inline __attribute__((always_inline))
+float square(thread const float& a)
+{
+    return a * a;
+}
+
+static inline __attribute__((always_inline))
+float gauss(thread const float& a)
+{
+    float param = a;
+    return exp(-square(param));
+}
+
+static inline __attribute__((always_inline))
+float inside(thread const float& x, thread const float& soft)
+{
+    return 1.0 - smoothstep(-soft, soft, x);
+}
+
+static inline __attribute__((always_inline))
+float3 stalk(thread const float3& base, thread const float2& p, thread const float& seed, thread const float& radius, thread const float& lean, thread const float& blur, thread const float& strength, thread float& phase, thread float& day, thread float3& toLamp, thread float3& jade, thread float& incident, thread float3& canopy, thread float& sift)
+{
+    if (p.y > blur)
+    {
+        return base;
+    }
+    float t = -p.y;
+    float k = 1.0 + (0.519999980926513671875 * sin(seed * 3.0));
+    float r = radius * ((0.2899999916553497314453125 + ((k * 0.670000016689300537109375) * sqrt(fast::max(0.0, t)))) + (0.0900000035762786865234375 * cos(2.099999904632568359375 * t)));
+    float param = 6.0 * t;
+    float x = (p.x + (((0.810000002384185791015625 - (1.60000002384185791015625 * gauss(param))) * lean) * t)) + ((((0.14499999582767486572265625 * k) * sin(t * 1.7999999523162841796875)) + ((0.0430000014603137969970703125 * mix(sin(phase + seed), sin(seed), 0.87000000476837158203125)) * t)) * smoothstep(0.0, 0.62000000476837158203125, t));
+    float h = abs(x) - r;
+    float param_1 = h / (blur + (0.180000007152557373046875 * r));
+    float edge = gauss(param_1);
+    float side = smoothstep(-r, r, x);
+    float3 shadow = mix(float3(0.008000000379979610443115234375, 0.0199999995529651641845703125, 0.01899999938905239105224609375), float3(0.00999999977648258209228515625, 0.090999998152256011962890625, 0.0579999983310699462890625), float3(day)) * (0.800000011920928955078125 + (0.4199999868869781494140625 * side));
+    float3 rim = float3(0.104999996721744537353515625, 0.23700000345706939697265625, 0.2199999988079071044921875) * strength;
+    float2 param_2 = float2(67.0 * side, (2.099999904632568359375 * t) + seed);
+    float grain = _noise(param_2) * 0.0900000035762786865234375;
+    float param_3 = ((side - 0.23999999463558197021484375) - (0.07999999821186065673828125 * sin(seed + (t * 3.0)))) * 24.0;
+    float tendril = gauss(param_3);
+    float param_4 = t * 6.0;
+    float3 lit = shadow + ((rim * (((((0.800000011920928955078125 * edge) + (0.180000007152557373046875 * side)) + (0.579999983310699462890625 * gauss(param_4))) + (0.189999997615814208984375 * tendril)) + grain)) * exp((-0.87999999523162841796875) * t));
+    float param_5 = x - r;
+    float param_6 = blur;
+    float param_7 = x + r;
+    float param_8 = blur;
+    float param_9 = p.y;
+    float param_10 = blur;
+    float mask = (inside(param_5, param_6) - inside(param_7, param_8)) * inside(param_9, param_10);
+    float facing = fast::max(0.0, (((side * 2.0) - 1.0) * toLamp.x) - (0.20999999344348907470703125 * toLamp.z));
+    lit = (lit * 0.550000011920928955078125) + (((jade * incident) * (((0.17000000178813934326171875 * edge) + 0.0599999986588954925537109375) + (0.0540000014007091522216796875 * tendril))) * facing);
+    lit += ((canopy * strength) * (0.180000007152557373046875 + ((0.680000007152557373046875 * edge) * side)));
+    lit += ((((float3(0.319999992847442626953125, 0.560000002384185791015625, 0.14000000059604644775390625) * day) * (0.119999997317790985107421875 + (0.64999997615814208984375 * sift))) * ((0.0900000035762786865234375 + (0.2599999904632568359375 * side)) + (0.519999980926513671875 * edge))) * (0.3499999940395355224609375 + (0.64999997615814208984375 * side)));
+    lit += (((float3(0.01200000010430812835693359375, 0.034000001847743988037109375, 0.02099999971687793731689453125) * day) * smoothstep(0.0599999986588954925537109375, 0.2899999916553497314453125, strength)) * sin((side * 26.0) + (0.4000000059604644775390625 * sin(seed + t))));
+    return mix(base, lit, float3(mask));
+}
+
+static inline __attribute__((always_inline))
+float2 rotate(thread const float2& p, thread const float& a)
+{
+    float s = sin(a);
+    float c = cos(a);
+    return float2((c * p.x) + (s * p.y), (c * p.y) - (s * p.x));
+}
+
+static inline __attribute__((always_inline))
+float3 opal(thread const float& t, thread float& dawn)
+{
+    float3 film = float3(0.5099999904632568359375) + (cos(float3(2.5699999332427978515625, 1.07000005245208740234375, -0.4199999868869781494140625) + float3(t * 1.07000005245208740234375)) * 0.4900000095367431640625);
+    float3 night = float3(0.545000016689300537109375) + (cos(float3(2.5299999713897705078125, 0.910000026226043701171875, -0.064999997615814208984375) + float3(t)) * 0.4550000131130218505859375);
+    night = mix(night, night * float3(0.560000002384185791015625, 0.920000016689300537109375, 0.699999988079071044921875), float3(0.569999992847442626953125));
+    return mix(night, (film * float3(1.019999980926513671875, 0.980000019073486328125, 1.11000001430511474609375)) + float3(0.083999998867511749267578125, 0.1019999980926513671875, 0.12999999523162841796875), float3(smoothstep(0.10999999940395355224609375, 0.839999973773956298828125, dawn)));
+}
+
+static inline __attribute__((always_inline))
+float3 veil(thread const float3& base, thread const float2& p, thread const float& seed, thread const float& opening, thread const float& height, thread const float& tilt, thread const float& blur, thread const float& a, thread float& dawn, thread float& phase, thread float& day, thread float3& toLamp, thread float3& jade, thread float& incident, thread float3& canopy, thread float& sift, thread float& gold, thread float3& blush)
+{
+    float2 param = p;
+    float param_1 = tilt;
+    float2 q = rotate(param, param_1);
+    float t = q.y / height;
+    if ((t < (-0.23999999463558197021484375)) || (t > 1.519999980926513671875))
+    {
+        return base;
+    }
+    float y = fast::clamp(t, 0.0, 1.32000005245208740234375);
+    float curl = (0.3400000035762786865234375 * mix(sin(seed + phase), sin(seed), 0.800000011920928955078125)) + (0.1599999964237213134765625 * sin(seed * 0.4199999868869781494140625));
+    float x = (q.x - ((curl * y) * y)) - ((0.079000003635883331298828125 * y) * sin((y * 4.30000019073486328125) + seed));
+    float span = opening * ((0.0309999994933605194091796875 + (0.20999999344348907470703125 * y)) + ((0.85000002384185791015625 * y) * y));
+    if (abs(x) > (span + 0.2899999916553497314453125))
+    {
+        return base;
+    }
+    float s = x / fast::max(0.00999999977648258209228515625, span);
+    float fold = (((3.5 * s) + (2.2000000476837158203125 * y)) + seed) + (0.319999992847442626953125 * sin(phase));
+    float folded = sin(fold);
+    float u = (s + (0.115000002086162567138671875 * folded)) + (0.119999997317790985107421875 * sin((3.7000000476837158203125 * y) + seed));
+    float lip = (((1.0 - ((0.25 * u) * u)) + (0.119999997317790985107421875 * folded)) + (0.1369999945163726806640625 * u)) + (0.02700000070035457611083984375 * sin((8.0 * u) + seed));
+    float upper = (t - lip) * height;
+    float border = (abs(u) - 1.0) * span;
+    float grad = 1.0 + (0.4000000059604644775390625 * cos(fold));
+    float lipSlope = abs((((0.1369999945163726806640625 - (0.5 * u)) + (0.21600000560283660888671875 * cos((8.0 * u) + seed))) * grad) + (0.4199999868869781494140625 * cos(fold)));
+    float smoothWidth = blur * (1.0 + fast::min(3.0, ((0.4699999988079071044921875 * lipSlope) * height) / fast::max(0.039999999105930328369140625, span)));
+    float edgeWidth = mix(blur * 1.25, smoothWidth, smoothstep(-0.039999999105930328369140625, 0.039999999105930328369140625, upper - border));
+    float r = 0.0610000006854534149169921875;
+    float param_2 = fast::max(0.0, r - abs(upper - border));
+    float d = fast::max((-t) * height, fast::max(upper, border) + ((square(param_2) * 0.25) / r));
+    float param_3 = d;
+    float param_4 = edgeWidth;
+    float coverage = inside(param_3, param_4);
+    if (coverage < 9.9999997473787516355514526367188e-05)
+    {
+        return base;
+    }
+    float path = (((((0.670000016689300537109375 * y) + (1.12999999523162841796875 * u)) + (0.7599999904632568359375 * folded)) + (seed * 0.4600000083446502685546875)) + (0.38999998569488525390625 * cos(phase + seed))) - 0.2700000107288360595703125;
+    float shell = (0.37999999523162841796875 + (0.2800000011920928955078125 * folded)) + (0.2199999988079071044921875 * sin(((8.19999980926513671875 * u) - (3.099999904632568359375 * y)) + seed));
+    float param_5 = path;
+    float3 film = opal(param_5, dawn);
+    float stripe = 0.5 + (0.5 * cos(((137.0 * u) + (6.0 * y)) + seed));
+    float gill = (powr(stripe, 5.0) * smoothstep(0.2800000011920928955078125, 0.810000002384185791015625, t)) * smoothstep(0.0, 0.12999999523162841796875, span - (11.0 * blur));
+    float param_6 = d / (edgeWidth + 0.008000000379979610443115234375);
+    float rim = gauss(param_6) * smoothstep(0.23999999463558197021484375, 0.670000016689300537109375, y);
+    float param_7 = border / (blur + 0.0170000009238719940185546875);
+    float side = gauss(param_7);
+    float param_8 = upper / (blur + 0.11200000345706939697265625);
+    float param_9 = border / (blur + 0.0570000000298023223876953125);
+    float spread = gauss(param_8) + (0.579999983310699462890625 * gauss(param_9));
+    float param_10 = ((u - (0.319999992847442626953125 * folded)) + 0.4699999988079071044921875) * 7.0;
+    float highlight = gauss(param_10);
+    float gain = 1.03719997406005859375;
+    float3 body = film * ((((0.3499999940395355224609375 * shell) + (0.1500000059604644775390625 * highlight)) + (0.085000000894069671630859375 * gill)) + (0.17000000178813934326171875 * spread));
+    body += (mix(film, float3(0.839999973773956298828125, 1.0, 0.87000000476837158203125), float3(0.430000007152557373046875)) * (((0.839999973773956298828125 * rim) + (0.2599999904632568359375 * side)) + (0.134000003337860107421875 * highlight)));
+    body *= ((a * gain) * (0.23999999463558197021484375 + (0.85000002384185791015625 * y)));
+    float param_11 = 6.0 * (t - 0.054999999701976776123046875);
+    float param_12 = abs(u) - 0.63999998569488525390625;
+    float param_13 = 0.310000002384185791015625;
+    body += ((((float3(0.064000003039836883544921875, 0.273999989032745361328125, 0.23299999535083770751953125) * a) * 0.4600000083446502685546875) * gauss(param_11)) * inside(param_12, param_13));
+    float2 param_14 = float2((0.829999983310699462890625 * u) + (0.5299999713897705078125 * folded), (-0.2700000107288360595703125) - (0.25 * folded));
+    float param_15 = -tilt;
+    float2 slope = rotate(param_14, param_15);
+    float3 normal = fast::normalize(float3(slope, -0.7200000286102294921875));
+    float front = dot(normal, toLamp);
+    float scatter = 0.2599999904632568359375 + (0.7400000095367431640625 * abs(front));
+    float glint = powr(fast::max(0.0, dot(normal, fast::normalize(toLamp - float3(0.0, 0.0, 1.0)))), 13.0);
+    float param_16 = (path + (1.07000005245208740234375 * front)) + (0.319999992847442626953125 * toLamp.x);
+    float3 oil = opal(param_16, dawn);
+    body = mix(body, body * (oil + float3(0.569999992847442626953125)), float3(0.62000000476837158203125)) * (0.569999992847442626953125 + ((0.680000007152557373046875 * incident) * scatter));
+    body += (((((oil * 0.2800000011920928955078125) * scatter) + (mix(oil, jade, float3(0.4799999892711639404296875)) * (((0.709999978542327880859375 * rim) + (0.180000007152557373046875 * gill)) + (0.3300000131130218505859375 * glint)))) * (a * incident)) * smoothstep(0.0, 0.60000002384185791015625, y));
+    float param_17 = (path + (0.810000002384185791015625 * front)) - 0.800000011920928955078125;
+    float3 glimmer = opal(param_17, dawn);
+    float transmitted = smoothstep(0.449999988079071044921875 - (0.23999999463558197021484375 * y), 0.9700000286102294921875 - (0.20000000298023223876953125 * y), dawn);
+    body += ((((blush * gold) * a) * (((0.319999992847442626953125 * rim) + (0.180000007152557373046875 * gill)) + (0.070000000298023223876953125 * side))) * smoothstep(0.20999999344348907470703125, 0.87000000476837158203125, y));
+    body += (((glimmer * ((0.36000001430511474609375 + (0.37999999523162841796875 * gill)) + (0.319999992847442626953125 * rim))) + (float3(0.920000016689300537109375, 0.959999978542327880859375, 0.680000007152557373046875) * ((0.519999980926513671875 * rim) + (0.10999999940395355224609375 * side)))) * (((transmitted * a) * (0.4099999964237213134765625 + (0.2899999916553497314453125 * sift))) * (0.23999999463558197021484375 + (0.7599999904632568359375 * y))));
+    body += (((canopy * a) * ((0.12999999523162841796875 + (0.2800000011920928955078125 * rim)) + (0.17000000178813934326171875 * gill))) * (0.319999992847442626953125 + (0.680000007152557373046875 * y)));
+    body += (((((jade * incident) * 0.0) * a) * glint) * (0.2199999988079071044921875 + (0.579999983310699462890625 * gill)));
+    float3 lamina = (base * mix(0.680000007152557373046875, mix(0.819999992847442626953125, 0.430000007152557373046875, smoothstep(0.039999999105930328369140625, 0.430000007152557373046875, a)), day)) + body;
+    float3 surplus = fast::max(lamina - float3(0.7599999904632568359375), float3(0.0));
+    lamina -= (((surplus * day) * surplus) / (surplus + float3(0.300000011920928955078125)));
+    return mix(base, lamina, float3(coverage));
+}
+
+static inline __attribute__((always_inline))
+float3 spire(thread float3& base, thread float2& p, thread const float& seed, thread const float& size, thread const float& strength, thread float& blur, thread const float& lean, thread float& dawn, thread float& phase, thread float& day, thread float3& toLamp, thread float3& jade, thread float& incident, thread float3& canopy, thread float& sift, thread float& gold, thread float3& blush, thread float4& air)
+{
+    p /= float2(size);
+    blur /= abs(size);
+    float sway = 0.14000000059604644775390625 * mix(sin(seed + phase), sin(seed), 1.0);
+    float flex = (sign(size) * (0.839999973773956298828125 + (0.1599999964237213134765625 * sin(seed * 5.0)))) * 0.680000007152557373046875;
+    float bend = flex * mix(air.z, air.w, 0.180000007152557373046875 + (0.14000000059604644775390625 * cos(seed * 3.0)));
+    p.x += (sway - ((0.17000000178813934326171875 * bend) * smoothstep(-1.4500000476837158203125, 0.2599999904632568359375, p.y)));
+    float3 param = base;
+    float2 param_1 = p - float2((-0.0089999996125698089599609375) * lean, 0.0089999996125698089599609375);
+    float param_2 = seed;
+    float param_3 = 0.056000001728534698486328125;
+    float param_4 = lean;
+    float param_5 = blur;
+    float param_6 = strength;
+    base = stalk(param, param_1, param_2, param_3, param_4, param_5, param_6, phase, day, toLamp, jade, incident, canopy, sift);
+    float param_7 = length(p) * 14.0;
+    base += ((float3(0.0170000009238719940185546875, 0.0489999987185001373291015625, 0.04500000178813934326171875) * gauss(param_7)) * strength);
+    float outer = length(p - float2(0.3400000035762786865234375 * lean, 0.569999992847442626953125));
+    if (outer > 2.11999988555908203125)
+    {
+        return base;
+    }
+    float param_8 = outer * 1.309999942779541015625;
+    base += (((float3(0.064999997615814208984375, 0.157000005245208740234375, 0.1270000040531158447265625) * gauss(param_8)) * strength) * 0.819999992847442626953125);
+    float arc = (0.119999997317790985107421875 * sin(seed * 0.36000001430511474609375)) + (0.086000002920627593994140625 * mix(sin(phase + (seed * 0.3400000035762786865234375)), sin(seed * 0.3400000035762786865234375), 0.810000002384185791015625));
+    arc -= (flex * ((0.07400000095367431640625 * air.y) + (0.041000001132488250732421875 * air.z)));
+    float spread = 0.0517360009253025054931640625;
+    float3 param_9 = base;
+    float2 param_10 = p;
+    float param_11 = seed;
+    float param_12 = 0.3300000131130218505859375;
+    float param_13 = 1.2200000286102294921875;
+    float param_14 = (lean - 0.119999997317790985107421875) + arc;
+    float param_15 = blur;
+    float param_16 = strength * 0.680000007152557373046875;
+    base = veil(param_9, param_10, param_11, param_12, param_13, param_14, param_15, param_16, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush);
+    float3 param_17 = base;
+    float2 param_18 = p;
+    float param_19 = seed + 1.0;
+    float param_20 = 0.430000007152557373046875;
+    float param_21 = 0.935000002384185791015625;
+    float param_22 = ((lean + 0.36000001430511474609375) + arc) + spread;
+    float param_23 = blur;
+    float param_24 = strength * 0.829999983310699462890625;
+    base = veil(param_17, param_18, param_19, param_20, param_21, param_22, param_23, param_24, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush);
+    float3 param_25 = base;
+    float2 param_26 = p;
+    float param_27 = seed + 1.64999997615814208984375;
+    float param_28 = 0.36000001430511474609375;
+    float param_29 = 0.87999999523162841796875;
+    float param_30 = ((lean - 0.37999999523162841796875) + arc) - spread;
+    float param_31 = blur;
+    float param_32 = strength * 0.680000007152557373046875;
+    base = veil(param_25, param_26, param_27, param_28, param_29, param_30, param_31, param_32, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush);
+    float3 param_33 = base;
+    float2 param_34 = p;
+    float param_35 = seed + 2.5299999713897705078125;
+    float param_36 = 0.439999997615814208984375;
+    float param_37 = 0.730000019073486328125;
+    float param_38 = (lean + 0.039999999105930328369140625) + arc;
+    float param_39 = blur;
+    float param_40 = strength * 0.910000026226043701171875;
+    base = veil(param_33, param_34, param_35, param_36, param_37, param_38, param_39, param_40, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush);
+    float socket = length(float2(p.x + (lean * p.y), 0.519999980926513671875 * p.y));
+    float param_41 = socket / 0.0199999995529651641845703125;
+    base += ((float3(0.034000001847743988037109375, 0.11200000345706939697265625, 0.09399999678134918212890625) * gauss(param_41)) * strength);
+    return base;
+}
+
+static inline __attribute__((always_inline))
+float3 gyro(thread float3& bg, thread const float2& p, thread const float& unit, thread const float& time)
+{
+    float l = length(p);
+    if (l > 1.64999997615814208984375)
+    {
+        return bg;
+    }
+    float aa = 0.680000007152557373046875 / unit;
+    float rim = (6.283185482025146484375 * time) / 32.0;
+    float3 mint = float3(0.569999992847442626953125, 1.0, 0.910000026226043701171875);
+    float param = 3.7999999523162841796875 * l;
+    float param_1 = 1.42999994754791259765625 * l;
+    bg += (mint * ((0.189999997615814208984375 * gauss(param)) + (0.034000001847743988037109375 * gauss(param_1))));
+    float pearl = 0.19900000095367431640625;
+    float stopZ = -1.10000002384185791015625;
+    if (l < (pearl + aa))
+    {
+        float2 q = p / float2(pearl);
+        float z = sqrt(fast::max(0.0, 1.0 - dot(q, q)));
+        stopZ = z * pearl;
+        float3 n = float3(q, z);
+        float2 param_2 = n.xz;
+        float param_3 = -rim;
+        float2 _1659 = rotate(param_2, param_3);
+        n.x = _1659.x;
+        n.z = _1659.y;
+        float fold = (((0.819999992847442626953125 * n.x) + (0.37999999523162841796875 * n.z)) + (0.4199999868869781494140625 * n.y)) + (0.14000000059604644775390625 * sin((4.599999904632568359375 * n.y) + (1.7999999523162841796875 * n.z)));
+        float param_4 = (fold - 0.20000000298023223876953125) / 0.37999999523162841796875;
+        float3 silk = mix(mint, float3(0.2199999988079071044921875, 0.7200000286102294921875, 0.7599999904632568359375), float3(0.64999997615814208984375 * gauss(param_4)));
+        float param_5 = (fold + 0.100000001490116119384765625) / 0.093000002205371856689453125;
+        silk += ((float3(0.2700000107288360595703125, 0.189999997615814208984375, 0.119999997317790985107421875) * gauss(param_5)) * z);
+        silk += (float3(0.37000000476837158203125, 0.180000007152557373046875, 0.2199999988079071044921875) * ((1.0 - z) + (0.37000000476837158203125 * fast::max(0.0, q.y - q.x))));
+        float param_6 = l - pearl;
+        float param_7 = aa;
+        bg = mix(bg, silk, float3(inside(param_6, param_7)));
+    }
+    float wire = fast::max(0.02999999932944774627685546875, 1.2200000286102294921875 / unit);
+    if (l > ((1.0 + wire) + (aa * 2.0)))
+    {
+        return bg;
+    }
+    float3 theta = float3((-1.10399997234344482421875) + (rim * 2.0), (-1.10399997234344482421875) - (rim * 2.0), rim);
+    float3 sn = sin(theta);
+    float3 cs = cos(theta);
+    float3x3 normals = float3x3(float3(float3(0.707107007503509521484375 * sn.x, (-0.707107007503509521484375) * sn.x, cs.x)), float3(float3(0.707107007503509521484375 * sn.y, 0.707107007503509521484375 * sn.y, cs.y)), float3(float3(sn.z, 0.0, cs.z)));
+    float3 planar = float3(dot(p, normals[0].xy), dot(p, normals[1].xy), dot(p, normals[2].xy));
+    float3 radii = float3(0.801999986171722412109375, 0.90100002288818359375, 1.0);
+    float param_8 = (1.0 + wire) + aa;
+    float z_1 = sqrt(fast::max(0.0, square(param_8) - (l * l)));
+    float best = 0.1500000059604644775390625;
+    float depth = z_1;
+    int id = 0;
+    int _1917;
+    for (int i = 0; i < 32; i++)
+    {
+        float3 h = planar + (cs * z_1);
+        float3 delta = sqrt(fast::max(float3(0.0), float3((l * l) + (z_1 * z_1)) - (h * h))) - radii;
+        float3 dist = sqrt((delta * delta) + (h * h)) - float3(wire);
+        float nearest = fast::min(fast::min(dist.x, dist.y), dist.z);
+        if (nearest < best)
+        {
+            best = nearest;
+            depth = z_1;
+            if (nearest == dist.x)
+            {
+                _1917 = 0;
+            }
+            else
+            {
+                _1917 = (nearest == dist.y) ? 1 : 2;
+            }
+            id = _1917;
+        }
+        if ((best < ((-0.800000011920928955078125) * aa)) || (z_1 < stopZ))
+        {
+            break;
+        }
+        z_1 -= fast::max(nearest, 0.680000007152557373046875 * aa);
+    }
+    float param_9 = best / 0.056000001728534698486328125;
+    bg += ((mint * 0.075999997556209564208984375) * gauss(param_9));
+    if (best > aa)
+    {
+        return bg;
+    }
+    float3 pos = float3(p, depth);
+    float3 axis = normals[id];
+    float3 dir = fast::normalize(pos - (axis * dot(pos, axis)));
+    float3 surface = fast::normalize(pos - (dir * radii[id]));
+    float u = dot(surface, axis);
+    float angle = precise::atan2(dir.y, dir.x);
+    float fold_1 = ((angle * 2.0) + (float(id) * 1.37000000476837158203125)) + (0.4799999892711639404296875 * sin(rim));
+    float path = ((((-0.430000007152557373046875) + (1.62999999523162841796875 * dir.y)) + (1.2599999904632568359375 * dir.x)) + (0.930000007152557373046875 * sin(fold_1))) + (0.589999973773956298828125 * u);
+    float3 film = float3(0.560000002384185791015625) + (cos(float3(2.5699999332427978515625, 1.07000005245208740234375, -0.4199999868869781494140625) + float3(path)) * 0.439999997615814208984375);
+    float param_10 = (abs(u) - 0.7599999904632568359375) * 5.0;
+    float lip = gauss(param_10);
+    float ribs = powr(0.5 + (0.5 * cos((angle * 143.0) + (u * 2.0))), 5.0) * smoothstep(65.0, 160.0, unit);
+    float param_11 = (u - (0.23999999463558197021484375 * cos(fold_1))) * 4.0;
+    float shine = gauss(param_11);
+    float3 band = (bg * 0.2700000107288360595703125) + (film * (((0.4600000083446502685546875 + (0.189999997615814208984375 * cos(fold_1))) + (0.180000007152557373046875 * ribs)) + (0.3400000035762786865234375 * shine)));
+    band += (mint * (((0.37999999523162841796875 * lip) + (0.2800000011920928955078125 * (1.0 - abs(surface.z)))) + (0.189999997615814208984375 * shine)));
+    float param_12 = best;
+    float param_13 = aa;
+    return mix(bg, band * (0.87999999523162841796875 + (0.23999999463558197021484375 * depth)), float3(inside(param_12, param_13)));
+}
+
+fragment main0_out main0(constant Scene& _2128 [[buffer(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float2 uv = gl_FragCoord.xy / _2128.frame.xy;
+    float unit = fast::min(_2128.frame.x, _2128.frame.y);
+    float2 view = (((uv - _2128.anchor.xy) * _2128.frame.xy) * float2(1.0, -1.0)) / float2(unit);
+    float t = _2128.frame.z;
+    float phase = (6.283185482025146484375 * t) / 32.0;
+    float dawn = _2128.anchor.z;
+    float gold = abs(_2128.anchor.w);
+    float day = dawn * (1.0 - gold);
+    float3 jade = float3(0.4199999868869781494140625, 0.959999978542327880859375, 0.839999973773956298828125);
+    float3 blush = _2128.sky.xyz;
+    float4 air = float4(0.0, 0.039999999105930328369140625, 0.039999999105930328369140625, 0.0500000007450580596923828125) * sin(phase);
+    float3 canopy = _2128.sky.xyz * (day + (0.579999983310699462890625 * gold));
+    float2 q = uv * float2(6.0, 2.0);
+    q.x += ((0.25 * sin((3.0 * q.y) + q.x)) + (0.070000000298023223876953125 * sin(phase)));
+    float2 param = q;
+    float _2212 = haze(param);
+    float fog = _2212;
+    float sift = smoothstep(0.14000000059604644775390625, 0.87999999523162841796875, fog);
+    float param_1 = (uv.y - 0.25) * 2.7200000286102294921875;
+    float sun = gauss(param_1) * (0.3400000035762786865234375 + (0.949999988079071044921875 * sift));
+    float3 c = mix(float3(0.0130000002682209014892578125, 0.0439999997615814208984375, 0.0430000014603137969970703125), float3(0.0040000001899898052215576171875, 0.01200000010430812835693359375, 0.026000000536441802978515625), float3(_2128.sky.w));
+    c += ((_2128.sky.xyz * (sun + (0.2800000011920928955078125 * fog))) * (0.4199999868869781494140625 + (0.540000021457672119140625 * dawn)));
+    float param_2 = length(view) * 3.0;
+    c += ((jade * 0.0419999994337558746337890625) * gauss(param_2));
+    float2 bed = (float2(uv.x, 1.0 - uv.y) * _2128.frame.xy) / float2(unit);
+    float2 size = _2128.frame.xy / float2(unit);
+    float3 emitter = float3(_2128.anchor.x, 1.0 - _2128.anchor.y, 0.0) * float3(size, 1.0);
+    float3 delta = emitter - float3(bed, -0.4600000083446502685546875);
+    float3 toLamp = fast::normalize(delta);
+    float incident = 0.589999973773956298828125 / (0.680000007152557373046875 + (2.0 * dot(delta, delta)));
+    float wide = smoothstep(0.7200000286102294921875, 1.2999999523162841796875, _2128.frame.x / _2128.frame.y);
+    float3 forest = c;
+    float portrait = 1.0 - wide;
+    float3 param_3 = c;
+    float2 param_4 = bed - float2((size.x - 0.064000003039836883544921875) - (0.100000001490116119384765625 * wide), size.y * (0.61000001430511474609375 - (0.430000007152557373046875 * wide)));
+    float param_5 = 0.2700000107288360595703125;
+    float param_6 = 0.4000000059604644775390625;
+    float param_7 = 0.3300000131130218505859375;
+    float param_8 = 0.0089999996125698089599609375;
+    float param_9 = -0.3499999940395355224609375;
+    float3 _2352 = spire(param_3, param_4, param_5, param_6, param_7, param_8, param_9, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, air);
+    c = _2352;
+    float3 param_10 = c;
+    float2 param_11 = bed - float2(0.046999998390674591064453125, size.y * (0.689999997615814208984375 - (0.430000007152557373046875 * wide)));
+    float param_12 = 0.910000026226043701171875;
+    float param_13 = 0.37999999523162841796875;
+    float param_14 = 0.430000007152557373046875;
+    float param_15 = 0.006000000052154064178466796875;
+    float param_16 = 0.14000000059604644775390625;
+    float3 _2373 = spire(param_10, param_11, param_12, param_13, param_14, param_15, param_16, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, air);
+    c = _2373;
+    float3 param_17 = c;
+    float2 param_18 = bed - float2(0.19599999487400054931640625, size.y * (0.62000000476837158203125 - (0.4600000083446502685546875 * wide)));
+    float param_19 = 2.75;
+    float param_20 = 0.189999997615814208984375;
+    float param_21 = 0.310000002384185791015625;
+    float param_22 = 0.004999999888241291046142578125;
+    float param_23 = 0.10999999940395355224609375;
+    float3 _2394 = spire(param_17, param_18, param_19, param_20, param_21, param_22, param_23, dawn, phase, day, toLamp, jade, incident, canopy, sift, gold, blush, air);
+    c = _2394;
+    c = mix(forest, c, float3(1.0 - (smoothstep(0.64999997615814208984375, 0.939999997615814208984375, uv.y) * portrait)));
+    float param_24 = length(uv - float2(0.5)) * 2.0;
+    c *= (0.63999998569488525390625 + (0.36000001430511474609375 * gauss(param_24)));
+    float2 param_25 = gl_FragCoord.xy;
+    c += float3((hash(param_25) - 0.5) / 255.0);
+    if (_2128.frame.w > 0.0)
+    {
+        float3 param_26 = c;
+        float2 param_27 = (view * unit) / float2(_2128.frame.w);
+        float param_28 = _2128.frame.w;
+        float param_29 = t;
+        float3 _2447 = gyro(param_26, param_27, param_28, param_29);
+        c = _2447;
+    }
+    out.fragColor = float4(c, 1.0);
+    return out;
+}
+
+vertex float4 gardenVertex(uint id [[vertex_id]]) {
+    return float4(id==1?3.0:-1.0,id==2?3.0:-1.0,0.0,1.0);
+}

@@ -5,7 +5,18 @@ import android.graphics.drawable.GradientDrawable
 import kotlin.math.*
 import kotlin.random.Random
 
-/** Static night treatment for the compact navigation study. */
+internal class LightingStyle(private val data: org.json.JSONObject) {
+    val name = data.getString("name")
+    val light = FloatArray(6) { data.getJSONArray("light").getDouble(it).toFloat() }
+    private fun color(key:String) = Color.parseColor("#"+data.getString(key))
+    val ink=color("ink")
+    val frost=Color.valueOf(color("panel")).let { Color.argb(.94f,it.red(),it.green(),it.blue()) }
+    val well=color("field")
+    val active=color("action")
+    val rest=color("rest")
+}
+
+/** Sample content and low GPU fallback. */
 internal object Plasma {
     val ink = Color.rgb(233, 248, 241)
     val muted = Color.rgb(173, 206, 198)
@@ -52,7 +63,7 @@ internal object Plasma {
     }
 
     fun pearl(canvas: Canvas, x: Float, y: Float, r: Float, key: String) {
-        val color = hues[key.hashCode().mod(hues.size)]
+        val color = hues[key.toIntOrNull()?.mod(hues.size) ?: 0]
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.shader = RadialGradient(x, y, r*2.4f, color, Color.TRANSPARENT, Shader.TileMode.CLAMP)
         p.alpha = 86

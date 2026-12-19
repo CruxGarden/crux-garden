@@ -178,7 +178,30 @@ private struct Bin: Decodable {
 }
 private struct Saved: Decodable { let revision: String }
 
+private struct PlasmaButton: ButtonStyle {
+  let style: LightingStyle
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.body).padding(.horizontal, 16).frame(minHeight: 44)
+      .foregroundStyle(style.color(\.ink)).background(
+        style.color(configuration.isPressed ? \.action : \.rest), in: Capsule())
+  }
+}
 struct LinkedHome: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @AppStorage("home.light") private var mood = "night"
+  private var style: LightingStyle { LightingStyle.all[mood] ?? .night }
+  private var well: Color { style.color(\.field) }
+  private var glass: Color { style.color(\.rest) }
+  private var active: Color { style.color(\.action) }
+  private var ink: Color { mode == 1 && browsing ? Color.white : style.color(\.ink) }
+  @State private var searching = false
+  private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
+  private var route: String {
+    if bin != nil { return "trash" }
+    if let destination { return "move-" + destination.id }
+    return op.isEmpty ? "view-" + String(mode) + (data?.focus ?? "") + query : op
+  }
+
   static var paired: Bool { Link.load() != nil }
   @Environment(\.dismiss) private var dismiss
   @State private var link = Link.load()
@@ -274,7 +297,8 @@ struct LinkedHome: View {
         draft = ""
       }
       Spacer()
-      Button("Save") { change(op, item.id, item.parent, revision) }.buttonStyle(.borderedProminent)
+      Button("Save") { change(op, item.id, item.parent, revision) }.buttonStyle(
+        PlasmaButton(style: style))
     }
   }
   @ViewBuilder private func organize(_ item: Shelf.Row, _ data: Shelf) -> some View {
@@ -295,24 +319,27 @@ struct LinkedHome: View {
           draft = (item.tags ?? []).joined(separator: ", ")
         }
       }
-    }.buttonStyle(.bordered)
-    if link?.manage == true && item.modifiable {
-      HStack {
-        Button("Rename") {
-          op = "rename"
-          title = item.title
-        }
-        Button("Move") { folders(item, data.items.first!.id) }
-        Button("Move to Trash", role: .destructive) { confirming = true }
-          .confirmationDialog(
-            "Move " + item.title + " to Trash?", isPresented: $confirming, titleVisibility: .visible
-          ) {
-            Button("Confirm trash", role: .destructive) {
-              change("trash", item.id, item.parent, data.revision)
-            }
+      if link?.manage == true && item.modifiable {
+        Menu {
+          Button("Rename", systemImage: "pencil") {
+            op = "rename"
+            title = item.title
           }
-      }.buttonStyle(.bordered)
-    }
+          Button("Move", systemImage: "folder") { folders(item, data.items.first!.id) }
+          Button("Move to Trash", systemImage: "trash", role: .destructive) { confirming = true }
+        } label: {
+          Image(systemName: "ellipsis").frame(width: 44, height: 44).background(glass, in: Circle())
+        }
+        .accessibilityLabel("File options").buttonStyle(.plain)
+        .confirmationDialog(
+          "Move " + item.title + " to Trash?", isPresented: $confirming, titleVisibility: .visible
+        ) {
+          Button("Confirm trash", role: .destructive) {
+            change("trash", item.id, item.parent, data.revision)
+          }
+        }
+      }
+    }.buttonStyle(PlasmaButton(style: style))
   }
   @ViewBuilder private func picker(
     _ folder: Folders.Directory, _ item: Shelf.Row, _ revision: String
@@ -372,16 +399,26 @@ struct LinkedHome: View {
     ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
       Button("#" + tag) { browse(lastFile, 0, "#" + tag) }
     }
-    if query.isEmpty, let text = item.text { Text(text).textSelection(.enabled) }
+    if query.isEmpty, let text = item.text {
+      Text(text).font(.title3).lineSpacing(5).textSelection(.enabled).padding(.vertical, 12)
+    }
     if mode == 0 {
       if link?.edit == true && query.isEmpty { organize(item, data) }
-      HStack {
-        TextField("Search files or #tags", text: $term).textFieldStyle(.roundedBorder)
+      if searching || !query.isEmpty {
+        HStack {
+          TextField("Search files or #tags", text: $term).padding(13).background(
+            well, in: Capsule()
+          )
           .onSubmit { browse(item.id, 0, term) }
-        Button("Search") { browse(item.id, 0, term) }
-        if !query.isEmpty { Button("Clear") { browse(item.id) } }
+          Button("Search") { browse(item.id, 0, term) }
+          if !query.isEmpty {
+            Button("Clear") {
+              searching = false
+              browse(item.id)
+            }
+          }
+        }
       }
-      if link?.manage == true { Button("Trash") { trash() } }
       if !query.isEmpty && data.results.isEmpty { Text("No matches") }
       ForEach(item.garden || !query.isEmpty ? data.results : []) { child in
         Button {
@@ -392,9 +429,8 @@ struct LinkedHome: View {
             Text(child.title)
             Spacer()
             Image(systemName: "chevron.right")
-          }.padding()
-            .background(glass, in: RoundedRectangle(cornerRadius: 20))
-        }
+          }.padding(.horizontal, 12).frame(minHeight: 46).contentShape(Rectangle())
+        }.buttonStyle(.plain)
       }
     }
   }
@@ -406,13 +442,30 @@ struct LinkedHome: View {
     } else if !op.isEmpty {
       editor(item, data.revision)
     } else {
-      if let parent = item.parent { Button("Up") { browse(parent, 0, "", mode) } }
-      Text(query.isEmpty ? item.title : query).font(.largeTitle)
-      Picker(
-        "View",
-        selection: Binding(
-          get: { mode },
-          set: { view in
+      HStack {
+        if let parent = item.parent {
+          Button {
+            browse(parent, 0, "", mode)
+          } label: {
+            Image(systemName: "chevron.left").frame(width: 44, height: 44).background(
+              glass, in: Circle())
+          }
+          .foregroundStyle(style.color(\.ink)).accessibilityLabel("Up").buttonStyle(.plain)
+        }
+        Text(query.isEmpty ? item.title : query).font(.title.weight(.medium)).lineLimit(2)
+        Spacer()
+        if mode == 0 {
+          Button {
+            searching.toggle()
+          } label: {
+            Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+          }
+          .accessibilityLabel("Find").buttonStyle(.plain)
+        }
+      }
+      HStack(spacing: 0) {
+        ForEach(0..<3, id: \.self) { view in
+          Button {
             if view == 0 {
               browse(item.openable == false ? lastFile : item.id, 0, query)
             } else if view == 1 && !query.isEmpty {
@@ -423,12 +476,12 @@ struct LinkedHome: View {
             } else {
               browse(item.id, 0, "", view)
             }
-          })
-      ) {
-        Text("Files").tag(0)
-        Text("Graph").tag(1)
-        Text("Meta").tag(2)
-      }.pickerStyle(.segmented)
+          } label: {
+            Text(["Files", "Graph", "Meta"][view]).frame(maxWidth: .infinity, minHeight: 44)
+              .background(mode == view ? active : .clear, in: Capsule()).contentShape(Capsule())
+          }.buttonStyle(.plain).accessibilityAddTraits(mode == view ? .isSelected : [])
+        }
+      }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
       if mode == 1 {
         let near = data.results
         let center =
@@ -438,7 +491,7 @@ struct LinkedHome: View {
         PearlGraph(
           current: center, neighbors: Array(near.dropFirst(graphStart).prefix(6)).map(\.pearl),
           select: { browse($0, 0, "", 1) }
-        ).frame(height: 370)
+        ).frame(height: 370).buttonStyle(.plain)
         HStack {
           if graphStart > 0 { Button("Previous group") { graphStart -= 6 } }
           if graphStart + 6 < near.count { Button("Next group") { graphStart += 6 } }
@@ -459,53 +512,99 @@ struct LinkedHome: View {
       }
     }
   }
-  var body: some View {
-    NavigationStack {
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 16) {
-          if busy { ProgressView() }
-          if !notice.isEmpty { Text(notice).textSelection(.enabled) }
-          if link == nil {
-            Text(
-              "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
-            )
-            SecureField("Pairing code", text: $code).textInputAutocapitalization(.never)
-              .autocorrectionDisabled().textFieldStyle(.roundedBorder)
-            Button("Pair device") {
-              perform {
-                let invitation = try Link(code)
-                let grant: Grant = try await invitation.call("/api/pair", body: [:])
-                let home = Link(invitation, grant)
-                try home.store()
-                link = home
-                code = ""
-                try await read(home, "")
-              }
-            }.buttonStyle(.borderedProminent)
-          } else {
-            if let data, let item = data.current { files(data, item) }
-            if op.isEmpty && destination == nil && bin == nil {
-              Button("Refresh") { browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode) }
-              Button("Forget on this phone", role: .destructive) {
-                Link.remove()
-                link = nil
-                data = nil
-                notice = ""
-                lastFile = ""
-                term = ""
-                query = ""
-                mode = 0
+  @ViewBuilder private var top: some View {
+    HStack {
+      Button {
+        dismiss()
+      } label: {
+        Label("Home", systemImage: "chevron.left")
+      }
+      .accessibilityLabel("Close").disabled(!op.isEmpty || busy)
+      Spacer()
+      if busy { ProgressView() }
+      if link != nil && browsing {
+        Menu {
+          Menu("Lighting", systemImage: "sun.max") {
+            Picker("Lighting", selection: $mood) {
+              ForEach(["dawn", "day", "twilight", "night", "midnight"], id: \.self) { key in
+                Text(LightingStyle.all[key]?.name ?? key).tag(key)
               }
             }
           }
-        }.padding().disabled(busy)
-          // A Crux can have different controls in Files, Move and Trash.
-          // Do not recycle the navigation button as a recovery row.
-          .id(bin != nil ? "trash" : destination?.id ?? (op.isEmpty ? "view-" + String(mode) : op))
-      }.background(GardenSky().ignoresSafeArea()).navigationTitle("Home")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Close") { dismiss() }.disabled(!op.isEmpty || busy) }
-    }.interactiveDismissDisabled(!op.isEmpty || busy).tint(ink)
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode)
+          }
+          if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
+          Button("Forget on this phone", role: .destructive) {
+            Link.remove()
+            link = nil
+            data = nil
+            notice = ""
+            lastFile = ""
+            term = ""
+            query = ""
+            mode = 0
+            searching = false
+          }
+        } label: {
+          Image(systemName: "ellipsis").frame(width: 44, height: 44).background(glass, in: Circle())
+        }
+        .foregroundStyle(style.color(\.ink)).accessibilityLabel("Home options").buttonStyle(.plain)
+        .disabled(busy)
+      }
+    }.padding(.horizontal, 16)
+  }
+  var body: some View {
+    GeometryReader { box in
+      let hero = box.size.height > 540 && browsing && mode != 1 && !searching
+      VStack(spacing: 8) {
+        top
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            if !notice.isEmpty { Text(notice).textSelection(.enabled) }
+            if link == nil {
+              Text(
+                "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
+              )
+              SecureField("Pairing code", text: $code).textInputAutocapitalization(.never)
+                .autocorrectionDisabled().textFieldStyle(.roundedBorder)
+              Button("Pair device") {
+                perform {
+                  let invitation = try Link(code)
+                  let grant: Grant = try await invitation.call("/api/pair", body: [:])
+                  let home = Link(invitation, grant)
+                  try home.store()
+                  link = home
+                  code = ""
+                  try await read(home, "")
+                }
+              }.buttonStyle(PlasmaButton(style: style))
+            } else {
+              if let data, let item = data.current { files(data, item) }
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(
+            mode == 1 && browsing
+              ? Color.clear : style.color(\.panel).opacity(0.94),
+            in: RoundedRectangle(cornerRadius: 30)
+          )
+          .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
+          .disabled(busy)
+          // Never recycle a navigation button as a recovery action.
+          .id(route)
+          .transition(reduced ? .identity : .opacity.combined(with: .offset(y: 9)))
+        }.scrollDismissesKeyboard(.interactively)
+      }.animation(reduced ? nil : .easeInOut(duration: 0.26), value: route)
+        .animation(reduced ? nil : .easeInOut(duration: 0.26), value: hero)
+        .background {
+          ZStack {
+            well
+            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style)
+          }.ignoresSafeArea().allowsHitTesting(false)
+        }
+    }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood).foregroundStyle(ink).tint(
+      style.color(\.ink)
+    ).buttonStyle(PlasmaButton(style: style))
+      .interactiveDismissDisabled(!op.isEmpty || busy)
       .onAppear { if link != nil && data == nil { browse("") } }
   }
 }

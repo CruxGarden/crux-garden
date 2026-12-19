@@ -5,6 +5,7 @@ on:
     branches: ['codex/**', main]
     paths:
       - 'apps/home-web/**'
+      - 'apps/home-scene/**'
       - 'tools/home-runtime/**'
       - 'packages/migration-engine/src/files.ts'
       - 'experiments/plasma-daylight/scene.patch'

@@ -11,8 +11,11 @@
 		24BA6C11F2F77539C6AFAAC0 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 		3517770A6EA59444EAC76AB2 /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069784A31EDFF02A15BFF1EE /* NavigationTests.swift */; };
 		521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */ = {isa = PBXBuildFile; fileRef = E2193B1ADB46981781C9E4A4 /* sample.json */; };
+		ABA888947979EA1AE8C102B3 /* lighting.json in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D393 /* lighting.json */; };
+		ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D391 /* Plasma.msl */; };
 		BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 430349860A7294141878D398 /* GardenTrial.swift */; };
 		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
+		ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D392 /* Understory.swift */; };
 		D74E9FA3BC0ECBDD1AF3CAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -33,8 +36,11 @@
 		3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GardenNavigation.swift; path = ../GardenNavigation.swift; sourceTree = "<group>"; };
 		430349860A7294141878D398 /* GardenTrial.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenTrial.swift; sourceTree = "<group>"; };
 		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
+		ACA349860A7294141878D392 /* Understory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Understory.swift; sourceTree = "<group>"; };
 		6F72B274597A8425C3C625A4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		E2193B1ADB46981781C9E4A4 /* sample.json */ = {isa = PBXFileReference; includeInIndex = 1; name = sample.json; path = "../../home-desktop/garden-view/sample.json"; sourceTree = "<group>"; };
+		ACA349860A7294141878D393 /* lighting.json */ = {isa = PBXFileReference; includeInIndex = 1; name = lighting.json; path = "../../home-scene/lighting.json"; sourceTree = "<group>"; };
+		ACA349860A7294141878D391 /* Plasma.msl */ = {isa = PBXFileReference; includeInIndex = 1; name = Plasma.msl; path = "Plasma.msl"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -82,7 +88,10 @@
 				3C9530C3F2EF70EA0FBECF0D /* GardenNavigation.swift */,
 				430349860A7294141878D398 /* GardenTrial.swift */,
 				990349860A7294141878D398 /* LinkedHome.swift */,
+				ACA349860A7294141878D392 /* Understory.swift */,
 				E2193B1ADB46981781C9E4A4 /* sample.json */,
+				ACA349860A7294141878D393 /* lighting.json */,
+				ACA349860A7294141878D391 /* Plasma.msl */,
 				069784A31EDFF02A15BFF1EE /* NavigationTests.swift */,
 			);
 			sourceTree = "<group>";
@@ -174,6 +183,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				521ECDDE26DE9A3DAE5598F5 /* sample.json in Resources */,
+				ABA888947979EA1AE8C102B3 /* lighting.json in Resources */,
+				ABA888947979EA1AE8C102B1 /* Plasma.msl in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,6 +206,7 @@
 				0893AC7473071DCE739D2AF1 /* GardenNavigation.swift in Sources */,
 				BAD98C047979EA1AE8C102B7 /* GardenTrial.swift in Sources */,
 				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
+				ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

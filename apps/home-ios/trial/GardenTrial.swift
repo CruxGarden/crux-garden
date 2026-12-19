@@ -44,9 +44,9 @@ private struct Sample {
 }
 
 let ink = Color(red: 0.89, green: 0.98, blue: 0.95)
-private let well = Color(red: 0.035, green: 0.109, blue: 0.11)
+let well = Color(red: 0.035, green: 0.109, blue: 0.11)
 let glass = Color(red: 0.13, green: 0.251, blue: 0.237).opacity(0.75)
-private let active = Color(red: 0.247, green: 0.404, blue: 0.37)
+let active = Color(red: 0.247, green: 0.404, blue: 0.37)
 
 private let hues = [
     Color(red: 0.56, green: 0.91, blue: 0.85), Color(red: 0.59, green: 0.73, blue: 0.98),
@@ -59,8 +59,8 @@ struct Pearl: View {
     let diameter: CGFloat
 
     var body: some View {
-        // Match the Android trial's stable tint for each numeric fixture ID.
-        let key = item.id.utf8.reduce(0) { ($0 * 31 + Int($1)) % hues.count }
+        // Keep the sample swatches. Paired Cruxes use the Plasma pearl.
+        let key = Int(item.id).map { abs($0 % hues.count) } ?? 0
         let tint = hues[key]
         Circle()
             .fill(RadialGradient(stops: [
@@ -120,6 +120,7 @@ private struct Explorer: View {
 
     var body: some View {
         GeometryReader { viewport in
+            let hero = !map && !nav.canGoBack && !nav.previewing && viewport.size.height > 585
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
                     Button { nav.back() } label: {
@@ -203,11 +204,17 @@ private struct Explorer: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 12)
+                    .padding(.top, hero ? 146 : 12)
                     .padding(.bottom, 32)
                 }.id(nav.selection)
             }
             .padding(.horizontal, 19).padding(.top, 10)
+            .background {
+                if !connected {
+                    Understory(hero:hero,center:viewport.safeAreaInsets.top+143)
+                        .ignoresSafeArea().allowsHitTesting(false)
+                }
+            }
         }
         .fullScreenCover(isPresented:$connected){LinkedHome().preferredColorScheme(.dark)}
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {

@@ -9,7 +9,10 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ['ANDROID_HOME']).resolve()
-PORT = '5582'
+PORT = os.environ.get('GARDEN_AVD_PORT','5582')
+if not PORT.isdigit() or not 5554 <= int(PORT) <= 5682 or int(PORT) % 2:
+    raise ValueError('Expected an even emulator port between 5554 and 5682')
+GPU = 'host' if os.environ.get('GARDEN_AVD_HOST_GPU') == '1' else 'swiftshader_indirect'
 SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
@@ -23,11 +26,21 @@ def call(*args):
     return subprocess.check_output([ADB, '-s', SERIAL, *args], text=True, timeout=35).strip()
 
 
+def hierarchy():
+    # The first dump as a menu or keyboard opens can be empty.
+    # Retry the read only. Never replay a gesture or print the private form.
+    for _ in range(3):
+        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
+        if '<?xml' in xml and '</hierarchy>' in xml:
+            return ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        time.sleep(.4)
+    raise RuntimeError('Android accessibility tree unavailable')
+
+
 def check(out):
     def screen(name, heading, context):
         time.sleep(.45)
-        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
-        root = ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        root = hierarchy()
         nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
         texts = [n['text'] for n in nodes if n['text']]
         if heading not in texts or context not in texts:
@@ -82,8 +95,7 @@ def check(out):
     require_selected(film)
     def action(label):
         time.sleep(.5)
-        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
-        root = ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        root = hierarchy()
         nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
         match = next((n for n in nodes if label.lower() in
                       (n['text'].lower(), n['content-desc'].lower())), None)
@@ -123,8 +135,7 @@ def connected(runtime, screen):
 
     def action(label):
         time.sleep(.5)
-        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
-        root = ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        root = hierarchy()
         nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
         match = next((n for n in nodes if label.lower() in
                       (n['text'].lower(), n['content-desc'].lower())), None)
@@ -162,16 +173,20 @@ def connected(runtime, screen):
         action('Meta')
         screen('meta','Dewdrop','Note')
         action('Open in Files')
+        action('File options')
         action('Move')
         action('Observatory')
         action('Move here')
         action('Meta')
         screen('moved','Dewdrop','In Observatory')
         action('Open in Files')
+        action('File options')
         action('Move')
         action('Move here')
+        action('File options')
         action('Move to Trash')
         action('Confirm trash')
+        action('Home options')
         action('Trash')
         screen('trash','Trash','Dewdrop')
         action('Restore')
@@ -184,6 +199,11 @@ def connected(runtime, screen):
         screen('tagged','#dawn','Dewdrop')
         action('Graph')
         screen('tag-graph','#dawn','Dewdrop')
+        action('Home options')
+        action('Lighting')
+        action('Dawn')
+        action('Files')
+        screen('dawn','#dawn','Dewdrop')
 
 
 def trial(work, out):
@@ -210,7 +230,7 @@ tag.ids=google_apis_playstore
     with (out / 'emulator.log').open('w') as log:
         emulator = subprocess.Popen(
             [SDK / 'emulator/emulator', '-avd', name, '-port', PORT, '-no-window', '-no-audio',
-             '-no-snapshot', '-no-boot-anim', '-gpu', 'swiftshader_indirect', '-camera-back', 'none',
+             '-no-snapshot', '-no-boot-anim', '-gpu', GPU, '-camera-back', 'none',
              '-camera-front', 'none'], env=dict(os.environ, ANDROID_AVD_HOME=str(work)),
             stdout=log, stderr=subprocess.STDOUT)
         try:

@@ -1,0 +1,7 @@
+{
+  "dawn":     { "name":"Dawn",     "light":[0.79,1,0.76,0.43,0.57,0], "panel":"412d3b", "action":"795067", "field":"2b1928", "ink":"fff1f7", "rest":"5a3e50" },
+  "day":      { "name":"Daylight", "light":[1,0,0.25,0.62,0.29,0],    "panel":"c9dcc8", "action":"99bda1", "field":"e0eddb", "ink":"112d24", "rest":"aecbb6" },
+  "twilight": { "name":"Twilight", "light":[0.72,-1,0.77,0.43,0.25,0],"panel":"352720", "action":"785238", "field":"221913", "ink":"fff6eb", "rest":"513b2c" },
+  "night":    { "name":"Night",    "light":[0,0,0.08,0.28,0.22,0],    "panel":"183430", "action":"406456", "field":"081e1e", "ink":"edf9f4", "rest":"2a463f" },
+  "midnight": { "name":"Midnight", "light":[0,0,0.07,0.16,0.28,1],    "panel":"102335", "action":"33526d", "field":"071323", "ink":"eef6ff", "rest":"213c53" }
+}

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Rebuild the iOS source with Qt Shader Tools 6.9.3. No Qt dependency at runtime.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp"/scene.{frag,qsb,metal}; rmdir "$tmp"' EXIT
+{
+  echo '#version 440'
+  echo '#define METAL_TARGET'
+  echo 'layout(location=0) out vec4 fragColor;'
+  echo 'layout(std140,binding=0) uniform Scene { vec4 frame; vec4 anchor; vec4 sky; };'
+  sed '1,/^uniform vec4 sky;/d' plasma.frag
+} > "$tmp/scene.frag"
+qsb --msl 12 -o "$tmp/scene.qsb" "$tmp/scene.frag"
+qsb -x msl,12 -o "$tmp/scene.metal" "$tmp/scene.qsb"
+{
+  echo '// Generated from plasma.frag by apps/home-scene/metal.'
+  echo "// plasma.frag SHA256 $(shasum -a 256 plasma.frag | cut -d' ' -f1)"
+  sed 's/[[:space:]]*$//' "$tmp/scene.metal"
+  cat <<'VERTEX'
+vertex float4 gardenVertex(uint id [[vertex_id]]) {
+    return float4(id==1?3.0:-1.0,id==2?3.0:-1.0,0.0,1.0);
+}
+VERTEX
+} > ../home-ios/trial/Plasma.msl

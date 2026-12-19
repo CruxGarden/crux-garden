@@ -472,3 +472,62 @@ header .devices {
     padding: 0.5rem 0.75rem;
   }
 }
+
+main {
+  isolation: isolate;
+  --scene-motion: 480ms ease;
+}
+.understory {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  visibility: hidden;
+}
+.understory[data-ready] {
+  visibility: visible;
+}
+.presence {
+  width: min(14rem, 60%, 31vh);
+  aspect-ratio: 1;
+  margin: 0 auto 1rem;
+  background: center / contain no-repeat url('/mark.png');
+}
+main:has(.understory[data-ready]) .presence {
+  background: none;
+}
+article:has(.center),
+article:has(.sky) {
+  background: transparent;
+  color: #effff4;
+  text-shadow: 0 2px 7px var(--deep);
+}
+article:has(.center) p {
+  color: inherit;
+}
+article:has(.center) button,
+article:has(.sky) button,
+article:has(.sky) .actions {
+  color: var(--ink);
+  text-shadow: none;
+}
+article:has(.sky) .pearl {
+  color: #effff4;
+}
+.pearl span {
+  text-shadow: 0 1px 5px #021410;
+}
+section,
+article,
+.notice {
+  transition:
+    background-color var(--scene-motion),
+    color var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  main {
+    --scene-motion: 0s;
+  }
+}

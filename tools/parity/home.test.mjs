@@ -62,3 +62,31 @@ test('personal Files assigns shared outcomes with separate client and test paths
   assert.ok(contract.writeOnly.includes('tools/parity/files.cjs'));
   assert.ok(contract.writeOnly.includes('tools/parity/files.py'));
 });
+
+test('Home scene source and lighting stay in step across client builds', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {createHash} = await import('node:crypto');
+  const source = readFileSync('apps/home-scene/plasma.frag');
+  const digest = createHash('sha256').update(source).digest('hex');
+  const metal = readFileSync('apps/home-ios/trial/Plasma.msl', 'utf8');
+  assert.ok(metal.includes('plasma.frag SHA256 ' + digest),
+    'Regenerate the Metal shader with apps/home-scene/metal');
+  const styles = JSON.parse(readFileSync('apps/home-scene/lighting.json', 'utf8'));
+  assert.deepEqual(Object.keys(styles), ['dawn', 'day', 'twilight', 'night', 'midnight']);
+  const luminance = hex => {
+    assert.match(hex, /^[a-f0-9]{6}$/);
+    const linear = hex.match(/../g).map(v => parseInt(v, 16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  };
+  for (const style of Object.values(styles)) {
+    assert.equal(style.light.length, 6);
+    assert.ok(style.light.every(Number.isFinite));
+    const ink = luminance(style.ink);
+    for (const token of ['action', 'panel', 'rest', 'field']) {
+      const surface = luminance(style[token]);
+      assert.ok((Math.max(ink,surface)+0.05)/(Math.min(ink,surface)+0.05)>=4.5,
+        style.name + ' ' + token);
+    }
+  }
+});

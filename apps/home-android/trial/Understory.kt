@@ -1,0 +1,157 @@
+package garden.crux.home
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.opengl.GLES30 as GL
+import android.opengl.GLSurfaceView
+import android.view.Choreographer
+import android.view.View
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Draw behind native views. No GL work is scheduled while Home is paused. */
+internal class Understory(context: Context) : GLSurfaceView(context), Choreographer.FrameCallback {
+    private val clock = Choreographer.getInstance()
+    private val scene = Scene()
+    private var running = false
+    private var previous = 0L
+    fun light(style: LightingStyle) {
+        scene.target = style.light
+        requestRender()
+    }
+
+    private var hero = false
+    private var inset = 0
+    init {
+        setEGLContextClientVersion(3)
+        setRenderer(scene)
+        renderMode = RENDERMODE_WHEN_DIRTY
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun layoutScene(visible: Boolean, top: Int) {
+        hero = visible
+        inset = top
+        update()
+    }
+
+    private fun update() {
+        if (width == 0 || height == 0) return
+        val d = resources.displayMetrics.density
+        scene.center = (inset + 130*d) / height
+        scene.radius = if (hero) min(.18f*width,74*d)/width else 0f
+        scene.still = !ValueAnimator.areAnimatorsEnabled()
+        requestRender()
+    }
+
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        if (w<=0 || h<=0) return
+        val scale=min(1.0,sqrt(900000.0/w/h))
+        holder.setFixedSize((w*scale).toInt(),(h*scale).toInt())
+        update()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if(running)return
+        running=true
+        previous=0
+        update()
+        clock.postFrameCallback(this)
+    }
+
+    override fun onPause() {
+        running=false
+        clock.removeFrameCallback(this)
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(focused:Boolean) {
+        super.onWindowFocusChanged(focused)
+        clock.removeFrameCallback(this)
+        if(running && focused)clock.postFrameCallback(this)
+    }
+
+    override fun doFrame(ns:Long) {
+        if(!running)return
+        if(ns-previous>=32000000L) {
+            previous=ns
+            scene.still=!ValueAnimator.areAnimatorsEnabled()
+            requestRender()
+        }
+        if(!scene.still)clock.postFrameCallback(this)
+    }
+
+    private inner class Scene : Renderer {
+        @Volatile var center=.23f
+        @Volatile var radius=0f
+        @Volatile var still=false
+        private var width=0
+        private var height=0
+        private var last=0L
+        private var elapsed=0f
+        private var size=0f
+        private var program=0
+        private var frame=0
+        private var anchor=0
+        private var sky=0
+        @Volatile var target = floatArrayOf(0f,0f,.08f,.28f,.22f,0f)
+        private val current = target.clone()
+
+        override fun onSurfaceCreated(unused:GL10?, config:EGLConfig?) {
+            GL.glClearColor(.02f,.09f,.08f,1f)
+            program=GL.glCreateProgram()
+            fun attach(type:Int,text:String) {
+                val shader=GL.glCreateShader(type)
+                GL.glShaderSource(shader,text)
+                GL.glCompileShader(shader)
+                GL.glAttachShader(program,shader)
+                GL.glDeleteShader(shader)
+            }
+            attach(GL.GL_VERTEX_SHADER,"""#version 300 es
+                void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}
+            """)
+            attach(GL.GL_FRAGMENT_SHADER,context.assets.open("plasma.frag").bufferedReader().use{it.readText()})
+            GL.glLinkProgram(program)
+            val status=IntArray(1)
+            GL.glGetProgramiv(program,GL.GL_LINK_STATUS,status,0)
+            if(status[0]==0) {
+                android.util.Log.w("Understory",GL.glGetProgramInfoLog(program))
+                GL.glDeleteProgram(program)
+                program=0
+                return
+            }
+            GL.glUseProgram(program)
+            frame=GL.glGetUniformLocation(program,"frame")
+            anchor=GL.glGetUniformLocation(program,"anchor")
+            sky=GL.glGetUniformLocation(program,"sky")
+            last=0L
+        }
+
+        override fun onSurfaceChanged(unused:GL10?,w:Int,h:Int) {
+            width=w
+            height=h
+            GL.glViewport(0,0,w,h)
+        }
+
+        override fun onDrawFrame(unused:GL10?) {
+            if(program==0){GL.glClear(GL.GL_COLOR_BUFFER_BIT);return}
+            val now=System.nanoTime()
+            val dt=if(last==0L||still)0f else min(.08f,(now-last)*1e-9f)
+            last=now
+            elapsed+=dt
+            size=if(dt==0f)radius else size+(radius-size)*(1f-exp(-14f*dt))
+            GL.glUniform4f(frame,width.toFloat(),height.toFloat(),elapsed,if(size*width>3)size*width else 0f)
+            val light=target
+            for(i in current.indices)current[i]=if(dt==0f)light[i] else
+                current[i]+(light[i]-current[i])*(1f-exp(-7f*dt))
+            GL.glUniform4f(anchor,.5f,center,current[0],current[1])
+            GL.glUniform4fv(sky,1,current,2)
+            GL.glDrawArrays(GL.GL_TRIANGLES,0,3)
+        }
+    }
+}

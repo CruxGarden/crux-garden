@@ -1,3 +1,4 @@
+import { Plasma, type Light } from './Plasma';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
@@ -71,7 +72,7 @@ const message = (e: unknown) =>
   e instanceof Error && !(e instanceof TypeError)
     ? e.message
     : 'Can’t reach Home. Check that the desktop app is running.';
-function period(mode: Lighting) {
+function period(mode: Lighting): Light {
   const time = new Date();
   const hour = skyHour(mode, time.getHours() + time.getMinutes() / 60);
   return hour < 4
@@ -306,6 +307,7 @@ function App() {
         }
       }}
     >
+      <Plasma light={light} />
       {over && (
         <div className="drop-hint">
           {folder?.canCreate && !editing && !atlas && !uploading
@@ -314,7 +316,6 @@ function App() {
         </div>
       )}
       <header>
-        <img src="/mark.png" alt="" />
         <span>Crux Garden</span>
         <LightingPicker mode={mode} onChange={setMode} />
         {garden && <Connections token={key} />}
@@ -618,7 +619,7 @@ function App() {
                     </form>
                   ) : current.garden ? (
                     <div className="center">
-                      <img src="/mark.png" alt="" />
+                      <div className="presence" aria-hidden="true" />
                       <h1>{current.title}</h1>
                       {current.tags?.map((tag) => (
                         <button
