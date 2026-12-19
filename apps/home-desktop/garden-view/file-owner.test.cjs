@@ -71,6 +71,7 @@ async function setup(t, progress, client) {
     else assert.ifError(reply.error);
     if (
       op !== 'saveReceipt' &&
+      op !== 'checkCopies' &&
       op !== 'transferHistory' &&
       op !== 'folderChange' &&
       op !== 'dropboxIssue' &&
@@ -3937,4 +3938,196 @@ test('change review blocks a local edit during download even after a restart', a
   assert.equal((await inspect()).conflicts, 1);
   assert.deepEqual(cursors, [null, 'first', 'first']);
   await approve({ preserve: 1 });
+});
+
+test('source check counts only linked local versions, held ancestors and unresolved exports offline', async (t) => {
+  const changeOriginal = originalWriter(t);
+  const { client, file, page, reads, cursors } = dropboxFixture();
+  const { send, dir, approve, restart } = await setup(t, undefined, client);
+  const inspect = () => send('inspect', 0, { folder: 'dropbox' });
+  const history = (index) => send('transferHistory', 0, { index });
+  page(
+    'one',
+    [
+      file('file', 'Private.txt', 'v1'),
+      file('other', 'Other.txt', 'rain'),
+      { ...file('doc', 'Unresolved.paper', 'doc'), is_downloadable: false },
+    ],
+    true,
+  );
+  await inspect();
+  const original = await approve({ deferExports: 1 });
+  const local = original.rows.find((row) => row.title === 'Private.txt');
+  const other = original.rows.findIndex((row) => row.title === 'Other.txt');
+  await changeOriginal(dir, local.id, 'local');
+  const receipt = await history(0);
+  const selection = { index: 0, stamp: receipt.stamp };
+  assert.ok(receipt.checkable);
+  const check = (value = selection, fail = false, override = {}, signal) =>
+    send('checkCopies', 0, value, fail, override, signal);
+  const first = (await check()).copies;
+  assert.equal(first.pending, 1);
+  assert.equal(first.edited, 1);
+  assert.equal(first.more, true);
+  assert.equal(first.verified, 1);
+  assert.equal(first.verifiedBytes, 4);
+  await check(selection, true, { browser: true });
+  await check({ ...selection, stamp: 'bad' }, true);
+  await check(selection, true, { revision: 'bad' });
+  await send('checkCopies', other, selection, true);
+  await send('trash', other);
+  page('two', [file('file', 'Spring.txt', 'v2', 'abcdef12346')]);
+  await inspect();
+  await check(selection, true);
+  await approve({ preserve: 1 });
+  await restart();
+  client.account = async () => {
+    throw Error('offline');
+  };
+  await check(selection, true);
+  const older = { ...selection, index: 1 };
+  const state = (await check(older)).copies;
+  assert.equal(state.batches, 2);
+  assert.equal(state.linked, 3);
+  assert.equal(state.objects, 2);
+  assert.equal(state.more, false);
+  assert.equal(state.verified, 1);
+  assert.equal(state.held, 1);
+  assert.equal(state.edited, 1);
+  assert.equal(state.pending, 1);
+  assert.equal(state.unreadable, 0);
+  assert.equal(state.missing, 0);
+  assert.deepEqual(reads, ['id:other', 'id:file', 'id:file']);
+  assert.deepEqual(cursors, [null, 'one']);
+  assert.doesNotMatch(
+    JSON.stringify([state, receipt]),
+    /Private|Unresolved|Other|dbid|\.txt|\.paper|[a-f0-9]{64}.*[a-f0-9]{64}/,
+  );
+  assert.deepEqual((await history(1)).receipt, receipt.receipt);
+});
+test('source check verifies a restored folder offline, detects corrupt packed bytes and missing streamed media, and never repairs', async (t) => {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    source = join(base, 'folder');
+  fs.mkdirSync(source);
+  fs.mkdirSync(dir);
+  const music = Buffer.alloc(2 * 1024 ** 2, 7);
+  fs.writeFileSync(join(source, 'tune.wav'), music);
+  fs.writeFileSync(join(source, 'story.txt'), 'water');
+  const hash = (bytes) =>
+    require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const own = async (profile) => {
+    const owner = await openFiles(api, profile, undefined, undefined, true);
+    let data = await owner.request({ op: 'read' });
+    return {
+      close: () => owner.close(),
+      async send(op, value, signal) {
+        const reply = await owner.request(
+          { op, id: data.rows[0].id, revision: data.revision, value },
+          signal,
+        );
+        if (reply.rows) data = reply;
+        return reply;
+      },
+    };
+  };
+  const original = await own(dir);
+  try {
+    assert.ifError(
+      (
+        await original.send('inspect', {
+          folder: 'incoming',
+          urls: [url(source)],
+        })
+      ).error,
+    );
+    assert.ifError((await original.send('migrate')).error);
+  } finally {
+    await original.close();
+  }
+  fs.renameSync(source, source + '-gone');
+  const restored = join(base, 'restored');
+  fs.cpSync(dir, restored, { recursive: true });
+  const owner = await own(restored);
+  try {
+    const entry = await owner.send('transferHistory', { index: 0 });
+    const input = { index: 0, stamp: entry.stamp };
+    const check = async (signal) => owner.send('checkCopies', input, signal);
+    assert.ok((await check(AbortSignal.abort())).error);
+    const good = (await check()).copies;
+    assert.equal(good.verified, 2);
+    assert.equal(good.verifiedBytes, music.length + 5);
+    assert.equal(good.unreadable, 0);
+    packed(restored, hash('water'), 'wrong');
+    const movie = join(restored, 'objects', hash(music));
+    fs.renameSync(movie, movie + '.missing');
+    const damaged = (await check()).copies;
+    assert.equal(damaged.unreadable, 2);
+    assert.equal(damaged.verified, 0);
+    assert.equal(damaged.verifiedBytes, 0);
+    assert.equal(fs.existsSync(movie), false);
+    assert.equal(packed(restored, hash('water')).toString(), 'wrong');
+    assert.equal(packed(dir, hash('water')).toString(), 'water');
+    assert.equal(
+      (await owner.send('transferHistory', { index: 0 })).stamp,
+      entry.stamp,
+    );
+  } finally {
+    await owner.close();
+  }
+});
+test('source check separates two folders with identical names and content, detects lost links and reports stopped batches', async (t) => {
+  let stop = false;
+  const { source, send, base, dir, restart } = await setup(t, (done) => {
+    if (stop && done === 2) throw Error('interrupted');
+  });
+  const sibling = join(base, 'other', 'samples');
+  fs.mkdirSync(sibling, { recursive: true });
+  const inspect = (path) =>
+    send('inspect', 0, { folder: 'incoming', urls: [url(path)] });
+  const check = async (index) => {
+    const { stamp } = await send('transferHistory', 0, { index });
+    return (await send('checkCopies', 0, { index, stamp })).copies;
+  };
+  for (const folder of [source, sibling]) {
+    fs.writeFileSync(join(folder, 'a.txt'), 'same');
+    fs.writeFileSync(join(folder, 'b.txt'), 'same');
+    await inspect(folder);
+    stop = folder === sibling;
+    await send('migrate', 0, null, stop);
+    stop = false;
+  }
+  await send('cancel');
+  await restart();
+  const stopped = await check(0);
+  assert.equal(stopped.stopped, 1);
+  assert.equal(stopped.linked, 1);
+  const earlier = await check(1);
+  assert.equal(earlier.stopped, 0);
+  assert.equal(earlier.linked, 2);
+  assert.equal(earlier.batches, 1);
+  assert.equal(earlier.missing, 0);
+  // Simulate a damaged metadata restore without touching the linked bytes.
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'files.db'), { fileMustExist: true });
+  try {
+    assert.equal(
+      db
+        .prepare(
+          "UPDATE cruxes SET meta=json_remove(meta,'$.files.incoming') WHERE rowid=(SELECT min(rowid) FROM cruxes WHERE json_extract(meta,'$.files.incoming.local')=id)",
+        )
+        .run().changes,
+      1,
+    );
+  } finally {
+    db.close();
+  }
+  await restart();
+  const damaged = await check(1);
+  assert.equal(damaged.missing, 1);
+  assert.equal(damaged.linked, 1);
+  assert.equal(damaged.verified, 1);
+  assert.deepEqual(await check(0), stopped);
 });

@@ -771,7 +771,16 @@ function receipt(scope, job, stopped = false) {
   return {
     owner: activityOwner(scope),
     id: job.job,
-    report: JSON.stringify(report),
+    // Keep the opaque source binding inside the owner, even for an
+    // empty page with no imported Crux from which to recover it.
+    report: JSON.stringify({
+      ...report,
+      origin: cloud
+        ? { source: cloud.source, provider: cloud.provider ?? 'dropbox' }
+        : job.watchSource
+          ? { source: job.watchSource, provider: 'folder' }
+          : undefined,
+    }),
     exportKey: !stopped && job.receipt ? receiptKey(job) : undefined,
   };
 }
@@ -792,14 +801,17 @@ async function history(db, scope, index) {
   if (index >= Math.max(total, 1)) throw Error();
   if (!total) return { total };
   const row = await db.get(
-    'SELECT report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
+    'SELECT job,report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
     [owner, index],
   );
+  const { origin, ...receipt } = JSON.parse(row.report);
   return {
     total,
     index,
-    stamp: pageStore.digest(row.report),
-    receipt: JSON.parse(row.report),
+    stamp: pageStore.digest(row.job, row.report),
+    receipt,
+    origin,
+    checkable: !!origin,
   };
 }
 async function settle(db, scope, job, stopped = false) {

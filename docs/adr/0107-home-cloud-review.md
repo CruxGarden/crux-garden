@@ -151,6 +151,26 @@ omits source paths, account identities, cursor data and credentials.
 The owner rereads the selected receipt before export and rejects a
 changed selection or an existing filename. This export has no signature.
 
+## Offline verification by source
+
+Store the existing opaque source digest and provider type in the private
+receipt row. This lets an owner select the correct account or folder even
+after disconnecting or approving an empty page. Strip the binding before
+returning the receipt to Qt or exporting it. Accept only a retained
+receipt selected by position and a stamp over its job ID and contents.
+A caller cannot supply a source ID. Earlier receipts without that binding
+remain readable. Do not guess the source from a display name.
+
+The [local check](../../apps/home-desktop/garden-view/check-copies.cjs)
+shares the importer's visibility rules. Verify every reachable version,
+including those whose receipts have expired. Count a missing link only
+when a retained batch reports more verified copies than its surviving
+links. Keep changed content, damaged content and held versions separate.
+Return aggregate counts to the desktop. Never advance the provider,
+restore a trashed item or write a new receipt for a read-only check.
+Do not infer account completeness or use these checks as permission to
+remove the source.
+
 ## Alternatives and limits
 
 Matching on path alone mistakes replacements for edits. Matching on ID

@@ -889,7 +889,7 @@ test(
       background: true,
       revision: first.revision,
       value: {
-        folder: true,
+        folder: 'incoming',
         urls: [require('node:url').pathToFileURL(source).href],
       },
     });
@@ -905,6 +905,32 @@ test(
     const paused = await read();
     assert.equal(paused.importResult, 'migrate');
     assert.ok(paused.migration.completed < paused.migration.total);
+    send({ op: 'migrate', id, background: true, revision: paused.revision });
+    const copied = await read();
+    assert.ifError(copied.error);
+    assert.equal(copied.migration, null);
+    send({
+      op: 'transferHistory',
+      id,
+      revision: copied.revision,
+      value: { index: 0 },
+    });
+    const receipt = await read();
+    assert.equal(receipt.receipt.verified, 128);
+    const check = {
+      op: 'checkCopies',
+      id,
+      revision: copied.revision,
+      value: { index: 0, stamp: receipt.stamp },
+    };
+    send(check);
+    send({ op: 'pause', revision: copied.revision });
+    assert.match((await read()).error, /stopped/);
+    send(check);
+    const complete = await read();
+    assert.equal(complete.copies.verified, 128);
+    assert.equal(complete.importResult, undefined);
+    assert.equal(complete.revision, copied.revision);
   },
 );
 
@@ -2703,6 +2729,20 @@ test('Drive copies can be organized through paired Files and Atlas without grant
     ).status,
     403,
   );
+  const selected = await home.request({
+    op: 'transferHistory',
+    id,
+    revision: copied.revision,
+    value: { index: 0 },
+  });
+  const check = {
+    op: 'checkCopies',
+    id,
+    revision: copied.revision,
+    value: { index: 0, stamp: selected.stamp },
+  };
+  assert.equal((await call('/api/shelf', token, check)).status, 403);
+  assert.equal((await home.request(check)).copies.verified, 2);
   const after = await view();
   assert.doesNotMatch(JSON.stringify(after), forbidden);
   assert.equal(after.shelf.ids.length, 1);
@@ -3859,6 +3899,23 @@ test('transfer history keeps cloud counts private across changes, exclusions, ze
   assert.equal(report.total, 3);
   assert.equal(report.receipt.held, 2);
   assert.equal(report.receipt.deferred, 0);
+  const selection = { index: 0, stamp: report.stamp };
+  const { copies } = await request('checkCopies', selection);
+  assert.equal(copies.held, 2);
+  assert.equal(copies.skipped, 2);
+  assert.equal(copies.pending, 1);
+  assert.equal(copies.verified, 0);
+  assert.equal(copies.batches, 3);
+  assert.ok(
+    (
+      await http().post({
+        op: 'checkCopies',
+        id,
+        revision: report.revision,
+        value: selection,
+      })
+    ).status >= 400,
+  );
   assert.equal((await receipts(2)).receipt.converted, 1);
   assert.ok(
     (
@@ -3874,4 +3931,93 @@ test('transfer history keeps cloud counts private across changes, exclusions, ze
     JSON.stringify(await http().get()),
     /verifiedBytes|deferred|transferHistory/,
   );
+});
+
+test('source check yields to Atlas and web reads, stops between pages and can be rerun', async (t) => {
+  const { client, file, page, reads } =
+    require('./dropbox-fixture.cjs').dropboxFixture();
+  const stop = new AbortController();
+  let checking = false,
+    observed;
+  const pages = [];
+  const { home, get } = await session(t, {
+    dropboxClient: client,
+    progress(done, total) {
+      if (!checking) return;
+      pages.push([done, total]);
+      if (done === 0) {
+        observed = Promise.all([
+          home.navigate({ v: 1, id: 1, op: 'map', focus: id, windowed: true }),
+          home.request({ op: 'read', windowed: true, shelf: { id } }),
+          get(),
+          home.request({
+            op: 'create',
+            id,
+            revision: copied.revision,
+            value: { title: 'blocked', garden: true },
+          }),
+        ]);
+      }
+      if (done === 64) stop.abort();
+    },
+  });
+  const initial = await get(),
+    id = initial.items[0].id;
+  page(
+    'synthetic',
+    Array.from({ length: 71 }, (_, i) =>
+      file('i' + i, 'File ' + i + '.txt', 'content ' + i),
+    ),
+  );
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    revision: initial.revision,
+    value: { folder: 'dropbox' },
+  });
+  assert.ifError(plan.error);
+  const copied = await home.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+    value: {
+      approve: plan.migration.cloud.review,
+      downloadBytes: plan.migration.bytes,
+    },
+  });
+  assert.ifError(copied.error);
+  const entry = await home.request({
+    op: 'transferHistory',
+    id,
+    revision: copied.revision,
+    value: { index: 0 },
+  });
+  const request = {
+    op: 'checkCopies',
+    id,
+    revision: copied.revision,
+    value: { index: 0, stamp: entry.stamp },
+  };
+  checking = true;
+  const cancelled = await home.request(request, stop.signal);
+  checking = false;
+  assert.match(cancelled.error, /stopped/);
+  assert.equal(cancelled.copies, undefined);
+  assert.deepEqual(pages, [
+    [0, 71],
+    [64, 71],
+  ]);
+  const [map, files, web, blocked] = await observed;
+  for (const result of [map.result, files, web])
+    assert.equal(result.revision, copied.revision);
+  assert.ok(web.items.some((item) => item.title === 'File 1.txt'));
+  assert.doesNotMatch(
+    JSON.stringify(web),
+    /checkCopies|origin|verifiedBytes|synthetic/,
+  );
+  assert.ok(blocked.error);
+  const retried = await home.request(request);
+  assert.ifError(retried.error);
+  assert.equal(retried.copies.verified, 71);
+  assert.equal(reads.length, 71);
 });

@@ -842,17 +842,41 @@ async function openFiles(
     async function request(msg, signal) {
       // One private review entry per request. Never refresh the file tree,
       // invalidate a draft or resend the inventory just to page through names.
-      if (msg.op === 'transferHistory' || msg.op === 'saveReceipt') {
+      if (
+        msg.op === 'transferHistory' ||
+        msg.op === 'saveReceipt' ||
+        msg.op === 'checkCopies'
+      ) {
+        const checking = msg.op === 'checkCopies';
         const save = msg.op === 'saveReceipt';
         if (!msg.browser && msg.id === root && msg.revision === revision) {
           try {
-            const report = await migration.history(db, scope, msg.value?.index);
-            if (!save) return { revision, ...report };
+            const { origin, ...report } = await migration.history(
+              db,
+              scope,
+              msg.value?.index,
+            );
+            if (!save && !checking) return { revision, ...report };
             if (!report.receipt || msg.value.stamp !== report.stamp)
               return {
                 revision,
                 error: 'The selection changed. Reopen transfer history.',
               };
+            if (checking) {
+              if (staged || pending || !origin) throw Error();
+              const copies = await require('./check-copies.cjs').checkCopies({
+                db,
+                scope,
+                root,
+                origin,
+                store,
+                service,
+                signal,
+                progress,
+              });
+              if (msg.revision !== revision) throw Error();
+              return { revision, copies };
+            }
             if (
               path.extname(fileURLToPath(msg.value.url)).toLowerCase() !==
               '.json'
@@ -865,6 +889,13 @@ async function openFiles(
             await saveCopy(dir, msg.value.url, bytes);
             return { revision, saved: true };
           } catch {
+            if (checking)
+              return {
+                revision,
+                error: signal?.aborted
+                  ? 'Check stopped. No files changed.'
+                  : 'Could not finish checking local copies. Reopen transfer history and try again.',
+              };
             if (save)
               return {
                 revision,
@@ -1851,7 +1882,7 @@ async function serve(owner) {
         continue;
       }
       importing = msg.op === 'inspect' || msg.op === 'migrate';
-      if (msg.op === 'migrate')
+      if (msg.op === 'migrate' || msg.op === 'checkCopies')
         transfer = { revision: msg.revision, control: new AbortController() };
       response = owner
         .request(msg, transfer?.control.signal)

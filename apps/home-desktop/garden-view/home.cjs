@@ -290,7 +290,8 @@ async function startHome(
       return betweenItems(task);
     if (queue)
       return Promise.resolve({ error: 'Finish the active import first.' });
-    if (!['inspect', 'migrate'].includes(msg.op)) return run(task);
+    if (!['inspect', 'migrate', 'checkCopies'].includes(msg.op))
+      return run(task);
     return importTask(task);
   }
   function importTask(task) {

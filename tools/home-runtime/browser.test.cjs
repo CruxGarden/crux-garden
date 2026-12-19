@@ -739,6 +739,27 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
     .first()
     .waitFor();
   assert.ok((await matches.count()) >= 2);
+  const receipt = await home.request({
+    op: 'transferHistory',
+    id,
+    revision: saved.revision,
+    value: { index: 0 },
+  });
+  const { copies } = await home.request({
+    op: 'checkCopies',
+    id,
+    revision: saved.revision,
+    value: { index: 0, stamp: receipt.stamp },
+  });
+  assert.equal(copies.verified, 2);
+  assert.equal(copies.pending, 2);
+  assert.equal(copies.objects, 1);
+  assert.equal(
+    await page
+      .getByText(/Local copies|Pending exports|Check local copies/)
+      .count(),
+    0,
+  );
   const pairVisible = () =>
     files.evaluate((panel) => {
       const rows = [...panel.querySelectorAll('.row')];

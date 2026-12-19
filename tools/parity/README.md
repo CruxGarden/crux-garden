@@ -220,8 +220,9 @@ Library copy, copies the changed file into a second batch and
 verifies that the next review finds nothing new. The watch check opts in,
 revisits the folder after an edit and stops watching it. The transfer
 history check opens the latest receipt, verifies the file and byte counts,
+checks all three local versions of one original after disconnecting,
 visits an older unchanged batch and returns. It waits for each dialog to
-finish opening before sending pointer input. The separate
+finish opening and resolves changes to the layout before pointer input. The separate
 [service tests](../home-runtime/home.test.cjs) exercise the timer,
 relaunch, lost access and the HTTP boundary. The required
 target is Qt desktop. The browser Files client and mobile

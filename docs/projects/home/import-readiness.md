@@ -596,6 +596,73 @@ RSS was 292 MiB. The ordinary trial peaked at 304 MiB and verified that
 two 500-item exclusion receipts caused no additional downloads. These
 are separate local measurements with generated files.
 
+## Checking local copies offline
+
+In **Apps → Migrate → Transfer history**, open a folder check or a
+connected Drive or Dropbox receipt and choose **Check local copies**.
+You can disconnect first. The selected receipt identifies the source.
+The check covers **all linked versions** on this Home for the current
+member, including prior updates. One-time imports, web drops and older
+receipts without a source binding have no check button.
+
+| Result | What it means |
+| --- | --- |
+| Source files and versions found | Distinct source objects and their linked copies. Multiple updates can belong to one source file. |
+| Match original | The current file can be read and its bytes match the imported version. |
+| Edited locally | The current file passed an integrity check and differs from the imported version. |
+| Outside Library or in Trash | The link exists but the copy is outside the visible tree. Its bytes were skipped. |
+| Unreadable | The file, content manifest or stored bytes failed verification. Keep the source and check a separate backup. |
+| Missing links | A saved receipt counted more verified files than the number of remaining links for that batch. This comparison is limited to retained receipts. |
+| Pending exports | The current local record of provider documents requiring separate attention. |
+| Stopped batches | Retained transfers stopped early, even if a later attempt succeeded. |
+| Skipped or unavailable on last check | Observations from the latest saved batch for this source. A notice indicates if more pages remained. |
+
+**Stop check** discards a partial count. A new check starts from the
+beginning. A source outage or a failed check before a batch settles can
+leave no receipt. The local check cannot find unseen cloud items, prove
+that a provider is current or show that an independent backup will open.
+
+**Evidence.** The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs)
+copied a closed profile to another directory, disconnected its source,
+verified the restore, then detected a damaged packed file and a missing
+streamed file without repairing either. Two folders with the same name
+and content stayed separate. A removed link produced a deficit only for
+its own batch. The [service tests](../../../tools/home-runtime/home.test.cjs)
+stopped a check through the Qt pipe and repeated it successfully. Atlas
+and browser reads continued during verification. Browser and paired
+clients could not initiate a check. The [bundled browser](../../../tools/home-runtime/browser.test.cjs)
+still displayed both approved versions without exposing the check.
+
+On a Mac with the [100,000-file fixture](#drive-load-trial), the
+`--changes` trial checked 1,000 small versions of 500 simulated Drive
+files in 2.78 seconds. Peak service RSS over the trial was 367 MiB.
+After the first folder went to Trash the next check skipped those 500
+versions and verified the remaining 500. The `--limits` run reported
+50 pending exports and then zero after recovery. Each report was under
+1 KiB. Large media requires reading every visible byte. These local
+timings do not predict performance on a household media library.
+
+For a large-file run, the [streaming check](../../../tools/home-runtime/local-check-load.cjs)
+creates a 2 GiB synthetic file alongside a temporary copy of the closed
+fixture. Allow room for both the input and the stored copy.
+
+```sh
+HOME_RUNTIME="$out/kit/src/runtime" node --jitless tools/home-runtime/local-check-load.cjs "$trial"
+```
+
+The script removes only its generated input before verification. It stops
+the first check during the read and restarts from the beginning. In one
+Mac run, the check finished in 1.32 seconds and the bundled web client's
+paged shelf request returned three items in 7 ms during the read. Peak
+service RSS was 190 MiB. This zero-filled file was just written and
+likely cached. The test exercises streaming, cancellation and a concurrent
+read. It does not measure cold disk throughput or media playback.
+
+A separate diagnostic using the full `/api/files` endpoint returned
+101,025 rows in 736 ms with peak RSS of 449 MiB. Keep the bundled web app
+on `/api/shelf` and use paged requests for new clients. These measurements
+came from separate processes under different loads.
+
 ## Before trusting a complete cloud exit
 
 1. **Account for every item.** Add a persistent reconciliation of copied, shared, excluded and failed items beyond the review counts. Preserve sidecars, albums, capture dates, time zones, audio tags, playlists and recording relationships where the source provides them. Embedded tags survive byte-preserving copy. Provider-wide reconciliation and embedded tag indexing remain open.

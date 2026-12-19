@@ -69,7 +69,10 @@ public:
                 if (reply.object().contains("importResult")) {
                     importing = false;
                     migrationRevision.clear();
-                } else pending = false;
+                } else {
+                    pending = false;
+                    if (!importing) migrationRevision.clear();
+                }
                 if (!reply.isObject()) emit failed();
                 else {
                     const auto revision = reply.object()["revision"].toString();
@@ -187,12 +190,15 @@ public:
         if (background) {
             importing=true;
             if (op=="migrate") migrationRevision=request.value("revision").toString();
-        } else pending=true;
+        } else {
+            pending=true;
+            if(op=="checkCopies") migrationRevision=request.value("revision").toString();
+        }
         return true;
     }
-    // One-way control. The original migrate request still owns the only reply.
+    // One-way control. The original transfer or verification request still owns the only reply.
     Q_INVOKABLE bool pauseMigration() {
-        if (!importing || migrationRevision.isEmpty() || child.state()!=QProcess::Running) return false;
+        if ((!importing && !pending) || migrationRevision.isEmpty() || child.state()!=QProcess::Running) return false;
         const auto data=QJsonDocument(QJsonObject{{"op","pause"},{"revision",migrationRevision}})
                             .toJson(QJsonDocument::Compact)+'\n';
         return child.write(data)==data.size();

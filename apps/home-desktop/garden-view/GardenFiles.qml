@@ -287,6 +287,15 @@ Item {
     }
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
     property var activity:null
+    property var copyCheck:null
+    readonly property bool checkingCopies:busy && command==="checkCopies"
+    property string checkProgress:""
+    function verifyLocalCopies(){
+        if(!activity?.checkable || busy)return
+        checkProgress="Checking local copies…"
+        receiptNotice=""
+        apply("checkCopies",0,{index:activity.index,stamp:activity.stamp})
+    }
     property string receiptNotice:""
     function showTransfer(index) { apply("transferHistory",0,{index:index}) }
     property var exportReport:null
@@ -454,7 +463,12 @@ Item {
         target:host.navigator?null:fileSession
         function onChanged(){ui.externalChange=true}
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
-        function onProgress(done,total){ui.importStatus=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
+        function onProgress(done,total){
+            if(ui.checkingCopies){
+                ui.checkProgress=total ? "Checking "+done+" of "+total : "Checking local copies…"
+                return
+            }
+            ui.importStatus=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
         function onResult(reply) {
             if (reply.importResult) {
                 if (ui.busy) { ui.deferredImport=reply; return }
@@ -486,6 +500,14 @@ Item {
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
                 return
             }
+            if (ui.command==="checkCopies") {
+                if(!ui.activity || !review.visible)return
+                if(reply.error || reply.revision!==ui.revision)
+                    ui.receiptNotice=reply.error || "Library changed. Reopen transfer history."
+                else ui.copyCheck=reply.copies
+                review.contentItem.contentY=0
+                return
+            }
             if (ui.command==="saveReceipt") {
                 ui.receiptNotice=reply.saved?"Receipt saved":reply.error || "Couldn’t save the receipt."
                 return
@@ -497,6 +519,7 @@ Item {
                     ui.externalChange=true
                     ui.toast(reply.error || "Reopen transfer history to refresh.")
                 } else if (ui.visible) {
+                    ui.copyCheck=null
                     ui.activity=reply
                     review.contentItem.contentY=0
                     if (!review.visible) review.open()
@@ -1490,6 +1513,7 @@ Item {
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         onClosed:{
             ui.exportReport=null
+            ui.copyCheck=null
             ui.activity=null
             // A fast transfer can return a second review while this one is
             // still fading out. Recheck when the popup has actually closed.
@@ -1511,7 +1535,7 @@ Item {
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
-                text:ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                text:ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
             }
             Column {
@@ -1520,18 +1544,46 @@ Item {
                 readonly property var entry:ui.activity?.receipt
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap
-                    text:activityBody.entry ? activityBody.entry.source+"   ·   "+
+                    text:ui.checkingCopies ? ui.checkProgress :
+                         ui.copyCheck ? activityBody.entry.source+" · "+ui.copyCheck.objects+
+                            (ui.copyCheck.objects===1?" source file":" source files") :
+                         activityBody.entry ? activityBody.entry.source+"   ·   "+
                         Qt.formatDateTime(new Date(activityBody.entry.time), "MMM d, yyyy   h:mm ap") :
                         "No transfers yet. Your latest 100 batches will appear here."
                 }
+                Btn {
+                    objectName:"checkCopies"
+                    visible:!!ui.activity?.checkable
+                    enabled:!ui.offline && (!ui.busy || (ui.checkingCopies && !ui.pausing))
+                    width:parent.width
+                    text:ui.checkingCopies ? (ui.pausing?"Stopping…":"Stop check") :
+                         ui.copyCheck?"Back to receipt":"Check local copies"
+                    onClicked:{
+                        if(ui.checkingCopies)ui.pausing=fileSession.pauseMigration()
+                        else if(ui.copyCheck){ui.copyCheck=null;review.contentItem.contentY=0}
+                        else ui.verifyLocalCopies()
+                    }
+                }
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap
+                    visible:!!ui.receiptNotice; text:ui.receiptNotice
+                }
                 Rectangle {
-                    visible:!!activityBody.entry
+                    visible:!!activityBody.entry && !ui.checkingCopies
                     width:parent.width; height:figures.implicitHeight+28
                     color:ui.theme.well; radius:ui.theme.radius
                     Column {
                         id:figures; x:16; y:14; width:parent.width-32; spacing:7
                         Repeater {
                             model:{
+                                const c=ui.copyCheck
+                                if(c)return [
+                                    ["Versions found",c.linked],["Match original",c.verified],
+                                    ["Edited locally",c.edited],["Outside Library or in Trash",c.held],
+                                    ["Unreadable",c.unreadable],["Missing links",c.missing],
+                                    ["Pending exports",c.pending],["Stopped batches",c.stopped],
+                                    ["Skipped on last check",c.skipped],["Unavailable on last check",c.removed]
+                                ].filter((item,i)=>i<2 || item[1]>0)
                                 const r=activityBody.entry
                                 if(!r) return []
                                 const size=r.verifiedBytes
@@ -1554,8 +1606,14 @@ Item {
                 }
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                    visible:!!activityBody.entry
+                    visible:!!activityBody.entry && !ui.checkingCopies
                     text:{
+                        const c=ui.copyCheck
+                        if(c)return (c.missing || c.unreadable ? "Keep your originals. Check a separate backup. " : "")+
+                            (c.more?"More pages were available at the last check. ":"")+
+                            "Compared Library copies with "+c.batches+
+                            (c.batches===1?" saved receipt.":" saved receipts.")+
+                            " This checks local files only. Keep your originals until you’ve tested a backup."
                         const r=activityBody.entry
                         if(!r) return ""
                         if(r.stopped) return "Stopped early. Check the copies in Library before trying again."
@@ -1565,7 +1623,7 @@ Item {
                     }
                 }
                 Row {
-                    width:parent.width; visible:(ui.activity?.total ?? 0)>1
+                    width:parent.width; visible:!ui.copyCheck && !ui.checkingCopies && (ui.activity?.total ?? 0)>1
                     Btn {
                         id:newer; objectName:"newerTransfer"; text:"Newer"
                         enabled:!ui.busy && (ui.activity?.index ?? 0)>0; quiet:!enabled
@@ -1583,12 +1641,8 @@ Item {
                 }
                 Btn {
                     objectName:"saveReceipt"
-                    visible:!!activityBody.entry; enabled:!ui.busy && !ui.offline
+                    visible:!!activityBody.entry && !ui.copyCheck && !ui.checkingCopies; enabled:!ui.busy && !ui.offline
                     width:parent.width; text:"Save receipt"; onClicked:receiptFile.open()
-                }
-                Ink {
-                    width:parent.width; wrapMode:Text.Wrap
-                    visible:!!ui.receiptNotice; text:ui.receiptNotice
                 }
             }
             Ink {

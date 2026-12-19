@@ -795,12 +795,27 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if(!wait([&]{return readyDialog() && receipt().property("verifiedBytes").toInt()==11 &&
                         receipt().property("verified").toInt()==1;})) return 190;
     capture("MigrateReceipt.png",30);
-    if(!click(manager->findChild<QQuickItem *>("olderTransfer")) ||
+    const auto check=[&]{return ui.property("copyCheck");};
+    // Returning from a local check restores the receipt rows and resizes
+    // the centered popup. Resolve pending layout before mapping pointer hits.
+    const auto receiptClick=[&](const char *name){
+        auto *control=manager->findChild<QQuickItem *>(QString::fromLatin1(name));
+        for(auto *item=control;item;item=item->parentItem()) item->ensurePolished();
+        return click(control);
+    };
+    if(!receiptClick("checkCopies") ||
+       !wait([&]{return readyDialog() && check().isObject();})) return 194;
+    observed.insert("source-check",QJsonArray{check().property("objects").toInt(),
+        check().property("verified").toInt(),check().property("verifiedBytes").toInt()});
+    capture("MigrateLocalCopies.png",25);
+    if(!receiptClick("checkCopies") ||
+       !wait([&]{return readyDialog() && check().isNull();})) return 195;
+    if(!receiptClick("olderTransfer") ||
        !wait([&]{return readyDialog() && receipt().property("unchanged").toInt()==1 &&
                         receipt().property("verified").toInt()==0;})) return 191;
-    if(!click(manager->findChild<QQuickItem *>("newerTransfer")) ||
+    if(!receiptClick("newerTransfer") ||
        !wait([&]{return readyDialog() && receipt().property("verifiedBytes").toInt()==11;})) return 192;
-    if(!click(manager->findChild<QQuickItem *>("dismissMigration")) ||
+    if(!receiptClick("dismissMigration") ||
        !wait([&]{return idle() && !manager->property("dialogVisible").toBool();}))return 193;
     observed.insert("transfer-history",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});

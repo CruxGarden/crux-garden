@@ -349,6 +349,13 @@ new JSON file without filenames, account details or sign-in information.
 The counts describe what Home verified at the time. Keep your originals
 until you’ve checked missing items and tested a restore.
 
+To check a folder, Drive or Dropbox after disconnecting, open a recent
+receipt and choose **Check local copies**. Home reads the linked versions
+in Library, including earlier batches. It lists local edits, unreadable
+copies, missing links and pending exports separately. **Stop check**
+leaves everything untouched. Keep the original source and a separate
+backup. This local check cannot tell you what you never imported.
+
 Check the file and part counts against the download before you confirm.
 Migrate can't detect a missing archive. It merges matching folders and
 adds part numbers to clashing filenames, keeping even identical copies

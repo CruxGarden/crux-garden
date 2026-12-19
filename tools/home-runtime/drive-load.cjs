@@ -186,6 +186,23 @@ async function run(dir) {
       );
       assert.equal(activity.total, steps.indexOf(step) + 1);
       assert.equal(reads.length, before + migration.count);
+      const checkStart = performance.now();
+      const check = await home.request({
+        op: 'checkCopies',
+        id,
+        revision,
+        value: { index: 0, stamp: activity.stamp },
+      });
+      const checkMs = Math.round(performance.now() - checkStart);
+      assert.ifError(check.error);
+      const { copies } = check;
+      assert.equal(copies.linked, reads.length - (limits ? 50 : 0));
+      assert.equal(copies.held, hold ? 500 : 0);
+      assert.equal(copies.verified, copies.linked - copies.held);
+      assert.equal(copies.unreadable + copies.edited + copies.missing, 0);
+      assert.equal(copies.pending, deferred);
+      assert.equal(reads.length, before + migration.count);
+      assert.ok(JSON.stringify(check).length < 1024);
       if (step === 'list') {
         folder = result.rows.find(
           (r) => r.garden && r.title === 'Google Drive',
@@ -196,6 +213,8 @@ async function run(dir) {
         JSON.stringify({
           step,
           reviewMs,
+          checkMs,
+          checked: copies.verified,
           held: migration.incoming.held,
           copied: migration.count - deferred,
           deferred,

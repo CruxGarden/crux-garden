@@ -91,6 +91,43 @@ async function compare(db, scope, job, store, id) {
   };
 }
 
+// Run only on the Files owner's serialized command queue. The review
+// and offline verification must apply the same membership and Trash rules.
+async function buildKnown(db, scope, destination, source) {
+  await db.run(
+    `CREATE TEMP TABLE incoming_known AS
+     SELECT c.id,c.rowid imported, json_extract(c.meta,'$.files.incoming.object') object,
+       coalesce(json_extract(c.meta,'$.files.incoming.driveVersion'),json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
+       json_extract(c.meta,'$.files.job') batch,
+       coalesce(json_extract(c.meta,'$.files.incoming.pathKey'),json_extract(c.meta,'$.files.source')) path, 1 held
+     FROM cruxes c
+     WHERE c.author_id=? AND c.home_id=? AND c.kind='page'
+       AND json_extract(c.meta,'$.files.incoming.source')=?
+       AND json_extract(c.meta,'$.files.incoming.local')=c.id`,
+    [scope.authorId, scope.homeId, source],
+  );
+  const { batch } = await db.get(
+    'SELECT count(distinct batch) batch FROM temp.incoming_known',
+  );
+  if (batch) {
+    // Absence includes a trashed ancestor. Never create a fresh copy of an
+    // excluded item, even if an upstream client replaced it at the same path.
+    // Pin the traversal order. On a 100k-item profile SQLite otherwise
+    // scanned all of the owner's Cruxes for every visited parent.
+    await db.run(
+      `WITH RECURSIVE visible(id) AS (
+       SELECT ? UNION
+       SELECT c.id FROM visible v CROSS JOIN dimensions d ON d.source_id=v.id
+       CROSS JOIN cruxes c ON c.id=d.target_id
+       WHERE d.home_id=? AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL
+         AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
+     ) UPDATE temp.incoming_known SET held=0 WHERE id IN (SELECT id FROM visible)`,
+      [destination, scope.homeId, scope.authorId, scope.homeId],
+    );
+  }
+  return batch;
+}
+
 async function review(db, scope, job, remote, store) {
   const physical = await identity(job.root, true);
   const source = job.cloud?.source ?? physical;
@@ -113,42 +150,12 @@ async function review(db, scope, job, remote, store) {
     await db.run(
       'CREATE TEMP TABLE incoming_seen(object TEXT PRIMARY KEY) WITHOUT ROWID',
     );
-    await db.run(
-      `CREATE TEMP TABLE incoming_known AS
-     SELECT c.id,c.rowid imported, json_extract(c.meta,'$.files.incoming.object') object,
-       coalesce(json_extract(c.meta,'$.files.incoming.driveVersion'),json_extract(c.meta,'$.files.incoming.dropboxHash'),json_extract(c.meta,'$.files.sha256')) version,
-       json_extract(c.meta,'$.files.job') batch,
-       coalesce(json_extract(c.meta,'$.files.incoming.pathKey'),json_extract(c.meta,'$.files.source')) path, 1 held
-     FROM cruxes c
-     WHERE c.author_id=? AND c.home_id=? AND c.kind='page'
-       AND json_extract(c.meta,'$.files.incoming.source')=?
-       AND json_extract(c.meta,'$.files.incoming.local')=c.id`,
-      [scope.authorId, scope.homeId, source],
-    );
+    const batch = await buildKnown(db, scope, job.destination, source);
+    counts.initial = batch === 0;
     await db.run(
       'CREATE INDEX temp.incoming_object ON incoming_known(object,version)',
     );
     await db.run('CREATE INDEX temp.incoming_path ON incoming_known(path)');
-    const { batch } = await db.get(
-      'SELECT count(distinct batch) batch FROM temp.incoming_known',
-    );
-    if (batch) {
-      counts.initial = false;
-      // Absence includes a trashed ancestor. Never create a fresh copy of an
-      // excluded item, even if an upstream client replaced it at the same path.
-      // Pin the traversal order. On a 100k-item profile SQLite otherwise
-      // scanned all of the owner's Cruxes for every visited parent.
-      await db.run(
-        `WITH RECURSIVE visible(id) AS (
-       SELECT ? UNION
-       SELECT c.id FROM visible v CROSS JOIN dimensions d ON d.source_id=v.id
-       CROSS JOIN cruxes c ON c.id=d.target_id
-       WHERE d.home_id=? AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL
-         AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
-     ) UPDATE temp.incoming_known SET held=0 WHERE id IN (SELECT id FROM visible)`,
-        [job.destination, scope.homeId, scope.authorId, scope.homeId],
-      );
-    }
     // The next provider page may reveal a move of an excluded original
     // onto a name that looks new today. Never silently copy such candidates.
     const reviewNew =
@@ -356,4 +363,4 @@ function watcher(db, scope, settings, scan) {
   };
 }
 
-module.exports = { identity, review, recheck, watcher };
+module.exports = { buildKnown, identity, review, recheck, watcher };

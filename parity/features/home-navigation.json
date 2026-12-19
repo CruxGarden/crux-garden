@@ -131,6 +131,14 @@
       "test": "change-review",
       "expect": "Compare a changed source file with the previous Library copy, including its name, size and local edit status, before copying.",
       "expected": true
+    },
+    {
+      "id": "AC-home-navigation-15",
+      "level": "ui",
+      "require": ["desktop"],
+      "test": "source-check",
+      "expect": "After stopping folder checks, open a receipt, verify all three linked local versions of one source file offline and return to history.",
+      "expected": [1, 3, 25]
     }
   ]
 }
