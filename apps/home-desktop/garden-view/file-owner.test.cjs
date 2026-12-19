@@ -1159,3 +1159,52 @@ test('Atlas keeps the last page reachable even with 10,000 siblings', () => {
   );
   assert.equal(map.branch('root', 10000).window.start, 0);
 });
+
+test('Atlas pages across child and Graft boundaries and reuses only the current search', () => {
+  const { indexMap } = require('./map-window.cjs');
+  const nodes = [
+    { id: 'home', title: 'Home' },
+    { id: 'folder', title: 'Folder', parentId: 'home' },
+  ];
+  const edges = [];
+  for (let i = 0; i < 200; i++) {
+    nodes.push({
+      id: String(i),
+      title: (i % 4 === 0 ? 'Aurora ' : 'Other ') + i,
+      parentId: i < 167 ? 'folder' : 'home',
+    });
+    if (i >= 166) edges.push({ src: 'folder', dst: String(i), type: 'graft' });
+  }
+  edges.push(
+    { src: 'home', dst: 'folder', type: 'graft' },
+    { src: '167', dst: 'folder', type: 'graft' },
+  );
+  const map = indexMap({ nodes, edges });
+  const all = [];
+  for (let start = 0; start < 200; start += 24) {
+    const page = map.branch('folder', start);
+    assert.equal(page.window.total, 200);
+    assert.equal(
+      page.nodes.reduce((sum, n) => sum + n.folded + 1, 0),
+      202,
+    );
+    all.push(...page.window.ids);
+  }
+  assert.deepEqual(
+    all,
+    Array.from({ length: 200 }, (_, i) => String(i)),
+  );
+  assert.equal(map.search('Aurora', 0).total, 50);
+  assert.deepEqual(
+    map.search(' aurora ', 48).items.map((hit) => hit.id),
+    // Breadth-first order visits Home's direct children before Folder's.
+    ['160', '164'],
+  );
+  assert.equal(map.search('Other', 0).total, 150);
+  assert.equal(map.search('missing', 48).total, 0);
+  assert.equal(map.search('Aurora', 999).start, 0);
+  const ordered = map
+    .search('Aurora', 0)
+    .items.concat(map.search('Aurora', 24).items);
+  assert.deepEqual(map.search('Aurora', 21).items, ordered.slice(21, 45));
+});

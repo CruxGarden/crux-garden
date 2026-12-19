@@ -4,18 +4,16 @@ const pageSize = 24;
 const contextBudget = 144;
 
 function indexMap({ nodes, edges }) {
-  const entries = new Map(
-    nodes.map((node) => [
-      node.id,
-      {
-        node,
-        name: node.title.toLowerCase(),
-        children: [],
-        extras: [],
-        size: 1,
-      },
-    ]),
-  );
+  const entries = new Map();
+  for (const node of nodes) {
+    entries.set(node.id, {
+      node,
+      name: node.title.toLowerCase(),
+      children: [],
+      extras: [],
+      size: 1,
+    });
+  }
   const root = nodes[0].id;
   for (const item of entries.values()) {
     const parent = entries.get(item.node.parentId);
@@ -35,25 +33,59 @@ function indexMap({ nodes, edges }) {
     entries.get(e.src).extras.push(e);
     entries.get(e.dst).extras.push(e);
   }
-  const row = (item) => ({ ...item.node, descendants: item.size - 1 });
-  function page(items, offset) {
-    const start =
-      Number.isSafeInteger(offset) && offset >= 0 && offset < items.length
-        ? offset
-        : 0;
-    return {
-      start,
-      total: items.length,
-      items: items.slice(start, start + pageSize),
-    };
+  // A Graft to an existing child or parent is still drawn, but must not
+  // duplicate a row in the rail. Only linked entries need a separate list.
+  for (const item of order) {
+    if (!item.extras.length) continue;
+    const peers = new Set();
+    for (const { src, dst } of item.extras) {
+      const peer = entries.get(src === item.node.id ? dst : src);
+      if (
+        peer.node.id !== item.node.parentId &&
+        peer.node.parentId !== item.node.id
+      )
+        peers.add(peer);
+    }
+    item.peers = [...peers];
   }
+  const startOf = (offset, total) =>
+    Number.isSafeInteger(offset) && offset >= 0 && offset < total ? offset : 0;
+  // This index lives for one authorized revision. Retain a position per page
+  // for just the active query, never a second array of all matching rows.
+  let previous;
   function search(text, offset) {
     const q = text.trim().toLowerCase();
-    const hits = page(q ? order.filter((e) => e.name.includes(q)) : [], offset);
+    if (previous?.q !== q) {
+      const starts = [];
+      let total = 0;
+      if (q) {
+        for (let i = 0; i < order.length; i++) {
+          if (!order[i].name.includes(q)) continue;
+          if (total % pageSize === 0) starts.push(i);
+          total++;
+        }
+      }
+      previous = { q, total, starts };
+    }
+    const { total, starts } = previous;
+    const start = startOf(offset, total);
+    const items = [];
+    const limit = Math.min(pageSize, total - start);
+    let skip = start % pageSize;
+    for (
+      let i = starts[Math.floor(start / pageSize)] ?? order.length;
+      i < order.length && items.length < limit;
+      i++
+    ) {
+      if (!order[i].name.includes(q)) continue;
+      if (skip > 0) skip--;
+      else items.push(order[i]);
+    }
     return {
-      ...hits,
+      total,
+      start,
       query: text,
-      items: hits.items.map(({ node }) => {
+      items: items.map(({ node }) => {
         const path = [];
         for (
           let p = entries.get(node.parentId);
@@ -83,17 +115,25 @@ function indexMap({ nodes, edges }) {
       for (const e of chain.reverse()) selected.set(e.node.id, e);
     }
     include(focus);
-    const others = new Set(focus.children);
-    for (const edge of focus.extras)
-      others.add(entries.get(edge.src === id ? edge.dst : edge.src));
-    others.delete(entries.get(focus.node.parentId));
-    const slice = page([...others], offset);
+    // Seek directly into the children followed by any cross-branch links.
+    const parent = entries.get(focus.node.parentId);
+    const peers = focus.peers ?? [];
+    const total = focus.children.length + peers.length;
+    const start = startOf(offset, total);
+    const items = focus.children.slice(start, start + pageSize);
+    if (items.length < pageSize && peers.length) {
+      const from = Math.max(0, start - focus.children.length);
+      items.push(...peers.slice(from, from + pageSize - items.length));
+    }
 
     // Preserve a stable overview across pages when the siblings fit. Otherwise
     // the selected page has priority over the surrounding branches.
-    const visible =
-      others.size + selected.size <= contextBudget ? others : slice.items;
-    for (const e of visible) include(e);
+    if (total + selected.size <= contextBudget) {
+      for (const child of focus.children) include(child);
+      for (const peer of peers) include(peer);
+    } else {
+      for (const item of items) include(item);
+    }
     // Breadth first, in rounds so the first big folder cannot swallow the view.
     const nearby =
       focus.children.length > pageSize
@@ -110,7 +150,6 @@ function indexMap({ nodes, edges }) {
       }
       if (!added) break;
     }
-    const parent = entries.get(focus.node.parentId);
     if (parent && parent.children.length <= 12)
       for (const sibling of parent.children) {
         if (selected.size >= contextBudget) break;
@@ -118,14 +157,20 @@ function indexMap({ nodes, edges }) {
       }
     const links = new Set(),
       result = [];
+    // Subtract visible subtrees instead of walking each hidden child.
     const shown = [];
+    const shownById = new Map();
     for (const entry of selected.values()) {
       const { node } = entry;
-      const folded = entry.children.reduce(
-        (n, c) => n + (selected.has(c.node.id) ? 0 : c.size),
-        0,
-      );
-      shown.push({ ...row(entry), folded });
+      const record = {
+        ...node,
+        descendants: entry.size - 1,
+        folded: entry.size - 1,
+      };
+      shown.push(record);
+      shownById.set(node.id, record);
+      // include() always adds the ancestor chain before the child.
+      if (node.parentId) shownById.get(node.parentId).folded -= entry.size;
       if (node.parentId)
         result.push({
           src: node.parentId,
@@ -142,9 +187,9 @@ function indexMap({ nodes, edges }) {
       window: {
         focus: focus.node.id,
         count: entries.size,
-        start: slice.start,
-        total: slice.total,
-        ids: slice.items.map((e) => e.node.id),
+        start,
+        total,
+        ids: items.map((e) => e.node.id),
       },
     };
   }
