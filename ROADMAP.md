@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Cloud AI setup proposal.** See [Cloud AI setup](ROADMAP.md#cloud-ai-setup). Daniel wants an option that requires no personal API key. Offer account sign-in and explicit cloud opt-in while preserving local operation. The hosted inference work in the earlier desktop stack is a starting point. Qt integration, limits and live service availability still need verification.
+
 **December 19 · Faster date search.** See [owner measurements](docs/projects/home/import-readiness.md#search-after-timestamp-projection). The Home service now keeps original modification times and file roles in its authorized temporary Atlas table. Global `year:1986` fell from 126.44 to 6.29 ms median at 100K and from 2,381.53 to 112.64 ms at 1M. At 100K a year with 100K matches took 20.89 ms. First open and rename showed no clear regression.
 
 **Next.** Stay on Qt. Verify local addresses and breadcrumbs, privacy and revocation during inspection and history, independent panes, views and input before Parity. Global million-row filters still exceed 100 ms before paint. The million-row trial shares original bytes and does not change the 250K admission limit. Leave merges, releases and live accounts to Daniel.
@@ -794,6 +796,17 @@ Start from the [original cloud workflows](https://github.com/CruxGarden/crux-gar
 | 2 | Google Drive and Dropbox | Reuse the existing account flows. Prototype [Drive change tokens](https://developers.google.com/workspace/drive/api/guides/manage-changes) and [Dropbox folder cursors](https://developers.dropbox.com/detecting-changes-guide) with polling before webhooks. Qualify renewals, shared scopes and native document conversion separately. |
 | 3 | OneDrive and S3 | Evaluate [Microsoft Graph delta](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0) and periodic S3 inventory comparison. Surface storage class and transfer cost. |
 | 4 | Photos and specialist collections | Test PhotoKit on Mac only with permission. Use downloaded exports for complete historical Google Photos collections. The [Photos API changes](https://developers.google.com/photos/support/updates) limit broad library access. Picker selections cannot be sold as an unattended full-library feed. Prioritize additional formats by actual household trials. |
+
+## Cloud AI setup
+
+**Product preference, December 19.** Someone installing Home should be able to ask Gyro for cloud assistance without obtaining a developer key. Keep the [local and offline guarantees](docs/projects/home/README.md). This is a proposed flow for Qt and paired clients. The earlier subscriber inference implementation needs a compatibility and live readiness check.
+
+1. Leave local navigation, storage and manual operation available without signing in. Respect AI Off and local-only choices in the service, even after account connection or a failed local request.
+2. Offer **Sign in to Crux Garden** and a separate **Enable cloud AI** choice per person. Show what the account includes, remaining allowance and what happens at the limit. Avoid unexpected charges. The hosted service checks entitlement and usage and holds provider credentials. Ship no shared provider key in Home.
+3. Keep file selection, Atlas search and tool execution on Home under the acting person's permissions. Before sending private content, identify the recipient and selected excerpts or attachments. Require permission and offer cancellation. Pairing a device must never grant other household members access to a person's files or AI allowance.
+4. Keep personal provider keys optional. Investigate direct provider sign-in only where the provider permits this use. Treat consumer subscription portability as a separate question.
+
+Verify first use, denial, quota exhaustion, sign-out and device revocation with fake providers. Check that unselected files and local-only requests never reach the provider. Confirm the production entitlement path separately before offering it to users.
 
 ## Remote access to Home
 

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 19 · Cloud AI setup proposal.** See [Cloud AI setup](ROADMAP.md#cloud-ai-setup). Daniel wants an option that requires no personal API key. Offer account sign-in and explicit cloud opt-in while preserving local operation. The hosted inference work in the earlier desktop stack is a starting point. Qt integration, limits and live service availability still need verification.
+
 **December 19 · Faster date search.** See [owner measurements](docs/projects/home/import-readiness.md#search-after-timestamp-projection). The Home service now keeps original modification times and file roles in its authorized temporary Atlas table. Global `year:1986` fell from 126.44 to 6.29 ms median at 100K and from 2,381.53 to 112.64 ms at 1M. At 100K a year with 100K matches took 20.89 ms. First open and rename showed no clear regression.
 
 **Checks.** New York, UTC and Kathmandu date tests, 173 service tests, both 2,000-photo journeys, the offscreen device run, ad hoc macOS package, root gate and 31 desktop Python tests passed. At 100K sampled combined RSS peaked at 406 MiB and CPU at 92%. Branch changes averaged 119.67 swaps/s with two intervals over 16.67 ms. All 40 initial title searches reached a swap within 100 ms. Two later searches took over 200 ms through debounce on the locked Mac. Focused performance remains unverified.
