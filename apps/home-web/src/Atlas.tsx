@@ -35,7 +35,12 @@ type Props = {
   back?: () => void;
   token: string;
   selected: string;
-  results?: { title: string; items: Node[] };
+  results?: {
+    title: string;
+    items: Node[];
+    shelf?: { start: number; total: number; limit: number };
+    page: (start: number, group: number) => void;
+  };
   revision: string;
   open: (id: string) => void;
   search: (tag: string) => void;
@@ -55,11 +60,11 @@ export function Atlas({
   const { meta, spatial, group: requested } = graph;
   const focus = graph.focus ?? selected;
   const inspect = (meta: boolean) => project({ meta });
-  const page = (group: number) => project({ group });
   const setSpatial = (spatial: boolean) => project({ spatial });
   // A filter is a temporary center. Clicking through follows the real
   // relationships and Back returns to this search without moving any files.
   const matches = !graph.focus ? results : undefined;
+  const offset = matches?.shelf?.start ?? 0;
   const params = new URLSearchParams({ id: focus, start: String(requested) });
   const { data: branch, recovery } = useHomeRead<Branch>(
     matches ? undefined : '/api/atlas?' + params,
@@ -77,13 +82,13 @@ export function Atlas({
         window: {
           focus: 'search',
           ids: matches.items.map((item) => item.id),
-          start: 0,
-          total: matches.items.length,
+          start: offset,
+          total: matches.shelf?.total ?? matches.items.length,
         },
         detail: {
           id: 'search',
           title: matches.title,
-          children: matches.items.length,
+          children: matches.shelf?.total ?? matches.items.length,
           tags: [],
         },
       }
@@ -104,7 +109,19 @@ export function Atlas({
   );
   const extra = context.filter((id) => !range.ids.includes(id));
   // Another client may have removed the last page while we were away.
-  const start = requested < range.total ? requested : 0;
+  const start = offset + requested < range.total ? offset + requested : offset;
+  // Store the group within the Files page so browser Back can restore both.
+  // Ordinary Atlas branches already accept an absolute connection offset.
+  const page = (position: number) => {
+    if (matches?.shelf) {
+      const base = position - (position % matches.shelf.limit);
+      if (base !== offset) {
+        matches.page(base, position - base);
+        return;
+      }
+    }
+    project({ group: position - offset });
+  };
   const section = range.start + range.ids.length;
   const group = range.ids.slice(
     Math.max(0, start - range.start),
@@ -140,7 +157,7 @@ export function Atlas({
           <dt>Kind</dt>
           <dd>
             {matches
-              ? 'Search results on this page'
+              ? 'Search results'
               : item.version
                 ? 'Version'
                 : item.garden

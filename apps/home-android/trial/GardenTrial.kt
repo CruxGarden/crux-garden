@@ -414,8 +414,7 @@ class GardenTrial : Activity() {
         liveId=data.getString("focus")
         if(mode=="Files")lastFile=liveId
         at=data.optJSONObject("shelf")?.optInt("start")?:0
-        val count = if(data.has("detail"))data.getJSONArray("items").length()-1
-                    else data.optJSONObject("shelf")?.optJSONArray("ids")?.length() ?: 0
+        val count=data.optJSONObject("shelf")?.optJSONArray("ids")?.length() ?: 0
         group=if(liveId==id && at==start && restoreGroup<count)restoreGroup else 0
         filter=query;liveMode=mode;snapshot=data
         if(follow)remember(previous)
@@ -637,7 +636,6 @@ class GardenTrial : Activity() {
             val results=data.optJSONObject("shelf")?.getJSONArray("ids")
             val byId=all.associateBy{it.id}
             val children=when{
-                detail!=null -> all.drop(1)
                 results!=null -> (0 until results.length()).mapNotNull{byId[results.getString(it)]}
                 else -> all.filter{it.parent==item.id}
             }
@@ -676,12 +674,17 @@ class GardenTrial : Activity() {
             gap()
             if(liveMode=="Graph"){
                 val center=if(filter.isEmpty())item else GardenItem("search",filter,null,true,emptyList())
-                page.addView(neighborhood(center,children.drop(group).take(6)){next->
+                val visible=children.drop(group).take(6)
+                val parent=if(detail!=null) item.parent?.let{byId[it]} else null
+                val near=if(parent!=null && parent !in visible) listOf(parent)+visible else visible
+                page.addView(neighborhood(center,near){next->
                     if(!pending && next!=center) exchange{readLive(next.id,mode="Graph",follow=true)}
                     else if(!pending && detail!=null){liveMode="Meta";showLive()}
                 },full,dp(436))
-                if(group>0)control("Previous group"){group-=6;showLive()}
-                if(group+6<children.size)control("Next group"){group+=6;showLive()}
+                data.optJSONObject("shelf")?.let { shelf ->
+                    val total=shelf.getInt("total")
+                    if(total>6)page.addView(graphPager(total,shelf.getInt("limit")),full,wrap)
+                }
             }else{
                 detail?.let{meta->
                     val kind=when {
@@ -747,7 +750,7 @@ class GardenTrial : Activity() {
             }
             data.optJSONObject("shelf")?.let{p->
                 if(!p.isNull("notice"))page.addView(label(p.getString("notice"),16))
-                if(liveMode!="Meta" && (item.garden || liveMode=="Graph" || filter.isNotEmpty())){
+                if(liveMode=="Files" && (item.garden || filter.isNotEmpty())){
                     val step=p.getInt("limit")
                     if(at>0)control("Previous"){exchange{readLive(item.id,maxOf(0,at-step),filter,liveMode)}}
                     if(at+step<p.getInt("total"))control("Next"){exchange{readLive(item.id,at+step,filter,liveMode)}}
@@ -755,6 +758,47 @@ class GardenTrial : Activity() {
             }
         }
         mount()
+    }
+
+    // The parent is context. Only owner results count toward the range.
+    private fun graphPager(total:Int,limit:Int):View {
+        val first=at+group
+        val last=(total-1)/6*6
+        fun jump(offset:Int) {
+            if(pending || offset !in 0 until total)return
+            val start=offset-offset%limit
+            if(at==start){group=offset-start;showLive()}
+            else exchange{readLive(liveId,start,filter,"Graph",restoreGroup=offset-start)}
+        }
+        fun arrow(glyph:String,name:String,target:Int)=pill(glyph){jump(target)}.apply {
+            textSize=28f
+            setPadding(0,0,0,0)
+            background=Plasma.fill(style.rest,dp(24).toFloat())
+            contentDescription=name
+            isEnabled=target in 0 until total
+            if(!isEnabled)visibility=View.INVISIBLE
+        }
+        val range="${first+1}–${minOf(first+6,total)} of $total"
+        return row().apply {
+            addView(arrow("‹","Previous group",first-6),dp(48),dp(48))
+            addView(label("$range  ⌄",16).apply {
+                gravity=Gravity.CENTER
+                stateDescription=range
+                action("Jump to group"){
+                    if(!pending)PopupMenu(context,this).apply {
+                        fun choice(name:String,target:Int){
+                            menu.add(name).setOnMenuItemClickListener{jump(target);true}
+                        }
+                        if(first>0)choice("First group",0)
+                        if(first>limit)choice("Back $limit",first-limit)
+                        if(first+limit<last)choice("Forward $limit",first+limit)
+                        if(first<last)choice("Last group",last)
+                        show()
+                    }
+                }
+            },LinearLayout.LayoutParams(0,dp(48),1f))
+            addView(arrow("›","Next group",first+6),dp(48),dp(48))
+        }
     }
 
     /** One hop, with a distinct line for references across branches. */

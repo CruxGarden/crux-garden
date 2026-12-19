@@ -355,13 +355,18 @@ and rotation before claiming touch or frame-rate parity.
 ### Check Atlas return navigation
 
 Use the connected trials above with a disposable owner. Open Observatory,
-choose Graph, go to the next group, select Trail 7 and open Meta. Back
-should show Trail 7 in the second group. Another Back returns to Library.
+choose Graph, go to the next group, select Trail 7 and open Meta. Choose
+Open in Files, follow #mist and choose Graph. The range counts all 98
+matches. Tap the range and choose Last group. Expect Wind 98, then Wind 96
+after Previous group, then Wind 98 after Next group. Back twice should
+restore Meta. The next Back should show Trail 7 in its original group.
+Another Back returns to Library.
 After tagging Dewdrop, follow its pearl from #dawn and open Meta, then
 Files. Going back twice should restore Meta and then the tag graph.
 
-The [browser test](../home-runtime/browser.test.cjs) also shrinks a search
-while Files is open. Returning should show current results. Searches stay
+The [browser test](../home-runtime/browser.test.cjs) follows a 108-item
+search across the 96-item boundary in both directions, returns to the same
+group after inspecting an item and shrinks a search while Files is open. Returning should show current results. Searches stay
 in memory and disappear on reload. The browser can retain the Files ID.
 The [large Qt trial](../../apps/home-desktop/tests/AtlasImport.h) follows a
 tag member, goes back and forward, and checks the first identity on a

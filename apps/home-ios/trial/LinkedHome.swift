@@ -154,7 +154,6 @@ private struct Shelf: Decodable {
   let detail: Detail?
   var current: Row? { items.first { $0.id == focus } ?? items.first }
   var results: [Row] {
-    if detail != nil { return Array(items.dropFirst()) }
     guard let shelf else { return items.filter { $0.parent == current?.id } }
     let byId = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
     return shelf.ids.compactMap { byId[$0] }
@@ -506,6 +505,48 @@ struct LinkedHome: View {
       }
     }
   }
+  // The service returns 24 connections or 96 search hits. Page through
+  // either in groups of six, keeping the parent outside the count.
+  private func jump(_ offset: Int, in page: Shelf.Page) {
+    guard !busy, offset >= 0, offset < page.total else { return }
+    let start = offset - offset % page.limit
+    if start == page.start {
+      graphStart = offset - start
+    } else if let data {
+      browse(data.focus, start, query, 1, group: offset - start)
+    }
+  }
+
+  @ViewBuilder private func graphPager(_ page: Shelf.Page) -> some View {
+    let first = page.start + graphStart
+    let last = (page.total - 1) / 6 * 6
+    let range = "\(first + 1)–\(min(first + 6, page.total)) of \(page.total)"
+    HStack {
+      Button { jump(first - 6, in: page) } label: { Image(systemName: "chevron.left") }
+        .accessibilityLabel("Previous group").disabled(first == 0)
+      Spacer(minLength: 0)
+      Menu {
+        if first > 0 { Button("First group") { jump(0, in: page) } }
+        if first > page.limit {
+          Button("Back \(page.limit)") { jump(first - page.limit, in: page) }
+        }
+        if first + page.limit < last {
+          Button("Forward \(page.limit)") { jump(first + page.limit, in: page) }
+        }
+        if first < last { Button("Last group") { jump(last, in: page) } }
+      } label: {
+        HStack(spacing: 6) {
+          Text(range).monospacedDigit()
+          Image(systemName: "chevron.down").font(.caption)
+        }.frame(minHeight: 44)
+      }.buttonStyle(.plain).foregroundStyle(ink)
+        .accessibilityLabel("Jump to group").accessibilityValue(range)
+      Spacer(minLength: 0)
+      Button { jump(first + 6, in: page) } label: { Image(systemName: "chevron.right") }
+        .accessibilityLabel("Next group").disabled(first >= last)
+    }.disabled(busy)
+  }
+
   @ViewBuilder private func files(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let bin {
       recovery(bin)
@@ -556,13 +597,15 @@ struct LinkedHome: View {
         }
       }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
       if mode == 1 {
-        let near = data.results
+        let parent = data.detail == nil ? nil : data.items.first { $0.id == item.parent }
+        let visible = Array(data.results.dropFirst(graphStart).prefix(6))
+        let near = [parent].compactMap { $0 }.filter { row in !visible.contains { $0.id == row.id } } + visible
         let center =
           query.isEmpty
           ? item.pearl
           : GardenItem(id: "search", title: query, parent: nil, garden: true, links: [])
         PearlGraph(
-          current: center, neighbors: Array(near.dropFirst(graphStart).prefix(6)).map(\.pearl),
+          current: center, neighbors: near.map(\.pearl),
           select: { browse($0, 0, "", 1, follow: true) },
           inspect: {
             if !query.isEmpty {
@@ -574,14 +617,11 @@ struct LinkedHome: View {
             }
           }, style: style
         ).id(graphStart).frame(height: 430).buttonStyle(.plain)
-        HStack {
-          if graphStart > 0 { Button("Previous group") { graphStart -= 6 } }
-          if graphStart + 6 < near.count { Button("Next group") { graphStart += 6 } }
-        }
+        if let page = data.shelf, page.total > 6 { graphPager(page) }
       } else {
         content(data, item)
       }
-      if let page = data.shelf, mode != 2, item.garden || !query.isEmpty || mode == 1 {
+      if let page = data.shelf, mode == 0, item.garden || !query.isEmpty {
         if let hint = page.notice { Text(hint) }
         HStack {
           if page.start > 0 {

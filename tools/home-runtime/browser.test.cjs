@@ -360,7 +360,7 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   assert.ifError(copy.error);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
   page.setDefaultTimeout(7000);
   let posts = 0;
   page.on('request', (r) => {
@@ -402,6 +402,33 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.getByText('Trash is empty.').waitFor();
   await press('Done');
+  // Enough search results for two Files pages. Atlas should count all
+  // matches and let the next group cross the 96-item API boundary.
+  const find = page.getByRole('searchbox', { name: 'Search Files' });
+  await find.fill('Entry');
+  await page.getByText('1–96 of 108', { exact: true }).waitFor();
+  await press('Atlas');
+  const graph = page.getByRole('region', { name: 'Atlas', exact: true });
+  await graph.getByText('1–6 of 108', { exact: true }).waitFor();
+  const skip = async (name, range) => {
+    await graph.getByRole('button', { name, exact: true }).click();
+    await graph.getByText(range, { exact: true }).waitFor();
+  };
+  for (let i = 6; i <= 96; i += 6)
+    await skip('Next', i + 1 + '–' + (i + 6) + ' of 108');
+  const member = graph.locator('.sky button[title]').first();
+  const identity = await member.getAttribute('title');
+  await skip('Previous', '91–96 of 108');
+  await skip('Next', '97–102 of 108');
+  assert.equal(await member.getAttribute('title'), identity);
+  await member.click();
+  await graph.getByRole('heading', { name: identity, exact: true }).waitFor();
+  await page.goBack();
+  await graph.getByText('97–102 of 108', { exact: true }).waitFor();
+  assert.equal(await member.getAttribute('title'), identity);
+  await press('Atlas');
+  await find.fill('');
+  await page.getByText('Still water', { exact: true }).waitFor();
   assert.equal(posts, writes);
   await page.route('**/api/shelf*', (r) => r.fulfill({ status: 401 }));
   await page

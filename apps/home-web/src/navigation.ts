@@ -73,7 +73,8 @@ export function useHomeNavigation() {
     ...current,
     select,
     setAtlas: (atlas: boolean) => navigate({ ...current, atlas }),
-    page: (start: number) => navigate({ ...current, start, graph }),
+    page: (start: number, group = 0) =>
+      navigate({ ...current, start, graph: { ...graph, group } }),
     search: (query: string, follow = false) =>
       navigate({ ...current, query, start: 0, graph }, follow),
     project: (change: Partial<Projection>, follow = false) =>

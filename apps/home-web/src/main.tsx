@@ -468,7 +468,11 @@ function App() {
                     graph.focus,
                     graph.group,
                   ])}
-                  results={term ? { title: term, items: children } : undefined}
+                  results={
+                    term
+                      ? { title: term, items: children, shelf, page }
+                      : undefined
+                  }
                   token={key!}
                   revision={garden.revision}
                   selected={current.id}

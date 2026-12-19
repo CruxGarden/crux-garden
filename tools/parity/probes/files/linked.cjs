@@ -45,14 +45,22 @@ async function main() {
       text: '',
     });
     let revision = folder.revision;
-    for (let i = 1; i <= 7; i++) {
-      ({ revision } = await api('shelf', {
+    // Cross both the 24-connection Atlas page and the 96-hit search page.
+    for (let i = 1; i <= 98; i++) {
+      const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
         garden: false,
         revision,
-        title: 'Trail ' + i,
+        title: i <= 7 ? 'Trail ' + i : 'Wind ' + String(i).padStart(2, '0'),
         text: 'Observation ' + i,
+      });
+      ({ revision } = await api('shelf', {
+        op: 'syncTags',
+        id: entry.focus,
+        parent: folder.focus,
+        revision: entry.revision,
+        text: 'mist',
       }));
     }
     // Only the isolated test process observes the phone's first read. Once
