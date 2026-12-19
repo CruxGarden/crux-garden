@@ -4940,3 +4940,95 @@ test('source reviews limit persisted diagnostics and reject stale or malformed p
   await finish(false);
   assert.equal(reviews.summary(current)[0].unsaved, true);
 });
+test('a large Atlas resumes title indexing and never reuses an invalid snapshot', async (t) => {
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const file = join(temp(t), 'index.db');
+  const { LocalGraphRuntime } = require(api);
+  let db = await LocalGraphRuntime.create(file);
+  t.after(() => db.close());
+  const home = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    authorId: settings['cruxgarden:local:authorId'],
+    homeId: home,
+  };
+  const shell = await installHome(db, scope, home, settings);
+  const add = async (id, parent, title, folder = false) =>
+    db.createCrux({
+      ...scope,
+      id,
+      slug: id,
+      gardenId: parent,
+      title,
+      kind: folder ? 'garden' : 'page',
+      meta: folder ? {} : { files: { file: 'original' } },
+    });
+  const uuid = require('node:crypto').randomUUID;
+  const album = uuid(),
+    photo = uuid();
+  await add(album, shell.filesRoot, 'My photos', true);
+  await add(photo, album, 'Beach.csv');
+  const open = async () => atlasPages(db, scope, shell, undefined, true, true);
+  let atlas = await open();
+  const count = atlas.count;
+  assert.equal(await atlas.indexSlice(), false);
+  assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);
+  const before = (await db.get('SELECT max(rowid) n FROM cruxes')).n;
+  const nested = uuid(),
+    other = uuid();
+  await add(nested, album, 'Nested', true);
+  await add(other, nested, 'Beach 2.csv');
+  assert.equal(await db.get('SELECT * FROM home_atlas_cache'), undefined);
+  assert.equal(
+    await atlas.update([{ op: 'migrate' }], album, { firstNewRow: before }),
+    true,
+  );
+  assert.equal((await atlas.searchWindow('type:file', 0)).total, 2);
+  assert.equal((await atlas.detail(album)).descendants, 3);
+  const indexed = async () =>
+    (await db.get('SELECT seq FROM home_atlas_progress')).seq;
+  const partial = await indexed();
+  await db.close();
+  db = await LocalGraphRuntime.open(file);
+  atlas = await open();
+  assert.equal(await indexed(), partial);
+  assert.equal(atlas.count, count + 2);
+  assert.equal((await atlas.searchWindow('Beach', 0)).total, 2);
+  assert.ok((await indexed()) > partial);
+  await db.run('UPDATE cruxes SET title=? WHERE id=?', ['Lagoon.txt', photo]);
+  assert.equal(await atlas.update([{ op: 'rename', id: photo }], photo), true);
+  atlas = await open();
+  assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);
+  assert.equal((await atlas.searchWindow('type:csv', 0)).total, 1);
+  assert.equal((await atlas.searchWindow('Lagoon', 0)).items[0].id, photo);
+  // Simulate a graph write followed by process exit before the index update.
+  await db.setCruxTrashed(album, true);
+  await db.close();
+  db = await LocalGraphRuntime.open(file);
+  atlas = await open();
+  assert.equal(await atlas.visible(photo), false);
+  assert.equal((await atlas.searchWindow('type:file', 0)).total, 0);
+  assert.equal((await atlas.searchWindow('Beach', 0)).total, 0);
+  await db.setCruxTrashed(album, false);
+  atlas = await open();
+  assert.equal(await atlas.visible(other), true);
+  await db.run('DROP TRIGGER atlas_changed_dimensions_DELETE');
+  await db.run("DELETE FROM dimensions WHERE target_id=? AND type='garden'", [
+    nested,
+  ]);
+  atlas = await open();
+  assert.equal(await atlas.visible(other), false);
+  assert.equal((await atlas.searchWindow('type:file', 0)).total, 1);
+  const denied = await atlasPages(
+    db,
+    { ...scope, authorId: uuid() },
+    shell,
+    undefined,
+    true,
+  );
+  assert.equal(await denied.visible(photo), false);
+  assert.equal((await denied.searchWindow('Lagoon', 0)).total, 0);
+});

@@ -291,7 +291,11 @@ async function startHome(
     });
   }
   function request(msg, signal) {
-    const task = () => owner.request(msg, signal);
+    const task = async () => {
+      const reply = await owner.request(msg, signal);
+      scheduleIndex();
+      return reply;
+    };
     if (
       msg.op === 'read' ||
       msg.op === 'edit' ||
@@ -582,6 +586,29 @@ async function startHome(
     await owner.close();
     throw e;
   }
+  // Yield to interaction between bounded FTS inserts. Only the owner ever
+  // writes SQLite, so importing, closing and navigation keep their order.
+  let closedIndex = false;
+  let wake;
+  function scheduleIndex() {
+    if (closedIndex || wake) return;
+    wake = setTimeout(async () => {
+      try {
+        if (!queue && !uploading && !(await run(() => owner.indexSlice()))) {
+          wake = undefined;
+          return;
+        }
+      } catch {
+        // A title search retries the same atomic slice on demand.
+        wake = undefined;
+        return;
+      }
+      wake = undefined;
+      scheduleIndex();
+    }, 12);
+    wake.unref();
+  }
+  scheduleIndex();
   const checkChanges = async () => {
     if (!queue && !uploading && (await owner.pollChanges())) changed();
   };
@@ -610,6 +637,8 @@ async function startHome(
     },
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
+      closedIndex = true;
+      clearTimeout(wake);
       clearInterval(timer);
       connection?.disconnect();
       driveConnection?.disconnect();

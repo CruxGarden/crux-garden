@@ -9,7 +9,7 @@ const limit = 96;
 function filesPage(db, scope, shell, prefs, store, atlas) {
   const root = shell.filesRoot,
     builtin = [...shell.builtins.keys()];
-  let cached, total, notice;
+  let cached, total, notice, direct, typeFilter;
   async function note(id) {
     const expected = await db.fileContentHead(id);
     const result = await db.readFileContent(
@@ -21,7 +21,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
   async function list(input = {}) {
     const focus = typeof input.id === 'string' ? input.id : root;
     const current = await db.get(
-      'SELECT id,parent,garden FROM temp.atlas_nodes WHERE id=? AND version=0',
+      'SELECT id,parent,garden FROM atlas_nodes WHERE id=? AND version=0',
       [focus],
     );
     const id =
@@ -46,8 +46,16 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     if (cached !== key) {
       cached = undefined;
       notice = undefined;
+      direct = false;
+      // A return to a global file type should only read the anchored page.
+      // Retain full Atlas hits for every compound, sorted or customized shelf.
+      const naturalOrder = !Object.values(prefs).some((p) => p.order != null);
+      typeFilter =
+        !trash && !favorites && !collection && !sort && naturalOrder
+          ? await atlas.originalFilter(query)
+          : undefined;
       const refined = advanced(query) && !trash;
-      if (refined) {
+      if (refined && !typeFilter) {
         const hits = await atlas.search(query, 0);
         if (hits.progress) return { progress: hits.progress };
         notice =
@@ -61,12 +69,15 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         'CREATE TEMP TABLE files_results(pos INTEGER PRIMARY KEY,id TEXT,parent TEXT,trashed INTEGER)',
       );
       // Trash shows only the outermost deleted row under a visible parent.
-      if (trash) {
+      if (typeFilter) {
+        direct = true;
+        total = typeFilter.total;
+      } else if (trash) {
         total = (
           await db.run(
             `INSERT INTO temp.files_results(id,parent,trashed)
        SELECT c.id,d.source_id,1 FROM cruxes c JOIN dimensions d ON d.target_id=c.id
-       JOIN temp.atlas_nodes a ON a.id=d.source_id AND a.garden=1
+       JOIN atlas_nodes a ON a.id=d.source_id AND a.garden=1
        WHERE c.author_id=? AND c.home_id=? AND d.home_id=? AND c.deleted IS NOT NULL
        AND c.kind IN ('garden','page') AND d.deleted IS NULL AND d.type='garden' AND d.kind='membership'
        AND c.id NOT IN (SELECT value FROM json_each(?)) ORDER BY c.rowid`,
@@ -77,7 +88,6 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         // Keep user ordering and JS Unicode case folding. Only retain matches in
         // SQLite, and fetch descriptions/notes on demand.
         // Layout and favorite preferences do not change unfiltered order.
-        const naturalOrder = !Object.values(prefs).some((p) => p.order != null);
         const simple = !filtered && !sort && naturalOrder;
         if (
           query &&
@@ -87,41 +97,52 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
           naturalOrder &&
           (refined ||
             query.startsWith('#') ||
-            !(await db.get(
-              'SELECT 1 FROM temp.atlas_nodes WHERE note=1 LIMIT 1',
-            )))
+            !(await db.get('SELECT 1 FROM atlas_nodes WHERE note=1 LIMIT 1')))
         ) {
           // The common imports-only case can share Atlas's literal title
           // index. Notes also match body text and need the richer filter.
-          if (!refined) await atlas.search(input.query, 0);
+          if (!refined) {
+            const hits = await atlas.search(input.query, 0);
+            if (hits.progress) return { progress: hits.progress };
+          }
           total = (
             await db.run(
               `INSERT INTO temp.files_results(id,parent,trashed)
-            SELECT n.id,n.parent,0 FROM temp.atlas_hits h JOIN temp.atlas_nodes n ON n.seq=h.seq
+            SELECT n.id,n.parent,0 FROM temp.atlas_hits h JOIN atlas_nodes n ON n.seq=h.seq
             WHERE n.version=0 AND n.id NOT IN (SELECT value FROM json_each(?)) ORDER BY h.pos`,
               [builtin],
             )
           ).changes;
         } else if (simple) {
-          total = (
-            await db.run(
-              `INSERT INTO temp.files_results(id,parent,trashed)
-         SELECT id,parent,0 FROM temp.atlas_nodes WHERE parent=? AND version=0
-         AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY seq`,
-              [folder, builtin],
-            )
-          ).changes;
+          // A non-system folder has only user children. Use its stored
+          // count and read one slice instead of copying every sibling.
+          direct = true;
+          total = shell.builtins.has(folder)
+            ? (
+                await db.get(
+                  'SELECT count(*) n FROM atlas_nodes WHERE parent=? AND version=0 AND id NOT IN (SELECT value FROM json_each(?))',
+                  [folder, builtin],
+                )
+              ).n
+            : ((
+                await db.get('SELECT children FROM atlas_summary WHERE id=?', [
+                  folder,
+                ])
+              )?.children ?? 0);
         } else {
           await db.run('DROP TABLE IF EXISTS temp.files_filtered');
           await db.run(
             'CREATE TEMP TABLE files_filtered(seq INTEGER PRIMARY KEY,id TEXT,parent TEXT,title TEXT,rank INTEGER)',
           );
           const byTag = query.startsWith('#') || refined;
-          if (query && !refined) await atlas.search(query, 0);
+          if (query && !refined) {
+            const hits = await atlas.search(query, 0);
+            if (hits.progress) return { progress: hits.progress };
+          }
           let after = 0;
           for (;;) {
             const part = await db.all(
-              `SELECT seq,id,parent,title,note FROM temp.atlas_nodes
+              `SELECT seq,id,parent,title,note FROM atlas_nodes
            WHERE seq>? AND version=0 AND id NOT IN (SELECT value FROM json_each(?))
            ${byTag ? 'AND seq IN (SELECT seq FROM temp.atlas_hits)' : query ? 'AND (note=1 OR seq IN (SELECT seq FROM temp.atlas_hits))' : ''}
            ${filtered ? '' : 'AND parent=?'} ORDER BY seq LIMIT 512`,
@@ -175,18 +196,56 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       input.locate === true && !filtered && !trash && id !== folder
         ? [id]
         : visitAnchors(input.anchors);
-    if (anchors.length) {
-      const hit = await db.get(
-        `SELECT r.pos FROM temp.files_results r JOIN json_each(?) a ON a.value=r.id
-         ORDER BY a.key LIMIT 1`,
-        [anchors],
+    let page;
+    if (direct) {
+      const system = shell.builtins.has(folder);
+      const source = typeFilter?.source ?? 'atlas_nodes';
+      const hasChild =
+        typeFilter?.where ??
+        (system
+          ? 'parent=? AND version=0 AND id NOT IN (SELECT value FROM json_each(?))'
+          : 'parent=?');
+      const args = typeFilter?.args ?? (system ? [folder, builtin] : [folder]);
+      for (const anchor of anchors) {
+        const match = await db.get(
+          `SELECT seq FROM atlas_nodes WHERE id=? AND ${hasChild}`,
+          [anchor, ...args],
+        );
+        if (!match) continue;
+        // Count from the nearer end of a global type index. A stale
+        // anchor was rejected above, so the match itself consumes one row.
+        const fromEnd = typeFilter && match.seq > atlas.count / 2;
+        const { n } = await db.get(
+          `SELECT count(*) n FROM ${source} WHERE ${hasChild} AND seq${fromEnd ? '>' : '<'}?`,
+          [...args, match.seq],
+        );
+        const pos = fromEnd ? total - 1 - n : n;
+        start = Math.floor(pos / limit) * limit;
+        break;
+      }
+      const size = Math.min(limit, total - start);
+      const tail = total - start - size;
+      const reverse = tail < start;
+      page = await db.all(
+        `SELECT id,parent,0 trashed FROM ${source} WHERE ${hasChild}
+        ORDER BY seq ${reverse ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?`,
+        [...args, size, reverse ? tail : start],
       );
-      if (hit) start = Math.floor((hit.pos - 1) / limit) * limit;
+      if (reverse) page.reverse();
+    } else {
+      if (anchors.length) {
+        const hit = await db.get(
+          `SELECT r.pos FROM temp.files_results r JOIN json_each(?) a ON a.value=r.id
+         ORDER BY a.key LIMIT 1`,
+          [anchors],
+        );
+        if (hit) start = Math.floor((hit.pos - 1) / limit) * limit;
+      }
+      page = await db.all(
+        'SELECT id,parent,trashed FROM temp.files_results WHERE pos>? ORDER BY pos LIMIT ?',
+        [start, limit],
+      );
     }
-    const page = await db.all(
-      'SELECT id,parent,trashed FROM temp.files_results WHERE pos>? ORDER BY pos LIMIT ?',
-      [start, limit],
-    );
     const wanted = [
       root,
       id,
@@ -194,8 +253,8 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     ];
     const chain = await db.all(
       `WITH RECURSIVE path(id) AS (
-     SELECT value FROM json_each(?) UNION SELECT a.parent FROM path p JOIN temp.atlas_nodes a ON a.id=p.id WHERE a.id<>? AND a.parent IS NOT NULL
-   ) SELECT a.id,a.parent,0 trashed FROM path p JOIN temp.atlas_nodes a ON a.id=p.id ORDER BY a.seq`,
+     SELECT value FROM json_each(?) UNION SELECT a.parent FROM path p JOIN atlas_nodes a ON a.id=p.id WHERE a.id<>? AND a.parent IS NOT NULL
+   ) SELECT a.id,a.parent,0 trashed FROM path p JOIN atlas_nodes a ON a.id=p.id ORDER BY a.seq`,
       [wanted, root],
     );
     chain.push(...page.filter((r) => r.trashed));
@@ -203,7 +262,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     if (chain[0]?.id !== root) throw Error('Invalid Files root.');
     const raw = await db.all(
       `SELECT c.id,c.title,c.description,c.kind,c.meta,coalesce(s.children,0) children
-     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=j.value LEFT JOIN temp.atlas_summary s ON s.id=c.id
+     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=j.value LEFT JOIN atlas_summary s ON s.id=c.id
      WHERE c.author_id=? AND c.home_id=?`,
       [[...order.keys()], scope.authorId, scope.homeId],
     );

@@ -32,9 +32,7 @@ function filters(query) {
   for (const part of query.split(/\s+/)) {
     if (!part) continue;
     if (part.startsWith('#')) {
-      conditions.push(
-        'n.seq IN (SELECT seq FROM temp.atlas_tags WHERE label=?)',
-      );
+      conditions.push('n.seq IN (SELECT seq FROM atlas_tags WHERE label=?)');
       args.push(part.slice(1));
     } else if (part.startsWith('type:')) {
       const kind = fileKind(part.slice(5));
@@ -77,7 +75,7 @@ function filters(query) {
     const phrase = title.join(' ');
     if (Array.from(phrase).length >= 3) {
       conditions.push(
-        'n.seq IN (SELECT rowid FROM temp.atlas_names WHERE atlas_names MATCH ?)',
+        'n.seq IN (SELECT rowid FROM atlas_names WHERE atlas_names MATCH ?)',
       );
       args.push('"' + phrase.replaceAll('"', '""') + '"');
     } else {
@@ -113,7 +111,7 @@ function contentSearch(db, manifest) {
     // Restrict candidates before inspecting any content or reporting progress.
     const scope = scoped ? ' AND n.parent IN temp.atlas_folders' : '';
     const source = body ? ' JOIN cruxes c ON c.id=n.id' : '';
-    const from = `FROM temp.atlas_nodes n${source} WHERE ${where}${scope}`;
+    const from = `FROM atlas_nodes n${source} WHERE ${where}${scope}`;
     if (!body) {
       const result = await db.run(
         `INSERT INTO temp.${results}(seq) SELECT n.seq ` +
@@ -135,14 +133,14 @@ function contentSearch(db, manifest) {
     // Cache reads are matched in SQLite. Do not send file bodies to the UI.
     await db.run(
       `INSERT INTO temp.${results}(seq)
-      SELECT a.seq FROM temp.${candidates} a JOIN temp.atlas_nodes n ON n.seq=a.seq
+      SELECT a.seq FROM temp.${candidates} a JOIN atlas_nodes n ON n.seq=a.seq
       JOIN file_content_heads f ON f.crux_id=n.id JOIN temp.library_text t ON t.id=n.id AND t.root=f.root
       WHERE instr(t.body,?)>0`,
       [body],
     );
     await db.run(`DELETE FROM temp.${candidates} WHERE seq IN (
       SELECT n.seq FROM temp.library_text t JOIN file_content_heads f ON f.crux_id=t.id AND f.root=t.root
-      JOIN temp.atlas_nodes n ON n.id=t.id)`);
+      JOIN atlas_nodes n ON n.id=t.id)`);
     const { remaining } = await db.get(
       `SELECT count(*) remaining FROM temp.${candidates}`,
     );
@@ -163,7 +161,7 @@ function contentSearch(db, manifest) {
     while (scan.done < scan.amount && performance.now() < until) {
       const batch = await db.all(
         `SELECT n.id,n.seq,n.note,f.root
-        FROM temp.${candidates} a CROSS JOIN temp.atlas_nodes n ON n.seq=a.seq LEFT JOIN file_content_heads f ON f.crux_id=n.id
+        FROM temp.${candidates} a CROSS JOIN atlas_nodes n ON n.seq=a.seq LEFT JOIN file_content_heads f ON f.crux_id=n.id
         WHERE a.seq>? ORDER BY a.seq LIMIT 256`,
         [scan.last],
       );

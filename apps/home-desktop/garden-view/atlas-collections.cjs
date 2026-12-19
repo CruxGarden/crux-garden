@@ -101,7 +101,7 @@ function atlasCollections(db, { homeId, authorId }) {
       if (
         batch &&
         (await db.get(
-          `SELECT 1 FROM json_each(?) j LEFT JOIN temp.atlas_nodes a
+          `SELECT 1 FROM json_each(?) j LEFT JOIN atlas_nodes a
           ON a.id=j.value WHERE a.id IS NULL LIMIT 1`,
           [ids],
         ))
@@ -137,7 +137,7 @@ function atlasCollections(db, { homeId, authorId }) {
     );
     if (!info) return;
     // Walk only this set. Even the count and anchor rank exclude lost access.
-    const source = `FROM home_atlas_members m CROSS JOIN temp.atlas_nodes a ON a.id=m.crux_id`;
+    const source = `FROM home_atlas_members m CROSS JOIN atlas_nodes a ON a.id=m.crux_id`;
     const where = ' WHERE m.collection_id=? AND m.deleted IS NULL';
     const current =
       !!cruxId &&
@@ -169,7 +169,7 @@ function atlasCollections(db, { homeId, authorId }) {
     if (start >= total) start = pageOf(Math.max(0, total - 1));
     const items = await db.all(
       `SELECT a.id,a.title,p.title AS location ${source}
-      LEFT JOIN temp.atlas_nodes p ON p.id=a.parent ${match} ORDER BY m.seq LIMIT ? OFFSET ?`,
+      LEFT JOIN atlas_nodes p ON p.id=a.parent ${match} ORDER BY m.seq LIMIT ? OFFSET ?`,
       [...args, limit, start],
     );
     return { collection: info, current, items, start, total };

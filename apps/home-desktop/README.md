@@ -505,8 +505,7 @@ reserves new identities.
 
 Use test copies. **Import folder** walks an entire tree. **Import files**
 accepts up to 500 individual files from one directory. The current review
-limits are 256 GiB per file and 1 TiB per job. Resume checks the entire source but skips writing matching blocks. The desktop profile counts
-up to 250,000 entries including the Files root, folders and Trash. Empty
+limits are 256 GiB per file and 1 TiB per job. Resume checks the entire source but skips writing matching blocks. Each review or recursive copy can cover up to 250,000 entries. Existing entries no longer reduce that budget. Split larger imports into separate selections and leave room for local indexes and backups. Empty
 folders, links, attributes, resource forks and permissions are outside this
 preview. Folder import skips dot-prefixed entries before descending into them.
 A skipped folder counts once. Individual files can be selected explicitly. Use a local
@@ -690,6 +689,8 @@ node_modules/.bin/esbuild "$tests/atlas-scale.cjs" --bundle --platform=node --ou
   done
 )
 ```
+
+For extended stress checks, continue in ascending order with 3200000, 6400000 and 10000000. Leave ample space for the database, index, journal and builds. Stop before free space reaches 12 GB. Measure the first service open after growing the fixture separately from subsequent opens. Use `node --jitless bench.cjs "$copy" "$count" --type-pages` twice **before** the Qt run to capture both. Use `--append-trial` only on a separate, closed disposable copy after all measurements. That test adds 1,000 generated documents through the importer and verifies concurrent reads, pause, restart, resume and a second reopen. It changes the expected counts.
 
 The optional `--atlas-after-startup` logs a missed opening deadline and keeps checking for recovery. A successful exit in that mode only says the later interactions completed. Omit it to fail on the initial deadline. The standard check begins after 1.8 seconds of display warmup. The app's own navigation timer is unchanged. Exits 115 and 116 can indicate an obscured window with no frame swaps. Check the log and rerun that size before expanding.
 

@@ -1,6 +1,6 @@
 # Can Home hold a personal media library?
 
-**Desktop engineering report · December 18, 2026 · Apple M3 Pro · APFS**
+**Desktop engineering report · December 19, 2026 · Apple M3 Pro · APFS**
 
 **Ready for supervised imports from local folders. Keep the original library.** We verified complete copies of photos, video, audio and documents. We have yet to demonstrate that a household can move a multi-terabyte cloud account into Home, recover from a drive failure and safely retire the source.
 
@@ -10,7 +10,7 @@ Count original files separately from folders, Trash, metadata and versions. A pe
 
 | Measure | Current desktop guard | Next release test | Long-term design target |
 |---|---|---|---|
-| Inventory | 250,000 entries including folders, Files root and Trash | 200,000 files plus 25,000 folders and 25,000 other entries including the root | 1 million live files plus separate headroom for folders, history and Trash |
+| Inventory | 250,000 entries per review or recursive copy | Multiple successive jobs over 250,000 total entries, including interrupted imports | 1 million live files plus separate headroom for folders, history and Trash |
 | Total original bytes | Constrained by disk space | 2 TB across successive imports | 12 TB minimum tested collection, larger where disk space permits |
 | One selection | 1 TiB per job, or up to 500 individually picked files within that byte limit | A full 1 TiB folder, including a very wide directory | One selection spanning the collection, checkpointed in smaller jobs |
 | Single file | 256 GiB allowed | Verify 4, 32, 128 and 256 GiB, plus clean rejection above the limit | At least 256 GiB, with restart within long files |
@@ -31,11 +31,11 @@ To evaluate the 95% goal, count whole proposed imports **before** applying admis
 
 [Apple offers up to 12 TB](https://support.apple.com/en-us/108047), [OneDrive supports 250 GB files](https://support.microsoft.com/en-us/onedrive/restrictions-and-limitations-in-onedrive-and-sharepoint), and [Google Drive allows some files up to 5 TB](https://support.google.com/drive/answer/37603?hl=en). These limits help size stress tests. They say little about typical usage.
 
-An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 MB, 10,000 audio files at 20 MB and 40,000 documents at 1 MB has **178,000 originals totaling 1.92 TB**. A sidecar for every photo would put that household above the current entry limit. An external drive, a home server or several source accounts make much larger collections plausible.
+An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 MB, 10,000 audio files at 20 MB and 40,000 documents at 1 MB has **178,000 originals totaling 1.92 TB**. A sidecar for every photo would put that household above the single review limit. An external drive, a home server or several source accounts make much larger collections plausible.
 
 ## Atlas navigation at scale
 
-**December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the initial trial measured interaction after a timeout and recovery. A [later trial](#indexed-atlas-file-types) opened on its first attempt. Keep the 250,000-entry admission limit while we validate real imports, writes, restart, recovery and slower hardware.
+**December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the initial trial measured interaction after a timeout and recovery. A [later trial](#indexed-atlas-file-types) opened on its first attempt. The later [persistent index trial](#persistent-atlas-indexes) replaces the whole-library guard with a per-operation budget. Real imports, recovery and slower hardware still need further validation.
 
 [Repeat the test](../../../apps/home-desktop/README.md#scaling-atlas-navigation) with the Release Qt build. The 100K seed was an actual import of generated documents. Each additional tree added distinct Crux IDs, membership edges and file heads pointing to the same immutable originals. The fixture keeps 10,000 children in the widest folder, a small set of tags, and similar titles across trees. It bypasses the importer for the extra trees. No personal content was used.
 
@@ -61,6 +61,38 @@ An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 
 - The bundled Node probe uses the same local API under `--jitless`. Each p95 covers 100 distinct pages in the 10K folder without Qt, transport or rendering. In all six runs the sampled Atlas page contained 28 nodes and about 10.5 kB. The API caps the window at 144 nodes. Files pages request 96 entries. The desktop also checked the last page, tags, search, Back, keyboard focus and scroll position. The branch figure uses ten visits. Title searches include debounce and returned 9% of the file count and one result respectively.
 - macOS `ps` sampled the Qt process and its direct service child roughly every quarter second. CPU uses the change in cumulative CPU time over both motion segments and the view switch. 100% is one core. RSS is resident memory. The simultaneous peak can differ from the sum of the individual peaks. Shared pages may count twice. Filesystem caches, graphics memory, temporary disk use and the rest of the OS are outside this estimate.
 - FPS counts Qt frame swaps during eight branch changes and approximately seven seconds per mode with pan or orbit, zoom and dragging. Frame gaps include occasional misses. The averages do not guarantee uninterrupted 60 FPS. Early 100K and 200K captures lost frame swaps. Those were repeated with the display kept awake. At 800K with a separate test suite running, launch took about 9.7 s and 3D averaged 119.7 FPS. The table uses the repeat after that suite finished.
+
+### Persistent Atlas indexes
+
+**December 19, 2026.** Large desktop libraries now reuse an [owner-scoped index](../../adr/0109-atlas-index.md). The standard per-library ceiling has been replaced by a limit of 250,000 entries per review or recursive copy. This does not certify arbitrary library sizes. Include headroom for derived data and backups. With 10M files, the trial metadata database grew from 15.0 GB before indexing to 17.83 GB. Contents are separate.
+
+**Local service.** On the M3 Pro we timed fresh Node 22 processes with JIT disabled and a 128 MiB old-space limit. SQLite and other native memory are outside that limit. The first process had to construct an index. The second could use both the index and the OS file cache. These are individual launches with concurrent builds, test work or other host load. No Qt rendering is included.
+
+| File records | Build s | Build CPU s | Reopen ms | First map ms after reopen | Atlas page p95 ms | Files page p95 ms | Reopened peak RSS MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 3.2M | 28.26 | 20.04 | 126.63 | 2.13 | 0.74 | 1.41 | 143 |
+| 6.4M | 96.21 | 45.45 | 152.73 | 2.9 | 0.73 | 1.89 | 133 |
+| 10M | 134.45 | 74.48 | 154.8 | 2.92 | 0.74 | 1.76 | 134 |
+
+Each set of 100 pages moves by 96 in the same 10K-child folder. At 10M the first map accounted for 10,102,313 identities with 28 nodes and 10,486 bytes. The first search for a common title on a new index took another 22.97 seconds to finish title indexing in the direct probe. With that index available the slowest of five calls took 192 ms. Warm page timings do not represent a first search, a complex Files filter or a restore in the middle of a long result. The app schedules title indexing in chunks of 4,096 and reports progress. Building the base index still blocks the first open or a forced rebuild.
+
+The probes above call the map directly. Initial Qt testing exposed a separate Home route that scanned the library even though it requested four children. On the 6.4M fixture the first route took 18.25 seconds. With the same route and authorization checks but children paged from the projection it took 51 ms on a later run. Host load differed. Include the normal route in future checks.
+
+**During transfer.** In a separate 3.2M copy, the real importer added 1,000 new small documents and a folder. We paused after the first 500 documents, reopened, resumed, then reopened again and checked the counts and title lookup. Ten reads at progress checkpoints saw the correct pre-transfer membership for each leg in 0.20–1.55 ms. The two import legs took 5.85 and 8.61 seconds with a reported peak of 175 MiB. These reads measure API response between writes, not worst-case waiting during a write.
+
+**Limits of the trial.** The only original seed is the 100,000-file import. Additional entries share bytes. Above 1.6M, generated UUIDs use a batch prefix to limit random writes during fixture creation. Test deep trees, extremely wide directories, complex permissions, many links, long-running imports, slower disks and low-memory computers before setting support limits. Measure navigation with an active window. Keep 1M as the target, 5M as a stretch and 10M as a stress case.
+
+**Installed Release Qt, 1920 × 1080.** The first run failed to recover row 43 in 700 ms after opening a CSV file in the 6.4M and 10M trials. Files was rematerializing the filtered shelf on Back. Global original-file types in natural order can now read the matching page directly. Compound searches still use the full hit table. The unchanged check requires the same identity, row, pixel offset, focus, and next arrow action.
+
+| Records | Launch to Atlas s | Qt + child peak MiB | Motion CPU % of one core, Qt + child | 3D swaps/s | 2D swaps/s | 3D and 2D p95 gaps ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 3.2M | 3.6 | 340 | 24.7 + 0.2 | 119.851 | 120.003 | 9.85542 and 10.0241 |
+| 6.4M | 3.56 | 345 | 26.1 + 0.3 | 119.987 | 119.994 | 9.80337 and 9.75479 |
+| 10M | 3.34 | 345 | 27.3 + 0.3 | 119.833 | 120.007 | 9.89692 and 9.69833 |
+
+Launch includes 1.8 seconds of display warmup. The screen was locked, with inactive, exposed windows and other processes running, including concurrent test work. Frame swaps describe short animations. They cannot establish sustained performance on a TV or low-end computer. The 10M trial had one 3D interval above 16.67 ms and none in 2D. The 10M service probe also tested returning to the last file from a different shelf. Counting from the end reduced median last-page anchor time across five calls from 434 ms to 0.92 ms for all files, and from 103 ms to 1.29 ms for CSV.
+
+Two separate 10M Qt trials measured input through the first frame with a correct result and count. Of 40 file-type changes, 39 met 100 ms. The slowest CSV took 114 ms. Of 40 title changes, 39 met 100 ms. The slowest broad search took 250 ms. Repeats can reuse counts. Do not extrapolate these warm results to unseen queries. The next priority is to show the first useful results before the final count when necessary.
 
 ### Files graph labels
 

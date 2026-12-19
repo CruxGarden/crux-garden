@@ -1,0 +1,94 @@
+// The graph and its rebuildable index share the owner's SQLite file. A graph
+// write invalidates the seal in that very transaction. A crash, older client
+// or failed refresh can therefore cost a rebuild, never a stale permission.
+const tables = [
+  'atlas_names',
+  'atlas_slots',
+  'atlas_summary',
+  'atlas_links',
+  'atlas_tags',
+  'atlas_nodes',
+];
+const guards = new Map();
+for (const table of ['cruxes', 'dimensions'])
+  for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
+    const name = 'atlas_changed_' + table + '_' + event;
+    guards.set(
+      name,
+      `CREATE TRIGGER ${name} AFTER ${event} ON ${table} BEGIN DELETE FROM home_atlas_cache; END`,
+    );
+  }
+
+async function prepareCache(db, persistent, scope, builtins) {
+  const schema = persistent ? 'main' : 'temp';
+  for (const table of [
+    ...tables,
+    'atlas_folders',
+    'atlas_hits',
+    'atlas_hits_second',
+    'library_candidates',
+    'library_candidates_second',
+  ])
+    await db.run('DROP TABLE IF EXISTS temp.' + table);
+  if (!persistent) return { schema };
+  const key = JSON.stringify([1, scope.authorId, scope.homeId, builtins]);
+  await db.run(
+    'CREATE TABLE IF NOT EXISTS home_atlas_cache(id INTEGER PRIMARY KEY, owner TEXT, nodes INTEGER, originals INTEGER)',
+  );
+  const definitions = new Map(
+    (
+      await db.all(
+        "SELECT name,sql FROM sqlite_schema WHERE name GLOB 'atlas_*'",
+      )
+    ).map((r) => [r.name, r.sql]),
+  );
+  const intact = [...guards].every(
+    ([name, sql]) => definitions.get(name) === sql,
+  );
+  const saved =
+    intact &&
+    !!(await db.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='home_atlas_progress'",
+    )) &&
+    definitions.has('atlas_progress_step') &&
+    tables.every((name) => definitions.has(name)) &&
+    (await db.get(
+      'SELECT nodes,originals FROM home_atlas_cache WHERE id=1 AND owner=?',
+      [key],
+    ));
+  if (!saved) {
+    await db.run('DELETE FROM home_atlas_cache');
+    for (const [name, sql] of guards) {
+      if (definitions.get(name) === sql) continue;
+      await db.run('DROP TRIGGER IF EXISTS ' + name);
+      await db.run(sql);
+    }
+    await db.run('DROP TABLE IF EXISTS home_atlas_progress');
+    for (const table of tables)
+      await db.run('DROP TABLE IF EXISTS main.' + table);
+  }
+  return {
+    schema,
+    saved,
+    async startTitles() {
+      // Each slice and its cursor commit in one SQLite statement.
+      await db.run('CREATE TABLE home_atlas_progress(seq INTEGER NOT NULL)');
+      await db.run('INSERT INTO home_atlas_progress VALUES(0)');
+      await db.run(`CREATE TRIGGER atlas_progress_step AFTER UPDATE ON home_atlas_progress BEGIN
+        INSERT INTO atlas_names(rowid,title)
+        SELECT seq,title FROM atlas_nodes WHERE seq>OLD.seq AND seq<=NEW.seq ORDER BY seq;
+      END`);
+    },
+    async seal(nodes, originals) {
+      await db.run('INSERT OR REPLACE INTO home_atlas_cache VALUES(1,?,?,?)', [
+        key,
+        nodes,
+        originals,
+      ]);
+    },
+    async invalidate() {
+      await db.run('DELETE FROM home_atlas_cache');
+    },
+  };
+}
+module.exports = { prepareCache };

@@ -96,7 +96,8 @@ async function openFiles(
     driveConnection ? driveConnection.client : providedDrive;
   const currentDropbox = () =>
     connection ? connection.client : providedDropbox;
-  // The profile location can vary for isolated tests, never the storage policy.
+  // Bound a review or recursive copy, independently of existing entries.
+  // The migration budget also checks remaining physical storage.
   const capacity = 250_000;
   const maximum = capacity.toLocaleString('en-US');
   const { LocalGraphRuntime, FileManifest } = require(runtime);
@@ -262,24 +263,17 @@ async function openFiles(
     let visibleUntil;
     const contentIndex = contentSearch(db, new FileManifest(store));
     async function projection() {
-      indexed ??= await atlasPages(db, scope, shell, contentIndex);
+      indexed ??= await atlasPages(
+        db,
+        scope,
+        shell,
+        contentIndex,
+        paged,
+        !!service,
+      );
       return indexed;
     }
     const notes = new Map();
-    async function size() {
-      if (!paged) return rows.length;
-      const { n } = await db.get(
-        "SELECT count(*) n FROM cruxes WHERE author_id=? AND home_id=? AND kind IN ('garden','page') AND id NOT IN (SELECT value FROM json_each(?))",
-        [
-          scope.authorId,
-          scope.homeId,
-          [...shell.builtins.keys()].filter(
-            (id) => id !== root && id !== shell.ids.library,
-          ),
-        ],
-      );
-      return n;
-    }
     function dropModel() {
       rowIds = undefined;
       rows = [];
@@ -541,7 +535,7 @@ async function openFiles(
       }
       roots.forEach(include);
       requireOk(
-        (await size()) + order.length <= capacity,
+        order.length <= capacity,
         `That copy exceeds the ${maximum} item limit.`,
       );
       requireOk(
@@ -647,10 +641,6 @@ async function openFiles(
       if (op === 'duplicate') return copyTree([index], value);
       if (op === 'create') {
         requireOk(r.garden);
-        requireOk(
-          (await size()) < capacity,
-          `This library holds up to ${maximum} items including Trash.`,
-        );
         const uuid = randomUUID(),
           title = nameOf(value.title),
           garden = !!value.garden;
@@ -1138,7 +1128,7 @@ async function openFiles(
       if (result.migration && !result.migration.destination) {
         const job = pending || staged;
         result.migration.destination = (
-          await db.get('SELECT title FROM temp.atlas_nodes WHERE id=?', [
+          await db.get('SELECT title FROM atlas_nodes WHERE id=?', [
             job.destination,
           ])
         )?.title;
@@ -1163,7 +1153,7 @@ async function openFiles(
           ? msg.value?.folder
           : (pending ?? staged)?.cloud?.provider;
       const client = provider === 'drive' ? currentDrive() : dropboxClient;
-      let focus, error, commands;
+      let focus, error, commands, firstNewRow;
       try {
         const draft = proposal;
         proposal = undefined;
@@ -1330,7 +1320,7 @@ async function openFiles(
                   client,
                   dir,
                   msg.id,
-                  capacity - (await size()),
+                  capacity,
                   progress,
                   service,
                   store,
@@ -1349,7 +1339,7 @@ async function openFiles(
                 saved ? [pathToFileURL(saved.root).href] : msg.value.urls,
                 saved ? 'incoming' : msg.value.folder,
                 msg.id,
-                capacity - (await size()),
+                capacity,
                 progress,
                 service,
                 store,
@@ -1453,7 +1443,7 @@ async function openFiles(
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;
-          if (service) {
+          if (service || scoped) {
             if (scoped) dropModel();
             if (shell) await projection();
             visibleUntil = (await db.get('SELECT max(rowid) n FROM cruxes')).n;
@@ -1475,6 +1465,11 @@ async function openFiles(
               service,
             });
           } finally {
+            // Only this owner can create identities during a transfer. Carry
+            // the private pre-transfer boundary separately from the command.
+            if (scoped && visibleUntil !== undefined)
+              commands = [{ op: 'migrate', id: job.destination }];
+            firstNewRow = visibleUntil;
             visibleUntil = undefined;
           }
           focus = job.destination;
@@ -1549,7 +1544,7 @@ async function openFiles(
       // Keep that index alive even on conflicts so no in-flight rows leak.
       if (msg.op === 'edit' && visibleUntil !== undefined) {
         memoryMap = listFiles = undefined;
-        if (indexed) await indexed.update([msg], focus);
+        if (indexed) await indexed.update([msg], focus, { frozen: true });
         if (scoped) dropModel();
         else await refresh(true);
         revision = randomUUID();
@@ -1570,7 +1565,9 @@ async function openFiles(
           indexed &&
           (error ||
             !commands?.length ||
-            !(await indexed.update(commands, focus).catch(() => false)))
+            !(await indexed
+              .update(commands, focus, { firstNewRow })
+              .catch(() => false)))
         )
           indexed = undefined;
         dropModel();
@@ -1880,21 +1877,32 @@ async function openFiles(
             : await (await projection()).visible(target)))
       )
         return unavailable();
+      // Keep authorization, route and ancestry in the local API. Its general
+      // child query can scan the entire author index to return four rows.
+      const windowed = paged || visibleUntil !== undefined;
       const page = await db.navigateGarden(
-        { gardenId, cruxId, after, limit: 4 },
+        { gardenId, cruxId, after, limit: windowed ? 0 : 4 },
         scope,
       );
       if (page.status !== 'ready' || page.chain[0]?.id !== homeId)
         return unavailable();
       // The navigation API resolves authorization and ancestry against the
       // live graph. Page only the membership that existed at import start.
-      if (visibleUntil !== undefined && !page.cruxId) {
+      if (windowed && !page.cruxId) {
+        await projection();
         const children = await db.all(
           `SELECT c.id,c.slug,c.title,c.kind
-         FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id
+         FROM atlas_nodes n INDEXED BY atlas_parent CROSS JOIN cruxes c ON c.id=n.id
          WHERE n.parent=? AND n.version=0 AND c.id>? AND c.rowid<=?
+           AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
          ORDER BY c.id LIMIT 5`,
-          [page.garden.id, after ?? '', visibleUntil],
+          [
+            page.garden.id,
+            after ?? '',
+            visibleUntil ?? Number.MAX_SAFE_INTEGER,
+            scope.authorId,
+            scope.homeId,
+          ],
         );
         page.items = children.slice(0, 4);
         page.next = children.length > 4 ? page.items[3].id : null;
@@ -1946,6 +1954,7 @@ async function openFiles(
       // directory name or an identity supplied by an HTTP client.
       pairingScope: Object.freeze({ ...scope }),
       currentRevision: () => revision,
+      indexSlice: async () => !!indexed && indexed.indexSlice(),
       // The loopback client may inspect one reachable branch. Never accept
       // an arbitrary navigation packet, destination role or a filesystem path.
       async atlasPage(id, start) {

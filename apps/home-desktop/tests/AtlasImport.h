@@ -297,7 +297,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     for (const auto &arg : QCoreApplication::arguments()) {
         if (!arg.startsWith("--atlas-files=")) continue;
         const int files=arg.section('=',1).toInt();
-        if (files<100000 || files%100000 || files>1600000) return 112;
+        if (files<100000 || files%100000 || files>10000000) return 112;
         copies=files/100000;
     }
     if (count!=13+101023*copies) return 112;

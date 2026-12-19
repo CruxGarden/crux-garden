@@ -1,0 +1,23 @@
+# 0109 · Reuse the Home owner's Atlas index
+
+Accepted on the Home development branch, December 19, 2026.
+
+## Context
+
+The Qt client only needs the visible neighborhood. The local owner used to rebuild a temporary index of the entire accessible tree at each startup. At millions of records even returning four Home children could take seconds. Repeated startup work makes large libraries hard to use on modest computers.
+
+## Decision
+
+Keep the disposable index in the same private SQLite file as the source graph for paged libraries. Continue to use the temporary projection for small libraries. The authorized graph remains authoritative. The client receives bounded pages. Its query hits, pane positions and in-flight transfer state are never part of the shared index.
+
+- A reusable index must match the schema version, owner, Home and built-in routes. Validate the table set and source write triggers before reuse. A change to permissions, membership rules or the shape of a projection requires checking the invalidation rules and changing the cache version as appropriate.
+- SQLite writes to Cruxes and Dimensions invalidate the completion record in the source transaction. Only the exclusive owner can mark an index complete after construction or a supported update. Discard ambiguous changes. Rebuild before serving that projection again. Check current access for every request, including paired access.
+- During imports readers see the pre-transfer membership. Check each committed addition against the owner and the earlier authorized parent chain before updating counts. Unsupported changes, including mixed edits that cannot be proved safe, require rebuilding.
+- Advance title indexing in bounded slices. Store each cursor advance with the corresponding entries in one statement. Until complete, report indexing progress for dependent searches. Other navigation can proceed. Keep separate temporary hit lists for each pane and retain full results for compound queries.
+- Back up the closed profile as a unit. The derived index contains sensitive names, relationships and search data. Keep it local and apply the same storage and deletion policy as the graph. Invalidation is a correctness mechanism and does not erase SQLite pages.
+
+## Trade-offs
+
+This spends disk space to avoid repeated CPU and I/O. Initial construction and rebuilding an invalid index still block startup. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.
+
+See [Home storage](0105-home-storage.md) and [scale tests](../projects/home/import-readiness.md#persistent-atlas-indexes).

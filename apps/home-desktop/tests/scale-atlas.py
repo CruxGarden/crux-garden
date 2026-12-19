@@ -62,12 +62,16 @@ def grow(trial, copies):
             if n == copies * 100000:
                 db.commit()
                 return
-            require(shutil.disk_usage(trial).free > 2 * 1024**3,
+            require(shutil.disk_usage(trial).free > 12 * 1024**3,
                     'Not enough space for another tree and SQLite journal')
+            # Give each synthetic batch a separate UUID prefix beyond 1.6M.
+            # Bound random writes to the growing fixture's B-trees. The primary
+            # 100K identities, file heads, graph shape and parent order stay intact.
+            prefix = f'{n//100000:02x}' if n >= 1600000 else None
             db.execute('CREATE TEMP TABLE ids(old TEXT PRIMARY KEY, fresh TEXT UNIQUE)')
-            db.execute("""INSERT INTO ids SELECT id,lower(hex(randomblob(4))||'-'||hex(randomblob(2))
+            db.execute("""INSERT INTO ids SELECT id,lower(coalesce(?,hex(randomblob(1)))||hex(randomblob(3))||'-'||hex(randomblob(2))
                 ||'-4'||substr(hex(randomblob(2)),2)||'-8'||substr(hex(randomblob(2)),2)
-                ||'-'||hex(randomblob(6))) FROM cruxes WHERE rowid BETWEEN 14 AND 101036""")
+                ||'-'||hex(randomblob(6))) FROM cruxes WHERE rowid BETWEEN 14 AND 101036""", (prefix,))
             job = str(uuid.uuid4())
             db.execute("""INSERT INTO cruxes(id,slug,title,description,kind,author_id,home_id,meta,created,updated)
                 SELECT i.fresh,i.fresh,CASE WHEN c.rowid=14 THEN ? ELSE replace(c.title,'Specimen ','Record ') END,
@@ -78,11 +82,11 @@ def grow(trial, copies):
                 WHERE c.rowid BETWEEN 14 AND 101036 ORDER BY c.rowid""",
                        (f'Archive {n//100000 + 1}', job))
             db.execute("""INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,meta,created,updated)
-                SELECT lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)
+                SELECT lower(coalesce(?,hex(randomblob(1)))||hex(randomblob(3))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)
                 ||'-8'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6))),
                 coalesce(p.fresh,d.source_id),i.fresh,d.type,d.kind,d.author_id,d.home_id,d.meta,d.created,d.updated
                 FROM ids i CROSS JOIN dimensions d ON d.target_id=i.old
-                LEFT JOIN ids p ON p.old=d.source_id WHERE d.type='garden' AND d.kind='membership'""")
+                LEFT JOIN ids p ON p.old=d.source_id WHERE d.type='garden' AND d.kind='membership'""", (prefix,))
             require(db.execute('SELECT changes()').fetchone()[0] == 101023, 'Missing memberships')
             db.execute("""INSERT INTO file_content_heads(crux_id,format_version,root,revision)
                 SELECT i.fresh,h.format_version,h.root,h.revision FROM ids i
@@ -98,7 +102,8 @@ if __name__ == '__main__':
     parser.add_argument('trial', type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--create-in', type=Path)
-    mode.add_argument('--files', type=int, choices=[100000, 200000, 400000, 800000, 1000000, 1600000])
+    mode.add_argument('--files', type=int, choices=[100000, 200000, 400000, 800000, 1000000, 1600000,
+                                                       3200000, 6400000, 10000000])
     args = parser.parse_args()
     if args.create_in:
         print(create(args.trial.resolve(), args.create_in.resolve()))

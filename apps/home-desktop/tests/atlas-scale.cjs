@@ -57,6 +57,11 @@ async function run() {
           ...params,
         })
       ).result;
+    const route = await bench('home-route', 1, () =>
+      owner.navigate({ op: 'open', v: 1, id: 22 }),
+    );
+    assert.equal(route.result.status, 'ready');
+    assert.equal(route.result.role, 'home');
     const home = await bench('first', 1, () => map());
     assert.equal(home.window.count, 13 + 101023 * copies);
     const broad = await bench('broad', 5, () => map({ query: 'First light' }));
@@ -116,6 +121,27 @@ async function run() {
           map({ query, anchors: ['missing', target] }),
         );
         assert.deepEqual(back.hits, last.hits);
+        // Return to the same identity in the larger Files page after
+        // leaving the filtered view. A stale anchor must be ignored.
+        const files = async (params) =>
+          (
+            await owner.request({
+              op: 'read',
+              windowed: true,
+              revision: home.revision,
+              shelf: { id: wide.id, ...params },
+            })
+          ).shelf;
+        const end = total - 1 - ((total - 1) % 96);
+        const shelf = await files({ query, start: end });
+        assert.equal(shelf.total, total);
+        assert.equal(shelf.start, end);
+        assert.equal(shelf.ids.at(-1), target);
+        assert.equal((await files({})).total, 10000);
+        const returned = await bench(query + '-files-return', 5, () =>
+          files({ query, anchors: ['missing', target] }),
+        );
+        assert.deepEqual(returned, shelf);
       }
     }
     if (process.argv.includes('--scope-search')) {
@@ -158,7 +184,123 @@ async function run() {
     await owner.close();
   }
 }
-run().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// Opt-in only. Use a separate, closed copy because this changes the fixture.
+async function appendTrial() {
+  const { pathToFileURL } = require('node:url');
+  const source = join(trial, 'Append-check');
+  fs.mkdirSync(source);
+  for (let i = 0; i < 1000; i++)
+    fs.writeFileSync(join(source, 'Append-check-' + i + '.txt'), 'Test ' + i);
+  const controller = new AbortController();
+  let completed = 0,
+    reads = 0,
+    visible = count;
+  let owner, revision, id, old, after;
+  async function between() {
+    if (!completed || completed % 100 !== 0 || completed === old) return;
+    old = completed;
+    const t = performance.now();
+    const reply = await owner.navigate({
+      v: 1,
+      id: 12,
+      op: 'map',
+      query: 'type:file',
+      windowed: true,
+    });
+    assert.equal(reply.result.hits.total, visible);
+    assert.ok(reply.result.hits.items.length <= 24);
+    reads++;
+    console.log(
+      'concurrent read',
+      completed,
+      (performance.now() - t).toFixed(2),
+      'ms',
+    );
+  }
+  const open = async () => {
+    owner = await openFiles(
+      resolve(process.env.FILES_API),
+      dir,
+      (n, total) => {
+        if (total) completed = n;
+        if (total && n === 501) controller.abort();
+      },
+      undefined,
+      false,
+      between,
+    );
+    id = (await owner.navigate({ op: 'hello', id: 1, v: 1 })).ids.library;
+    const state = await owner.request({ op: 'read', windowed: true });
+    revision = state.revision;
+    return state;
+  };
+  const send = async (op, signal) => {
+    const reply = await owner.request(
+      {
+        op,
+        windowed: true,
+        revision,
+        id,
+        value: { folder: true, urls: [pathToFileURL(source).href] },
+      },
+      signal,
+    );
+    assert.ifError(reply.error);
+    revision = reply.revision;
+    return reply;
+  };
+  const verify = async (n) => {
+    const reply = await owner.navigate({
+      v: 1,
+      id: 12,
+      op: 'map',
+      query: 'type:file',
+      windowed: true,
+    });
+    assert.equal(reply.result.hits.total, count + n);
+    while (await owner.indexSlice()) {}
+    const found = await owner.navigate({
+      v: 1,
+      id: 13,
+      op: 'map',
+      query: 'Append-check-',
+      windowed: true,
+    });
+    assert.equal(found.result.hits.total, n);
+  };
+  try {
+    await open();
+    assert.equal((await send('inspect')).migration.count, 1000);
+    const paused = await bench('pause', 1, () =>
+      send('migrate', controller.signal),
+    );
+    assert.equal(paused.migration.completed, 501);
+    await verify(500);
+    await owner.close();
+    owner = null;
+    visible += 500;
+    assert.equal((await open()).migration.completed, 501);
+    await verify(500);
+    after = await bench('resume', 1, () => send('migrate'));
+    assert.equal(after.migration, null);
+    await verify(1000);
+    await owner.close();
+    owner = null;
+    await open();
+    await verify(1000);
+    assert.ok(reads >= 8);
+    console.log(
+      'verified pause, reopen, concurrent frozen reads, resume, title lookup and second reopen',
+      reads,
+    );
+  } finally {
+    if (owner) await owner.close();
+  }
+}
+
+(process.argv.includes('--append-trial') ? appendTrial() : run()).catch(
+  (error) => {
+    console.error(error);
+    process.exitCode = 1;
+  },
+);
