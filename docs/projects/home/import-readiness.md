@@ -134,6 +134,14 @@ The M3 Pro rendered a 3200 × 1840 surface in an exposed, inactive window on a l
 
 A second run swapped the two searches between panes and paged the 9,000 matches while keeping the single match intact. It passed in both directions. The two camera tests again averaged 120 swaps per second with no intervals over 16.67 ms. Sampled peak RSS was 465 MiB and CPU peaked at 108% of one core during startup. The two runs together cover 3,354 measured camera intervals.
 
+### Switching Files views
+
+With [the desktop view check](../../../apps/home-desktop/README.md#columns-in-files) on December 19, photo 437 in the 2,000-photo trial held its vertical position at 226 logical pixels across Grid, List, Gallery and Columns. Originally List moved the row to 943 pixels, beyond the viewport. The inspector cleared the old image on the next selection. It also discarded its preview when the window narrowed.
+
+In the 100,000-file Release run, the selected row on the second CSV page stayed at index 43. The 38-pixel offset had to clamp to zero for Gallery and came back to 38 in Columns and Grid. Layout commands finished in 31, 22, 7 and 19 ms for List, Gallery, Columns and Grid respectively. These are individual command samples. Paint latency and sustained transitions need focused testing. Opening a sibling from Columns and returning restored the original search. One earlier run stopped in the tag journey during concurrent builds. The complete isolated rerun passed.
+
+The M3 Pro run took 63.75 seconds, including waits, with 17.40 seconds user and 2.32 seconds system time. The app and owner peaked at a combined 436 MiB sampled RSS and 104% of a core. Both graph modes averaged 120 swaps/s, with no gaps over 16.67 ms in 1,697 camera intervals. Branch changes had five such gaps in 672 intervals, with a maximum of 22.75 ms. Two late queries took 225 and 204 ms including debounce on the inactive Mac. Repeat with focus before drawing conclusions about input latency.
+
 ### Where scale hurts
 
 The owner creates temporary SQLite indexes before the first map request. Initially the Qt check missed the opening deadline at 800K and 1M. The old API took 3.63 s at 400K, 11.53 s at 800K, 17.27 s at 1M and 37.02 s at 1.6M. Building the unique identity index after bulk insertion and using the parent index for reachability preserved the ambiguity check and avoided repeated scans of folders. At 1.6M, loading identities including the unique index went from 19.9 s to 5.4 s and the reachability check went from 12.1 s to 0.58 s. Peak combined RSS rose from 397 to 418 MiB. The app's 10-second navigation timeout is unchanged.

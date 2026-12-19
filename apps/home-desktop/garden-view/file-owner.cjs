@@ -1088,6 +1088,26 @@ async function openFiles(
       } finally {
         if (paged) dropModel();
       }
+      // Changing the presentation cannot change membership. A successful
+      // native request can keep the authorized page, camera and scan intact.
+      // Errors still require the regular fresh snapshot.
+      if (
+        msg.op === 'layout' &&
+        msg.layoutOnly === true &&
+        !msg.browser &&
+        !result.error &&
+        !result.migration &&
+        result.focus === msg.id
+      ) {
+        return {
+          layoutOnly: true,
+          focus: result.focus,
+          layout: msg.value,
+          revision: result.revision,
+          canUndo: result.canUndo,
+          canRedo: result.canRedo,
+        };
+      }
       if (
         (!paged &&
           !(

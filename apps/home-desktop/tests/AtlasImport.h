@@ -392,6 +392,12 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     files.property("openDestination").callWithInstance(files,{wide});
     spin(1200);
     if (files.property("page").property("total").toInt()!=10000) return 123;
+    if (QCoreApplication::arguments().contains("--files-views") && files.property("mode").toString()!="Grid") {
+        // An interrupted view trial may leave this generated folder in Gallery.
+        files.property("layout").callWithInstance(files,{"Grid"});
+        spin(800);
+        if (files.property("mode").toString()!="Grid") return 170;
+    }
     files.property("loadPage").callWithInstance(files,{wide,9984});
     spin(700);
     if (files.property("items").property("length").toInt()!=16) return 124;
@@ -447,6 +453,28 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     if (nextKey<=0 || shelf->property("currentIndex").toInt()!=43+nextKey) return 156;
     key(Qt::Key_Up);
     if (shelf->property("currentIndex").toInt()!=43) return 157;
+    if (QCoreApplication::arguments().contains("--files-views")) {
+        const auto depth=files.property("location").toInt();
+        const auto zoom=files.property("host").property("zoom").toNumber();
+        for (const auto &mode : {QString("List"),QString("Gallery"),QString("Columns"),QString("Grid")}) {
+            timer.restart();
+            files.property("layout").callWithInstance(files,{mode});
+            while (files.property("busy").toBool() && timer.elapsed()<5000) spin(8);
+            const auto ms=timer.elapsed();
+            spin(540);
+            const auto page=files.property("page");
+            const auto y=fileOffset();
+            const auto maxY=std::max(0.,shelf->height()-shelf->property("cellHeight").toDouble());
+            qInfo()<<"Paged layout"<<mode<<"ms"<<ms<<"start"<<page.property("start").toInt()
+                   <<"index"<<shelf->property("currentIndex").toInt()<<"offset"<<fileY<<y;
+            if (files.property("mode").toString()!=mode || files.property("location").toInt()!=depth ||
+                !shelf->hasActiveFocus() || shelf->property("currentIndex").toInt()!=43 ||
+                page.property("start").toInt()!=96 || page.property("ids").property(43).toString()!=fileMatch ||
+                field->property("text").toString()!="type:csv" || y<0 || y>=shelf->height() ||
+                std::abs(y-std::min(maxY,fileY))>1 ||
+                std::abs(files.property("host").property("zoom").toNumber()-zoom)>.001) return 169;
+        }
+    }
     const auto beforeAtlas=fileOffset();
     key(Qt::Key_B);
     spin(800);
@@ -468,6 +496,36 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             files.property("items").property("length").toInt()!=1) return 135;
         spin(500);
         capture("Filtered");
+    }
+    if (QCoreApplication::arguments().contains("--files-views")) {
+        // Sibling navigation must work even when the destination is outside
+        // the active 96-item projection. Resolve by identity, then go Back.
+        window->resize(1520,880);
+        files.property("setMode").callWithInstance(files,{0});
+        spin(850);
+        files.property("layout").callWithInstance(files,{"Columns"});
+        auto *path=manager->findChild<QQuickItem *>("filesPlaces");
+        if (!path) return 171;
+        auto column=engine.newQObject(path);
+        timer.restart();
+        while (!column.property("peers").property("length").toInt() && timer.elapsed()<5000) spin(15);
+        const auto peers=column.property("peers");
+        if (!path->isVisible() || !peers.property("length").toInt() || peers.property("length").toInt()>24) return 172;
+        const auto peer=peers.property(0).property("id").toString();
+        const auto origin=files.property("host").property("currentId").toString();
+        const auto filter=field->property("text").toString();
+        spin(500);
+        capture("FileColumns");
+        if (peer.isEmpty() || peer==origin) return 173;
+        column.property("enter").callWithInstance(column,{peer});
+        spin(750);
+        if (files.property("host").property("currentId").toString()!=peer ||
+            files.property("mode").toString()!="Columns" || !field->property("text").toString().isEmpty()) return 174;
+        files.property("back").callWithInstance(files);
+        spin(850);
+        if (files.property("host").property("currentId").toString()!=origin ||
+            field->property("text").toString()!=filter) return 175;
+        qInfo()<<"Columns reached a sibling and recovered the original filter on Back";
     }
     return 0;
 }

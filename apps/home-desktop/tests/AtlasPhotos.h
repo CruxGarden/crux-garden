@@ -81,6 +81,66 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         spin(750);
         return files.property("revision").toString()!=rev;
     };
+    if (QCoreApplication::arguments().contains("--files-views")) {
+        window->resize(1520,880);
+        files.property("setMode").callWithInstance(files,{0});
+        spin(800);
+        shelf->forceActiveFocus(Qt::TabFocusReason);
+        shelf->setProperty("currentIndex",436);
+        grid.property("positionViewAtIndex").callWithInstance(grid,{436,1});
+        spin(350);
+        const auto oldY=offset();
+        const int depth=files.property("host").property("cursor").toInt();
+        bool ok=oldY>=0 && oldY<shelf->height();
+        for (const auto &mode : {QString("List"),QString("Gallery"),QString("Columns"),QString("Grid")}) {
+            const auto name="filesView"+mode;
+            QQuickItem *button=nullptr;
+            // Repeater delegates have visual parents, not necessarily QObject parents.
+            const auto findButton=[&](auto &&walk,QQuickItem *item)->void {
+                if (item->objectName()==name) button=item;
+                else for (auto *child:item->childItems()) walk(walk,child);
+            };
+            findButton(findButton,qobject_cast<QQuickItem *>(manager));
+            if (!button || !button->isVisible() || !button->isEnabled()) return 185;
+            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,button->mapToScene(button->boundingRect().center()).toPoint());
+            for (int i=0;i<100 && files.property("busy").toBool();i++) spin(50);
+            spin(600);
+            const auto index=shelf->property("currentIndex").toInt();
+            const auto y=offset();
+            qInfo()<<"Files view"<<mode<<files.property("mode").toString()<<"index"<<index<<"offset"<<oldY<<y<<"focus"<<shelf->hasActiveFocus();
+            capture(mode);
+            if (files.property("mode").toString()!=mode || index!=436 || rowAt(index).property("id").toString()!=photo ||
+                !shelf->hasActiveFocus() || std::abs(y-oldY)>1 ||
+                files.property("host").property("cursor").toInt()!=depth) ok=false;
+            if (ok && mode=="Columns") {
+                auto *card=manager->findChild<QQuickItem *>("filesDetails");
+                auto *image=manager->findChild<QQuickItem *>("filesImage");
+                if (!card || !card->isVisible() || !image || !image->isVisible()) return 186;
+                auto details=engine.newQObject(card);
+                const auto original=details.property("preview");
+                if (original.property("id").toString()!=photo) return 187;
+                key(Qt::Key_Down);
+                if (details.property("preview").isObject()) return 188;
+                spin(500);
+                if (details.property("preview").property("id").toString()!=next) return 189;
+                key(Qt::Key_Up);
+                spin(450);
+                window->resize(760,650);
+                spin(500);
+                capture("Compact");
+                if (card->isVisible() || details.property("preview").isObject() ||
+                    shelf->property("currentIndex").toInt()!=436) return 190;
+                window->resize(1520,880);
+                spin(500);
+            }
+            if (ok && (mode=="List" || mode=="Columns")) {
+                key(Qt::Key_Down);
+                if (shelf->property("currentIndex").toInt()!=437 || rowAt(437).property("id").toString()!=next) ok=false;
+                key(Qt::Key_Up);
+            }
+        }
+        return ok?0:184;
+    }
     // Walk the rail without opening twenty separate visits. Re-deliver
     // one old reply and an error at the Qt boundary after selection changes.
     view.property("openMap").callWithInstance(view,{false,camera});

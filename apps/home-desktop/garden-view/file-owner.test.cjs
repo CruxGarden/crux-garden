@@ -2009,6 +2009,35 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   };
   await send();
   assert.equal(state.shelf.total, 10030);
+  const layout = await owner.request({
+    op: 'layout',
+    id: root,
+    value: 'List',
+    layoutOnly: true,
+    revision: state.revision,
+    windowed: true,
+    shelf: { id: root, start: 96 },
+  });
+  assert.ifError(layout.error);
+  assert.equal(layout.layoutOnly, true);
+  assert.equal(layout.rows, undefined);
+  assert.equal(layout.shelf, undefined);
+  assert.equal(layout.focus, root);
+  assert.equal(layout.layout, 'List');
+  const staleLayout = await owner.request({
+    op: 'layout',
+    id: root,
+    value: 'Gallery',
+    layoutOnly: true,
+    revision: state.revision,
+    windowed: true,
+  });
+  assert.ok(staleLayout.error);
+  assert.equal(staleLayout.layoutOnly, undefined);
+  state = staleLayout;
+  await send('read', root, null, { id: root, start: 96 });
+  assert.equal(state.shelf.start, 96);
+  assert.equal(state.rows[0].layout, 'List');
   const folders = async (start) =>
     (
       await owner.request({

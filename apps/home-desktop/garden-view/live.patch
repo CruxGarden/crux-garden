@@ -447,7 +447,7 @@
 +        opacity: filesPaneMotion.progress
 +        sourceComponent: Component {
 +            GardenView {
-+                routeProgress: filesPaneMotion.progress
++                routeProgress: filesPaneMotion.progress; fileInspector:gardenNav
 +                homeScene: win
 +                onDismissed: win.filesOpen=false
 +                onRevealRequested:(identity,garden)=>{

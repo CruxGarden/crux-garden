@@ -15,7 +15,11 @@ Item {
     readonly property int folder:rows[chosen].garden?chosen:rows[chosen].parent
     readonly property bool small:host.compactView
     readonly property int gap:small?10:20
-    readonly property string mode:trash?"List":rows[folder].layout || "Grid"
+    // Columns is a browsing session across folders. Leave each folder's
+    // preferred layout alone until a regular layout is explicitly picked.
+    property bool columns:false
+    readonly property string mode:trash?"List":columns?"Columns":rows[folder].layout || "Grid"
+    readonly property bool linear:mode==="List" || mode==="Columns"
     readonly property bool dialogVisible: sheet.visible || review.visible
     readonly property bool dialogReady: (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
@@ -29,6 +33,7 @@ Item {
     property var scan:null
     property int requestedStart:0
     onFilterKeyChanged: {
+        lastLayout=null
         scan=null
         returning=null
         if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
@@ -485,6 +490,7 @@ Item {
         if (!busy && !fixedClock && rows[i].file) apply("preview",i,null,i)
     }
     function selected() {
+        lastLayout=null
         finishSelection()
         keys=false; find.clear(); trash=false; favorites=false; collection=null
         shelfMotion.replay()
@@ -522,7 +528,46 @@ Item {
         else host.wanted=mode
         host.hot=-1
     }
-    function layout(name) { apply("layout",folder,name,chosen) }
+    property var changingLayout:null
+    property var lastLayout:null
+    function viewAnchor() {
+        shelf.cancelFlick()
+        shelf.forceLayout()
+        let slot=shelf.currentIndex
+        // A pointer scroll can leave the current keyboard item far off screen.
+        // In that case keep the first fully visible row, not a stale selection.
+        const y=shelf.currentItem ? shelf.currentItem.y-shelf.contentY : -shelf.cellHeight
+        if (y<0 || y>=shelf.height) {
+            const first=Math.max(0,Math.ceil((shelf.contentY-shelf.originY)/shelf.cellHeight))
+            slot=Math.min(items.length-1,first*shelf.layoutGrid.columns)
+        }
+        const entry=shelfPosition(slot)
+        // A tall Gallery tile may need the entire viewport. Carry the
+        // preferred offset through clamping until the person moves the row.
+        if (lastLayout && entry.id===lastLayout.id && entry.anchors?.[0]===lastLayout.anchor &&
+            Math.abs(entry.offset-lastLayout.actual)<1) entry.offset=lastLayout.preferred
+        return entry
+    }
+    function finishLayout(entry) {
+        if (!entry || entry.filter!==filterKey || entry.id!==host.currentId) return
+        shelfMotion.replay()
+        restoreShelf(entry)
+        lastLayout=shelf.currentItem && entry.anchors ? {id:entry.id,anchor:entry.anchors[0],
+            preferred:entry.offset,actual:shelf.currentItem.y-shelf.contentY} : null
+    }
+    function layout(name) {
+        if (busy || offline || trash || selecting || shelf.reflow || name===mode) return
+        const entry=viewAnchor()
+        if (name==="Columns" || name===(rows[folder].layout || "Grid")) {
+            columns=name==="Columns"
+            finishLayout(entry)
+            return
+        }
+        if (importing) {toast("Finish importing before reorganizing files");return}
+        if (!fixedClock) changingLayout=entry
+        apply("layout",folder,name,chosen)
+        if (fixedClock) { columns=false; finishLayout(entry) }
+    }
     function undo() { if (canUndo) apply("undo",folder,null,-1) }
     function apply(op,i,value,focus) {
         if (busy || offline || !rows[i]) return
@@ -545,6 +590,7 @@ Item {
                    expectedParent:i?rows[rows[i].parent].id:""}
         if (page) msg.shelf=scope(remembered>=0 ? rows[remembered]?.id : "",page.start)
         if (op==="preview") msg.contentOnly=true
+        if (op==="layout") msg.layoutOnly=true
         if (op==="inspect" || op==="migrate") {
             justWatched=!!value?.watch
             importOp=op
@@ -599,6 +645,24 @@ Item {
             }
             ui.busy=false
             if (!ui.importing) ui.pausing=false
+            if (ui.command==="layout") {
+                const anchor=ui.changingLayout
+                ui.changingLayout=null
+                if (reply.layoutOnly) {
+                    ui.revision=reply.revision
+                    ui.canUndo=reply.canUndo
+                    ui.canRedo=reply.canRedo
+                    const i=ui.rows.findIndex(r=>r.id===reply.focus)
+                    if (i<0) { ui.externalChange=true; return }
+                    const updated=ui.rows.slice()
+                    updated[i]=Object.assign({},updated[i],{layout:reply.layout})
+                    host.rows=updated
+                    ui.columns=false
+                    ui.finishLayout(anchor)
+                    return
+                }
+            }
+            if (ui.command==="column") { places.received(reply); return }
             if (ui.command==="folders") {
                 if (reply.error) { sheet.close(); ui.toast(reply.error); ui.externalChange=true }
                 else { ui.directory=reply.directory; optionsView.contentY=0 }
@@ -1151,15 +1215,18 @@ Item {
             id:views; visible:!ui.selecting && opacity>0; enabled:viewMotion.presented
             opacity:viewMotion.progress; y:searchBar.y; anchors.right:parent.right; anchors.rightMargin:pane.margin
             Repeater {
-                model:["Grid","List","Gallery"]
+                model:["Grid","List","Gallery","Columns"]
                 delegate:Btn {
                     required property int index
                     required property string modelData
+                    objectName:"filesView"+modelData
                     hint:modelData; active:modelData===ui.mode; quiet:true
+                    Accessible.checkable:true; Accessible.checked:active
                     vector:["M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
                             "M4 6h1 M9 6h11 M4 12h1 M9 12h11 M4 18h1 M9 18h11",
-                            "M3 5h18v14H3z M4 16l5-5 4 4 3-3 5 5 M15 9h1"][index]
-                    enabled:!ui.trash; onClicked:ui.layout(modelData)
+                            "M3 5h18v14H3z M4 16l5-5 4 4 3-3 5 5 M15 9h1",
+                            "M3 5h18v14H3z M9 5v14 M15 5v14"][index]
+                    enabled:!ui.trash && !ui.busy && !shelf.reflow; onClicked:ui.layout(modelData)
                 }
             }
         }
@@ -1216,9 +1283,170 @@ Item {
                 enabled:!ui.busy && !!ui.page && ui.page.start+ui.page.limit<ui.page.total
                 onClicked:ui.loadPage(host.currentId,ui.page.start+ui.page.limit) }
         }
+        readonly property bool inColumns:ui.mode==="Columns" && !ui.selecting
+        readonly property real sideWidth:inColumns && width>=540 ? Math.min(280,Math.floor(width*.28)) : 0
+        readonly property real infoWidth:inColumns && width>=930 ? Math.min(360,Math.floor(width*.27)) : 0
+        // Columns works from the same authorized rows as the shelf. In a
+        // large library only the sibling folders need another bounded read.
+        Item {
+            id:places
+            objectName:"filesPlaces"
+            x:pane.margin; y:shelf.y; height:shelf.height; width:pane.sideWidth
+            visible:width>0
+            enabled:visible && !ui.selecting && !ui.offline && !ui.externalChange
+            readonly property int parentIndex:ui.rows[ui.folder]?.parent ?? -1
+            readonly property var chain:host.route.filter(i=>ui.rows[i]?.garden)
+            readonly property string parentId:ui.rows[parentIndex]?.id || ""
+            readonly property string requestKey:visible && ui.page && parentId &&
+                !ui.importing && enabled ? JSON.stringify([ui.revision,parentId]) : ""
+            property var page:null
+            property string requested:""
+            readonly property bool waiting:!!requestKey && requestKey!==requested && !ui.busy && !ui.dialogVisible
+            onWaitingChanged:if (waiting) Qt.callLater(()=>fetch(0))
+            onRequestKeyChanged:{ page=null; requested="" }
+            function fetch(start) {
+                if (!requestKey || ui.busy || ui.dialogVisible || (!waiting && !page)) return
+                requested=requestKey
+                ui.command="column"
+                ui.busy=true
+                if (!fileSession.send({op:"folders",revision:ui.revision,id:parentId,start,exclude:[]})) ui.unavailable()
+            }
+            function received(reply) {
+                if (requested!==requestKey || reply.revision!==ui.revision || reply.directory?.id!==parentId) return
+                page=reply.directory
+                list.positionViewAtBeginning()
+            }
+            readonly property var peers: {
+                if (!visible || parentIndex<0) return []
+                if (ui.page) return (page?.items || []).filter(r=>r.id!==ui.rows[ui.folder]?.id)
+                return Lib.members(ui.rows,parentIndex).filter(i=>i!==ui.folder && ui.rows[i].garden).map(i=>ui.rows[i])
+            }
+            function enter(id) {
+                if (!enabled || ui.busy) return
+                if (ui.page) ui.goTo(id)
+                else {
+                    const i=ui.rows.findIndex(r=>r.id===id)
+                    if (i>=0) ui.visit(i)
+                }
+            }
+            Rectangle { anchors.fill:parent; color:ui.theme.well; radius:ui.theme.radius }
+            ListView {
+                id:list; clip:true
+                anchors.fill:parent; anchors.margins:10; anchors.bottomMargin:turn.visible?56:10
+                model:visible ? places.chain.map(i=>ui.rows[i]).concat(places.peers) : []
+                boundsBehavior:Flickable.StopAtBounds
+                C.ScrollBar.vertical:C.ScrollBar {}
+                PanelScroll { view:list }
+                Keys.onRightPressed:shelf.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onReturnPressed:if(currentItem)currentItem.click()
+                delegate:Btn {
+                    required property int index
+                    required property var modelData
+                    readonly property bool ancestor:index<places.chain.length
+                    objectName:"filesPlace"+index
+                    width:list.width
+                    hint:modelData.title
+                    quiet:true
+                    active:ancestor && index===places.chain.length-1
+                    contentItem:Ink {
+                        text:modelData.title
+                        leftPadding:ancestor?Math.min(3,index)*9:0
+                        color:ancestor ? ui.theme.ink : ui.theme.secondary
+                    }
+                    onClicked:places.enter(modelData.id)
+                    Keys.onRightPressed:shelf.forceActiveFocus(Qt.TabFocusReason)
+                }
+            }
+            Row {
+                id:turn; anchors.bottom:parent.bottom; anchors.bottomMargin:6; anchors.horizontalCenter:parent.horizontalCenter
+                visible:(places.page?.total || 0)>24
+                Btn { text:"‹"; hint:"Previous folders"; enabled:!ui.busy && !!places.page?.start
+                      onClicked:places.fetch(places.page.start-24) }
+                Btn { text:"›"; hint:"Next folders"; enabled:!ui.busy && (places.page?.start||0)+24<(places.page?.total||0)
+                      onClicked:places.fetch(places.page.start+24) }
+            }
+        }
+        Rectangle {
+            id:details
+            objectName:"filesDetails"
+            x:shelf.x+shelf.width+12; y:shelf.y; height:shelf.height
+            width:pane.infoWidth; visible:width>0 && !!record && !ui.externalChange && !ui.offline
+            color:ui.theme.well; radius:ui.theme.radius
+            readonly property int slot:ui.items[shelf.currentIndex] ?? -1
+            readonly property var record:ui.rows[slot] || null
+            property int request:0
+            property var preview:null
+            readonly property string key:visible && ui.enabled && host.fileInspector &&
+                record?.file && !ui.busy && !ui.selecting ? JSON.stringify([ui.revision,record.id]) : ""
+            function discard() {
+                inspect.stop()
+                request=0
+                preview=null
+                inspectorBody.contentY=0
+            }
+            onKeyChanged:{ discard(); if (key) inspect.restart() }
+            Timer {
+                id:inspect; interval:host.immediate?0:85
+                onTriggered:if (details.key)
+                    details.request=host.fileInspector.inspectFile(details.record.id,ui.revision)
+            }
+            Connections {
+                target:host.fileInspector
+                function onAtlasInvalidated(){ details.discard() }
+                function onPreviewResult(reply) {
+                    if (!details.key || !details.request || details.request!==reply.requestId) return
+                    details.request=0
+                    if (reply.revision===ui.revision && reply.detail?.id===details.record.id)
+                        details.preview=reply.detail
+                }
+            }
+            readonly property string caption: {
+                const r=record
+                if (!r) return ""
+                if (r.garden) {
+                    const count=r.children ?? Lib.members(ui.rows,slot).length
+                    return count===1?"1 item":count+" items"
+                }
+                const kind=r.type || "File"
+                if (r.size===undefined) return kind
+                return kind+"  ·  "+(r.size<1048576?r.size.toLocaleString(Qt.locale(),"f",0)+" bytes":ui.spaceLabel(r.size))
+            }
+            Flickable {
+                id:inspectorBody
+                anchors.fill:parent; anchors.margins:18; clip:true; contentHeight:info.height
+                PanelScroll { view:inspectorBody }
+                boundsBehavior:Flickable.StopAtBounds
+                C.ScrollBar.vertical:C.ScrollBar {}
+                Column {
+                    id:info; width:inspectorBody.width; spacing:10
+                    Image {
+                        objectName:"filesImage"
+                        width:parent.width; height:Math.min(215,inspectorBody.height*.42)
+                        visible:status===Image.Ready
+                        source:details.preview?.image || ""; asynchronous:true; cache:false
+                        sourceSize:Qt.size(720,480); fillMode:Image.PreserveAspectFit; autoTransform:true
+                    }
+                    Ink { width:parent.width; text:details.record?.title || ""; font.pixelSize:ui.theme.type.topicTitle
+                          wrapMode:Text.Wrap; maximumLineCount:3 }
+                    Ink { width:parent.width; text:details.caption; color:ui.theme.secondary }
+                    Ink { width:parent.width; text:ui.rows[details.record?.parent]?.title || ""; visible:!!text }
+                    Ink { width:parent.width; text:(details.record?.tags||[]).map(t=>"#"+t).join("  ")
+                          wrapMode:Text.Wrap; visible:!!text; color:ui.theme.secondary }
+                    Ink { width:parent.width; text:details.preview?.text?.slice(0,480) || ""
+                          wrapMode:Text.Wrap; maximumLineCount:6; visible:!!text }
+                    Row {
+                        spacing:8
+                        Btn { text:"Open"; active:true; enabled:!ui.busy && !ui.selecting
+                              onClicked:{ ui.visit(details.slot); if (ui.rows[ui.chosen]?.type) host.showCrux(true) } }
+                        Btn { text:"Atlas"; visible:ui.canShowAtlas; onClicked:ui.showInAtlas(details.slot) }
+                    }
+                }
+            }
+        }
         GridView {
             id:shelf
-            x:pane.margin-5; width:parent.width-2*x
+            x:pane.margin-5+(pane.sideWidth?pane.sideWidth+12:0)
+            width:parent.width-x-pane.margin+5-(pane.infoWidth?pane.infoWidth+12:0)
             y:cover.y+(cover.height+12)*coverMotion.progress; height:Math.max(1,parent.height-y-12-(pager.visible?pager.height+8:0))
             clip:true; boundsBehavior:Flickable.StopAtBounds; model:ui.items
             objectName: "filesShelf"
@@ -1230,10 +1458,10 @@ Item {
             // rows and repeatedly rebuilt their miniature covers.
             function grid(w) {
                 const span=w-2*(pane.inset(w)-5)
-                const columns=ui.mode==="List" ? 1 : Math.max(ui.mode==="Grid"?2:1,
+                const columns=ui.linear ? 1 : Math.max(ui.mode==="Grid"?2:1,
                     Math.floor(span/(ui.mode==="Grid"?193:325)))
-                const cell=Math.floor(span/columns)
-                return {columns, cell, row:ui.mode==="List"?75:
+                const cell=ui.mode==="Columns" ? Math.floor(shelf.width) : Math.floor(span/columns)
+                return {columns, cell, row:ui.linear?75:
                     Math.min(290,Math.round(cell*(ui.mode==="Grid"?.57:.51))+69)}
             }
             readonly property var splitGrid: grid(host.paneWidth)
@@ -1256,6 +1484,7 @@ Item {
                 splitScroll=offset(splitGrid)
                 fullScroll=offset(fullGrid)
             }
+            onMovementStarted:ui.lastLayout=null
             onReflowChanged: {
                 if (ui.small) return
                 forceLayout()
@@ -1274,6 +1503,18 @@ Item {
             }
             Keys.onPressed:event=>{
                 ui.keys=true
+                if (pane.inColumns && !event.modifiers && !ui.busy && currentIndex>=0) {
+                    if (event.key===Qt.Key_Left && (ui.chosen>0 || ui.searching || ui.favorites)) {
+                        ui.up()
+                        event.accepted=true
+                        return
+                    }
+                    if (event.key===Qt.Key_Right && ui.rows[ui.items[currentIndex]]?.garden) {
+                        ui.visit(ui.items[currentIndex])
+                        event.accepted=true
+                        return
+                    }
+                }
                 if(event.key===Qt.Key_B && !event.modifiers && currentIndex>=0 && ui.canShowAtlas) {
                     if (!event.isAutoRepeat) ui.showInAtlas(ui.items[currentIndex])
                     event.accepted=true
@@ -1288,7 +1529,7 @@ Item {
                 required property int modelData
                 required property int index
                 readonly property var item:ui.rows[modelData] || ({})
-                readonly property bool line:ui.mode==="List"
+                readonly property bool line:ui.linear
                 readonly property var childrenIds:item.garden?Lib.members(ui.rows,modelData):[]
                 readonly property var startGrid:shelf.splitGrid
                 readonly property var endGrid:shelf.fullGrid
@@ -1310,7 +1551,7 @@ Item {
                 }
                 Rectangle {
                     anchors.fill:parent; anchors.margins:2; radius:17
-                    color:ui.dropId===tile.modelData || (ui.selecting?ui.selection.includes(tile.modelData):ui.chosen===tile.modelData)?ui.theme.selected:
+                    color:ui.dropId===tile.modelData || (ui.selecting?ui.selection.includes(tile.modelData):(pane.inColumns?tile.GridView.isCurrentItem:ui.chosen===tile.modelData))?ui.theme.selected:
                           hit.previewing || host.hot===tile.modelData?ui.theme.hover:"transparent"
                     border.width:tile.GridView.isCurrentItem && shelf.activeFocus && ui.keys?2:0
                     border.color:ui.theme.focus
@@ -1373,10 +1614,21 @@ Item {
                     onPressAndHold:if(!ui.selecting)ui.menu("Crux",tile.modelData)
                     onClicked:m=>{
                         if(dragged)return
+                        if (pane.inColumns && m.button===Qt.LeftButton && !m.modifiers && !ui.selecting && !tile.item.garden) {
+                            shelf.currentIndex=tile.index
+                            shelf.forceActiveFocus()
+                            return
+                        }
                         if(ui.canSelect && (ui.selecting || (m.modifiers & (Qt.ControlModifier|Qt.MetaModifier|Qt.ShiftModifier))))
                             ui.toggle(tile.modelData,!!(m.modifiers & Qt.ShiftModifier))
                         else if(ui.trash || m.button===Qt.RightButton)ui.menu("Crux",tile.modelData)
                         else ui.visit(tile.modelData)
+                    }
+                    onDoubleClicked:m=>{
+                        if (pane.inColumns && !tile.item.garden && m.button===Qt.LeftButton && !m.modifiers && !ui.selecting) {
+                            ui.visit(tile.modelData)
+                            if (tile.item.type) host.showCrux(true)
+                        } else m.accepted=false
                     }
                     onPositionChanged:m=>{
                         if(!pressed || ui.selecting || ui.trash || ui.searching || Math.hypot(m.x-start.x,m.y-start.y)<10)return
@@ -2201,7 +2453,7 @@ Item {
     Shortcut { sequences:[StandardKey.Copy]; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:{ui.copyItem(ui.actionItem,false)} }
     Shortcut { sequences:[StandardKey.Cut]; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:{ui.copyItem(ui.actionItem,true)} }
     Shortcut { sequences:[StandardKey.Paste]; enabled:ui.visible && ui.enabled && !ui.selecting && fileMode && !ui.editing && !host.expanded && !!ui.clipboard;onActivated:ui.paste() }
-    readonly property int actionItem:keys && shelf.activeFocus && shelf.currentIndex>=0?items[shelf.currentIndex]:chosen
+    readonly property int actionItem:(keys || pane.inColumns) && shelf.activeFocus && shelf.currentIndex>=0?items[shelf.currentIndex]:chosen
     readonly property bool canAct:fileMode && !editing && !host.expanded && !trash && !favorites && !searching && actionItem>0
     Shortcut { sequence:"Space"; enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct && !!ui.rows[ui.actionItem].type;onActivated:{ui.visit(ui.actionItem);host.showCrux(true)} }
     Shortcut { sequence:"F2";enabled:ui.visible && ui.enabled && !ui.selecting && ui.canAct;onActivated:ui.menu("Rename",ui.actionItem) }

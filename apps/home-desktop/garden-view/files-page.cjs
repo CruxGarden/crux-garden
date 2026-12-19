@@ -72,14 +72,15 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       } else {
         // Keep user ordering and JS Unicode case folding. Only retain matches in
         // SQLite, and fetch descriptions/notes on demand.
-        const noPrefs = !Object.keys(prefs).length;
-        const simple = !filtered && !sort && noPrefs;
+        // Layout and favorite preferences do not change unfiltered order.
+        const naturalOrder = !Object.values(prefs).some((p) => p.order != null);
+        const simple = !filtered && !sort && naturalOrder;
         if (
           query &&
           !collection &&
           !favorites &&
           !sort &&
-          noPrefs &&
+          naturalOrder &&
           (refined ||
             query.startsWith('#') ||
             !(await db.get(

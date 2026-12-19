@@ -69,8 +69,9 @@ class GardenNavigation final : public QAbstractListModel {
         bool idle() const { return !map && !preview && !saved; }
     };
     std::array<AtlasRequests,2> atlas{};
+    int filePreview = 0;
     void checkTimeout() {
-        if (!pending && !edit && atlas[0].idle() && atlas[1].idle()) timeout.stop();
+        if (!pending && !edit && !filePreview && atlas[0].idle() && atlas[1].idle()) timeout.stop();
     }
     QString message, film, films;
 #ifdef HOME_SERVICE
@@ -89,6 +90,7 @@ class GardenNavigation final : public QAbstractListModel {
     void fail(QString text = QStringLiteral("Garden unavailable")) {
         pending = edit = 0;
         atlas = {};
+        filePreview = 0;
         staged = {};
         timeout.stop();
         message = text;
@@ -161,6 +163,7 @@ class GardenNavigation final : public QAbstractListModel {
         if (packet["event"] == "invalidate") {
             if (!connected) return;
             // Never deliver a label or preview from a superseded revision.
+            filePreview = 0;
             int dropped = 0;
             for (int i=0;i<int(atlas.size());++i) {
                 auto &pane = atlas[i];
@@ -181,6 +184,13 @@ class GardenNavigation final : public QAbstractListModel {
         }
         const int id = packet["id"].toInt();
         auto result = packet["result"].toObject();
+        if (filePreview && id == filePreview) {
+            filePreview = 0;
+            result.insert("requestId",id);
+            emit previewResult(result);
+            checkTimeout();
+            return;
+        }
         if (id > 0) {
             for (auto &pane : atlas) {
                 if (id != pane.saved && id != pane.preview && id != pane.map) continue;
@@ -409,6 +419,12 @@ public:
         if (!connected || index < 0 || index >= int(atlas.size())) return 0;
         fields.insert("op","atlasSaved");
         return atlas[index].saved = send(QJsonObject::fromVariantMap(fields));
+    }
+    // The Files inspector shares the authorized preview endpoint but never
+    // replaces an outstanding request in either Atlas pane.
+    Q_INVOKABLE int inspectFile(QString id, QString revision) {
+        if (!connected) return 0;
+        return filePreview = send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
     }
     Q_INVOKABLE int inspectCrux(QString id, QString revision, int index) {
         if (!connected || index < 0 || index >= int(atlas.size())) return 0;

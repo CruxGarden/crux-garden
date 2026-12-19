@@ -261,7 +261,8 @@ opens a draft at the root and waits for confirmation. No model runs.
 2. From **+**, create a Crux with a short note. Open it, edit it via **•••**
    and choose **Convert to Garden**. Move another Crux inside. Open the first note
    again. Its contents and identity stay intact. Quit and reopen to verify.
-3. Pick Grid, List or Gallery for each Garden. Drag to order siblings, or use
+3. Pick Grid, List or Gallery for each folder, or use [Columns](#columns-in-files).
+   Drag to order siblings, or use
    Move earlier and Move later. Drop onto an existing Garden to move inside.
    Right-click, long press or choose **•••** for alternate actions. Use the
    top menu for Favorites, sorting, Trash, Undo, Paste and Swap sides.
@@ -281,6 +282,14 @@ opens a draft at the root and waits for confirmation. No model runs.
 7. Choose **Export copy** on a note, edit that copy in another application
    and choose **Load edited copy**. Review the text and Save or Cancel.
    The preview never writes back into that external file.
+
+### Columns in Files
+
+Use the fourth view button to browse across folders. Select a file to inspect it. Double-click it or choose **Open** to enter it. With the list focused, Up and Down change the selection, Right enters a folder and Left goes up or exits a filter. Choose **Atlas** from the inspector to see connections.
+
+The list stays visible at all widths. At 540 logical pixels the folder path and sibling folders fit alongside it. At 930 the inspector also fits. Use **Expand** to give Files more room. The preview shares Atlas’s authorized lookup for small images and text. Changing the selection clears the earlier preview. Large media still has metadata and generic artwork.
+
+Columns lasts for the browsing session. Choosing Grid, List or Gallery again sets the current folder’s preference. Each switch keeps the file and its vertical position where space allows. If a tall tile has to move to the top, switching back recovers the preferred position. After scrolling the focused item away, the first fully visible row becomes the anchor.
 
 ### Gyro in Files
 
@@ -581,6 +590,7 @@ The fixture imports 2,000 small generated PNGs into Camera, tags them `#vacation
 
 Run the same photo check separately with the following options.
 
+- Add `--files-views` for a separate pointer and keyboard check that follows photo 437 across layouts, inspects 438, and resizes the window. Use `--atlas-grabs` for comparison images.
 - Add `--atlas-history` to isolate the last privacy check. Back must discard the unavailable visit’s scoped query and ignore a late preview. Forward should still work.
 - Add `--atlas-panes` in a separate run for two independent visits, two previews, Open and Back, split and narrow layouts, and removal while the other tab is hidden. Include `--atlas-grabs` for images or use the offscreen keyboard setup below to test switching tabs.
 - For keyboard coverage, set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software` and add `--atlas-keys`. Qt Test sends Back, Forward and Alt+Left to the window. Run the visible check without this option to exercise the onscreen controls. A physical remote still needs testing.
@@ -611,6 +621,8 @@ done
 Use the same CMake steps above with this new trial path, in a fresh build directory. Launch with `--check-atlas-import --atlas-grabs --atlas-tags --midnight --calm --silent` from a writable output directory. Omit `--atlas-tags` if you skipped the tags step. The [native check](tests/AtlasImport.h) measures frame swaps separately from captures. Allow the window to stay visible. Press **B → Library → Expeditions** for normal exploration. Try **Research library 2026** for 10,000 siblings or search **First light** for 9,000 hits.
 
 Run `--check-atlas-import --atlas-panes --atlas-grabs --midnight --calm --silent` separately to [measure two panes](../../docs/projects/home/import-readiness.md#two-atlas-panes). This path moves both cameras, first with two 3D graphs and then with one in 2D. It also alternates the broad and single-result searches between panes and advances the broad results to page two.
+
+Add `--files-views` to the ordinary 100K run to check the second page of CSV results through List, Gallery, Columns and Grid. The test checks focus, identity, position, query, history and camera zoom, then takes an Atlas detour and returns. It also opens a sibling folder in Columns and checks that Back restores the original filter.
 
 Add `--atlas-search-frames` to measure the time from setting the search field to a window swap with the first matching row visible. This replaces the later navigation checks, so also run the regular check. It alternates 20 broad and 20 single-result searches. Add `--atlas-search-delay` for a separate run with a 35-second wait in the same branch before testing. Compare activity, exposure and swap cadence alongside the query timings. See the [100K measurements](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result).
 

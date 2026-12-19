@@ -14,6 +14,7 @@ Rectangle {
     objectName: navigator ? "homeMap" : "homeFiles"
     readonly property string currentId: rows[current]?.id || ""
     property var homeScene: null
+    property var fileInspector: null
     readonly property bool embedded: !!homeScene
     property real routeProgress: 1
     readonly property real routeOffset: (1-routeProgress)*Palette.daylight.lift

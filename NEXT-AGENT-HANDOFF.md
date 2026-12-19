@@ -2,6 +2,14 @@
 
 ## TL;DR
 
+**December 19 · Keep your place in Files.** See [Columns in Files](apps/home-desktop/README.md#columns-in-files). The Qt desktop has a session-wide Columns view next to Grid, List and Gallery. It adapts to the panel width and uses the Atlas inspector’s authorized preview endpoint. Layout changes keep the selected file, filter, camera and scroll position. A successful native preference write no longer returns a whole page.
+
+**Checks.** Before the fix, List moved photo 437 from 226 to 943 logical pixels. All four views now keep it at 226 in both visible and offscreen trials. The checks use pointer input, arrows, two images and a narrower viewport. Both full 2,000-photo journeys and the independent panes trial passed. Root verify, 31 desktop Python checks, 174 service tests, offscreen device and ad hoc Mac package passed.
+
+**100K.** The second CSV page kept item 43 at 38 logical pixels. Gallery clamped to zero and Columns and Grid recovered 38. The trial also opened a sibling and restored the filter on Back. Peak combined sampled RSS was 436 MiB and CPU reached 104% of a core. The inactive Mac averaged 120 swaps/s during graph motion. This does not establish focused input latency.
+
+**Next.** Continue the desktop Atlas MVP before new Parity work. Prioritize client cleanup during revocation, profile boundaries, disabled motion, alternative input and safe re-entry. Keep isolated photo and 100K trials, including `--files-views`, `--atlas-history` and `--atlas-panes`. Confirm focused timing and physical controller behavior separately. Direct ChatGPT plan access is documented only. Leave live accounts, releases and merges to Daniel.
+
 **December 19 · Connect an existing AI account.** See [Cloud AI setup](ROADMAP.md#cloud-ai-setup). Daniel prefers direct account connection. Start with OpenAI’s supported free, local, open-source flow for eligible ChatGPT plans. Keep each person’s grant separate. Hosted credits and personal API keys remain optional. This is a product decision. No live sign-in has been implemented or tested.
 
 **December 19 · Two Atlas panes.** See [controls](apps/home-desktop/README.md#two-atlas-panes) and [measurements](docs/projects/home/import-readiness.md#two-atlas-panes). Use + to compare two places in the same Home. Each has its own history, search, selection, camera and preview. Tabs keep both places on narrower screens. Opening the second item and returning restores both panes.

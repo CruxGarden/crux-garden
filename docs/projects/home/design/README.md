@@ -73,7 +73,7 @@ The sidebar and the large view answer different questions. The sidebar identifie
 | Open a different place or follow a relationship | Record one visit. Back returns to the previous place and view. |
 | Open a second independent pane | Start a separate history. Navigating in that pane leaves the first alone. |
 
-Qt starts with one coordinated sidebar and main view. [Opening a second pane](../../../../apps/home-desktop/README.md#two-atlas-panes) creates a separate visit. Each pane keeps its own sidebar and can show Graph or Meta. Narrow windows show one pane at a time. The optional split is useful for comparison. For the proposed Columns layout, let columns use the width when another tree would duplicate them. People and Timeline remain outside the first release.
+Qt starts with one coordinated sidebar and main view. [Opening a second pane](../../../../apps/home-desktop/README.md#two-atlas-panes) creates a separate visit. Each pane keeps its own sidebar and can show Graph or Meta. Narrow windows show one pane at a time. The optional split is useful for comparison. In [Files Columns](../../../../apps/home-desktop/README.md#columns-in-files), the path and adjacent folders, file list and inspector share one location. The inspector and path yield space to the list as width decreases. People and Timeline remain outside the first release.
 
 ## Compare the key states
 
