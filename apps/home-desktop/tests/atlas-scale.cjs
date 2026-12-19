@@ -43,7 +43,8 @@ async function bench(name, repeats, fn, prepare) {
 }
 
 async function run() {
-  const firstRows = process.argv.includes('--first-rows');
+  const countSteps = process.argv.includes('--count-steps');
+  const firstRows = countSteps || process.argv.includes('--first-rows');
   const owner = await bench('open', 1, () =>
     openFiles(
       resolve(process.env.FILES_API),
@@ -99,6 +100,71 @@ async function run() {
         );
         assert.deepEqual(exact.hits.items, sample.hits.items);
       }
+    }
+    if (countSteps) {
+      // Unseen terms. Alternate panes with a fresh Home route between
+      // steps. Keep the earlier exact-query measurements independent.
+      const terms = ['First lig', 'type:.csv'];
+      const work = [];
+      for (const [pane, query] of terms.entries()) {
+        const page = await map({ query, firstRows: true, secondPane: !!pane });
+        assert.equal(page.hits.counting, true);
+        work.push({
+          query,
+          secondPane: !!pane,
+          revision: page.revision,
+          times: [],
+          done: 0,
+        });
+      }
+      const routes = [];
+      while (work.length) {
+        const step = work.shift();
+        const { query, secondPane, revision, times } = step;
+        const start = performance.now();
+        const { hits } = await map({
+          query,
+          secondPane,
+          revision,
+          countOnly: true,
+        });
+        times.push(performance.now() - start);
+        assert.equal(hits.items, undefined);
+        if (hits.progress) {
+          assert.equal(hits.total, undefined);
+          assert.ok(
+            hits.progress.done > step.done &&
+              hits.progress.done - step.done <= 131072,
+          );
+          step.done = hits.progress.done;
+          work.push(step);
+        } else {
+          assert.equal(hits.total, (secondPane ? 25000 : 9000) * copies);
+          const cached = await map({ query, firstRows: true, secondPane });
+          assert.equal(cached.hits.total, hits.total);
+          assert.equal(cached.hits.items.length, 24);
+          console.log(
+            JSON.stringify({
+              name: 'count-step-' + query,
+              steps: times.length,
+              maxMs: Math.max(...times),
+              sumMs: times.reduce((a, b) => a + b, 0),
+            }),
+          );
+        }
+        const then = performance.now();
+        const reply = await owner.navigate({ op: 'open', v: 1, id: 23 });
+        routes.push(performance.now() - then);
+        assert.equal(reply.result.role, 'home');
+      }
+      console.log(
+        JSON.stringify({
+          name: 'between-counts',
+          requests: routes.length,
+          maxMs: Math.max(...routes),
+          peakMiB: Math.round(process.resourceUsage().maxRSS / 1024),
+        }),
+      );
     }
     const broad = await bench('broad', 5, () => map({ query: 'First light' }));
     assert.equal(broad.hits.total, 9000 * copies);

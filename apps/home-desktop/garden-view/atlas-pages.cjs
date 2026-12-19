@@ -510,6 +510,59 @@ async function atlasPages(
           );
     return { args, where, source, total };
   }
+  // Qt asks for one step at a time after displaying a complete first
+  // page. Keep only a cursor per pane. No timer or database work survives
+  // a client that stops asking. Never trust a client-supplied partial total.
+  const counting = new Map();
+  const titleQuery = (q) =>
+    !advanced(q) && !q.startsWith('#') && Array.from(q).length >= 3;
+  const titleArgs = (q) => ['"' + q.replaceAll('"', '""') + '"'];
+  async function countStep(query, secondPane) {
+    const q = query.trim().toLowerCase();
+    const pane = secondPane === true;
+    const title = titleQuery(q);
+    const filter = title ? undefined : await originalFilter(q, true);
+    if (!title && !filter) return;
+    const known = title ? totals.get(q) : filter.total;
+    if (known !== undefined) {
+      counting.delete(pane);
+      return { query, total: known };
+    }
+    if (title) {
+      const progress = await ready(q);
+      if (progress) return { query, progress };
+    }
+    // A sparse query needs a bound on the sequence range as well as
+    // the number of matches. No OFFSET scan of earlier matches.
+    const prior = counting.get(pane);
+    const cursor = prior?.q === q ? prior : { q, done: 0, n: 0 };
+    const limit = cursor.done ? 32768 : 8192;
+    const end = persistent
+      ? last
+      : (await db.get('SELECT coalesce(max(seq),0) n FROM atlas_nodes')).n;
+    const stop = Math.min(cursor.done + 131072, end);
+    const seq = title ? 'rowid' : 'seq';
+    const source = title ? 'atlas_names' : filter.source;
+    const where = title ? 'atlas_names MATCH ?' : filter.where;
+    // JS numbers bind as REAL. FTS5 needs integer bounds to seek to
+    // the slice instead of visiting the entire posting list each time.
+    const { n, tip } = await db.get(
+      `SELECT count(*) AS n,max(hit) AS tip FROM (
+         SELECT ${seq} AS hit FROM ${source} WHERE ${where}
+           AND ${seq}>CAST(? AS INTEGER) AND ${seq}<=CAST(? AS INTEGER)
+         ORDER BY ${seq} LIMIT ?
+       )`,
+      [...(title ? titleArgs(q) : filter.args), cursor.done, stop, limit],
+    );
+    cursor.n += n;
+    cursor.done = n === limit ? tip : stop;
+    if (cursor.done < end) {
+      counting.set(pane, cursor);
+      return { query, progress: { done: cursor.done, total: end } };
+    }
+    counting.delete(pane);
+    return { query, total: rememberCount(q, cursor.n) };
+  }
   async function searchWindow(
     query,
     offset,
@@ -525,8 +578,7 @@ async function atlasPages(
       !visitAnchors(anchors).length &&
       within === undefined;
     const q = query.trim().toLowerCase();
-    const title =
-      !advanced(q) && !q.startsWith('#') && Array.from(q).length >= 3;
+    const title = titleQuery(q);
     const filter =
       within === undefined && !title
         ? await originalFilter(q, quick)
@@ -536,7 +588,7 @@ async function atlasPages(
     const progress = title && (await ready(q));
     if (progress && !quick)
       return { query, start: 0, total: 0, items: [], progress };
-    const args = title ? ['"' + q.replaceAll('"', '""') + '"'] : filter.args;
+    const args = title ? titleArgs(q) : filter.args;
     const where = title ? 'atlas_names MATCH ?' : filter.where;
     const source = title ? 'atlas_names' : filter.source;
     const seq = title ? 'rowid' : 'seq';
@@ -586,7 +638,7 @@ async function atlasPages(
       const reverse = hit.seq > last / 2;
       return db.get(
         `SELECT ${reverse ? '?-1-' : ''}count(*) pos FROM ${source}
-       WHERE ${where} AND ${seq}${reverse ? '>' : '<'}?`,
+       WHERE ${where} AND ${seq}${reverse ? '>' : '<'}CAST(? AS INTEGER)`,
         [...(reverse ? [total] : []), ...args, hit.seq],
       );
     });
@@ -751,6 +803,7 @@ async function atlasPages(
     folderRoot = undefined;
     searches.clear();
     totals.clear();
+    counting.clear();
     // A Note save during import can invalidate search state. Never publish
     // the frozen, pre-transfer membership as a complete persistent index.
     if (frozen) return true;
@@ -980,6 +1033,7 @@ async function atlasPages(
     folders,
     search,
     searchWindow,
+    countStep,
     tagIndex,
     savedPage,
     resolveAddress,

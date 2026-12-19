@@ -100,7 +100,16 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         const auto ms=sample("First lig",9000*copies,true);
         if (!ms || !map.property("available").toBool()) return 234;
         rail->forceActiveFocus(Qt::TabFocusReason);
-        rail->setProperty("currentIndex",16);
+        rail->setProperty("currentIndex",15);
+        QElapsedTimer countTimer;
+        countTimer.start();
+        const bool during=map.property("hits").property("counting").toBool();
+        for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
+            QKeyEvent down(type,Qt::Key_Down,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&down);
+        }
+        if (!during || rail->property("currentIndex").toInt()!=16) return 235;
+        const double keyMs=countTimer.nsecsElapsed()/1.e6;
         spin(12);
         QPointer<QQuickItem> row=rail->property("currentItem").value<QQuickItem *>();
         if (!row) return 235;
@@ -112,7 +121,8 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
             !row || !rail->hasActiveFocus() || rail->property("currentIndex").toInt()!=16 ||
             row!=rail->property("currentItem").value<QQuickItem *>() ||
             std::abs(row->mapToItem(rail,QPointF()).y()-y)>1) return 236;
-        qInfo()<<"First page swap ms"<<ms<<"retained row and focus through exact count";
+        qInfo()<<"First page swap ms"<<ms<<"Down handled ms"<<keyMs
+               <<"retained row and focus through exact count, additional ms"<<countTimer.elapsed();
     }
     return 0;
 }

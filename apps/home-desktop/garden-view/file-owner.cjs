@@ -1644,17 +1644,18 @@ async function openFiles(
     // behind a full projection. Only direct children of an authorized,
     // built-in destination qualify. Built-in placement comes from the
     // shell just as it does in atlasPages. Follow no aliases or links.
-    async function initialChildren(parent, after) {
+    async function initialChildren(parent, after, range) {
       const { authorId, homeId } = scope;
       return db.all(
         `WITH builtin(id,parent) AS (
            SELECT value->>'id',value->>'parentId' FROM json_each(?)
          ), members(id) AS (
-           SELECT id FROM builtin WHERE parent=?
+           SELECT id FROM builtin WHERE parent=? ${range?.clause('id') ?? ''}
            UNION ALL
-           SELECT d.target_id FROM dimensions d INDEXED BY idx_dimensions_source_type
+           SELECT d.target_id FROM dimensions d INDEXED BY ${range ? 'idx_dimensions_target' : 'idx_dimensions_source_type'}
            WHERE d.source_id=? AND d.type='garden' AND d.kind='membership'
              AND d.home_id=? AND d.deleted IS NULL
+             ${range?.clause('d.target_id') ?? ''}
              AND d.target_id NOT IN (SELECT id FROM builtin)
              AND NOT EXISTS (
                SELECT 1 FROM dimensions other WHERE other.target_id=d.target_id
@@ -1667,13 +1668,61 @@ async function openFiles(
         [
           [...shell.builtins.values()],
           parent,
+          ...(range?.args ?? []),
           parent,
           homeId,
+          ...(range?.args ?? []),
           after ?? '',
           authorId,
           homeId,
         ],
       );
+    }
+    async function shellPage(parent, after, initial) {
+      const read = (range) =>
+        initial
+          ? initialChildren(parent, after, range)
+          : db.all(
+              `SELECT c.id,c.slug,c.title,c.kind
+           FROM atlas_nodes n INDEXED BY ${range ? 'atlas_identity' : 'atlas_parent'} CROSS JOIN cruxes c ON c.id=n.id
+           WHERE n.parent=? AND n.version=0 ${range?.clause('n.id') ?? ''} AND c.id>? AND c.rowid<=?
+             AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
+           ORDER BY c.id LIMIT 5`,
+              [
+                parent,
+                ...(range?.args ?? []),
+                after,
+                visibleUntil ?? Number.MAX_SAFE_INTEGER,
+                scope.authorId,
+                scope.homeId,
+              ],
+            );
+      // Sorting every member of a flat Library to display four cards can
+      // dominate launch. Try a short prefix in the exact public ID order.
+      // Only conclude a page is complete after finding the lookahead row
+      // or exhausting the ID range. Sparse folders use the parent index.
+      const wide = initial
+        ? await db.get(
+            `SELECT 1 FROM dimensions INDEXED BY idx_dimensions_source_type
+            WHERE source_id=? AND type='garden' LIMIT 1 OFFSET 256`,
+            [parent],
+          )
+        : await db.get(
+            'SELECT 1 FROM atlas_summary WHERE id=? AND children>256',
+            [parent],
+          );
+      if (wide) {
+        const edge = await db.get(
+          'SELECT id FROM cruxes WHERE id>? ORDER BY id LIMIT 1 OFFSET 127',
+          [after],
+        );
+        const prefix = await read({
+          clause: (key) => `AND ${key}>?` + (edge ? ` AND ${key}<=?` : ''),
+          args: edge ? [after, edge.id] : [after],
+        });
+        if (prefix.length === 5 || !edge) return prefix;
+      }
+      return read();
     }
     async function route(packet) {
       const { id, op, gardenId, cruxId, after } = packet;
@@ -1693,6 +1742,18 @@ async function openFiles(
           ),
           apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
         };
+      if (op === 'map' && packet.countOnly === true) {
+        if (
+          packet.revision !== revision ||
+          packet.within !== undefined ||
+          typeof packet.query !== 'string'
+        )
+          return unavailable();
+        const hits = await (
+          await projection()
+        ).countStep(packet.query, packet.secondPane);
+        return hits ? reply({ hits, revision }) : unavailable();
+      }
       if (op === 'map' && packet.address !== undefined) {
         const resolved =
           packet.revision === revision
@@ -1974,22 +2035,7 @@ async function openFiles(
           visibleUntil === undefined &&
           builtins.has(page.garden.id);
         if (!initial) await projection();
-        const children = initial
-          ? await initialChildren(page.garden.id, after)
-          : await db.all(
-              `SELECT c.id,c.slug,c.title,c.kind
-         FROM atlas_nodes n INDEXED BY atlas_parent CROSS JOIN cruxes c ON c.id=n.id
-         WHERE n.parent=? AND n.version=0 AND c.id>? AND c.rowid<=?
-           AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
-         ORDER BY c.id LIMIT 5`,
-              [
-                page.garden.id,
-                after ?? '',
-                visibleUntil ?? Number.MAX_SAFE_INTEGER,
-                scope.authorId,
-                scope.homeId,
-              ],
-            );
+        const children = await shellPage(page.garden.id, after ?? '', initial);
         page.items = children.slice(0, 4);
         page.next = children.length > 4 ? page.items[3].id : null;
       }

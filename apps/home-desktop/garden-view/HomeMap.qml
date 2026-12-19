@@ -28,17 +28,13 @@ GardenView {
         }
     }
     onEnabledChanged: if (enabled && hits?.counting && !countSerial) countLater.restart()
-    Timer {
-        id:countLater
-        interval:35
-        onTriggered: {
-            if (!atlas.hits?.counting || atlas.hits.query!==query.text ||
-                !atlas.enabled || atlas.awaitingRevision || atlas.loading || atlas.mapSerial) return
-            // Background totals can be superseded by any new navigation.
-            // Never block clicks or drop the current Meta preview for a count.
-            atlas.countSerial=atlas.navigation.mapCommand(
-                {op:"map",windowed:true,query:query.text,offset:0},atlas.paneIndex)
-        }
+    Timer { id:countLater; interval:35; onTriggered:atlas.continueCount() }
+    function continueCount() {
+        if (!hits?.counting || hits.query!==query.text || !enabled || awaitingRevision ||
+                loading || mapSerial || countSerial || within) return
+        // One bounded owner request. A new query or visit cancels the rest.
+        countSerial=navigation.mapCommand(
+            {op:"map",windowed:true,query:query.text,countOnly:true,revision},paneIndex)
     }
     // A topic is a temporary projection. Never pass its hub to navigation or
     // change a real membership edge. Save one bounded branch for the way back.
@@ -716,7 +712,7 @@ GardenView {
                 if (!atlas.hits?.counting || atlas.awaitingRevision || !atlas.enabled ||
                     data.revision!==atlas.revision || data.hits?.query!==query.text ||
                     atlas.hits.query!==query.text || atlas.within) return
-                if (data.hits.progress) countLater.restart()
+                if (data.hits.progress) Qt.callLater(atlas.continueCount)
                 else atlas.hits=Object.assign({},atlas.hits,{counting:false,total:data.hits.total})
                 return
             }

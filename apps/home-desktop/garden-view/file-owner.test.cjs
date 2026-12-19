@@ -2090,6 +2090,7 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   const base = temp(t),
     dir = join(base, 'profile');
   fs.mkdirSync(dir);
+  let ordered;
   const building = [];
   const open = (service) =>
     openFiles(
@@ -2119,6 +2120,16 @@ test('the ordinary owner pages edits, folder destinations and content filters be
       i === 1986 ? 'Winter' : 'Item ' + i,
       i < 30 ? 'garden' : 'page',
     ]);
+    ordered = rows.map((row) => row[0]).sort();
+    // The first ID prefix is all tombstones. Skipping it must still return
+    // four authorized members and a valid cursor, before and after indexing.
+    const denied = Array.from({ length: 130 }, (_, i) => [
+      '00000000-1122-4333-8444-' + String(i).padStart(12, '0'),
+      randomUUID(),
+      'Deleted',
+      'page',
+    ]);
+    rows.push(...denied);
     await db.run(
       `INSERT INTO cruxes(id,slug,title,kind,author_id,home_id,meta,created,updated)
       SELECT j.value->>0,j.value->>0,j.value->>2,j.value->>3,c.author_id,c.home_id,'{}',?,?
@@ -2130,6 +2141,10 @@ test('the ordinary owner pages edits, folder destinations and content filters be
       SELECT j.value->>1,c.id,j.value->>0,'garden','membership',c.author_id,c.home_id,?,?
       FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
       [now, now, rows, root],
+    );
+    await db.run(
+      'UPDATE cruxes SET deleted=? WHERE id IN (SELECT value->>0 FROM json_each(?))',
+      [now, denied],
     );
   } finally {
     await db.close();
@@ -2187,7 +2202,18 @@ test('the ordinary owner pages edits, folder destinations and content filters be
     assert.equal(home.items.length, 4);
     assert.equal(library.items.length, 4);
     assert.ok(library.next);
-    return [home, apps, library, await open(ids.library, library.next)];
+    const second = await open(ids.library, library.next);
+    const tail = await open(ids.library, ordered.at(-4));
+    assert.deepEqual(
+      [...library.items, ...second.items].map((row) => row.id),
+      ordered.slice(0, 8),
+    );
+    assert.deepEqual(
+      tail.items.map((row) => row.id),
+      ordered.slice(-3),
+    );
+    assert.equal(tail.next, null);
+    return [home, apps, library, second, tail];
   };
   const coldRoutes = await routes();
   assert.deepEqual(building, []);
@@ -2208,6 +2234,34 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   const waiting = (await map(lastQuery)).hits;
   assert.ok(waiting.progress.done < waiting.progress.total);
   assert.deepEqual(waiting.items, []);
+  const { revision: countRevision } = await map({ focus: root });
+  const totalFor = (query, secondPane = false, revision = countRevision) =>
+    map({ query, countOnly: true, secondPane, revision });
+  const staleCount = await totalFor('Item', false, 'different revision');
+  assert.equal(staleCount.status, 'unavailable');
+  const piece = (await totalFor('Item')).hits;
+  assert.ok(
+    piece.progress.done > 0 && piece.progress.done < piece.progress.total,
+  );
+  assert.equal(piece.total, undefined);
+  assert.equal(piece.items, undefined);
+  // An unrelated navigation must finish without draining the pending count.
+  assert.deepEqual(await routes(), coldRoutes);
+  assert.equal((await totalFor('Winter', true)).hits.total, 1);
+  const complete = (await totalFor('Item')).hits;
+  assert.equal(complete.total, 10029);
+  assert.equal(complete.items, undefined);
+  assert.equal(
+    (
+      await map({
+        query: 'type:csv',
+        countOnly: true,
+        revision: countRevision,
+        within: root,
+      })
+    ).status,
+    'unavailable',
+  );
   const exact = (await map({ query: 'Item' })).hits;
   assert.equal((await map(lastQuery)).hits.total, 1);
   assert.equal(exact.total, 10029);
@@ -2411,6 +2465,8 @@ test('the ordinary owner pages edits, folder destinations and content filters be
     title: 'New canopy',
   });
   assert.ok(created.id);
+  ordered.push(created.id);
+  ordered.sort();
   await send();
   assert.deepEqual(await find('new canopy'), [created.id]);
   const { snapshotId } = await route('mark', {

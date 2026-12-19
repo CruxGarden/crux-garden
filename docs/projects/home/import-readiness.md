@@ -130,6 +130,22 @@ A new broad query painted the first actionable row in 46.46 ms including debounc
 
 The new path serves three built-in destinations between batches. Atlas, Files and edits still need an authorized complete projection. Reduce the remaining long statements and test a wide Library with focus on modest hardware.
 
+### Wide Library and pending counts
+
+**December 19 · M3 Pro, separate disposable profiles.** Measurements below distinguish service latency, window swaps and key dispatch. The 1.6M runs used 1,616,381 synthetic identities. The screen was locked and the exposed Release Qt windows were inactive. These timings do not establish sustained performance on a modest computer.
+
+**Flat Library.** On a separate copy of the 100K fixture, place all 100,000 files directly under Library and remove their former folder placements. This left 100,001 direct children including the original top folder. Request the first three four-card pages by ID, then build Atlas and repeat. Check all twelve IDs are unique and in the same order. Before the range lookup the first page took 171.14 ms without a projection and 79.14 ms indexed. With it the same calls took 2.13 and 1.26 ms. These are individual API observations with different background load. The [ordinary owner test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also exercises a prefix full of deleted records, the last partial page and denied membership.
+
+**1.6M in the private API.** A cold service open, Home route and first Atlas branch took 103.60 ms, 1.59 ms and 11.01 s respectively. The branch used 10.28 CPU seconds and peak RSS through this stage was 132 MiB. The first title and CSV pages then took 2.66 and 0.23 ms. Completing the title index took another 2.73 s. A warm branch took 1.20 ms.
+
+- With [`--count-steps`](../../../apps/home-desktop/tests/atlas-scale.cjs), two warm panes counted 144,000 title matches in 13 steps and 400,000 CSV matches in 14. The longest owner calls were 2.56 and 2.10 ms. The 27 intervening Home reads each finished within 0.76 ms. Peak RSS through the counts reached 121 MiB.
+- The title steps consumed 30.81 ms in total and CSV steps 19.86 ms. For comparison, single exact calls including a page took 29.87 and 10.09 ms for equivalent results. Using uncast JS number bounds in the first experiment cost 311 ms across the title steps. Keep the integer bounds in the [owner](../../../apps/home-desktop/garden-view/atlas-pages.cjs).
+- A separate append copy passed ten frozen reads, pause at 500 of 1,000 additions, restart, resume, title lookup and another restart. Peak RSS at resume was 192 MiB.
+
+**Qt desktop.** During a warm title run the first 24 rows of a new broad query appeared in 49.33 ms. A Down event dispatched in 0.31 ms during the count. This measures synchronous handling only. The selected delegate retained position and focus through the exact total another 152 ms later. During the preceding 40 exact searches, swaps averaged 120.02/s with p95 spacing 10.24 ms. The slowest broad search took 158 ms. Combined peak RSS was 337 MiB. Search CPU averaged 17.7% of one core for Qt and 1.1% for its child.
+
+**Remaining stalls.** In a separate cold filter run preparation appeared at 430 ms and the branch opened after 18.20 s. Combined peak was 363 MiB. Launch CPU was 13.2% and 56.2% of one core for Qt and its child. Despite 70.63 swaps/s on average, 38 of 959 intervals exceeded 16.67 ms and the worst gap reached 210 ms. A warm repeat reached 120.00 swaps/s with p95 spacing 10.06 ms. The next measurements need to isolate UUID sorting, title-index writes, sparse parents and foreground rendering under controlled load.
+
 ### Files graph labels
 
 On December 19 the [2,000-photo check](../../../apps/home-desktop/README.md#return-to-a-photo-from-atlas) exposed a problem that the larger, paged library missed. Camera showed 80 pearls beside the Files grid. As each pearl moved, the previous QML binding repeatedly recalculated collisions for all the labels. Qt now groups those requests with `Qt.callLater` and places the labels after updating the delegates. The graph density, label rules and visual effects stayed the same.
