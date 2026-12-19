@@ -81,6 +81,25 @@ The [desktop probe](../../../apps/home-desktop/tests/AtlasImport.h) sets a whole
 
 The Mac was locked. Qt reported the window exposed but inactive in both trials. In the initial pass Qt delivered 119.99 swaps/s with no gaps above 16.67 ms in 1,224 intervals. In a separate launch with a 35-second wait in the same branch, Qt delivered 6.36 swaps/s. Of 176 intervals, 173 exceeded 16.67 ms. A separate pass after the full motion and tag sequence also dropped to 6.38 swaps/s. Waiting alone reproduced the slowdown. At that cadence one frame already exceeds the search budget. This does not establish the cause of every slow search. Repeat with a focused window on an unlocked Mac and on target hardware before signing off.
 
+### Scoped search costs
+
+December 19, M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.
+
+| Query | Scope | Results | Median ms | p95 ms | Mean CPU ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Specimen 9999 | All | 1 | 0.29 | 0.33 | 0.30 |
+| Specimen 9999 | Here | 1 | 0.30 | 0.98 | 0.37 |
+| `type:csv` | All | 25,000 | 53.56 | 56.48 | 53.67 |
+| `type:csv` | Here | 2,500 | 4.99 | 5.44 | 5.09 |
+| `year:1986` | All | 0 | 133.60 | 145.58 | 134.82 |
+| `year:1986` | Here | 0 | 11.97 | 12.77 | 12.02 |
+
+The zero-result year case still evaluates local modification dates across candidates. It exceeds the full 100 ms interaction budget on the owner alone. Measure a date index against cold-open time, memory and edit costs before adopting it. The title index remains quick. The [owner regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) separately imports a file actually modified in 1986 and distinguishes it from a note with those digits in its title.
+
+In a separate 100K desktop run, the first 40 literal title searches after launch reached a window swap in 55.77 ms median for the broad query (60.67 p95, 65.71 worst) and 48.88 ms for the single match (52.05 p95, 52.56 worst). None took over 100 ms. Qt reported an exposed, inactive window and 119.98 swaps/s. Two searches later in the longer navigation trial took 217 and 138 ms through the debounce check. The Mac was locked. These measurements do not establish performance for a focused window.
+
+That longer trial restored both anchors. Branch changes averaged 119.76 swaps/s with three intervals above 16.67 ms out of 676 (11.94 ms p95, 26.41 ms worst). 3D averaged 120.07 swaps/s and 2D 120.08 with zero gaps above 16.67 ms out of 1,735. Sampling Qt and the local service roughly every half second gave 412 MiB peak summed RSS and 109% peak sampled CPU, where 100% is one core. The timed command recorded 17.82 s user and 2.17 s system CPU in 58.74 s including waits. Summed RSS can double-count shared pages. Only the earlier [scale comparison](#atlas-navigation-at-scale) spans multiple library sizes.
+
 ### Where scale hurts
 
 The owner creates temporary SQLite indexes before the first map request. Initially the Qt check missed the opening deadline at 800K and 1M. The old API took 3.63 s at 400K, 11.53 s at 800K, 17.27 s at 1M and 37.02 s at 1.6M. Building the unique identity index after bulk insertion and using the parent index for reachability preserved the ambiguity check and avoided repeated scans of folders. At 1.6M, loading identities including the unique index went from 19.9 s to 5.4 s and the reachability check went from 12.1 s to 0.58 s. Peak combined RSS rose from 397 to 418 MiB. The app's 10-second navigation timeout is unchanged.

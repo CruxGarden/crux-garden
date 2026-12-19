@@ -1679,25 +1679,24 @@ async function openFiles(
         op === 'map' &&
         (paged ||
           (visibleUntil !== undefined && packet.windowed) ||
+          packet.within !== undefined ||
           advanced(packet.query))
       ) {
         const atlas = await projection();
-        if (typeof packet.query === 'string')
-          return reply({
-            hits:
-              packet.query.trim() === '#'
-                ? {
-                    query: packet.query,
-                    ...(await atlas.tagIndex(packet.offset, packet.anchors)),
-                  }
-                : await atlas.search(
-                    packet.query,
-                    packet.offset,
-                    packet.topic,
-                    packet.anchors,
-                  ),
-            revision,
-          });
+        if (typeof packet.query === 'string') {
+          const { query, within, offset, topic, anchors } = packet;
+          if (
+            within !== undefined &&
+            (typeof within !== 'string' || !within || within.length > 128)
+          )
+            return unavailable();
+          const hits =
+            query.trim() === '#'
+              ? { query, ...(await atlas.tagIndex(offset, anchors, within)) }
+              : await atlas.search(query, offset, topic, anchors, within);
+          if (within !== undefined) hits.within = within;
+          return reply({ hits, revision });
+        }
         return reply({
           ...(await atlas.branch(packet.focus, packet.offset, packet.anchors)),
           revision,

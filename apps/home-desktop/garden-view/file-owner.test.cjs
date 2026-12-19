@@ -1413,6 +1413,17 @@ test('Atlas reopens the same result after earlier insertions, a rename, and remo
   const trail = [target, photos[437], photos[435]];
   assert.equal((await atlas.branch(album, 432)).window.ids[4], target);
   assert.equal((await atlas.search('Beach', 432)).items[4].id, target);
+  assert.equal(
+    (await atlas.search('Beach', 0, false, trail, album)).items[4].id,
+    target,
+  );
+  assert.equal((await atlas.tagIndex(0, ['#trip-30'], album)).start, 24);
+  assert.equal((await atlas.tagIndex(0, ['#trip-30'], person)).total, 0);
+  assert.equal((await atlas.search('Beach', 0, false, trail, person)).total, 0);
+  assert.equal(
+    (await atlas.search('Beach', 0, false, trail, album)).start,
+    432,
+  );
   for (const id of earlier) await db.setCruxTrashed(id, false);
   await db.updateCrux(target, { title: 'Beach renamed' });
   const replacement = await add(album, 'Beach 437');
@@ -1792,7 +1803,7 @@ test('the ordinary owner pages edits, folder destinations and content filters be
     const rows = Array.from({ length: 10030 }, (_, i) => [
       randomUUID(),
       randomUUID(),
-      'Item ' + i,
+      i === 1986 ? 'Winter' : 'Item ' + i,
       i < 30 ? 'garden' : 'page',
     ]);
     await db.run(
@@ -1919,6 +1930,43 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   await send('inspect', a, { urls: [url(path)], folder: false });
   assert.equal(state.migration.count, 1);
   await send('migrate', a);
+  // A literal title and the original file's local modification year are
+  // distinct. The search root must be applied before paging and counts.
+  const archive = join(base, 'Summer.md');
+  fs.writeFileSync(archive, 'Quiet orchard.');
+  const summer = new Date(1986, 6, 1, 12);
+  fs.utimesSync(archive, summer, summer);
+  await send('inspect', a, { urls: [url(archive)], folder: false });
+  await send('migrate', a);
+  const titleId = await send('create', b, {
+    garden: false,
+    title: '1986',
+    description: 'A later note',
+  });
+  const summerIds = await find('Summer.md');
+  assert.equal(summerIds.length, 1);
+  assert.deepEqual(await find('1986'), [titleId]);
+  assert.deepEqual(await find('year:1986'), summerIds);
+  assert.deepEqual(await find('year:1986 type:md'), summerIds);
+  assert.deepEqual(await find('year:1986 type:note'), []);
+  assert.match((await map({ query: 'year:198' })).hits.hint, /YYYY/);
+  const scoped = (query, within) => map({ query, within }).then((r) => r.hits);
+  assert.equal((await scoped('1986', a)).total, 0);
+  assert.equal((await scoped('1986', b)).total, 1);
+  assert.equal((await scoped('1986', root)).total, 1);
+  assert.equal((await scoped('year:1986', a)).total, 1);
+  assert.equal((await scoped('year:1986', b)).total, 0);
+  assert.equal((await scoped('year:1986', randomUUID())).total, 0);
+  assert.equal((await scoped('1986', titleId)).total, 0);
+  assert.equal((await scoped('#green', a)).total, 0);
+  assert.equal((await scoped('#green', b)).total, 1);
+  assert.equal((await scoped('#', a)).total, 0);
+  assert.equal((await scoped('#', b)).total, 2);
+  assert.equal((await scoped('text:spring', a)).total, 0);
+  assert.equal((await scoped('text:spring', b)).total, 1);
+  await send('trash', titleId);
+  await send('trash', summerIds[0]);
+  assert.deepEqual(await find('year:1986'), []);
   const items = await find(
     'type:md after:2000-01-01 before:2100-01-01 text:orchard',
   );

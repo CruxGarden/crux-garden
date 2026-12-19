@@ -74,7 +74,74 @@ GardenView {
             garden:r.garden,group:source[r.parent]?.title || "Home"}))
         projectTopic({query:query.text,start:offset,base,total:matches.length,items})
     }
-    readonly property bool remoteSearch: !!branchPage || filters.filtering
+    // A temporary tag hub is never a scope. Here stays anchored to the
+    // underlying container, even while inspecting a result elsewhere.
+    property string within:""
+    readonly property var searchFolder: {
+        const source=topicOrigin?.rows || rows
+        const row=topicOrigin ? source[topicOrigin.current] : selected
+        return row?.garden ? row : source[row?.parent]
+    }
+    readonly property bool remoteSearch: !!branchPage || filters.filtering || !!within
+    property var editOrigin:null
+    property bool focusResults:false
+    function clearSearch() {
+        query.clear()
+        within=""
+        editOrigin=null
+        focusResults=false
+    }
+    function beginSearch() {
+        if (!editOrigin) editOrigin=position()
+    }
+    function changeScope(id) {
+        if (within===id) return
+        beginSearch()
+        leaveTopic()
+        within=id
+        hits=null; returning=null; lookupOffset=0
+        lookup.stop()
+        if (!finding) return
+        if (remoteSearch) lookup.restart()
+        else if (/^#[a-z0-9-]+$/i.test(query.text.trim())) localTopic(0)
+    }
+    // Enter commits the request once. Individual keystrokes and previews
+    // never push visits. Opening a result is a second, deliberate action.
+    function submitSearch() {
+        if (!finding) return
+        if (editOrigin && (editOrigin.query!==query.text || editOrigin.within!==within)) {
+            backTrail=backTrail.concat(editOrigin).slice(-50)
+            forwardTrail=[]
+            resumed=false
+        }
+        editOrigin=null
+        focusResults=true
+        settleSearch()
+    }
+    function settleSearch() {
+        if (!focusResults || (remoteSearch && (!hits || hits.progress))) return
+        focusResults=false
+        if (!results.length) return
+        list.currentIndex=0
+        list.positionViewAtBeginning()
+        list.forceActiveFocus(Qt.TabFocusReason)
+        if (showPreview) highlight(results[0])
+    }
+    readonly property string matchReason: {
+        if (!finding) return ""
+        const text=query.text.trim().toLowerCase()
+        if (text==="#") return "Tags"
+        const parts=text.split(/(?:^|\s)text:/)
+        const terms=parts[0].split(/\s+/).filter(Boolean)
+        const reasons=[]
+        if (terms.some(t=>!/^(#|type:|year:|after:|before:)/.test(t))) reasons.push("Title")
+        if (terms.some(t=>/^(year:|after:|before:)/.test(t))) reasons.push("modified")
+        if (terms.some(t=>t.startsWith("#"))) reasons.push("tag")
+        if (terms.some(t=>t.startsWith("type:"))) reasons.push("type")
+        if (parts.length>1) reasons.push("contents")
+        const label=reasons.join(" + ")
+        return label.charAt(0).toUpperCase()+label.slice(1)
+    }
     readonly property bool finding: !!query.text.trim()
     readonly property var paging: finding ? hits : branchPage
     readonly property bool pages: !!paging && paging.total>24
@@ -86,7 +153,7 @@ GardenView {
         if (inTopic && start>=hits.base && start<hits.base+hits.items.length) {
             hits=Object.assign({},hits,{start})
             list.positionViewAtBeginning()
-        } else if (inTopic && !branchPage) localTopic(start)
+        } else if (inTopic && !remoteSearch) localTopic(start)
         else if (finding) searchPage(start)
         else browse(currentId,start)
     }
@@ -96,14 +163,16 @@ GardenView {
         if (!remoteSearch) return
         lookupOffset=offset
         if (loading) { lookup.restart(); return }
-        request({op:"map",windowed:true,query:query.text,topic:true,offset,anchors:returnAnchors()})
+        const data={op:"map",windowed:true,query:query.text,topic:true,offset,anchors:returnAnchors()}
+        if (within) data.within=within
+        request(data)
     }
     Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 35; onTriggered:atlas.searchPage(atlas.lookupOffset) }
     function selectResult(item) {
         if (!item || !available) return
         if (item.label) {
             query.text="#"+item.label
-            if (branchPage) { lookup.stop(); searchPage(0) }
+            if (remoteSearch) { lookup.stop(); searchPage(0) }
             list.forceActiveFocus(Qt.TabFocusReason)
             return
         }
@@ -136,7 +205,7 @@ GardenView {
         const i=list.currentIndex
         const y=list.currentItem ? list.currentItem.y-list.contentY : 0
         return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
-                start:branchPage?.start || 0, query:query.text, result:hits?.start ?? lookupOffset,
+                start:branchPage?.start || 0, query:query.text, within, result:hits?.start ?? lookupOffset,
                 mode:dimensions, meta:showPreview, highlighted:!!highlightedId, zoom,panX,panY,yaw,pitch,orbit,overview,
                 pagedRow:finding || !!branchPage?.ids.includes(anchorAt(i)),
                 anchor:anchorAt(i), next:anchorAt(i+1), previous:anchorAt(i-1), y}
@@ -189,7 +258,7 @@ GardenView {
         pendingResume=state
         highlightedId=""
         leaveTopic()
-        query.clear()
+        clearSearch()
         hits=null
         lookup.stop()
         restored.stop()
@@ -207,10 +276,11 @@ GardenView {
         switchView(to.mode)
         if (to.meta) switchView(0)
         resumeReady(state.shelf)
+        within=to.within || ""
         query.text=to.query
         lookupOffset=to.result
         returning=to
-        if (inTopic && !branchPage) localTopic(to.result)
+        if (inTopic && !remoteSearch) localTopic(to.result)
     }
     branchStep: direction=>{
         if (!canStep) return
@@ -229,10 +299,11 @@ GardenView {
             backTrail=backTrail.concat(position()).slice(-50)
             forwardTrail=from.slice(0,-1)
         }
-        query.clear()
+        clearSearch()
         switchView(to.mode)
         if (to.meta) switchView(0)
         if (!branchPage) choose(byIdentity.get(to.id) ?? 0,false)
+        within=to.within || ""
         query.text=to.query
         lookupOffset=to.result
         returning=to
@@ -240,7 +311,7 @@ GardenView {
             lookup.stop()
             browse(to.id,to.start)
         } else {
-            if (inTopic) localTopic(to.result)
+            if (inTopic && !remoteSearch) localTopic(to.result)
             restoreVisit()
         }
         if (returning) list.forceActiveFocus(Qt.TabFocusReason)
@@ -257,7 +328,7 @@ GardenView {
             resumed=false
         }
         highlightedId=""
-        query.clear()
+        clearSearch()
         if (branchPage) browse(id)
         else choose(byIdentity.get(id) ?? 0,false)
         list.forceActiveFocus(Qt.TabFocusReason)
@@ -339,7 +410,7 @@ GardenView {
         backTrail=[]; forwardTrail=[]
         highlightedId=""
         lookup.stop()
-        query.clear()
+        clearSearch()
         hits=null
         restored.stop()
         browse(id)
@@ -356,7 +427,7 @@ GardenView {
                 group:r.group,title:r.title,id:r.id,index:first+i+1}))
         }
         const topics=(selected.tags||[]).map(label=>tagRow({label}))
-        if (branchPage || (q && filters.filtering)) {
+        if (branchPage || (q && remoteSearch)) {
             if (q) return hits?.query===query.text ? hits.items.map(r=>r.label?tagRow(r):({
                 group:r.group,title:r.title,id:r.id,index:byIdentity.get(r.id) ?? -1})) : []
             const pageIds=new Set(branchPage.ids)
@@ -510,7 +581,7 @@ GardenView {
             else opened(detail.id,!!detail.garden)
             return
         }
-        if(inTopic) { query.clear(); return }
+        if(inTopic) { clearSearch(); return }
         if(selected.version)
             request({op:"version",revision,cruxId:selected.parentId,snapshotId:selected.id})
         else opened(selected.id,!!selected.garden)
@@ -543,6 +614,7 @@ GardenView {
             atlas.branchRead=null
             atlas.loading=false
             if(data.hits) {
+                if ((data.hits.within || "")!==atlas.within) return
                 if (data.hits.query===query.text && atlas.revision===data.revision) {
                     if(data.hits.base!==undefined) atlas.projectTopic(data.hits)
                     else {
@@ -552,6 +624,7 @@ GardenView {
                     }
                     list.positionViewAtBeginning()
                     atlas.restoreVisit()
+                    atlas.settleSearch()
                 } else if (atlas.revision!==data.revision) atlas.refreshBranch()
             }
             else if(data.nodes) {
@@ -683,9 +756,19 @@ GardenView {
         }
         Action {
             id:tagButton; objectName:"atlasTags"; y:56; height:38; anchors.right:parent.right; anchors.rightMargin:14
-            text:"Tags"; Accessible.name:"Browse tags"
+            enabled:!atlas.finding || !!atlas.within || !!atlas.searchFolder?.id
+            text:atlas.finding || atlas.within ? (atlas.within ? "Here" : "All") : "Tags"
+            Accessible.name:atlas.within ? "Here. Search everywhere I can access" :
+                atlas.finding ? "Everywhere I can access. Search here" : "Browse tags"
+            C.ToolTip.text:atlas.finding || atlas.within ? "Switch between Here and everywhere I can access" : "Browse tags"
+            C.ToolTip.visible:hovered && !pressed; C.ToolTip.delay:620
             onClicked:{
-                query.text=query.text==="#"?"":"#"
+                if (atlas.finding || atlas.within) {
+                    atlas.changeScope(atlas.within ? "" : atlas.searchFolder?.id || "")
+                    query.forceActiveFocus(Qt.OtherFocusReason)
+                    return
+                }
+                query.text="#"
                 list.forceActiveFocus(Qt.TabFocusReason)
             }
         }
@@ -698,23 +781,25 @@ GardenView {
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
             leftPadding:14; rightPadding:40; maximumLength:320
             LibraryFilters {
-                id:filters; objectName:"atlasFilters"; host:atlas; field:query
+                id:filters; objectName:"atlasFilters"; host:atlas; field:query; atlasSearch:true
                 anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter
             }
             background:Rectangle {
                 radius:height/2; color:atlas.mood.well
                 border.width:query.activeFocus?1:0; border.color:atlas.mood.focus
             }
+            onActiveFocusChanged:if (activeFocus) atlas.beginSearch()
             onTextChanged: {
+                atlas.focusResults=false
                 atlas.returning=null
                 atlas.leaveTopic()
                 atlas.lookupOffset=0
                 atlas.hits=null
                 lookup.stop()
-                if (!atlas.branchPage && /^#[a-z0-9-]+$/i.test(text.trim())) atlas.localTopic(0)
+                if (!atlas.remoteSearch && /^#[a-z0-9-]+$/i.test(text.trim())) atlas.localTopic(0)
                 else if (text.trim()) lookup.restart()
             }
-            onAccepted:atlas.activate(atlas.results[0])
+            onAccepted:atlas.submitSearch()
         }
         Caption {
             x:22; y:98; height:36; width:parent.width-44
@@ -759,7 +844,9 @@ GardenView {
             section.property:"group"
             section.delegate:Caption {
                 required property string section
-                x:8; height:32; text:section; color:atlas.mood.secondary; font.pixelSize:14
+                x:8; width:list.width-16; height:32
+                text:atlas.finding && section!=="Tags" ? atlas.matchReason+" · "+section : section
+                color:atlas.mood.secondary; font.pixelSize:14
             }
             delegate:C.Button {
                 id:neighbor
@@ -942,5 +1029,5 @@ GardenView {
             }
         }
     }
-    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible && !mark.visible && !saved.visible; onActivated:query.text?query.clear():atlas.dismissed()}
+    Shortcut {sequence:"Escape";enabled:atlas.enabled && !version.visible && !mark.visible && !saved.visible; onActivated:(query.text || atlas.within)?atlas.clearSearch():atlas.dismissed()}
 }

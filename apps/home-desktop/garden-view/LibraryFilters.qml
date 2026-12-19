@@ -8,11 +8,16 @@ C.Button {
     required property var host
     required property var field
     width:36; height:36
-    property bool filtering: /(?:^|\s)(?:type:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(field.text.trim())
+    property bool filtering: /(?:^|\s)(?:type:|year:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(field.text.trim())
+    property bool atlasSearch:false
+    readonly property string year: /^(?:year:)?[0-9]{4}$/i.test(field.text.trim()) ? field.text.trim().slice(-4) : ""
     Accessible.name:"Search filters"
     C.ToolTip.text:"Search filters"; C.ToolTip.visible:hovered; C.ToolTip.delay:620
     readonly property bool showing:panel.visible
-    onClicked:panel.open()
+    onClicked:{
+        if (atlasSearch) host.beginSearch()
+        panel.open()
+    }
     Keys.onReturnPressed:click()
     padding:8
     background:ControlFrost {
@@ -25,6 +30,24 @@ C.Button {
     }
     function insert(value) {
         const input=field.text.trim()
+        if (atlasSearch && !value) {
+            panel.close()
+            host.clearSearch()
+            field.forceActiveFocus(Qt.OtherFocusReason)
+            return
+        }
+        if (value==="@all" || value==="@here") {
+            panel.close()
+            host.changeScope(value==="@here" ? host.searchFolder.id : "")
+            field.forceActiveFocus(Qt.OtherFocusReason)
+            return
+        }
+        if (value==="@year" || value==="@title") {
+            panel.close()
+            field.text=(value==="@year" ? "year:" : "")+year
+            field.forceActiveFocus(Qt.OtherFocusReason)
+            return
+        }
         const pos=input.search(/(?:^|\s)text:/i)
         const content=value==="text:"
         const start=pos<0 || content ? input : input.slice(0,pos).trim()
@@ -35,7 +58,7 @@ C.Button {
         field.text=!value ? "" : content && pos>=0 ? input : tip+end
         field.forceActiveFocus(Qt.OtherFocusReason)
         field.cursorPosition=content ? field.text.length : Math.min(tip.length,field.text.length)
-        if (value.includes("-")) field.select(prefix.length+value.indexOf(":")+1,tip.length)
+        if (value.includes("-") || value.startsWith("year:")) field.select(prefix.length+value.indexOf(":")+1,tip.length)
     }
     C.Popup {
         id:panel
@@ -55,29 +78,37 @@ C.Button {
             Column {
                 id:body; width:parent.width; spacing:4
                 Repeater {
-                    model:[["Notes","type:note"],["Folders","type:folder"],["Imported files","type:file"],
+                    model:(button.atlasSearch && button.host.searchFolder?.id ?
+                          [["Here in "+button.host.searchFolder.title,"@here"],["Everywhere I can access","@all"]] : [])
+                          .concat(button.year ?
+                              [button.field.text.trim().length===4 ? ["Modified in "+button.year,"@year"] : ["Title contains "+button.year,"@title"]]
+                              : [["Modified year","year:"+new Date().getFullYear()]])
+                          .concat([["Notes","type:note"],["Folders","type:folder"],["Imported files","type:file"],
                            ["File extension","type:"],["Tag","#"],
                            ["Modified since","after:"+Qt.formatDate(new Date(),"yyyy-MM-dd")],
                            ["Modified before","before:"+Qt.formatDate(new Date(),"yyyy-MM-dd")],
-                           ["Text inside files","text:"],["Clear search",""]]
+                           ["Text inside files","text:"],["Clear search",""]])
                     delegate:C.Button {
                         id:option
                         required property var modelData
                         width:body.width; height:40; horizontalPadding:14
+                        readonly property bool scopeChoice:modelData[1]==="@here" || modelData[1]==="@all"
+                        readonly property bool current:scopeChoice && (modelData[1]==="@here")===!!button.host.within
                         Accessible.name:modelData[0]
+                        Accessible.checked:current
                         onClicked:button.insert(modelData[1])
                         Keys.onReturnPressed:click()
                         background:ControlFrost {
                             mood:button.host.finishColors; bright:false; hovered:option.hovered
-                            pressed:option.down; keyboard:option.visualFocus
+                            pressed:option.down; keyboard:option.visualFocus; chosen:option.current
                         }
                         contentItem:Text {
-                            text:option.modelData[0]; verticalAlignment:Text.AlignVCenter
+                            text:option.modelData[0]; textFormat:Text.PlainText; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter
                             font.family:button.host.mood.family; font.pixelSize:16
                             color:button.host.mood.ink
                             Text {
                                 anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter
-                                text:option.modelData[1].replace(/\d{4}-\d{2}-\d{2}$/,""); font:parent.font
+                                text:option.modelData[1].startsWith("@") ? "" : option.modelData[1].replace(/\d{4}-\d{2}-\d{2}$/,""); font:parent.font
                                 color:button.host.mood.secondary
                             }
                         }

@@ -2,9 +2,14 @@
 // local calendar days. Only the part after text: searches file contents.
 const advanced = (text) =>
   typeof text === 'string' &&
-  /(?:^|\s)(?:type:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
+  /(?:^|\s)(?:type:|year:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
     text.trim(),
   );
+
+// Preserve the original file's calendar day when known. A local note
+// instead uses the last update to its Crux. Neither is a capture date.
+const modifiedDay =
+  "coalesce(date(json_extract(c.meta,'$.files.modified')/1000,'unixepoch','localtime'),date(c.updated,'localtime'))";
 
 function filters(query) {
   const conditions = ['n.version=0'],
@@ -34,6 +39,12 @@ function filters(query) {
         conditions.push(original, 'substr(lower(n.title),-length(?))=?');
         args.push('.' + kind, '.' + kind);
       } else return { hint: 'Try type:note, type:folder or type:pdf' };
+    } else if (part.startsWith('year:')) {
+      const year = part.slice(5);
+      if (!/^\d{4}$/.test(year))
+        return { hint: 'Use year:YYYY, for example year:1986' };
+      conditions.push(`substr(${modifiedDay},1,4)=?`);
+      args.push(year);
     } else if (/^(before|after):/.test(part)) {
       const date = part.split(':')[1];
       if (
@@ -43,9 +54,7 @@ function filters(query) {
       )
         return { hint: 'Use a date like 2026-12-18' };
       const op = part.startsWith('before:') ? '<' : '>=';
-      conditions.push(
-        `coalesce(date(json_extract(c.meta,'$.files.modified')/1000,'unixepoch','localtime'),date(c.updated,'localtime')) ${op} ?`,
-      );
+      conditions.push(`${modifiedDay} ${op} ?`);
       args.push(date);
     } else title.push(part);
   }
@@ -74,10 +83,12 @@ function contentSearch(db, manifest) {
   // authorized projection and current immutable head on every new search.
   let cacheBytes = 0;
   const cacheLimit = 32 * 1024 * 1024;
-  async function begin(query) {
+  async function begin(query, scoped = false) {
     const { where, args, body, hint } = filters(query);
     if (hint) return { hint, total: 0 };
-    const from = `FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id WHERE ${where}`;
+    // Restrict candidates before inspecting any content or reporting progress.
+    const scope = scoped ? ' AND n.parent IN temp.atlas_folders' : '';
+    const from = `FROM temp.atlas_nodes n JOIN cruxes c ON c.id=n.id WHERE ${where}${scope}`;
     if (!body) {
       const result = await db.run(
         'INSERT INTO temp.atlas_hits(seq) SELECT n.seq ' +

@@ -2,6 +2,16 @@
 
 ## TL;DR
 
+**December 19 · Offline Atlas search.** See [Search in Atlas and Files](apps/home-desktop/README.md#search-in-atlas-and-files). Enter submits one visit and focuses results. Back and Forward restore the search including its scope. Search Here follows membership below the current container. All covers the authorized local Home. Typing 1986 matches titles. The filter offers the modification year as a separate choice. The rail shows the match reason beside the location.
+
+**Checks.** The 2,000-photo trial used 1986 as a title and a year, scoped to Camera, refined to PNG and verified one submission, Back and Forward. Owner tests separately imported a file with a 1986 modification time and created a different note titled 1986. Scoped queries covered descendants, inaccessible or invalid roots, tags, body filters and anchor restoration. Both Release photo runs, 172 service tests, the offscreen device journey, the ad hoc Mac package, the root gate and 31 desktop Python tests passed.
+
+**Performance.** The 100K Release trial sampled 412 MiB peak combined RSS and 109% peak CPU. Branch changes averaged 119.76 swaps/s with three gaps above 16.67 ms. All 40 initial title searches reached a swap below 100 ms. Later searches on the locked Mac were slower. The separate owner probe found a real bottleneck. Searching modification year across 100K took 133.60 ms median before paint, compared with 11.97 ms inside the 10K folder. Measure options for indexing dates without worsening first open or edit latency.
+
+[Desktop acceptance](ROADMAP.md#atlas-navigation-mvp) and [search measurements](docs/projects/home/import-readiness.md#scoped-search-costs).
+
+**Next.** Stay on Qt. Verify remaining privacy and preview cases, input and independent histories, including pinned scope changes and inaccessible origins. Complete address and breadcrumb behavior before new Parity work. The larger trials still show slow first opening and a separate admission limit. Leave merges, releases and live accounts to Daniel.
+
 **December 19 · Saved in Atlas.** See [Saved in Atlas](apps/home-desktop/README.md#saved-in-atlas). The Qt rail now saves Graph and Meta destinations privately in the local Home API. Reopening resolves the original identity, even after its former name is reused. Removing a bookmark leaves the Crux and Files favorites alone. Unreachable references disappear from both labels and counts.
 
 **Desktop evidence.** Both 2,000-photo Release journeys passed. The Mac renderer used Escape and the offscreen run used a synthetic Back key to dismiss Saved without leaving Atlas. While Saved and Meta were open the owner removed photo 437. The client dropped the previous data, ignored an injected late reply and recovered the bookmark on Undo. The offscreen device build caught a race on Growth restore. Retry the destination of an interrupted branch read after invalidation, never replay the write. The rebuilt device and ad hoc macOS packages passed the Home navigation journey including Growth. The owner also rechecks the paired grant before sending a response. Actual loss of access while a phone is displaying cached content remains a separate test.

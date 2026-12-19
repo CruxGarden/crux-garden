@@ -15,6 +15,7 @@ async function atlasPages(db, scope, shell, content) {
   const run = (sql, args = []) => db.run(sql, args);
   const builtins = [...shell.builtins.values()];
   for (const table of [
+    'atlas_folders',
     'atlas_tags',
     'atlas_hits',
     'atlas_names',
@@ -128,9 +129,37 @@ async function atlasPages(db, scope, shell, content) {
     SELECT j.value,n.seq FROM temp.atlas_nodes n,json_each(n.tags) j
     WHERE j.type='text' AND length(j.value) BETWEEN 1 AND 50 AND j.value NOT GLOB '*[^a-z0-9-]*'`);
   await run('CREATE INDEX temp.atlas_tag_node ON atlas_tags(seq)');
-  async function tagIndex(offset, anchors) {
+  // Here includes descendants through membership only. Cache folder IDs
+  // for repeated refinements. An unknown or hidden root yields an empty set.
+  let folderRoot;
+  await run(
+    'CREATE TEMP TABLE atlas_folders(id TEXT PRIMARY KEY) WITHOUT ROWID',
+  );
+  async function restrictTo(within) {
+    if (within === undefined) return false;
+    if (typeof within !== 'string' || !within)
+      throw Error('Invalid search root');
+    if (folderRoot !== within) {
+      folderRoot = undefined;
+      await run('DELETE FROM temp.atlas_folders');
+      await run(
+        `WITH RECURSIVE folders(id) AS (
+        SELECT id FROM temp.atlas_nodes WHERE id=? AND garden=1
+        UNION ALL SELECT n.id FROM folders f JOIN temp.atlas_nodes n INDEXED BY atlas_parent
+        ON n.parent=f.id WHERE n.garden=1)
+        INSERT INTO temp.atlas_folders SELECT id FROM folders`,
+        [within],
+      );
+      folderRoot = within;
+    }
+    return true;
+  }
+  async function tagIndex(offset, anchors, within) {
+    const tags = (await restrictTo(within))
+      ? '(SELECT t.label FROM temp.atlas_tags t JOIN temp.atlas_nodes n ON n.seq=t.seq WHERE n.parent IN temp.atlas_folders)'
+      : 'temp.atlas_tags';
     const { total } = await db.get(
-      'SELECT count(DISTINCT label) total FROM temp.atlas_tags',
+      `SELECT count(DISTINCT label) total FROM ${tags}`,
     );
     const start = await seek(
       offset,
@@ -139,12 +168,12 @@ async function atlasPages(db, scope, shell, content) {
       (key) =>
         key.startsWith('#') &&
         db.get(
-          'SELECT count(DISTINCT label) pos FROM temp.atlas_tags WHERE label<? HAVING EXISTS(SELECT 1 FROM temp.atlas_tags WHERE label=?)',
+          `SELECT count(DISTINCT label) pos FROM ${tags} WHERE label<? HAVING EXISTS(SELECT 1 FROM ${tags} WHERE label=?)`,
           [key.slice(1), key.slice(1)],
         ),
     );
     const items = await db.all(
-      `SELECT label,count(*) AS uses FROM temp.atlas_tags GROUP BY label ORDER BY label LIMIT ? OFFSET ?`,
+      `SELECT label,count(*) AS uses FROM ${tags} GROUP BY label ORDER BY label LIMIT ? OFFSET ?`,
       [pageSize, start],
     );
     return { start, total, items };
@@ -299,35 +328,45 @@ async function atlasPages(db, scope, shell, content) {
   let previous,
     scan,
     total = 0;
-  async function search(query, offset, topic, anchors) {
+  async function search(query, offset, topic, anchors, within) {
     const q = query.trim().toLowerCase();
-    if (previous !== q) {
+    const key = JSON.stringify([q, within]);
+    const scoped = await restrictTo(within);
+    if (previous !== key) {
       previous = undefined;
       await run('DELETE FROM temp.atlas_hits');
       scan = undefined;
-      if (advanced(q)) scan = await content.begin(q);
+      if (advanced(q)) scan = await content.begin(q, scoped);
       else if (!q) total = 0;
-      else if (q.startsWith('#')) {
+      else {
+        // Bind literal substrings. Neither FTS syntax nor SQL wildcards are user commands.
+        let source, args;
+        if (q.startsWith('#')) {
+          source =
+            q === '#'
+              ? 'SELECT DISTINCT seq FROM temp.atlas_tags'
+              : 'SELECT seq FROM temp.atlas_tags WHERE label=?';
+          args = q === '#' ? [] : [q.slice(1)];
+        } else if (Array.from(q).length >= 3) {
+          source =
+            'SELECT rowid AS seq FROM temp.atlas_names WHERE atlas_names MATCH ?';
+          args = ['"' + q.replaceAll('"', '""') + '"'];
+        } else {
+          source =
+            'SELECT seq FROM temp.atlas_nodes WHERE instr(lower(title),?)';
+          args = [q];
+        }
+        if (scoped)
+          source = `SELECT m.seq AS seq FROM (${source}) m
+          JOIN temp.atlas_nodes n ON n.seq=m.seq WHERE n.parent IN temp.atlas_folders`;
         total = (
           await run(
-            'INSERT INTO temp.atlas_hits(seq) ' +
-              (q === '#'
-                ? 'SELECT DISTINCT seq FROM temp.atlas_tags ORDER BY seq'
-                : 'SELECT seq FROM temp.atlas_tags WHERE label=? ORDER BY seq'),
-            q === '#' ? [] : [q.slice(1)],
+            'INSERT INTO temp.atlas_hits(seq) ' + source + ' ORDER BY seq',
+            args,
           )
         ).changes;
-      } else {
-        // Bind literal substrings. Neither FTS syntax nor SQL wildcards are user commands.
-        const trigram = Array.from(q).length >= 3;
-        const params = trigram ? ['"' + q.replaceAll('"', '""') + '"'] : [q];
-        const from = trigram
-          ? 'SELECT rowid FROM temp.atlas_names WHERE atlas_names MATCH ? ORDER BY rowid'
-          : 'SELECT seq FROM temp.atlas_nodes WHERE instr(lower(title),?) ORDER BY seq';
-        total = (await run('INSERT INTO temp.atlas_hits(seq) ' + from, params))
-          .changes;
       }
-      previous = q;
+      previous = key;
     }
     if (scan) {
       const state = await content.step(scan);
@@ -406,6 +445,7 @@ async function atlasPages(db, scope, shell, content) {
   // Maintain a warm projection for common edits. Any unsupported change
   // discards this disposable index and rebuilds from the authoritative DB.
   async function update(commands, focus) {
+    folderRoot = undefined;
     previous = undefined;
     if (commands.length === 1) {
       const { op, id, value } = commands[0];

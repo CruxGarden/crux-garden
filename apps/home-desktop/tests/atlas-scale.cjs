@@ -14,16 +14,19 @@ assert.equal(
 assert.ok(!fs.existsSync(join(dir, 'owner.lock')));
 const copies = count / 100000;
 
-async function bench(name, repeats, fn) {
+async function bench(name, repeats, fn, prepare) {
   const times = [];
-  const cpu = process.cpuUsage();
+  let cpuMicros = 0;
   let result;
   for (let i = 0; i < repeats; i++) {
+    if (prepare) await prepare();
+    const cpu = process.cpuUsage();
     const started = performance.now();
     result = await fn(i);
     times.push(performance.now() - started);
+    const { user, system } = process.cpuUsage(cpu);
+    cpuMicros += user + system;
   }
-  const { user, system } = process.cpuUsage(cpu);
   times.sort((a, b) => a - b);
   const quantile = (q) => Number(times[Math.ceil(q * repeats) - 1].toFixed(2));
   console.log(
@@ -32,7 +35,7 @@ async function bench(name, repeats, fn) {
       repeats,
       p50: quantile(0.5),
       p95: quantile(0.95),
-      cpuMsPerCall: Math.round((user + system) / repeats / 10) / 100,
+      cpuMsPerCall: Math.round(cpuMicros / repeats / 10) / 100,
       peakMiB: Math.round(process.resourceUsage().maxRSS / 1024),
     }),
   );
@@ -92,6 +95,33 @@ async function run() {
     assert.ok(newest);
     const newestPage = await map({ focus: newest.id });
     assert.ok(newestPage.window.ids.length);
+    if (process.argv.includes('--scope-search')) {
+      // Alternate away from the measured term to evict only the last result.
+      // Reuse the loaded owner, SQLite indexes and OS filesystem cache.
+      const reset = () => map({ query: 'unrelated benchmark' });
+      for (const [name, query, all, here] of [
+        ['title', 'Specimen 9999', 1, 1],
+        ['type', 'type:csv', 25000 * copies, 2500],
+        ['year', 'year:1986', 0, 0],
+      ]) {
+        for (const [suffix, within, expected] of [
+          ['all', undefined, all],
+          ['here', wide.id, here],
+        ]) {
+          const result = await bench(
+            name + '-' + suffix,
+            10,
+            async () => {
+              const result = await map({ query, within });
+              assert.equal(result.hits.total, expected);
+              return result;
+            },
+            reset,
+          );
+          assert.equal(result.hits.within, within);
+        }
+      }
+    }
     console.log(
       JSON.stringify({
         count,

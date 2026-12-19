@@ -313,9 +313,14 @@ separate checkpoints described below.
 
 ### Search in Atlas and Files
 
+In desktop Atlas, type to preview results. **Enter** adds one search to the current trail and moves focus to the first result. Open a result separately. Back and Forward restore the request, scope and focused row when available. Typed fragments stay out of the trail.
+
+Use **All** to switch to **Here**, or choose the named location in the filter menu. **Here** searches inside the current container and its descendants. From a file it starts in the containing folder. Links to other places do not expand this scope. **All** means everywhere the current profile can access on this Home, including items outside the loaded graph. The rail groups results by match reason and location.
+
 Use the filter button beside the search field. The same text can combine several filters. Use `#field-notes` by itself in Atlas to explore a tag as a graph.
 
 - `type:folder`, `type:note`, `type:file` or an extension such as `type:csv` narrows the results.
+- `1986` looks for those digits in titles. Open filters and choose **Modified in 1986** to switch to `year:1986`. The reverse choice is **Title contains 1986**. The modification year can differ from when a photograph was taken.
 - `after:2026-01-01 before:2026-02-01` covers January in local time. The first date is inclusive. The second is exclusive. Use the imported modification date when available and the record update otherwise.
 - `type:md #field-notes text:garden` searches inside tagged Markdown files. Put `text:` last. Everything after it is one literal phrase, ignoring case.
 
@@ -630,6 +635,8 @@ node_modules/.bin/esbuild "$tests/atlas-scale.cjs" --bundle --platform=node --ou
 ```
 
 The optional `--atlas-after-startup` logs a missed opening deadline and keeps checking for recovery. A successful exit in that mode only says the later interactions completed. Omit it to fail on the initial deadline. The standard check begins after 1.8 seconds of display warmup. The app's own navigation timer is unchanged. Exits 115 and 116 can indicate an obscured window with no frame swaps. Check the log and rerun that size before expanding.
+
+Add `--scope-search` to the `node --jitless` command to compare title, CSV type and modification year across the whole collection and inside the original 10K research folder. Each of ten samples starts after an unrelated query clears the last result. Timing excludes that reset. This exercises the authorized owner with warm indexes. Keep the [first visible result measurement](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result) separate.
 
 The API probe reports fresh process startup, then 100 distinct Atlas and Files page requests each. Times are in milliseconds. The repeated search samples include cached results. Use the Qt logs for search latency including debounce. Save the logs and sample CSVs you need, then remove only the generated scratch directory after the owner exits.
 
