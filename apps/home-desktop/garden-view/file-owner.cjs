@@ -1005,7 +1005,7 @@ async function openFiles(
                     query: packet.query,
                     ...(await atlas.tagIndex(packet.offset)),
                   }
-                : await atlas.search(packet.query, packet.offset),
+                : await atlas.search(packet.query, packet.offset, packet.topic),
             revision,
           });
         return reply({
@@ -1023,7 +1023,7 @@ async function openFiles(
             hits:
               packet.query.trim() === '#'
                 ? { query: packet.query, ...indexed.tagIndex(packet.offset) }
-                : indexed.search(packet.query, packet.offset),
+                : indexed.search(packet.query, packet.offset, packet.topic),
             revision,
           });
         return reply({

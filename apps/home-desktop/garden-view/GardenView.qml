@@ -93,7 +93,7 @@ Rectangle {
     readonly property var topology: {
         const model=rows, edges=Graph.edges(model), limit=compactView?36:80
         const cluster=GraphicsInfo.api===GraphicsInfo.Software ? null :
-            Graph.topology(model,edges,branchPage?12:limit)
+            Graph.topology(model,edges,model[0]?.topic?0:branchPage?12:limit)
         return {model,edges,cluster,limit}
     }
     readonly property var cluster: topology.cluster
@@ -250,7 +250,7 @@ Rectangle {
     }
     function choose(i, remember=true) {
         if (i<0 || i>=rows.length || Library.hidden(rows,i)) return
-        if (remember && branchPage && branchVisit) { branchVisit(rows[i].id); return }
+        if (remember && branchVisit && (branchPage || rows[0]?.topic)) { branchVisit(rows[i].id); return }
         if (remember && current!==i) {
             journal=journal.slice(0,cursor+1).concat(i)
             ++cursor
@@ -337,7 +337,12 @@ Rectangle {
                 large:!!cluster, nodes:[Object.assign({},layout.points[current])],
                 origin:Qt.point(projected[current].x,projected[current].y)
             }
-            if (overview || current===0) bounds=all
+            if (rows[0]?.topic) {
+                // Keep the tag centered even when there is a single match.
+                const hub=projected[0]
+                bounds={x:hub.x,y:hub.y,w:all.w+2*Math.abs(all.x-hub.x),
+                        h:all.h+2*Math.abs(all.y-hub.y)}
+            } else if (overview || current===0) bounds=all
             else {
                 // On selection, fit this branch, its way back and any
                 // visible Grafts. Freeze the frame until the next action.

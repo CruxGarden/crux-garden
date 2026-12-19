@@ -390,4 +390,8 @@ Trial mode allows 120,000 total rows. Normal previews retain the 500-file review
 
 In Files, open a personal Crux’s **••• → Tags**, enter comma-separated labels such as `field-notes, light`, and save. Clear the field to remove all tags. Each label accepts 1–50 lowercase ASCII letters, digits or hyphens. Input also accepts capitals and an optional leading #. Tags live on the Crux in `meta.tags`. Editing them locally does not publish anything.
 
-In Atlas choose **Tags** to browse topics and counts. Pick a topic to see matching Cruxes across folders, then select one to explore its surroundings. A tagged Crux also lists its topics above its neighbors. Search `#light` in Atlas or Files for the exact label. In Files, `#` finds every tagged item. Hidden subtrees stay out of results. Built-in destinations and Growth snapshots are read-only.
+In Atlas choose **Tags** to browse topics and counts. Pick a topic to center its tag in 2D or 3D. The surrounding pearls are the matching Cruxes from all visible folders. Select a pearl or a list entry to navigate to the Crux in its normal surroundings. Choose **Back** or clear the search to return to your previous branch. No files move and no Grafts are created.
+
+The heading counts every match. The list shows 24 at a time. Up to six list pages share one graph, so paging highlights different Cruxes without rearranging the layout. For a tag with more than 144 matches, continuing through the list brings the next group into view. The existing software renderer can show a smaller neighborhood.
+
+A tagged Crux also lists its topics above its neighbors. Search `#light` in Atlas or Files for the exact label. In Files, `#` finds every tagged item. Hidden subtrees stay out of results. Built-in destinations and Growth snapshots are read-only.

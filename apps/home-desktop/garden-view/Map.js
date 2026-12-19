@@ -258,7 +258,7 @@ function topology(rows,edges,limit) {
     const hubs=ids.filter(i=>children[i].length || rows[i].role)
     if (!hubs.length || hubs.length>128) return null
     const hubSet=new Set(hubs)
-    return {ids,edges,children,hubs,hubEdges:edges.filter(e=>hubSet.has(e.from)&&hubSet.has(e.to))}
+    return {ids,edges,children,hubs,topic:!!rows[0]?.topic,hubEdges:edges.filter(e=>hubSet.has(e.from)&&hubSet.has(e.to))}
 }
 
 function clustered(graph,dimensions,seed) {
@@ -270,10 +270,13 @@ function clustered(graph,dimensions,seed) {
         const parent=points[id]
         const group=graph.children[id].filter(i=>!points[i])
         group.forEach((i,j)=>{
-            const a=j*Math.PI*(3-Math.sqrt(5))+id
-            const z=core.flat ? 0 : 1-2*(j+.5)/group.length
+            // A small topic opens as a shallow crown around a single anchor.
+            // Larger sets use the normal spiral or spherical distribution.
+            const crown=graph.topic && group.length<=12
+            const a=crown ? (j+.5)*2*Math.PI/group.length + .14 : j*Math.PI*(3-Math.sqrt(5))+id
+            const z=core.flat ? 0 : crown ? .34*Math.sin(2*a) : 1-2*(j+.5)/group.length
             const wide=group.length>24
-            const r=core.flat ? (wide ? 13 : 6)*Math.sqrt(j+2) :
+            const r=crown ? 34 : core.flat ? (wide ? 13 : 6)*Math.sqrt(j+2) :
                 wide ? 12*Math.sqrt(group.length) : 18*Math.max(1,Math.cbrt(group.length/14))
             const t=r*Math.sqrt(1-z*z)
             const dx=t*Math.cos(a), dy=t*Math.sin(a), dz=r*z

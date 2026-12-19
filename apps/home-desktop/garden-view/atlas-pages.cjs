@@ -1,6 +1,7 @@
 // A disposable read model on the owner's single SQLite connection. Only TEMP
 // objects are written here. Source identities, membership and content remain
 // owned by LocalGraphRuntime. Rebuild on revision change, never on camera ticks.
+const { searchRange } = require('./map-window.cjs');
 const pageSize = 24;
 const budget = 144;
 const offsetOf = (offset, total) =>
@@ -209,7 +210,7 @@ async function atlasPages(db, scope, shell) {
   );
   let previous,
     total = 0;
-  async function search(query, offset) {
+  async function search(query, offset, topic) {
     const q = query.trim().toLowerCase();
     if (previous !== q) {
       previous = undefined;
@@ -238,14 +239,15 @@ async function atlasPages(db, scope, shell) {
       previous = q;
     }
     const start = offsetOf(offset, total);
+    const { base, size } = searchRange(q, start, topic);
     const items = await db.all(
-      `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+      `SELECT a.id,a.title,${size > pageSize ? 'a.garden,' : ''}coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
       FROM temp.atlas_hits h JOIN temp.atlas_nodes a ON a.seq=h.seq
       LEFT JOIN temp.atlas_nodes p ON p.id=a.parent LEFT JOIN temp.atlas_nodes g ON g.id=p.parent
       WHERE h.pos>? ORDER BY h.pos LIMIT ?`,
-      [start, pageSize],
+      [base, size],
     );
-    return { query, start, total, items };
+    return { query, start, total, items, ...(size > pageSize ? { base } : {}) };
   }
   return { branch, search, tagIndex, visible, count };
 }

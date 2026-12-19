@@ -115,6 +115,8 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     auto *search=window->findChild<QObject *>("mapSearch");
     if (!search) return 117;
     if (QCoreApplication::arguments().contains("--atlas-tags")) {
+        const auto origin=map.property("currentId").toString();
+        const auto originalZoom=map.property("zoom").toNumber();
         search->setProperty("text","#");
         spin(550);
         if (!map.property("results").property("length").toInt()) return 125;
@@ -124,7 +126,30 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (!map.property("results").property("length").toInt() ||
             !search->property("text").toString().startsWith('#') ||
             search->property("text").toString().size()<2) return 126;
+        const auto topic=map.property("rows");
+        if (!map.property("inTopic").toBool() || topic.property("length").toInt()!=5 ||
+            map.property("currentId").toString()!="#field-notes") return 127;
+        for (int i=1; i<=4; ++i) {
+            if (topic.property(i).property("parent").toInt()!=0 ||
+                topic.property(i).property("id").toString()!=map.property("results").property(i-1).property("id").toString()) return 128;
+        }
+        spin(650);
         capture("Topic");
+        map.property("switchView").callWithInstance(map,{3});
+        spin(900);
+        capture("Topic3D");
+        map.property("switchView").callWithInstance(map,{2});
+        map.property("openSelection").callWithInstance(map);
+        spin(600);
+        if (map.property("inTopic").toBool() || map.property("currentId").toString()!=origin ||
+            std::abs(map.property("zoom").toNumber()-originalZoom)>.001) return 129;
+        search->setProperty("text","#field-notes");
+        spin(550);
+        const auto member=map.property("rows").property(4).property("id").toString();
+        map.property("choose").callWithInstance(map,{4});
+        timer.restart();
+        if (!waitForPage() || map.property("currentId").toString()!=member ||
+            map.property("inTopic").toBool()) return 130;
     }
     for (auto term : {QStringLiteral("First light"),QStringLiteral("Specimen 9999")}) {
         timer.restart();

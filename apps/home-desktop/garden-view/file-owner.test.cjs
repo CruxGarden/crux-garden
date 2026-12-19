@@ -1379,6 +1379,46 @@ test('SQLite Atlas and Files pages agree on placement, literal search, Grafts an
     (await list({ query: 'specimen', start: 192 })).shelf.ids.length,
     9,
   );
+  // Fill more than a graph window, with a match behind a trashed parent.
+  for (const id of expected)
+    await db.mergeCruxMeta(id, { tags: ['field-notes'] });
+  const taggedAtlas = await atlasPages(db, scope, shell);
+  await checkTagWindows(taggedAtlas, expected);
+});
+
+async function checkTagWindows(atlas, expected) {
+  const first = await atlas.search('#FIELD-NOTES', 24, true);
+  const last = await atlas.search('#field-notes', 192, true);
+  assert.equal(first.total, expected.length);
+  assert.equal(first.start, 24);
+  assert.equal(first.base, 0);
+  assert.equal(first.items.length, 144);
+  assert.equal(last.base, 144);
+  assert.equal(last.start, 192);
+  assert.deepEqual(
+    [...first.items, ...last.items].map((x) => x.id),
+    expected,
+  );
+  assert.equal((await atlas.search('#field-notes', 0)).items.length, 24);
+  assert.equal((await atlas.search('specimen', 0, true)).items.length, 24);
+  assert.equal((await atlas.search('#missing', 0, true)).total, 0);
+}
+test('tag graphs use the same bounded windows in the in-memory index', async () => {
+  const { indexMap } = require('./map-window.cjs');
+  const children = Array.from({ length: 201 }, (_, i) => ({
+    id: 'file-' + i,
+    parentId: 'root',
+    title: 'Specimen ' + i,
+    tags: ['field-notes'],
+  }));
+  const atlas = indexMap({
+    nodes: [{ id: 'root', title: 'Library' }, ...children],
+    edges: [],
+  });
+  await checkTagWindows(
+    atlas,
+    children.map((x) => x.id),
+  );
 });
 
 test('Crux tags follow identity across edits, undo and restart without replacing file metadata', async (t) => {

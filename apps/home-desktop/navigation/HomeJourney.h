@@ -366,6 +366,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (topics.property("length").toInt()!=2 || topics.property(0).property("uses").toInt()!=1) return 129;
     map.property("selectResult").callWithInstance(map,{topics.property(0)});
     if (query->property("text").toString()!="#dawn" || map.property("results").property("length").toInt()!=1) return 130;
+    if (!map.property("inTopic").toBool() || map.property("currentId").toString()!="#dawn" ||
+        map.property("rows").property("length").toInt()!=2 ||
+        map.property("rows").property(1).property("id").toString()!=note) return 131;
+    map.property("choose").callWithInstance(map,{1});
+    if (map.property("inTopic").toBool() || map.property("currentId").toString()!=note) return 132;
     query->setProperty("text","FIRST LIGHT");
     const auto matches=map.property("results");
     if(matches.property("length").toInt()!=1 ||

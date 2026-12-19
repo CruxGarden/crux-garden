@@ -3,6 +3,14 @@
 const pageSize = 24;
 const contextBudget = 144;
 
+// A tag graph can span several rail pages. Only an explicit Atlas request
+// can widen a search. Keep the selected rail page in the same stable batch.
+function searchRange(q, start, topic) {
+  if (topic === true && q.startsWith('#') && q.length > 1)
+    return { base: start - (start % contextBudget), size: contextBudget };
+  return { base: start, size: pageSize };
+}
+
 function indexMap({ nodes, edges }) {
   const entries = new Map();
   for (const node of nodes) {
@@ -66,7 +74,7 @@ function indexMap({ nodes, edges }) {
       .map((label) => ({ label, uses: counts.get(label) }));
     return { start, total, items };
   }
-  function search(text, offset) {
+  function search(text, offset, topic) {
     const q = text.trim().toLowerCase();
     const matches = (entry) =>
       q.startsWith('#')
@@ -86,11 +94,12 @@ function indexMap({ nodes, edges }) {
     }
     const { total, starts } = previous;
     const start = startOf(offset, total);
+    const { base, size } = searchRange(q, start, topic);
     const items = [];
-    const limit = Math.min(pageSize, total - start);
-    let skip = start % pageSize;
+    const limit = Math.min(size, total - base);
+    let skip = base % pageSize;
     for (
-      let i = starts[Math.floor(start / pageSize)] ?? order.length;
+      let i = starts[Math.floor(base / pageSize)] ?? order.length;
       i < order.length && items.length < limit;
       i++
     ) {
@@ -102,6 +111,7 @@ function indexMap({ nodes, edges }) {
       total,
       start,
       query: text,
+      ...(size > pageSize ? { base } : {}),
       items: items.map(({ node }) => {
         const path = [];
         for (
@@ -112,6 +122,7 @@ function indexMap({ nodes, edges }) {
           path.unshift(p.node.title);
         return {
           id: node.id,
+          ...(size > pageSize ? { garden: !!node.garden } : {}),
           title: node.title,
           group: path.join(' › ') || 'Home',
         };
@@ -212,4 +223,4 @@ function indexMap({ nodes, edges }) {
   }
   return { branch, search, tagIndex };
 }
-module.exports = { indexMap };
+module.exports = { indexMap, searchRange };

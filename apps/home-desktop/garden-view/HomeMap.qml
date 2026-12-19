@@ -9,6 +9,65 @@ GardenView {
     sidePanel: rail
     searchMatches: query.text.trim() ? results.map(item=>item.index).filter(i=>i>=0) : null
     property var hits: null
+    // A topic is a temporary projection. Never pass its hub to navigation or
+    // change a real membership edge. Save one bounded branch for the way back.
+    property var topicOrigin: null
+    readonly property bool inTopic: topicOrigin!==null
+    function projectTopic(data) {
+        hits=data
+        if (!data.items.length) return
+        const name=data.query.trim().toLowerCase()
+        if (!inTopic) {
+            releaseNode()
+            topicOrigin={rows,current,yaw,pitch,panX,panY,zoom,overview,orbit,dimensions,
+                         plane,space,built}
+        }
+        const model=[{id:name,title:name,topic:true,garden:true,modifiable:false,parent:-1,uses:[],neighbors:[],
+                      folded:data.total-data.items.length}]
+        for (const r of data.items)
+            model.push({id:r.id,title:r.title,garden:!!r.garden,parent:0,uses:[]})
+        transitionGraph(model,0,null)
+        list.positionViewAtBeginning()
+    }
+    function leaveTopic() {
+        if (!inTopic) return
+        const saved=topicOrigin
+        topicOrigin=null
+        transitionGraph(saved.rows,saved.current,saved)
+    }
+    function transitionGraph(model,target,saved) {
+        const before=byIdentity, points=screenPoints
+        const anchor=points[current] || {x:centerX,y:centerY,z:0,k:1}
+        releaseNode()
+        hot=-1
+        current=0
+        rows=model
+        current=target
+        resetCamera()
+        if (saved) {
+            // Preserve a manual drag as well as the camera on return.
+            plane=saved.plane; space=saved.space; built=saved.built
+            yaw=saved.yaw; pitch=saved.pitch
+            if (saved.dimensions===dimensions) {
+                panX=saved.panX; panY=saved.panY; zoom=saved.zoom
+                orbit=saved.orbit; overview=saved.overview
+            }
+        } else {
+            yaw=0; pitch=0
+        }
+        screenPoints=model.map(r=>points[before.get(r.id)] || anchor)
+        if (immediate) tick(0)
+        if (routeProgress===1) neighborsMotion.replay()
+    }
+    function localTopic(offset) {
+        const name=query.text.trim().toLowerCase()
+        const source=topicOrigin?.rows || rows
+        const matches=source.filter(r=>r.tags?.includes(name.slice(1)))
+        const base=offset-offset%144
+        const items=matches.slice(base,base+144).map(r=>({id:r.id,title:r.title,
+            garden:r.garden,group:source[r.parent]?.title || "Home"}))
+        projectTopic({query:query.text,start:offset,base,total:matches.length,items})
+    }
     readonly property bool finding: !!query.text.trim()
     readonly property var paging: finding ? hits : branchPage
     readonly property bool pages: !!paging && paging.total>24
@@ -16,31 +75,39 @@ GardenView {
     function turnPage(direction) {
         if (!available || !paging) return
         const start=Math.max(0,paging.start+24*direction)
-        if (finding) searchPage(start)
+        if (start>=paging.total) return
+        if (inTopic && start>=hits.base && start<hits.base+hits.items.length) {
+            hits=Object.assign({},hits,{start})
+            list.positionViewAtBeginning()
+        } else if (inTopic && !branchPage) localTopic(start)
+        else if (finding) searchPage(start)
         else browse(currentId,start)
     }
     function searchPage(offset) {
         if (!branchPage || !finding) return
         if (loading) { lookup.restart(); return }
-        request({op:"map",windowed:true,query:query.text,offset})
+        request({op:"map",windowed:true,query:query.text,topic:true,offset})
     }
     Timer { id:lookup; interval:100; onTriggered:atlas.searchPage(0) }
     function selectResult(item) {
         if (!item || !available) return
         if (item.label) {
             query.text="#"+item.label
+            if (branchPage) { lookup.stop(); searchPage(0) }
             list.forceActiveFocus(Qt.TabFocusReason)
             return
         }
         if (!item.id && item.index<0) return
-        if (branchPage && item.id) jump(item.id)
+        if ((inTopic || branchPage) && item.id) jump(item.id)
         else inspect(item.index)
     }
     function jump(id) {
+        if (inTopic && id===currentId) { fitAll(); return }
         lookup.stop()
         query.clear()
         hits=null
-        browse(id)
+        if (branchPage) browse(id)
+        else choose(byIdentity.get(id) ?? 0,false)
         list.forceActiveFocus(Qt.TabFocusReason)
     }
     branchVisit: id=>jump(id)
@@ -71,6 +138,11 @@ GardenView {
     }
     readonly property var results: {
         const q=query.text.trim().toLowerCase()
+        if (inTopic && hits?.query===query.text) {
+            const first=hits.start-hits.base
+            return hits.items.slice(first,first+24).map((r,i)=>({
+                group:r.group,title:r.title,id:r.id,index:first+i+1}))
+        }
         const topics=(selected.tags||[]).map(label=>tagRow({label}))
         if (branchPage) {
             if (q) return hits?.query===query.text ? hits.items.map(r=>r.label?tagRow(r):({
@@ -110,6 +182,7 @@ GardenView {
         request({op:"map",windowed:true,focus:id,offset})
     }
     function showGraph(data) {
+        leaveTopic()
         const nodes=data.nodes
         // Page through a stable neighborhood without tearing down the camera,
         // the simulations, or the currently visible pearl delegates.
@@ -179,6 +252,14 @@ GardenView {
         // A branch replacement already has a projection inherited by identity.
         // Let the next display tick advance it, once, alongside the scene.
         if (!retained || immediate) tick(0)
+        const q=query.text.trim()
+        if (!branchPage && q.startsWith("#") && q.length>1) localTopic(0)
+    }
+    function refreshBranch() {
+        const id=inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId
+        hits=null
+        leaveTopic()
+        browse(id,branchPage?.start || 0)
     }
     function markVersion() {
         if (!available || !selected.note) return
@@ -200,6 +281,7 @@ GardenView {
     }
     function openSelection() {
         if(!available) return
+        if(inTopic) { query.clear(); return }
         if(selected.version)
             request({op:"version",revision,cruxId:selected.parentId,snapshotId:selected.id})
         else opened(selected.id,!!selected.garden)
@@ -217,9 +299,10 @@ GardenView {
             atlas.loading=false
             if(data.hits) {
                 if (data.hits.query===query.text && atlas.revision===data.revision) {
-                    atlas.hits=data.hits
+                    if(data.hits.base!==undefined) atlas.projectTopic(data.hits)
+                    else atlas.hits=data.hits
                     list.positionViewAtBeginning()
-                } else if (atlas.revision!==data.revision) atlas.browse(atlas.currentId)
+                } else if (atlas.revision!==data.revision) atlas.refreshBranch()
             }
             else if(data.nodes) atlas.showGraph(data)
             else if(data.text!==undefined) {
@@ -240,7 +323,7 @@ GardenView {
         function onChanged() {
             if(atlas.navigation.error) { atlas.loading=false; atlas.feedback=atlas.navigation.error }
             else if(atlas.enabled && atlas.available && atlas.navigation.page.revision &&
-                    atlas.revision!==atlas.navigation.page.revision) atlas.browse(atlas.currentId)
+                    atlas.revision!==atlas.navigation.page.revision) atlas.refreshBranch()
         }
     }
     component Caption: Text {
@@ -283,7 +366,9 @@ GardenView {
         Caption {
             id:title
             x:18; y:12; width:parent.width-36; height:42
-            text:atlas.selected.title || "Atlas"
+            text:atlas.inTopic && atlas.hits ?
+                atlas.hits.total.toLocaleString(Qt.locale(),"f",0)+(atlas.hits.total===1?" Crux":" Cruxes") :
+                atlas.selected.title || "Atlas"
             font.family:atlas.mood.display; font.pixelSize:32
         }
         Action {
@@ -307,9 +392,14 @@ GardenView {
                 border.width:query.activeFocus?1:0; border.color:atlas.mood.focus
             }
             onTextChanged: {
+                atlas.leaveTopic()
                 atlas.hits=null
                 if (atlas.branchPage && query.text.trim()) lookup.restart()
-                else lookup.stop()
+                else {
+                    lookup.stop()
+                    if (!atlas.branchPage && text.trim().length>1 && text.trim().startsWith("#"))
+                        atlas.localTopic(0)
+                }
             }
             onAccepted:atlas.selectResult(atlas.results[0])
         }
@@ -385,7 +475,7 @@ GardenView {
             x:14; y:parent.height-54; spacing:6
             Action {
                 id:openAction
-                text:atlas.selected.version?"Read version":"Open"; enabled:atlas.available; onClicked:atlas.openSelection()
+                text:atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"; enabled:atlas.available; onClicked:atlas.openSelection()
                 KeyNavigation.up:list; KeyNavigation.left:list; KeyNavigation.right:markAction
             }
             Action {

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 18 · Atlas tag graphs.** [Choose a tag](apps/home-desktop/README.md#navigate-by-tag) to place it in the center and bring matching Cruxes together in 2D or 3D. Preserve original placement. The graph keeps up to 144 matches in view together, with 24 per list page and access to later groups. This is a Qt feature.
+
 **December 18 · [Plasma listening studies](docs/projects/home/design/README.md#plasma-ambience).** Preserve Afterglow as the gentle pad. Audition Hush as a closed-mouth hum under natural sounds. At Midnight it should be barely present. Blend over local hours and keep the soundscape independent of Gyro. The original synthesis scripts are available for experiments. No change to app playback.
 
 **December 18 · Desktop trial.** [Atlas and Files](apps/home-desktop/README.md#atlas-with-100000-files) browsed 100,000 real small files in an isolated Garden after a verified pause and resume. [Tags](apps/home-desktop/README.md#navigate-by-tag) provide cross-folder navigation for personal Cruxes. The public caps are unchanged. The [measurements](NEXT-AGENT-HANDOFF.md#tldr) still show occasional late frames.
@@ -224,7 +226,7 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 
 **Current trial.** [Migration](apps/home-desktop/garden-view/migrate.cjs) reviews a directory at a time and stores checksummed inventory pages and a progress checkpoint. The [owner](apps/home-desktop/garden-view/file-owner.cjs) primes temporary SQLite indexes for large collections. The isolated 100,000-file test passed a clean interruption, restart, path and byte checks, paging and exact tag navigation. Still test loss of power, space exhaustion, large media, concurrent browsing, permission changes, client cancellation, deep trees, less capable hardware and sustained edits.
 
-**Tags as personal navigation.** Store tags on the Crux regardless of content type. Preserve identity, placement and explicit Grafts. Use one label vocabulary across notes, file imports, Gardens and future user-owned apps. Respect permissions on managed destinations. Atlas lists tags, counts and results, and lets someone follow a topic from a Crux. Saved multi-tag views, backlinks and curated reading paths are potential next steps for personal knowledge management, Zettelkasten and digital gardens.
+**Tags as personal navigation.** Store tags on the Crux regardless of content type. Preserve identity, placement and explicit Grafts. Use one label vocabulary across notes, file imports, Gardens and future user-owned apps. Respect permissions on managed destinations. Atlas lists tags, counts and results. A tag opens a temporary graph with the tag at the center. Follow a pearl back to the corresponding Crux or return to the prior branch. Saved multi-tag views, backlinks and curated reading paths are potential next steps for personal knowledge management, Zettelkasten and digital gardens.
 
 **Proposed AI assistance.** With explicit permission a connected provider could suggest labels after import. Reuse the owner’s vocabulary, process small resumable batches outside the import path and keep items searchable while this runs. Explain which content would leave the device. Respect AI Off. Review proposed changes together, retain existing tags, allow corrections and provide bulk accept, reject and undo. Do not silently publish tags. No automated labeling in this trial.
 
