@@ -18,6 +18,12 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         QTimer::singleShot(ms,&loop,&QEventLoop::quit);
         loop.exec();
     };
+    const auto key=[&](int code) {
+        for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
+            QKeyEvent event(type,code,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&event);
+        }
+    };
     window->show();
     window->raise();
     window->requestActivate();
@@ -180,12 +186,6 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             // Return to a scrolled row, not just the correct page of results.
             auto *rail=item->findChild<QQuickItem *>("mapNeighbors");
             if (!rail || map.property("paging").property("start").toInt()!=24) return 138;
-            const auto key=[&](int code) {
-                for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
-                    QKeyEvent event(type,code,Qt::NoModifier);
-                    QCoreApplication::sendEvent(window,&event);
-                }
-            };
             rail->forceActiveFocus(Qt::TabFocusReason);
             rail->setProperty("currentIndex",16);
             auto list=engine.newQObject(rail);
@@ -204,6 +204,12 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             key(Qt::Key_Return);
             spin(600);
             if (map.property("currentId").toString()!=entry) return 139;
+            // Simulate an obsolete offset. The real service must seek the
+            // focused ID again rather than trusting the original page.
+            auto trail=map.property("backTrail");
+            auto visitState=trail.property(trail.property("length").toInt()-1);
+            if (visitState.property("anchor").toString()!=entry || visitState.property("result").toInt()!=24) return 151;
+            visitState.setProperty("result",0);
             map.property("step").callWithInstance(map,{-1});
             spin(700);
             qInfo()<<"Atlas return row"<<rail->property("currentIndex")<<"offset"<<y<<offset()
@@ -263,17 +269,40 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     if (files.property("page").property("total").toInt()!=25000) return 134;
     files.property("loadPage").callWithInstance(files,{wide,96});
     spin(600);
-    auto firstMatch=files.property("page").property("ids").property(0).toString();
-    if (firstMatch.isEmpty()) return 141;
-    files.property("visit").callWithInstance(files,{files.property("items").property(0)});
+    auto *shelf=manager->findChild<QQuickItem *>("filesShelf");
+    if (!shelf) return 152;
+    auto grid=engine.newQObject(shelf);
+    shelf->forceActiveFocus(Qt::TabFocusReason);
+    shelf->setProperty("currentIndex",43);
+    grid.property("positionViewAtIndex").callWithInstance(grid,{43,1});
+    spin(300);
+    auto fileOffset=[&] {
+        auto *row=shelf->property("currentItem").value<QQuickItem *>();
+        return row ? row->mapToItem(shelf,QPointF()).y() : -1000.;
+    };
+    const auto fileY=fileOffset();
+    if (fileY<0 || fileY>=shelf->height()) return 153;
+    auto fileMatch=files.property("page").property("ids").property(43).toString();
+    if (fileMatch.isEmpty()) return 141;
+    key(Qt::Key_Return);
     spin(600);
-    if (files.property("host").property("currentId").toString()!=firstMatch ||
+    if (files.property("host").property("currentId").toString()!=fileMatch ||
         !field->property("text").toString().isEmpty()) return 143;
+    auto previous=files.property("visits").property(files.property("location").toInt()-1);
+    if (previous.property("start").toInt()!=96) return 154;
+    previous.setProperty("start",0);
     files.property("back").callWithInstance(files);
     spin(700);
+    qInfo()<<"Files return row"<<shelf->property("currentIndex")<<"offset"<<fileY<<fileOffset();
+    if (!shelf->hasActiveFocus() || shelf->property("currentIndex").toInt()!=43 ||
+        std::abs(fileOffset()-fileY)>1) return 155;
     if (field->property("text").toString()!="type:csv" ||
         files.property("page").property("start").toInt()!=96 ||
-        files.property("page").property("ids").property(0).toString()!=firstMatch) return 142;
+        files.property("page").property("ids").property(43).toString()!=fileMatch) return 142;
+    capture("FilesReturn");
+    const auto nextKey=grid.property("layoutGrid").property("columns").toInt();
+    key(Qt::Key_Down);
+    if (nextKey<=0 || shelf->property("currentIndex").toInt()!=43+nextKey) return 156;
     qInfo()<<"Atlas and Files restored topic, result pages and stable identities";
     if (QCoreApplication::arguments().contains("--atlas-tags")) {
         field->setProperty("text","type:md #field-notes text:garden");

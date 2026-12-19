@@ -1346,6 +1346,190 @@ test('paged migration persists one compact checkpoint and detects changed invent
   }
 });
 
+test('Atlas reopens the same result after earlier insertions, a rename, and removal', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'photos.db'),
+  );
+  t.after(() => db.close());
+  const root = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    homeId: settings['cruxgarden:local:homeId'],
+    authorId: settings['cruxgarden:local:authorId'],
+  };
+  const shell = await installHome(db, scope, root, settings);
+  async function add(parent, title, kind = 'page') {
+    const id = randomUUID();
+    await db.createCrux({
+      ...scope,
+      id,
+      slug: id,
+      gardenId: parent,
+      kind,
+      title,
+    });
+    return id;
+  }
+  const album = await add(shell.filesRoot, 'Vacation', 'garden');
+  const earlier = [],
+    photos = [];
+  // Restore ten older records to insert them before the original ordering.
+  for (let i = 0; i < 10; i++) {
+    const id = await add(album, 'Beach earlier ' + i);
+    await db.setCruxTrashed(id, true);
+    earlier.push(id);
+  }
+  for (let i = 1; i <= 2000; i++) photos.push(await add(album, 'Beach ' + i));
+  const target = photos[436];
+  const person = await add(shell.filesRoot, 'Person');
+  const conversation = await add(shell.filesRoot, 'Conversation');
+  for (const [sourceId, targetId] of [
+    [target, person],
+    [person, conversation],
+    [conversation, target],
+  ]) {
+    await db.createDimension({
+      sourceId,
+      targetId,
+      homeId: scope.homeId,
+      type: 'graft',
+    });
+  }
+  for (let i = 0; i < 40; i++)
+    await db.mergeCruxMeta(photos[i], {
+      tags: ['trip-' + String(i).padStart(2, '0')],
+    });
+  let atlas = await atlasPages(db, scope, shell);
+  assert.equal((await atlas.tagIndex(0, ['#absent', '#trip-30'])).start, 24);
+  assert.equal((await atlas.tagIndex(24, ['#trip-00'])).start, 0);
+  assert.ok((await atlas.branch(target)).window.ids.includes(person));
+  assert.ok((await atlas.branch(person)).window.ids.includes(conversation));
+  assert.ok((await atlas.branch(conversation)).window.ids.includes(target));
+  const trail = [target, photos[437], photos[435]];
+  assert.equal((await atlas.branch(album, 432)).window.ids[4], target);
+  assert.equal((await atlas.search('Beach', 432)).items[4].id, target);
+  for (const id of earlier) await db.setCruxTrashed(id, false);
+  await db.updateCrux(target, { title: 'Beach renamed' });
+  const replacement = await add(album, 'Beach 437');
+  atlas = await atlasPages(db, scope, shell);
+  assert.equal((await atlas.branch(album, 0, trail)).window.ids[14], target);
+  assert.equal(
+    (await atlas.search('Beach', 0, false, trail)).items[14].id,
+    target,
+  );
+  const { filesPage } = require('./files-page.cjs');
+  const files = filesPage(db, scope, shell, {}, null, atlas);
+  const shelf = await files({ id: album, start: 0, anchors: trail });
+  assert.equal(shelf.shelf.start, 384);
+  assert.equal(shelf.shelf.ids[62], target);
+  const sorted = await files({
+    id: album,
+    query: 'Beach',
+    sort: true,
+    start: 0,
+    anchors: trail,
+  });
+  assert.ok(sorted.shelf.ids.includes(target));
+  // An anchor a few places earlier crosses the 24-row boundary.
+  assert.equal(
+    (await atlas.branch(album, 408, [photos[428]])).window.start,
+    432,
+  );
+  assert.equal(
+    (await atlas.search('Beach', 408, false, [photos[428]])).start,
+    432,
+  );
+  assert.equal(
+    (await atlas.search('Beach 437', 432, false, trail)).items[0].id,
+    replacement,
+  );
+  assert.ok((await atlas.branch(conversation)).window.ids.includes(target));
+  assert.ok(
+    !(await atlas.branch(conversation)).window.ids.includes(replacement),
+  );
+  await db.setCruxTrashed(target, true);
+  atlas = await atlasPages(db, scope, shell);
+  assert.equal(
+    (await atlas.branch(album, 0, trail)).window.ids[14],
+    photos[437],
+  );
+  assert.equal(
+    (await atlas.search('Beach', 0, false, trail)).items[14].id,
+    photos[437],
+  );
+  assert.ok(!(await atlas.branch(conversation)).window.ids.includes(target));
+  assert.ok(
+    !(await atlas.branch(conversation)).window.ids.includes(replacement),
+  );
+  await db.setCruxTrashed(photos[437], true);
+  atlas = await atlasPages(db, scope, shell);
+  assert.equal(
+    (await atlas.branch(album, 0, trail)).window.ids[13],
+    photos[435],
+  );
+  assert.equal(
+    (await atlas.search('Beach', 0, false, trail)).items[13].id,
+    photos[435],
+  );
+  assert.equal(
+    (await atlas.branch(album, 24, [target, photos[437]])).window.start,
+    24,
+  );
+  assert.equal(
+    (await atlas.branch(shell.filesRoot, 0, trail)).window.ids.includes(target),
+    false,
+  );
+  assert.equal((await atlas.search('Beach renamed', 0, false, trail)).total, 0);
+  // A previously known ID cannot grant another author access.
+  const denied = await atlasPages(
+    db,
+    { ...scope, authorId: randomUUID() },
+    shell,
+  );
+  assert.equal((await denied.search('Beach', 432, false, trail)).total, 0);
+  assert.equal((await denied.branch(album, 432, trail)).window.focus, root);
+  assert.equal(await denied.visible(photos[435]), false);
+  assert.equal(await denied.visible(conversation), false);
+  assert.equal((await denied.tagIndex(0, ['#trip-30'])).total, 0);
+});
+
+test('Atlas memory windows resolve only matching anchors, including tags and links', () => {
+  const { indexMap } = require('./map-window.cjs');
+  const nodes = [
+    { id: 'root', title: 'Home' },
+    { id: 'folder', title: 'Trip', parentId: 'root' },
+  ];
+  for (let i = 0; i < 210; i++)
+    nodes.push({
+      id: 'p' + i,
+      parentId: 'folder',
+      title: 'Picture ' + i,
+      tags: ['all', 'tag-' + String(i).padStart(3, '0')],
+    });
+  nodes.push({ id: 'friend', parentId: 'root', title: 'Friend' });
+  const atlas = indexMap({
+    nodes,
+    edges: [{ src: 'folder', dst: 'friend', type: 'graft' }],
+  });
+  assert.equal(atlas.branch('folder', 0, ['friend']).window.start, 192);
+  assert.equal(
+    atlas.search('Picture', 0, false, ['friend', 'p189']).start,
+    168,
+  );
+  assert.equal(atlas.search('#all', 0, true, ['p189']).base, 144);
+  assert.equal(atlas.tagIndex(0, ['#tag-189']).start, 168);
+  assert.equal(
+    atlas.search('Picture', 0, false, ['bad', 'bad', 'bad', 'p189']).start,
+    0,
+  );
+  assert.equal(atlas.branch('folder', 24, 'p189').window.start, 24);
+});
+
 test('SQLite Atlas and Files pages agree on placement, literal search, Grafts and hidden ancestors', async (t) => {
   const dir = temp(t);
   const { randomUUID } = require('node:crypto');

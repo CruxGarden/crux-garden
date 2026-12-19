@@ -63,6 +63,12 @@ GardenView {
         const name=query.text.trim().toLowerCase()
         const source=topicOrigin?.rows || rows
         const matches=source.filter(r=>r.tags?.includes(name.slice(1)))
+        // Small libraries already have the complete, authorized tag set.
+        for (const id of returnAnchors()) {
+            const index=matches.findIndex(row=>row.id===id)
+            if (index>=0) { offset=index-index%24; break }
+        }
+        if (offset>=matches.length) offset=0
         const base=offset-offset%144
         const items=matches.slice(base,base+144).map(r=>({id:r.id,title:r.title,
             garden:r.garden,group:source[r.parent]?.title || "Home"}))
@@ -90,9 +96,9 @@ GardenView {
         if (!remoteSearch) return
         lookupOffset=offset
         if (loading) { lookup.restart(); return }
-        request({op:"map",windowed:true,query:query.text,topic:true,offset})
+        request({op:"map",windowed:true,query:query.text,topic:true,offset,anchors:returnAnchors()})
     }
-    Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 140; onTriggered:atlas.searchPage(atlas.lookupOffset) }
+    Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 35; onTriggered:atlas.searchPage(atlas.lookupOffset) }
     function selectResult(item) {
         if (!item || !available) return
         if (item.label) {
@@ -115,6 +121,13 @@ GardenView {
     // Only store identifiers and viewport numbers. A trail must not retain
     // a QML delegate, a search response or an entire force simulation.
     property var returning: null
+    // Seek by identity inside the owner's current projection. A tag or the
+    // pinned Up row on an ordinary branch is independent of child paging.
+    function returnAnchors() {
+        const visit=returning
+        if (!visit?.anchor || visit.query!==query.text || !visit.pagedRow) return []
+        return [visit.anchor,visit.next,visit.previous]
+    }
     function anchorAt(index) {
         const item=results[index]
         return item?.label ? "#"+item.label : rowId(item)
@@ -125,6 +138,7 @@ GardenView {
         return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
                 start:branchPage?.start || 0, query:query.text, result:hits?.start ?? lookupOffset,
                 mode:dimensions, meta:showPreview, zoom,panX,panY,yaw,pitch,orbit,overview,
+                pagedRow:finding || !!branchPage?.ids.includes(anchorAt(i)),
                 anchor:anchorAt(i), next:anchorAt(i+1), previous:anchorAt(i-1), y}
     }
     function restoreVisit() {
@@ -184,7 +198,7 @@ GardenView {
             lookup.stop()
             browse(to.id,to.start)
         } else {
-            if (inTopic && to.result) localTopic(to.result)
+            if (inTopic) localTopic(to.result)
             restoreVisit()
         }
         if (returning) list.forceActiveFocus(Qt.TabFocusReason)
@@ -323,7 +337,7 @@ GardenView {
     }
     function browse(id,offset=0) {
         targetId=id
-        request({op:"map",windowed:true,focus:id,offset})
+        request({op:"map",windowed:true,focus:id,offset,anchors:finding ? [] : returnAnchors()})
     }
     function showGraph(data) {
         leaveTopic()
@@ -401,7 +415,8 @@ GardenView {
         else if (!branchPage && q.startsWith("#") && q.length>1) localTopic(lookupOffset)
     }
     function refreshBranch() {
-        const place=position()
+        const place=returning || position()
+        if (!query.activeFocus && list.activeFocus) returning=place
         lookupOffset=place.result
         hits=null
         leaveTopic()

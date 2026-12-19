@@ -3,6 +3,7 @@
 // database cursor or a source path to the renderer.
 const { collectionFor } = require('./home-graph.cjs');
 const { advanced } = require('./library-search.cjs');
+const { visitAnchors } = require('./map-window.cjs');
 const limit = 96;
 
 function filesPage(db, scope, shell, prefs, store, atlas) {
@@ -163,12 +164,17 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       input.start < total
         ? input.start
         : 0;
-    // Showing a checked copy must also bring its shelf cell into view.
-    // Resolve its rank after applying the current sort and membership.
-    if (input.locate === true && !filtered && !trash && id !== folder) {
+    // Only resolve the return position inside the current authorized shelf,
+    // after filtering and sorting. A checked copy has an explicit target.
+    const anchors =
+      input.locate === true && !filtered && !trash && id !== folder
+        ? [id]
+        : visitAnchors(input.anchors);
+    if (anchors.length) {
       const hit = await db.get(
-        'SELECT pos FROM temp.files_results WHERE id=?',
-        [id],
+        `SELECT r.pos FROM temp.files_results r JOIN json_each(?) a ON a.value=r.id
+         ORDER BY a.key LIMIT 1`,
+        [anchors],
       );
       if (hit) start = Math.floor((hit.pos - 1) / limit) * limit;
     }

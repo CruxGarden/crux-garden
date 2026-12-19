@@ -30,6 +30,7 @@ Item {
     property int requestedStart:0
     onFilterKeyChanged: {
         scan=null
+        returning=null
         if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
     }
     Timer {
@@ -53,11 +54,44 @@ Item {
         busy=true
         const spec=scope(id,start)
         if (locate) spec.locate=true
+        else if (returning?.id===id) spec.anchors=returning.anchors
         if (!fileSession.send({op:"read",revision:revision,shelf:spec})) unavailable()
     }
     // Shelf positions change on every fetch. Keep history by stable identity.
     property var visits:[]
     property int location:-1
+    property var returning:null
+    function saveShelf(slot=shelf.currentIndex) {
+        const entry=visits[location]
+        if (!page || !entry || entry.id!==host.currentId || !page.ids[slot]) return
+        const tile=slot===shelf.currentIndex ? shelf.currentItem : shelf.itemAtIndex(slot)
+        entry.anchors=[page.ids[slot],page.ids[slot+1],page.ids[slot-1]].filter(Boolean)
+        entry.offset=tile ? tile.y-shelf.contentY : 0
+    }
+    function restoreShelf(entry) {
+        if (!entry?.anchors || entry.id!==host.currentId || !page || !paneShown) return
+        if (!page.ids.length) { find.forceActiveFocus(Qt.TabFocusReason); return }
+        let slot=-1
+        for (const id of entry.anchors) {
+            slot=page.ids.indexOf(id)
+            if (slot>=0) break
+        }
+        shelf.cancelFlick()
+        shelf.forceLayout()
+        shelf.currentIndex=Math.max(0,slot)
+        shelf.positionViewAtIndex(shelf.currentIndex,GridView.Contain)
+        shelf.forceLayout()
+        if (slot>=0 && shelf.currentItem) {
+            // The cover may still be leaving as this page arrives. Clamp to
+            // the final viewport, not a transient one-row opening.
+            const height=shelf.height+(cover.height+12)*(coverMotion.progress-(showCover?1:0))
+            const y=Math.max(0,Math.min(entry.offset,height-shelf.cellHeight))
+            const bottom=shelf.originY+Math.max(0,shelf.contentHeight-height)
+            shelf.contentY=Math.max(shelf.originY,Math.min(bottom,shelf.currentItem.y-y))
+        }
+        keys=true
+        shelf.forceActiveFocus(Qt.TabFocusReason)
+    }
     function rememberPage(id,start) {
         const entry=scope(id,start)
         entry.collection=collection ? {role:collection.role,title:collection.title} : null
@@ -69,6 +103,7 @@ Item {
     function stepPage(direction) {
         const entry=visits[location+direction]
         if (!entry || busy || offline) return
+        saveShelf()
         location+=direction
         selected()
         find.text=entry.query
@@ -76,10 +111,13 @@ Item {
         favorites=entry.favorites
         collection=entry.collection
         sortByName=entry.sort
+        returning=entry
         loadPage(entry.id,entry.start)
     }
     function goTo(id) {
         if (busy || offline) return
+        const slot=page.ids.indexOf(id)
+        saveShelf(slot<0 ? shelf.currentIndex : slot)
         selected()
         loadPage(id,0)
     }
@@ -425,6 +463,7 @@ Item {
         if (i<0 || !rows[i] || Lib.hidden(rows,i)) return
         if (page && rows[i].garden) goTo(rows[i].id)
         else {
+            if (page) saveShelf(items.indexOf(i))
             host.choose(i,!page)
             // A file already in memory is selected synchronously. Keep its
             // own visit before the unfiltered shelf replaces the results.
@@ -610,6 +649,8 @@ Item {
                 refreshPage.restart()
                 return
             }
+            const returnVisit=ui.returning
+            ui.returning=null
             ui.scan=null
             if (reply.resumeSearch) refreshPage.restart()
             ui.watchedFolder=reply.watch || null
@@ -667,6 +708,7 @@ Item {
                 else host.resetCamera()
                 ui.finishSelection()
                 shelf.positionViewAtBeginning()
+                if (ui.command==="read" && !reply.error) ui.restoreShelf(returnVisit)
                 shelfMotion.replay()
                 if (previous!==host.currentId && host.expanded) host.showCrux(false)
                 if (ui.destination && ui.destination!==host.currentId) {

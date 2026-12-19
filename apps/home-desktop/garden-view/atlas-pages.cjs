@@ -2,7 +2,7 @@
 // objects are written here. Source identities, membership and content remain
 // owned by LocalGraphRuntime. Rebuild on revision change, never on camera ticks.
 const { advanced, contentSearch } = require('./library-search.cjs');
-const { searchRange } = require('./map-window.cjs');
+const { searchRange, visitAnchors, pageOf } = require('./map-window.cjs');
 const pageSize = 24;
 const budget = 144;
 const offsetOf = (offset, total) =>
@@ -107,6 +107,14 @@ async function atlasPages(db, scope, shell, content) {
     );
   }
   await appendLinks();
+  await run('CREATE INDEX temp.atlas_slot_node ON atlas_slots(seq,parent)');
+  async function seek(offset, total, anchors, lookup) {
+    for (const id of visitAnchors(anchors)) {
+      const row = await lookup(id);
+      if (row && row.pos >= 0 && row.pos < total) return pageOf(row.pos);
+    }
+    return offsetOf(offset, total);
+  }
   // Only index reachable identities. Tags are an alternate way in, never edges.
   await run(
     'CREATE TEMP TABLE atlas_tags(label TEXT,seq INTEGER,PRIMARY KEY(label,seq)) WITHOUT ROWID',
@@ -115,11 +123,21 @@ async function atlasPages(db, scope, shell, content) {
     SELECT j.value,n.seq FROM temp.atlas_nodes n,json_each(n.tags) j
     WHERE j.type='text' AND length(j.value) BETWEEN 1 AND 50 AND j.value NOT GLOB '*[^a-z0-9-]*'`);
   await run('CREATE INDEX temp.atlas_tag_node ON atlas_tags(seq)');
-  async function tagIndex(offset) {
+  async function tagIndex(offset, anchors) {
     const { total } = await db.get(
       'SELECT count(DISTINCT label) total FROM temp.atlas_tags',
     );
-    const start = offsetOf(offset, total);
+    const start = await seek(
+      offset,
+      total,
+      anchors,
+      (key) =>
+        key.startsWith('#') &&
+        db.get(
+          'SELECT count(DISTINCT label) pos FROM temp.atlas_tags WHERE label<? HAVING EXISTS(SELECT 1 FROM temp.atlas_tags WHERE label=?)',
+          [key.slice(1), key.slice(1)],
+        ),
+    );
     const items = await db.all(
       `SELECT label,count(*) AS uses FROM temp.atlas_tags GROUP BY label ORDER BY label LIMIT ? OFFSET ?`,
       [pageSize, start],
@@ -163,13 +181,18 @@ async function atlasPages(db, scope, shell, content) {
       total,
     };
   }
-  async function branch(id, offset) {
+  async function branch(id, offset, anchors) {
     if (typeof id !== 'string' || !(await visible(id))) id = home;
     const { total } = await db.get(
       'SELECT coalesce(max(pos)+1,0) total FROM temp.atlas_slots WHERE parent=?',
       [id],
     );
-    const start = offsetOf(offset, total),
+    const start = await seek(offset, total, anchors, (key) =>
+        db.get(
+          'SELECT pos FROM temp.atlas_slots WHERE parent=? AND seq=(SELECT seq FROM temp.atlas_nodes WHERE id=?)',
+          [id, key],
+        ),
+      ),
       showAll = total <= budget - 8;
     const slots = await db.all(
       `SELECT a.id FROM temp.atlas_slots s JOIN temp.atlas_nodes a ON a.seq=s.seq
@@ -251,10 +274,11 @@ async function atlasPages(db, scope, shell, content) {
   await run(
     'CREATE TEMP TABLE atlas_hits(pos INTEGER PRIMARY KEY,seq INTEGER)',
   );
+  await run('CREATE INDEX temp.atlas_hit_node ON atlas_hits(seq)');
   let previous,
     scan,
     total = 0;
-  async function search(query, offset, topic) {
+  async function search(query, offset, topic, anchors) {
     const q = query.trim().toLowerCase();
     if (previous !== q) {
       previous = undefined;
@@ -297,7 +321,13 @@ async function atlasPages(db, scope, shell, content) {
       scan = state;
       total = state.total;
     }
-    const start = offsetOf(offset, total);
+    // atlas_hits uses SQLite rowids starting at one. Branch slots start at zero.
+    const start = await seek(offset, total, anchors, (key) =>
+      db.get(
+        'SELECT pos-1 pos FROM temp.atlas_hits WHERE seq=(SELECT seq FROM temp.atlas_nodes WHERE id=?)',
+        [key],
+      ),
+    );
     const { base, size } = searchRange(q, start, topic && !scan);
     const items = await db.all(
       `SELECT a.id,a.title,${size > pageSize ? 'a.garden,' : ''}coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"

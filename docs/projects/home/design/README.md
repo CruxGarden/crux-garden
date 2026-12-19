@@ -60,6 +60,21 @@ cp tools/ambience/*.py "$sound/"
 
 [Afterglow](../../../../tools/ambience/choir.py) produces the first loop. [Hush](../../../../tools/ambience/hush.py) uses it to make two synchronized 78-second 24-bit stereo loops and listening copies with fades. In Hush-Rain, rain enters at 9 seconds and the voices shift from Dawn to Midnight between 25 and 45 seconds. The rain recedes at 61 seconds. [Midnight Canopy](../../../../tools/ambience/midnight.py) holds Midnight for four minutes with overlapping, independently generated rain. Only the WAV files are loop sources. These are offline auditions.
 
+## One place, coordinated views
+
+The sidebar and the large view answer different questions. The sidebar identifies the current scope and gives a precise way to select something by name. The large view shows connections in Graph, appearance in Grid or details in Meta. Both refer to one selection and one visit. A graph can show surrounding context, but an item outside the selected collection must be distinguishable from a member.
+
+| Action | Effect on the journey |
+| --- | --- |
+| Point to an item or move focus | Highlight its counterpart without opening it. Keep keyboard focus distinct from selection. |
+| Select a name or a pearl | Show the same selected Crux in both views. If it falls outside the graph window, show a route to it. Keep the camera steady as focus moves. |
+| Orbit, pan or zoom | Change only the camera. The list stays put. |
+| Switch representation or collapse the sidebar | Keep scope, sort, filters, selection and the anchor. Do not push history. |
+| Open a different place or follow a relationship | Record one visit. Back returns to the previous place and view. |
+| Open a second independent pane | Start a separate history. Navigating in that pane leaves the first alone. |
+
+Keep the existing sidebar and Graph together as the Atlas starting point. Try replacing the large view when switching modes. Let Columns use the width when another tree would duplicate it, and let small screens swap views without losing the selection. These are proposed layouts. They do not add another permanent pane or put People and Timeline in the first release.
+
 ## Compare the key states
 
 | Home with AI off | Listening |

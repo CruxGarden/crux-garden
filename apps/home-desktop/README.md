@@ -22,7 +22,7 @@ The upper left shows where you are. **Library › Observatory** becomes **Observ
 
 Select the **globe** beside the current path or press **B** to open **Atlas** from Home, Library or Apps. Select a pearl or a connection, then **Open**. **Close** returns without changing destinations.
 
-Inside Atlas, use **‹** and **›** to retrace a branch or search. Back and Forward remember the focused result, its position in the sidebar and your graph view while Atlas stays open. If the page has changed, Atlas looks for that result on the reloaded page, then its next or previous neighbor. Closing Atlas ends this trail. The [desktop navigation plan](../../ROADMAP.md#atlas-navigation-mvp) tracks returns across Files and other screens.
+Inside Atlas, use **‹** and **›** to retrace a branch or search. Back and Forward remember the focused result, its position in the sidebar and your graph view while Atlas stays open. If the result has moved to a different page, Atlas looks for its ID in the current results. If the result is gone, Atlas tries the next and then the previous neighbor recorded on that page. Closing Atlas ends this trail. The [desktop navigation plan](../../ROADMAP.md#atlas-navigation-mvp) tracks returns across Files and other screens.
 
 ### Meta in Atlas
 
@@ -319,7 +319,7 @@ Use the filter button beside the search field. The same text can combine several
 - `after:2026-01-01 before:2026-02-01` covers January in local time. The first date is inclusive. The second is exclusive. Use the imported modification date when available and the record update otherwise.
 - `type:md #field-notes text:garden` searches inside tagged Markdown files. Put `text:` last. Everything after it is one literal phrase, ignoring case.
 
-Content search covers notes and readable UTF-8 originals up to 128 KiB. The first scan reads verified content in short batches. Narrow the search first for faster results. A session cache holds up to 32 MiB of derived text and checks each current content root on reuse. Clearing the field stops requesting new batches. Files can select a page of siblings and move or copy them to a folder outside the page. Back and Forward use folder IDs and page offsets.
+Content search covers notes and readable UTF-8 originals up to 128 KiB. The first scan reads verified content in short batches. Narrow the search first for faster results. A session cache holds up to 32 MiB of derived text and checks each current content root on reuse. Clearing the field stops requesting new batches. Files can select a page of siblings and move or copy them to a folder outside the page. In large libraries Back and Forward use the focused file ID to return to the right page in the current sort and filter. The previous offset is a fallback when the file and its recorded neighbors are gone.
 
 ### Migrate on desktop
 

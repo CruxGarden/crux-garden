@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 19 · Find the right page on return.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). Desktop Atlas and paged Files now ask the local Home API service to find the focused identity or a recorded neighbor in the current results. The service owns visibility and result ordering. Qt retains the private scroll and camera state. The roadmap records coordinated views, existing local URL forms and a proposal for persistent History. No permanent visits are recorded.
+
+**Next.** Finish the Qt desktop navigation MVP before new Parity work. Connect shell, Atlas and Files for the three-Back photo 437 journey using a real grid and safe previews, including keyboard and simulated remote. Check stale requests, removal, denied returns and profile changes. Show a counterpart when focus moves between a file and its graph without steering the camera. Track selection separately from focus. Leave account access, merges and releases to Daniel.
+
 **December 19 · Return to the same Atlas result.** See [Atlas navigation MVP](ROADMAP.md#atlas-navigation-mvp). The desktop navigation brief is integrated into the roadmap. Keep new implementation in Qt until the desktop acceptance journeys pass. In an open Atlas session, Back and Forward now restore the focused row by identity on the returned page, its sidebar offset, graph camera, dimension and Graph or Meta mode. Mobile trials currently use fixed gradients and a compact graph. Match the animated Qt pearl, focus and branch lighting during the later client pass.
 
 **Next.** Finish desktop Atlas before starting any new Parity work. Support lookup around an ID across page shifts, changed and revoked results, slow loads and focus after Meta. Connect shell, Atlas and Files visits for the 2,000-photo journey through person and conversation. Test photo 437 via keyboard and remote, then continue through the remaining desktop acceptance checks in the roadmap. Keep the per-surface trails distinct until their return behavior is coordinated. Defer Migrate inventory and client rollout. Continue using disposable fixtures. Leave live accounts, merges and releases to Daniel.
@@ -454,6 +458,20 @@ December 19 · Desktop first. This integrates Daniel's *Atlas — Universal navi
 - Keep existing Crux identity, placement, Growth and links. Treat source and owning Garden plus durable ID as the object. A destination adds scope or context. A visit records private return state in one pane. Representation is the view of that result set. Two visits to one address can differ. These distinctions do not require four new stores.
 - Resolve addresses against current permissions. A name or path is a hint. A reused name must never redirect a bookmark. Copy Address, Copy Link to This View and Share have different purposes. Include only the intended context. Keep grants, local paths and history out of links. Validate portable syntax on native and web before freezing it.
 - Keep state bounded. Capture focus separately from selection, anchor ID and screen offset, views, filters, sort, expansion, camera and reader position as applicable. Re-resolve a page around the anchor on return. If it disappeared, try the next surviving neighbor, previous, then a useful control. Clamp to a resized viewport. Never retain entire pages or thumbnails in the trail.
+
+### Where navigation data belongs
+
+Use the existing [local Crux Garden API](docs/adr/0104-home-installation.md) for durable Cruxes, placement, links, tags, and the permissions that govern them. Future bookmarks, curated membership and portable addresses should resolve through that same owner. Keep the shell, Atlas and Files from growing independent catalogs. The current [Home service](apps/home-desktop/garden-view/file-owner.cjs) extends the pinned API locally. Its [SQLite read model](apps/home-desktop/garden-view/atlas-pages.cjs) is disposable and can be rebuilt from authorized data. This work does not change the upstream API package or expose a new network endpoint.
+
+For Back and Forward the client can supply up to three IDs in order of preference. The service finds the page containing the first one still in the visible, filtered results. The client only keeps private, per-pane return state such as focus, selection, scroll offset, camera and view. A saved ID never grants access. Restore against the current result set and never retarget a missing saved object to a same-named replacement. A neighbor fallback moves focus only.
+
+See the [coordinated views proposal](docs/projects/home/design/README.md#one-place-coordinated-views) for sidebar, display modes and independent split panes.
+
+### Persistent History proposal
+
+Daniel wants to return to work across sessions. The current [Qt router](apps/home-desktop/navigation/GardenNavigation.h) parses `/home`, `/home?garden=<uuid>`, `/c/<uuid>` and `/c/<uuid>?garden=<uuid>` as local routes. These distinguish an object from its viewing context. Use those identities as the foundation. A portable link still needs a Garden boundary, client integration and permission checks. A URL should never include a private trail.
+
+Keep Back and Forward per pane and in memory initially. Explore one navigable History Crux backed by bounded local API visit records per profile and device. Group deliberate opens by day. Exclude focus movement, previews, typed fragments, credentials and private sessions. Opening a history result must recheck access before revealing names or previews. Allow removal, clearing and retention controls. Keep a route through a project deliberately as a collection of references. Growth records changes to the work and stays independent of navigation. Confirm retention, consent and the data model before enabling persistent recording. No automatic household sharing, assistant recall or cloud sync.
 
 ### Desktop delivery order
 

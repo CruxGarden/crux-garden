@@ -11,6 +11,26 @@ function searchRange(q, start, topic) {
   return { base: start, size: pageSize };
 }
 
+// A visit can suggest the focused identity and its two neighbors, in order.
+// Only an identity already in the requested, authorized result set can win.
+function visitAnchors(values) {
+  return Array.isArray(values)
+    ? values
+        .slice(0, 3)
+        .filter((v) => typeof v === 'string' && v.length && v.length <= 128)
+    : [];
+}
+function pageOf(position) {
+  return position - (position % pageSize);
+}
+function seek(offset, anchors, locate) {
+  for (const id of visitAnchors(anchors)) {
+    const index = locate(id);
+    if (index >= 0) return pageOf(index);
+  }
+  return offset;
+}
+
 function indexMap({ nodes, edges }) {
   const entries = new Map();
   for (const node of nodes) {
@@ -61,20 +81,22 @@ function indexMap({ nodes, edges }) {
   // This index lives for one authorized revision. Retain a position per page
   // for just the active query, never a second array of all matching rows.
   let previous;
-  function tagIndex(offset) {
+  function tagIndex(offset, anchors) {
     const counts = new Map();
     for (const { node } of order)
       for (const label of new Set(node.tags || []))
         counts.set(label, (counts.get(label) || 0) + 1);
+    const labels = [...counts.keys()].sort();
     const total = counts.size,
-      start = startOf(offset, total);
-    const items = [...counts.keys()]
-      .sort()
+      start = seek(startOf(offset, total), anchors, (key) =>
+        key.startsWith('#') ? labels.indexOf(key.slice(1)) : -1,
+      );
+    const items = labels
       .slice(start, start + pageSize)
       .map((label) => ({ label, uses: counts.get(label) }));
     return { start, total, items };
   }
-  function search(text, offset, topic) {
+  function search(text, offset, topic, anchors) {
     const q = text.trim().toLowerCase();
     const matches = (entry) =>
       q.startsWith('#')
@@ -93,7 +115,14 @@ function indexMap({ nodes, edges }) {
       previous = { q, total, starts };
     }
     const { total, starts } = previous;
-    const start = startOf(offset, total);
+    const start = seek(startOf(offset, total), anchors, (id) => {
+      const entry = entries.get(id);
+      if (!entry || !matches(entry)) return -1;
+      // Page starts are indices into the same traversal order. Avoid
+      // retaining a second copy of all the results for a return journey.
+      const at = order.indexOf(entry);
+      return starts.findLastIndex((index) => index <= at) * pageSize;
+    });
     const { base, size } = searchRange(q, start, topic);
     const items = [];
     const limit = Math.min(size, total - base);
@@ -129,7 +158,7 @@ function indexMap({ nodes, edges }) {
       }),
     };
   }
-  function branch(id, offset) {
+  function branch(id, offset, anchors) {
     const focus = entries.get(id) || entries.get(root);
     const selected = new Map();
     function include(entry) {
@@ -147,7 +176,13 @@ function indexMap({ nodes, edges }) {
     const parent = entries.get(focus.node.parentId);
     const peers = focus.peers ?? [];
     const total = focus.children.length + peers.length;
-    const start = startOf(offset, total);
+    const start = seek(startOf(offset, total), anchors, (key) => {
+      const entry = entries.get(key);
+      const peer = peers.indexOf(entry);
+      return peer < 0
+        ? focus.children.indexOf(entry)
+        : focus.children.length + peer;
+    });
     const items = focus.children.slice(start, start + pageSize);
     if (items.length < pageSize && peers.length) {
       const from = Math.max(0, start - focus.children.length);
@@ -223,4 +258,4 @@ function indexMap({ nodes, edges }) {
   }
   return { branch, search, tagIndex };
 }
-module.exports = { indexMap, searchRange };
+module.exports = { indexMap, searchRange, visitAnchors, pageOf };

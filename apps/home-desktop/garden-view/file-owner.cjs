@@ -1650,13 +1650,18 @@ async function openFiles(
               packet.query.trim() === '#'
                 ? {
                     query: packet.query,
-                    ...(await atlas.tagIndex(packet.offset)),
+                    ...(await atlas.tagIndex(packet.offset, packet.anchors)),
                   }
-                : await atlas.search(packet.query, packet.offset, packet.topic),
+                : await atlas.search(
+                    packet.query,
+                    packet.offset,
+                    packet.topic,
+                    packet.anchors,
+                  ),
             revision,
           });
         return reply({
-          ...(await atlas.branch(packet.focus, packet.offset)),
+          ...(await atlas.branch(packet.focus, packet.offset, packet.anchors)),
           revision,
         });
       }
@@ -1669,12 +1674,20 @@ async function openFiles(
           return reply({
             hits:
               packet.query.trim() === '#'
-                ? { query: packet.query, ...memoryMap.tagIndex(packet.offset) }
-                : memoryMap.search(packet.query, packet.offset, packet.topic),
+                ? {
+                    query: packet.query,
+                    ...memoryMap.tagIndex(packet.offset, packet.anchors),
+                  }
+                : memoryMap.search(
+                    packet.query,
+                    packet.offset,
+                    packet.topic,
+                    packet.anchors,
+                  ),
             revision,
           });
         return reply({
-          ...memoryMap.branch(packet.focus, packet.offset),
+          ...memoryMap.branch(packet.focus, packet.offset, packet.anchors),
           revision,
         });
       }
