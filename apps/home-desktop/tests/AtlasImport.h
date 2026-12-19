@@ -66,12 +66,15 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         qInfo()<<"Atlas search"<<term<<"model ms"<<model<<"swap ms"<<ms;
         return ms;
     };
+    // An empty result cannot measure time to a useful row. Both filters
+    // have deterministic, nonempty results at every supported scale.
+    const bool filters=QCoreApplication::arguments().contains("--atlas-filter-frames");
     QVector<double> wide,one;
     for (int i=0;i<20;++i) {
-        wide.append(sample("First light",9000*copies));
+        wide.append(filters ? sample("type:file",100000*copies) : sample("First light",9000*copies));
         if (!wide.last()) return 231;
         spin(200);
-        one.append(sample("Specimen 9999",1));
+        one.append(filters ? sample("type:csv",25000*copies) : sample("Specimen 9999",1));
         if (!one.last()) return 232;
         spin(200);
     }
@@ -79,7 +82,8 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     if (!frames.report("During searches")) return 233;
     for (auto *times:{&wide,&one}) {
         std::sort(times->begin(),times->end());
-        qInfo()<<(times==&wide?"Broad":"Single")<<"median ms"<<(times->at(9)+times->at(10))/2
+        const auto name=filters ? (times==&wide?"All files":"CSV") : (times==&wide?"Broad":"Single");
+        qInfo()<<name<<"median ms"<<(times->at(9)+times->at(10))/2
             <<"p95"<<times->at(18)<<"max"<<times->last()<<"over 100 ms"
             <<std::count_if(times->begin(),times->end(),[](double ms){return ms>100;});
     }
@@ -211,7 +215,8 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     };
     spin(600);
     if(!visit("Library") || !visit("Expeditions")) return 113;
-    if (QCoreApplication::arguments().contains("--atlas-search-frames")) {
+    if (QCoreApplication::arguments().contains("--atlas-search-frames") ||
+        QCoreApplication::arguments().contains("--atlas-filter-frames")) {
         if (QCoreApplication::arguments().contains("--atlas-search-delay")) spin(35000);
         return checkAtlasSearchFrames(window,map,copies,spin);
     }

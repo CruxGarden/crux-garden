@@ -20,11 +20,11 @@ Item {
     property bool columns:false
     readonly property string mode:trash?"List":columns?"Columns":rows[folder].layout || "Grid"
     readonly property bool linear:mode==="List" || mode==="Columns"
-    readonly property bool dialogVisible: sheet.visible || review.visible
+    readonly property bool dialogVisible: camera.showing || sheet.visible || review.visible
     readonly property bool dialogReady: (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -1522,6 +1522,7 @@ Item {
             }
             Keys.onPressed:event=>{
                 ui.keys=true
+                if (camera.handleKey(event)) return
                 if (pane.inColumns && !event.modifiers && !ui.busy && currentIndex>=0) {
                     if (event.key===Qt.Key_Left && (ui.chosen>0 || ui.searching || ui.favorites)) {
                         ui.up()
@@ -1706,8 +1707,9 @@ Item {
         Btn { text:"Browse"; visible:!ui.paneShown; onClicked:ui.setMode(ui.small?0:1) }
         GraphMode { host:ui.host; anchors.verticalCenter:parent.verticalCenter }
         Btn { visible:ui.stageWidth>380; text:host.paused?"Play":"Pause"; onClicked:host.paused=!host.paused }
-        Btn { text:"Fit"; hint:"Fit graph"; onClicked:host.fitAll() }
-        Btn { text:"Orbit"; visible:!host.flat && ui.stageWidth>490;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
+        GraphCamera { id:camera; objectName:"filesCamera"; host:ui.host; anchors.verticalCenter:parent.verticalCenter }
+        Btn { text:"Fit"; hint:"Fit graph"; visible:ui.stageWidth>440; onClicked:host.fitAll() }
+        Btn { text:"Orbit"; visible:!host.flat && ui.stageWidth>550;active:host.orbit;onClicked:{host.orbit=!host.orbit;host.paused=false} }
     }
     Rectangle {
         z: -1

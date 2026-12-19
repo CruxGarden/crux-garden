@@ -190,6 +190,12 @@ Rectangle {
         const ratio=next/zoom
         moveCamera((1-ratio)*x,(1-ratio)*y,ratio)
     }
+    function turnCamera(dx,dy) {
+        if (flat || grabbed>=0) return
+        stopOrbit()
+        yaw+=dx*.006
+        pitch=Math.max(-1.5,Math.min(1.5,pitch-dy*.006))
+    }
     function moveCamera(dx,dy,ratio=1) {
         if (grabbed>=0 || (!dx && !dy && ratio===1)) return
         stopOrbit()
@@ -750,8 +756,7 @@ Rectangle {
                 else {
                     const now=Date.now(), dt=Math.max(8,now-lastMove)
                     lastMove=now
-                    win.yaw+=dx*.006
-                    win.pitch=Math.max(-1.5,Math.min(1.5,win.pitch-dy*.006))
+                    win.turnCamera(dx,dy)
                     vx=.45*vx+.55*dx*6/dt
                     vy=.45*vy-.55*dy*6/dt
                 }

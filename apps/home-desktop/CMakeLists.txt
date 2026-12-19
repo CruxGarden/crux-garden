@@ -120,7 +120,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
+    FILES "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
 endif()

@@ -53,6 +53,8 @@ In Atlas, open **Graph** to find the dimension switch at the upper right. In bot
 
 Drag the background to orbit in 3D or pan in 2D. Slide two fingers, right-drag or Shift-drag to pan in either view. Pinch or roll the wheel to zoom around the pointer. Twist to orbit in 3D. Choose **Fit** or double-click the background to bring the visible neighborhood back into frame. The sidebar scrolls independently. Panels follow the lighting and weather you choose in Settings.
 
+For controls without dragging, choose the four-arrow button or press **G** from the Atlas sidebar or Files grid while the graph is visible. Move focus with the arrow keys and press Enter or Select to use a control. The arrows pan. Toggle **Turn** in 3D to rotate instead. Use **+** and **−** to zoom, or **Fit** to recenter. Back or Escape closes the controls without changing your place. Typing in search still edits text.
+
 The selected pearl has the strongest glow. Its direct children and their connecting lines light up with it. The rest of the graph stays faint and clickable. Hover a pearl to identify it without moving the selection. While searching, matches take the place of the highlighted children.
 
 Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch direction during a move to reverse it. On a narrow window, **Map** and **Browse** switch between full-width views. See [route motion](../../docs/projects/home/design/motion.md#route-motion) for the shared timing and verification steps.
@@ -597,6 +599,7 @@ Run the same photo check separately with the following options.
 - Add `--files-views` for a separate pointer and keyboard check that follows photo 437 across layouts, inspects 438, and resizes the window. Use `--atlas-grabs` for comparison images.
 - Repeat each of these three checks with `--reduce-motion` and verify the log contains no QML binding loops. The Files check also verifies that the shelf is opaque immediately after switching layouts and that only Columns populates the folder rail.
 - Add `--atlas-history` to isolate the last privacy check. Back must discard the unavailable visit’s scoped query and ignore a late preview. Forward should still work. While filters are open, Back closes the popup without moving. A changed revision must dismiss the popup and remove its folder label.
+- Add `--graph-controls` to a separate offscreen keyboard run. Check 2D and 3D in Atlas and Files, including directional focus, Select, zoom, Fit, Turn, Back, Escape and text input. Repeat with `--reduce-motion`.
 - Add `--atlas-panes` in a separate run for two independent visits, two previews, Open and Back, split and narrow layouts, and removal while the other tab is hidden. Include `--atlas-grabs` for images or use the offscreen keyboard setup below to test switching tabs.
 - For keyboard coverage, set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software` and add `--atlas-keys`. Qt Test sends Back, Forward and Alt+Left to the window. Run the visible check without this option to exercise the onscreen controls. A physical remote still needs testing.
 - For [frame timings](../../docs/projects/home/import-readiness.md#files-graph-labels), keep the window visible, omit `--atlas-grabs` and add `--atlas-photo-frames`. This replaces the navigation test with five seconds of 3D movement in Camera. Record the pixel size, row and visible node counts with the results. Compare the same viewport and refresh rate. The output counts window swaps and intervals above 1/60 second.
@@ -632,6 +635,8 @@ Add `--files-views` to the ordinary 100K run to check the second page of CSV res
 Set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software` and add `--files-history` to `--check-atlas-import` for a separate keyboard check on the pinned 100K trial. It replaces the previous visit’s address in memory with an unknown ID, without deleting any files. The search field must remain empty before and after Back. The owner should return the first unfiltered page with an unavailable notice. Forward should reach the file again. A Back key should close filters before a second Back navigates.
 
 Swap reports include whether the window was active throughout the measured interval. Keep runs that lost focus separate from focused measurements. Offscreen checks exercise input and state only.
+
+Use `--atlas-filter-frames` in a separate run to alternate between all files and CSV matches. The scale monitor accepts the same option. See [populated filter timings](../../docs/projects/home/import-readiness.md#populated-filters-at-one-million-files). The test needs an exposed Qt window with frame swaps.
 
 Add `--atlas-search-frames` to measure the time from setting the search field to a window swap with the first matching row visible. This replaces the later navigation checks, so also run the regular check. It alternates 20 broad and 20 single-result searches. Add `--atlas-search-delay` for a separate run with a 35-second wait in the same branch before testing. Compare activity, exposure and swap cadence alongside the query timings. See the [100K measurements](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result).
 

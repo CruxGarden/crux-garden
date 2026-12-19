@@ -9,7 +9,7 @@ GardenView {
     property int mapSerial:0
     property bool selectedPane:true
     property bool pairedPane:false
-    readonly property bool blocked:reviewing || marking || saved.visible || filters.showing
+    readonly property bool blocked:reviewing || marking || saved.visible || filters.showing || camera.showing
     signal newPane()
     function railFocus() { list.forceActiveFocus(Qt.TabFocusReason) }
     navigator: true
@@ -786,13 +786,14 @@ GardenView {
         id: graphTools
         z:4
         anchors.right:parent.right; anchors.rightMargin:14
-        readonly property real room: atlas.width-14-views.x-views.width-12
+        readonly property real room: atlas.width-14-views.x-views.width-12-camera.width-spacing
         y:room<dimension.width ? views.y+views.height+6 : views.y
         transform: Translate { y: -atlas.routeOffset }
         opacity:atlas.graphReveal; visible:opacity>0; enabled:!atlas.showPreview
         spacing:6
         Action { visible:!atlas.flat && graphTools.room>=dimension.width+fitButton.width+width+12; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
         Action { id:fitButton; text:"Fit"; visible:graphTools.room>=dimension.width+width+6; onClicked:atlas.fitAll() }
+        GraphCamera { id:camera; objectName:"atlasCamera"; host:atlas; enabled:atlas.available }
         GraphMode { id:dimension; objectName:"atlasDimension"; host:atlas }
     }
     Rectangle {
@@ -925,6 +926,7 @@ GardenView {
                 atlas.highlight(atlas.results[currentIndex])
             Keys.onReturnPressed:if(currentItem)atlas.activate(currentItem.modelData)
             Keys.onEnterPressed:if(currentItem)atlas.activate(currentItem.modelData)
+            Keys.onPressed:event=>camera.handleKey(event)
             KeyNavigation.right:openAction
             Keys.onUpPressed:event=>{
                 if(currentIndex<=0) query.forceActiveFocus(Qt.TabFocusReason)

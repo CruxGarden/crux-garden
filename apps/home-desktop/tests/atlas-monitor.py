@@ -8,7 +8,7 @@ import sys
 import time
 
 
-def measure(build, trial, count, after_startup):
+def measure(build, trial, count, after_startup, filter_frames=False):
     prefix = Path(build)
     cache = (prefix / 'CMakeCache.txt').read_text().splitlines()
     pinned = next(line.split('=', 1)[1] for line in cache if line.startswith('HOME_GARDEN_TRIAL:PATH='))
@@ -19,6 +19,8 @@ def measure(build, trial, count, after_startup):
                '--midnight', '--calm', '--silent']
     if after_startup:
         command.append('--atlas-after-startup')
+    if filter_frames:
+        command.append('--atlas-filter-frames')
     with open(f'{count}-qt.log', 'wb') as log, open(f'{count}-stats.csv', 'w') as stats:
         rows = csv.writer(stats)
         rows.writerow(['seconds', 'qt_cpu_s', 'children_cpu_s', 'qt_rss', 'children_rss', 'log_bytes'])
@@ -74,8 +76,14 @@ def report(count):
     first = sample(b'Atlas open ms')
     if first:
         print('Approximate launch to Atlas seconds', round(first[0], 2))
+    # Qt can quit before the next ps sample. In that case use the last
+    # sample inside the measured interval, never a later run or a zero.
+    filter_end = sample(b'Search end active')
+    if filter_end is None and b'Search end active' in log:
+        filter_end = data[-1]
     for phase, start, end in [
         ('Launch', [0, 0, 0], first),
+        ('Filters', sample(b'Search start active'), filter_end),
         ('Branches', sample(b'"Expeditions"'), sample(b'Branch changes FPS')),
         ('Motion', sample(b'Branch changes FPS'), sample(b'2D FPS')),
     ]:
@@ -93,7 +101,9 @@ if __name__ == '__main__':
     parser.add_argument('trial', type=Path)
     parser.add_argument('count', type=int)
     parser.add_argument('--atlas-after-startup', action='store_true')
+    parser.add_argument('--atlas-filter-frames', action='store_true')
     args = parser.parse_args()
-    status = measure(args.build.resolve(), args.trial.resolve(), args.count, args.atlas_after_startup)
+    status = measure(args.build.resolve(), args.trial.resolve(), args.count,
+                     args.atlas_after_startup, args.atlas_filter_frames)
     report(args.count)
     sys.exit(status)

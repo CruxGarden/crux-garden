@@ -81,6 +81,19 @@ The [desktop probe](../../../apps/home-desktop/tests/AtlasImport.h) sets a whole
 
 The Mac was locked. Qt reported the window exposed but inactive in both trials. In the initial pass Qt delivered 119.99 swaps/s with no gaps above 16.67 ms in 1,224 intervals. In a separate launch with a 35-second wait in the same branch, Qt delivered 6.36 swaps/s. Of 176 intervals, 173 exceeded 16.67 ms. A separate pass after the full motion and tag sequence also dropped to 6.38 swaps/s. Waiting alone reproduced the slowdown. At that cadence one frame already exceeds the search budget. This does not establish the cause of every slow search. Repeat with a focused window on an unlocked Mac and on target hardware before signing off.
 
+### Populated filters at one million files
+
+December 19, M3 Pro, Qt Release at 1920 × 1080. The [scale monitor](../../../apps/home-desktop/tests/atlas-monitor.py) now accepts `--atlas-filter-frames`. On the pinned disposable million-record copy, alternate two global filters 20 times each. Start at the field edit, require the expected total and a matching first row inside the viewport, then wait for scene synchronization and the next frame swap. This includes debounce. The copy shares original bytes across trees.
+
+| Query | Matches | First sample ms | Median ms | p95 ms | Worst ms | Over 100 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `type:file` | 1,000,000 | 270.22 | 265.05 | 273.11 | 280.00 | 20 |
+| `type:csv` | 250,000 | 182.71 | 196.78 | 203.41 | 204.96 | 20 |
+
+The app reached Atlas about 8.44 seconds after launch, including 5.12 seconds measured inside the open check. The first Library and Expeditions branch reads took 32 and 21 ms. Peak sampled simultaneous RSS was 403 MiB. Qt and child processes averaged 23% and 84% of a core during launch, then 10% and 43% over the filter loop including pauses. Sampling ended just before process exit. No concurrent emulator test. The window was exposed but inactive on the locked Mac. The loop averaged 119.95 swaps/s with a median interval of 8.32 ms, p95 of 9.93 ms and one gap above 16.67 ms in 2,073 intervals. The worst gap was 19.35 ms.
+
+All 40 searches missed the target even with regular swaps. The current owner materializes all matching IDs before returning a page. Investigate returning an authorized first page before finishing the count. Protect stable order, history anchors, independent panes and cancellation before changing that contract. Repeat with a focused window on target hardware.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

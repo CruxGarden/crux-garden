@@ -67,6 +67,30 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     };
     if (!locations || !at({},"Home")) return 137;
     capture("TrailHome.png");
+    // Start both reads in one event turn, then redeliver the first real
+    // response after the second route has taken focus. Only Library may
+    // enter the trail, even if the delayed packet contains a valid page.
+    {
+        QJsonObject earlier;
+        QObject observer;
+        QObject::connect(&files,&FileSession::navigationReply,&observer,[&](const QJsonObject &packet) {
+            const auto result=packet["result"].toObject();
+            if (result["status"]=="ready" && result["role"]=="apps") earlier=packet;
+        });
+        nav.header(2);
+        nav.header(1);
+        if (!settled(1) || !at({},"Library") || !nav.canBack() || nav.canForward() ||
+            !wait([&]{return !earlier.isEmpty();})) return 211;
+        const auto page=nav.page();
+        const auto route=nav.route();
+        const QPointer<QQuickItem> focus=window->activeFocusItem();
+        files.navigationReply(earlier);
+        if (!settled(1) || !at({},"Library") || nav.page()!=page || nav.route()!=route ||
+            window->activeFocusItem()!=focus || !nav.canBack() || nav.canForward()) return 212;
+        nav.back();
+        if (!settled(0) || !at({},"Home") || nav.canBack() || !nav.canForward()) return 213;
+        qInfo()<<"Delayed Apps reply preserved Library and one Back to Home";
+    }
     auto *settings=window->findChild<QQuickItem *>("settingsRoute");
     if (!settings || !window->setProperty("customizing",true) ||
         !wait([&]{return settings->opacity()==1 && settings->height()>0;})) return 105;

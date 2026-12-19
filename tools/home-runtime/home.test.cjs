@@ -31,8 +31,19 @@ async function session(t, options = {}) {
       get,
       post,
       changes: () => changes,
-      restart: async () => {
+      restart: async (prepare) => {
         await home.close();
+        if (prepare) {
+          home = null;
+          const db = await require(runtime).LocalGraphRuntime.open(
+            join(dir, 'files.db'),
+          );
+          try {
+            await prepare(db);
+          } finally {
+            await db.close();
+          }
+        }
         return open();
       },
     };
@@ -595,6 +606,105 @@ for (const kind of ['membership', 'growth']) {
     },
   );
 }
+
+test('Atlas drops both directions of a lost link without hiding the remaining conversation attachment', async (t) => {
+  const first = await session(t);
+  const library = (await first.get()).items[0].id;
+  const [photo, person, conversation] = Array.from({ length: 3 }, () =>
+    require('node:crypto').randomUUID(),
+  );
+  let profile = await first.restart(async (db) => {
+    const { home_id: homeId, author_id: authorId } = await db.get(
+      'SELECT home_id,author_id FROM cruxes WHERE id=?',
+      [library],
+    );
+    for (const [id, title] of [
+      [photo, 'Photo 0437.png'],
+      [person, 'Mira'],
+      [conversation, 'Planning the trip'],
+    ])
+      await db.createCrux({
+        homeId,
+        authorId,
+        id,
+        title,
+        slug: id,
+        gardenId: library,
+        kind: 'page',
+      });
+    for (const [sourceId, targetId] of [
+      [photo, person],
+      [person, conversation],
+      [conversation, photo],
+    ])
+      await db.createDimension({ sourceId, targetId, type: 'graft', homeId });
+  });
+  let serial = 0;
+  const send = async (op, args) =>
+    (await profile.home.navigate({ v: 1, id: ++serial, op, ...args })).result;
+  const inspect = async (id, compact) => {
+    const url = new URL('/api/atlas', profile.url);
+    url.searchParams.set('id', id);
+    if (compact) url.searchParams.set('compact', '1');
+    const response = await fetch(url, { headers: profile.headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const absent = (value) =>
+    assert.doesNotMatch(JSON.stringify(value), new RegExp(person + '|Mira'));
+  const checkLinks = async (visible) => {
+    const map = await send('map', { windowed: true, focus: photo });
+    assert.equal(
+      map.edges.filter(
+        (e) =>
+          e.type === 'graft' && [photo, person, conversation].includes(e.src),
+      ).length,
+      visible ? 3 : 1,
+    );
+    if (!visible) absent(map);
+    for (const [focus, other] of [
+      [photo, conversation],
+      [conversation, photo],
+    ]) {
+      const branch = await inspect(focus, false);
+      const compact = await inspect(focus, true);
+      const linked = compact.items
+        .filter((item) => item.linked)
+        .map((item) => item.id);
+      const expected = new Set(visible ? [person, other] : [other]);
+      assert.equal(branch.window.focus, focus);
+      assert.equal(compact.focus, focus);
+      assert.equal(branch.window.total, expected.size);
+      assert.equal(compact.shelf.total, expected.size);
+      assert.deepEqual(new Set(branch.window.ids), expected);
+      assert.deepEqual(new Set(linked), expected);
+      if (!visible) absent([branch, compact]);
+    }
+  };
+  await checkLinks(true);
+  const { revision } = await profile.get();
+  assert.equal(
+    (await send('atlasSaved', { revision, cruxId: person, saved: true }))
+      .current,
+    true,
+  );
+  // Keep the Grafts and placement intact. Only the middle record changes
+  // owner, as distinct from Trash, which is recoverable by this profile.
+  profile = await profile.restart((db) =>
+    db.run('UPDATE cruxes SET author_id=? WHERE id=?', [
+      require('node:crypto').randomUUID(),
+      person,
+    ]),
+  );
+  await checkLinks(false);
+  const current = (await profile.get()).revision;
+  const args = { revision: current, cruxId: person };
+  for (const op of ['open', 'atlasSaved', 'atlasPreview'])
+    assert.deepEqual(await send(op, args), { status: 'unavailable' });
+  const saved = await send('atlasSaved', { revision: current });
+  assert.equal(saved.total, 0);
+  absent([saved, await inspect(person, false), await inspect(person, true)]);
+});
 
 test('Atlas resolves a saved identity after name reuse and denies it outside its profile or after removal', async (t) => {
   const first = await session(t);

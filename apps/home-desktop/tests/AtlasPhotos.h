@@ -169,6 +169,67 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         while (!ready() && wait.elapsed()<5000) spin(15);
         return ready();
     };
+    if (QCoreApplication::arguments().contains("--graph-controls")) {
+        const auto checkCamera=[&](QObject *parent,QJSValue graph,bool isAtlas) {
+            auto *button=parent->findChild<QQuickItem *>(isAtlas?"atlasCamera":"filesCamera");
+            if (!button || !button->isVisible()) return false;
+            const auto shown=[&]{return button->property("showing").toBool();};
+            const auto value=[&](const char *name){return graph.property(name).toNumber();};
+            const auto selected=graph.property("currentId").toString();
+            for (const int dimensions:{3,2}) {
+                graph.property("switchView").callWithInstance(graph,{dimensions});
+                spin(400);
+                auto *origin=dimensions==3 ? (isAtlas ? rail : shelf) : button;
+                origin->forceActiveFocus(Qt::TabFocusReason);
+                key(dimensions==3 ? Qt::Key_G : Qt::Key_Return);
+                if (!until(shown)) return false;
+                spin(400);
+                capture((isAtlas?QString("Atlas"):QString("Files"))+"Controls"+QString::number(dimensions));
+                // Directional focus starts on Fit. Walk the pad with native window events.
+                const auto pan=value("panX"), yaw=value("yaw"), zoom=value("zoom");
+                key(Qt::Key_Right);
+                key(Qt::Key_Select);
+                if (value("panX")<=pan || value("yaw")!=yaw) return false;
+                key(Qt::Key_Plus);
+                if (value("zoom")<=zoom) return false;
+                key(Qt::Key_Left);
+                key(Qt::Key_Return);
+                if (value("zoom")!=1 || value("panX")!=0) return false;
+                if (dimensions==3) {
+                    key(Qt::Key_Down);
+                    key(Qt::Key_Left);
+                    key(Qt::Key_Return);
+                    key(Qt::Key_Up);
+                    key(Qt::Key_Return);
+                    if (value("yaw")>=yaw || value("panX")!=0) return false;
+                }
+                key(dimensions==3 ? Qt::Key_Back : Qt::Key_Escape);
+                if (!until([&]{return !shown() && origin->hasActiveFocus();}) ||
+                    graph.property("currentId").toString()!=selected) return false;
+            }
+            return true;
+        };
+        map.property("switchView").callWithInstance(map,{3});
+        spin(450);
+        if (!checkCamera(atlas,map,true) || map.property("backTrail").property("length").toInt()!=0 ||
+            !view.property("mapOpen").toBool()) return 115;
+        auto *field=atlas->findChild<QQuickItem *>("mapSearch");
+        if (!field) return 116;
+        field->forceActiveFocus(Qt::TabFocusReason);
+        const auto zoom=map.property("zoom").toNumber();
+        key(Qt::Key_Plus);
+        if (map.property("zoom").toNumber()!=zoom || field->property("text").toString()!="+") return 117;
+        field->setProperty("text","");
+        map.property("dismissed").callWithInstance(map);
+        spin(550);
+        view.property("openFiles").callWithInstance(view,{QString()});
+        spin(650);
+        files.property("setMode").callWithInstance(files,{1});
+        spin(550);
+        if (!checkCamera(manager,files.property("host"),false) || !view.property("filesOpen").toBool()) return 118;
+        qInfo()<<"Graph pad, zoom, fit, rotation, focus and dismissal passed in Atlas and Files";
+        return 0;
+    }
     if (QCoreApplication::arguments().contains("--atlas-panes")) {
         auto *desk=window->findChild<QQuickItem *>("atlasWorkspace");
         if (!desk) return 111;
