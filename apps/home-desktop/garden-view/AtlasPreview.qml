@@ -58,7 +58,7 @@ Rectangle {
     Ink {
         visible: !pane.item.id
         anchors.centerIn:parent; width:parent.width-2*pane.pad; horizontalAlignment:Text.AlignHCenter
-        text: pane.host.previewFailed ? "Preview unavailable" : !pane.host.previewId ? "Select a Crux" : ""
+        text: pane.host.previewFailed ? "Details unavailable" : !pane.host.previewId ? "Select a Crux" : ""
         color:pane.host.mood.secondary
     }
     Flickable {

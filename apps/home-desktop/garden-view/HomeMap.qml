@@ -405,14 +405,26 @@ GardenView {
     }
     AtlasPreview { host:atlas; z:2 }
     Row {
+        id: views
         z:4
         transform: Translate { y: -atlas.routeOffset }
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
         Action { id:exitMap; text:"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
-        GraphMode { host:atlas }
-        Action { text:"Fit"; visible:!atlas.showPreview && atlas.width-atlas.gutter>435; onClicked:atlas.fitAll() }
-        Action { text:"Home"; visible:atlas.width-atlas.gutter>365; onClicked:{atlas.inspect(0); atlas.fitAll()} }
-        Action { visible:!atlas.showPreview && !atlas.flat && atlas.width-atlas.gutter>520; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
+        GraphMode { host:atlas; atlasViews:true }
+        Action { text:"Home"; visible:atlas.width-atlas.gutter>440; onClicked:{atlas.inspect(0); atlas.fitAll()} }
+    }
+    Row {
+        id: graphTools
+        z:4
+        anchors.right:parent.right; anchors.rightMargin:14
+        readonly property real room: atlas.width-14-views.x-views.width-12
+        y:room<dimension.width ? views.y+views.height+6 : views.y
+        transform: Translate { y: -atlas.routeOffset }
+        opacity:atlas.graphReveal; visible:opacity>0; enabled:!atlas.showPreview
+        spacing:6
+        Action { visible:!atlas.flat && graphTools.room>=dimension.width+fitButton.width+width+12; text:atlas.orbit?"Pause":"Orbit"; onClicked:{atlas.orbit=!atlas.orbit;atlas.paused=false} }
+        Action { id:fitButton; text:"Fit"; visible:graphTools.room>=dimension.width+width+6; onClicked:atlas.fitAll() }
+        GraphMode { id:dimension; objectName:"atlasDimension"; host:atlas }
     }
     Rectangle {
         id:rail

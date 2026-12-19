@@ -4,7 +4,7 @@
 
 **December 18 · [Location trial](apps/home-desktop/README.md#one-home-installation).** The Qt header keeps the Atlas globe and shows at most a parent and current location. Choose the parent to go up. The frosted name opens Home, Library, Apps and further ancestors. Atlas calls the two directions Up and Contents. Keep the API vocabulary and the Files workflow intact.
 
-**December 18 · [Atlas Preview](apps/home-desktop/README.md#preview-in-atlas).** A globe left of Home opens Atlas across the primary tabs. Preview keeps the graph camera and branch while browsing notes, versions, Gardens, apps and imported files. Browse changes branch. Open visits the destination.
+**December 18 · [Atlas views](apps/home-desktop/README.md#meta-in-atlas).** A globe left of Home opens Atlas across the primary tabs. Graph and Meta are the two Atlas views. Only Graph shows the 2D and 3D switch. Meta shows details and previews while keeping the graph camera, dimension and branch. Browse changes branch. Open visits the destination.
 
 **December 18 · [Native typography](docs/projects/home/design/README.md#decisions-to-carry-forward).** Home, Atlas, Files, the OS menu and Installer use Outfit for interface text. Reserve Cormorant Garamond for the Crux Garden wordmark.
 

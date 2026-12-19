@@ -69,12 +69,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!call("backHome") || !call("backHome") ||
         !wait([&]{return settings->opacity()==0 && !settings->isEnabled();})) return 107;
     // Send pointer events through the actual header and its hit layers.
+    // Qt suppresses clicks with the same timestamp as a native trackpad
+    // gesture. Keep simulated pointer events after the zero-time gestures.
+    ulong pointerTime=1000;
     const auto click=[&](QQuickItem *control) {
         if (!control || !control->isEnabled() || !control->isVisible()) return false;
         const auto point=control->mapToScene(control->boundingRect().center());
         for (const auto kind:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
             QMouseEvent event(kind,point,point,window->mapToGlobal(point),Qt::LeftButton,
                 kind==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,Qt::NoModifier);
+            event.setTimestamp(++pointerTime);
             QCoreApplication::sendEvent(window,&event);
         }
         return true;
@@ -333,7 +337,15 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     };
     const auto beforeRoute=nav.route();
     const auto beforePan=atlas->property("panX");
-    map.property("switchView").callWithInstance(map,{0});
+    auto *graphTab=atlas->findChild<QQuickItem *>("atlasGraph");
+    auto *metaTab=atlas->findChild<QQuickItem *>("atlasMeta");
+    auto *dimension=atlas->findChild<QQuickItem *>("atlasDimension");
+    if (!dimension || !dimension->isVisible()) return 150;
+    auto *flatMode=dimension->findChild<QQuickItem *>("graph2D");
+    auto *spaceMode=dimension->findChild<QQuickItem *>("graph3D");
+    if (!click(metaTab)) return 151;
+    if (!flatMode || !spaceMode || !atlas->property("showPreview").toBool() ||
+        !wait([&]{return !flatMode->isVisible() && !spaceMode->isVisible();})) return 147;
     if (!inspect(ids["apps"].toString()) || !map.property("detail").property("children").toInt()) return 133;
     capture("PreviewGarden.png");
     const auto options=map.property("results");
@@ -342,14 +354,13 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             map.property("highlight").callWithInstance(map,{options.property(i)});
     if (!inspect(ids["calendar"].toString()) || nav.route()!=beforeRoute) return 134;
     capture("PreviewApp.png");
-    map.property("switchView").callWithInstance(map,{3});
-    if (!wait([&]{return atlas->property("graphReveal").toReal()==1;}) ||
+    if (!click(graphTab) || !wait([&]{return atlas->property("graphReveal").toReal()==1;}) ||
         atlas->property("panX")!=beforePan || atlas->property("currentId").toString()!=ids["apps"].toString()) return 135;
-    if (QCoreApplication::arguments().contains("--screenshots")) {
-        map.property("switchView").callWithInstance(map,{2});
-        capture("Apps2D.png",85);
-        map.property("switchView").callWithInstance(map,{3});
-    }
+    if (!click(flatMode) || !map.property("flat").toBool()) return 148;
+    capture("Apps2D.png",85);
+    if (!click(metaTab) || !inspect(ids["apps"].toString()) || !click(graphTab) ||
+        !wait([&]{return atlas->property("graphReveal").toReal()==1;}) ||
+        !map.property("flat").toBool() || !click(spaceMode) || map.property("flat").toBool()) return 149;
     if (!checkScroll(atlas,"mapNeighbors")) return 114;
     map.property("openSelection").callWithInstance(map);
     if (!settled(2) || !wait([&]{return revealed(atlas)==0;})) return 62;
