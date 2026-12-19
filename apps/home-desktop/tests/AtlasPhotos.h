@@ -2,6 +2,7 @@
 // Only built into a pinned, disposable trial. Use the real Qt scene and owner.
 #include <cmath>
 #include "AtlasFrames.h"
+#include <QClipboard>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QTimer>
@@ -224,8 +225,21 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     if (!saved) return 242;
     auto places=engine.newQObject(saved);
     const auto click=[&](const QString &name) {
+        // Repeater delegates belong to a visual parent outside the QObject tree.
+        const auto locate=[&](auto &self,QQuickItem *item)->QQuickItem * {
+            if (item->objectName()==name) return item;
+            for (auto *child:item->childItems())
+                if (auto *match=self(self,child)) return match;
+            return nullptr;
+        };
         auto *control=atlas->findChild<QQuickItem *>(name);
-        if (!control || !control->isEnabled() || !control->isVisible()) return false;
+        if (!control) {
+            if (auto *root=qobject_cast<QQuickItem *>(atlas)) control=locate(locate,root);
+        }
+        if (!control || !control->isEnabled() || !control->isVisible()) {
+            qWarning()<<"Control unavailable"<<name<<control;
+            return false;
+        }
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
             control->mapToScene(control->boundingRect().center()).toPoint());
         return true;
@@ -556,5 +570,42 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     if (!click("atlasForward") || !until([&]{return matched("1986 type:png",camera,1) &&
         countVisits()==beforeSearch+1;})) return 166;
     qInfo()<<"1986 title, modified year, Here, kind, submit, Back and Forward passed";
+
+    // Addresses are local identities. Reject invalid syntax and stale context
+    // without adding visits or retaining the previous preview.
+    spin(400);
+    if (!map.property("showPreview").toBool()) map.property("switchView").callWithInstance(map,{0});
+    searchBox->forceActiveFocus(Qt::ShortcutFocusReason);
+    searchBox->setProperty("text","/home?garden=private/path");
+    key(Qt::Key_Return);
+    if (!until([&]{return map.property("addressFailed").toBool();}) ||
+        !map.property("detail").isNull() || countVisits()!=beforeSearch+1) return 169;
+    searchBox->setProperty("text","/c/"+photo+"?garden="+photo);
+    key(Qt::Key_Return);
+    if (!until([&]{return map.property("addressFailed").toBool() &&
+        map.property("available").toBool();}) || countVisits()!=beforeSearch+1) return 170;
+    searchBox->setProperty("text","/c/"+photo+"?garden="+camera);
+    if (!click("atlasTags") || !until([&]{return map.property("detail").property("id").toString()==photo &&
+        !map.property("finding").toBool() && countVisits()==beforeSearch+2;})) return 171;
+    QTest::mouseMove(window,QPoint(window->width()-4,window->height()-4));
+    spin(500);
+    capture("LocalAddress");
+    const auto parents=map.property("detail").property("ancestors");
+    const int last=parents.property("length").toInt()-1;
+    if (last<0 || parents.property(last).property("id").toString()!=camera) return 172;
+    // Never change the developer's clipboard during the macOS journey.
+    if (QGuiApplication::platformName()=="offscreen" &&
+        (!click("copyAtlasAddress") || QGuiApplication::clipboard()->text()!="/c/"+photo)) return 173;
+    if (!click("atlasAncestor"+QString::number(last)) ||
+        !until([&]{return map.property("currentId").toString()==camera &&
+            map.property("available").toBool() && countVisits()==beforeSearch+3;})) {
+        qWarning()<<"Ancestor click failed"<<map.property("currentId").toString()<<countVisits()<<beforeSearch;
+        return 174;
+    }
+    if (!click("atlasBack") || !until([&]{return map.property("currentId").toString()==photo &&
+        map.property("available").toBool() && countVisits()==beforeSearch+2;})) return 175;
+    if (!click("atlasBack") || !until([&]{return matched("1986 type:png",camera,1) &&
+        countVisits()==beforeSearch+1;})) return 176;
+    qInfo()<<"Local address, context denial, Meta breadcrumb and scoped Back passed";
     return 0;
 }

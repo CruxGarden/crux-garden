@@ -553,8 +553,20 @@ test('Atlas resolves a saved identity after name reuse and denies it outside its
   assert.equal(page.cruxId, cruxId);
   assert.equal(page.item.title, 'Arrival');
   assert.equal(page.teaser, 'Original');
+  assert.deepEqual(
+    await send(reopened.home, 'map', {
+      revision: page.revision,
+      address: saved,
+    }),
+    { revision: page.revision, resolved: cruxId },
+  );
   const deny = async ({ home, get }) => {
     const { revision } = await get();
+    for (const address of [saved, { cruxId }])
+      assert.deepEqual(await send(home, 'map', { revision, address }), {
+        revision,
+        resolved: null,
+      });
     for (const [op, fields] of [
       ['open', saved],
       ['open', { cruxId }],
@@ -613,6 +625,43 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
   const detail = (await inspect(note.focus)).detail;
   assert.equal(detail.text, 'Sea stars');
   assert.equal(detail.location, 'Tide pools');
+  assert.deepEqual(
+    detail.ancestors.map((r) => r.title),
+    ['Home', 'Library', 'Tide pools'],
+  );
+  const resolveAddress = async (address, revision = note.revision) =>
+    (await home.navigate({ v: 1, id: ++serial, op: 'map', address, revision }))
+      .result;
+  const target = { cruxId: note.focus };
+  assert.equal((await resolveAddress({})).resolved, detail.ancestors[0].id);
+  assert.equal(
+    (await resolveAddress({ gardenId: folder.focus })).resolved,
+    folder.focus,
+  );
+  assert.equal((await resolveAddress(target)).resolved, note.focus);
+  assert.equal(
+    (await resolveAddress({ ...target, gardenId: folder.focus })).resolved,
+    note.focus,
+  );
+  for (const invalid of [
+    null,
+    [],
+    { cruxId: '' },
+    { cruxId: 123 },
+    { gardenId: note.focus },
+    { ...target, gardenId: library },
+    { ...target, unexpected: 'secret' },
+    { cruxId: 'unknown' },
+  ]) {
+    assert.deepEqual(await resolveAddress(invalid), {
+      revision: note.revision,
+      resolved: null,
+    });
+  }
+  assert.deepEqual(await resolveAddress(target, folder.revision), {
+    revision: note.revision,
+    resolved: null,
+  });
   assert.equal(detail.size, 9);
   const garden = (await inspect(folder.focus)).detail;
   assert.equal(garden.children, 1);
@@ -636,6 +685,10 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
     'unavailable',
   );
 
+  assert.deepEqual(await resolveAddress(target, trash.revision), {
+    revision: trash.revision,
+    resolved: null,
+  });
   const dir = fs.mkdtempSync(join(tmpdir(), 'atlas-preview-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const urls = ['photo.png', 'large.txt', 'binary'].map((name, i) => {

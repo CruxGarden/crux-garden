@@ -2,6 +2,14 @@
 
 ## TL;DR
 
+**December 19 · Atlas addresses and breadcrumbs.** See [local addresses](apps/home-desktop/README.md#local-atlas-addresses). Meta shows up to three authorized parents and can copy a local route. Paste a route in Atlas and press Enter to select it without opening it. Back restores the previous scoped search. The Home owner checks the revision, identity and optional parent, with a neutral response for missing or inaccessible targets.
+
+**Checks.** Both 2,000-photo Qt journeys passed. The trial covers invalid syntax, wrong parent, a valid address for photo 437, clicking Camera and returning twice to the scoped 1986 result. Only the offscreen test writes to its private clipboard. 173 service tests, extra profile and removal denials, 31 desktop Python checks, root verify, offscreen device and ad hoc macOS package passed.
+
+**100K Release trial.** Branch changes averaged 119.84 swaps per second with three of 676 gaps over 16.67 ms. 3D and 2D averaged 119.87 and 120.09, with one such gap across both. Both anchors returned. Sampled combined RSS peaked at 406 MiB and CPU at 94% of one core. In the early 40-query trial every literal title search reached a swap in under 64 ms. Two later queries in the full journey took 216 and 200 ms including debounce. The Mac was locked and the window inactive. Repeat in focus.
+
+**Next.** Stay on Qt. Cover access loss while following history and inspecting, independent panes, views, privacy and input before starting new Parity work. Cross-Home links and persistent history are still proposals. Use disposable profiles, keep the 100K and 2,000-photo baselines and leave merges, releases and live accounts to Daniel.
+
 **December 19 · Cloud AI setup proposal.** See [Cloud AI setup](ROADMAP.md#cloud-ai-setup). Daniel wants an option that requires no personal API key. Offer account sign-in and explicit cloud opt-in while preserving local operation. The hosted inference work in the earlier desktop stack is a starting point. Qt integration, limits and live service availability still need verification.
 
 **December 19 · Faster date search.** See [owner measurements](docs/projects/home/import-readiness.md#search-after-timestamp-projection). The Home service now keeps original modification times and file roles in its authorized temporary Atlas table. Global `year:1986` fell from 126.44 to 6.29 ms median at 100K and from 2,381.53 to 112.64 ms at 1M. At 100K a year with 100K matches took 20.89 ms. First open and rename showed no clear regression.

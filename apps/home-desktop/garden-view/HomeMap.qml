@@ -84,6 +84,21 @@ GardenView {
     }
     readonly property bool remoteSearch: !!branchPage || filters.filtering || !!within
     property var editOrigin:null
+    readonly property bool addressing: query.text.trim().startsWith("/")
+    property bool addressPending:false
+    property bool addressFailed:false
+    function submitAddress() {
+        if (!addressing || !canStep) return
+        const address=navigation.parseAddress(query.text.trim())
+        if (address.invalid) { addressFailed=true; return }
+        addressPending=true
+        addressFailed=false
+        request({op:"map",revision,address})
+    }
+    Shortcut {
+        sequence:"Ctrl+L"; enabled:atlas.canStep && !filters.showing
+        onActivated:{ query.forceActiveFocus(Qt.ShortcutFocusReason); query.selectAll() }
+    }
     property bool focusResults:false
     function clearSearch() {
         query.clear()
@@ -159,7 +174,7 @@ GardenView {
     }
     property int lookupOffset:0
     function searchPage(offset) {
-        if (!finding || !enabled || awaitingRevision) return
+        if (addressing || !finding || !enabled || awaitingRevision) return
         if (!remoteSearch) return
         lookupOffset=offset
         if (loading) { lookup.restart(); return }
@@ -202,10 +217,12 @@ GardenView {
         return item?.label ? "#"+item.label : rowId(item)
     }
     function position() {
+        // A pasted address is transient. Back returns to the last real visit.
+        if (addressing && editOrigin) return editOrigin
         const i=list.currentIndex
         const y=list.currentItem ? list.currentItem.y-list.contentY : 0
         return {id:inTopic ? topicOrigin.rows[topicOrigin.current].id : currentId,
-                start:branchPage?.start || 0, query:query.text, within, result:hits?.start ?? lookupOffset,
+                start:branchPage?.start || 0, query:addressing ? "" : query.text, within, result:hits?.start ?? lookupOffset,
                 mode:dimensions, meta:showPreview, highlighted:!!highlightedId, zoom,panX,panY,yaw,pitch,orbit,overview,
                 pagedRow:finding || !!branchPage?.ids.includes(anchorAt(i)),
                 anchor:anchorAt(i), next:anchorAt(i+1), previous:anchorAt(i-1), y}
@@ -360,7 +377,7 @@ GardenView {
     property bool awaitingRevision:false
     visible:!awaitingRevision
     readonly property string previewId: {
-        if (!showPreview || !enabled || !available) return ""
+        if (addressing || !showPreview || !enabled || !available) return ""
         if (highlightedId) return highlightedId
         if (inTopic || finding && query.text.trim()!=="#") return rowId(results[0])
         return currentId
@@ -420,6 +437,7 @@ GardenView {
         return {group:"Tags",label:tag.label,title:"#"+tag.label,index:-1,uses:tag.uses}
     }
     readonly property var results: {
+        if (addressing) return []
         const q=query.text.trim().toLowerCase()
         if (inTopic && hits?.query===query.text) {
             const first=hits.start-hits.base
@@ -460,7 +478,7 @@ GardenView {
     // announces the revision change. Retry that destination, never its reply.
     property var branchRead:null
     function request(data) {
-        branchRead=data.op==="map" && !data.query ? data : null
+        branchRead=data.op==="map" && !data.query && !data.address ? data : null
         loading=true
         feedback=""
         navigation.mapCommand(data)
@@ -597,6 +615,8 @@ GardenView {
         target:atlas.navigation
         function onAtlasInvalidated(droppedRead) {
             atlas.awaitingRevision=true
+            if (atlas.addressPending) atlas.addressFailed=true
+            atlas.addressPending=false
             saved.discard()
             lookup.stop()
             if (droppedRead) atlas.loading=false
@@ -613,7 +633,16 @@ GardenView {
         function onMapResult(data) {
             atlas.branchRead=null
             atlas.loading=false
-            if(data.hits) {
+            if (data.resolved!==undefined) {
+                if (!atlas.addressPending || !atlas.addressing || !atlas.enabled) return
+                atlas.addressPending=false
+                if (!data.resolved || data.revision!==atlas.revision ||
+                        (!atlas.branchPage && !atlas.byIdentity.has(data.resolved))) {
+                    atlas.addressFailed=true
+                    return
+                }
+                atlas.jump(data.resolved)
+            } else if(data.hits) {
                 if ((data.hits.within || "")!==atlas.within) return
                 if (data.hits.query===query.text && atlas.revision===data.revision) {
                     if(data.hits.base!==undefined) atlas.projectTopic(data.hits)
@@ -756,13 +785,14 @@ GardenView {
         }
         Action {
             id:tagButton; objectName:"atlasTags"; y:56; height:38; anchors.right:parent.right; anchors.rightMargin:14
-            enabled:!atlas.finding || !!atlas.within || !!atlas.searchFolder?.id
-            text:atlas.finding || atlas.within ? (atlas.within ? "Here" : "All") : "Tags"
-            Accessible.name:atlas.within ? "Here. Search everywhere I can access" :
+            enabled:atlas.addressing ? atlas.canStep : !atlas.finding || !!atlas.within || !!atlas.searchFolder?.id
+            text:atlas.addressing ? "Go" : atlas.finding || atlas.within ? (atlas.within ? "Here" : "All") : "Tags"
+            Accessible.name:atlas.addressing ? "Go to address" : atlas.within ? "Here. Search everywhere I can access" :
                 atlas.finding ? "Everywhere I can access. Search here" : "Browse tags"
-            C.ToolTip.text:atlas.finding || atlas.within ? "Switch between Here and everywhere I can access" : "Browse tags"
+            C.ToolTip.text:atlas.addressing ? "Go to address" : atlas.finding || atlas.within ? "Switch between Here and everywhere I can access" : "Browse tags"
             C.ToolTip.visible:hovered && !pressed; C.ToolTip.delay:620
             onClicked:{
+                if (atlas.addressing) { atlas.submitAddress(); return }
                 if (atlas.finding || atlas.within) {
                     atlas.changeScope(atlas.within ? "" : atlas.searchFolder?.id || "")
                     query.forceActiveFocus(Qt.OtherFocusReason)
@@ -776,12 +806,12 @@ GardenView {
             id:query; objectName:"mapSearch"
             x:14; y:56; width:parent.width-36-tagButton.width; height:38
             KeyNavigation.down:list; KeyNavigation.up:savedButton
-            placeholderText:"Find or #tag"; Accessible.name:placeholderText
+            placeholderText:"Find or paste address"; Accessible.name:placeholderText
             font.family:atlas.mood.family; font.pixelSize:16
             color:atlas.mood.ink; placeholderTextColor:atlas.mood.secondary
             leftPadding:14; rightPadding:40; maximumLength:320
             LibraryFilters {
-                id:filters; objectName:"atlasFilters"; host:atlas; field:query; atlasSearch:true
+                id:filters; objectName:"atlasFilters"; visible:!atlas.addressing; host:atlas; field:query; atlasSearch:true
                 anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter
             }
             background:Rectangle {
@@ -790,6 +820,7 @@ GardenView {
             }
             onActiveFocusChanged:if (activeFocus) atlas.beginSearch()
             onTextChanged: {
+                atlas.addressPending=false; atlas.addressFailed=false
                 atlas.focusResults=false
                 atlas.returning=null
                 atlas.leaveTopic()
@@ -797,14 +828,16 @@ GardenView {
                 atlas.hits=null
                 lookup.stop()
                 if (!atlas.remoteSearch && /^#[a-z0-9-]+$/i.test(text.trim())) atlas.localTopic(0)
-                else if (text.trim()) lookup.restart()
+                else if (text.trim() && !atlas.addressing) lookup.restart()
             }
-            onAccepted:atlas.submitSearch()
+            onAccepted:atlas.addressing ? atlas.submitAddress() : atlas.submitSearch()
         }
         Caption {
             x:22; y:98; height:36; width:parent.width-44
-            visible:atlas.finding && (!atlas.remoteSearch || !!atlas.hits) && !atlas.results.length
-            text:atlas.hits?.progress ? "Searching  "+atlas.hits.progress.done+" of "+atlas.hits.progress.total :
+            visible:atlas.addressing || atlas.finding && (!atlas.remoteSearch || !!atlas.hits) && !atlas.results.length
+            text:atlas.addressing ? (atlas.addressFailed ? "Address unavailable" :
+                atlas.addressPending ? "Checking address…" : "Go to local address") :
+                atlas.hits?.progress ? "Searching  "+atlas.hits.progress.done+" of "+atlas.hits.progress.total :
                 atlas.hits?.hint || (query.text.trim()==="#"?"Add tags in Files":"No matches")
         }
         Row {
@@ -889,7 +922,7 @@ GardenView {
             Action {
                 id:openAction
                 text:atlas.showPreview ? (atlas.detail?.version?"Read version":"Open") : atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"
-                enabled:atlas.available && (!atlas.showPreview || !!atlas.detail)
+                enabled:atlas.available && !atlas.addressing && (!atlas.showPreview || !!atlas.detail)
                 onClicked:atlas.openSelection()
                 KeyNavigation.up:list; KeyNavigation.left:list; KeyNavigation.right:markAction
             }

@@ -186,6 +186,40 @@ async function atlasPages(db, scope, shell, content) {
   let { count } = await db.get('SELECT count(*) count FROM temp.atlas_nodes');
   const visible = async (id) =>
     !!(await db.get('SELECT 1 FROM temp.atlas_nodes WHERE id=?', [id]));
+  // A local address confers no rights. A supplied context must still be
+  // the item's actual parent. Never use branch()'s missing-focus fallback.
+  async function resolveAddress(address) {
+    if (
+      !address ||
+      typeof address !== 'object' ||
+      Array.isArray(address) ||
+      Object.keys(address).some(
+        (key) => !['gardenId', 'cruxId'].includes(key),
+      ) ||
+      Object.values(address).some(
+        (value) => typeof value !== 'string' || !value || value.length > 128,
+      )
+    )
+      return null;
+    const { cruxId, gardenId } = address;
+    const id = cruxId ?? gardenId ?? home;
+    const row = await db.get(
+      'SELECT garden,parent FROM temp.atlas_nodes WHERE id=?',
+      [id],
+    );
+    if (!row || (!cruxId && !row.garden)) return null;
+    if (
+      cruxId &&
+      gardenId &&
+      (row.parent !== gardenId ||
+        !(await db.get(
+          'SELECT 1 FROM temp.atlas_nodes WHERE id=? AND garden=1',
+          [gardenId],
+        )))
+    )
+      return null;
+    return id;
+  }
   // Saved references are private to this Home profile. Resolve the names,
   // parent labels and even the count against the current reachable set.
   // Walk the references and probe atlas_identity, never scan the library.
@@ -432,6 +466,18 @@ async function atlasPages(db, scope, shell, content) {
     );
     if (!row) return;
     const role = shell.builtins.get(id)?.role;
+    // Keep the nearest three ancestors. Each crumb is clickable and comes
+    // from the same authorized projection as the selected record.
+    const ancestors = row.parent
+      ? await db.all(
+          `WITH RECURSIVE path(id,title,parent,depth) AS (
+         SELECT id,title,parent,1 FROM temp.atlas_nodes WHERE id=?
+         UNION ALL SELECT n.id,n.title,n.parent,p.depth+1 FROM path p
+         JOIN temp.atlas_nodes n ON n.id=p.parent WHERE p.depth<3)
+       SELECT id,title FROM path ORDER BY depth DESC`,
+          [row.parent],
+        )
+      : [];
     const items = row.children
       ? await db.all(
           `SELECT n.title,n.garden,n.note,n.version FROM temp.atlas_slots a
@@ -443,6 +489,7 @@ async function atlasPages(db, scope, shell, content) {
     return {
       id,
       ...row,
+      ancestors,
       role,
       items,
       tags: JSON.parse(row.tags).slice(0, 12),
@@ -609,6 +656,7 @@ async function atlasPages(db, scope, shell, content) {
     search,
     tagIndex,
     savedPage,
+    resolveAddress,
     visible,
     get count() {
       return count;

@@ -1594,6 +1594,13 @@ async function openFiles(
           ),
           apps: [...builtins.values()].filter((x) => x.parentId === ids.apps),
         };
+      if (op === 'map' && packet.address !== undefined) {
+        const resolved =
+          packet.revision === revision
+            ? await (await projection()).resolveAddress(packet.address)
+            : null;
+        return reply({ revision, resolved });
+      }
       if (op === 'atlasSaved') {
         const editing = packet.saved !== undefined;
         if (

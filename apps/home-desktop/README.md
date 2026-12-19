@@ -30,6 +30,15 @@ Choose **Meta** beside **Graph** to see details and a preview. Select a sidebar 
 
 A collection or folder shows its item count and the first five entries. Apps have their own artwork or symbol and a short description. Notes, saved versions and small text files show an excerpt. Location, tags, dates and size appear when available. Atlas can show PNG and JPEG thumbnails for originals up to 128 KiB. Larger imports and unsupported formats show metadata. Only the selected identity requests content from the local service. Map and search results carry no file bodies.
 
+### Local Atlas addresses
+
+Choose a parent above the preview to browse that location. Meta shows up to three levels of the item's current location. **Copy address** puts a local route on the clipboard. In Atlas, focus the search field with **⌘L** on Mac or **Ctrl+L** elsewhere. Paste the route and choose **Go** or press **Enter**. This selects the destination inside Atlas. **Open** remains separate. **Back** returns to the previous visit, including a submitted search and its scope.
+
+- `/home` selects the current Home and `/home?garden=<uuid>` selects a container.
+- `/c/<uuid>` follows a Crux by identity, including after a rename. With `?garden=<uuid>` the container must still be its parent.
+
+These addresses work within this Home. They contain no file paths, names, history or credentials and grant no access. An invalid, removed or inaccessible destination shows **Address unavailable**. Pasted addresses stay out of the search history. Cross-Home links remain future work.
+
 ### Graph controls
 
 In Atlas, open **Graph** to find the dimension switch at the upper right. In both Atlas and Files, choose **3D** to explore depth or **2D** to trace connections on a plane. Switch views to follow the same selection. Drag a pearl to pull on its connections and release it to let them settle. This changes the view only. Use Files to change where a Crux lives.

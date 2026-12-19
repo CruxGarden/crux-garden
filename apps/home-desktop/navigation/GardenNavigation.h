@@ -1,5 +1,7 @@
 #pragma once
 #include <QAbstractListModel>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -373,6 +375,20 @@ public:
         request(target,Push,origin);
     }
     // Browsing quickly may supersede an inspection, never a map operation.
+    Q_INVOKABLE QVariantMap parseAddress(const QString &route) const {
+        QJsonObject fields;
+        if (!parse(route, fields)) return {{"invalid", true}};
+        return fields.toVariantMap();
+    }
+    Q_INVOKABLE bool copyAddress(const QString &id, bool garden) const {
+        const QString route = garden ? home(id) : "/c/" + id;
+        QJsonObject fields;
+        if (!parse(route, fields) || fields.size() != 1) return false;
+        auto *board = QGuiApplication::clipboard();
+        if (!board) return false;
+        board->setText(route);
+        return true;
+    }
     Q_INVOKABLE int savedPlaces(QVariantMap fields) {
         if (!connected) return 0;
         fields.insert("op","atlasSaved");

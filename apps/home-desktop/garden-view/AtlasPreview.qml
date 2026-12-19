@@ -18,7 +18,26 @@ Rectangle {
     transform: Translate { y: motion.offset+pane.host.routeOffset }
     RouteMotion { id: motion; kind: RouteMotion.Pane; presented: pane.host.showPreview; instant: pane.host.immediate }
     RouteMotion { id: contentMotion; kind: RouteMotion.Page; instant: pane.host.immediate }
-    onItemChanged: if (item.id) { view.contentY=0; contentMotion.replay() }
+    onItemChanged: {
+        copied.stop()
+        if (item.id) { view.contentY=0; contentMotion.replay() }
+    }
+    Timer { id:copied; interval:1600 }
+    component PathButton: C.Button {
+        id:part
+        height:36; width:Math.min(label.implicitWidth+26,body.width)
+        Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
+        Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
+        contentItem:Ink {
+            id:label; text:part.text; font.pixelSize:14
+            verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
+            wrapMode:Text.NoWrap; elide:Text.ElideRight
+        }
+        background:ControlFrost {
+            mood:pane.host.finishColors; bright:false; resting:true
+            hovered:part.hovered; pressed:part.down; keyboard:part.visualFocus
+        }
+    }
 
     readonly property string category: item.version ? "Saved version" : item.note ? "Note" :
         item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Crux"
@@ -46,7 +65,6 @@ Rectangle {
         smartHome:"This app is still in development."
     })
     readonly property var metadata: [
-        [item.version ? "Note" : "Location", item.location],
         ["Size",sizeText(item.size)],
         ["Album",item.album],
         ["Export part",item.part?String(item.part):""],
@@ -121,6 +139,33 @@ Rectangle {
                         text:pane.item.title||""; width:parent.width
                         font.pixelSize:pane.small ? host.mood.type.topicTitle : host.mood.type.titleSize
                     }
+                }
+            }
+            Flow {
+                width:parent.width; spacing:8
+                Flow {
+                    id:crumbs
+                    width:pane.small ? parent.width : parent.width-copyButton.width-parent.spacing
+                    spacing:6
+                    Repeater {
+                        model:pane.item.ancestors || []
+                        PathButton {
+                            required property var modelData
+                            required property int index
+                            objectName:"atlasAncestor"+index
+                            width:Math.min(implicitWidth,crumbs.width)
+                            implicitWidth:contentItem.implicitWidth+26
+                            text:modelData.title+(index+1<pane.item.ancestors.length ? "  ›" : "")
+                            Accessible.name:"Go to "+modelData.title
+                            onClicked:pane.host.jump(modelData.id)
+                        }
+                    }
+                }
+                PathButton {
+                    id:copyButton; objectName:"copyAtlasAddress"
+                    text:copied.running ? "Copied" : "Copy address"
+                    onClicked:if (pane.item.id && pane.host.navigation.copyAddress(pane.item.id,!!pane.item.garden))
+                        copied.restart()
                 }
             }
             Image {
