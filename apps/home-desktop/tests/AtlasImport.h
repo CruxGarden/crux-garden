@@ -29,12 +29,15 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     qInfo()<<"Search start active"<<window->isActive()<<"exposed"<<window->isExposed();
     // Observe a real delegate on the GUI thread. Wait for the next
     // scene synchronization and swap, not a frame already in flight.
-    const auto sample=[&](const QString &term,int expected, bool firstPage=false) {
+    const bool compound=QCoreApplication::arguments().contains("--atlas-compound-frames");
+    const auto sample=[&](QString term,int expected, bool firstPage=false) {
+        if (compound) term+=" type:file";
+        const auto reason=compound?"Title + type":term.startsWith("type:")?"Type":"Title";
         double model=-1;
         const auto ms=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double elapsed) {
             const auto hits=map.property("hits");
             if (hits.property("query").toString()!=term ||
-                map.property("matchReason").toString()!=(term.startsWith("type:")?"Type":"Title")) return false;
+                map.property("matchReason").toString()!=reason) return false;
             if (firstPage) {
                 if (!hits.property("counting").toBool() || hits.property("items").property("length").toInt()!=24 ||
                     !hits.property("total").isUndefined()) return false;
@@ -54,7 +57,25 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     const bool filters=QCoreApplication::arguments().contains("--atlas-filter-frames");
     QVector<double> wide,one;
     for (int i=0;i<20;++i) {
-        wide.append(filters ? sample("type:file",100000*copies) : sample("First light",9000*copies));
+        if (compound && i==0) {
+            // On first use a slow exact total can obscure a responsive
+            // first page. Measure both swaps for the same edit.
+            QElapsedTimer edit;
+            edit.start();
+            const auto first=sample("First light",9000*copies,true);
+            if (!first) return 231;
+            const auto elapsed=edit.nsecsElapsed()/1.e6;
+            const auto remaining=frames.timeToSwap([]{},[&](double) {
+                const auto hits=map.property("hits");
+                return hits.property("query").toString()=="First light type:file" &&
+                    !hits.property("counting").toBool() && hits.property("total").toInt()==9000*copies;
+            });
+            if (!remaining) return 231;
+            wide.append(elapsed+remaining);
+            qInfo()<<"Initial compound page ms"<<first<<"exact swap ms"<<wide.last();
+        } else {
+            wide.append(filters ? sample("type:file",100000*copies) : sample("First light",9000*copies));
+        }
         if (!wide.last()) return 231;
         spin(200);
         one.append(filters ? sample("type:csv",25000*copies) : sample("Specimen 9999",1));
@@ -124,7 +145,8 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         if (!sample("Specimen 9999",1)) return 239;
         spin(200);
         const auto latest=map.property("hits");
-        if (latest.property("query").toString()!="Specimen 9999" || latest.property("total").toInt()!=1 ||
+        const auto replacement=compound?"Specimen 9999 type:file":"Specimen 9999";
+        if (latest.property("query").toString()!=replacement || latest.property("total").toInt()!=1 ||
             latest.property("counting").toBool()) return 240;
         qInfo()<<"Paging during count and replacing the pending search passed";
     }
@@ -473,6 +495,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     spin(600);
     if(!visit("Library") || !visit("Expeditions")) return 113;
     if (QCoreApplication::arguments().contains("--atlas-search-frames") ||
+        QCoreApplication::arguments().contains("--atlas-compound-frames") ||
         QCoreApplication::arguments().contains("--atlas-filter-frames")) {
         if (QCoreApplication::arguments().contains("--atlas-search-delay")) spin(35000);
         return checkAtlasSearchFrames(window,map,copies,spin);

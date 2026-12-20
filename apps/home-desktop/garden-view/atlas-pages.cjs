@@ -5,6 +5,7 @@ const {
   advanced,
   contentSearch,
   fileKind,
+  filters,
   searchTables,
 } = require('./library-search.cjs');
 const { searchRange, visitAnchors, pageOf } = require('./map-window.cjs');
@@ -518,18 +519,37 @@ async function atlasPages(
   const titleQuery = (q) =>
     !advanced(q) && !q.startsWith('#') && Array.from(q).length >= 3;
   const titleArgs = (q) => ['"' + q.replaceAll('"', '""') + '"'];
+  // Paging and counting must use exactly the same predicates and cursor.
+  // FTS is joined to the authorized projection for title + original type.
+  async function windowFilter(q, quick) {
+    if (titleQuery(q))
+      return {
+        source: 'atlas_names',
+        seq: 'rowid',
+        where: 'atlas_names MATCH ?',
+        args: titleArgs(q),
+        matchFields: ['title'],
+        total: totals.get(q),
+        indexedTitle: true,
+      };
+    const type = await originalFilter(q, quick);
+    if (type) return { ...type, seq: 'seq', matchFields: ['type'] };
+    if (!advanced(q)) return;
+    const plan = filters(q);
+    if (plan.titleFiles)
+      return { ...plan, total: totals.get(q), indexedTitle: true };
+  }
   async function countStep(query, secondPane) {
     const q = query.trim().toLowerCase();
     const pane = secondPane === true;
-    const title = titleQuery(q);
-    const filter = title ? undefined : await originalFilter(q, true);
-    if (!title && !filter) return;
-    const known = title ? totals.get(q) : filter.total;
+    const filter = await windowFilter(q, true);
+    if (!filter) return;
+    const { seq, source, where, args, total: known, indexedTitle } = filter;
     if (known !== undefined) {
       counting.delete(pane);
       return { query, total: known };
     }
-    if (title) {
+    if (indexedTitle) {
       const progress = await ready(q);
       if (progress) return { query, progress };
     }
@@ -542,9 +562,6 @@ async function atlasPages(
       ? last
       : (await db.get('SELECT coalesce(max(seq),0) n FROM atlas_nodes')).n;
     const stop = Math.min(cursor.done + 131072, end);
-    const seq = title ? 'rowid' : 'seq';
-    const source = title ? 'atlas_names' : filter.source;
-    const where = title ? 'atlas_names MATCH ?' : filter.where;
     // JS numbers bind as REAL. FTS5 needs integer bounds to seek to
     // the slice instead of visiting the entire posting list each time.
     const { n, tip } = await db.get(
@@ -553,7 +570,7 @@ async function atlasPages(
            AND ${seq}>CAST(? AS INTEGER) AND ${seq}<=CAST(? AS INTEGER)
          ORDER BY ${seq} LIMIT ?
        )`,
-      [...(title ? titleArgs(q) : filter.args), cursor.done, stop, limit],
+      [...args, cursor.done, stop, limit],
     );
     cursor.n += n;
     cursor.done = n === limit ? tip : stop;
@@ -586,21 +603,14 @@ async function atlasPages(
       !visitAnchors(anchors).length &&
       within === undefined;
     if (!quick || !offset) pendingPages.delete(pane);
-    const title = titleQuery(q);
     const filter =
-      within === undefined && !title
-        ? await originalFilter(q, quick)
-        : undefined;
-    if (within !== undefined || (!title && !filter))
+      within === undefined ? await windowFilter(q, quick) : undefined;
+    if (!filter)
       return search(query, offset, topic, anchors, within, secondPane);
-    const progress = title && (await ready(q));
+    const { indexedTitle, matchFields, seq, source, where, args } = filter;
+    const progress = indexedTitle && (await ready(q));
     if (progress && !quick)
       return { query, start: 0, total: 0, items: [], progress };
-    const matchFields = [title ? 'title' : 'type'];
-    const args = title ? titleArgs(q) : filter.args;
-    const where = title ? 'atlas_names MATCH ?' : filter.where;
-    const source = title ? 'atlas_names' : filter.source;
-    const seq = title ? 'rowid' : 'seq';
     const readPage = (size, skip, reverse = false, boundary, pending = false) =>
       db.all(
         `SELECT ${pending ? 'a.seq,' : ''}a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
@@ -615,7 +625,7 @@ async function atlasPages(
     // The title index grows in sequence order. A page with one more
     // match is stable. Seek from the owner's previous page in this pane
     // without counting or scanning through all earlier matches.
-    if (quick && (title ? !totals.has(q) : filter.total === undefined)) {
+    if (quick && filter.total === undefined) {
       const start = offset || 0;
       const reverse = start > 0 && start < prior.start;
       const boundary = start ? (reverse ? prior.first : prior.last) : undefined;
@@ -650,13 +660,13 @@ async function atlasPages(
       };
     }
     pendingPages.delete(pane);
-    const total = title
-      ? await matchCount(
-          q,
-          `SELECT count(*) total FROM ${source} WHERE ${where}`,
-          args,
-        )
-      : filter.total;
+    const total =
+      filter.total ??
+      (await matchCount(
+        q,
+        `SELECT count(*) total FROM ${source} WHERE ${where}`,
+        args,
+      ));
     if (!total) return { query, start: 0, total, items: [], matchFields };
     const start = await seek(offset, total, anchors, async (id) => {
       // A physical row only anchors this particular result if it still

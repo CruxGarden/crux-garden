@@ -13,7 +13,7 @@ Keep the disposable index in the same private SQLite file as the source graph fo
 - A reusable index must match the schema version, owner, Home and built-in routes. Validate the table set and source write triggers before reuse. A change to permissions, membership rules or the shape of a projection requires checking the invalidation rules and changing the cache version as appropriate.
 - SQLite writes to Cruxes and Dimensions invalidate the completion record in the source transaction. Only the exclusive owner can mark an index complete after construction or a supported update. Discard ambiguous changes. Rebuild before serving that projection again. Check current access for every request, including paired access.
 - During imports readers see the pre-transfer membership. Check each committed addition against the owner and the earlier authorized parent chain before updating counts. Unsupported changes, including mixed edits that cannot be proved safe, require rebuilding.
-- Advance title indexing in bounded slices. Store each cursor advance with the corresponding entries in one statement. Until complete, report indexing progress for dependent searches. Other navigation can proceed. Keep separate temporary hit lists for each pane and retain full results for compound queries.
+- Advance title indexing in bounded slices. Store each cursor advance with the corresponding entries in one statement. Until complete, report indexing progress for dependent searches. Other navigation can proceed. Keep separate temporary hit lists for each pane when a query needs full results.
 - Back up the closed profile as a unit. The derived index contains sensitive names, relationships and search data. Keep it local and apply the same storage and deletion policy as the graph. Invalidation is a correctness mechanism and does not erase SQLite pages.
 
 ## December 19 amendment
@@ -36,7 +36,13 @@ For global first pages with an outstanding total, let Qt request one count step 
 
 While a count is pending, retain the first and last sequence numbers of the displayed page privately per pane. An adjacent page for the same normalized query can seek from either boundary. Forward needs a lookahead match and Previous already knows the following page exists. If the title index has not yet supplied enough matches, keep indexing before declaring the last page. Display the actual range without a total until the final count arrives. Drop boundaries on a different search or projection change. No sequence number crosses the pipe.
 
-Anchored return, nonadjacent jumps, scoped and compound searches still take their usual paths. Separating the total adds round trips. Measure interaction during that interval as well as time to the exact result.
+Anchored return and nonadjacent jumps still need a settled total. Separating the total adds round trips. Measure interaction during that interval as well as time to the exact result.
+
+### Title and original file type
+
+Extend early pages to an unscoped literal title of at least three characters combined only with a type that requires an original file. Walk title hits in rowid order and join each to the current authorized projection before applying the limit. Use the same source, predicates and sequence bounds for both directions, totals and anchor lookup. Keep scoped results in the pane’s own hit list. Extra fields, short titles and folder or Note searches retain the general query path.
+
+For a global title and original type in default Files order, ensure the owner has populated the full hit list for this query before every page read. An intervening Atlas request may have replaced that list. Its positions already give the shelf order because these matches exclude system entries and versions. Look up anchors by identity and read only the requested positions. Keep the separate Files ordering step for sorted and customized shelves. This saves a second copy of every matching identifier and parent. Files still pays for full result construction on a new query. See the [measurements](../projects/home/import-readiness.md#paging-title-and-type-matches).
 
 ## Trade-offs
 

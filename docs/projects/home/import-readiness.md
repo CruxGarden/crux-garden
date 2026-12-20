@@ -281,7 +281,32 @@ December 19, M3 Pro with an offscreen Qt test running. The [owner probe](../../.
 
 At 1M, `Specimen 9999 type:file` found one result in a median 0.39 ms globally in Atlas, 0.39 ms within the 10K folder in the second pane and 1.01 ms in Files. The process peaked at 169 MiB through the compound checks. After the fixture grew, opening the owner took 116 ms, the Home request took 1.55 ms and the first Atlas branch waited 6.81 s for index construction. Warm unfiltered pages took 0.61 ms in Atlas and 1.28 ms in Files at the median.
 
-Broad filters leave little of the 100 ms budget for rendering. Next compare the cost of populating `temp.atlas_hits` with the additional work of ordering and paging Files. Preserve both panes, exact totals, authorized scope and anchor lookup.
+### Paging title and type matches
+
+December 19, M3 Pro. A global title of at least three characters combined with an original file type can now [page while counting](../../adr/0109-atlas-index.md#title-and-original-file-type). The first 25 authorized hits establish 24 rows and Next. Files still builds the complete hit list, verifies that it belongs to the current query, then uses its positions directly in default order. Scope, extra fields and custom ordering retain their own checks.
+
+Repeated the [owner probe](#title-and-type-together) before and after the change on the same warm, disposable 100K and 1M profiles, after the other test processes exited. Five calls per median with an unrelated query between calls. Only the old Atlas first response included a total. The new count columns describe one separate sequence of requests. All times in ms.
+
+| Files | Hits | Atlas before | Atlas first 24 | Count steps | Count sum | Longest step | Files before | Files now |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | 9,000 | 4.46 | 0.21 | 2 | 5.11 | 4.19 | 7.67 | 5.88 |
+| 1M | 90,000 | 58.72 | 0.22 | 9 | 46.48 | 6.24 | 91.66 | 53.89 |
+
+At 1M, the broad Files query used 54.24 ms CPU per call, down from 92.84 ms. The owner peaked at 141 MiB through the combined tests. A single match took 0.23 ms globally in Atlas, 0.11 ms within the 10K folder in pane two and 0.67 ms in Files. Both surfaces agreed on IDs and totals. The final partial shelf returned to the same item after both Atlas panes changed queries.
+
+A separate SQLite probe on the 1M copy used the same 90K matches. The old plan made a list subquery. Driving the join from ordered FTS rowids reduced median hit-table construction from 54.20 to 48.82 ms. Copying all matching IDs and parents to the second Files table took another 31.84 ms. These are five warm measurements per statement after one warmup, excluding deletes and rendering.
+
+**Qt Release, 1920 × 1080.** Run [the monitor](../../../apps/home-desktop/README.md#scaling-atlas-navigation) with `--atlas-after-startup --atlas-compound-frames --atlas-trace-frames`. Each trial alternates 20 broad and 20 single-result searches and waits for the first visible row and the exact count. A different broad query then measures the first visible page while the count is pending. The 1M library is a synthetic navigation expansion of the original 100K import. Windows were exposed and inactive on a locked Mac. The concurrent runs shared the machine with offscreen checks.
+
+| Files and load | Broad median / max ms with total | Single median ms | Fresh first page ms | Additional wait for total ms | Swaps/s | Peak MiB | CPU % of one core |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K concurrent | 41.28 / 90.99 | 45.76 | 40.91 | 54 | 120.01 | 333 | 13.7 |
+| 1M concurrent | 46.60 / 560.77 | 46.99 | 47.44 | 179 | 120.01 | 341 | 17.1 |
+| 1M isolated | 48.24 / 147.66 | 47.57 | 44.43 | 187 | 119.98 | 342 | 19.1 |
+
+CPU covers Qt and children during search. Peak is simultaneous resident memory. Both 1M runs missed 100 ms on the first broad exact result. The fresh-page check uses a different phrase after the 40 edits. No sampled frame interval during those edits exceeded 16.67 ms. Down retained the row, position and focus through the count. Next twice, Previous twice and a replacement query also passed before the old total arrived.
+
+**First edit in a new process.** A follow-up with the same warm indexes and no other test process measured two swaps for the very first `First light type:file` edit. At 100K the first 24 matches appeared in 42.33 ms and the exact count in 91.55 ms. At 1M the first 24 appeared in 53.81 ms and the total of 90,000 in 168.57 ms. Qt and children used 19.5% of one core during the 1M search run and peaked at 343 MiB. The maximum of 1,211 frame intervals was 13.97 ms. Repeat on focused modest hardware.
 
 ### Scoped search costs
 

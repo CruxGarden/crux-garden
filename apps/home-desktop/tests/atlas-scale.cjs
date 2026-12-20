@@ -292,6 +292,38 @@ async function run() {
           () => map({ query: reset }),
         );
         assert.equal(first.hits.items.length, Math.min(24, total));
+        if (label === 'broad') {
+          assert.equal(first.hits.counting, true);
+          assert.equal(first.hits.total, undefined);
+          const steps = [];
+          let hits,
+            done = 0;
+          do {
+            const start = performance.now();
+            ({ hits } = await map({
+              query,
+              countOnly: true,
+              revision: first.revision,
+            }));
+            steps.push(performance.now() - start);
+            if (hits.progress) {
+              assert.ok(
+                hits.progress.done > done &&
+                  hits.progress.done - done <= 131072,
+              );
+              done = hits.progress.done;
+            }
+          } while (hits.progress);
+          assert.equal(hits.total, total);
+          console.log(
+            JSON.stringify({
+              name: 'compound-count',
+              steps: steps.length,
+              sumMs: +steps.reduce((x, y) => x + y, 0).toFixed(2),
+              maxMs: +Math.max(...steps).toFixed(2),
+            }),
+          );
+        }
         const exact = await map({ query });
         assert.equal(exact.hits.total, total);
         assert.deepEqual(first.hits.items, exact.hits.items);
@@ -307,6 +339,27 @@ async function run() {
           exact.hits.items.map((item) => item.id),
         );
       }
+      // Check the last partial Files page by identity after both panes
+      // have replaced the hit tables. Unrelated rows cannot act as anchors.
+      const query = 'First light type:file';
+      const total = 9000 * copies;
+      const tail = await map({ query, offset: total - 24 });
+      const target = tail.hits.items.at(-1).id;
+      const readTail = async () =>
+        (
+          await owner.request({
+            op: 'read',
+            windowed: true,
+            revision: home.revision,
+            shelf: { id: wide.id, query, anchors: [leaf.id, target] },
+          })
+        ).shelf;
+      const late = await readTail();
+      assert.equal(late.start, Math.floor((total - 1) / 96) * 96);
+      assert.equal(late.ids.at(-1), target);
+      await map({ query: 'Specimen 9999 type:file', within: wide.id });
+      await map({ query: 'year:1986', secondPane: true });
+      assert.deepEqual(await readTail(), late);
       const scoped = await bench(
         'compound-single-here',
         5,

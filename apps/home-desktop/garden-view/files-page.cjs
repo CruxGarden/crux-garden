@@ -2,7 +2,7 @@
 // Page positions refer to the current authorized revision. Never send a raw
 // database cursor or a source path to the renderer.
 const { collectionFor } = require('./home-graph.cjs');
-const { advanced } = require('./library-search.cjs');
+const { advanced, filters } = require('./library-search.cjs');
 const { visitAnchors } = require('./map-window.cjs');
 const limit = 96;
 
@@ -43,18 +43,26 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       collection,
       sort,
     ]);
-    if (cached !== key) {
+    const refined = advanced(query) && !trash;
+    const naturalOrder =
+      cached !== key && !Object.values(prefs).some((p) => p.order != null);
+    const plain = !trash && !favorites && !collection && !sort && naturalOrder;
+    const hitPage = plain && refined && filters(query).titleFiles;
+    if (hitPage) {
+      // Another pane can replace the hit table. Ask the owner to ensure
+      // this exact result is current before reading any positions.
+      cached = undefined;
+      notice = undefined;
+      const hits = await atlas.search(query, 0);
+      if (hits.progress) return { progress: hits.progress };
+      total = hits.total;
+    } else if (cached !== key) {
       cached = undefined;
       notice = undefined;
       direct = false;
       // A return to a global file type should only read the anchored page.
       // Retain full Atlas hits for every compound, sorted or customized shelf.
-      const naturalOrder = !Object.values(prefs).some((p) => p.order != null);
-      typeFilter =
-        !trash && !favorites && !collection && !sort && naturalOrder
-          ? await atlas.originalFilter(query)
-          : undefined;
-      const refined = advanced(query) && !trash;
+      typeFilter = plain ? await atlas.originalFilter(query) : undefined;
       if (refined && !typeFilter) {
         const hits = await atlas.search(query, 0);
         if (hits.progress) return { progress: hits.progress };
@@ -197,7 +205,25 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         ? [id]
         : visitAnchors(input.anchors);
     let page;
-    if (direct) {
+    if (hitPage) {
+      // Every hit is an original. Reuse its position instead of copying
+      // every matching UUID and parent into a second result table.
+      for (const anchor of anchors) {
+        const hit = await db.get(
+          'SELECT pos FROM temp.atlas_hits WHERE seq=(SELECT seq FROM atlas_nodes WHERE id=?)',
+          [anchor],
+        );
+        if (hit) {
+          start = Math.floor((hit.pos - 1) / limit) * limit;
+          break;
+        }
+      }
+      page = await db.all(
+        `SELECT n.id,n.parent,0 trashed FROM temp.atlas_hits h
+         CROSS JOIN atlas_nodes n ON n.seq=h.seq WHERE h.pos>? ORDER BY h.pos LIMIT ?`,
+        [start, limit],
+      );
+    } else if (direct) {
       const system = shell.builtins.has(folder);
       const source = typeFilter?.source ?? 'atlas_nodes';
       const hasChild =

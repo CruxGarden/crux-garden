@@ -1496,6 +1496,53 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   const page = (q, start = 0, anchors, within, second = false) =>
     atlas.searchWindow(q, start, true, anchors, within, second);
   const list = filesPage(db, scope, shell, {}, null, atlas);
+  // The first 24 ordered results do not depend on the final count. The
+  // second pane must keep its own continuation, including reverse steps.
+  const query = 'row type:csv';
+  const next = (q, offset, pane) =>
+    atlas.searchWindow(q, offset, true, [], undefined, pane, true);
+  const quick = await next(query, 0, false);
+  assert.equal(quick.counting, true);
+  assert.equal(quick.total, undefined);
+  assert.deepEqual(quick.matchFields, ['title', 'type']);
+  assert.deepEqual(
+    quick.items.map((x) => x.id),
+    csv.slice(0, 24),
+  );
+  const otherQuery = 'type:file Row';
+  assert.equal((await next(otherQuery, 0, true)).counting, true);
+  for (const [q, pane] of [
+    [query, false],
+    [otherQuery, true],
+  ]) {
+    assert.deepEqual(
+      (await next(q, 24, pane)).items.map((x) => x.id),
+      csv.slice(24, 48),
+    );
+    assert.deepEqual(await next(q, 0, pane), { ...quick, query: q });
+    assert.equal((await atlas.countStep(q, pane)).total, 101);
+  }
+  assert.deepEqual(
+    (await page(query, 0, [lost, csv[98]])).items.map((x) => x.id),
+    csv.slice(96),
+  );
+  assert.equal((await page(query, 0, [], hidden)).total, 0);
+  assert.equal((await page(query, 0, [], album)).total, 50);
+  assert.equal((await page('Hidden type:csv')).total, 0);
+  assert.equal((await page('Note.csv type:file')).total, 0);
+  assert.equal((await page('Subfolder.csv type:file')).total, 0);
+  assert.deepEqual((await list({ query })).shelf.ids, csv.slice(0, 96));
+  // Force both Atlas rails to replace their hit tables. Files must still
+  // resolve the anchor in its own result set and preserve the late page.
+  await atlas.search('Row 1', 0);
+  await atlas.search('Row 2', 0, false, [], undefined, true);
+  const returned = await list({ query, anchors: [lost, csv[100]] });
+  assert.equal(returned.shelf.start, 96);
+  assert.equal(returned.shelf.total, 101);
+  assert.deepEqual(returned.shelf.ids, csv.slice(96));
+  assert.equal((await db.get('SELECT count(*) n FROM temp.atlas_hits')).n, 101);
+  assert.equal((await list({ query, sort: true })).shelf.ids[2], csv[10]);
+  assert.deepEqual((await list({ query })).shelf.ids, csv.slice(0, 96));
   for (const q of [
     'TYPE:FILE',
     'type:.CSV',
@@ -1560,6 +1607,7 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   await db.run('UPDATE cruxes SET title=? WHERE id=?', ['Renamed.wav', csv[0]]);
   assert.ok(await atlas.update([{ op: 'rename', id: csv[0] }], csv[0]));
   assert.equal((await page('type:csv')).total, 100);
+  assert.equal((await page(query)).total, 100);
   assert.equal(
     (await page('type:wav', 0, [], undefined, true)).items[0].id,
     csv[0],

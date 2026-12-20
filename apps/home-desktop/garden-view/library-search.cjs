@@ -24,6 +24,8 @@ function filters(query) {
   // Every predicate must hold for every hit. Explain the whole page once,
   // using only field names, without returning scan text or matched values.
   const fields = new Set();
+  let originals = false,
+    titleFiles = false;
   let body;
   const split = query.match(/(?:^|\s)text:/);
   if (split) {
@@ -43,6 +45,7 @@ function filters(query) {
       const kind = fileKind(part.slice(5));
       fields.add('type');
       const original = 'n.original=1';
+      if (kind && kind !== 'folder' && kind !== 'note') originals = true;
       if (kind === 'folder') conditions.push('n.garden=1');
       else if (kind === 'note') conditions.push('n.note=1');
       else if (kind === 'file') conditions.push(original);
@@ -83,8 +86,14 @@ function filters(query) {
     const phrase = title.join(' ');
     fields.add('title');
     if (Array.from(phrase).length >= 3) {
+      // Stream literal phrase matches in FTS row order. Only a filter that
+      // requires original files can share the resulting positions with Files
+      // without removing system nodes or Growth versions.
+      titleFiles = originals && fields.size === 2;
       conditions.push(
-        'n.seq IN (SELECT rowid FROM atlas_names WHERE atlas_names MATCH ?)',
+        titleFiles
+          ? 'atlas_names MATCH ?'
+          : 'n.seq IN (SELECT rowid FROM atlas_names WHERE atlas_names MATCH ?)',
       );
       args.push('"' + phrase.replaceAll('"', '""') + '"');
     } else {
@@ -100,7 +109,17 @@ function filters(query) {
   const matchFields = ['title', 'modified', 'tag', 'type', 'contents'].filter(
     (field) => fields.has(field),
   );
-  return { where: conditions.join(' AND '), args, body, matchFields };
+  return {
+    where: conditions.join(' AND '),
+    args,
+    body,
+    matchFields,
+    source: titleFiles
+      ? 'atlas_names CROSS JOIN atlas_nodes n ON n.seq=atlas_names.rowid'
+      : 'atlas_nodes n',
+    seq: titleFiles ? 'atlas_names.rowid' : 'n.seq',
+    titleFiles,
+  };
 }
 
 // Only select from fixed internal names. A second pane shares verified
@@ -118,17 +137,18 @@ function contentSearch(db, manifest) {
   const cacheLimit = 32 * 1024 * 1024;
   async function begin(query, scoped = false, secondPane = false) {
     const { results, candidates } = searchTables(secondPane);
-    const { where, args, body, hint, matchFields } = filters(query);
+    const { where, args, body, hint, matchFields, source, seq } =
+      filters(query);
     if (hint) return { hint, total: 0 };
     // Restrict candidates before inspecting any content or reporting progress.
     const scope = scoped ? ' AND n.parent IN temp.atlas_folders' : '';
-    const source = body ? ' JOIN cruxes c ON c.id=n.id' : '';
-    const from = `FROM atlas_nodes n${source} WHERE ${where}${scope}`;
+    const content = body ? ' JOIN cruxes c ON c.id=n.id' : '';
+    const from = `FROM ${source}${content} WHERE ${where}${scope}`;
     if (!body) {
       const result = await db.run(
         `INSERT INTO temp.${results}(seq) SELECT n.seq ` +
           from +
-          ' ORDER BY n.seq',
+          ` ORDER BY ${seq}`,
         args,
       );
       return { total: result.changes, matchFields };
