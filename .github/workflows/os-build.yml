@@ -42,7 +42,14 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Assemble the pinned native renderer
+        env:
+          # Public application identifiers ONLY. Both ship in the source kit.
+          HOME_DROPBOX_APP_KEY: ${{ vars.HOME_DROPBOX_APP_KEY }}
+          HOME_ONEDRIVE_CLIENT_ID: ${{ vars.HOME_ONEDRIVE_CLIENT_ID }}
+          REQUIRE_MIGRATE_CLIENTS: ${{ github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main' }}
         run: |
+          source os/poc/migrate-clients
+          validate_migrate_clients
           npm ci
           printf '%s\n' "$GITHUB_RUN_NUMBER" > os/poc/sequence
           python3 -m venv "$RUNNER_TEMP/synthesis"

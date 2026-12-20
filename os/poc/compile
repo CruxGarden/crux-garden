@@ -2,6 +2,8 @@
 # Build the same native application as the desktop installers, with device controls.
 set -euo pipefail
 cd "$1"
+source os/poc/migrate-clients
+load_migrate_clients os/migrate-clients.txt || { echo 'Invalid Migrate client configuration' >&2; exit 1; }
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
   -DHOME_DROPBOX_APP_KEY="${HOME_DROPBOX_APP_KEY:-}" \
   -DHOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID:-}"

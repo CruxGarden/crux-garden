@@ -315,6 +315,8 @@ Columns lasts for the browsing session. Choosing Grid, List or Gallery again set
 
 ### Local Gyro chat
 
+On a fresh Crux Garden OS installation, [prepare the device first](#prepare-local-ai-on-a-fresh-fedora-device).
+
 1. Run a trusted local server with a model installed on this computer. Home connects to Ollama on `127.0.0.1:11434` or an LM Studio compatible server on `127.0.0.1:1234`. It does not install a model or start the server. For offline use, check that the server itself runs the model locally.
 2. Open Gyro, choose **Connect AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
 3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the model name to disconnect or confirm deletion of the selected conversation. Saved conversations remain on this Home across restarts. Choose a model again to continue one. Anyone with the same local profile can see that history.
@@ -326,6 +328,34 @@ Columns lasts for the browsing session. Choosing Grid, List or Gallery again set
 Use `--ai-off` to block model discovery, chat access and suggestions for the session. Gyro can propose content, but cannot run commands on Home or write to your Library on its own. The Files permission controls lookup, shortcuts, drafts, reviewed saves and tag suggestions. Automatic import rules and Crux Garden hosted inference remain planned.
 
 To check a development install with **synthetic replies**, run `python3 apps/home-desktop/tests/local-chat.py "/path/to/executable"` on a machine with the Ollama port free. Use `--lmstudio` for the other protocol or `--reduce-motion` to check reduced motion. The fixture must bind first. The installed check also creates an isolated note and imports a generated photo, opens each through Gyro and checks Back and cleanup. Only the two chat questions should reach the model. Wait for previous test connections to close before repeating. For an **opt-in real inference check** with an already running trusted offline server, run the executable with `--check-home-navigation --check-local-chat --check-local-model=EXACT_MODEL_ID --silent`. Add `--check-lmstudio` for the compatible endpoint on port 1234. It uses a temporary profile and two synthetic questions about a blue iris and a pond. A model can answer differently. Check the transcript if the expected words are missing.
+
+#### Prepare local AI on a fresh Fedora device
+
+This [hardware trial](../../ROADMAP.md#first-hardware-journey) needs an installed device build with the Home service, a keyboard and an administrator account. The [Try Crux Garden runner](../../os/poc/README.md#arm64-and-try-crux-garden) loses changes at shutdown. A cold reboot with real models still needs verification.
+
+Skip this procedure with **AI Off**. `--ai-local-only` excludes [device project keys](#connect-gyro-to-openai). Personal ChatGPT sign-in is desktop only.
+
+1. Home ships without an inference server or model. Press **Ctrl+Alt+F2** and sign in at the [owner console](../../os/poc/INSTALL.md#explore-home). Follow the owner-approved offline package instructions to install the server and load a local chat model for this machine. Avoid unreviewed install scripts.
+2. Start the approved server as an unprivileged service that survives console logout. For example, if the owner provisioned an Ollama system service, run `sudo systemctl start ollama.service`. Keep it bound to **127.0.0.1** on this device. Both providers must support streaming at `/v1/chat/completions`.
+3. Check discovery for just the chosen server. The following reads the [model list](garden-view/gyro-inference.cjs) without sending a prompt. For LM Studio replace `11434 /api/tags models` with `1234 /v1/models data`.
+
+   ```sh
+   python3 -I - 11434 /api/tags models <<'PY'
+   import http.client, json, sys
+   port, path, field = sys.argv[1:]
+   client = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
+   client.request("GET", path, headers={"Accept": "application/json"})
+   response = client.getresponse()
+   print("HTTP", response.status)
+   if response.status == 200:
+       print("Listed models", len(json.loads(response.read(1048577))[field]))
+   PY
+   ```
+
+4. Expect HTTP 200 and at least one model. For a refused connection, check the service and port. Log out, press **Ctrl+Alt+F1**, then choose the server and model in Gyro. If the picker is empty, check that the service can read the local model and that it runs offline.
+5. With permission, use two named test conversations with different messages. After a normal shutdown and restart, start the service again if needed, repeat discovery, then reconnect in Gyro. Open **History** and check each transcript before continuing one.
+
+Seeing examples while disconnected is expected. If chats are missing after reconnecting, check that the original TV session (`greetd`) has access to its storage. Preserve the profile. Starting Home as the console administrator opens a different profile.
 
 ### Manage Files through Gyro
 

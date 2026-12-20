@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Snapshot preparation.** Both OS builders now receive the same [public Migrate client IDs](os/poc/README.md#register-the-tv-import-clients). The official main workflow stops before building if either ID is absent. [Offline recovery](apps/home-desktop/garden-view/export-atlas.test.cjs) covered seven generated originals after removing the source and restarting Home. The [first hardware journey](ROADMAP.md#first-hardware-journey) still needs live account checks, real target storage, [local model setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) and verified sync and tagging. Keep the image on hold.
+
 **December 20 · Open an export drive.** [Migrate](apps/home-desktop/README.md#bring-an-export-to-home) now has a device-only option to request read-only access to a dedicated FAT or exFAT USB drive. Choosing a folder and approving a copy remain separate steps. Local watches flag partial downloads. Gyro recovery checks follow a restored note back through private Atlas and verify its contents. Simulated storage and provider checks only. Hold the next OS snapshot for the [first hardware journey](ROADMAP.md#first-hardware-journey).
 
 **December 20 · TV export locations.** [Migrate](apps/home-desktop/README.md#bring-an-export-to-home) can offer drives the Linux session already has permission to read. A missing drive or unexpected folder stops the selection before review. The checks used simulated mounts. Still verify storage access under the Fedora TV session and complete the [hardware journey](ROADMAP.md#first-hardware-journey) before making a snapshot.
@@ -703,6 +705,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
    | Google Drive | Extracted Drive export. My Drive read-only login remains on desktop | Device companion transfer or equivalent supported authorization, export verification on device |
    | Google Photos | Extracted Takeout folder with originals and companion files | Multi-part household library, metadata and duplicate handling on target storage |
    | iCloud | Downloaded iCloud Drive files or exported Photos originals | Offline preparation, mounted media and representative Apple exports |
+
+   **Qualify provider setup.** The [OS workflow](.github/workflows/os-build.yml) now requires both public client IDs for the official main build and checks the resulting service on both architectures. Confirm actual Dropbox and Microsoft registrations and owner access separately. A passing disconnected startup check proves wiring only.
 
    **Verify TV storage.** [Drive selection](apps/home-desktop/garden-view/ExportVolumes.h) checks mounts available to Home. The [USB helper](os/poc/usb.py) requests a read-only mount through the active seat. Verify Fedora recognizes both supported formats, the service permits the unprivileged session and the owner can open and disconnect the correct volume. Keep SELinux enforcing. Test removal during selection and copy, a different drive at the same path, and recovery with the original. Keep assisted transfer independent of account sign-in.
 

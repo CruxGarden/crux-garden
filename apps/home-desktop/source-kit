@@ -20,6 +20,8 @@ service=${2:-}
 if [[ $service == --device ]]; then
   mkdir -p "$dest/src/os/release"
   cp -R os/poc "$dest/src/os/"
+  source os/poc/migrate-clients
+  write_migrate_clients > "$dest/src/os/migrate-clients.txt"
   cp os/release/build-guest "$dest/src/os/release/"
   set -- os
 else

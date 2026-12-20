@@ -6,6 +6,19 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Register the TV import clients
+
+Set the two public GitHub Actions **variables** for the [official preview workflow](../../.github/workflows/os-build.yml). The same names work as environment variables when assembling a local source kit.
+
+| Variable | Public value |
+| --- | --- |
+| `HOME_DROPBOX_APP_KEY` | [Dropbox app key](../../apps/home-desktop/README.md#dropbox-on-tv) |
+| `HOME_ONEDRIVE_CLIENT_ID` | [Microsoft public client application ID](../../apps/home-desktop/README.md#personal-onedrive-on-tv-and-desktop) |
+
+Both values are published in the source archive and compiled into Home. Never supply a secret, personal token, account grant or inference key. The official main build requires both registrations before assembling the kit. Test builds can omit either to hide that connector. Rebuild the source kit after changing a value. An unpacked kit carries its own settings into the Fedora guest and ARM build environment.
+
+Run `os/poc/check` for the offline input checks. The installed service probe checks availability in an empty profile without contacting providers. A real owner must still verify sign-in, permitted scope, download, revocation and recovery.
+
 ## Qualify USB imports
 
 The [USB helper](usb.py) runs as the unprivileged TV user. The [image dependencies](Containerfile.deps) include UDisks2, PolicyKit and the Python D-Bus bindings. Run `os/poc/check` for synthetic tests without a drive. The remaining checks belong in an isolated installed system once an image is authorized.

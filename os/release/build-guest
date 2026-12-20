@@ -2,6 +2,8 @@
 # Inside the disposable Fedora VM. No host mounts, secrets or AWS credentials.
 set -euo pipefail
 [[ $EUID == 0 && $(uname -m) == x86_64 ]]
+# Both builders consume the same source-only public registration record.
+test -f os/migrate-clients.txt
 arch=$1
 case "$arch" in
   x86_64) fedora=x86_64 ;;

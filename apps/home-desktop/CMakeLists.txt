@@ -96,7 +96,8 @@ set(HOME_ONEDRIVE_CLIENT_ID "" CACHE STRING "Microsoft personal account public c
 if(NOT HOME_ONEDRIVE_CLIENT_ID STREQUAL "")
   string(LENGTH "${HOME_ONEDRIVE_CLIENT_ID}" oneDriveLength)
   string(REGEX REPLACE "[a-fA-F0-9]" "x" oneDriveShape "${HOME_ONEDRIVE_CLIENT_ID}")
-  if(NOT HOME_SERVICE OR NOT oneDriveLength EQUAL 36 OR NOT oneDriveShape STREQUAL "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+  if(NOT HOME_SERVICE OR NOT oneDriveLength EQUAL 36 OR
+     HOME_ONEDRIVE_CLIENT_ID MATCHES "[^a-fA-F0-9-]" OR NOT oneDriveShape STREQUAL "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
     message(FATAL_ERROR "OneDrive requires the Home service and a public application UUID")
   endif()
   target_compile_definitions(crux-home PRIVATE HOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID}")

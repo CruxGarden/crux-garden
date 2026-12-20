@@ -41,6 +41,29 @@ static int checkHomeService(QCoreApplication &app) {
         if (!session.start()) app.exit(45);
     });
     QObject::connect(&session,&FileSession::result,&app,[&](const QVariantMap &reply){
+#ifdef HOME_DEVICE
+        // Exercise the actual process arguments without starting an account grant.
+#ifdef HOME_DROPBOX_APP_KEY
+        constexpr bool dropbox=true;
+#else
+        constexpr bool dropbox=false;
+#endif
+#ifdef HOME_ONEDRIVE_CLIENT_ID
+        constexpr bool oneDrive=true;
+#else
+        constexpr bool oneDrive=false;
+#endif
+        if (reply["dropboxState"].toString()!=(dropbox ? "available" : "") ||
+            reply["dropboxDevice"].toBool()!=dropbox ||
+            reply["oneDriveState"].toString()!=(oneDrive ? "available" : "") ||
+            !reply["driveState"].toString().isEmpty() || reply["driveConnected"].toBool() ||
+            reply["dropboxConnected"].toBool() || reply["oneDriveConnected"].toBool() ||
+            reply.contains("oneDrivePrompt") || reply.contains("dropboxPrompt")) {
+            qWarning("Unexpected Migrate registration or session in a fresh device profile");
+            app.exit(49);
+            return;
+        }
+#endif
         const auto rows=reply["rows"].toList();
         app.exit(rows.size()==2 && rows.at(1).toMap()["description"]=="Forest" ? 0 : 46);
     });
