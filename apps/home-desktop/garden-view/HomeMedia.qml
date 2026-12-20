@@ -33,12 +33,19 @@ FocusScope {
     }
     Component.onCompleted:(photo || failed ? back : play).forceActiveFocus(Qt.TabFocusReason)
     onFailedChanged:if (failed) back.forceActiveFocus(Qt.TabFocusReason)
-    Keys.onPressed:event=>{
+    Keys.onPressed:event=>handlePlaybackKey(event)
+    function handlePlaybackKey(event) {
         if (event.modifiers || photo || failed) return
         if (event.key===Qt.Key_Left) seek(-10000)
         else if (event.key===Qt.Key_Right) seek(10000)
         else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
             if (!event.isAutoRepeat) toggle()
+        } else if (event.key===Qt.Key_MediaPlay) {
+            if (!event.isAutoRepeat && !playing) player.play()
+        } else if (event.key===Qt.Key_MediaPause) {
+            if (!event.isAutoRepeat && playing) player.pause()
+        } else if (event.key===Qt.Key_MediaStop) {
+            if (!event.isAutoRepeat) player.stop()
         } else return
         event.accepted=true
     }

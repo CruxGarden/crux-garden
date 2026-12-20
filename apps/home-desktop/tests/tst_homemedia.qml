@@ -68,6 +68,35 @@ Item {
             keyClick(Qt.Key_Return);
             compare(root.kind, "");
         }
+        // Qt 6.9 QTest's ASCII conversion asserts on some media key codes.
+        // Exercise those through the same handler as the focused player.
+        function remoteKey(key, repeat = false, modifiers = Qt.NoModifier) {
+            const event = { key, isAutoRepeat: repeat, modifiers, accepted: false };
+            loader.item.handlePlaybackKey(event);
+            return event.accepted;
+        }
+        function test_remoteTransport() {
+            root.file = "original.wav";
+            root.kind = "audio";
+            const player = findChild(loader.item, "mediaPlayer");
+            player.audioOutput.muted = true;
+            tryCompare(player, "hasAudio", true);
+            keyClick(Qt.Key_MediaPlay);
+            tryCompare(player, "playbackState", MediaPlayer.PlayingState);
+            keyClick(Qt.Key_MediaPlay);
+            verify(remoteKey(Qt.Key_MediaPause, true));
+            verify(!remoteKey(Qt.Key_MediaStop, false, Qt.ControlModifier));
+            compare(player.playbackState, MediaPlayer.PlayingState);
+            verify(remoteKey(Qt.Key_MediaPause));
+            tryCompare(player, "playbackState", MediaPlayer.PausedState);
+            verify(remoteKey(Qt.Key_MediaPause));
+            compare(player.playbackState, MediaPlayer.PausedState);
+            verify(remoteKey(Qt.Key_MediaTogglePlayPause));
+            tryCompare(player, "playbackState", MediaPlayer.PlayingState);
+            verify(remoteKey(Qt.Key_MediaStop));
+            tryCompare(player, "playbackState", MediaPlayer.StoppedState);
+            compare(root.kind, "audio");
+        }
         function test_play_data() {
             const audio = ["wav", "aac", "mp3", "flac", "opus", "m4a"]
             const video = ["mp4", "mov", "mkv", "webm"]
