@@ -219,6 +219,21 @@ zero, so a retry never adds an already verified prefix twice. A paused job
 keeps that checkpoint. A user who ends an active transfer gets a stopped
 receipt with outstanding counts. Closing an unapproved review adds nothing.
 
+On a paused local import, [Remaining files](../../apps/home-desktop/garden-view/remaining-files.test.cjs)
+starts after the verified file count. A created folder advances the entry
+checkpoint without verifying a file. For paged jobs, store a digest of the
+cumulative file counts per inventory page alongside the manifest digest.
+Seek by file ordinal and verify only the inventory pages needed for up to
+five originals per request. Older paged jobs can still resume or stop.
+A missing or damaged index cannot prove that nothing remains.
+
+Only the native owner can request this list for the current revision, root
+and review. Return display paths and sizes from local metadata, never open
+the source, change a cursor or add names to the receipt. A TV user may
+reopen a trusted removable volume read-only during review. Resume requires
+a separate action and the original identity and content checks. A volume
+label cannot replace these checks or transfer watch consent.
+
 Home asks before discarding a started transfer. On Stop, only the first
 entry after the checkpoint could have been committed without a saved
 acknowledgement. Verify its local identity, placement and stored bytes

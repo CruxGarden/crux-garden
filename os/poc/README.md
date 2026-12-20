@@ -41,7 +41,8 @@ The [USB helper](usb.py) runs as the unprivileged TV user. The [image dependenci
 1. Keep SELinux enforcing. Use one spare, dedicated virtual USB data disk with an exFAT or FAT volume and generated export files. Leave the boot disk alone. Start with the data disk disconnected.
 2. In **Apps → Migrate → Find USB drive**, confirm no internal volume is offered. Attach the data disk, refresh, then swap it before choosing the stale result. Home must require fresh selection.
 3. Follow the [TV instructions](../../apps/home-desktop/README.md#bring-an-export-to-home). Verify the mount is readable by the TV session under `/run/media/greetd/` with `ro,nosuid,nodev,noexec`. Check folder navigation, Back, approval, interrupted recovery, a repeat scan, receipt and offline opening in Atlas.
-4. Confirm only the volume opened by Home offers **Disconnect**. Test a busy volume, retry after it is idle and check removal. Repeat on physical hardware. Record service or policy denials. Keep the ordinary session permissions intact.
+4. Pause mid-copy. Reboot the test session with the drive absent and check **Remaining files** offline. Reattach and use **Reconnect USB drive** from the paused review. Check that this page offers no disconnect action and never resumes on its own. Go back, choose **Resume** and check the final receipt. If the mount or folder identity changed, expect refusal and start a fresh review after keeping completed copies. Repeat with a replacement drive using the same label and different contents. No replacement bytes should enter the old transfer.
+5. Confirm only the volume opened by Home offers **Disconnect**. Test a busy volume, retry after it is idle and check removal. Repeat on physical hardware. Record service or policy denials. Keep the ordinary session permissions intact.
 
 ## Rebuild the source kit
 

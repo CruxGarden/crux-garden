@@ -93,6 +93,32 @@ class UsbTest(unittest.TestCase):
         self.assertEqual(self.picker.run(key)['drives'], [])
         self.storage.unmount.assert_not_called()
 
+    def test_vanished_mount_does_not_hide_another_volume(self):
+        self.picker.run(self.key())
+        stale = self.key()
+        objects = self.storage.objects.return_value
+        objects[usb.ROOT + '/block_devices/sdb2'] = {
+            usb.BUS + '.Block': {**self.block, 'Device': b'/dev/sdb2\0',
+                                 'DeviceNumber': os.makedev(8, 18), 'IdUUID': 'second'},
+            usb.FS: {'MountPoints': []},
+        }
+        self.picker.record = Mock(side_effect=FileNotFoundError('gone'))
+        result = self.picker.run(stale)
+        self.assertEqual(result['message'], usb.CHANGED)
+        self.assertEqual(len(result['drives']), 1)
+        self.assertIn('sdb2', result['drives'][0]['name'])
+        self.assertFalse(result['drives'][0]['opened'])
+        self.assertEqual(self.picker.run('')['drives'], result['drives'])
+        self.storage.mount.assert_called_once_with(self.path)
+        self.storage.unmount.assert_not_called()
+
+    def test_unreadable_receipt_blocks_disconnect(self):
+        self.picker.run(self.key())
+        stale = self.key()
+        next(self.directory.iterdir()).write_bytes(b'\xff')
+        self.assertEqual(self.picker.run(stale), {'drives': [], 'message': usb.CHANGED})
+        self.storage.unmount.assert_not_called()
+
     def test_after_mount_recheck(self):
         def replaced(path):
             self.block['IdUUID'] = 'new'

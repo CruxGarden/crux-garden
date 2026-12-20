@@ -1701,8 +1701,29 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (verified<1 || !wait(resumeFocus) || !QDir().rename(resumeSource.path(),detached)) return 241;
         key(Qt::Key_Return);
         const bool missing=wait([&]{return resumeFocus() && !manager->property("notice").toString().isEmpty();});
-        if (!QDir().rename(detached,resumeSource.path()) || !missing) return 242;
+        if (!missing) return 242;
         capture("MigrateMissing.png",25);
+        // Read only the reviewed inventory, with the physical folder still
+        // absent. Back and paging must preserve the failed attempt and Resume.
+        const auto notice=manager->property("notice").toString();
+        const auto showsRange=[&](int first){
+            auto *label=manager->findChild<QQuickItem *>("remainingRange");
+            return unchanged() && label && label->isVisible() &&
+                label->property("text").toString().startsWith(QString::number(first)+"–") &&
+                manager->property("notice").toString()==notice;
+        };
+        key(Qt::Key_Down);
+        if (!wait([&]{return focused("showRemainingFiles");})) return 242;
+        key(Qt::Key_Return);
+        if (!wait([&]{return showsRange(1) && focused("laterFiles");})) return 242;
+        capture("MigrateRemaining.png",25);
+        key(Qt::Key_Return);
+        if (!wait([&]{return showsRange(6);}) || !migrationButton("earlierFiles") ||
+            !wait([&]{return showsRange(1);})) return 242;
+        key(Qt::Key_Escape);
+        if (!wait([&]{return unchanged() && focused("showRemainingFiles");}) ||
+            !QDir().rename(detached,resumeSource.path())) return 242;
+        observed.insert("remaining-files",true);
         key(Qt::Key_Escape);
         if (!wait([&]{return unchanged() && focused("returnToResume");})) return 243;
         capture("MigrateStop.png",25);
@@ -1736,6 +1757,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !QFile::remove(partial.filePath("B.txt")) || !migrationButton("confirmMigration")) return 246;
         if (!wait([&]{return paused() && ui.property("job").property("verified").toInt()==1 &&
             focused("confirmMigration") && !manager->property("notice").toString().isEmpty();})) return 248;
+        if (!migrationButton("showRemainingFiles") ||
+            !wait([&]{return focused("remainingBack");}) || !migrationButton("remainingBack") ||
+            !wait([&]{return focused("showRemainingFiles") &&
+                ui.property("job").property("sourceHint").toString()=="B.txt";})) return 248;
         if (!migrationButton("dismissMigration") || !wait([&]{return focused("returnToResume");}) ||
             !migrationButton("stopMigration") || !wait(transferClosed) || !checkReceipt(1,1)) return 249;
         observed.insert("keep-completed",true);

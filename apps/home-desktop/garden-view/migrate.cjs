@@ -75,6 +75,11 @@ function requireResident(job, file, stat) {
     checkDownloadFile(stat);
 }
 
+function displayPath(relative) {
+  const name = relative.replace(/[\p{Cc}\p{Cf}]/gu, '�');
+  return name.length > 240 ? '…' + Array.from(name).slice(-239).join('') : name;
+}
+
 async function checkSource(job, file, reviewing = false) {
   try {
     await verifySource(job, file, reviewing);
@@ -82,8 +87,7 @@ async function checkSource(job, file, reviewing = false) {
     if (!reviewing && !job.cloud && !job.uploaded && file?.path) {
       // This name is for display only. The next attempt still checks the
       // original inventory, folder identity, residency and reviewed bytes.
-      const name = file.path.replace(/[\p{Cc}\p{Cf}]/gu, '�');
-      error.sourceHint = name.length > 240 ? '…' + name.slice(-239) : name;
+      error.sourceHint = displayPath(file.path);
     }
     throw error;
   }
@@ -481,6 +485,7 @@ async function inspect(
   const hashes = [],
     parents = [];
   // Keep a pair of counts per page, rather than all changed names, in RAM.
+  const fileEnds = [];
   const changePages = [];
   function indexChanges() {
     if (!checking || remote) return;
@@ -493,6 +498,7 @@ async function inspect(
     indexChanges();
     stage ??= staging(profile, job);
     hashes.push(writePage(stage, 'page-' + hashes.length, entries));
+    if (!remote && !job.uploaded) fileEnds.push(job.count);
     entries = [];
   }
   const updates = checking
@@ -706,6 +712,8 @@ async function inspect(
     if (stage) {
       flush();
       job.manifest = writePage(stage, 'manifest', hashes);
+      if (fileEnds.length)
+        job.fileEnds = writePage(stage, 'file-ends', fileEnds);
     } else {
       indexChanges();
       job.entries = entries;
@@ -734,13 +742,13 @@ async function inspect(
   }
 }
 
-function staging(dir, job) {
+function staging(dir, job, create = true) {
   if (!/^[a-f0-9-]{36}$/.test(job.job))
     throw Error('Invalid migration checkpoint.');
   let base = fs.realpathSync(dir);
   for (const part of ['staging', job.job]) {
     base = path.join(base, part);
-    if (!fs.existsSync(base)) fs.mkdirSync(base, { mode: 0o700 });
+    if (create && !fs.existsSync(base)) fs.mkdirSync(base, { mode: 0o700 });
     if (!fs.lstatSync(base).isDirectory() || fs.realpathSync(base) !== base)
       throw Error('Invalid staging folder.');
   }
@@ -933,6 +941,66 @@ function cloudInventory(stage, cloud) {
       : [],
   ];
 }
+// A lost acknowledgement can leave a copy ahead of the checkpoint. List
+// unverified originals only. Never probe the source or update the receipt.
+function remainingFiles(dir, job, start) {
+  const verified = job.verified ?? 0;
+  const total = job.count - verified;
+  if (
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    start >= total ||
+    !Number.isSafeInteger(verified) ||
+    verified < 0 ||
+    !Number.isSafeInteger(total) ||
+    job.cloud ||
+    job.uploaded
+  )
+    throw Error('Invalid file range.');
+  const first = verified + start;
+  const size = Math.min(5, total - start);
+  const items = [];
+  function append(page, before, end) {
+    const files = page.filter((entry) => entry.file);
+    if (files.length !== end - before) throw Error('Invalid inventory page.');
+    for (const { file } of files.slice(
+      Math.max(0, first - before),
+      first + size - before,
+    )) {
+      items.push({ path: displayPath(safeName(file.path)), size: file.size });
+    }
+  }
+  if (job.entries) append(job.entries, 0, job.count);
+  else {
+    // Variable page boundaries keep ancestors together with their first
+    // original. Seek by cumulative file count, never by entry count.
+    const stage = staging(dir, job, false);
+    const hashes = readPage(stage, 'manifest', job.manifest);
+    const ends = readPage(stage, 'file-ends', job.fileEnds);
+    if (
+      ends.length !== hashes.length ||
+      ends.at(-1) !== job.count ||
+      ends.some((n, i) => !Number.isSafeInteger(n) || n <= (ends[i - 1] ?? 0))
+    )
+      throw Error('Invalid file index.');
+    let lo = 0,
+      hi = ends.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (ends[mid] <= first) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < ends.length && items.length < size; i++)
+      append(
+        readPage(stage, 'page-' + i, hashes[i]),
+        ends[i - 1] ?? 0,
+        ends[i],
+      );
+  }
+  if (items.length !== size) throw Error('Incomplete file list.');
+  return { start, total, items };
+}
+
 function folderIssue(dir, job, index) {
   const edited = index < (job.conflicts ?? 0);
   let offset = edited ? index : index - (job.conflicts ?? 0);
@@ -1522,6 +1590,7 @@ module.exports = {
   reader,
   inspectCloud,
   sizeIssue,
+  remainingFiles,
   folderIssue,
   validateChanges,
   finishCloud,

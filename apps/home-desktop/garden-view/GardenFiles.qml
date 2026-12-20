@@ -819,7 +819,7 @@ Item {
         if (importing && !["read","preview","edit"].includes(op)) { toast("Finish importing before reorganizing files"); return }
         // A background refresh can follow a rejected review immediately.
         // Leave the short explanation visible until its timer expires.
-        if (op!=="read") {
+        if (op!=="read" && op!=="remainingFiles") {
             dismiss.stop()
             notice=""
         }
@@ -1019,6 +1019,14 @@ Item {
             }
             if (ui.command==="saveReceipt") {
                 ui.receiptNotice=reply.saved?"Receipt saved":reply.error || "Couldn’t save the receipt."
+                return
+            }
+            if (ui.command==="remainingFiles") {
+                if (!review.opened || !ui.job?.remainingReview) return
+                if (!reply.remaining || reply.review!==ui.job.remainingReview || reply.revision!==ui.revision) {
+                    review.returnToReview()
+                    ui.notice=reply.error || "File list unavailable. Check the import again."
+                } else review.showRemaining(reply.remaining)
                 return
             }
             if (ui.command==="transferHistory") {
@@ -1950,6 +1958,66 @@ Item {
             text:"Disconnect OneDrive"; onClicked:account.owner.apply("disconnectOneDrive",0,null)
         }
     }
+    component UsbPicker: Column {
+        id:picker
+        property bool recovering:false
+        signal focusRefresh(Item target)
+        spacing:8
+        readonly property bool available:visible && television && !!fileSession?.usbAvailable
+        readonly property bool working:available && !!fileSession?.usbBusy
+        // Keep focus on a stable control while the service replaces
+        // the list. A new result must never inherit a drive action.
+        function scan() {
+            picker.focusRefresh(usbRefresh)
+            if (available && !working) fileSession.scanUsb()
+        }
+        Ink {
+            width:parent.width; wrapMode:Text.Wrap
+            text:"Use a trusted FAT or exFAT drive dedicated to your exports. Home opens it read-only."
+        }
+        Ink {
+            width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+            text:picker.recovering ? "Open the original drive, then go back and choose Resume. If the folder has changed, keep completed copies and start a new review." :
+                "Return to Migrate to choose a source and folder. Nothing copies until you approve. Come back here to disconnect drives opened in Home."
+        }
+        Btn {
+            id:usbRefresh; objectName:picker.recovering?"reconnectRefresh":"usbRefresh"
+            width:parent.width; quiet:true
+            text:picker.working?fileSession?.usbMessage:"Refresh drives"
+            onClicked:picker.scan()
+        }
+        Ink {
+            objectName:picker.recovering?"reconnectMessage":"usbMessage"
+            width:parent.width; wrapMode:Text.Wrap; elide:Text.ElideNone
+            visible:!!text
+            text:!picker.available?"USB access is unavailable.":picker.working?"":
+                fileSession?.usbMessage || (usbDrives.count?"":picker.recovering && fileSession?.usbList?.length ?
+                    "A drive is already open. If it’s the original, go back to review." :
+                    "No supported drive found. Connect a drive and refresh.")
+        }
+        Repeater {
+            id:usbDrives
+            model:picker.available && !picker.working ?
+                (fileSession?.usbList || []).filter(d=>!picker.recovering || !d.opened) : []
+            delegate:Btn {
+                id:driveChoice
+                required property int index
+                required property var modelData
+                objectName:(picker.recovering?"reconnectDrive":"usbDrive")+index
+                width:parent.width; height:Math.max(44,contentItem.implicitHeight+16)
+                text:modelData.name+"\n"+(modelData.opened?"Disconnect":"Open read-only")
+                contentItem:Ink {
+                    text:driveChoice.text; wrapMode:Text.Wrap; elide:Text.ElideNone
+                    horizontalAlignment:Text.AlignHCenter
+                }
+                onClicked:{
+                    if (!picker.available || picker.working || (picker.recovering && modelData.opened)) return
+                    picker.focusRefresh(usbRefresh)
+                    fileSession.changeUsb(modelData.key)
+                }
+            }
+        }
+    }
     // Migrate uses a scrollable list of controls. Include only the actions
     // currently offered, so the remote cannot move into a hidden page.
     function migrationKey(event,body,view,back) {
@@ -2737,60 +2805,11 @@ Item {
                         }
                     }
                 }
-                Column {
+                UsbPicker {
                     id:usbPage
                     visible:sheet.visible && sheet.showingUsb
-                    width:parent.width; spacing:8
-                    readonly property bool available:visible && television && !!fileSession?.usbAvailable
-                    readonly property bool working:available && !!fileSession?.usbBusy
-                    // Keep focus on a stable control while the service replaces
-                    // the list. A new result must never inherit a drive action.
-                    function scan() {
-                        sheet.focusChoice(usbRefresh)
-                        if (available && !working) fileSession.scanUsb()
-                    }
-                    Ink {
-                        width:parent.width; wrapMode:Text.Wrap
-                        text:"Use a trusted FAT or exFAT drive dedicated to your exports. Home opens it read-only."
-                    }
-                    Ink {
-                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                        text:"Return to Migrate to choose a source and folder. Nothing copies until you approve. Come back here to disconnect drives opened in Home."
-                    }
-                    Btn {
-                        id:usbRefresh; objectName:"usbRefresh"
-                        width:parent.width; quiet:true
-                        text:usbPage.working?fileSession?.usbMessage:"Refresh drives"
-                        onClicked:usbPage.scan()
-                    }
-                    Ink {
-                        objectName:"usbMessage"
-                        width:parent.width; wrapMode:Text.Wrap; elide:Text.ElideNone
-                        visible:!!text
-                        text:!usbPage.available?"USB access is unavailable.":usbPage.working?"":
-                            fileSession?.usbMessage || (usbDrives.count?"":"No supported drive found. Connect a drive and refresh.")
-                    }
-                    Repeater {
-                        id:usbDrives
-                        model:usbPage.available && !usbPage.working ? (fileSession?.usbList || []) : []
-                        delegate:Btn {
-                            id:driveChoice
-                            required property int index
-                            required property var modelData
-                            objectName:"usbDrive"+index
-                            width:parent.width; height:Math.max(44,contentItem.implicitHeight+16)
-                            text:modelData.name+"\n"+(modelData.opened?"Disconnect":"Open read-only")
-                            contentItem:Ink {
-                                text:driveChoice.text; wrapMode:Text.Wrap; elide:Text.ElideNone
-                                horizontalAlignment:Text.AlignHCenter
-                            }
-                            onClicked:{
-                                if (!usbPage.available || usbPage.working) return
-                                sheet.focusChoice(usbRefresh)
-                                fileSession.changeUsb(modelData.key)
-                            }
-                        }
-                    }
+                    width:parent.width
+                    onFocusRefresh:target=>sheet.focusChoice(target)
                 }
                 DropboxPanel {
                     id:dropboxAccount; owner:ui; width:parent.width
@@ -3172,6 +3191,8 @@ Item {
             contentItem.contentY=Math.max(0,bottom-contentItem.height)
         }
         onClosed:{
+            remaining=null
+            reconnecting=false
             ui.exportReport=null
             ui.copyDetail=null
             ui.checkId=""
@@ -3185,9 +3206,39 @@ Item {
             })
         }
         property bool stopping:false
-        readonly property Item currentBody:stopping?stopBody:reviewBody
+        property var remaining:null
+        property bool reconnecting:false
+        readonly property bool mounting:television && !!fileSession?.usbBusy
+        readonly property Item currentBody:stopping?stopBody:remaining?remainingBody:reconnecting?reconnectBody:reviewBody
+        function requestRemaining(start) {
+            if (ui.job?.remainingReview) ui.apply("remainingFiles",0,{review:ui.job.remainingReview,start:start})
+        }
+        function showRemaining(page) {
+            const backwards=remaining && page.start<remaining.start
+            remaining=page
+            contentItem.contentY=0
+            Qt.callLater(function(){
+                if (!remaining || !opened) return
+                const target=backwards && earlierFiles.visible ? earlierFiles :
+                    laterFiles.visible ? laterFiles : earlierFiles.visible ? earlierFiles : remainingBack
+                target.forceActiveFocus(Qt.TabFocusReason)
+            })
+        }
+        function returnToReview() {
+            const target=reconnecting?confirmMigration:showRemainingFiles
+            remaining=null
+            reconnecting=false
+            contentItem.contentY=0
+            Qt.callLater(function(){
+                if (!opened || !target.visible) return
+                reviewBody.forceLayout()
+                const button=target.enabled?target:findOriginal
+                button.forceActiveFocus(Qt.TabFocusReason)
+                contentItem.contentY=Math.max(0,button.y+button.height-contentItem.height)
+            })
+        }
         function focusReview() {
-            if (!opened || !ui.job || ui.busy || ui.deviceWaiting || ui.oneDriveWaiting) return
+            if (!opened || !ui.job || ui.busy || ui.deviceWaiting || ui.oneDriveWaiting || remaining || reconnecting) return
             const button=stopping?returnToResume:(confirmMigration.visible?confirmMigration:dismissMigration)
             currentBody.forceLayout()
             button.forceActiveFocus(Qt.TabFocusReason)
@@ -3204,9 +3255,10 @@ Item {
             if (ui.job?.started) chooseStop(true)
             else ui.apply("cancel",ui.folder,null)
         }
-        onAboutToShow:{ stopping=false; contentItem.contentY=0 }
+        onAboutToShow:{ stopping=false; remaining=null; reconnecting=false; contentItem.contentY=0 }
         function back() {
-            if (stopping) chooseStop(false)
+            if (remaining || reconnecting) returnToReview()
+            else if (stopping) chooseStop(false)
             else if (organizer.confirmPage) organizer.showScope("")
             else if (organizer.shown) organizer.leave()
             else if (ui.activity) close()
@@ -3256,7 +3308,75 @@ Item {
             }
           }
           Column {
-            id:reviewBody; visible:!review.stopping; width:review.availableWidth
+            id:remainingBody; visible:!!review.remaining; width:review.availableWidth; spacing:13
+            readonly property var page:review.remaining
+            readonly property int end:page ? page.start+page.items.length : 0
+            Ink {
+                width:parent.width; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
+                text:"Remaining files"
+            }
+            Ink {
+                objectName:"remainingRange"
+                width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                text:remainingBody.page ? (remainingBody.page.start+1)+"–"+remainingBody.end+" of "+remainingBody.page.total+" awaiting verification" : ""
+            }
+            Row {
+                visible:(remainingBody.page?.start ?? 0)>0 || remainingBody.end<(remainingBody.page?.total ?? 0)
+                width:parent.width; spacing:8
+                readonly property real span:(width-spacing)/2
+                Btn {
+                    id:earlierFiles; objectName:"earlierFiles"; text:"Previous"
+                    visible:!!remainingBody.page?.start; width:laterFiles.visible?parent.span:parent.width
+                    onClicked:review.requestRemaining(Math.max(0,remainingBody.page.start-5))
+                }
+                Btn {
+                    id:laterFiles; objectName:"laterFiles"; text:"Next"
+                    visible:remainingBody.end<(remainingBody.page?.total ?? 0); width:earlierFiles.visible?parent.span:parent.width
+                    onClicked:review.requestRemaining(remainingBody.end)
+                }
+            }
+            Repeater {
+                model:remainingBody.page?.items ?? []
+                delegate:Row {
+                    id:original
+                    required property var modelData
+                    width:remainingBody.width; spacing:10
+                    Ink {
+                        width:parent.width-originalSize.width-parent.spacing; wrapMode:Text.WrapAnywhere
+                        elide:Text.ElideNone; text:original.modelData.path
+                    }
+                    Ink {
+                        id:originalSize; color:ui.theme.secondary
+                        readonly property real bytes:original.modelData.size
+                        text:bytes<1048576?bytes.toLocaleString(Qt.locale(),"f",0)+(bytes===1?" byte":" bytes"):ui.spaceLabel(bytes)
+                    }
+                }
+            }
+            Btn {
+                id:remainingBack; objectName:"remainingBack"; width:parent.width
+                text:"Back to review"; onClicked:review.returnToReview()
+            }
+          }
+          Column {
+            id:reconnectBody; visible:review.reconnecting; width:review.availableWidth; spacing:13
+            Ink {
+                width:parent.width; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
+                text:"Reconnect USB drive"
+            }
+            UsbPicker {
+                id:recoverUsb; width:parent.width; recovering:true
+                onFocusRefresh:target=>{
+                    target.forceActiveFocus(Qt.TabFocusReason)
+                    review.contentItem.contentY=Math.max(0,target.mapToItem(reconnectBody,0,target.height).y-review.contentItem.height)
+                }
+            }
+            Btn {
+                objectName:"reconnectBack"; width:parent.width; text:"Back to review"
+                onClicked:review.returnToReview()
+            }
+          }
+          Column {
+            id:reviewBody; visible:review.currentBody===reviewBody; width:review.availableWidth
             spacing:13
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             SourceLabel {
@@ -3969,8 +4089,8 @@ Item {
             Btn {
                 id:confirmMigration; objectName:"confirmMigration"
                 visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && (!ui.job.cloud || ui.reviewConnected)
-                active:true; enabled:!ui.busy; width:review.availableWidth
-                text:ui.busy?"Verifying…":
+                active:true; enabled:!ui.busy && !review.mounting; width:review.availableWidth
+                text:review.mounting?"Checking drive…":ui.busy?"Verifying…":
                      ui.oversized ? (ui.job.count?"Defer and copy remaining files":"Save to Pending exports") :
                      ui.job?.cloud?.reviewNew ?
                         (ui.job.cloud.blocked?"Defer "+ui.job.cloud.blocked+" and copy the rest":
@@ -3984,6 +4104,23 @@ Item {
                      ui.job?.space?.required>ui.job?.space?.available?"Recheck space":
                      ui.job?.started?(ui.job?.follow?"Resume and watch":"Resume"):"Copy and verify"
                 onClicked:ui.confirmCopy()
+            }
+            Btn {
+                id:showRemainingFiles; objectName:"showRemainingFiles"
+                visible:!!ui.job?.remainingReview
+                width:parent.width; enabled:!ui.busy
+                text:"Remaining files"; onClicked:review.requestRemaining(0)
+            }
+            Btn {
+                id:findOriginal; objectName:"findOriginal"
+                visible:television && !!fileSession?.usbAvailable && !!ui.job?.removableSource
+                width:parent.width; enabled:!ui.busy
+                text:"Reconnect USB drive"
+                onClicked:{
+                    review.reconnecting=true
+                    review.contentItem.contentY=0
+                    recoverUsb.scan()
+                }
             }
             Column {
                 visible:!!ui.job?.incoming && !ui.job?.cloud && !ui.job?.started && !ui.watchedFolder

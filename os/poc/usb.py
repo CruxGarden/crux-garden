@@ -109,10 +109,15 @@ class Picker:
             if points:
                 # A mounted drive belongs to this Home only with the same
                 # boot-local receipt AND the exact kernel mount record.
-                if len(points) != 1 or not receipt.is_file():
-                    continue
-                stamp = self.record(points[0], number)
-                if not stamp or receipt.read_text() != stamp:
+                try:
+                    if len(points) != 1 or not receipt.is_file():
+                        continue
+                    stamp = self.record(points[0], number)
+                    if not stamp or receipt.read_text(encoding='ascii') != stamp:
+                        continue
+                except (OSError, UnicodeError):
+                    # A volume can disappear after UDisks lists it. Skip
+                    # unverifiable mounts and keep checking the others.
                     continue
             entry = {'key': digest(identity, stamp), 'name': name, 'opened': bool(stamp)}
             yield entry, identity, path, receipt
@@ -132,7 +137,7 @@ class Picker:
                 stamp = self.record(point, number)
                 if stamp:
                     receipt.write_text(stamp)
-                    return 'Opened read-only. Go back to Migrate and choose your export source.'
+                    return 'Opened read-only.'
             return 'Could not verify the mount. Leave the drive connected and check storage before continuing.'
         return CHANGED
 

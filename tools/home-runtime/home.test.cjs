@@ -3516,12 +3516,12 @@ test('Drive owner captures a baseline before listing, preserves duplicate names,
     JSON.stringify(browser),
     /folderReview|conflicts|driveVersion|incoming|migration/,
   );
-  for (const op of ['driveIssue', 'folderChange']) {
+  for (const op of ['driveIssue', 'folderChange', 'remainingFiles']) {
     const rejected = await http().post({
       op,
       id,
       revision: browser.revision,
-      value: { index: 0, review: follow.cloud.review },
+      value: { index: 0, start: 0, review: follow.cloud.review },
     });
     assert.ok(rejected.status >= 400);
   }

@@ -596,7 +596,8 @@ On the experimental OS build, use a trusted FAT or exFAT USB drive dedicated to 
 
 1. Choose **Find USB drive** in Migrate. Check the label and size, then select **Open read-only**. This makes the volume available to the TV session.
 2. Go **Back to Migrate**. Choose a source below, then select the drive and folder. An already accessible folder also works through **This computer**. If a drive disappears, reconnect it and refresh.
-3. Review the batch, approve the copy and check **Transfer history**. When finished, return to **Find USB drive** and choose **Disconnect** on each volume you opened. Wait for confirmation before unplugging. If the session refuses access or cannot verify the volume, stop and check storage.
+3. Review the batch and approve the copy. If it pauses, **Reconnect USB drive** can open the original volume read-only. Go **Back to review** and choose **Resume**. If Home can’t verify the same folder after reconnecting, keep the completed copies and review the remaining originals in a new import.
+4. Check **Transfer history**. When finished, return to **Find USB drive** and choose **Disconnect** on each volume you opened. Wait for confirmation before unplugging. If the session refuses access or cannot verify the volume, stop and check storage.
 
 This flow still needs a physical Fedora test. System disks, encrypted volumes and drives requiring administrative approval are outside this preview.
 
@@ -804,7 +805,15 @@ Choose **Pause** to stop during a long copy or at the next entry boundary.
 Verification of an already published file can still finish.
 Choose **Resume** to continue. If Home cannot find a reviewed original,
 the paused transfer shows its relative name when available. Reconnect
-the original folder and try again. **Keep completed copies** opens a
+the original folder and try again.
+
+For a paused local import, choose **Remaining files** to see which originals
+still need verification. Names and sizes come from the original review, so
+you can check them while the drive is disconnected. A file may already be
+in Files if the copy finished just before an interruption. **Back to review**
+returns without changing progress.
+
+**Keep completed copies** opens a
 confirmation. **Back to review** preserves progress. **Stop import**
 ends this job, keeps the copies in Files and clears private staging.
 Back on a paused transfer opens the same choice. Back again returns

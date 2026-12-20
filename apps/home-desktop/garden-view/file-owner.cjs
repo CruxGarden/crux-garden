@@ -558,7 +558,20 @@ async function openFiles(
       for (; i > 0; i = rows[i].parent) if (rows[i].trashed) return true;
       return false;
     }
-    function answer(focus, error) {
+    function pausedLocal() {
+      return (
+        pending &&
+        !pending.cloud &&
+        !pending.uploaded &&
+        visibleUntil === undefined &&
+        (pending.verified ?? 0) < pending.count
+      );
+    }
+    function remainingReview() {
+      if (pausedLocal() && (pending.entries || pending.fileEnds))
+        return pending.job;
+    }
+    function answer(focus, error, native = false) {
       const drive = currentDrive();
       const job = pending || staged;
       return {
@@ -603,6 +616,14 @@ async function openFiles(
               empty: job.empty || 0,
               reconciliation: job.reconciliation,
               started: !!pending,
+              ...(native && pausedLocal()
+                ? {
+                    remainingReview: remainingReview(),
+                    removableSource: ['/run/media/', '/media/', '/mnt/'].some(
+                      (base) => pending.root.startsWith(base),
+                    ),
+                  }
+                : {}),
               previous: job.previous,
               parts: job.parts,
               incoming: job.incoming,
@@ -1144,6 +1165,34 @@ async function openFiles(
       if (msg.op === 'checkDraft') {
         return { revision, draftAllowed: await draftAllowed(msg, msg) };
       }
+      if (msg.op === 'remainingFiles') {
+        const review = remainingReview();
+        if (
+          !msg.browser &&
+          msg.id === root &&
+          msg.revision === revision &&
+          review &&
+          msg.value?.review === review
+        ) {
+          try {
+            return {
+              revision,
+              review,
+              remaining: migration.remainingFiles(
+                dir,
+                pending,
+                msg.value.start,
+              ),
+            };
+          } catch {
+            // Corrupt or unavailable staging must not look like an empty list.
+          }
+        }
+        return {
+          revision,
+          error: 'File list unavailable. Return to the import review.',
+        };
+      }
       if (msg.op === 'checkedCopy') {
         try {
           requireOk(
@@ -1456,7 +1505,7 @@ async function openFiles(
       try {
         result =
           paged && msg.op === 'read'
-            ? answer(root)
+            ? answer(root, undefined, !msg.browser)
             : await edit(msg, signal, rechecking);
       } finally {
         if (paged) dropModel();
@@ -1529,7 +1578,7 @@ async function openFiles(
     async function edit(msg, signal, rechecking, guard, automatic) {
       const scoped = msg.windowed && paged;
       if (!rowIds && !scoped) await refresh(true);
-      if (msg.op === 'read') return answer(root);
+      if (msg.op === 'read') return answer(root, undefined, !msg.browser);
       const provider =
         msg.op === 'inspect'
           ? msg.value?.folder
@@ -2020,7 +2069,7 @@ async function openFiles(
         revision = randomUUID();
         paged = true;
       } else await refresh();
-      const reply = answer(focus, error);
+      const reply = answer(focus, error, !msg.browser);
       if (sourceHint && reply.migration)
         reply.migration.sourceHint = sourceHint;
       return reply;
@@ -2904,7 +2953,7 @@ async function openFiles(
         return { ...branch, detail, revision };
       },
       async browserContext(input) {
-        if (!paged) return request({ op: 'read' });
+        if (!paged) return request({ op: 'read', browser: true });
         try {
           dropModel();
           const ids = [

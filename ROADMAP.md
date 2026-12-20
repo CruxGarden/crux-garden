@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Paused imports.** [Remaining files](apps/home-desktop/README.md#migrate-on-desktop) lists up to five originals awaiting verification at a time, even after restart with the source disconnected. A TV user can [reopen a trusted USB drive](apps/home-desktop/README.md#bring-an-export-to-home) without abandoning the transfer. Resume stays explicit and requires the original folder and contents. A changed mount identity needs fresh review. [Fedora and physical USB checks](os/poc/README.md#qualify-usb-imports) are still open. Keep the [snapshot on hold](ROADMAP.md#first-hardware-journey).
+
 **December 20 · Quieter focus.** [Plasma controls](docs/projects/home/design/README.md) use one brighter, mood-tinted fill for keyboard and remote focus. Keep hover and saved choices quieter. Library covers brighten under the label. Preserve text entry and media seek cues. The common surface also serves the Installer. No installer, merge or release.
 
 **December 20 · Migrate recovery and the Garden backdrop.** Back on a paused import now opens a reversible stop choice. A failed local source check can name the relative file. [Stopped receipts](docs/adr/0107-home-cloud-review.md#local-transfer-receipts) verify a possible last unacknowledged copy. The native Files fallback had covered the forest, including behind Migrate. Fixed and visually checked in the GPU app. Use GPU screenshots to show design. Keep the installer on hold.
