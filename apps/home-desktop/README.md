@@ -560,7 +560,13 @@ pages require a manual retry. Changes and conflicts stay under manual review.
 
 In **Apps → Migrate**, use a folder already accessible on this computer. Extract any delivery archives first. Review the proposed copy and check **Transfer history** after importing. Source folders stay untouched.
 
-On TV, choose a drive or **This computer**. If no eligible drive appears, the picker starts in your home folder. Home can only offer drives already mounted and readable by the TV session. If the drive disappears, reconnect it and choose **Refresh locations**.
+On the experimental OS build, use a trusted FAT or exFAT USB drive dedicated to your exports. Keep the originals elsewhere until you verify the copy.
+
+1. Choose **Find USB drive** in Migrate. Check the label and size, then select **Open read-only**. This makes the volume available to the TV session.
+2. Go **Back to Migrate**. Choose a source below, then select the drive and folder. An already accessible folder also works through **This computer**. If a drive disappears, reconnect it and refresh.
+3. Review the batch, approve the copy and check **Transfer history**. When finished, return to **Find USB drive** and choose **Disconnect** on each volume you opened. Wait for confirmation before unplugging. If the session refuses access or cannot verify the volume, stop and check storage.
+
+This flow still needs a physical Fedora test. System disks, encrypted volumes and drives requiring administrative approval are outside this preview.
 
 Use **Up** and **Down** to select a folder, **Right** to enter it and **Left** to go up. **OK** reviews the selected folder. **Back** cancels. Check the proposed copy before importing.
 
@@ -715,6 +721,8 @@ To keep checking one folder, choose **Copy and watch**, or **Watch folder**
 if there is nothing to copy. Home remembers the folder on this device. It
 checks file metadata at startup and every 15 minutes while running. Checks
 can wait during a transfer. They never trigger a copy.
+
+An incomplete download can trigger **Review changes** even when the only new item is a hidden placeholder. Finish downloading the source, then review again. If a reviewed original goes offline, restore the original before choosing **Resume**. Detection based on allocated blocks is best effort and unavailable on Windows.
 
 Open **Migrate → Review changes** for a fresh content check and confirm
 the copies you want to bring in as a batch. If the folder was replaced,

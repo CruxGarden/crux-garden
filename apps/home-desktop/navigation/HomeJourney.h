@@ -213,6 +213,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (synthetic && options.contains("--check-gyro-actions")) {
             auto *dialog=window->findChild<QObject *>("gyroActionReview");
             if (!dialog) return 240;
+            const auto conversation=chat->property("topicKey").toString();
+            if (conversation.isEmpty() || conversation=="/") return 240;
             const auto submit=[&](const QString &command) {
                 input->setProperty("text",command);
                 return call("submitTurn") && finished();
@@ -229,7 +231,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     if (!details.contains("Iris") || !details.contains("Rose") || !details.contains("Library")) return false;
                     if (command.startsWith("Copy")) capture("GyroBatch.png",24);
                     if (command=="Undo" && details.contains("Iris copy")) capture("GyroBatchUndo.png",24);
-                } else if (cancel) capture("GyroAction.png",24);
+                } else if (cancel) capture(command.startsWith("Restore") ? "GyroRestore.png" : "GyroAction.png",24);
                 else if (command=="Undo") capture("GyroUndo.png",24);
                 if (!cancel && (!press("gyroActionConfirm") || !finished() ||
                     !chat->property("actionStatus").toString().startsWith(command=="Undo" ? "Change undone" : "Change saved"))) return false;
@@ -239,7 +241,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     return false;
                 }
                 return press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();}) &&
-                    window->property("focusReply")==followUp;
+                    chat->property("topicKey")==conversation && window->property("focusReply")==followUp;
             };
             const auto planned=[&] {
                 auto *picker=window->findChild<QObject *>("gyroModelPicker");
@@ -253,6 +255,18 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 return press("gyroActionConfirm") && finished() &&
                     chat->property("actionStatus").toString().contains("Atlas verified 1 item") &&
                     press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();});
+            };
+            // Declining a Restore must leave the note outside the live Atlas.
+            // The refusal belongs in Gyro, with no fallback to a model or Home.
+            const auto stillTrashed=[&] {
+                if (!submit("Locate Water lily in Atlas") || !wait([&]{
+                    return dialog->property("opened").toBool() && control("gyroActionStatus");
+                })) return false;
+                return control("gyroActionStatus")->property("text").toString().startsWith("No exact match") &&
+                    !control("gyroActionConfirm") && !control("gyroActionChoice0") &&
+                    !window->property("mapOpen").toBool() && !nav.privateAtlas() &&
+                    press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();}) &&
+                    window->property("engaged").toBool() && chat->property("topicKey")==conversation;
             };
             if (!change("Create a folder called Pond") ||
                 !change("New note Iris: Look for the first flowers.") ||
@@ -268,30 +282,63 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !change("Edit note Iris: Look for two flowers.") ||
                 !change("Star Iris") || !change("Unstar Iris") ||
                 !change("Rename Iris to Water lily") ||
-                !change("Trash Water lily") || !change("Restore Water lily") ||
+                !change("Trash Water lily") || !stillTrashed() ||
+                !change("Restore Water lily",true) || !stillTrashed() ||
+                !change("Restore Water lily") ||
                 !change("New folder Archive") || !change("Copy Water lily to Archive") ||
                 !change("Rename 'Water lily copy' to Water lily")) return 241;
             // Same title in Pond and Archive. Choosing a parent is separate
             // from approving an edit, and must never require a chat turn.
-            const auto chooseMatch=[&](const QString &command, int index) {
+            const auto chooseMatch=[&](const QString &command, const QString &folder) {
                 if (!submit(command) || !wait([&]{return dialog->property("opened").toBool() &&
                     control("gyroActionChoice0") && control("gyroActionChoice1");}) ||
-                    control("gyroActionConfirm")) return false;
-                if (!index) capture("GyroMatches.png",24);
-                return press(QStringLiteral("gyroActionChoice%1").arg(index)) && finished();
+                    control("gyroActionConfirm") || control("gyroActionChoice2")) return false;
+                // Use the labels on screen, independent of index ordering.
+                const auto label=[&](int i) {
+                    return control(QStringLiteral("gyroActionChoice%1").arg(i))->property("text").toString();
+                };
+                const auto pond=QStringLiteral("Water lily\nFile in “Pond”");
+                const auto archive=QStringLiteral("Water lily\nFile in “Archive”");
+                const int original=label(0)==pond ? 0 : 1;
+                if (label(original)!=pond || label(1-original)!=archive) return false;
+                if (folder=="Archive") capture("GyroMatches.png",24);
+                return press(QStringLiteral("gyroActionChoice%1").arg(folder=="Pond" ? original : 1-original)) && finished();
             };
-            if (!chooseMatch("Rename Water lily to Tulip",0) ||
+            if (!chooseMatch("Rename Water lily to Tulip","Archive") ||
                 !wait([&]{return control("gyroActionConfirm") && !control("gyroActionChoice0");}) ||
                 local.property("proposal").property("name").toString()!="Water lily" ||
+                local.property("proposal").property("folder").toString()!="Archive" ||
                 !press("gyroActionCancel") || !wait([&]{return !chat->property("choosing").toBool();})) return 243;
-            if (!chooseMatch("Show Water lily in Atlas",1) || !wait([&] {
+            const auto route=nav.route();
+            if (!chooseMatch("Show Water lily in Atlas","Pond") || !wait([&] {
                 auto *map=window->findChild<QObject *>("homeMap");
                 return map && window->property("mapOpen").toBool() && !window->property("engaged").toBool() &&
                     nav.privateAtlas() && map->property("available").toBool() &&
+                    map->property("routeProgress").toReal()==1 &&
                     engine.newQObject(map).property("selected").property("title").toString()=="Water lily";
             })) return 242;
             capture("GyroAtlas.png",55);
-            qInfo()<<"Gyro review, cancellation, local planning, verified groups, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas passed";
+            // Follow the restored note's Up result, then use Atlas Back. A
+            // title alone cannot distinguish this return from the other copy.
+            auto map=engine.newQObject(window->findChild<QObject *>("homeMap"));
+            const auto noteId=map.property("currentId").toString();
+            const auto pondId=map.property("selected").property("parentId").toString();
+            const auto up=map.property("results").property(0);
+            if (noteId.isEmpty() || pondId.isEmpty() || up.property("group").toString()!="Up" ||
+                up.property("title").toString()!="Pond" || map.property("selectResult").callWithInstance(map,{up}).isError() ||
+                !wait([&]{return map.property("available").toBool() && map.property("currentId").toString()==pondId &&
+                    control("atlasBack");}) || !press("atlasBack") ||
+                !wait([&]{return map.property("available").toBool() && map.property("currentId").toString()==noteId &&
+                    control("atlasMeta");})) return 248;
+            if (!press("atlasMeta") || !wait([&]{return map.property("detail").property("id").toString()==noteId;}) ||
+                map.property("detail").property("location").toString()!="Pond" ||
+                map.property("detail").property("text").toString()!="Look for two flowers." ||
+                !nav.privateAtlas() || nav.route()!=route) return 249;
+            capture("GyroRestoredNote.png",24);
+            if (!press("atlasClose") || !wait([&]{return !nav.privateAtlas() &&
+                !window->property("mapOpen").toBool() && view.property("headerEnabled").toBool();}) ||
+                nav.route()!=route || chat->property("topicKey")!=conversation) return 250;
+            qInfo()<<"Gyro review, cancellation, local planning, verified groups, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas Back passed";
             return 0;
         }
         // Complete the local handoff without putting search strings or

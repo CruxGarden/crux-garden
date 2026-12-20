@@ -6,6 +6,15 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Qualify USB imports
+
+The [USB helper](usb.py) runs as the unprivileged TV user. The [image dependencies](Containerfile.deps) include UDisks2, PolicyKit and the Python D-Bus bindings. Run `os/poc/check` for synthetic tests without a drive. The remaining checks belong in an isolated installed system once an image is authorized.
+
+1. Keep SELinux enforcing. Use one spare, dedicated virtual USB data disk with an exFAT or FAT volume and generated export files. Leave the boot disk alone. Start with the data disk disconnected.
+2. In **Apps → Migrate → Find USB drive**, confirm no internal volume is offered. Attach the data disk, refresh, then swap it before choosing the stale result. Home must require fresh selection.
+3. Follow the [TV instructions](../../apps/home-desktop/README.md#bring-an-export-to-home). Verify the mount is readable by the TV session under `/run/media/greetd/` with `ro,nosuid,nodev,noexec`. Check folder navigation, Back, approval, interrupted recovery, a repeat scan, receipt and offline opening in Atlas.
+4. Confirm only the volume opened by Home offers **Disconnect**. Test a busy volume, retry after it is idle and check removal. Repeat on physical hardware. Record service or policy denials. Keep the ordinary session permissions intact.
+
 ## Rebuild the source kit
 
 Start in the monorepo root with Node 22, Python 3.11 or 3.12, Git and GNU patch. The kit builder fetches a pinned Plasma UI commit. CI supplies the sequence for the signed update channel. A local build is for testing only.

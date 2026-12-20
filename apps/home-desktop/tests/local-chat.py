@@ -38,6 +38,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(models).encode())
 
     def do_POST(self):
+        self.server.attempts += 1
         size = int(self.headers.get('Content-Length', 0))
         if self.path != '/v1/chat/completions' or not 0 < size < 4096:
             return self.send_error(400)
@@ -127,6 +128,7 @@ if __name__ == '__main__':
         server.documents = args.reply_files
         server.actions = args.actions
         server.plans = 0
+        server.attempts = 0
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             subprocess.run(command, check=True, timeout=90)
@@ -134,6 +136,10 @@ if __name__ == '__main__':
                 raise RuntimeError('Unexpected number of chat turns')
             if server.plans != int(args.actions):
                 raise RuntimeError('Unexpected number of local planning requests')
+            # Count even requests rejected by the fixture. Navigation and
+            # recovery after the two chat turns and one plan must stay local.
+            if args.actions and server.attempts != 3:
+                raise RuntimeError('Unexpected provider request during a Gyro action')
             if server.names:
                 raise RuntimeError('Unexpected number of filename requests')
         finally:

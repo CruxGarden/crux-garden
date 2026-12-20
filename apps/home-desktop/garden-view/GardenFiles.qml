@@ -536,7 +536,7 @@ Item {
     readonly property bool deviceWaiting:dropboxDevice && signingIn
     readonly property bool reviewingDropbox:!!job?.cloud && !reviewingDrive && !reviewingOneDrive
     readonly property bool dropboxPage:visible && !offline && !host.navigator &&
-        ((sheet.visible && dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive) ||
+        ((sheet.visible && dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive && !sheet.showingUsb) ||
          (review.visible && reviewingDropbox))
     onDropboxPageChanged:if (!dropboxPage) abandonDropbox()
     readonly property bool cancelDropboxReady:dropboxCancelling && !busy && !offline && !importing
@@ -2575,17 +2575,24 @@ Item {
         id:sheet; modal:true; focus:true
         property bool showingChecks:false
         property bool showingOneDrive:false
+        property bool showingUsb:false
         readonly property bool showingDropbox:ui.dialog==="Migrate" && ui.deviceWaiting
+        readonly property bool showingOptions:!showingChecks && !showingOneDrive && !showingDropbox && !showingUsb
         function back() {
-            if (showingDropbox) ui.toggleDropbox()
+            if (showingUsb) {
+                showingUsb=false
+                Qt.callLater(()=>focusChoice(findUsbDrive.visible ? findUsbDrive : transferHistory))
+            }
+            else if (showingDropbox) ui.toggleDropbox()
             else if (showingOneDrive && ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
             else if (showingOneDrive) showingOneDrive=false
             else if (showingChecks) showingChecks=false
             else close()
         }
-        closePolicy:showingOneDrive || showingDropbox ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+        closePolicy:showingOneDrive || showingDropbox || showingUsb ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         onAboutToShow:{
             showingChecks=false
+            showingUsb=false
             showingOneDrive=ui.dialog==="Migrate" && ui.oneDriveWaiting
         }
         onOpened: {
@@ -2594,7 +2601,9 @@ Item {
             else if (ui.dialog==="Migrate") focusSource()
         }
         function focusSource() {
-            const target=oneDriveSource.visible ? oneDriveSource : transferHistory
+            focusChoice(oneDriveSource.visible ? oneDriveSource : transferHistory)
+        }
+        function focusChoice(target) {
             if (!opened || !target.visible) return
             target.forceActiveFocus(Qt.TabFocusReason)
             // Resolve both columns before positioning the initial focus.
@@ -2608,6 +2617,10 @@ Item {
             if (!showingOneDrive && opened) Qt.callLater(focusSource)
         }
         onShowingChecksChanged:{
+            optionsView.contentY=0
+            if(opened)checksMotion.replay()
+        }
+        onShowingUsbChanged:{
             optionsView.contentY=0
             if(opened)checksMotion.replay()
         }
@@ -2627,7 +2640,7 @@ Item {
             }
         }
         readonly property bool cloudOptions:ui.dialog==="Migrate" && (!!ui.oneDriveState || !!ui.driveState || !!ui.dropboxState || ui.driveConnected || ui.dropboxConnected)
-        readonly property bool split:ui.dialog==="Migrate" && !showingOneDrive && !showingDropbox && ui.width>=640
+        readonly property bool split:ui.dialog==="Migrate" && !showingOneDrive && !showingDropbox && !showingUsb && ui.width>=640
         width:Math.min(split?680:ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
@@ -2646,7 +2659,62 @@ Item {
                 SourceLabel {
                     service:sheet.showingDropbox?"dropbox":sheet.showingOneDrive?"onedrive":""
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
-                    text:sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                    text:sheet.showingUsb?"USB drives":sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                }
+                Column {
+                    id:usbPage
+                    visible:sheet.visible && sheet.showingUsb
+                    width:parent.width; spacing:8
+                    readonly property bool available:visible && television && !!fileSession?.usbAvailable
+                    readonly property bool working:available && !!fileSession?.usbBusy
+                    // Keep focus on a stable control while the service replaces
+                    // the list. A new result must never inherit a drive action.
+                    function scan() {
+                        sheet.focusChoice(usbRefresh)
+                        if (available && !working) fileSession.scanUsb()
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap
+                        text:"Use a trusted FAT or exFAT drive dedicated to your exports. Home opens it read-only."
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        text:"Return to Migrate to choose a source and folder. Nothing copies until you approve. Come back here to disconnect drives opened in Home."
+                    }
+                    Btn {
+                        id:usbRefresh; objectName:"usbRefresh"
+                        width:parent.width; quiet:true
+                        text:usbPage.working?fileSession?.usbMessage:"Refresh drives"
+                        onClicked:usbPage.scan()
+                    }
+                    Ink {
+                        objectName:"usbMessage"
+                        width:parent.width; wrapMode:Text.Wrap; elide:Text.ElideNone
+                        visible:!!text
+                        text:!usbPage.available?"USB access is unavailable.":usbPage.working?"":
+                            fileSession?.usbMessage || (usbDrives.count?"":"No supported drive found. Connect a drive and refresh.")
+                    }
+                    Repeater {
+                        id:usbDrives
+                        model:usbPage.available && !usbPage.working ? (fileSession?.usbList || []) : []
+                        delegate:Btn {
+                            id:driveChoice
+                            required property int index
+                            required property var modelData
+                            objectName:"usbDrive"+index
+                            width:parent.width; height:Math.max(44,contentItem.implicitHeight+16)
+                            text:modelData.name+"\n"+(modelData.opened?"Disconnect":"Open read-only")
+                            contentItem:Ink {
+                                text:driveChoice.text; wrapMode:Text.Wrap; elide:Text.ElideNone
+                                horizontalAlignment:Text.AlignHCenter
+                            }
+                            onClicked:{
+                                if (!usbPage.available || usbPage.working) return
+                                sheet.focusChoice(usbRefresh)
+                                fileSession.changeUsb(modelData.key)
+                            }
+                        }
+                    }
                 }
                 DropboxPanel {
                     id:dropboxAccount; owner:ui; width:parent.width
@@ -2704,7 +2772,7 @@ Item {
                     }
                 }
                 Column {
-                    visible:ui.dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive && !sheet.showingDropbox
+                    visible:ui.dialog==="Migrate" && sheet.showingOptions
                     width:parent.width; spacing:5; bottomPadding:8
                     Ink {
                         visible:!!ui.watchedFolder
@@ -2841,7 +2909,7 @@ Item {
                     }
                 }
                 Flow {
-                    visible:!sheet.showingChecks && !sheet.showingOneDrive && !sheet.showingDropbox
+                    visible:sheet.showingOptions
                     width:parent.width; spacing:14
                     readonly property real groupWidth:sheet.split ? (width-spacing)/2 : width
                     Column {
@@ -2925,6 +2993,16 @@ Item {
                             width:parent.width; topPadding:sheet.cloudOptions?9:0
                             text:"Downloaded folders"
                         }
+                        Btn {
+                            id:findUsbDrive; objectName:"findUsbDrive"
+                            visible:ui.dialog==="Migrate" && television && !!fileSession?.usbAvailable
+                            enabled:!ui.busy && !ui.offline
+                            width:parent.width; text:"Find USB drive"
+                            onClicked:{
+                                sheet.showingUsb=true
+                                usbPage.scan()
+                            }
+                        }
                         Ink {
                             width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                             text:"Choose an extracted Takeout folder or downloaded iCloud originals."+
@@ -2964,11 +3042,16 @@ Item {
                     }
                 }
                 Btn {
-                    objectName:sheet.showingOneDrive?"oneDriveBack":"sourceChecksBack"
+                    objectName:sheet.showingUsb?"usbBack":sheet.showingOneDrive?"oneDriveBack":"sourceChecksBack"
                     visible:!sheet.showingDropbox && (!sheet.showingOneDrive || !ui.oneDriveWaiting)
                     enabled:!sheet.showingOneDrive || !ui.busy
-                    text:sheet.showingChecks || sheet.showingOneDrive?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
+                    text:sheet.showingChecks || sheet.showingOneDrive || sheet.showingUsb?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
                     width:parent.width; quiet:true
+                    // A scan can finish while Back has focus, pushing it below the viewport.
+                    onYChanged:if (sheet.showingUsb && activeFocus) Qt.callLater(function(){
+                        if (sheet.showingUsb && activeFocus)
+                            optionsView.contentY=Math.max(0,y+height-optionsView.height)
+                    })
                     onClicked:sheet.back()
                 }
             }

@@ -358,3 +358,41 @@ test(
     await inspect('parts', root, /offline/);
   },
 );
+
+for (const kind of [
+  'takeout',
+  'drive-export',
+  'icloud-photos',
+  'icloud-drive',
+  'parts',
+]) {
+  test(
+    kind + ' rechecks resident data before creating folders on Copy and Resume',
+    async (t) => {
+      if (process.platform === 'win32')
+        return t.skip('No allocated block count');
+      const { send, source, inspect } = await fixture(t);
+      const before = await send('read');
+      const bytes = Buffer.alloc(128 * 1024);
+      const root = source({ '01/atmosphere.jpg': bytes, '02/sea.jpg': 'sea' });
+      const file = join(root, '01/atmosphere.jpg');
+      if (fs.statSync(file).blocks === 0)
+        return t.skip('Zeroes always sparse here');
+      assert.equal((await inspect(kind, root)).migration.count, 2);
+      fs.truncateSync(file, 0);
+      fs.truncateSync(file, bytes.length);
+      if (fs.statSync(file).blocks !== 0) return t.skip('No sparse files here');
+      for (let i = 0; i < 2; i++) {
+        const paused = await send('migrate', undefined, /may be offline/, true);
+        assert.equal(paused.migration.completed, 0);
+        assert.deepEqual(paused.rows, before.rows);
+      }
+      fs.writeFileSync(file, bytes);
+      await send('migrate');
+      assert.equal(
+        (await send('transferHistory', { index: 0 })).receipt.verified,
+        2,
+      );
+    },
+  );
+}

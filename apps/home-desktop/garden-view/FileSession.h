@@ -9,6 +9,9 @@
 #include <QFileInfo>
 #include <QLockFile>
 #include <QProcess>
+#include <QTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QStandardPaths>
 #include <QJsonObject>
 #include "GyroPdf.h"
@@ -87,6 +90,49 @@ class FileSession final : public QObject {
         modelConnected=value;
         onlineModel=online;
         emit modelChanged();
+    }
+    // Drive operations are a local TV affordance, outside the browser,
+    // paired device and inference APIs. Never accept a device or path.
+    Q_PROPERTY(bool usbAvailable READ usbAvailable CONSTANT)
+    Q_PROPERTY(bool usbBusy READ usbBusy NOTIFY usbChanged)
+    Q_PROPERTY(QVariantList usbList READ usbList NOTIFY usbChanged)
+    Q_PROPERTY(QString usbMessage READ usbMessage NOTIFY usbChanged)
+    QProcess *usbProcess=nullptr;
+    QVariantList drives;
+    QString driveStatus;
+    void runUsb(const QString &choice) {
+        if (!usbAvailable() || usbProcess || importing) return;
+        auto *proc=new QProcess(this);
+        usbProcess=proc;
+        drives.clear();
+        driveStatus=choice.isEmpty()?"Looking for USB drives…":"Checking the selected drive…";
+        emit usbChanged();
+        auto done=[this,proc](bool success){
+            if (usbProcess!=proc) return;
+            usbProcess=nullptr;
+            const auto output=proc->readAllStandardOutput();
+            proc->deleteLater();
+            if (success && output.size()<=32768) {
+                const auto result=QJsonDocument::fromJson(output).object();
+                drives=result.value("drives").toArray().toVariantList();
+                driveStatus=result.value("message").toString();
+            }
+            if (!success || (drives.isEmpty() && driveStatus.isEmpty()))
+                driveStatus="Storage is unavailable. Check the drive and refresh.";
+            emit usbChanged();
+        };
+        connect(proc,&QProcess::finished,this,[done](int code,QProcess::ExitStatus status){
+            done(status==QProcess::NormalExit && code==0);
+        });
+        connect(proc,&QProcess::errorOccurred,this,[done](QProcess::ProcessError problem){
+            if (problem==QProcess::FailedToStart) done(false);
+        });
+        QTimer::singleShot(40000,proc,[proc]{
+            if (proc->state()!=QProcess::NotRunning) proc->kill();
+        });
+        proc->start("/usr/bin/python3",{"-I","-B","/usr/libexec/crux-home/usb.py"});
+        if (!choice.isEmpty()) proc->write(choice.toLatin1());
+        proc->closeWriteChannel();
     }
     Q_PROPERTY(bool cloudAvailable READ cloudAvailable CONSTANT)
     Q_PROPERTY(bool deviceCloud READ deviceCloud CONSTANT)
@@ -280,6 +326,27 @@ public:
 #else
         return !browserUrl.isEmpty();
 #endif
+    }
+    bool usbAvailable() const {
+#if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+        return qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
+               QFileInfo("/usr/libexec/crux-home/usb.py").isFile();
+#else
+        return false;
+#endif
+    }
+    bool usbBusy() const { return usbProcess!=nullptr; }
+    QVariantList usbList() const { return drives; }
+    QString usbMessage() const { return driveStatus; }
+    Q_INVOKABLE void scanUsb() { runUsb({}); }
+    Q_INVOKABLE void changeUsb(const QString &key) {
+        if (key.size()!=64 || usbBusy() || importing || pending) return;
+        for (const auto &drive:std::as_const(drives)) {
+            if (drive.toMap().value("key").toString()==key) {
+                runUsb(key);
+                return;
+            }
+        }
     }
     Q_INVOKABLE QVariantList exportVolumes() { return exportPicker.list(); }
     Q_INVOKABLE QString exportRoot(const QString &key) const { return exportPicker.root(key); }
@@ -522,6 +589,7 @@ public:
         return child.write(data)==data.size();
     }
 signals:
+    void usbChanged();
 #ifdef HOME_GARDEN_TRIAL
     void shelfSent();
     void shelfReceived();

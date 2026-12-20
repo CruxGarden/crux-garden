@@ -57,9 +57,18 @@ async function folderFingerprint(root, name) {
   return digest.digest('hex');
 }
 
-async function checkSource(root, file, reviewing = false) {
+function requireResident(job, file, stat) {
+  // A local original can become cloud-only between Review, Copy and Resume.
+  // Provider downloads have their own verified physical staging file.
+  if (job.exportMode || job.parts || (file.incoming && !file.physical))
+    checkDownloadFile(stat);
+}
+
+async function checkSource(job, file, reviewing = false) {
+  const { root } = job;
   if (!file?.folders)
     throw Error('Keep completed copies and review the source again.');
+  let stat;
   try {
     const source = await checkedPath(root, file.path);
     const physical = file.physical ?? file.incoming;
@@ -69,17 +78,17 @@ async function checkSource(root, file, reviewing = false) {
         (await incoming.identity(root, true)) !== physical.source)
     )
       throw Error();
-    if (
-      (await folderFingerprint(root, file.path)) !== file.folders ||
-      !(await fs.promises.lstat(source)).isFile()
-    )
+    if ((await folderFingerprint(root, file.path)) !== file.folders)
       throw Error();
+    stat = await fs.promises.lstat(source);
+    if (!stat.isFile()) throw Error();
   } catch {
     if (reviewing) throw Error('Source changed. Choose the files again.');
     throw Error(
       'Restore the original folder and files, then choose Resume. Or keep completed copies and review the source again.',
     );
   }
+  requireResident(job, file, stat);
 }
 
 // These are explicit local choices, never provider identities. Keep the same
@@ -92,6 +101,19 @@ const downloadedFolders = new Map([
 ]);
 const photoOriginal =
   /\.(?:jpe?g|heic|heif|webp|png|gif|avif|tiff?|bmp|dng|raw|cr[23]|nef|arw|raf|orf|rw2|mov|mp4|m4v|avi|webm|mkv|mpg|mpeg|mts|m2ts|3gp|wmv)$/i;
+
+// An incomplete download during a metadata poll should prompt Review changes.
+// The manual review reports the specific error before opening the file.
+function readyForReview(check, value, monitor) {
+  try {
+    check(value);
+    return true;
+  } catch (error) {
+    if (!monitor?.poll) throw error;
+    monitor.incomplete = true;
+    return false;
+  }
+}
 
 // Review one directory at a time. Collision keys are local to each parent.
 // Keep the archive and explicit selection limits in the shared engine intact.
@@ -106,7 +128,11 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
     if (monitor && ++monitor.entries > 500000)
       throw Error('Too many entries to monitor.');
     // An iCloud placeholder can be hidden even alongside visible files.
-    if (job.exportMode) checkDownloadName(part);
+    if (
+      (job.exportMode || monitor) &&
+      !readyForReview(checkDownloadName, part, monitor)
+    )
+      return;
     if (part.startsWith('.')) {
       job.excluded++;
       continue;
@@ -121,10 +147,15 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
     if (stat.isDirectory()) {
       const count = job.visited ?? job.count;
       yield* walk(root, job, name + '/', stable, monitor);
+      if (monitor?.incomplete) return;
       if (count === (job.visited ?? job.count))
         job.empty = (job.empty || 0) + 1;
     } else if (stat.isFile()) {
-      if (job.exportMode) checkDownloadFile(stat);
+      if (
+        (job.exportMode || monitor) &&
+        !readyForReview(checkDownloadFile, stat, monitor)
+      )
+        return;
       monitor?.hash.update(
         JSON.stringify([
           name,
@@ -298,12 +329,12 @@ async function plan(profile, job, stage, store, service, starts) {
   return context;
 }
 
-async function annotate(root, file, linkBudget) {
+async function annotate(job, file, linkBudget) {
   const logical = file.logical ?? file.path;
   if (!file.ambiguous && exportsInfo.possible(logical)) {
     file.context = exportsInfo.parse(
       { path: logical },
-      file.size <= 128 * 1024 ? await readReviewed(root, file) : null,
+      file.size <= 128 * 1024 ? await readReviewed(job, file) : null,
     );
     if (file.context?.tracks) {
       const cost = Buffer.byteLength(JSON.stringify(file.context.tracks));
@@ -341,6 +372,7 @@ async function inspect(
   const driveExport = folder === 'drive-export';
   const isExport = combined || folder === 'export' || downloaded;
   const checking = folder === 'incoming';
+  const localUpdates = checking && !remote;
   const reviewLimit = isExport || checking ? capacity : limit;
   if (
     !Number.isSafeInteger(limit) ||
@@ -391,14 +423,15 @@ async function inspect(
     names: [],
     length: 0,
   };
-  if (downloaded || combined) {
+  if (downloaded || combined || localUpdates) {
     for (const part of root.split(path.sep)) checkDownloadName(part);
   }
   if (downloaded) job.exportMode = folder;
   let foundMedia = false;
   let linkBudget = 8 * 1024 * 1024;
-  const monitor =
-    checking && !remote ? { hash: createHash('sha256'), entries: 0 } : null;
+  const monitor = localUpdates
+    ? { hash: createHash('sha256'), entries: 0 }
+    : null;
   const files = remote
     ? remote.items
     : combined
@@ -454,13 +487,13 @@ async function inspect(
         f.size > 256 * 1024 ** 3
       )
         throw Error('Choose files up to 256 GiB each.');
-      // Parts can contain ordinary ZIPs and sidecars. Match delivery names
-      // before any collision renames, even inside nested part folders.
+      // Parts and local update folders can contain ordinary ZIPs and
+      // sidecars. Match delivery names before any collision renames.
       if (
         (photos && /\.(?:zip|tgz|tar|tar\.gz)$/i.test(f.path)) ||
-        ((driveExport || combined) &&
+        ((driveExport || combined || localUpdates) &&
           /^(?:takeout|drive-download)-[^/]*\.(?:zip|tgz|tar\.gz)$/i.test(
-            combined ? path.posix.basename(f.path) : f.path,
+            driveExport ? f.path : path.posix.basename(f.path),
           ))
       )
         throw Error(
@@ -468,7 +501,7 @@ async function inspect(
             ? 'Extract the archives first. Keep each part in its own folder.'
             : 'Extract the archives first. For multiple parts, use Choose split export.',
         );
-      if (driveExport || combined) {
+      if (driveExport || combined || localUpdates) {
         if (driveExport && /^archive_browser\.html$/i.test(f.path))
           throw Error(
             'Choose the Drive folder inside the extracted Takeout export.',
@@ -482,7 +515,7 @@ async function inspect(
             'This folder contains a Drive link. Export the document from Google Drive and choose a folder of downloaded files.',
           );
       }
-      if ((photos || combined) && photoOriginal.test(f.path)) {
+      if ((photos || combined || localUpdates) && photoOriginal.test(f.path)) {
         if (!f.size)
           throw Error(
             'A photo or video is empty. Download the original and try again.',
@@ -526,7 +559,7 @@ async function inspect(
           f.size > streamLimit
             ? await hashStream(source, f.size, service)
             : await hashFile(source, idle);
-        await checkSource(root, file, true);
+        await checkSource(job, file, true);
       }
       if (updates) {
         if (job.visited % pageSize === 0) progress(job.visited, 0);
@@ -576,7 +609,7 @@ async function inspect(
         next.overlap.add(file.sha256);
       }
       if (!remote) {
-        linkBudget = await annotate(root, file, linkBudget);
+        linkBudget = await annotate(job, file, linkBudget);
         if (file.context?.tracks && !stage) stage = staging(profile, job);
       }
       entries.push({
@@ -679,7 +712,8 @@ function cleanup(dir, job) {
   const stage = staging(dir, job);
   fs.rmSync(stage, { recursive: true, force: true });
 }
-async function readReviewed(root, file) {
+async function readReviewed(job, file) {
+  const { root } = job;
   // The complete reviewed file fits the per-file bound. Read only
   // that many bytes through a no-follow descriptor. The store already
   // stages, flushes and atomically publishes the content-addressed copy.
@@ -690,6 +724,7 @@ async function readReviewed(root, file) {
   try {
     const bytes = Buffer.alloc(file.size);
     const stat = fs.fstatSync(fd);
+    requireResident(job, file, stat);
     if (
       !stat.isFile() ||
       stat.size !== file.size ||
@@ -697,7 +732,7 @@ async function readReviewed(root, file) {
       digest(bytes) !== file.sha256
     )
       throw Error('The source changed. Review it again.');
-    await checkSource(root, file);
+    await checkSource(job, file);
     return bytes;
   } finally {
     fs.closeSync(fd);
@@ -765,8 +800,8 @@ async function prepareCloud(job, dir, stage, client, service, signal) {
       };
       file.modified = (await fs.promises.lstat(source)).mtimeMs;
       file.folders = await folderFingerprint(job.root, file.path);
-      await checkSource(job.root, file, true);
-      linkBudget = await annotate(job.root, file, linkBudget);
+      await checkSource(job, file, true);
+      linkBudget = await annotate(job, file, linkBudget);
     }
     hashes.push(save('ready-page-' + hashes.length, page));
   }
@@ -1190,7 +1225,7 @@ async function transfer({
           file || page.slice(position + 1).find((e) => e.file)?.file;
         if (!file && nextFile?.change)
           await incoming.recheck(db, scope, job, nextFile);
-        await checkSource(job.root, nextFile);
+        await checkSource(job, nextFile);
         const input = {
           ...scope,
           id,
@@ -1204,11 +1239,11 @@ async function transfer({
             const source = await checkedPath(job.root, file.path);
             if (!(await store.streamIn(source, file, stage, service, signal)))
               return false;
-            await checkSource(job.root, file);
+            await checkSource(job, file);
             input.initialFiles = [put('original', undefined, file)];
           } else
             input.initialFiles = [
-              put('original', await readReviewed(job.root, file)),
+              put('original', await readReviewed(job, file)),
             ];
           input.description =
             title + '   ·   ' + file.size.toLocaleString('en-US') + ' bytes';
@@ -1326,11 +1361,16 @@ async function transfer({
 }
 function folderWatch(db, scope, settings) {
   return incoming.watcher(db, scope, settings, async (root, signal) => {
-    const monitor = { hash: createHash('sha256'), entries: 0, signal };
+    const monitor = {
+      hash: createHash('sha256'),
+      entries: 0,
+      signal,
+      poll: true,
+    };
     for await (const _ of walk(root, { excluded: 0 }, '', true, monitor)) {
       // walk feeds the same metadata digest used by a manual review.
     }
-    return monitor.hash.digest('hex');
+    return monitor.incomplete ? null : monitor.hash.digest('hex');
   });
 }
 async function inspectCloud(
