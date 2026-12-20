@@ -925,28 +925,28 @@ async function openFiles(
       return { ...job.issues[index], index, total: job.issues.length };
     }
     let checked;
+    // Check the original even if a recovered copy is destined elsewhere.
+    async function draftAllowed(msg, source) {
+      if (
+        !shell ||
+        !msg.windowed ||
+        msg.browser ||
+        msg.revision !== revision ||
+        typeof source?.id !== 'string' ||
+        typeof source.editing !== 'boolean'
+      )
+        return false;
+      const record = await (await projection()).detail(source.id);
+      if (!record) return false;
+      const rights = shell.capabilities(record.id, record.garden);
+      return source.editing
+        ? !!record.note && rights.modifiable
+        : rights.canCreate;
+    }
     async function request(msg, signal) {
-      // Draft text stays in Qt. Recheck the original identity on demand,
-      // including reachable ancestry, current scope and installation roles.
+      // The review request carries identity only. Text stays in Qt.
       if (msg.op === 'checkDraft') {
-        let draftAllowed = false;
-        if (
-          shell &&
-          msg.windowed &&
-          !msg.browser &&
-          msg.revision === revision &&
-          typeof msg.id === 'string' &&
-          typeof msg.editing === 'boolean'
-        ) {
-          const record = await (await projection()).detail(msg.id);
-          if (record) {
-            const rights = shell.capabilities(record.id, record.garden);
-            draftAllowed = msg.editing
-              ? !!record.note && rights.modifiable
-              : rights.canCreate;
-          }
-        }
-        return { revision, draftAllowed };
+        return { revision, draftAllowed: await draftAllowed(msg, msg) };
       }
       if (msg.op === 'checkedCopy') {
         try {
@@ -1260,6 +1260,14 @@ async function openFiles(
           msg.revision === revision,
           'Files changed. Check the result before trying again.',
         );
+        if (msg.draftSource !== undefined) {
+          requireOk(
+            msg.op === 'create' &&
+              msg.value?.garden === false &&
+              (await draftAllowed(msg, msg.draftSource)),
+            'Draft unavailable. Check access to the original note or folder.',
+          );
+        }
         if (msg.op === 'cloudCheck') {
           const provider = msg.value?.provider;
           requireOk(

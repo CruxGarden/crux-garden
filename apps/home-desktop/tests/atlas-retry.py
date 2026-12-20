@@ -85,7 +85,7 @@ def main():
         subprocess.run(['cmake', '--install', build, '--prefix', dest], check=True)
         exe = dest / ('Crux Garden Home.app/Contents/MacOS/Crux Garden Home'
                       if sys.platform == 'darwin' else 'bin/crux-home')
-        for scenario in ('rename', 'unsent', 'disconnected', 'committed', 'conflict'):
+        for scenario in ('rename', 'unsent', 'disconnected', 'committed', 'conflict', 'interrupted', 'revoked', 'stale'):
             for still in (False, True):
                 if not pinned.exists():
                     clone(args.trial.resolve(), base).rename(pinned)

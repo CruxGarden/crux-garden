@@ -342,8 +342,11 @@ If the Files service stops in desktop Home, keep the app open. Go back and
 choose **Retry**. If you were writing a Note, check the original first.
 In the folder where you want a copy, choose **Add → Recover note**.
 Review the text and choose **Save a copy** or confirm **Discard draft**.
-Recovery needs access to the original Note or folder. The draft stays in
-memory only until you quit. Quitting or restarting the app loses it.
+Recovery needs access to the original Note or folder. If the library changes
+during review, the editor closes and keeps your edits in memory. Choose
+**Recover note** again to check access. If someone moved the original to
+Trash, restore it first. A second service interruption also keeps your edits
+as long as you leave Home open. Quitting or restarting the app loses them.
 
 For other actions, check the destination and Trash before trying again. The database
 may have committed the entire group before Home got the reply. Home reads
@@ -679,7 +682,7 @@ python3 apps/home-desktop/tests/atlas-retry.py "$trial" "$out/kit/src"
 
 The driver uses separate disposable copies. It suppresses the acknowledgement of a rename, stops that copy’s owner and substitutes a different Home while Qt holds the lock. Retry must discard the old Files and Atlas views, history and labels, reject the replacement and offer no browser link. After the original copy returns, Retry must show the revised title on the same file ID and send only one rename across the entire test.
 
-The [Note checks](tests/AtlasNotes.h) cover an open unsent draft, Save on a disconnected pipe, a committed edit with a lost reply and a competing edit through the local browser API. Each case rejects the substituted profile, then checks the original, editor, clipboard and write count before and after an explicit copy. The driver runs each case and the rename on independent fixtures with both motion settings.
+The [Note checks](tests/AtlasNotes.h) cover an open unsent draft, Save on a disconnected pipe, a committed edit with a lost reply and a competing edit through the local browser API. The driver also interrupts a second edit during recovery and moves the original to Trash from the browser. One case holds back the notification until Save so the service must reject the stale copy. Check that both editor fields clear, recovery stays unavailable until restoration and only an explicit copy creates a Note. Each case checks the substituted profile, original, editor, clipboard and write count. The driver uses independent fixtures for both motion settings.
 
 Swap reports include whether the window was active throughout the measured interval. Keep runs that lost focus separate from focused measurements. Offscreen checks exercise input and state only.
 
@@ -733,6 +736,8 @@ For extended stress checks, continue in ascending order with 3200000, 6400000 an
 During preparation, the private Qt pipe can still open Home, Apps and Library between [owner batches](../../docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild). Wait for a complete branch before inspecting Atlas or editing.
 
 The optional `--atlas-after-startup` logs a missed opening deadline and keeps checking for recovery. A successful exit in that mode only says the later interactions completed. Omit it to fail on the initial deadline. The standard check begins after 1.8 seconds of display warmup. The normal 10-second navigation timeout extends to five minutes only during an explicit index preparation signal from the local owner. The trial logs the time to the notice and the time to a usable branch separately. Exits 115 and 116 can indicate an obscured window with no frame swaps. Check the log and rerun that size before expanding.
+
+Add `--compound-search` for [title and type together](../../docs/projects/home/import-readiness.md#title-and-type-together). It compares the first 24 IDs across Atlas and Files, verifies totals and checks a result in the other pane within the original research folder.
 
 Add `--scope-search` to the `node --jitless` command to compare title, CSV type and modification year across the whole collection and inside the original 10K research folder. Each of ten samples starts after an unrelated query clears the last result. Timing excludes that reset. This exercises the authorized owner with warm indexes. Keep the [first visible result measurement](../../docs/projects/home/import-readiness.md#time-to-the-first-search-result) separate.
 

@@ -168,9 +168,11 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             if (!stop || !args.contains("--ai-off") || !marker.open(QIODevice::ReadOnly) ||
                 marker.read(32)!="Expeditions 100K\n") return 212;
         }
+        bool checkReplacement=replace;
         const auto retry=[&](QObject *atlas,QObject *manager) {
             QPointer<QObject> previousAtlas(atlas),previousFiles(manager);
-            if (replace) {
+            if (checkReplacement) {
+                checkReplacement=false;
                 // The harness substitutes only closed scratch databases, leaving
                 // the Qt lock in place. No path override in the app.
                 qInfo()<<"Ready for replacement profile";

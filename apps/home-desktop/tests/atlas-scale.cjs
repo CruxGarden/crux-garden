@@ -268,6 +268,60 @@ async function run() {
         assert.deepEqual(returned, shelf);
       }
     }
+    if (process.argv.includes('--compound-search')) {
+      // Force each pane and Files to replace the previous result. Measure
+      // the first usable page independently from any deferred exact total.
+      const files = async (query) =>
+        (
+          await owner.request({
+            op: 'read',
+            windowed: true,
+            revision: home.revision,
+            shelf: { id: wide.id, query },
+          })
+        ).shelf;
+      const reset = 'unrelated benchmark type:file';
+      for (const [label, query, total] of [
+        ['broad', 'First light type:file', 9000 * copies],
+        ['single', 'Specimen 9999 type:file', 1],
+      ]) {
+        const first = await bench(
+          'compound-' + label + '-atlas',
+          5,
+          () => map({ query, firstRows: true }),
+          () => map({ query: reset }),
+        );
+        assert.equal(first.hits.items.length, Math.min(24, total));
+        const exact = await map({ query });
+        assert.equal(exact.hits.total, total);
+        assert.deepEqual(first.hits.items, exact.hits.items);
+        const shelf = await bench(
+          'compound-' + label + '-files',
+          5,
+          () => files(query),
+          () => files(reset),
+        );
+        assert.equal(shelf.total, total);
+        assert.deepEqual(
+          shelf.ids.slice(0, 24),
+          exact.hits.items.map((item) => item.id),
+        );
+      }
+      const scoped = await bench(
+        'compound-single-here',
+        5,
+        () =>
+          map({
+            query: 'Specimen 9999 type:file',
+            within: wide.id,
+            secondPane: true,
+          }),
+        () => map({ query: reset, secondPane: true }),
+      );
+      assert.equal(scoped.hits.within, wide.id);
+      assert.equal(scoped.hits.total, 1);
+      assert.equal(scoped.hits.items[0].id, leaf.id);
+    }
     if (process.argv.includes('--scope-search')) {
       // Alternate away from the measured term to evict only the last result.
       // Reuse the loaded owner, SQLite indexes and OS filesystem cache.

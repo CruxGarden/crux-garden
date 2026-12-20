@@ -30,6 +30,8 @@ The fingerprint detects accidental replacement. It grants no access and cannot d
 
 Qt retains changed Note drafts and unconfirmed Note saves in memory for this desktop session only. Retry itself displays no draft. When someone requests recovery, Qt sends the current revision and original Note or destination folder ID to the owner with the operation type. The owner checks visibility and current editing or creation rights before Qt reveals the draft. The private check never includes its title or body. The browser cannot request it.
 
+The original identity and operation stay with the draft across repeated interruptions. Changing the destination or editing a recovered title cannot rebind it. When the browser reports a library change during review, Qt clears the editor, retains the latest text in memory and requires another access check. Saving a copy carries the original identity as well as the destination. The owner checks both at the current revision. A rejected save must not reopen stale text.
+
 The owner may already have saved the Note or accepted a competing edit. Offer the retained text as a new Note in the chosen folder. Saving the copy is a separate, revision-checked action. Retire the draft after a successful reply, explicit discard or exit. Never write it to the clipboard automatically. A full app crash or quit loses unsaved text.
 
 ## Private navigation in Qt

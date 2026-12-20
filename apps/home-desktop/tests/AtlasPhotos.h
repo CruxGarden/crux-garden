@@ -375,10 +375,17 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         };
         if (!click(pane,"showInFolder") || !until([&]{return shelf->hasActiveFocus();}) ||
             !mutate("move",byId(photo),0) || !click(manager,"filesBack") || !until(inspecting)) return 121;
+        const auto prior=right.property("position").callWithInstance(right);
+        if (prior.property("anchor").toString()!=photo) return 132;
         if (right.property("detail").property("parent").toString()!=rows.property(0).property("id").toString() ||
             !click(pane,"showInFolder") || !until([&]{return shelf->hasActiveFocus() && shelf->property("currentIndex").toInt()>=0 &&
                 rowAt(shelf->property("currentIndex").toInt()).property("id").toString()==photo;})) return 122;
-        if (!mutate("trash",byId(photo),QJSValue::NullValue) || !click(manager,"filesBack") ||
+        // Lose the selected attachment while its owner is collapsed into
+        // tabs. The old filename still exists under a different identity.
+        window->resize(960,640);
+        spin(600);
+        if (workspace.property("divided").toBool() || !mutate("trash",byId(photo),QJSValue::NullValue) ||
+            !click(manager,"filesBack") ||
             !until([&]{return view.property("mapOpen").toBool() && right.property("available").toBool() &&
                 right.property("currentId").toString()==conversation && links->hasActiveFocus();})) return 123;
         spin(400);
@@ -386,6 +393,27 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         const auto remaining=right.property("results");
         for (int i=0;i<remaining.property("length").toInt();i++)
             if (right.property("rowId").callWithInstance(right,{remaining.property(i)}).toString()==photo) return 125;
+        auto fallback=prior.property("next").toString();
+        if (fallback.isEmpty()) fallback=prior.property("previous").toString();
+        auto selected=[&]{return right.property("anchorAt").callWithInstance(right,
+            {links->property("currentIndex").toInt()}).toString();};
+        const auto safeReturn=[&]{
+            return links->hasActiveFocus() && workspace.property("activeIndex").toInt()==1 &&
+                map.property("currentId").toString()==original && right.property("currentId").toString()==conversation &&
+                !fallback.isEmpty() && fallback!=next && selected()==fallback &&
+                right.property("detail").property("id").toString()==fallback;
+        };
+        if (!until(safeReturn)) return 129;
+        window->resize(1600,920);
+        spin(600);
+        if (!workspace.property("divided").toBool() || !safeReturn()) return 130;
+        const int index=links->property("currentIndex").toInt();
+        const int delta=index>0 ? -1 : 1;
+        key(delta<0?Qt::Key_Up:Qt::Key_Down);
+        if (!until([&]{return links->hasActiveFocus() && links->property("currentIndex").toInt()==index+delta &&
+                !selected().isEmpty() && selected()!=photo && selected()!=next &&
+                right.property("detail").property("id").toString()==selected();})) return 131;
+        qInfo()<<"Missing selection recovered by neighbor ID across tabs and split, next key passed";
         qInfo()<<"Folder, Up, Home, Back, move and removed attachment passed";
         right.property("dismissed").callWithInstance(right);
         spin(750);

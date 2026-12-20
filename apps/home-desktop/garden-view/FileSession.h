@@ -155,7 +155,8 @@ public:
     int draftCount() const { return browserUrl.isEmpty() ? 0 : int(drafts.size()); }
     Q_INVOKABLE bool keepDraft(int slot, QString source, bool editing, QString title, QString text) {
         if (expectedProfile.isEmpty() || source.isEmpty()) return false;
-        if (slot>=0 && slot<drafts.size()) {
+        if (slot>=drafts.size()) return false;
+        if (slot>=0) {
             // A second failure while reviewing must retain the original
             // identity for the next permission check.
             drafts[slot].title=title;
@@ -284,6 +285,13 @@ public:
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
         if (importing && op!="read" && op!="preview" && op!="edit") return false;
+        if (request.contains("recoverySlot")) {
+            bool valid=false;
+            const auto slot=request.take("recoverySlot").toInt(&valid);
+            if (op!="create" || !valid || slot<0 || slot>=draftCount()) return false;
+            const auto &draft=drafts.at(slot);
+            request.insert("draftSource",QVariantMap{{"id",draft.source},{"editing",draft.editing}});
+        }
         const bool background=op=="inspect" || op=="migrate";
         if (background) request.insert("background",true);
         request.insert("windowed",true);

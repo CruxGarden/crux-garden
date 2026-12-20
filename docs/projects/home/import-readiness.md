@@ -266,6 +266,23 @@ Fresh owner processes with warm filesystem caches ran in pairs in both orders. M
 
 With `--type-pages`, five service calls per measurement checked the final page and return by ID after a search in the other pane. At 1M the two medians were 21.90 and 39.85 ms for all files, 10.49 and 16.29 ms for CSV. At 1.6M they were 42.49 and 78.09 ms for all files, 17.01 and 27.13 ms for CSV. Deep return cost still grows with position. These calls exclude Qt. Neither scale trial raises the real import limit.
 
+### Title and type together
+
+December 19, M3 Pro with an offscreen Qt test running. The [owner probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran with `node --jitless bench.cjs "$copy" "$count" --type-pages --first-rows --count-steps --compound-search --scope-search`. The 100K seed has packed originals. The 1M trial uses synthetic metadata for the additional records, sharing the original bytes.
+
+`First light type:file` matches 9,000 of every 100,000 files. Five warm samples per surface, with a different compound query between samples to displace the previous result. Times in milliseconds include waiting for the owner to build the matching set. They exclude reset, rendering, debounce and transport. Atlas returns 24 items and Files returns 96. The probe verifies identical leading IDs in order and checks totals separately.
+
+| Files | Surface | Median | Worst of five | Mean CPU per call |
+| --- | --- | ---: | ---: | ---: |
+| 100K | Atlas | 4.94 | 6.23 | 5.12 |
+| 100K | Files | 8.53 | 8.82 | 8.64 |
+| 1M | Atlas | 56.23 | 58.27 | 56.44 |
+| 1M | Files | 92.23 | 94.31 | 92.78 |
+
+At 1M, `Specimen 9999 type:file` found one result in a median 0.39 ms globally in Atlas, 0.39 ms within the 10K folder in the second pane and 1.01 ms in Files. The process peaked at 169 MiB through the compound checks. After the fixture grew, opening the owner took 116 ms, the Home request took 1.55 ms and the first Atlas branch waited 6.81 s for index construction. Warm unfiltered pages took 0.61 ms in Atlas and 1.28 ms in Files at the median.
+
+Broad filters leave little of the 100 ms budget for rendering. Next compare the cost of populating `temp.atlas_hits` with the additional work of ordering and paging Files. Preserve both panes, exact totals, authorized scope and anchor lookup.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

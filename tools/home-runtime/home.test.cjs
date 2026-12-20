@@ -257,6 +257,21 @@ test('only the local Files editor can check a draft against its live Note or fol
     (await check({ revision: trashed.revision })).draftAllowed,
     false,
   );
+  // A writable destination and a fresh revision cannot substitute for
+  // access to the original, even after a conflict during review.
+  const denied = await home.request({
+    op: 'create',
+    windowed: true,
+    id: initial.rows[0].id,
+    revision: trashed.revision,
+    draftSource: { id: note, editing: true },
+    value: { title: 'Recovered copy', garden: false, description: 'Private' },
+  });
+  assert.match(denied.error, /Draft unavailable/);
+  assert.equal(
+    denied.rows.some((row) => row.title === 'Recovered copy'),
+    false,
+  );
 });
 
 test('the Qt pipe refuses a changed profile before reporting any browser URL or accepting a command', async (t) => {

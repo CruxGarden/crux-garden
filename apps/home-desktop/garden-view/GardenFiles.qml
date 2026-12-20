@@ -38,10 +38,18 @@ Item {
         returning=null
         if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
     }
+    // A pending shelf refresh must not advance the revision of a reviewed
+    // copy. Only a fresh access check may authorize a newer revision.
+    property bool refreshAfterReview:false
+    onRecoverySlotChanged: if (recoverySlot<0 && refreshAfterReview) {
+        refreshAfterReview=false
+        refreshPage.restart()
+    }
     Timer {
         id:refreshPage; interval:ui.scan?12:150
         onTriggered: {
             if ((!ui.page && !filters.filtering && !ui.scan) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return
+            if (ui.recoverySlot>=0) { ui.refreshAfterReview=true; return }
             if (ui.busy) {restart(); return}
             ui.loadPage(ui.scan ? ui.requestedId : host.currentId,ui.scan ? ui.requestedStart : 0)
         }
@@ -385,6 +393,17 @@ Item {
         return fileSession.keepDraft(recoverySlot,draftTarget.id,edit,
                                      edit?draftTarget.title:titleInput.text,noteInput.text)
     }
+    // A recovery preview borrows the editor until the library changes.
+    // Preserve edits under the original identity and clear even hidden fields.
+    function closeRecovery(keep) {
+        if (recoverySlot<0) return
+        if (keep) fileSession.keepDraft(recoverySlot,draftTarget.id,false,titleInput.text,noteInput.text)
+        recoverySlot=-1
+        draftTarget=null
+        titleInput.text=""
+        noteInput.text=""
+        confirmDiscard=false
+    }
     function sourceField(name,row) {
         if (name==="Edit note") return row.description
         if (name==="Tags") return JSON.stringify(row.tags || [])
@@ -688,8 +707,12 @@ Item {
     function apply(op,i,value,focus) {
         if (busy || offline || !rows[i]) return
         if (importing && !["read","preview","edit"].includes(op)) { toast("Finish importing before reorganizing files"); return }
-        dismiss.stop()
-        notice=""
+        // A background refresh can follow a rejected review immediately.
+        // Leave the short explanation visible until its timer expires.
+        if (op!=="read") {
+            dismiss.stop()
+            notice=""
+        }
         if (fixedClock) {
             const next=Lib.change(rows,op,i,value)
             if (next) {
@@ -704,6 +727,7 @@ Item {
         busy=true
         const msg={op:op,id:rows[i].id,revision:revision,value:dest?rows[value].id:value,
                    expectedParent:i?rows[rows[i].parent].id:""}
+        if (op==="create" && recoverySlot>=0) msg.recoverySlot=recoverySlot
         if (page) msg.shelf=scope(remembered>=0 ? rows[remembered]?.id : "",page.start)
         if (op==="preview") msg.contentOnly=true
         if (op==="layout") msg.layoutOnly=true
@@ -727,7 +751,14 @@ Item {
     })
     Connections {
         target:host.navigator?null:fileSession
-        function onChanged(){ui.externalChange=true}
+        function onChanged(){
+            ui.externalChange=true
+            if (ui.recoverySlot>=0 && !ui.submittingNote) {
+                ui.closeRecovery(true)
+                sheet.close()
+                ui.toast("Files changed. Choose Recover note to check access again.")
+            }
+        }
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
         function onProgress(done,total){
             if(ui.checkingCopies){
@@ -740,7 +771,7 @@ Item {
             if (ui.command==="checkDraft" && !reply.importResult) {
                 ui.busy=false
                 if (!sheet.opened || ui.dialog!=="New" || !ui.visible) return
-                if (!reply.recovery || reply.revision!==ui.revision) {
+                if (ui.externalChange || !reply.recovery || reply.revision!==ui.revision) {
                     sheet.close()
                     ui.toast("Draft unavailable. Check access to the original note or folder.")
                     return
@@ -892,11 +923,13 @@ Item {
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
             if(!Lib.valid(records)) {ui.unavailable(); return}
+            const savingCopy=ui.submittingNote && !reply.importResult && ui.recoverySlot>=0 && ui.command==="create"
             if (ui.submittingNote && !reply.importResult) {
                 ui.submittingNote=false
-                if (!reply.error && ui.recoverySlot>=0 && ui.command==="create") {
-                    fileSession.forgetDraft(ui.recoverySlot)
-                    ui.recoverySlot=-1
+                if (savingCopy) {
+                    if (!reply.error) fileSession.forgetDraft(ui.recoverySlot)
+                    // A stale copy must pass another access check before display.
+                    ui.closeRecovery(!!reply.error)
                 }
             }
             ui.revision=reply.revision
@@ -1004,14 +1037,14 @@ Item {
             if (ui.importing) return
             const cloudReview=ui.job?.cloud
             ui.job=reply.migration || null
-            ui.notice=""
+            if (ui.command!=="read" || !dismiss.running) ui.notice=""
             if (ui.job) {
                 if (reply.error) ui.notice=reply.error
                 if (ui.visible && !review.visible && !sheet.visible) review.open()
                 return
             }
             if (reply.error) {
-                if (["create","edit","rename","syncTags"].includes(ui.command)) {
+                if (!savingCopy && ["create","edit","rename","syncTags"].includes(ui.command)) {
                     ui.notice=reply.error
                     sheet.open()
                 } else ui.toast(reply.error)
@@ -1048,6 +1081,7 @@ Item {
             const row=rows[name==="New note" || name==="New folder" ? folder : i]
             draftTarget={id:row.id,title:row.title,parent:rows[row.parent]?.id,original:sourceField(name,row)}
         }
+        dismiss.stop()
         notice=""
         subject=i; dialog=name; picker=0
         directory=null
@@ -1897,6 +1931,7 @@ Item {
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         onAboutToHide:{
+            if (!ui.submittingNote && ui.recoverySlot>=0) ui.closeRecovery(!ui.offline)
             if (ui.draftToken) {
                 ui.draftToken=""
                 ui.apply("discardGyro",0,null)
@@ -2039,7 +2074,7 @@ Item {
                         onClicked:{
                             if (!ui.confirmDiscard) { ui.confirmDiscard=true; return }
                             fileSession.forgetDraft(ui.recoverySlot)
-                            ui.recoverySlot=-1
+                            ui.closeRecovery(false)
                             sheet.close()
                         }
                     }
