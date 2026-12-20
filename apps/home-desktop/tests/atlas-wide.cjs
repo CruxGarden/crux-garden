@@ -62,6 +62,8 @@ async function copyFolder() {
   const controller = new AbortController();
   let completed = 0,
     reads = 0,
+    rechecked = -1,
+    replayReads = 0,
     current = 0,
     visible = 0,
     owner,
@@ -82,6 +84,13 @@ async function copyFolder() {
     return +(performance.now() - now).toFixed(2);
   };
   const between = async () => {
+    // After reopening, readers must see the paused shelf throughout replay.
+    if (rechecked === (replayReads + 1) * 10) {
+      const ms = await check(visible);
+      replayReads++;
+      report('replay-read', { rechecked, ms, visible });
+      space();
+    }
     // Each concurrent reader must still see the pre-transfer membership.
     if (completed === current || !completed || completed % every !== 0) return;
     current = completed;
@@ -127,7 +136,7 @@ async function copyFolder() {
     revision = state.revision;
     return state;
   };
-  const send = async (op, signal) => {
+  const send = async (op, signal, rechecking) => {
     const reply = await owner.request(
       {
         op,
@@ -137,6 +146,7 @@ async function copyFolder() {
         value: { folder: true, urls: [pathToFileURL(root).href] },
       },
       signal,
+      rechecking,
     );
     assert.ifError(reply.error);
     revision = reply.revision;
@@ -173,7 +183,14 @@ async function copyFolder() {
     assert.equal(recovered.completed, cap);
     assert.equal(recovered.batches, 2);
     report('reopened', { ms: await check(cap - 1) });
-    const end = await send('migrate');
+    const end = await send('migrate', undefined, (percent) => {
+      assert.equal(completed, cap);
+      assert.equal(percent, rechecked + 1);
+      rechecked = percent;
+      if (percent % 10 === 0) report('rechecking', { percent });
+    });
+    assert.equal(rechecked, 100);
+    assert.equal(replayReads, 10);
     assert.equal(end.migration, null);
     report('complete', { ms: await check(count) });
     space();

@@ -36,6 +36,7 @@ const common = {
 // only, retaining the package's imports and original dependency provenance.
 const patches = [
   'membership-target.patch',
+  'read-head.patch',
   'batch-trash.patch',
   'stream-import.patch',
   'dropbox-page.patch',
@@ -45,6 +46,8 @@ const overrides = new Map();
 try {
   for (const name of [
     'garden-membership.repository.js',
+    'file-content.repository.js',
+    'file-content.service.js',
     'graph-runtime.js',
     'file-manifest.js',
     'crux-lifecycle.repository.js',
@@ -75,7 +78,7 @@ const backend = await build({
         builder.onLoad(
           {
             filter:
-              /(crux-lifecycle\.(repository|service)|garden-membership\.repository|graph-runtime|file-manifest)\.js$/,
+              /((crux-lifecycle|file-content)\.(repository|service)|garden-membership\.repository|graph-runtime|file-manifest)\.js$/,
           },
           ({ path }) =>
             overrides.has(path)

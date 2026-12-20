@@ -673,7 +673,7 @@ wide=$(mktemp -d "${TMPDIR:-/tmp}/Garden-Trial-XXXXXXXX")
 FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-import.cjs "$wide" wide-review
 ```
 
-For a [copy and restore trial](tests/atlas-wide.cjs), use a separate empty directory. The pilot lowers the batch limit to 1,000 entries for 1,001 files. To check the production limit, repeat with a new directory and replace `--pilot` with `--full`. Allow more than 20 GiB free and several hours for that run. The harness generates small, distinct files. It checks ten reads during transfer, pauses after the first batch, reopens Home and finishes. It then disconnects the source path, reads each file through the API and repeats that check on a restored copy.
+For a [copy and restore trial](tests/atlas-wide.cjs), use a separate empty directory. The pilot lowers the batch limit to 1,000 entries for 1,001 files. To check the production limit, repeat with a new directory and replace `--pilot` with `--full`. Allow more than 20 GiB free and several hours for that run. The harness generates small, distinct files. It checks ten reads during transfer, pauses after the first batch and reopens Home. It checks each percentage from 0 through 100 and reads the paused shelf at every tenth percentage point before copying the final two files. The `rechecking` events separate time spent validating existing entries from preparation and new writes. It then disconnects the source path, reads each file through the API and repeats that check on a restored copy.
 
 ```sh
 trial=$(mktemp -d "${TMPDIR:-/tmp}/Garden-Trial-XXXXXXXX")

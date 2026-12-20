@@ -76,7 +76,27 @@ The [local API](../../adr/0105-home-storage.md#membership-checks-in-wide-folders
 
 With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. A separately built runtime passed the plan check and 203 service, browser and owner tests. The first batch was 4.85 times as fast in these fresh trials. The unchanged resume time points to separate work in the read path.
 
-**Where resume spent time.** In a separate 1,001-file pilot, we timed the owner’s top-level calls during replay of 1,000 checkpointed entries, ending when rechecking reached 100%. This included one folder and 999 files. Out of 2,516 ms, 925 ms went to `fileContentHead`, 1,023 ms to `readFileContent`, 384 ms to `gardenParents` and 78 ms to the item queries. Together the two content calls took about 77% of the sample. Check whether they repeat work inside the local API before changing the read path. Preserve identity, membership, content head and byte validation even if those calls can be combined.
+**Where resume spent time.** In a separate 1,001-file pilot, we timed the owner’s top-level calls during replay of 1,000 checkpointed entries, ending when rechecking reached 100%. This included one folder and 999 files. Out of 2,516 ms, 925 ms went to `fileContentHead`, 1,023 ms to `readFileContent`, 384 ms to `gardenParents` and 78 ms to the item queries. Together the two content calls took about 77% of the sample.
+
+### Rechecking existing copies
+
+The two calls each built a complete write context, including queries about tasks, history and pending projections. The [new read path](../../adr/0105-home-storage.md#reading-a-content-head) resolves the live owner and its current head in one SQLite statement. Both calls still run. Four independent head checks in the [regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) issued 36 SELECTs before the change and four afterward. Changing the revision, root or format still blocked the next read.
+
+We repeated the 1,001-file pilot with the [same harness](../../../apps/home-desktop/tests/atlas-wide.cjs) on each runtime. Both fresh profiles verified every byte before and after restore. Each run checked ten reads during copying and ten more during replay. The second set saw the same 999 files at every step. Rechecking includes the time between the 0% and 100% callbacks. Resume also includes preparing the inventory, finishing the last two files and checking the final shelf.
+
+| Pilot measurement | Previous runtime at `a3214a1` | Narrow head query |
+|---|---:|---:|
+| First batch through pause | 5.668 s | 4.126 s |
+| Rechecking existing entries | 2.450 s | 1.067 s |
+| Resume through completion | 2.481 s | 1.098 s |
+| Slowest read during recheck | 0.24 ms | 0.23 ms |
+| Elapsed through transfer, including generation | 8.990 s | 6.197 s |
+| CPU through transfer | 9.371 s | 6.557 s |
+| Peak RSS through transfer | 143 MiB | 144 MiB |
+
+These are single runs on the M3 Pro. The read timings cover the local owner only. The earlier full transfers had ten reads during copying and no additional probes during replay. Keep production-size measurements separate from these pilots.
+
+On a separate closed copy of the packed 100,000-file fixture, the new runtime verified all 100,000 source paths and 7,096,744 bytes. The verification and navigation process took 68.03 s wall time, 64.95 s user CPU and 5.02 s system CPU, peaking at 188 MiB with JIT disabled and a 256 MiB old-space limit. The 100 branch pages measured 0.59 ms median and 0.73 ms p95 in the owner. This does not measure Qt frame times.
 
 ### Verifying restored files
 

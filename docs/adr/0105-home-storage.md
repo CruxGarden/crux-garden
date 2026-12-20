@@ -32,6 +32,12 @@ For a single parent and member, the [Home API extension](../../tools/home-runtim
 
 The alternative plan visited every sibling to check a missing pair. A second permanent pair index would increase storage and writes for every dimension. The target index is already required by Atlas. Verify the [actual SQL plans and behavior](../../apps/home-desktop/garden-view/file-owner.test.cjs) on each API refresh. Keep this change on a provenance-checked copy while Home uses the pinned package. Remove the patch when the shared API provides an equivalent plan.
 
+### Reading a content head
+
+The [read extension](../../tools/home-runtime/read-head.patch) resolves an ordinary live Crux and its current content head in one parameterized SQLite statement. A left join distinguishes a Crux with no head from an unknown ID. Working Copies, ID collisions, deleted records and missing owners follow the pinned API’s existing context rules. Write admission retains the full checks for history, projections, tasks and merges. Home still validates membership and the imported item’s identity before selecting its content.
+
+Keep two separate reads during verification. The first selects a revision and manifest root. The second checks that both still match and the format is supported before the manifest can supply bytes. A cached head shared between those operations could hide a concurrent change. The [regression](../../apps/home-desktop/garden-view/file-owner.test.cjs) changes each field independently and checks ID collisions and missing parents. Keep this extension on provenance-checked copies until the shared API supplies the same read behavior.
+
 ## Verified preview prefixes
 
 A large original can be too expensive to hash at every selection. When an import, check or export already verifies all its bytes, the [object store](../../apps/home-desktop/garden-view/object-store.cjs) can retain a SHA-256 digest of the first 16 KiB of text-like content or recognized image data over 128 KiB. The optional `preview_prefix_v1` table in `objects.db` binds the digest to the immutable object fingerprint. It stores no path, filename or excerpt. Existing originals stay on metadata until a full check provides this evidence. Opening a profile or browsing a folder never triggers a backfill.

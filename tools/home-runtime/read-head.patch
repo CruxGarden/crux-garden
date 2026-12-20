@@ -1,0 +1,39 @@
+--- a/file-content.repository.js
++++ b/file-content.repository.js
+@@ -20,6 +20,25 @@
+     constructor(db) {
+         this.db = db;
+     }
++    // Resolve a fresh owner and head on every read. Keep write admission
++    // separate and delegate copies and ambiguous IDs to the full check.
++    async headContext(id) {
++        try {
++            const [row] = await this.db.query().raw(
++                `SELECT h.crux_id AS cruxId, h.format_version AS formatVersion, h.root, h.revision
++                 FROM cruxes c
++                 LEFT JOIN working_copies w ON w.id = c.id
++                 LEFT JOIN file_content_heads h ON h.crux_id = c.id
++                 WHERE c.id = ? AND c.deleted IS NULL AND w.id IS NULL`, [id]);
++            if (!row)
++                return this.context(id);
++            const head = row.cruxId == null ? null : row;
++            return (0, repository_helpers_1.success)({ crux: { id }, head });
++        }
++        catch (error) {
++            return (0, repository_helpers_1.failure)(error);
++        }
++    }
+     async context(id) {
+         try {
+             const db = this.db.query();
+--- a/file-content.service.js
++++ b/file-content.service.js
+@@ -130,7 +130,7 @@
+         return context.crux;
+     }
+     async head(id) {
+-        const context = this.unwrap(await this.repository.context(id));
++        const context = this.unwrap(await this.repository.headContext(id));
+         if (!context.crux)
+             throw new common_1.ConflictException('Crux not found');
+         return context.head;

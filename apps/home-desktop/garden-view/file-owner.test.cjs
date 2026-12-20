@@ -1138,6 +1138,85 @@ test('Migrate keeps verified copies if an older checkpoint lacks folder identiti
     assert.equal(fs.readFileSync(file, 'utf8'), 'sample');
 });
 
+test('each content head check uses one live owner lookup and still rejects stale selections', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'heads.db'),
+  );
+  t.after(() => db.close());
+  const { id } = await db.enterLocalGarden();
+  assert.equal(await db.fileContentHead(id), null);
+  const root = 'a'.repeat(64);
+  await db.run(
+    'INSERT INTO file_content_heads (crux_id,format_version,root,revision) VALUES (?,1,?,1)',
+    [id, root],
+  );
+  const client = db.db.query();
+  const queries = [];
+  const capture = ({ sql }) => {
+    if (/^select\b/i.test(sql)) queries.push(sql);
+  };
+  const store = {
+    read() {
+      throw Error('Unexpected object read');
+    },
+  };
+  client.on('query', capture);
+  try {
+    const expected = await db.fileContentHead(id);
+    assert.deepEqual(expected, {
+      cruxId: id,
+      formatVersion: 1,
+      root,
+      revision: 1,
+    });
+    await db.run('UPDATE file_content_heads SET revision=2 WHERE crux_id=?', [
+      id,
+    ]);
+    await assert.rejects(
+      db.readFileContent({ cruxId: id, path: 'original', expected }, store),
+      /File content changed/,
+    );
+    await db.run(
+      'UPDATE file_content_heads SET revision=1,root=? WHERE crux_id=?',
+      ['b'.repeat(64), id],
+    );
+    await assert.rejects(
+      db.lookupFileContent({ cruxId: id, path: 'original', expected }, store),
+      /File content changed/,
+    );
+    await db.run(
+      'UPDATE file_content_heads SET format_version=2,root=? WHERE crux_id=?',
+      [root, id],
+    );
+    await assert.rejects(
+      db.listFileContent({ cruxId: id, expected }, store),
+      /File content changed/,
+    );
+  } finally {
+    client.off('query', capture);
+  }
+  // A working copy belongs to its parent. A collision must still fail closed.
+  const copy = randomUUID();
+  const add = (owner, parent) =>
+    db.run(
+      "INSERT INTO working_copies (id,crux_id,task_id,title,base_state,created,updated) VALUES (?,?,?,'Copy','{}',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+      [owner, parent, randomUUID()],
+    );
+  await add(copy, id);
+  assert.equal(await db.fileContentHead(copy), null);
+  const orphan = randomUUID();
+  await add(orphan, randomUUID());
+  await assert.rejects(db.fileContentHead(orphan), /Crux not found/);
+  await add(id, id);
+  await assert.rejects(
+    db.fileContentHead(id),
+    /Ambiguous content owner identity/,
+  );
+  assert.equal(queries.length, 4);
+  for (const sql of queries) assert.match(sql, /file_content_heads/);
+});
+
 test('look up and remove a single Garden membership without scanning its siblings', async (t) => {
   const { randomUUID } = require('node:crypto');
   const db = await require(api).LocalGraphRuntime.create(
