@@ -313,13 +313,19 @@ The list stays visible at all widths. At 540 logical pixels the folder path and 
 
 Columns lasts for the browsing session. Choosing Grid, List or Gallery again sets the current folder’s preference. Each switch keeps the file and its vertical position where space allows. If a tall tile has to move to the top, switching back recovers the preferred position. After scrolling the focused item away, the first fully visible row becomes the anchor.
 
+### Recover a conversation
+
+A named conversation has a private Crux identity under Gyro. With a model selected, open its menu for **Conversation Trash**. Restore keeps the same conversation and turns. Approve history sharing again before continuing with a cloud model. Separately saved files keep their own history and Trash.
+
+This build retains trashed conversations until restored. There is no permanent erase control yet. When Home first opens existing history, it moves this profile’s conversations into the new private storage in a single transaction. Earlier builds cannot read migrated conversations. A conversation permanently deleted in an earlier build cannot be recovered.
+
 ### Local Gyro chat
 
 On a fresh Crux Garden OS installation, [set up local AI in Gyro](#prepare-local-ai-on-a-fresh-fedora-device). If you already use an external local server on this computer, follow these steps instead.
 
 1. Run a trusted local server with a model installed on this computer. Home connects to Ollama on `127.0.0.1:11434` or an LM Studio compatible server on `127.0.0.1:1234`. It does not install a model or start the server. For offline use, check that the server itself runs the model locally.
 2. Open Gyro, choose **Connect AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
-3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the model name to disconnect or confirm deletion of the selected conversation. Saved conversations remain on this Home across restarts. Choose a model again to continue one. Anyone with the same local profile can see that history.
+3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the connected model’s name for **Move to Trash…** or **Conversation Trash**. Choose **Restore** beside a title to return it to History. This works locally without sending a message. Anyone using the same local profile with a connected model can see this history.
 4. Choose **Find in Files**, or type “Could you open my note called Orchid?” and check the title Gyro picked out. Choose **Search**, then **Open** on the right result. **Back** returns to this conversation. For private searches, use the button. Only recognized phrases open the search dialog. Other questions go to the selected model.
 5. To classify one imported original, enable **Search and drafts** in [Gyro in Files](#gyro-in-files). Choose **Tags → Suggest tags with Gyro** on the file. The model receives its filename and saved tags only. Edit up to five suggestions and choose **Save** before searching Atlas with `#tag`. Cancel to leave the file unchanged.
 

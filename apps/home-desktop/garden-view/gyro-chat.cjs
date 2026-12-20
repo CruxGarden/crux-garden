@@ -19,82 +19,9 @@ const titleOf = (name) => {
   return name.trim();
 };
 
-function conversationStore(db, profile) {
-  let ready = false;
-  async function prepare() {
-    if (ready) return;
-    await db.run(`CREATE TABLE IF NOT EXISTS home_gyro_conversations(
-      profile TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
-      revision TEXT NOT NULL, turns TEXT NOT NULL, touched INTEGER NOT NULL,
-      PRIMARY KEY(profile,id))`);
-    ready = true;
-  }
-  async function read(id, revision) {
-    await prepare();
-    const row = await db.get(
-      'SELECT id,name,revision,turns FROM home_gyro_conversations WHERE profile=? AND id=?',
-      [profile, id],
-    );
-    check(row && (revision === undefined || row.revision === revision));
-    return { ...row, turns: JSON.parse(row.turns) };
-  }
-  async function history(id) {
-    await prepare();
-    const topics = await db.all(
-      'SELECT id,name,revision FROM home_gyro_conversations WHERE profile=? ORDER BY touched DESC, rowid DESC',
-      [profile],
-    );
-    const selected = id || topics[0]?.id;
-    return { topics, topic: selected ? await read(selected) : null };
-  }
-  async function save(topic) {
-    const revision = randomUUID();
-    const turns = JSON.stringify(topic.turns);
-    check(
-      Buffer.byteLength(turns) <= 512 * 1024,
-      'This conversation is full. Start a new one.',
-    );
-    if (topic.id) {
-      await read(topic.id, topic.revision);
-      await db.run(
-        'UPDATE home_gyro_conversations SET name=?,revision=?,turns=?,touched=? WHERE profile=? AND id=? AND revision=?',
-        [
-          topic.name,
-          revision,
-          turns,
-          Date.now(),
-          profile,
-          topic.id,
-          topic.revision,
-        ],
-      );
-    } else {
-      await prepare();
-      const { n } = await db.get(
-        'SELECT count(*) AS n FROM home_gyro_conversations WHERE profile=?',
-        [profile],
-      );
-      check(n < 100, 'Remove a conversation before starting another.');
-      topic.id = randomUUID();
-      await db.run(
-        'INSERT INTO home_gyro_conversations(profile,id,name,revision,turns,touched) VALUES(?,?,?,?,?,?)',
-        [profile, topic.id, topic.name, revision, turns, Date.now()],
-      );
-    }
-    return history(topic.id);
-  }
-  async function remove(topic) {
-    await db.run(
-      'DELETE FROM home_gyro_conversations WHERE profile=? AND id=? AND revision=?',
-      [profile, topic.id, topic.revision],
-    );
-    return history();
-  }
+function conversationStore(db, profile, scope, gyroId) {
   return {
-    read,
-    history,
-    save,
-    remove,
+    ...require('./gyro-topics.cjs').topics(db, profile, scope, gyroId, check),
     accounts: personal.accountStore(db, profile),
   };
 }
@@ -167,6 +94,8 @@ function chatSession(
       }
     };
     noteDraft = undefined;
+    const seenTrash = selection?.trash;
+    if (selection) selection.trash = undefined;
     const reviewed = setup;
     setup = undefined;
     const priorDraft = tagDraft;
@@ -762,10 +691,39 @@ function chatSession(
       );
       return { labels, cruxId: packet.cruxId, revision };
     }
-    if (['history', 'rename', 'delete', 'connect'].includes(op) && selection)
+    if (op === 'trashed' || op === 'restoreTopic' || op === 'delete') {
+      check(selection?.model);
+      if (op === 'trashed') {
+        const page = await serial(() => store.trashed(packet.offset));
+        valid(job);
+        selection.trash = {
+          items: page.trashed,
+          until: performance.now() + 300000,
+        };
+        return page;
+      }
+      check(packet.confirm === true);
+      const restore = op === 'restoreTopic';
+      if (restore)
+        check(
+          seenTrash &&
+            performance.now() < seenTrash.until &&
+            seenTrash.items.some(
+              (item) => item.id === topicId && item.revision === revision,
+            ),
+          'Reopen Conversation Trash and choose the conversation again.',
+        );
+      selection.outputs = undefined;
+      selection.shared?.delete(topicId);
+      return serial(() => {
+        job.committing = true;
+        return store.change(topicId, revision, restore);
+      });
+    }
+    if (['history', 'rename', 'connect'].includes(op) && selection)
       selection.outputs = undefined;
     if (op === 'history') return serial(() => store.history(topicId));
-    check(['send', 'rename', 'delete'].includes(op));
+    check(['send', 'rename'].includes(op));
     let topic;
     if (topicId) {
       check(typeof revision === 'string');
@@ -774,7 +732,6 @@ function chatSession(
       check(op === 'send');
       topic = { name: titleOf(packet.name), turns: [] };
     }
-    if (op === 'delete') return serial(() => store.remove(topic));
     if (op === 'rename')
       return serial(() => store.save({ ...topic, name: titleOf(packet.name) }));
     check(

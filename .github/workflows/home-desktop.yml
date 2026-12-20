@@ -19,6 +19,7 @@ on:
       - '.github/workflows/home-desktop.yml'
       - 'os/poc/prepare'
       - 'os/poc/*.patch'
+      - 'os/poc/*.qml'
       - 'experiments/home-studies/**'
       - 'apps/gyro/native/motion.mm'
       - 'packages/garden-ui/fonts/**'
@@ -95,12 +96,13 @@ jobs:
           cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target crux-home --parallel 3
           if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
-      - name: Check shared button contrast and keyboard focus
+      - name: Check shared controls, keyboard focus and Wi-Fi navigation
         if: runner.os == 'macOS'
         run: |
           mkdir "$RUNNER_TEMP/frost-test"
           cp build/scene/{ControlFrost.qml,Palettes.js} apps/home-desktop/tests/tst_controlfrost.qml "$RUNNER_TEMP/frost-test/"
-          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+          cp os/poc/{OsPanel.qml,WifiPanel.qml,tst_wifipanel.qml} "$RUNNER_TEMP/frost-test/"
+          QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             "$RUNNER_TEMP/Qt/6.9.3/macos/bin/qmltestrunner" -input "$RUNNER_TEMP/frost-test"
       - name: Sign and notarize
         if: runner.os == 'macOS' && env.HOME_CHANNEL == 'preview'

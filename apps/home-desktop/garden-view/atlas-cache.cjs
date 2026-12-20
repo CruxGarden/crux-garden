@@ -19,12 +19,29 @@ const nodeIndexes = [
   'atlas_fixed_dates',
 ];
 const guards = new Map();
+const legacy = new Map();
+// Private Gyro conversations have no placement. Only writes staying entirely
+// within that kind can leave both a sealed and an in-progress Atlas intact.
+// Check INSERT before a possible REPLACE removes a conflicting graph row
+// (SQLite need not fire DELETE triggers for an implicit replacement).
+const changes = {
+  INSERT: `NEW.kind IS NOT 'gyro-topic' OR EXISTS (
+    SELECT 1 FROM cruxes WHERE id=NEW.id OR slug=NEW.slug OR rowid=NEW.rowid)`,
+  UPDATE: `OLD.kind IS NOT 'gyro-topic' OR NEW.kind IS NOT 'gyro-topic'
+    OR OLD.id IS NOT NEW.id OR OLD.slug IS NOT NEW.slug OR OLD.rowid IS NOT NEW.rowid`,
+  DELETE: "OLD.kind IS NOT 'gyro-topic'",
+};
 for (const table of ['cruxes', 'dimensions'])
   for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
     const name = 'atlas_changed_' + table + '_' + event;
+    const body = 'BEGIN DELETE FROM home_atlas_cache; END';
+    const old = `CREATE TRIGGER ${name} AFTER ${event} ON ${table} ${body}`;
+    legacy.set(name, old);
     guards.set(
       name,
-      `CREATE TRIGGER ${name} AFTER ${event} ON ${table} BEGIN DELETE FROM home_atlas_cache; END`,
+      table === 'dimensions'
+        ? old
+        : `CREATE TRIGGER ${name} BEFORE ${event} ON ${table} WHEN ${changes[event]} ${body}`,
     );
   }
 
@@ -52,16 +69,33 @@ async function prepareCache(
   await db.run(
     'CREATE TABLE IF NOT EXISTS home_atlas_cache(id INTEGER PRIMARY KEY, owner TEXT, nodes INTEGER, originals INTEGER)',
   );
-  const definitions = new Map(
-    (
-      await db.all(
-        "SELECT name,sql FROM sqlite_schema WHERE name GLOB 'atlas_*'",
-      )
-    ).map((r) => [r.name, r.sql]),
-  );
-  const intact = [...guards].every(
-    ([name, sql]) => definitions.get(name) === sql,
-  );
+  const readDefinitions = async () =>
+    new Map(
+      (
+        await db.all(
+          "SELECT name,sql FROM sqlite_schema WHERE name GLOB 'atlas_*'",
+        )
+      ).map((r) => [r.name, r.sql]),
+    );
+  let definitions = await readDefinitions();
+  const matches = (set) =>
+    [...set].every(([name, sql]) => definitions.get(name) === sql);
+  // A valid old seal covers exactly the same projection. Replace only the
+  // known stricter guards, atomically, before reading it. Missing or edited
+  // triggers still require a full rebuild.
+  if (matches(legacy) && db.installation) {
+    await db.installation((c) =>
+      c.transaction(() => {
+        for (const [name, sql] of guards) {
+          if (legacy.get(name) === sql) continue;
+          c.exec('DROP TRIGGER main.' + name);
+          c.exec(sql);
+        }
+      })(),
+    );
+    definitions = await readDefinitions();
+  }
+  const intact = matches(guards);
   const saved =
     intact &&
     !!(await db.get(

@@ -14,7 +14,11 @@ Item {
     property int serial: 0
     property int pending: 0
     property string operation: ""
-    property bool confirming: false
+    property var trashTarget:null
+    property var trashPage:null
+    readonly property bool confirming:active && !!trashTarget
+    readonly property bool viewingTrash:active && !!trashPage
+    readonly property bool changingTopic:busy && (operation==="delete" || operation==="restoreTopic")
     readonly property bool cloudAvailable: !disabledByHost && !!fileSession?.cloudAvailable
     readonly property bool deviceCloud: cloudAvailable && !!fileSession?.deviceCloud
     readonly property bool deviceLocal: !disabledByHost && !!fileSession?.deviceLocal
@@ -193,6 +197,67 @@ Item {
     function openTopic(item) {
         if (!busy && item.id) request({op:"history",topicId:item.id})
     }
+    function clearTrash() {
+        if (operation==="trashed") discardRequest()
+        trashTarget=null
+        trashPage=null
+    }
+    function reviewTrash() {
+        const t=host.topic
+        if (!body.manage || !sheet.opened || !inGyro || busy || !t?.id || !t.revision) return
+        warning=""
+        trashTarget={id:t.id,revision:t.revision,name:t.name}
+        picker.contentY=0
+        cancelConnection.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function confirmTrash() {
+        if (!confirming || !sheet.opened || !inGyro || busy) return
+        if (host.topic?.id!==trashTarget.id || host.topic?.revision!==trashTarget.revision) {
+            picker.leaveTrash()
+            warning="The conversation changed. Review it again."
+            return
+        }
+        changeTopic("delete",trashTarget)
+    }
+    function readTrash(offset) {
+        if (!active || !inGyro || !sheet.opened || busy || (!body.manage && !viewingTrash)) return
+        if (!request({op:"trashed",offset:offset})) return
+        trashPage={items:[],offset:offset,more:false}
+        picker.contentY=0
+        trashBack.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function restoreTopic(index) {
+        if (!viewingTrash || !sheet.opened || !inGyro || busy) return
+        const item=trashPage.items[index]
+        if (item?.id && item.revision) changeTopic("restoreTopic",item)
+    }
+    function changeTopic(op,item) {
+        // Moving or restoring a local conversation never grants consent to
+        // send its history to a cloud provider on the next turn.
+        if (request({op:op,topicId:item.id,revision:item.revision,confirm:true}))
+            delete sharedTopics[item.id]
+    }
+    function trashReply(packet,previous) {
+        if (!active) return
+        if (packet.error) {
+            picker.leaveTrash()
+            warning=packet.error
+            picker.contentY=0
+            return
+        }
+        if (previous==="trashed") {
+            if (!viewingTrash || !sheet.visible || !inGyro) return
+            trashPage={items:packet.trashed.map(t=>({id:t.id,name:t.name,revision:t.revision,removed:t.removed})),
+                       offset:packet.offset,more:packet.more}
+            picker.contentY=0
+            trashBack.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        clearTrash()
+        clearOutputs()
+        host.acceptChat(packet,previous==="restoreTopic" ? "history" : previous)
+        sheet.close()
+    }
     function rename(item,title) {
         if (!busy) request({op:"rename",name:title,topicId:item.id,revision:item.revision})
     }
@@ -213,7 +278,7 @@ Item {
     property string savingToken:""
     property string savedFile:""
     onTopicKeyChanged:clearOutputs()
-    onActiveChanged:if (!active) clearOutputs()
+    onActiveChanged:if (!active) { clearOutputs(); clearTrash() }
     function clearOutputs() {
         clearExport()
         createNext=false
@@ -357,7 +422,7 @@ Item {
         modelId=""
         choices=[]
         provider=""
-        confirming=false
+        clearTrash()
         warning=""
         if (wasConnected) host.resetChat(true)
     }
@@ -387,6 +452,10 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
+        if (["delete","trashed","restoreTopic"].includes(previous)) {
+            trashReply(packet,previous)
+            return
+        }
         if (previous==="localSetup" || previous==="prepareLocal") {
             localReply(packet,previous)
             return
@@ -1050,11 +1119,16 @@ Item {
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
         onAboutToShow:picker.contentY=0
-        onOpened:if (localSetup.visible) localSetup.forceActiveFocus(Qt.TabFocusReason)
+        closePolicy:chat.changingTopic ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+        onOpened:{
+            if (localSetup.visible) localSetup.forceActiveFocus(Qt.TabFocusReason)
+            else if (chat.sharing) cancelConnection.forceActiveFocus(Qt.TabFocusReason)
+            else if (body.manage) picker.managementControls()[0]?.forceActiveFocus(Qt.TabFocusReason)
+        }
         onAboutToHide: {
             apiKey.text=""
             chat.sharing=null
-            chat.confirming=false
+            chat.clearTrash()
             chat.reviewingFiles=false
             chat.clearExport()
             if (chat.operation==="draftReply" || chat.operation==="saveFile") chat.cancel()
@@ -1081,18 +1155,54 @@ Item {
                 contentY=0
                 localSetup.forceActiveFocus(Qt.TabFocusReason)
             }
+            function leaveTrash() {
+                if (chat.changingTopic) return
+                const button=chat.confirming ? moveTopic : conversationTrash
+                chat.clearTrash()
+                chat.warning=""
+                Qt.callLater(()=>{
+                    if (!sheet.opened || !button.visible) return
+                    body.forceLayout()
+                    if (chat.warning) {
+                        managementControls()[0]?.forceActiveFocus(Qt.TabFocusReason)
+                        contentY=0
+                    } else {
+                        button.forceActiveFocus(Qt.TabFocusReason)
+                        showControl(button)
+                    }
+                })
+            }
+            function managementControls() {
+                const buttons=[]
+                function addButtons(group) {
+                    for (const item of group.children) {
+                        if (!item.visible || !item.enabled) continue
+                        if (item instanceof C.Button) buttons.push(item)
+                        else if (item instanceof Column || item instanceof Row) addButtons(item)
+                    }
+                }
+                addButtons(body)
+                return buttons
+            }
             Keys.onPressed:event=>{
+                const trash=chat.confirming || chat.viewingTrash
+                if (trash && [Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
+                    event.accepted=true
+                    if (!event.isAutoRepeat) leaveTrash()
+                    return
+                }
                 if (chat.settingUpLocal && [Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
                     event.accepted=true
                     if (!event.isAutoRepeat) leaveSetup()
                     return
                 }
-                if (!chat.deviceLocal || (!chat.settingUpLocal && (!body.start || chat.choices.length))) return
+                if (!trash && !body.manage && (!chat.deviceLocal || (!chat.settingUpLocal && (!body.start || chat.choices.length)))) return
                 const step=event.key===Qt.Key_Up ? -1 : event.key===Qt.Key_Down ? 1 : 0
                 if (!step) return
                 event.accepted=true
                 let controls=[]
-                if (chat.settingUpLocal) {
+                if (trash || body.manage) controls=managementControls()
+                else if (chat.settingUpLocal) {
                     controls.push(localBack)
                     for (let i=0;i<localModels.count;i++) {
                         const option=localModels.itemAt(i)
@@ -1100,7 +1210,7 @@ Item {
                     }
                     controls.push(localRetry)
                 } else controls=[localSetup,ollama,lmStudio,openAI]
-                controls.push(cancelConnection)
+                if (!trash && !body.manage) controls.push(cancelConnection)
                 controls=controls.filter(button=>button?.visible && button.enabled)
                 const index=controls.findIndex(button=>button.activeFocus)
                 const next=controls[index+step]
@@ -1119,19 +1229,25 @@ Item {
             Column {
                 id:body
                 width:parent.width; spacing:12
+                onPositioningComplete:{
+                    if (chat.confirming && cancelConnection.activeFocus) picker.showControl(cancelConnection)
+                    else if (manage && conversationTrash.activeFocus) picker.showControl(conversationTrash)
+                    else if (manage && moveTopic.activeFocus) picker.showControl(moveTopic)
+                }
                 readonly property bool start:!chat.active && !chat.settingUp && !chat.settingUpLocal
                 readonly property bool review:chat.settingUp && !chat.busy && !chat.choices.length
                 readonly property bool exporting:!!chat.exportExtension
-                readonly property bool manage:chat.active && !chat.confirming && !chat.sharing && !chat.reviewingFiles && !exporting
+                readonly property bool manage:chat.active && !chat.confirming && !chat.viewingTrash && !chat.sharing && !chat.reviewingFiles && !exporting
                 Note {
                     font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
-                    service:chat.cloud && !body.exporting && !chat.sharing && !chat.confirming && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
+                    service:chat.cloud && !body.exporting && !chat.sharing && !chat.confirming && !chat.viewingTrash && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
                     text:chat.settingUpLocal ? "Set up local AI" :
                         body.exporting ? (chat.exportedName ? "Saved to Library" :
                         chat.exportExtension===".pdf" ? "Save as PDF" : "Save as PowerPoint") :
                         chat.reviewingFiles ? "Files from this answer" :
                         chat.sharing ? (chat.deviceSession ? "Send to OpenAI?" : "Share this conversation?") :
-                        chat.confirming ? "Delete this conversation?" :
+                        chat.confirming ? "Move to Trash?" :
+                        chat.viewingTrash ? "Conversation Trash" :
                         chat.welcome ? "You’re using your ChatGPT plan" :
                         chat.cloud ? chat.providerName : chat.cloudAvailable && body.start ? "Connect AI" : "Local AI"
                 }
@@ -1145,7 +1261,11 @@ Item {
                         "OpenAI bills this project. Anyone using this Home profile can read the saved chat." :
                         chat.sharing ? "Send your message and recent messages from “"+chat.sharing.name+
                         "” directly to OpenAI? This choice lasts for this conversation and session." :
-                        chat.confirming ? chat.host.topic.name : body.manage ?
+                        chat.confirming ? "“"+chat.trashTarget?.name+"”\n\nYou can restore it from Conversation Trash." :
+                        chat.viewingTrash ? (chat.changingTopic ? "Restoring conversation…" :
+                            chat.busy ? "Checking Trash…" : chat.trashPage?.items.length ?
+                                "Restore a conversation to open it in History. Nothing is sent to a model." :
+                                "No conversations in Trash.") : body.manage ?
                         (chat.cloud ? chat.billing+" · "+chat.account+"\n"+chat.modelName :
                          chat.providerName+" · "+chat.modelName)+"\nConversations are saved in this Home." :
                         body.start ? "Local models on this computer" :
@@ -1504,19 +1624,80 @@ Item {
                     text:chat.deviceSession ? "Disconnect project key" : chat.cloud ? "Disconnect account" : "Disconnect model"
                     onClicked:chat.disconnectModel()
                 }
+                Row {
+                    width:parent.width; spacing:6; visible:body.manage
+                    Choice {
+                        id:conversationTrash; objectName:"gyroConversationTrash"
+                        width:moveTopic.visible ? (parent.width-parent.spacing)/2 : parent.width
+                        enabled:!chat.busy; text:"Conversation Trash"
+                        onClicked:chat.readTrash(0)
+                    }
+                    Choice {
+                        id:moveTopic; objectName:"gyroTrashTopic"
+                        width:(parent.width-parent.spacing)/2
+                        visible:!!chat.host.topic?.id; enabled:!chat.busy
+                        text:"Move to Trash…"
+                        Accessible.name:"Move current conversation to Trash"
+                        onClicked:chat.reviewTrash()
+                    }
+                }
                 Choice {
-                    width:parent.width; visible:(body.manage || chat.confirming) && !!chat.host.topic?.id
-                    enabled:!chat.busy
-                    text:chat.confirming ? "Delete from this Home" : "Delete conversation…"
-                    onClicked: {
-                        if (!chat.confirming) { chat.confirming=true; chat.warning=""; return }
-                        const t=chat.host.topic
-                        chat.request({op:"delete",topicId:t.id,revision:t.revision})
+                    objectName:"gyroConfirmTrash"
+                    width:parent.width; visible:chat.confirming; enabled:!chat.busy
+                    text:chat.busy ? "Moving to Trash…" : "Move to Trash"
+                    onClicked:chat.confirmTrash()
+                }
+                Column {
+                    visible:chat.viewingTrash
+                    width:parent.width; spacing:8
+                    Choice {
+                        id:trashBack; objectName:"gyroTrashBack"
+                        width:parent.width; enabled:!chat.changingTopic
+                        text:"Back"
+                        onActiveFocusChanged:if (activeFocus) picker.contentY=0
+                        onClicked:picker.leaveTrash()
+                    }
+                    Row {
+                        visible:chat.viewingTrash && !chat.busy && (chat.trashPage?.offset>0 || !!chat.trashPage?.more)
+                        width:parent.width; spacing:8
+                        Choice {
+                            id:previousPage; objectName:"gyroTrashPrevious"
+                            visible:chat.trashPage?.offset>0; width:(parent.width-parent.spacing)/2
+                            text:"Previous"
+                            onClicked:chat.readTrash(chat.trashPage.offset-20)
+                        }
+                        Choice {
+                            id:nextPage; objectName:"gyroTrashNext"
+                            visible:!!chat.trashPage?.more; width:(parent.width-parent.spacing)/2
+                            text:"Next"
+                            onClicked:chat.readTrash(chat.trashPage.offset+20)
+                        }
+                    }
+                    Repeater {
+                        model:chat.viewingTrash && !chat.busy ? chat.trashPage?.items || [] : []
+                        delegate:Choice {
+                            id:restore
+                            required property int index
+                            required property var modelData
+                            objectName:"gyroRestoreTopic"+index
+                            width:parent.width; height:Math.max(56,contentItem.implicitHeight+16)
+                            readonly property string removed:modelData.removed ?
+                                Qt.formatDateTime(new Date(modelData.removed),"MMM d, yyyy  ·  h:mm:ss AP") : ""
+                            text:"Restore “"+modelData.name+"”"+(removed ? "\n"+removed : "")
+                            Accessible.name:text
+                            contentItem:Text {
+                                text:restore.text; textFormat:Text.PlainText; wrapMode:Text.Wrap
+                                font:restore.font; color:chat.host.ink
+                                verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
+                            }
+                            onActiveFocusChanged:if (activeFocus) picker.showControl(restore)
+                            onClicked:chat.restoreTopic(index)
+                        }
                     }
                 }
                 Choice {
                     id:cancelConnection; objectName:"gyroCancelConnection"; width:parent.width
-                    visible:!chat.settingUpLocal || chat.busy
+                    visible:!chat.viewingTrash && !chat.changingTopic && (!chat.settingUpLocal || chat.busy)
                     onActiveFocusChanged:if (activeFocus && (chat.settingUpLocal || chat.deviceLocal && body.start)) picker.showControl(cancelConnection)
                     text:chat.busy || chat.confirming || chat.sharing || chat.settingUp || (body.exporting && !chat.exportedName) ||
                         (chat.reviewingFiles && chat.generatedFiles.length) ? "Cancel" : "Close"

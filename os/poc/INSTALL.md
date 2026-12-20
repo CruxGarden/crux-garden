@@ -17,6 +17,8 @@ For a physical trial, use a spare x86-64 UEFI computer and a spare USB drive. Wr
 
 - Press **Space** or **Enter** to move between Home and the scripted Gyro conversation. **Esc** returns Home.
 - The clock uses the system time zone, initially UTC. The interface illustrates sample content. No microphone, AI service, account or media library is connected.
+- On builds with **Settings → Wi-Fi**, select a network, type its password with a keyboard and confirm. **F12 → Wi-Fi** opens the same panel. Disconnect before switching. For a changed password, forget the saved network and join again.
+
 - **Ctrl+Alt+F2** opens the owner console. Log in using the account created during installation. Use `sudo systemctl poweroff` to shut down. To return to Home, log out and press **Ctrl+Alt+F1**. A VM may require its Send Key menu.
 - For a blank screen, check `systemctl status greetd` from the owner console and try `sudo systemctl restart greetd`. Keep the display connected at boot.
 

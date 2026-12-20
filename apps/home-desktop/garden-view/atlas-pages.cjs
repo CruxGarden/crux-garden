@@ -231,7 +231,7 @@ async function atlasPages(
   // connection-local trigger cannot outlive this owner or break older
   // clients. The persistent source guards still invalidate any external edit.
   await run(`CREATE TEMP TRIGGER atlas_refresh_date AFTER UPDATE OF updated ON main.cruxes
-    WHEN NEW.updated IS NOT OLD.updated BEGIN
+    WHEN NEW.kind IS NOT 'gyro-topic' AND NEW.updated IS NOT OLD.updated BEGIN
       UPDATE atlas_nodes SET fallback=unixepoch(NEW.updated,'subsec')*1000
       WHERE id=NEW.id AND version=0 AND modified IS NULL;
     END`);
@@ -1153,9 +1153,10 @@ async function atlasPages(
         AND json_type(c.meta,'$.tags') IS NULL ORDER BY c.rowid`,
       [boundary, authorId, homeId, homeId],
     );
-    const { n } = await db.get('SELECT count(*) n FROM cruxes WHERE rowid>?', [
-      boundary,
-    ]);
+    const { n } = await db.get(
+      "SELECT count(*) n FROM cruxes WHERE rowid>? AND kind IS NOT 'gyro-topic'",
+      [boundary],
+    );
     if (n !== inserted.changes) return false;
     if (!n) return true;
     if (
@@ -1276,7 +1277,7 @@ async function atlasPages(
         `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback)
          SELECT id,?,title,kind='garden',json_extract(meta,'$.files.file'),json_extract(meta,'$.files.modified'),
          CASE WHEN json_extract(meta,'$.files.modified') IS NULL THEN unixepoch(updated,'subsec')*1000 END
-         FROM cruxes WHERE id=?`,
+         FROM cruxes WHERE id=? AND kind IN ('garden','page')`,
         [ids[0], focus],
       );
       if (inserted.changes !== 1) return false;

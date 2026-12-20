@@ -2442,7 +2442,13 @@ async function openFiles(
       // directory name or an identity supplied by an HTTP client.
       profile,
       conversations:
-        profile && require('./gyro-chat.cjs').conversationStore(db, profile),
+        profile &&
+        require('./gyro-chat.cjs').conversationStore(
+          db,
+          profile,
+          scope,
+          shell.ids.gyro,
+        ),
       gyroFiles: {
         async plan(intent, ticket, picks) {
           if (!canOrganize()) return;

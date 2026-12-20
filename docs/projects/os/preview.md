@@ -66,6 +66,8 @@ In the living Plasma Garden, Gyro lights the flowers. Choose lighting in Setting
 
 ### Connect and update
 
+**Newer development builds only.** Open **Settings → Wi-Fi** or **F12 → Wi-Fi**. Select a network, enter the password with a keyboard and confirm **Connect**. To switch, disconnect first. For a changed password, disconnect, choose **Forget** and join again. Home manages networks it saved. The offline USB preview stays offline.
+
 Connect Ethernet, or press **Ctrl+Alt+F2** and sign in with your administrator account. Run `sudo nmtui` and choose **Activate a connection** for supported Wi-Fi. Log out and press **Ctrl+Alt+F1** to return to Home.
 
 With internet access, signed previews download and stage automatically. The first check starts about 10–20 minutes after boot, then roughly every 12 hours. Keep at least 6 GiB free. **Restart to apply** the staged update.

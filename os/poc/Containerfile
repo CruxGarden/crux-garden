@@ -6,10 +6,10 @@ COPY greetd.toml /etc/greetd/config.toml
 # detach the bind mount before ostree-finalize-staged finishes on shutdown.
 RUN set -eu; \
   chmod +x /usr/libexec/crux-home/session; \
-  printf '%s\n' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
+  printf '%s\n' 'enable NetworkManager.service' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
   systemctl mask boot.automount sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
   test "$(readlink /etc/systemd/system/boot.automount)" = /dev/null; \
-  systemctl enable greetd.service crux-update.timer crux-owner.service crux-health.service; \
+  systemctl enable NetworkManager.service greetd.service crux-update.timer crux-owner.service crux-health.service; \
   systemctl set-default graphical.target; \
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \
   test -x /usr/libexec/crux-home/gyro; \

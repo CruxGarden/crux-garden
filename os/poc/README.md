@@ -6,6 +6,17 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Qualify Wi-Fi after installation
+
+In an installed OS session, **Settings → Wi-Fi** and **F12 → Wi-Fi** use the same [panel](WifiPanel.qml) and [NetworkManager helper](wifi.py). The system manages saved credentials. Use one enabled adapter, a visible personal or open network and a keyboard for a password. The list shows up to 32 networks. Use the [administrator console](../../docs/projects/os/preview.md#connect-and-update) for other profiles or advanced setup. Desktop uses its host settings. The read-only USB runner keeps NetworkManager masked.
+
+Run `os/poc/check` for simulated devices. Run `--check-home-navigation --check-wifi --ai-off` outside the installed OS session for both entry points and Back. Neither test uses a real adapter. Before hardware sign-off, verify the following on a spare machine with SELinux enforcing and the stock seat policy.
+
+1. Start offline. Check that Home works, open Wi-Fi and verify scanning with a supported adapter and firmware. Check the unavailable state without an adapter.
+2. On a test access point, try a wrong password and retry. Check WPA2 and WPA3 personal separately. Reboot and verify reconnection. Check that open networks require confirmation and stay manual.
+3. Disconnect, switch and forget. Change the test password, forget and rejoin. Check that another administrator’s profiles and wired connection are untouched. Confirm no password in logs or process arguments.
+4. Verify Back, remote navigation, keyboard entry, loss of the adapter and denial of access. Record any policy failure before proposing a change to system permissions.
+
 ## Register the TV import clients
 
 Set the two public GitHub Actions **variables** for the [official preview workflow](../../.github/workflows/os-build.yml). The same names work as environment variables when assembling a local source kit.

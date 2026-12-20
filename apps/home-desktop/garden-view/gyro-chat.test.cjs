@@ -116,7 +116,10 @@ test('named conversations stream, resume, rename and delete across Home restarts
     'When?',
     'Apple trees.',
   ]);
-  assert.deepEqual(await chat({ op: 'delete', ...ref(more.topic) }), empty);
+  assert.deepEqual(
+    await chat({ op: 'delete', confirm: true, ...ref(more.topic) }),
+    empty,
+  );
   await restart();
   assert.deepEqual(await chat(history), empty);
   assert.ok((await chat({ ...history, topicId: more.topic.id })).error);
@@ -213,6 +216,28 @@ test('a named topic survives local and private API restarts, but sharing consent
   );
   assert.equal(client.discoverModels.mock.callCount(), 2);
   assert.equal(client.streamChat.mock.callCount(), 1);
+
+  // Trash and restore must not carry the previous history approval forward.
+  const reapproved = await reconnect(resumed.topic);
+  const before = await chat(reapproved);
+  await chat({ op: 'delete', ...ref(before.topic), confirm: true });
+  const [removed] = (await chat({ op: 'trashed' })).trashed;
+  const recovered = await chat({
+    op: 'restoreTopic',
+    ...ref(removed),
+    confirm: true,
+  });
+  assert.match(
+    (
+      await chat({
+        ...reapproved,
+        ...ref(recovered.topic),
+        shareHistory: false,
+      })
+    ).error,
+    /Approve sharing/,
+  );
+  assert.equal(client.streamChat.mock.callCount(), 2);
 });
 
 // Keep the model pending until the test has acted. Simulate a provider that
@@ -385,7 +410,7 @@ test('a conversation belonging to another profile cannot be listed, opened, sent
   // different profile in the same database while the owner is closed.
   await restart({
     prepare: (db) =>
-      db.run('UPDATE home_gyro_conversations SET profile=? WHERE id=?', [
+      db.run('UPDATE home_gyro_topics SET profile=? WHERE id=?', [
         'elsewhere',
         topic.id,
       ]),

@@ -75,6 +75,36 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+#ifdef HOME_DEVICE
+    // Exercise both entry points with the installed-session bridge disabled.
+    if (QCoreApplication::arguments().contains("--check-wifi")) {
+        if (qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 220;
+        auto *panel=window->findChild<QQuickItem *>("devicePanel");
+        auto *wifi=window->findChild<QQuickItem *>("wifiPanel");
+        auto *settings=window->findChild<QQuickItem *>("settingsRoute");
+        if (!panel || !wifi || !settings || !window->setProperty("customizing", true) ||
+            !wait([&]{return settings->opacity()==1 && settings->height()>0;})) return 221;
+        const int wifiRow=view.property("wifiRow").toInt();
+        if (wifiRow!=5) return 222;
+        for (int i=0; i<wifiRow; ++i) if (!call("vertical", {1})) return 223;
+        if (view.property("choiceRow").toInt()!=wifiRow) return 223;
+        capture("DeviceSettings.png");
+        if (!call("activateHome") || !wait([&]{return wifi->isVisible() &&
+            !wifi->property("busy").toBool() && wifi->property("operation").toString()=="scan" &&
+            settings->opacity()==0;})) return 224;
+        capture("DeviceWifi.png",20);
+        if (!call("backHome") || wifi->isVisible() || panel->property("opened").toBool() ||
+            !call("quitOrMenu") || !panel->property("opened").toBool()) return 225;
+        capture("DeviceSystem.png",20);
+        if (!QMetaObject::invokeMethod(panel, "select", Q_ARG(QVariant, QVariant(4))) ||
+            !wait([&]{return wifi->isVisible() && !wifi->property("busy").toBool();}) ||
+            !call("backHome") || wifi->isVisible() ||
+            !panel->property("opened").toBool() || !call("backHome") ||
+            panel->property("opened").toBool()) return 226;
+        qInfo() << "Wi-Fi settings, system menu and Back verified without network access";
+        return 0;
+    }
+#endif
     // This check only reads local capacity and the fixed model catalogue.
     // Never click a download or contact an already running model server.
     if (QCoreApplication::arguments().contains("--check-local-setup")) {
@@ -374,6 +404,30 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             if (!press("atlasClose") || !wait([&]{return !nav.privateAtlas() &&
                 !window->property("mapOpen").toBool() && view.property("headerEnabled").toBool();}) ||
                 nav.route()!=route || chat->property("topicKey")!=conversation) return 250;
+            // Atlas Back leaves Home in the foreground. Return to Gyro.
+            if (!call("enter") || !call("changeView",{true}) ||
+                !wait([&]{return control("gyroModel");})) return 251;
+            // Do not issue another model turn or grant access to Files.
+            // Try cancelling first, then restore the same ID after reconnect.
+            auto *picker=window->findChild<QObject *>("gyroModelPicker");
+            const auto menu=[&] {
+                return picker && press("gyroModel") && wait([&]{return picker->property("opened").toBool();});
+            };
+            const auto closed=[&] {return wait([&]{return !chat->property("choosing").toBool();});};
+            if (!menu() || !press("gyroTrashTopic") || !press("gyroCancelConnection") ||
+                !closed() || chat->property("topicKey")!=conversation) return 251;
+            if (!menu() || !press("gyroTrashTopic") || !press("gyroConfirmTrash") ||
+                !finished() || !closed() || !window->property("focusReply").toString().isEmpty()) return 252;
+            if (!invoke("disconnectModel") || !connectModel() ||
+                !window->property("focusReply").toString().isEmpty() || !menu() ||
+                !press("gyroConversationTrash") || !finished() ||
+                !wait([&]{return control("gyroRestoreTopic0");})) return 253;
+            capture("ConversationTrash.png",24);
+            if (!press("gyroRestoreTopic0") || !finished() || !closed()) return 254;
+            const auto restored=chat->property("topicKey").toString();
+            if (restored==conversation || restored.section('/',0,0)!=conversation.section('/',0,0) ||
+                window->property("focusReply")!=followUp) return 255;
+            qInfo()<<"Gyro private conversation Trash, reconnect and restore passed";
             qInfo()<<"Gyro review, cancellation, local planning, verified groups, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas Back passed";
             return 0;
         }

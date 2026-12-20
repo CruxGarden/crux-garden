@@ -27,8 +27,8 @@ async function build() {
       plan.filesRoot !== shell.filesRoot
     )
       throw Error('Atlas preparation belongs to a different Home');
-    // The builder only needs the three statement methods. Match the
-    // runtime's JSON binding of the installed route list to json_each().
+    // Match the runtime's JSON binding of the installed route list to
+    // json_each(). The cache can also upgrade its guards in one transaction.
     const bind = (arg) => (Array.isArray(arg) ? JSON.stringify(arg) : arg);
     // The same insert and keyset lookup alternate for every source
     // batch. Retain just the most recent statement for each method.
@@ -40,6 +40,7 @@ async function build() {
       };
     };
     const db = {
+      installation: (operation) => operation(file),
       run: statement('run'),
       all: statement('all'),
       get: statement('get'),
