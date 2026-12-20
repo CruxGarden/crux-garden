@@ -440,9 +440,14 @@ page you are viewing. Return to a page to continue reviewing it.
    without contacting the model. **Suggest tags** sends the filename to
    the selected local server. The server sees no folder path, file bytes,
    existing labels or previous conversation.
+   To preview several files instead, choose **Review filenames together**.
+   Check the exact names on this page and confirm the displayed count.
+   Home sends one filename per request to your local server, up to eight.
+   **Cancel** stops further requests. Nothing is tagged during the preview.
 2. Review up to five new tags. Choose **Add tags to this file** or **Skip
    this file**. Each file needs a separate approval. Existing labels stay
-   in place. Use the normal tag editor for corrections.
+   in place. **Discard suggestions** drops the remaining proposals without
+   skipping those files. Use the normal tag editor for corrections.
 3. Find the file by tag in Atlas. To undo an addition, reopen the transfer
    and check the last tagged filename. **Undo last tag addition** removes
    only that file’s unchanged additions. Later manual tag edits take priority.
@@ -461,7 +466,8 @@ For a disposable installed check, add `--review-import` to the
 two synthetic chat turns and one separate filename request. The test
 navigates the native transfer review, applies tags and undoes them.
 Use `--review-pages` to import nine files, navigate forward, back and
-forward again with remote keys, then review Moonrise.png on page two.
+preview eight names together, apply one, skip another and discard the
+rest. Then review Moonrise.png on page two, apply and undo with remote keys.
 
 ### Personal OneDrive on TV and desktop
 

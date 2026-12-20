@@ -157,6 +157,8 @@ async function session(t, oneDriveSignIn) {
     accept,
     reject,
     streamChat,
+    organize,
+    chat,
     setAccess: (value) => {
       access = value;
     },
@@ -622,4 +624,116 @@ test('a missing private review page cannot authorize an inference or change the 
   const original = files.find((file) => file.title === middle.nextTitle);
   assert.equal((await s.request('preview', null, original)).text, contents);
   assert.deepEqual(await s.tags(original), []);
+});
+
+test('page preview sends only the eight disclosed names and each decision needs a fresh offer', async (t) => {
+  const { s, receipt, status, files } = await largeReview(t);
+  const page = 1;
+  const shown = await status(page);
+  assert.equal(shown.filenames.length, 8);
+  assert.equal(shown.filenames[0], shown.nextTitle);
+  assert.notEqual(shown.nextToken, shown.batchToken);
+  await s.reject(receipt, 'previewPage', { page, token: shown.nextToken });
+  await s.reject(receipt, 'previewPage', {
+    page: 0,
+    token: (await status(page)).batchToken,
+  });
+  await s.reject(receipt, 'apply', {
+    page,
+    token: (await status(page)).batchToken,
+  });
+  assert.equal((await status(2)).batchToken, undefined);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  const run = async (action, token) => {
+    const reply = await s.organize(receipt, action, { page, token });
+    assert.ifError(reply.error);
+    return reply.organization;
+  };
+  let item = await run('previewPage', (await status(page)).batchToken);
+  assert.deepEqual(
+    s.streamChat.mock.calls.map((call) =>
+      JSON.parse(call.arguments[0].messages[1].content),
+    ),
+    shown.filenames.map((filename) => ({ filename, tags: [] })),
+  );
+  assert.deepEqual(await s.search('botany'), []);
+  for (const [i, name] of shown.filenames.entries()) {
+    assert.equal(item.title, name);
+    assert.deepEqual(item.labels, ['botany']);
+    assert.ok(item.token);
+    const last = item.token;
+    item = await run(i % 2 ? 'skip' : 'apply', last);
+    assert.notEqual(item.token, last);
+  }
+  counts(item, 0, 4, true);
+  const expected = files.filter((f) =>
+    shown.filenames.filter((_, i) => !(i % 2)).includes(f.title),
+  );
+  assert.deepEqual(
+    (await s.search('botany')).sort(),
+    expected.map((f) => f.id).sort(),
+  );
+  counts(await run('undo', item.undoToken), 0, 3, true);
+  await s.restart();
+  await s.choose();
+  counts(await status(page), 0, 3, true);
+  counts(await status(0), 8, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 8);
+  assert.doesNotMatch(
+    JSON.stringify(await s.saveReceipt(receipt)),
+    /Specimen|botany|batchToken|filenames/,
+  );
+});
+
+test('cancellation, access loss and a manual edit stop a page before the next filename', async (t) => {
+  const { s, receipt, status, files } = await largeReview(t);
+  for (const change of [
+    () => s.chat({ op: 'cancel', target: 31 }),
+    () => s.setAccess('off'),
+    () => s.sync(files[3], [manual]),
+    () => s.chat({ op: 'off' }),
+  ]) {
+    const { batchToken } = await status(0);
+    const before = s.streamChat.mock.callCount();
+    s.streamChat.mock.mockImplementationOnce(async () => {
+      await change();
+      return '["botany"]';
+    });
+    await s.reject(receipt, 'previewPage', { id: 31, token: batchToken });
+    assert.equal(s.streamChat.mock.callCount(), before + 1);
+    s.setAccess('drafts');
+    await s.choose();
+    counts(await status(0), 8, 0, false);
+  }
+  assert.deepEqual(await s.tags(files[3]), [manual]);
+  assert.deepEqual(await s.search('botany'), []);
+});
+
+test('unapproved proposals never replay after restart and edits retire outstanding choices', async (t) => {
+  const s = await session(t);
+  const files = await s.importFiles(['Moon.txt', 'Star.txt', 'Sun.txt']);
+  const receipt = await s.history();
+  await s.choose();
+  const preview = async () => {
+    const { batchToken } = await s.accept(receipt, 'status');
+    const reply = await s.organize(receipt, 'previewPage', {
+      token: batchToken,
+    });
+    assert.ifError(reply.error);
+    return reply.organization;
+  };
+  const first = await preview();
+  const second = await s.organize(receipt, 'apply', { token: first.token });
+  assert.ifError(second.error);
+  await s.restart();
+  await s.choose();
+  await s.reject(receipt, 'apply', { token: second.organization.token });
+  counts(await s.accept(receipt, 'status'), 2, 1, true);
+  assert.equal(s.streamChat.mock.callCount(), 3);
+  const next = await preview();
+  const file = files.find((f) => f.title === next.title);
+  await s.sync(file, [manual]);
+  await s.reject(receipt, 'apply', { token: next.token });
+  assert.deepEqual(await s.tags(file), [manual]);
+  assert.equal(s.streamChat.mock.callCount(), 5);
 });

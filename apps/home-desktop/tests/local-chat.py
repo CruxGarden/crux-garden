@@ -33,13 +33,13 @@ class Fixture(BaseHTTPRequestHandler):
         if packet.get('model') != MODEL or packet.get('stream') is not True:
             return self.send_error(400)
         messages = packet.get('messages', [])[1:]
-        if self.server.review and len(previous) == 4 and not self.server.suggestions:
-            # Only one explicit filename request is permitted. No chat turns,
+        if self.server.review and len(previous) == 4:
+            # Only one explicitly approved filename per request. No chat turns,
             # source paths, photo bytes or existing tags belong here.
-            if (len(messages) != 1 or messages[0].get('role') != 'user' or
-                    json.loads(messages[0]['content']) != {'filename': 'Moonrise.png', 'tags': []}):
+            if (not self.server.names or len(messages) != 1 or messages[0].get('role') != 'user' or
+                    json.loads(messages[0]['content']) != {'filename': self.server.names[0], 'tags': []}):
                 return self.send_error(400)
-            self.server.suggestions += 1
+            self.server.names.pop(0)
             fragments = ['["moon",', '"night"]']
         else:
             if messages != expected:
@@ -84,14 +84,16 @@ if __name__ == '__main__':
         server.lmstudio = args.lmstudio
         server.discovery = '/v1/models' if args.lmstudio else '/api/tags'
         server.turns = []
-        server.suggestions = 0
+        server.names = [f'Fern-{i}.png' for i in range(1, 9)] if args.review_pages else []
+        if args.review_import:
+            server.names.append('Moonrise.png')
         server.review = args.review_import
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             subprocess.run(command, check=True, timeout=90)
             if len(server.turns) != 4:
                 raise RuntimeError('Expected exactly two chat turns')
-            if server.suggestions != int(args.review_import):
+            if server.names:
                 raise RuntimeError('Unexpected number of filename requests')
         finally:
             server.shutdown()

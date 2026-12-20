@@ -99,6 +99,8 @@ async function commit(db, batch, stamp, action, draft) {
 function status({ pending, applied, revision, page, pages }, stamp) {
   const next = pending[0],
     last = applied.at(-1);
+  // Page consent must never be interchangeable with a single-file choice.
+  const batchToken = pending.length > 1 && randomUUID();
   const nextToken = next && randomUUID(),
     undoToken = last && randomUUID();
   return {
@@ -106,6 +108,8 @@ function status({ pending, applied, revision, page, pages }, stamp) {
       page,
       stamp,
       revision,
+      batchToken,
+      scope: pending.map(({ id, version }) => ({ id, version })),
       nextToken,
       nextId: next?.id,
       nextVersion: next?.version,
@@ -118,6 +122,9 @@ function status({ pending, applied, revision, page, pages }, stamp) {
       remaining: pending.length,
       applied: applied.length,
       canUndo: !!last,
+      ...(batchToken
+        ? { batchToken, filenames: pending.map((item) => item.title) }
+        : {}),
       ...(last ? { undoToken, undoTitle: last.title } : {}),
       ...(next ? { nextToken, nextTitle: next.title } : {}),
     },
@@ -140,11 +147,58 @@ function authorize(batch, prior, { stamp, token, action }) {
   }
   const next = batch.pending[0];
   check(next && next.id === prior.nextId && next.version === prior.nextVersion);
-  if (action === 'preview') check(token === prior.nextToken);
+  if (action === 'previewPage') {
+    check(
+      token === prior.batchToken &&
+        batch.pending.length === prior.scope.length &&
+        batch.pending.every(
+          ({ id, version }, i) =>
+            id === prior.scope[i].id && version === prior.scope[i].version,
+        ),
+    );
+  } else if (action === 'preview') check(token === prior.nextToken);
   else if (action === 'skip')
     check(token === prior.nextToken || token === prior.token);
   else check(action === 'apply' && token === prior.token);
-  return next;
+  if (prior.rest?.length)
+    check(
+      prior.rest.every(
+        ({ id, version }, i) =>
+          batch.pending[i + 1]?.id === id &&
+          batch.pending[i + 1].version === version,
+      ),
+    );
+}
+
+// Only the next decision leaves the owner. A remaining suggestion can be
+// shown only as the same queue advances through a confirmed Apply or Skip.
+function offer(batch, stamp, queue) {
+  const [current, ...rest] = queue;
+  const item = batch.pending[0];
+  check(item && current.id === item.id && current.version === item.version);
+  const token = randomUUID();
+  return {
+    draft: {
+      page: batch.page,
+      stamp,
+      token,
+      nextId: item.id,
+      nextVersion: item.version,
+      revision: batch.revision,
+      labels: current.labels,
+      rest,
+    },
+    organization: {
+      page: batch.page,
+      pages: batch.pages,
+      remaining: batch.pending.length,
+      applied: batch.applied.length,
+      canUndo: false,
+      title: item.title,
+      labels: current.labels,
+      token,
+    },
+  };
 }
 
 // All owner reads/writes are serialized. Release the queue during inference
@@ -154,46 +208,37 @@ async function organize(packet, { serial, owner, prior, propose, beginWrite }) {
   check(packet.confirm === true && typeof stamp === 'string');
   if (action === 'status')
     return serial(async () => status(await owner.inspect(packet), stamp));
-  if (action === 'preview') {
-    const item = await serial(async () =>
-      authorize(await owner.inspect(packet), prior, packet),
-    );
-    const labels = (await propose(item.title)).filter(
-      (tag) => !item.tags.includes(tag),
-    );
-    return serial(async () => {
-      const batch = await owner.inspect(packet);
-      authorize(batch, prior, packet);
-      const token = randomUUID();
-      return {
-        draft: {
-          page: batch.page,
-          stamp,
-          token,
-          nextId: item.id,
-          nextVersion: item.version,
-          revision: batch.revision,
-          labels,
-        },
-        organization: {
-          page: batch.page,
-          pages: batch.pages,
-          remaining: batch.pending.length,
-          applied: batch.applied.length,
-          canUndo: false,
-          title: item.title,
-          labels,
-          token,
-        },
-      };
-    });
+  if (action === 'preview' || action === 'previewPage') {
+    const inspectApproved = () =>
+      serial(async () => {
+        const batch = await owner.inspect(packet);
+        authorize(batch, prior, packet);
+        return batch;
+      });
+    let batch = await inspectApproved();
+    const count = action === 'preview' ? 1 : batch.pending.length;
+    const queue = [];
+    for (let index = 0; index < count; index++) {
+      const { id, version, title, tags } = batch.pending[index];
+      const labels = (await propose(title)).filter(
+        (tag) => !tags.includes(tag),
+      );
+      queue.push({ id, version, labels });
+      // Re-check before sending the next name, even on the same page.
+      batch = await inspectApproved();
+    }
+    return offer(batch, stamp, queue);
   }
   return serial(async () => {
     const batch = await owner.inspect(packet);
     authorize(batch, prior, packet);
     beginWrite();
     const revision = await owner.commit(batch, stamp, action, prior);
-    return { ...status({ ...batch, revision }, stamp), revision };
+    batch.revision = revision;
+    const result = prior.rest?.length
+      ? offer(batch, stamp, prior.rest)
+      : status(batch, stamp);
+    return { ...result, revision };
   });
 }
 module.exports = { inspect, commit, organize };

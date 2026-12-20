@@ -241,10 +241,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 }
                 return true;
             };
-            const auto up=[&](const QString &button) {
+            const auto moveFocus=[&](const QString &button, Qt::Key direction=Qt::Key_Up) {
                 if (!wait([&]{return control(button) && control(button)->hasActiveFocus();})) return false;
                 for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
-                    QKeyEvent key(type,Qt::Key_Up,Qt::NoModifier);
+                    QKeyEvent key(type,direction,Qt::NoModifier);
                     QCoreApplication::sendEvent(window,&key);
                 }
                 return true;
@@ -257,10 +257,24 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     return wait([&]{return control("importPagePosition") && control("nextImportTitle") &&
                         control("importPagePosition")->property("text")==position;});
                 };
-                if (!onPage("1 of 2") || !up("suggestImportTags") || !select("nextImportPage") ||
-                    !onPage("2 of 2") || !up("suggestImportTags") || !select("previousImportPage") ||
-                    !onPage("1 of 2") || !up("suggestImportTags") || !select("nextImportPage") ||
-                    !onPage("2 of 2")) return 236;
+                if (!onPage("1 of 2") || !moveFocus("suggestImportTags") || !select("nextImportPage") ||
+                    !onPage("2 of 2") || !moveFocus("suggestImportTags") || !select("previousImportPage") ||
+                    !onPage("1 of 2") || !moveFocus("suggestImportTags",Qt::Key_Down) ||
+                    !select("reviewImportPage") || !wait([&] {return control("confirmImportPage");})) return 236;
+                capture("PageConsent.png",25);
+                if (!moveFocus("singleImportReview",Qt::Key_Down) || !select("confirmImportPage") ||
+                    !wait([&] {return control("importTagTitle");}) ||
+                    control("importTagTitle")->property("text")!="Fern-1.png" ||
+                    !select("applyImportTags") || !wait([&] {return control("importTagTitle") &&
+                        control("importTagTitle")->property("text")=="Fern-2.png";})) return 236;
+                capture("PageReview.png",25);
+                if (!moveFocus("applyImportTags",Qt::Key_Down) || !select("skipImportTags") ||
+                    !wait([&] {return control("importTagTitle") &&
+                        control("importTagTitle")->property("text")=="Fern-3.png";}) ||
+                    !moveFocus("applyImportTags",Qt::Key_Down) || !moveFocus("skipImportTags",Qt::Key_Down) ||
+                    !select("discardImportPreview") || !onPage("1 of 2") || !control("undoImportTags") ||
+                    !moveFocus("suggestImportTags") || !select("nextImportPage") || !onPage("2 of 2")) return 236;
+                qInfo() << "Page consent, local preview, individual apply, skip and discard passed";
             }
             if (control("nextImportTitle")->property("text")!="Moonrise.png") return 236;
             capture("Organize.png",25);
@@ -270,7 +284,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             capture("TagReview.png",25);
             if (!select("applyImportTags") || !wait([&] {return control("undoImportTags");})) return 238;
             capture("TagApplied.png",25);
-            if (!up("organizeBack")) return 239;
+            if (!moveFocus("organizeBack")) return 239;
             if (!select("undoImportTags") || !wait([&]{return control("organizeBack");}) ||
                 control("undoImportTags") || control("suggestImportTags") || !select("organizeBack") ||
                 !wait([&]{return control("organizeImport");})) return 239;

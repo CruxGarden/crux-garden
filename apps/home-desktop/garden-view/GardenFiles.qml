@@ -2570,7 +2570,8 @@ Item {
         }
         onAboutToShow:contentItem.contentY=0
         function back() {
-            if (organizer.shown) organizer.leave()
+            if (organizer.confirmPage) organizer.showScope(false)
+            else if (organizer.shown) organizer.leave()
             else if (ui.activity) close()
             else if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
             else if (ui.exportReport) close()
@@ -2612,6 +2613,7 @@ Item {
                 property int currentPage:0
                 property int pageCount:1
                 property int requestedPage:0
+                property bool confirmPage:false
                 readonly property bool paged:pageCount>1
                 readonly property bool preview:!!result?.token
                 visible:shown && !!ui.activity
@@ -2621,6 +2623,7 @@ Item {
                     const target=pending
                     pending=0
                     shown=false
+                    confirmPage=false
                     result=null
                     currentPage=0
                     pageCount=1
@@ -2633,13 +2636,18 @@ Item {
                     reset()
                     Qt.callLater(review.focusReceipt)
                 }
+                function showScope(open) {
+                    confirmPage=open
+                    feedback=""
+                    Qt.callLater(focusAction)
+                }
                 function focusAction() {
                     if (!shown || !review.opened) return
-                    const button=suggest.visible ? suggest : addLabels.visible ? addLabels :
+                    const button=confirmPage ? singleReview : suggest.visible ? suggest : addLabels.visible ? addLabels :
                         skip.visible ? skip : organizeBack
                     // A long filename or tag list can move this action below
                     // the viewport while the new page is being positioned.
-                    if (paged) {
+                    if (paged || confirmPage) {
                         suggestions.forceLayout()
                         forceLayout()
                         reviewBody.forceLayout()
@@ -2653,10 +2661,12 @@ Item {
                     if (index<0 || index>=pageCount || (next!=="status" && index!==currentPage)) return
                     const fields={index:ui.activity.index,stamp:ui.activity.stamp,action:next,page:index,confirm:true}
                     if (next!=="status") {
-                        fields.token=next==="undo"?result?.undoToken:preview?result.token:result?.nextToken
+                        fields.token=next==="previewPage" ? result?.batchToken :
+                            next==="undo"?result?.undoToken:preview?result.token:result?.nextToken
                         if (!fields.token) return
                     }
                     shown=true
+                    confirmPage=false
                     requestedPage=index
                     action=next
                     result=null
@@ -2685,7 +2695,7 @@ Item {
                     Qt.callLater(focusAction)
                 }
                 Row {
-                    visible:organizer.paged; width:parent.width
+                    visible:organizer.paged && !organizer.confirmPage; width:parent.width
                     enabled:!organizer.pending && !ui.busy && !ui.offline
                     Btn {
                         id:previousImportPage; objectName:"previousImportPage"
@@ -2709,15 +2719,15 @@ Item {
                 }
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap
-                    visible:!organizer.preview && !organizer.pending && !!organizer.result?.remaining
+                    visible:!organizer.confirmPage && !organizer.preview && !organizer.pending && !!organizer.result?.remaining
                     text:"Choose Suggest tags to send only this filename to your local model. You approve each change."
                 }
                 Ink {
-                    objectName:"nextImportTitle"; visible:!!text; width:parent.width
+                    objectName:"nextImportTitle"; visible:!organizer.confirmPage && !!text; width:parent.width
                     wrapMode:Text.WrapAnywhere; text:organizer.result?.nextTitle ?? ""
                 }
                 Ink {
-                    visible:!!organizer.result; width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    visible:!organizer.confirmPage && !!organizer.result; width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                     text:organizer.result ? (organizer.paged ? "This page    "+organizer.result.remaining+" left" :
                         organizer.result.remaining ? organizer.result.remaining+" left to review" :
                         "No files left to review") + " · "+organizer.result.applied+" tagged" : ""
@@ -2725,6 +2735,7 @@ Item {
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap; visible:!!text
                     text:organizer.pending ? (organizer.action==="preview"?"Suggesting tags for one file…":
+                        organizer.action==="previewPage"?"Suggesting tags for the selected filenames…":
                         organizer.action==="status"?"Checking this batch…":"Updating this batch…") : organizer.feedback
                 }
                 Rectangle {
@@ -2744,10 +2755,48 @@ Item {
                     }
                 }
                 Btn {
+                    id:singleReview; objectName:"singleImportReview"
+                    visible:organizer.confirmPage; width:parent.width; quiet:true
+                    text:"Back to individual review"
+                    onClicked:organizer.showScope(false)
+                }
+                Ink {
+                    visible:organizer.confirmPage; width:parent.width; wrapMode:Text.Wrap
+                    text:"Send only these filenames to your local model. Review each suggestion before adding tags."
+                }
+                Rectangle {
+                    visible:organizer.confirmPage; width:parent.width; height:scopeNames.implicitHeight+28
+                    radius:ui.theme.radius; color:ui.theme.well
+                    Column {
+                        id:scopeNames; x:14; y:14; width:parent.width-28; spacing:8
+                        Repeater {
+                            model:organizer.confirmPage ? organizer.result.filenames : []
+                            Ink {
+                                required property string modelData
+                                width:scopeNames.width; wrapMode:Text.WrapAnywhere
+                                text:modelData
+                            }
+                        }
+                    }
+                }
+                Btn {
+                    objectName:"confirmImportPage"
+                    visible:organizer.confirmPage; width:parent.width
+                    text:"Suggest tags for "+(organizer.result?.remaining ?? 0)+" files"
+                    onClicked:organizer.request("previewPage")
+                }
+                Btn {
                     id:suggest; objectName:"suggestImportTags"
-                    visible:!organizer.preview && !!organizer.result?.remaining
+                    visible:!organizer.confirmPage && !organizer.preview && !!organizer.result?.remaining
                     width:parent.width; text:"Suggest tags"
                     onClicked:organizer.request("preview")
+                }
+                Btn {
+                    objectName:"reviewImportPage"
+                    visible:!organizer.confirmPage && !!organizer.result?.batchToken
+                    width:parent.width; quiet:true
+                    text:"Review "+(organizer.result?.remaining ?? 0)+" filenames together"
+                    onClicked:organizer.showScope(true)
                 }
                 Btn {
                     id:addLabels; objectName:"applyImportTags"
@@ -2757,21 +2806,28 @@ Item {
                 }
                 Btn {
                     id:skip; objectName:"skipImportTags"
-                    visible:organizer.preview || !!organizer.result?.nextToken; width:parent.width; text:"Skip this file"
+                    visible:!organizer.confirmPage && (organizer.preview || !!organizer.result?.nextToken); width:parent.width; text:"Skip this file"
                     onClicked:organizer.request("skip")
                 }
+                Btn {
+                    objectName:"discardImportPreview"
+                    visible:organizer.preview; width:parent.width; quiet:true
+                    text:"Discard suggestions"
+                    onClicked:organizer.request("status")
+                }
                 Ink {
-                    visible:!!organizer.result?.canUndo; width:parent.width
+                    visible:!organizer.confirmPage && !!organizer.result?.canUndo; width:parent.width
                     color:ui.theme.secondary; wrapMode:Text.WrapAnywhere
                     text:(organizer.paged?"Last tagged on this page    ":"Last tagged file    ")+(organizer.result?.undoTitle ?? "")
                 }
                 Btn {
                     objectName:"undoImportTags"
-                    visible:!organizer.preview && !!organizer.result?.canUndo
+                    visible:!organizer.confirmPage && !organizer.preview && !!organizer.result?.canUndo
                     width:parent.width; text:"Undo last tag addition"
                     onClicked:organizer.request("undo")
                 }
                 Btn {
+                    visible:!organizer.confirmPage
                     id:organizeBack; objectName:organizer.pending?"cancelOrganize":"organizeBack"
                     width:parent.width; quiet:true
                     text:organizer.pending?"Cancel":"Back to transfer"
