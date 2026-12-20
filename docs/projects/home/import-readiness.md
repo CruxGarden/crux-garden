@@ -4,6 +4,16 @@
 
 **Ready for supervised imports from local folders. Keep the original library.** We verified complete copies of photos, video, audio and documents. We have yet to demonstrate that a household can move a multi-terabyte cloud account into Home, recover from a drive failure and safely retire the source.
 
+## Paged Gyro review on an isolated Home
+
+On December 20 an isolated bundled Home on this Mac inspected and verified a copy of 2,049 generated tiny text files in one folder in 9.62 seconds. SQLite held 257 review pages. The serialized entries totaled 221,549 bytes with at most 865 bytes per page, excluding SQLite overhead. The exported receipt was 241 bytes.
+
+After restart the first review status took 17.95 ms. Across 120 local requests cycling through pages 1, 129, 256 and 257, median latency was 6.17 ms and p95 was 6.88 ms. Browsing made zero model calls. Reviewing the final filename made one simulated request. We applied the tags, restarted Home, undid the addition and checked that the item stayed out of the queue.
+
+The Node 22 process with JIT disabled peaked at 242 MiB RSS and used 9.77 seconds of user CPU and 1.12 seconds of system CPU across the whole fixture, including file generation, copying, restarts and review. These figures measure a local service with tiny files. They do not measure Qt frame times, real inference, large media throughput or performance on the target device.
+
+[Transfer tests](../../../apps/home-desktop/garden-view/migrate-tag-receipt.test.cjs) cover interrupted verification, indexed lookups, index failure and retention. [Review tests](../../../apps/home-desktop/garden-view/gyro-organize.test.cjs) cover access changes, page selection, durable decisions and undo.
+
 ## Recommended capacity
 
 Count original files separately from folders, Trash, metadata and versions. A person with 100,000 photos may also have 100,000 sidecars. For [ordinary local folders](#local-folder-batches), select the folder once. The desktop owner divides it into resumable batches automatically.

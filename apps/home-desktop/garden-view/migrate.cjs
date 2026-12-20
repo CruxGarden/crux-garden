@@ -841,7 +841,7 @@ function sizeIssue(dir, job, index) {
 // Keep the local activity list independent of live accounts. A receipt
 // summarizes just this batch, never a complete archive or a current backup.
 const activityOwner = (scope) => pageStore.digest(scope.homeId, scope.authorId);
-const candidateLimit = 8;
+const reviewPages = require('./import-review-pages.cjs');
 function receipt(scope, job, stopped = false, candidates) {
   const { cloud, incoming: counts } = job;
   const verified = job.verified ?? 0;
@@ -881,55 +881,20 @@ function receipt(scope, job, stopped = false, candidates) {
         ? { source: job.watchSource, provider: 'folder' }
         : undefined,
   };
-  // Optional private bindings must never block a completed transfer.
-  if (
-    !stopped &&
-    !job.uploaded &&
-    verified > 0 &&
-    verified <= candidateLimit &&
-    candidates?.length === verified
-  )
-    report.candidates = candidates;
-  let serialized = JSON.stringify(report);
-  if (report.candidates && serialized.length > 2048) {
-    delete report.candidates;
-    serialized = JSON.stringify(report);
-  }
+  // Optional owner-only bindings are never part of exported receipts.
+  const compact = JSON.stringify(report);
+  const reviewed =
+    !stopped && !job.uploaded && verified && candidates
+      ? JSON.stringify({ ...report, ...candidates })
+      : compact;
   return {
     owner: activityOwner(scope),
     id: job.job,
-    report: serialized,
+    report: reviewed.length <= 2048 ? reviewed : compact,
     exportKey: !stopped && job.receipt ? receiptKey(job) : undefined,
   };
 }
-// Older, partial or malformed receipts cannot authorize a subset of a job.
-function readCandidates(receipt, pairs) {
-  if (
-    receipt.stopped !== false ||
-    receipt.remaining !== 0 ||
-    receipt.source === 'Web import' ||
-    !Array.isArray(pairs) ||
-    pairs.length !== receipt.verified ||
-    pairs.length > candidateLimit
-  )
-    return [];
-  const result = [];
-  for (const pair of pairs) {
-    if (!Array.isArray(pair) || pair.length !== 2) return [];
-    const [id, fingerprint] = pair;
-    if (
-      typeof id !== 'string' ||
-      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) ||
-      typeof fingerprint !== 'string' ||
-      !/^[0-9a-f]{64}$/.test(fingerprint) ||
-      result.some((item) => item.id === id)
-    )
-      return [];
-    result.push({ id, fingerprint });
-  }
-  return result;
-}
-async function history(db, scope, index, includeCandidates = false) {
+async function history(db, scope, index, includeCandidates = false, page = 0) {
   if (!Number.isSafeInteger(index) || index < 0 || index >= 100) throw Error();
   const owner = activityOwner(scope);
   const exists = await db.get(
@@ -950,7 +915,9 @@ async function history(db, scope, index, includeCandidates = false) {
     'SELECT job,report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
     [owner, index],
   );
-  const { origin, candidates, ...receipt } = JSON.parse(row.report);
+  const { origin, candidates, candidatePages, ...receipt } = JSON.parse(
+    row.report,
+  );
   return {
     total,
     index,
@@ -959,7 +926,19 @@ async function history(db, scope, index, includeCandidates = false) {
     origin,
     checkable: !!origin,
     ...(includeCandidates === true
-      ? { job: row.job, candidates: readCandidates(receipt, candidates) }
+      ? {
+          job: row.job,
+          candidates: await reviewPages.readPage(
+            db,
+            owner,
+            row.job,
+            receipt,
+            candidates,
+            candidatePages,
+            page,
+          ),
+          pages: candidatePages ?? 1,
+        }
       : {}),
   };
 }
@@ -1062,11 +1041,7 @@ async function transfer({
     throw Error('Free up disk space and try again. Originals are unchanged.');
   // Replay starts at zero. Count only files that passed read-back, never
   // directory entries, staged downloads or in-flight copies.
-  // Keep these in memory only. A resumed job must earn every binding again.
-  const candidates =
-    !job.uploaded && job.count > 0 && job.count <= candidateLimit
-      ? []
-      : undefined;
+  const review = reviewPages.collector(db, activityOwner(scope), job);
   let verified = 0,
     verifiedBytes = 0,
     converted = 0,
@@ -1232,7 +1207,8 @@ async function transfer({
           )
             throw Error('Could not verify stored bytes.');
         }
-        candidates?.push([id, pageStore.digest(title, parent, file.sha256)]);
+        const write = review?.add(id, title, parent, file.sha256);
+        if (write) await write;
         verified++;
         verifiedBytes += file.size;
         if (file.exportMime) converted++;
@@ -1264,6 +1240,7 @@ async function transfer({
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
   Object.assign(job, { verified, verifiedBytes, converted, conflictsCopied });
+  const candidates = await review?.finish();
   if (job.cloud) await finishCloud(db, scope, dir, job, candidates);
   else {
     await watch?.reviewed(job);

@@ -27,6 +27,9 @@ async function fixture(t, count, mode = true) {
   const rows = new Map();
   let checkpoint;
   const db = {
+    run(query, args = []) {
+      return sql.prepare(query).run(...args);
+    },
     get(query, args = []) {
       if (query.includes('FROM cruxes')) return rows.get(args[0]);
       return sql.prepare(query).get(...args);
@@ -76,7 +79,7 @@ async function fixture(t, count, mode = true) {
     [pathToFileURL(folder).href],
     mode,
     'root',
-    100,
+    500,
   );
   const transfer = (options = {}) =>
     migration.transfer({
@@ -88,7 +91,8 @@ async function fixture(t, count, mode = true) {
       put: (_, bytes) => bytes,
       ...options,
     });
-  const history = (include) => migration.history(db, scope, 0, include);
+  const history = (include, page) =>
+    migration.history(db, scope, 0, include, page);
   const report = () =>
     JSON.parse(
       sql.prepare('SELECT report FROM files_transfer_receipts').get().report,
@@ -164,9 +168,9 @@ test('replay rebuilds bindings from bytes and refuses a damaged checkpointed cop
   assert.equal(rows.size, job.length);
 });
 
-test('stopped, empty, web and oversized batches leave no binding or partial prefix', async (t) => {
+test('stopped, empty and web batches leave no binding or partial prefix', async (t) => {
   for (const [count, mode] of [
-    [9, true],
+    [9, 'upload'],
     [1, 'upload'],
   ]) {
     const { transfer, history, report } = await fixture(t, count, mode);
@@ -245,4 +249,142 @@ test('legacy or damaged rows produce no private selection or public candidate fi
     assert.deepEqual(owner.receipt, (await history()).receipt);
     assert.ok(!Object.hasOwn(owner.receipt, 'candidates'));
   }
+});
+
+test('paged review publishes only after verification, replay replaces staging and reads one indexed page', async (t) => {
+  const { db, job, transfer, history, report, resume, sql, rows } =
+    await fixture(t, 145);
+  const stop = new AbortController();
+  const flushSizes = [];
+  const run = db.run;
+  db.run = (statement, args) => {
+    if (statement.includes('INSERT OR REPLACE INTO files_import_review_pages'))
+      flushSizes.push(JSON.parse(args[2]).length);
+    return run(statement, args);
+  };
+  assert.equal(
+    await transfer({
+      signal: stop.signal,
+      progress: () => {
+        if (job.verified === 130) stop.abort();
+      },
+    }),
+    false,
+  );
+  assert.deepEqual(flushSizes, [16]);
+  assert.equal((await history()).total, 0);
+  const checkpoint = resume(),
+    bindings = expected(job);
+  assert.equal(checkpoint.verified, 130);
+  assert.ok(!JSON.stringify(checkpoint).includes('candidatePages'));
+  const saved = rows.get(bindings[0].id);
+  const bytes = saved.bytes;
+  saved.bytes = Buffer.from('changed');
+  await assert.rejects(transfer({ job: checkpoint }), /verify stored bytes/);
+  assert.equal((await history()).total, 0);
+  saved.bytes = bytes;
+  sql.exec("UPDATE files_import_review_pages SET entries='[]' WHERE page=0");
+  await transfer({ job: checkpoint });
+  assert.deepEqual(flushSizes, [16, 16, 3]);
+  assert.equal(rows.size, job.length);
+  assert.equal(report().candidatePages, 19);
+  assert.doesNotMatch(
+    JSON.stringify(report()),
+    /private-|candidates|fingerprint/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(await history()),
+    /candidate|fingerprint|pages/,
+  );
+  const queries = [];
+  const get = db.get;
+  db.get = (statement, args) => {
+    if (statement.includes('FROM files_import_review_pages'))
+      queries.push([statement, args]);
+    return get(statement, args);
+  };
+  assert.deepEqual((await history(true, 18)).candidates, bindings.slice(144));
+  assert.equal(queries.length, 1);
+  assert.match(
+    sql.prepare('EXPLAIN QUERY PLAN ' + queries[0][0]).get(...queries[0][1])
+      .detail,
+    /SEARCH .*PRIMARY KEY/,
+  );
+  for (const page of [0, 1, 15, 16, 17])
+    assert.deepEqual(
+      (await history(true, page)).candidates,
+      bindings.slice(page * 8, page * 8 + 8),
+    );
+  sql.exec(
+    'UPDATE files_import_review_pages SET entries=(SELECT entries FROM files_import_review_pages WHERE page=1) WHERE page=0',
+  );
+  assert.deepEqual((await history(true)).candidates, []);
+  assert.deepEqual((await history(true, 1)).candidates, bindings.slice(8, 16));
+  assert.equal((await history()).receipt.verified, 145);
+});
+test('a failed optional index write never publishes a partial review or rejects a good copy', async (t) => {
+  const { db, job, transfer, history, report, rows } = await fixture(t, 129);
+  const run = db.run;
+  let writes = 0;
+  db.run = (statement, args) => {
+    if (statement.startsWith('INSERT') && ++writes === 2)
+      throw Error('synthetic unavailable index');
+    return run(statement, args);
+  };
+  assert.equal(await transfer(), true);
+  assert.equal(writes, 2);
+  assert.equal(report().verified, 129);
+  assert.equal(rows.size, job.length);
+  assert.equal(report().candidatePages, undefined);
+  assert.deepEqual((await history(true)).candidates, []);
+});
+
+test('the receipt transaction retires stopped and expired pages for just that owner', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const { collector } = require('./import-review-pages.cjs');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-review-retention-'));
+  const db = await require(process.env.FILES_API).LocalGraphRuntime.create(
+    join(dir, 'test.db'),
+  );
+  t.after(async () => {
+    await db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const owner = 'a'.repeat(64),
+    other = 'b'.repeat(64);
+  const stage = async (owner, id) => {
+    const review = collector(db, owner, { job: id, count: 9 });
+    for (let i = 0; i < 9; i++)
+      await review.add(randomUUID(), 'Fern ' + i, 'parent', 'd'.repeat(64));
+    const index = await review.finish();
+    assert.equal(index.candidatePages, 2);
+    return { owner, id, report: JSON.stringify({ verified: 9, ...index }) };
+  };
+  const n = async (owner, id) =>
+    (
+      await db.get(
+        'SELECT count(*) AS n FROM files_import_review_pages WHERE owner=? AND job=?',
+        [owner, id],
+      )
+    ).n;
+  const partial = randomUUID();
+  await stage(owner, partial);
+  await db.commitTransfer({
+    owner,
+    id: partial,
+    report: JSON.stringify({ stopped: true }),
+  });
+  assert.equal(await n(owner, partial), 0);
+  const first = randomUUID(),
+    second = randomUUID();
+  await db.commitTransfer(await stage(owner, first));
+  await db.commitTransfer(await stage(other, first));
+  await db.commitTransfer(await stage(owner, second));
+  for (let i = 0; i < 98; i++)
+    await db.commitTransfer({ owner, id: randomUUID(), report: '{}' });
+  assert.equal(await n(owner, first), 2);
+  await db.commitTransfer({ owner, id: randomUUID(), report: '{}' });
+  assert.equal(await n(owner, first), 0);
+  assert.equal(await n(owner, second), 2);
+  assert.equal(await n(other, first), 2);
 });

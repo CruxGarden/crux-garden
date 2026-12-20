@@ -63,10 +63,15 @@ if __name__ == '__main__':
     parser.add_argument('--lmstudio', action='store_true')
     parser.add_argument('--screenshots', action='store_true')
     parser.add_argument('--review-import', action='store_true')
+    parser.add_argument('--review-pages', action='store_true')
     args = parser.parse_args()
+    if args.review_pages:
+        args.review_import = True
     command = [args.executable, '--check-home-navigation', '--check-local-chat', '--silent']
     if args.review_import:
         command.append('--check-import-tags')
+    if args.review_pages:
+        command.append('--check-import-pages')
     if args.lmstudio:
         command.append('--check-lmstudio')
     if args.reduce_motion:

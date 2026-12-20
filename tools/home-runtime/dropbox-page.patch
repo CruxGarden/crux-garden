@@ -1,6 +1,6 @@
 --- a/graph-runtime.js
 +++ b/graph-runtime.js
-@@ -817,6 +817,98 @@
+@@ -817,6 +817,106 @@
              .prepare('SELECT key, value FROM settings ORDER BY key')
              .all().filter((row) => !(0, installation_settings_1.isCredentialSetting)(row.key))));
      }
@@ -20,6 +20,14 @@
 +            report TEXT NOT NULL, UNIQUE(owner,job))`);
 +        connection.prepare('INSERT INTO files_transfer_receipts(owner,job,report) VALUES (?,?,?) ON CONFLICT(owner,job) DO NOTHING')
 +            .run(owner,id,report);
++        // Staged review pages are private to the receipt owner. Retire aborted
++        // or unavailable sets and expire older pages with their receipt.
++        if (connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_import_review_pages'").get()) {
++            connection.prepare(`DELETE FROM files_import_review_pages WHERE owner=? AND job IN (
++                SELECT job FROM files_transfer_receipts WHERE owner=? AND job=? AND json_extract(report,'$.candidatePages') IS NULL
++                UNION ALL SELECT job FROM (SELECT job FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT -1 OFFSET 100)
++            )`).run(owner,owner,id,owner);
++        }
 +        connection.prepare(`DELETE FROM files_transfer_receipts WHERE owner=? AND sequence < (
 +            SELECT sequence FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET 99)`).run(owner,owner);
 +        if (exportKey) connection.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)').run(exportKey,id);

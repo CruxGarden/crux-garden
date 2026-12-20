@@ -1104,6 +1104,7 @@ async function openFiles(
               origin,
               candidates,
               job: receiptJob,
+              pages: reviewPages,
               ...report
             } = await migration.history(db, scope, msg.value?.index, true);
             if (!save && !checking)

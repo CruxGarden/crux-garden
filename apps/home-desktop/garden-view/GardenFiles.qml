@@ -2592,6 +2592,10 @@ Item {
                 property string action:""
                 property string feedback:""
                 property var result:null
+                property int currentPage:0
+                property int pageCount:1
+                property int requestedPage:0
+                readonly property bool paged:pageCount>1
                 readonly property bool preview:!!result?.token
                 visible:shown && !!ui.activity
                 width:review.availableWidth; spacing:12
@@ -2601,6 +2605,9 @@ Item {
                     pending=0
                     shown=false
                     result=null
+                    currentPage=0
+                    pageCount=1
+                    requestedPage=0
                     action=""
                     feedback=""
                     if (target) fileSession.chat({id:0,op:"cancel",target:target})
@@ -2613,18 +2620,27 @@ Item {
                     if (!shown || !review.opened) return
                     const button=suggest.visible ? suggest : addLabels.visible ? addLabels :
                         skip.visible ? skip : organizeBack
+                    // A long filename or tag list can move this action below
+                    // the viewport while the new page is being positioned.
+                    if (paged) {
+                        suggestions.forceLayout()
+                        forceLayout()
+                        reviewBody.forceLayout()
+                    }
                     button.forceActiveFocus(Qt.TabFocusReason)
                     const bottom=button.mapToItem(reviewBody,0,button.height).y
                     review.contentItem.contentY=Math.max(0,bottom-review.contentItem.height)
                 }
-                function request(next) {
+                function request(next,index=currentPage) {
                     if (pending || ui.busy || ui.offline || ui.activity?.organizable!==true) return
-                    const fields={index:ui.activity.index,stamp:ui.activity.stamp,action:next,confirm:true}
+                    if (index<0 || index>=pageCount || (next!=="status" && index!==currentPage)) return
+                    const fields={index:ui.activity.index,stamp:ui.activity.stamp,action:next,page:index,confirm:true}
                     if (next!=="status") {
                         fields.token=next==="undo"?result?.undoToken:preview?result.token:result?.nextToken
                         if (!fields.token) return
                     }
                     shown=true
+                    requestedPage=index
                     action=next
                     result=null
                     feedback=""
@@ -2635,16 +2651,44 @@ Item {
                 function receive(packet) {
                     pending=0
                     if (!shown || !review.visible || !ui.activity) return
-                    if (packet.error || !packet.organization) {
+                    // Keep navigation on the last confirmed page on failure.
+                    // A rejected request may have invalidated its action tokens.
+                    if (packet.error || packet.organization?.page!==requestedPage ||
+                        !Number.isInteger(packet.organization.pages) || packet.organization.pages<=requestedPage) {
                         feedback=packet.error || "Couldn’t check this batch. Reopen Transfer history."
                     } else {
                         result=packet.organization
+                        currentPage=result.page
+                        pageCount=result.pages
                         if (action==="apply") feedback="Tags added to this file."
                         else if (action==="skip") feedback="File skipped."
                         else if (action==="undo") feedback="Last tag addition undone."
                         else if (action==="preview" && !preview) feedback="No new tags suggested."
                     }
                     Qt.callLater(focusAction)
+                }
+                Row {
+                    visible:organizer.paged; width:parent.width
+                    enabled:!organizer.pending && !ui.busy && !ui.offline
+                    Btn {
+                        id:previousImportPage; objectName:"previousImportPage"
+                        text:parent.width<290?"Prev":"Previous"; hint:"Previous page"
+                        enabled:organizer.currentPage>0; quiet:!enabled
+                        onClicked:organizer.request("status",organizer.currentPage-1)
+                    }
+                    Ink {
+                        objectName:"importPagePosition"
+                        width:parent.width-previousImportPage.width-nextImportPage.width; height:previousImportPage.height
+                        horizontalAlignment:Text.AlignHCenter
+                        text:(organizer.currentPage+1)+" of "+organizer.pageCount
+                        Accessible.name:"Page "+text
+                    }
+                    Btn {
+                        id:nextImportPage; objectName:"nextImportPage"
+                        text:"Next"; hint:"Next page"; width:previousImportPage.width
+                        enabled:organizer.currentPage+1<organizer.pageCount; quiet:!enabled
+                        onClicked:organizer.request("status",organizer.currentPage+1)
+                    }
                 }
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap
@@ -2657,7 +2701,8 @@ Item {
                 }
                 Ink {
                     visible:!!organizer.result; width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                    text:organizer.result ? (organizer.result.remaining ? organizer.result.remaining+" left to review" :
+                    text:organizer.result ? (organizer.paged ? "This page    "+organizer.result.remaining+" left" :
+                        organizer.result.remaining ? organizer.result.remaining+" left to review" :
                         "No files left to review") + " · "+organizer.result.applied+" tagged" : ""
                 }
                 Ink {
@@ -2701,7 +2746,7 @@ Item {
                 Ink {
                     visible:!!organizer.result?.canUndo; width:parent.width
                     color:ui.theme.secondary; wrapMode:Text.WrapAnywhere
-                    text:"Last tagged file    "+(organizer.result?.undoTitle ?? "")
+                    text:(organizer.paged?"Last tagged on this page    ":"Last tagged file    ")+(organizer.result?.undoTitle ?? "")
                 }
                 Btn {
                     objectName:"undoImportTags"
@@ -2734,7 +2779,7 @@ Item {
                     visible:ui.activity?.organizable===true && !ui.copyCheck && !ui.checkingCopies
                     width:parent.width; enabled:!ui.busy && !ui.offline
                     text:"Organize with Gyro"
-                    onClicked:organizer.request("status")
+                    onClicked:organizer.request("status",0)
                 }
                 Btn {
                     id:checkCopies; objectName:"checkCopies"

@@ -416,10 +416,14 @@ Content search covers notes and readable UTF-8 originals up to 128 KiB. The firs
 ### Review imported files with Gyro
 
 In a configured Home, connect a trusted local model in Gyro and allow
-draft suggestions in Files. Import **one to eight files** in the native app.
+draft suggestions in Files. Import files in the native app.
 After the copy finishes, open **Migrate → Transfer history**, choose the
 verified batch, then **Organize with Gyro**. This works with local imports
 and reviewed cloud copies. AI Off still allows the import.
+
+Larger transfers have pages of up to eight files. **Previous** and **Next**
+change pages without contacting the model. Counts and undo apply to the
+page you are viewing. Return to a page to continue reviewing it.
 
 1. Check the displayed filename. **Skip this file** records a decision
    without contacting the model. **Suggest tags** sends the filename to
@@ -436,14 +440,17 @@ and reviewed cloud copies. AI Off still allows the import.
 This first review is optional. It skips changed or inaccessible originals.
 If a review expires, reopen the transfer and check the displayed filename
 again. The latest 100 receipts are retained. Older receipts from before
-this feature, stopped transfers, web uploads and larger batches have no
-review control. Saved receipt JSON omits the private file bindings.
+this feature, stopped transfers and web uploads have no review control.
+If Home cannot save its optional review index, the copy still completes.
+Saved receipt JSON omits the private file bindings.
 There is no automatic rule, file move or cloud model call.
 
 For a disposable installed check, add `--review-import` to the
 [local chat fixture](#local-gyro-chat). It uses a generated Moonrise.png,
 two synthetic chat turns and one separate filename request. The test
 navigates the native transfer review, applies tags and undoes them.
+Use `--review-pages` to import nine files, navigate forward, back and
+forward again with remote keys, then review Moonrise.png on page two.
 
 ### Personal OneDrive on TV and desktop
 

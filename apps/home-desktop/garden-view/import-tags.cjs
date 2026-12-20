@@ -9,10 +9,13 @@ function check(ok) {
   if (!ok) throw Error('Reopen transfer history and check access.');
 }
 
-// Recompute the small candidate set from live membership and content heads.
+// Recompute one page from live membership and content heads.
 // Never search by name or scan the library to reconstruct a lost receipt.
-async function inspect({ db, scope, root, store, atlas }, { index, stamp }) {
-  const report = await history(db, scope, index, true);
+async function inspect(
+  { db, scope, root, store, atlas },
+  { index, stamp, page = 0 },
+) {
+  const report = await history(db, scope, index, true, page);
   check(report.stamp === stamp && report.candidates.length);
   const pending = [],
     applied = [];
@@ -54,7 +57,7 @@ async function inspect({ db, scope, root, store, atlas }, { index, stamp }) {
     }
   }
   applied.sort((a, b) => a.order - b.order);
-  return { pending, applied };
+  return { pending, applied, page, pages: report.pages };
 }
 
 // Store the decision and tag list in the SAME Crux metadata write. A lost
@@ -93,13 +96,14 @@ async function commit(db, batch, stamp, action, draft) {
 
 // The native user sees the exact next filename before allowing inference.
 // A later decision may never silently shift to another file in the batch.
-function status({ pending, applied, revision }, stamp) {
+function status({ pending, applied, revision, page, pages }, stamp) {
   const next = pending[0],
     last = applied.at(-1);
   const nextToken = next && randomUUID(),
     undoToken = last && randomUUID();
   return {
     draft: {
+      page,
       stamp,
       revision,
       nextToken,
@@ -109,6 +113,8 @@ function status({ pending, applied, revision }, stamp) {
       undoId: last?.id,
     },
     organization: {
+      page,
+      pages,
       remaining: pending.length,
       applied: applied.length,
       canUndo: !!last,
@@ -122,6 +128,7 @@ function authorize(batch, prior, { stamp, token, action }) {
   check(
     prior &&
       stamp === prior.stamp &&
+      batch.page === prior.page &&
       batch.revision === prior.revision &&
       typeof token === 'string',
   );
@@ -160,6 +167,7 @@ async function organize(packet, { serial, owner, prior, propose, beginWrite }) {
       const token = randomUUID();
       return {
         draft: {
+          page: batch.page,
           stamp,
           token,
           nextId: item.id,
@@ -168,6 +176,8 @@ async function organize(packet, { serial, owner, prior, propose, beginWrite }) {
           labels,
         },
         organization: {
+          page: batch.page,
+          pages: batch.pages,
           remaining: batch.pending.length,
           applied: batch.applied.length,
           canUndo: false,

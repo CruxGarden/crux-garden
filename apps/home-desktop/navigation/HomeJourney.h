@@ -156,14 +156,23 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         QImage image(96,64,QImage::Format_RGB32);
         image.fill(QColor(42,112,92));
         if (!image.save(imagePath)) return 231;
+        const bool reviewPages=synthetic && options.contains("--check-import-pages");
+        QStringList originals;
+        if (reviewPages) {
+            for (int i=1;i<=8;++i) {
+                const auto entry=photos.filePath(QString("Fern-%1.png").arg(i));
+                if (!image.save(entry)) return 231;
+                originals.append(QUrl::fromLocalFile(entry).toString());
+            }
+        }
+        originals.append(QUrl::fromLocalFile(imagePath).toString());
         for (const auto &op:{QStringLiteral("inspect"),QStringLiteral("migrate")}) {
             const auto revision=reply["revision"];
             reply.clear();
             const auto listening=QObject::connect(&files,&FileSession::result,window,
                 [&](QVariantMap value){reply=value;});
-            const auto url=QUrl::fromLocalFile(imagePath).toString();
             const bool completed=files.send({{"op",op},{"id",library},{"revision",revision},
-                {"value",QVariantMap{{"urls",QStringList{url}},{"folder",false}}}}) &&
+                {"value",QVariantMap{{"urls",originals},{"folder",false}}}}) &&
                 wait([&]{return !reply.isEmpty();});
             QObject::disconnect(listening);
             if (!completed || reply.contains("error")) return 232;
@@ -198,10 +207,28 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 }
                 return true;
             };
+            const auto up=[&](const QString &button) {
+                if (!wait([&]{return control(button) && control(button)->hasActiveFocus();})) return false;
+                for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+                    QKeyEvent key(type,Qt::Key_Up,Qt::NoModifier);
+                    QCoreApplication::sendEvent(window,&key);
+                }
+                return true;
+            };
             if (!call("leave") || !call("visitView",{"migrate"}) ||
                 !select("transferHistory") || !select("organizeImport") ||
-                !wait([&] {return control("nextImportTitle");}) ||
-                control("nextImportTitle")->property("text")!="Moonrise.png") return 236;
+                !wait([&] {return control("nextImportTitle");})) return 236;
+            if (reviewPages) {
+                const auto onPage=[&](const QString &position) {
+                    return wait([&]{return control("importPagePosition") && control("nextImportTitle") &&
+                        control("importPagePosition")->property("text")==position;});
+                };
+                if (!onPage("1 of 2") || !up("suggestImportTags") || !select("nextImportPage") ||
+                    !onPage("2 of 2") || !up("suggestImportTags") || !select("previousImportPage") ||
+                    !onPage("1 of 2") || !up("suggestImportTags") || !select("nextImportPage") ||
+                    !onPage("2 of 2")) return 236;
+            }
+            if (control("nextImportTitle")->property("text")!="Moonrise.png") return 236;
             capture("Organize.png",25);
             if (!select("suggestImportTags") || !wait([&] {return control("importTagLabels");}) ||
                 !control("importTagTitle") || control("importTagTitle")->property("text")!="Moonrise.png" ||
@@ -209,11 +236,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             capture("TagReview.png",25);
             if (!select("applyImportTags") || !wait([&] {return control("undoImportTags");})) return 238;
             capture("TagApplied.png",25);
-            if (!wait([&]{return control("organizeBack") && control("organizeBack")->hasActiveFocus();})) return 239;
-            for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
-                QKeyEvent key(type,Qt::Key_Up,Qt::NoModifier);
-                QCoreApplication::sendEvent(window,&key);
-            }
+            if (!up("organizeBack")) return 239;
             if (!select("undoImportTags") || !wait([&]{return control("organizeBack");}) ||
                 control("undoImportTags") || control("suggestImportTags") || !select("organizeBack") ||
                 !wait([&]{return control("organizeImport");})) return 239;
@@ -309,14 +332,36 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     nav.change(false,"Observatory");
     if (!settled(1) || !nav.page()["breadcrumb"].toString().endsWith("Observatory")) return 52;
     const auto garden = nav.page()["garden"].toMap()["id"].toString();
+    // The page clock advances in tick(), but the locations popup exits on
+    // Qt's animation clock. While it is visible activateHome() ignores input,
+    // and settled(1) alone cannot distinguish the shelf from its detail.
+    bool closingAtRefresh=false;
     if (!files.send({{"op","create"},{"id",garden},{"revision",nav.page()["revision"]},
                      {"value",QVariantMap{{"garden",false},{"title","First light"},
                                           {"description","Morning in the Garden"}}}}) ||
-        !wait([&]{ return nav.count()==1; })) return 53;
+        !wait([&] {
+            if (nav.count()!=1) return false;
+            if (trail->property("menuVisible").toBool()) {
+                closingAtRefresh=true;
+                return false;
+            }
+            return trail->property("actionable").toBool();
+        })) {
+        qWarning()<<"First light shelf unavailable"<<nav.route()<<"rows"<<nav.count()
+                  <<"menu visible"<<trail->property("menuVisible")<<"actionable"<<trail->property("actionable");
+        return 53;
+    }
+    if (closingAtRefresh) qInfo()<<"First light shelf refreshed before the locations popup closed";
     if (!at("Library","Observatory")) return 139;
-    if (!call("activateHome") || !settled(1) ||
-        nav.page()["teaser"].toString()!="Morning in the Garden") return 54;
-    const auto note = nav.page()["cruxId"].toString();
+    const auto note=nav.data(nav.index(0,0),Qt::UserRole).toMap().value("id").toString();
+    if (!call("activateHome") || !settled(1) || note.isEmpty() ||
+        nav.page()["cruxId"].toString()!=note || nav.page()["teaser"].toString()!="Morning in the Garden") {
+        qWarning()<<"First light activation failed"<<nav.route()<<"expected"<<note
+                  <<"detail"<<nav.page()["cruxId"]<<"teaser length"<<nav.page()["teaser"].toString().size()
+                  <<"menu visible"<<trail->property("menuVisible")<<"actionable"<<trail->property("actionable")
+                  <<"selection"<<window->property("libraryIndex")<<"rows"<<nav.count();
+        return 54;
+    }
     if (!at("Observatory","First light")) return 140;
     capture("TrailCrux.png");
     if (!click(trail->findChild<QQuickItem *>("trailParent"))) return 145;

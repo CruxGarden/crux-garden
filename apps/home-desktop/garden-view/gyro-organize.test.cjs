@@ -27,8 +27,10 @@ async function session(t, oneDriveSignIn) {
   const localInference = { discoverModels: async () => [model], streamChat };
   const chat = (packet) => home.chat(packet);
   const read = () => home.request({ op: 'read', windowed: true });
-  async function restart() {
+  async function restart(whenClosed) {
     await home?.close();
+    home = undefined;
+    if (whenClosed) whenClosed(join(dir, 'files.db'));
     home = await startHome(runtime, dir, {
       access: () => access,
       localInference,
@@ -77,6 +79,16 @@ async function session(t, oneDriveSignIn) {
     return result.rows.filter((row) => names.includes(row.title));
   }
   const history = () => request('transferHistory', { index: 0 });
+  async function saveReceipt({ index, stamp }) {
+    const file = join(base, 'receipt.json');
+    const result = await request('saveReceipt', {
+      index,
+      stamp,
+      url: pathToFileURL(file).href,
+    });
+    assert.equal(result.saved, true);
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  }
   const tags = async (file) =>
     (await read()).rows.find((row) => row.id === file.id).tags ?? [];
   const sync = (file, labels) => request('syncTags', { labels }, file);
@@ -92,8 +104,9 @@ async function session(t, oneDriveSignIn) {
   async function accept(receipt, action, extra) {
     // Entering the review authorizes local inspection only. Confirm the
     // exact displayed filename before the owner can invoke the model.
+    const page = extra?.page ?? 0;
     const status =
-      action === 'preview' ? await accept(receipt, 'status') : null;
+      action === 'preview' ? await accept(receipt, 'status', { page }) : null;
     const reply = await organize(
       receipt,
       action,
@@ -102,6 +115,8 @@ async function session(t, oneDriveSignIn) {
     assert.ifError(reply.error);
     const result = reply.organization;
     assert.ok(result);
+    assert.equal(result.page, page);
+    assert.equal(result.pages, Math.ceil(receipt.receipt.verified / 8));
     if (status) {
       assert.equal(result.title, status.nextTitle);
     } else {
@@ -135,6 +150,7 @@ async function session(t, oneDriveSignIn) {
     choose,
     importFiles,
     history,
+    saveReceipt,
     tags,
     sync,
     search,
@@ -448,13 +464,162 @@ test('a model failure leaves the verified OneDrive original available offline an
   assert.equal(state.requests.length, requests);
 });
 
-test('an import larger than eight originals cannot start a filename review', async (t) => {
+async function largeReview(t) {
   const s = await session(t);
-  await s.importFiles(Array.from({ length: 9 }, (_, i) => i + '.txt'));
+  const files = await s.importFiles(
+    Array.from(
+      { length: 17 },
+      (_, i) => 'Specimen ' + String(i + 1).padStart(2, '0') + '.txt',
+    ),
+  );
+  assert.equal(files.length, 17);
   const receipt = await s.history();
-  assert.equal(receipt.receipt.verified, 9);
-  assert.notEqual(receipt.organizable, true);
+  assert.equal(receipt.receipt.verified, 17);
+  assert.equal(receipt.organizable, true);
   await s.choose();
-  await s.reject(receipt, 'status');
+  return {
+    s,
+    files,
+    receipt,
+    status: (page) => s.accept(receipt, 'status', { page }),
+  };
+}
+
+test('seventeen originals stay on three review pages through Apply, Skip, Undo and restart', async (t) => {
+  const { s, files, receipt, status } = await largeReview(t);
+  const first = await s.accept(receipt, 'status');
+  const middle = await status(1);
+  const last = await status(2);
+  counts(first, 8, 0, false);
+  counts(middle, 8, 0, false);
+  counts(last, 1, 0, false);
+  assert.equal(
+    new Set([first.nextTitle, middle.nextTitle, last.nextTitle]).size,
+    3,
+  );
+  counts(
+    await s.accept(receipt, 'skip', { page: 2, token: last.nextToken }),
+    0,
+    0,
+    false,
+  );
   assert.equal(s.streamChat.mock.callCount(), 0);
+
+  for (const [page, shown] of [first, middle].entries()) {
+    const draft = await s.accept(receipt, 'preview', { page });
+    assert.equal(draft.title, shown.nextTitle);
+    counts(draft, 8, 0, false);
+    counts(
+      await s.accept(receipt, 'apply', { page, token: draft.token }),
+      7,
+      1,
+      true,
+    );
+  }
+  const firstFile = files.find((file) => file.title === first.nextTitle);
+  const middleFile = files.find((file) => file.title === middle.nextTitle);
+  assert.deepEqual(await s.tags(firstFile), ['botany']);
+  assert.deepEqual(await s.tags(middleFile), ['botany']);
+
+  await s.restart();
+  await s.choose();
+  assert.equal((await s.history()).stamp, receipt.stamp);
+  counts(await status(2), 0, 0, false);
+  counts(await status(0), 7, 1, true);
+  const undo = await status(1);
+  counts(undo, 7, 1, true);
+  assert.notEqual(undo.nextTitle, middle.nextTitle);
+  counts(
+    await s.accept(receipt, 'undo', { page: 1, token: undo.undoToken }),
+    7,
+    0,
+    false,
+  );
+  await s.restart();
+  await s.choose();
+  const restored = await status(1);
+  counts(restored, 7, 0, false);
+  assert.equal(restored.nextTitle, undo.nextTitle);
+  counts(await status(2), 0, 0, false);
+  counts(await status(0), 7, 1, true);
+  assert.deepEqual(await s.search('botany'), [firstFile.id]);
+  assert.deepEqual(await s.tags(middleFile), []);
+  assert.equal(s.streamChat.mock.callCount(), 2);
+
+  const current = await s.history();
+  assert.deepEqual(current.receipt, receipt.receipt);
+  const ordinary = JSON.stringify(current);
+  assert.doesNotMatch(
+    ordinary,
+    /Specimen|private-source|candidate|fingerprint|nextTitle|nextToken|undoToken|botany|\bseal\b/i,
+  );
+  for (const file of files) assert.ok(!ordinary.includes(file.id));
+  const saved = await s.saveReceipt(current);
+  assert.deepEqual(saved, { version: 1, receipt: receipt.receipt });
+  assert.doesNotMatch(JSON.stringify(saved), /stamp|[0-9a-f]{64}/i);
+});
+
+test('page changes never transfer approval to another filename or Undo target', async (t) => {
+  const { s, receipt, status } = await largeReview(t);
+  for (const page of [
+    -1,
+    3,
+    1.5,
+    '1',
+    null,
+    false,
+    {},
+    Number.MAX_SAFE_INTEGER,
+  ])
+    await s.reject(receipt, 'status', { page });
+  const other = await status(1);
+  // Omitting the page addresses the first page only.
+  await s.reject(receipt, 'preview', { token: other.nextToken });
+  const first = await status(0);
+  await s.reject(receipt, 'skip', { page: 1, token: first.nextToken });
+  const stale = await status(2);
+  await status(1);
+  await s.reject(receipt, 'preview', { page: 2, token: stale.nextToken });
+  assert.equal(s.streamChat.mock.callCount(), 0);
+
+  const draft = await s.accept(receipt, 'preview', { page: 1 });
+  await s.reject(receipt, 'apply', { page: 0, token: draft.token });
+  counts(await status(0), 8, 0, false);
+  counts(await status(1), 8, 0, false);
+  for (const page of [0, 1]) {
+    const { token } = await s.accept(receipt, 'preview', { page });
+    await s.accept(receipt, 'apply', { page, token });
+  }
+  const second = await status(1);
+  await s.reject(receipt, 'undo', { page: 0, token: second.undoToken });
+  counts(await status(0), 7, 1, true);
+  counts(await status(1), 7, 1, true);
+  counts(await status(2), 1, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 3);
+});
+
+test('a missing private review page cannot authorize an inference or change the verified files', async (t) => {
+  const { s, receipt, status, files } = await largeReview(t);
+  const middle = await status(1);
+  await s.restart((filename) => {
+    // The disposable Home is closed and contains exactly this transfer.
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(filename);
+    try {
+      const removed = db
+        .prepare('DELETE FROM files_import_review_pages WHERE page=?')
+        .run(1);
+      assert.equal(removed.changes, 1);
+    } finally {
+      db.close();
+    }
+  });
+  await s.choose();
+  await s.reject(receipt, 'status', { page: 1 });
+  await s.reject(receipt, 'preview', { page: 1, token: middle.nextToken });
+  await s.reject(receipt, 'skip', { page: 1, token: middle.nextToken });
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  const original = files.find((file) => file.title === middle.nextTitle);
+  assert.equal((await s.request('preview', null, original)).text, contents);
+  assert.deepEqual(await s.tags(original), []);
 });
