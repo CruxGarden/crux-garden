@@ -1,4 +1,4 @@
-"""Time Home, Apps and Library during a private Atlas rebuild on macOS or Linux."""
+"""Time shell navigation during a private Atlas rebuild and optional title searches on macOS or Linux."""
 import argparse
 import asyncio
 from contextlib import closing
@@ -13,6 +13,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+
+SEARCHES = (('cold', 'First light'), ('indexed', 'First lig'))
 
 
 def prepare(trial, home, empty):
@@ -47,7 +50,61 @@ def prepare(trial, home, empty):
     return sealed[0]
 
 
-async def measure(proc, count):
+async def search_pages(send, read, number, revision):
+    # Same pipe and same owner as the branch. The cold query drives title
+    # slices on demand. Use an uncached prefix for the indexed comparison.
+    metrics = {}
+    for phase, query in SEARCHES:
+        start = time.monotonic()
+        first = None
+        longest = 0
+        for step in range(10000):
+            number += 1
+            sent = time.monotonic()
+            send(number, 'map', windowed=True, query=query, revision=revision,
+                 **({'firstRows': True} if first is None else {'countOnly': True}))
+            nav = (await read())['navigation']
+            elapsed = time.monotonic()
+            longest = max(longest, elapsed - sent)
+            if nav['id'] != number or nav['result']['revision'] != revision:
+                raise RuntimeError('Search changed revision or reply order')
+            hits = nav['result']['hits']
+            if hits['query'] != query:
+                raise RuntimeError('Unexpected search term')
+            if 'progress' in hits:
+                continue
+            if first is None:
+                first = [row['id'] for row in hits['items']]
+                if len(first) != 24 or len(set(first)) != 24 or hits['start'] != 0:
+                    raise RuntimeError('Expected a complete first page')
+                metrics[phase + '_first_ms'] = 1000 * (elapsed - start)
+                if hits.get('counting'):
+                    continue
+            metrics[phase + '_exact_ms'] = 1000 * (elapsed - start)
+            metrics[phase + '_max_ms'] = 1000 * longest
+            metrics[phase + '_requests'] = step + 1
+            metrics[phase + '_total'] = hits['total']
+            metrics[phase + '_ids'] = first
+            break
+        else:
+            raise RuntimeError('Search did not finish')
+    return metrics
+
+
+def verify_search(home, result):
+    # Check against the rebuilt authorized rows without using FTS or a
+    # hardcoded fixture count. An interrupted run removes one membership.
+    with closing(sqlite3.connect((home / 'files.db').as_uri() + '?mode=ro', uri=True)) as db:
+        for phase, query in SEARCHES:
+            pattern = '%' + query + '%'
+            sql = ' FROM atlas_nodes WHERE title LIKE ?'
+            total = db.execute('SELECT count(*)' + sql, (pattern,)).fetchone()[0]
+            ids = [r[0] for r in db.execute('SELECT id' + sql + ' ORDER BY seq LIMIT 24', (pattern,))]
+            if result.pop(phase + '_ids') != ids or result[phase + '_total'] != total:
+                raise RuntimeError('Atlas page or total disagrees with authorized titles')
+
+
+async def measure(proc, count, search):
     async def read():
         return json.loads(await asyncio.wait_for(proc.stdout.readline(), timeout=300))
 
@@ -90,9 +147,12 @@ async def measure(proc, count):
     if len(samples) < 3:
         raise RuntimeError('Missing independent route replies')
     samples.sort()
-    return dict(identities=count, branch_s=elapsed, requests=len(samples),
-                median_ms=statistics.median(samples), p95_ms=samples[math.ceil(len(samples)*0.95)-1],
-                worst_ms=samples[-1])
+    result = dict(identities=count, branch_s=elapsed, requests=len(samples),
+                  median_ms=statistics.median(samples), p95_ms=samples[math.ceil(len(samples)*0.95)-1],
+                  worst_ms=samples[-1])
+    if search:
+        result.update(await search_pages(send, read, number, branch['result']['revision']))
+    return result
 
 
 async def launch(kit, home):
@@ -136,11 +196,11 @@ async def interrupt(kit, home):
     return item
 
 
-async def run(kit, home, count):
+async def run(kit, home, count, search):
     start = time.monotonic()
     proc = await launch(kit, home)
     try:
-        result = await measure(proc, count)
+        result = await measure(proc, count, search)
         proc.stdin.close()
         if await asyncio.wait_for(proc.wait(), timeout=30):
             raise RuntimeError('Owner did not exit cleanly')
@@ -157,6 +217,7 @@ if __name__ == '__main__':
     parser.add_argument('trial', type=Path)
     parser.add_argument('kit', type=Path)
     parser.add_argument('--empty', action='store_true', help='Remove derived tables on the copy before timing')
+    parser.add_argument('--search', action='store_true', help='Time cold and indexed title pages after the branch')
     parser.add_argument('--interrupt', action='store_true', help='Kill a partial build and revoke one file on the copy')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='atlas-build-') as work:
@@ -167,8 +228,10 @@ if __name__ == '__main__':
             revoked = asyncio.run(interrupt(args.kit.resolve(), home))
             count -= 1
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        result = asyncio.run(run(args.kit.resolve(), home, count))
+        result = asyncio.run(run(args.kit.resolve(), home, count, args.search))
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        if args.search:
+            verify_search(home, result)
         if args.interrupt:
             with closing(sqlite3.connect(home / 'files.db')) as db:
                 if (db.execute('SELECT nodes FROM home_atlas_cache WHERE id=1').fetchone() != (count,) or

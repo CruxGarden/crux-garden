@@ -682,6 +682,22 @@ On December 20 the [Home owner](../../../apps/home-desktop/garden-view/atlas-pag
 
 **Installed Qt.** On separate copies with a stale full projection, the preparation notice appeared at 447, 444 and 452 ms for 100K, 1M and 1.6M. Atlas opened at 1.23, 11.91 and 20.69 s respectively. Combined peak memory including Qt was 341, 345 and 341 MiB. During subsequent filter changes on the inactive locked display, swaps averaged 119.7, 120.0 and 38.4 per second. The longest 1.6M gap was 209 ms. This misses the 60 fps target. Repeat on a focused display and on modest hardware. Keep branch construction, rendering and physical file transfer as separate budgets.
 
+### Search after rebuilding Atlas
+
+December 20 on M3 Pro with the pinned Home kit from `19a5fef`. [atlas-rebuild.py](../../../apps/home-desktop/tests/atlas-rebuild.py) now accepts `--search` alongside the normal stale run, `--empty` or `--interrupt`. Pass a closed, indexed Expeditions scale fixture and the kit directory. Only the disposable copy is changed. Run with AI Off and outbound IP blocked except loopback. Each run uses one installed owner and its private worker. The 1M fixture expands the 100K import with new identities sharing bytes.
+
+After the branch arrives, ask for 24 matches for “First light” and continue the exact count as the title index fills. Then ask for a different prefix, “First lig”, with a ready index and no cached total for that term. Exact times include the first page. After closing Home, verify both sets of IDs in order and both totals against the authorized Atlas rows using SQLite without full-text search. The fixture returned 90,000 matches at 1M and 9,000 at 100K for each term.
+
+| Trial | Branch wait | Shell requests, p95 / worst | Cold first 24 / exact | Indexed first 24 / exact | CPU time | Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| 1M empty | 9.61 s | 253, 1.68 / 9.34 ms | 5.57 / 1,484 ms | 0.43 / 20.76 ms | 8.15 s | 152 MiB |
+| 1M stale | 9.87 s | 260, 1.58 / 11.40 ms | 3.02 / 1,555 ms | 0.53 / 21.91 ms | 8.31 s | 153 MiB |
+| 100K interrupted, one membership revoked | 0.88 s | 23, 2.97 / 4.37 ms | 2.92 / 113 ms | 0.42 / 2.77 ms | 0.86 s | 132 MiB |
+
+Shell samples cover Home, Apps and Library while building the branch. CPU includes the measured owner through both searches. Peak RSS uses the child high-water mark. The interrupted copy recovered 101,035 authorized identities and excluded the revoked file with and without the search probe. These are local pipe timings. A person opening Atlas without a usable index still waits for the branch before any of the reported searches. Display frame times require a separate Qt run.
+
+**Membership trade-offs.** On separate empty 1M copies without the search probe, the installed worker took 9.58–9.69 s in three trials, using 6.75–6.88 CPU seconds and 140–143 MiB. Scratch workers using the author index for boundaries or for both scans took 10.57 and 10.45 s. Staging active edges took 9.30 s, or 9.24 s with an ordered temporary table, but used 7.41–7.44 CPU seconds and about 156 MiB. Raising the membership cache to 16 MiB took 9.62 s. Fixed batches from 512 to 32,768 took 9.47–9.57 s. Storage caches were not flushed. Keep adaptive batches and direct membership checks. None of these small differences justifies a second edge table or larger memory target. The remaining user-visible cost is waiting for authorized membership before the first branch.
+
 ### Files during a separate rebuild
 
 The earlier [1,154 ms first Files shelf](#files-title-and-type-timing) did not recur when the only added load was another Home preparing 1M entries. On December 20, nine fresh launches of installed Qt searched an indexed 1M continuous-date fixture. Each run used a new closed copy. Run alone, paired, paired, alone, alone, paired, then three times during import. For each paired run, start `atlas-rebuild.py --empty` on a separate ordinary 1M trial. Launch `--files-date-frames --atlas-trace-frames` after the other owner's preparation signal. In a scratch copy of the probe, print UTC milliseconds at the signal and at the branch reply. Check that the Qt sample falls inside that interval.

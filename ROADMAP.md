@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Atlas after a rebuild.** The [1M installed owner probe](docs/projects/home/import-readiness.md#search-after-rebuilding-atlas) waited 9.61 s for the empty branch build. After that, the first 24 title hits took 5.57 ms during indexing and 0.43 ms with the index ready. The slowest shell reply during construction took 9.34 ms. Keep the current worker.
+
 **December 20 · Organize with Gyro.** During the Gyro AI phase, add [optional sorting and tagging](ROADMAP.md#organize-imports-with-gyro) to Migrate. A person can set a rule once per source, review exceptions and undo changes. Imports and one-way updates work with AI Off.
 
 **December 20 · Five Migrate sources.** Add [Google Photos and iCloud](ROADMAP.md#google-photos-and-icloud-automation) to Drive, personal OneDrive and Dropbox. Plan scheduled Takeout intake and Apple-authorized files and photos. Automate repeat copies after scoped opt-in, with human review for exceptions. Existing checks cover extracted exports and watched folders.
