@@ -413,6 +413,37 @@ Use the filter button beside the search field. The same text can combine several
 
 Content search covers notes and readable UTF-8 originals up to 128 KiB. The first scan reads verified content in short batches. Narrow the search first for faster results. A session cache holds up to 32 MiB of derived text and checks each current content root on reuse. Clearing the field stops requesting new batches. Files can select a page of siblings and move or copy them to a folder outside the page. In large libraries Back and Forward use the focused file ID to return to the right page in the current sort and filter. The previous offset is a fallback when the file and its recorded neighbors are gone.
 
+### Personal OneDrive on TV and desktop
+
+This experimental source is hidden by default. A build with the Home service
+can set `-DHOME_ONEDRIVE_CLIENT_ID=<public-application-uuid>`. The OS
+[compile step](../../os/poc/compile) reads the same environment variable.
+Use a public client registered for personal Microsoft accounts and
+[device sign-in](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code).
+Never supply a secret or a user's grant at build time.
+
+1. Place the files directly in a folder named **Crux Garden** at the top
+   of a personal OneDrive. Subfolders are skipped.
+2. In **Migrate → Personal OneDrive**, read the permission and choose
+   **Connect OneDrive**. Microsoft grants read access to all your files
+   through `Files.Read`. Home limits this import to that one folder.
+   On your phone or computer, open the Microsoft address shown on the TV
+   and enter the short code. Keep it private. Cancel to stop sign-in.
+3. Choose **Review OneDrive**. Check the file names, download size,
+   available space and any pending exports. Approve the batch to download.
+   Repeat for further pages. Files without a provider SHA-1 digest and
+   unsupported entries may need a separate export. Microsoft documents
+   [which hashes are available](https://learn.microsoft.com/en-us/graph/api/resources/hashes?view=graph-rest-1.0).
+4. Reopen the local copy offline or review the folder again for new files.
+   Reconnect to the same account after expiry or restart. Disconnect ends
+   this Home session. Copies remain in Library.
+
+The preview requires manual review. It runs with AI Off and never writes
+back to OneDrive. [Owner tests](garden-view/onedrive-home.test.cjs) use an
+[in-memory provider](../../tools/home-runtime/onedrive-fixture.cjs).
+Microsoft accounts, real download hosts and TV hardware still need testing.
+See [the review decision](../../docs/adr/0107-home-cloud-review.md#personal-onedrive-on-tv-and-desktop).
+
 ### Migrate on desktop
 
 Open **Apps → Migrate**. Choose a downloaded folder or unpack your export

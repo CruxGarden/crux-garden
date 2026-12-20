@@ -34,7 +34,7 @@
 +    // Keep the private review index and outstanding exports out of listSettings.
 +    commitCloudPage(key, previous, cursor, links, outcomes, receipt) {
 +        const hash = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
-+        if (typeof key !== 'string' || !/^files:(?:dropbox|drive):1:[0-9a-f]{64}$/.test(key) ||
++        if (typeof key !== 'string' || !/^files:(?:dropbox|drive|onedrive):1:[0-9a-f]{64}$/.test(key) ||
 +            typeof cursor !== 'string' || !cursor || cursor.length > 8192 ||
 +            !Array.isArray(outcomes) || outcomes.length > 2000 ||
 +            !outcomes.every(({kind, object, path}) =>

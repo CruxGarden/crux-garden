@@ -119,11 +119,22 @@ async function openFiles(
   building,
   expectedProfile,
   folderLimits,
+  oneDriveConnection,
 ) {
   const currentDrive = () =>
     driveConnection ? driveConnection.client : providedDrive;
   const currentDropbox = () =>
     connection ? connection.client : providedDropbox;
+  const connections = {
+    drive: driveConnection,
+    dropbox: connection,
+    onedrive: oneDriveConnection,
+  };
+  function cloudClient(provider) {
+    if (provider === 'drive') return currentDrive();
+    if (provider === 'onedrive') return oneDriveConnection?.client;
+    if (provider === 'dropbox') return currentDropbox();
+  }
   // Bound a review or recursive copy, independently of existing entries.
   // The migration budget also checks remaining physical storage.
   const capacity = 250_000;
@@ -526,6 +537,7 @@ async function openFiles(
         sourceReviews: reviews.summary({
           folder: watch.identity(),
           drive: drive && !drive.closed ? drive.identity : undefined,
+          onedrive: oneDriveConnection?.client?.identity,
           dropbox: currentDropbox()?.closed
             ? undefined
             : currentDropbox()?.identity,
@@ -534,6 +546,12 @@ async function openFiles(
           drive: checks.drive.summary(),
           dropbox: checks.dropbox.summary(),
         },
+        ...(oneDriveConnection
+          ? {
+              oneDriveConnected: !!oneDriveConnection.client,
+              oneDriveState: oneDriveConnection.state,
+            }
+          : {}),
         dropboxConnected: !!currentDropbox(),
         driveConnected: !!drive && !drive.closed,
         driveState: driveConnection?.state,
@@ -1085,9 +1103,11 @@ async function openFiles(
           error: 'Transfer history unavailable. Reopen Migrate and try again.',
         };
       }
-      if (msg.op === 'dropboxExports' || msg.op === 'driveExports') {
-        const provider = msg.op === 'driveExports' ? 'drive' : 'dropbox';
-        const client = provider === 'drive' ? currentDrive() : currentDropbox();
+      if (
+        ['dropboxExports', 'driveExports', 'oneDriveExports'].includes(msg.op)
+      ) {
+        const provider = msg.op.slice(0, -7).toLowerCase();
+        const client = cloudClient(provider);
         if (
           !msg.browser &&
           client &&
@@ -1100,11 +1120,7 @@ async function openFiles(
             const report = await migration
               .reader({ provider })
               .exportReport(db, scope, client, msg.value?.index);
-            if (
-              provider === 'drive'
-                ? currentDrive() === client && !client.closed
-                : currentDropbox() === client
-            )
+            if (cloudClient(provider) === client && !client.closed)
               return { revision, ...report };
           } catch {
             // Never report an invalid or unreadable list as successfully empty.
@@ -1119,6 +1135,7 @@ async function openFiles(
       if (
         msg.op === 'dropboxIssue' ||
         msg.op === 'driveIssue' ||
+        msg.op === 'oneDriveIssue' ||
         msg.op === 'folderChange'
       ) {
         const index = msg.value?.index;
@@ -1133,7 +1150,8 @@ async function openFiles(
             ? !pending && !job?.cloud && job?.incoming?.changed
             : job?.cloud &&
               (!pending || job.cloud.sizeReview) &&
-              (msg.op === 'driveIssue') === (job.cloud.provider === 'drive')) &&
+              msg.op.slice(0, -5).toLowerCase() ===
+                (job.cloud.provider ?? 'dropbox')) &&
           msg.value?.review === review &&
           Number.isSafeInteger(index) &&
           index >= 0 &&
@@ -1331,12 +1349,11 @@ async function openFiles(
       const scoped = msg.windowed && paged;
       if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
-      const dropboxClient = currentDropbox();
       const provider =
         msg.op === 'inspect'
           ? msg.value?.folder
-          : (pending ?? staged)?.cloud?.provider;
-      const client = provider === 'drive' ? currentDrive() : dropboxClient;
+          : ((pending ?? staged)?.cloud?.provider ?? 'dropbox');
+      const client = cloudClient(provider);
       let focus, error, commands, firstNewRow;
       try {
         const draft = proposal;
@@ -1368,31 +1385,27 @@ async function openFiles(
         }
         if (
           [
+            'connectOneDrive',
+            'disconnectOneDrive',
             'connectDrive',
             'disconnectDrive',
             'connectDropbox',
             'disconnectDropbox',
           ].includes(msg.op)
         ) {
-          const target = msg.op.endsWith('Drive')
-            ? driveConnection
-            : connection;
+          const name = msg.op.replace(/^(?:dis)?connect/, '').toLowerCase();
+          const target = connections[name];
           requireOk(
             target && !msg.browser && msg.id === root && msg.value == null,
           );
           if (msg.op.startsWith('connect')) {
             requireOk(
-              ![connection, driveConnection].some(
-                (c) => c?.state === 'waiting',
-              ),
+              !Object.values(connections).some((c) => c?.state === 'waiting'),
               'Finish or cancel the pending sign-in first.',
             );
             await target.begin();
           } else {
-            (target === driveConnection
-              ? checks.drive
-              : checks.dropbox
-            ).forget();
+            checks[name]?.forget();
             target.disconnect();
           }
           return answer(root);
@@ -1491,7 +1504,9 @@ async function openFiles(
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
-          const cloud = provider === 'dropbox' || provider === 'drive';
+          const cloud =
+            typeof provider === 'string' &&
+            Object.hasOwn(connections, provider);
           if (cloud) requireOk(!msg.browser && msg.id === root && client);
           const watched = msg.value.folder === 'watched';
           if (watched || msg.value.folder === 'incoming')
@@ -1506,7 +1521,7 @@ async function openFiles(
             if (service && scoped) dropModel();
             if (cloud) {
               try {
-                checks[provider].interrupt();
+                checks[provider]?.interrupt();
                 staged = await migration.inspectCloud(
                   provider,
                   client,
@@ -1611,7 +1626,7 @@ async function openFiles(
               );
             if (!job.count && !pending) {
               await migration.finishCloud(db, scope, dir, job);
-              checkFor(job.cloud).reviewed(job.cloud, client);
+              checkFor(job.cloud)?.reviewed(job.cloud, client);
               await migration.discardDraft(db, dir, job.job);
               staged = null;
               return answer(root);
@@ -1669,7 +1684,7 @@ async function openFiles(
           }
           focus = job.destination;
           if (finished) {
-            if (job.cloud) checkFor(job.cloud).reviewed(job.cloud, client);
+            if (job.cloud) checkFor(job.cloud)?.reviewed(job.cloud, client);
             pending = staged = null;
           }
         } else if ((pending || staged) && msg.op !== 'edit')

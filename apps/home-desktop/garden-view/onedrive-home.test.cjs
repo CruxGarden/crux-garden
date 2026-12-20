@@ -1,0 +1,281 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const fs = require('node:fs');
+const { setImmediate: tick } = require('node:timers/promises');
+const { fixture } = require('../../../tools/home-runtime/onedrive-fixture.cjs');
+const runtime = process.env.HOME_RUNTIME;
+const { startHome } = require(join(runtime, 'home.cjs'));
+const privateTerms =
+  /never-show-device-key|synthetic-access-grant|synthetic-private-ticket|files\.1drv\.com|@microsoft\.graph\.downloadUrl/;
+async function setup(t, enabled = true) {
+  const { state, config } = fixture();
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-onedrive-'));
+  let home;
+  async function restart() {
+    await home?.close();
+    home = await startHome(runtime, dir, {
+      oneDriveSignIn: enabled ? config : undefined,
+      access: () => 'off',
+    });
+  }
+  t.after(async () => {
+    await home?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await restart();
+  const send = async (op, value = null, signal) => {
+    const { rows, revision } = await home.request({ op: 'read' });
+    const reply = await home.request(
+      {
+        op,
+        id: op === 'preview' ? value.id : rows[0].id,
+        revision,
+        windowed: true,
+        contentOnly: op === 'preview',
+        value,
+      },
+      signal,
+    );
+    assert.doesNotMatch(JSON.stringify(reply), privateTerms);
+    return reply;
+  };
+  const connect = async () => {
+    const response = await send('connectOneDrive');
+    assert.ifError(response.error);
+    for (let n = 0; n < 100; n++) {
+      const result = await send('read');
+      if (result.oneDriveConnected) return;
+      assert.equal(result.oneDriveState, 'waiting');
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    assert.fail('Personal folder session did not start.');
+  };
+  const inspect = async () => {
+    const response = await send('inspect', { folder: 'onedrive' });
+    assert.ifError(response.error);
+    assert.equal(response.migration.cloud.provider, 'OneDrive');
+    return response.migration;
+  };
+  const approve = (job) => ({
+    approve: job.cloud.review,
+    downloadBytes: job.bytes,
+    reviewNew: job.cloud.reviewNew,
+    deferExports: job.cloud.blocked,
+    keepLocal: true,
+  });
+  return {
+    state,
+    send,
+    connect,
+    inspect,
+    approve,
+    restart,
+    dir,
+    url: home.url,
+  };
+}
+
+test('OneDrive stays disabled without a registration', async (t) => {
+  const { send, state } = await setup(t, false);
+  assert.equal((await send('read')).oneDriveState, undefined);
+  assert.ok((await send('connectOneDrive')).error);
+  assert.ok((await send('inspect', { folder: 'onedrive' })).error);
+  assert.deepEqual(state.requests, []);
+});
+
+test('Device sign-in code stays on the native pipe and can be cancelled with AI Off', async (t) => {
+  const { send, url, state } = await setup(t);
+  const target = new URL(url);
+  // Exercise HTTP under the same --jitless policy as packaged Home.
+  const http = (op) =>
+    new Promise((resolve, reject) => {
+      const req = require('node:http').request(
+        target.origin + '/api/files',
+        {
+          method: op ? 'POST' : 'GET',
+          headers: {
+            Authorization: 'Bearer ' + target.hash.slice(1),
+            'Content-Type': 'application/json',
+          },
+        },
+        (response) => {
+          let body = '';
+          response.setEncoding('utf8');
+          response.on('data', (chunk) => (body += chunk));
+          response.on('error', reject);
+          response.on('end', () =>
+            resolve({ status: response.statusCode, body }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(op ? JSON.stringify({ op }) : undefined);
+    });
+  state.wait = (signal) =>
+    new Promise((_, reject) =>
+      signal.addEventListener('abort', () => reject(Error()), { once: true }),
+    );
+  for (const op of [
+    'connectOneDrive',
+    'disconnectOneDrive',
+    'oneDriveExports',
+    'oneDriveIssue',
+  ])
+    assert.ok((await http(op)).status >= 400);
+  assert.ok((await send('connectOneDrive', { clientId: 'caller' })).error);
+  assert.deepEqual(state.requests, []);
+  await send('connectOneDrive');
+  await tick();
+  const page = await send('read');
+  assert.equal(page.oneDriveState, 'waiting');
+  assert.equal(page.oneDrivePrompt.userCode, 'TEST-1234');
+  assert.doesNotMatch((await http()).body, /onedrive|TEST-1234|devicelogin/i);
+  assert.ok((await send('connectOneDrive')).error);
+  assert.equal((await send('disconnectOneDrive')).oneDriveState, 'available');
+  assert.equal((await send('read')).oneDrivePrompt, undefined);
+  assert.equal(state.requests.length, 1);
+});
+
+test('Review one personal folder, confirm bytes, import, reopen offline and recheck without duplicates', async (t) => {
+  const { send, state, connect, inspect, approve, restart, dir } =
+    await setup(t);
+  await connect();
+  state.more = true;
+  const review = await inspect();
+  assert.equal(review.count, 1);
+  assert.equal(review.cloud.more, true);
+  assert.equal(state.downloads, 0);
+  assert.ok(
+    (await send('migrate', { ...approve(review), downloadBytes: 0 })).error,
+  );
+  assert.equal(state.downloads, 0);
+  assert.ifError((await send('migrate', approve(review))).error);
+  assert.equal(state.downloads, 1);
+  await restart();
+  assert.equal((await send('read')).oneDriveState, 'available');
+  const items = (await send('read')).rows;
+  const file = items.find((row) => row.title === 'Fern.txt');
+  assert.ok(file);
+  assert.equal(
+    items.some((row) => row.title === 'Nested'),
+    false,
+  );
+  assert.equal(
+    (await send('preview', { id: file.id })).text,
+    state.bytes.toString(),
+  );
+  await connect();
+  const second = await inspect();
+  assert.equal(second.count, 0);
+  assert.equal(second.cloud.more, false);
+  assert.ifError((await send('migrate', approve(second))).error);
+  const again = await inspect();
+  assert.equal(again.count, 0);
+  assert.equal(again.incoming.unchanged, 1);
+  assert.ifError((await send('migrate', approve(again))).error);
+  assert.equal(state.downloads, 1);
+  assert.equal(
+    (await send('read')).rows.filter((row) => row.title === 'Fern.txt').length,
+    1,
+  );
+  assert.ok(!state.requests.some((url) => url.includes('/delta')));
+  for (const name of fs
+    .readdirSync(dir)
+    .filter((n) => n.startsWith('files.db'))) {
+    const text = fs.readFileSync(join(dir, name)).toString('latin1');
+    assert.doesNotMatch(text, privateTerms);
+    assert.doesNotMatch(text, /TEST-1234/);
+  }
+});
+
+test('OneDrive pause and restart require the original folder and reject changed bytes', async (t) => {
+  const { send, state, connect, inspect, approve, restart } = await setup(t);
+  await connect();
+  const review = await inspect();
+  const stopped = await send('migrate', approve(review), AbortSignal.abort());
+  assert.equal(stopped.migration.started, true);
+  assert.equal(state.downloads, 0);
+  await restart();
+  assert.ok((await send('migrate')).error);
+  state.folder = 'other';
+  await connect();
+  assert.ok((await send('migrate')).error);
+  assert.equal(state.downloads, 0);
+  await send('disconnectOneDrive');
+  state.folder = 'folder-1';
+  state.corrupt = true;
+  await connect();
+  assert.ok((await send('migrate')).error);
+  assert.equal(
+    (await send('read')).rows.some((row) => row.title === 'Fern.txt'),
+    false,
+  );
+  state.corrupt = false;
+  assert.ifError((await send('migrate')).error);
+  assert.equal(
+    (await send('read')).rows.filter((row) => row.title === 'Fern.txt').length,
+    1,
+  );
+});
+
+test('OneDrive deferrals require review and stay isolated from other account reports', async (t) => {
+  const { send, state, connect, inspect, approve } = await setup(t);
+  state.defer = true;
+  await connect();
+  const job = await inspect();
+  assert.equal(job.cloud.blocked, 1);
+  const issue = { index: 0, review: job.cloud.review };
+  assert.ok((await send('dropboxIssue', issue)).error);
+  assert.equal(
+    (await send('oneDriveIssue', issue)).issue.path,
+    'Missing digest.txt',
+  );
+  assert.ok(
+    (await send('migrate', { ...approve(job), deferExports: 0 })).error,
+  );
+  assert.equal(state.downloads, 0);
+  assert.ifError((await send('migrate', approve(job))).error);
+  assert.equal((await send('oneDriveExports', { index: 0 })).total, 1);
+  await send('disconnectOneDrive');
+  assert.ok((await send('oneDriveExports', { index: 0 })).error);
+  state.user = 'other-user';
+  await connect();
+  assert.equal((await send('oneDriveExports', { index: 0 })).total, 0);
+});
+
+test('After a restart only the new original downloads, and an expired grant cannot copy it', async (t) => {
+  const { send, state, connect, inspect, approve, restart } = await setup(t);
+  await connect();
+  const first = await inspect();
+  assert.ifError((await send('migrate', approve(first))).error);
+  await restart();
+  state.extra = Buffer.from('A second flower.');
+  await connect();
+  const next = await inspect();
+  assert.equal(next.incoming.unchanged, 1);
+  assert.equal(next.count, 1);
+  assert.equal(next.bytes, state.extra.length);
+  state.offset += 3600001;
+  assert.equal((await send('read')).oneDriveConnected, false);
+  assert.ok((await send('migrate', approve(next))).error);
+  assert.equal(state.downloads, 1);
+  await connect();
+  assert.ok((await send('migrate', approve(first))).error);
+  assert.equal(state.downloads, 1);
+  assert.ifError((await send('migrate', approve(next))).error);
+  const iris = (await send('read')).rows.filter(
+    (row) => row.title === 'Iris.txt',
+  );
+  assert.equal(iris.length, 1);
+  assert.equal(
+    (await send('preview', { id: iris[0].id })).text,
+    state.extra.toString(),
+  );
+  const again = await inspect();
+  assert.equal(again.count, 0);
+  assert.equal(again.incoming.unchanged, 2);
+  assert.ifError((await send('migrate', approve(again))).error);
+  assert.equal(state.downloads, 2);
+});

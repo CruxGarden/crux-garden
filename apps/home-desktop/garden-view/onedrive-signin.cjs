@@ -2,6 +2,7 @@
 // refresh grant, persisted credentials or caller-supplied endpoints.
 // https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code
 const { setTimeout: delay } = require('node:timers/promises');
+const { folderTransport } = require('./onedrive-folder-transport.cjs');
 const { deltaReader } = require('./onedrive-delta.cjs');
 const login = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
 const graph = 'https://graph.microsoft.com/v1.0';
@@ -236,6 +237,16 @@ async function connect({ request, now }, control, { token, expiry }) {
     },
     close,
     verify,
+    ...folderTransport({
+      graph,
+      driveId,
+      verify,
+      get,
+      request,
+      signal,
+      closed,
+      containsGrant: (value) => !token || value.includes(token),
+    }),
     delta: deltaReader(graph, driveId, verify, get),
   };
 }

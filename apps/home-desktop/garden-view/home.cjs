@@ -235,6 +235,7 @@ async function startHome(
     dropboxSignIn,
     driveClient,
     driveSignIn,
+    oneDriveSignIn,
   } = {},
 ) {
   const assets = new Map(
@@ -262,6 +263,13 @@ async function startHome(
   const driveConnection = driveSignIn
     ? require('./cloud-signin.cjs').driveSession(driveSignIn, changed)
     : undefined;
+  const oneDriveConnection =
+    oneDriveSignIn && !demo
+      ? require('./onedrive-signin.cjs').oneDriveSession(
+          oneDriveSignIn,
+          changed,
+        )
+      : undefined;
   const owner = await openFiles(
     runtime,
     directory,
@@ -278,6 +286,8 @@ async function startHome(
       if (!active) scheduleIndex();
     },
     expectedProfile,
+    undefined,
+    oneDriveConnection,
   );
   // Device grants live outside SQLite. Serialize their changes independently
   // so revocation can overtake a slow inspection, search or import. The last
@@ -310,6 +320,14 @@ async function startHome(
   function request(msg, signal, rechecking) {
     const task = async () => {
       const reply = await owner.request(msg, signal, rechecking);
+      // The short-lived code is only for the private native command pipe.
+      // HTTP, paired clients, topic history and callbacks never receive it.
+      if (
+        !msg.browser &&
+        reply.oneDriveState === 'waiting' &&
+        (msg.op === 'read' || msg.op === 'connectOneDrive')
+      )
+        reply.oneDrivePrompt = oneDriveConnection?.prompt;
       scheduleIndex();
       return reply;
     };
@@ -675,6 +693,7 @@ async function startHome(
       clearInterval(timer);
       connection?.disconnect();
       driveConnection?.disconnect();
+      oneDriveConnection?.disconnect();
       dropboxClient?.close?.();
       driveClient?.close?.();
       pairing.stop();
@@ -701,6 +720,10 @@ if (require.main === module) {
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
+    oneDriveSignIn:
+      process.argv[7] && process.argv[4] === 'home'
+        ? { clientId: process.argv[7] }
+        : undefined,
     driveSignIn:
       process.argv[6] === 'drive' && process.argv[4] === 'home'
         ? require('./cloud-signin.cjs').desktopDrive(

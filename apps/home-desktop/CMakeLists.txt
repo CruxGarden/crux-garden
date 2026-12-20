@@ -89,6 +89,17 @@ if(NOT HOME_DROPBOX_APP_KEY STREQUAL "")
   endif()
   target_compile_definitions(crux-home PRIVATE HOME_DROPBOX_APP_KEY="${HOME_DROPBOX_APP_KEY}")
 endif()
+# Personal OneDrive uses another device for sign-in, including in TV builds.
+# No default registration. The only build input is a public application ID.
+set(HOME_ONEDRIVE_CLIENT_ID "" CACHE STRING "Microsoft personal account public client ID")
+if(NOT HOME_ONEDRIVE_CLIENT_ID STREQUAL "")
+  string(LENGTH "${HOME_ONEDRIVE_CLIENT_ID}" oneDriveLength)
+  string(REGEX REPLACE "[a-fA-F0-9]" "x" oneDriveShape "${HOME_ONEDRIVE_CLIENT_ID}")
+  if(NOT HOME_SERVICE OR NOT oneDriveLength EQUAL 36 OR NOT oneDriveShape STREQUAL "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+    message(FATAL_ERROR "OneDrive requires the Home service and a public application UUID")
+  endif()
+  target_compile_definitions(crux-home PRIVATE HOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID}")
+endif()
 # The optional desktop client file is read by the owner at sign-in only.
 option(HOME_GOOGLE_DRIVE "Enable the desktop Google Drive sign-in trial" OFF)
 if(HOME_GOOGLE_DRIVE)

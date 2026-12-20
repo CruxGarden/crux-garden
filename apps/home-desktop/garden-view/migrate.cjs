@@ -1,4 +1,4 @@
-// Desktop only. Reuse Migrate's file engine with the Home installation's
+// Native Home only. Reuse Migrate's file engine with the Home installation's
 // database. A job reserves IDs before the first create, so replay is idempotent.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,9 +18,14 @@ const incoming = require('./incoming.cjs');
 const pageStore = require('./cloud-page.cjs');
 const drive = require('./drive.cjs');
 const dropbox = require('./dropbox.cjs');
-const reader = (cloud) => (cloud.provider === 'drive' ? drive : dropbox);
-const label = (cloud) =>
-  cloud.provider === 'drive' ? 'Google Drive' : 'Dropbox';
+const providers = new Map([
+  ['drive', { label: 'Google Drive', reader: drive }],
+  ['dropbox', { label: 'Dropbox', reader: dropbox }],
+  ['onedrive', { label: 'OneDrive', reader: require('./onedrive.cjs') }],
+]);
+const providerFor = (cloud) => providers.get(cloud.provider ?? 'dropbox');
+const reader = (cloud) => providerFor(cloud).reader;
+const label = (cloud) => providerFor(cloud).label;
 const idle = () => {};
 const key = 'files:migrate:1';
 const draftKey = 'files:dropbox:review:1';

@@ -346,6 +346,12 @@ public:
             launchArgs.append(QStringLiteral("drive"));
         }
 #endif
+#ifdef HOME_ONEDRIVE_CLIENT_ID
+        if (!check) {
+            while (launchArgs.size()<7) launchArgs.append(QString());
+            launchArgs.append(QStringLiteral(HOME_ONEDRIVE_CLIENT_ID));
+        }
+#endif
         child.start(node,launchArgs);
 #else
         child.start(node,{host,runtime,directory,access});

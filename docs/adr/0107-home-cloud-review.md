@@ -53,6 +53,32 @@ reading more content. After a restart the user must reconnect to the same
 account to resume. This lets a review survive a restart without giving
 the app persistent access to the cloud account.
 
+## Personal OneDrive on TV and desktop
+
+The December 20 trial extends the same review boundary to a TV without a
+browser. The native owner handles [device sign-in](../../apps/home-desktop/garden-view/onedrive-signin.cjs).
+Only the short code, verification address and expiry cross the native pipe.
+No access token, device credential or download ticket belongs in a UI
+reply, a browser response or a saved review. Reconnect explicitly after
+expiry or restart. Unattended grants require a separate decision.
+
+Microsoft's delegated [Files.Read permission](https://learn.microsoft.com/en-us/graph/api/driveitem-list-children?view=graph-rest-1.0)
+covers the personal account. Disclose its scope before sign-in.
+The [transport](../../apps/home-desktop/garden-view/onedrive-folder-transport.cjs)
+resolves one top-level folder named Crux Garden, pins the owner, drive
+and folder, and lists only direct children in pages of up to 200.
+Keep drive-wide delta out of this path. Do not descend into subfolders.
+Treat the download URL as a short-lived credential. Never send the Graph
+authorization header to a download host.
+
+[Review](../../apps/home-desktop/garden-view/onedrive.cjs) binds each batch
+to the source, version and byte count. Check placement and version around
+download. Compare the streamed bytes to the provider SHA-1 for transfer
+integrity and retain the local SHA-256 for the copy. Defer originals that
+supply only QuickXor. Revisit the first page after completing a scan.
+The incoming ledger prevents unchanged downloads across sessions.
+A missing item on a later pass never instructs Home to delete a local file.
+
 ## My Drive
 
 The [Drive reader](../../apps/home-desktop/garden-view/drive.cjs) captures

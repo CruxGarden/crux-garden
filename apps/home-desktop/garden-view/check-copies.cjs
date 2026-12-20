@@ -17,7 +17,7 @@ async function checkCopies({
   const { source, provider } = origin;
   if (
     !/^[a-f0-9]{64}$/.test(source) ||
-    !['drive', 'dropbox', 'folder'].includes(provider)
+    !['drive', 'dropbox', 'onedrive', 'folder'].includes(provider)
   )
     throw Error();
   signal?.throwIfAborted();

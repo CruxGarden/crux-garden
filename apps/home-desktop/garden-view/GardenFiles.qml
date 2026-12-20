@@ -510,7 +510,14 @@ Item {
         apply(driveWaiting || driveConnected ? "disconnectDrive":"connectDrive",0,null)
     }
     readonly property bool reviewingDrive:job?.cloud?.provider==="Google Drive"
-    readonly property string cloudName:reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
+    property string oneDriveState:""
+    property bool oneDriveConnected:false
+    property var oneDrivePrompt:null
+    readonly property bool oneDriveWaiting:oneDriveState==="waiting"
+    readonly property bool reviewingOneDrive:job?.cloud?.provider==="OneDrive" || job?.cloud?.provider==="onedrive"
+    readonly property bool reviewConnected:reviewingOneDrive?oneDriveConnected:reviewingDrive?driveConnected:dropboxConnected
+    readonly property string cloudName:reviewingOneDrive || exportReport?.oneDrive ? "OneDrive" :
+        reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
     property bool dropboxConnected:false
     property string dropboxState:""
     readonly property bool signingIn:dropboxState==="waiting"
@@ -565,13 +572,13 @@ Item {
     readonly property var reviewIssue:exportReport?.issue ?? job?.cloud?.issue ?? job?.folderReview?.issue ?? null
     function showIssue(index) {
         if(!reviewIssue || index<0 || index>=reviewIssue.total) return
-        if(exportReport) apply(exportReport.drive?"driveExports":"dropboxExports",0,{index:index})
+        if(exportReport) apply(exportReport.oneDrive?"oneDriveExports":exportReport.drive?"driveExports":"dropboxExports",0,{index:index})
         else if(job?.folderReview) apply("folderChange",0,{review:job.folderReview.review,index:index})
-        else apply(reviewingDrive?"driveIssue":"dropboxIssue",0,{review:job.cloud.review,index:index})
+        else apply(reviewingOneDrive?"oneDriveIssue":reviewingDrive?"driveIssue":"dropboxIssue",0,{review:job.cloud.review,index:index})
     }
     readonly property int oversized:job?.cloud?.oversized ?? 0
     function confirmCopy() {
-        if(exportReport || !job) return
+        if(exportReport || !job || (job.cloud && !reviewConnected)) return
         if(oversized && !reviewIssue)return
         const approval=oversized ? {approve:job.cloud.review,deferExports:oversized} :
             job?.cloud && !job.started ?
@@ -649,6 +656,7 @@ Item {
         const interrupted=(busy || importing) && revision!==""
         const retained=keepInterruptedNote()
         if (host.expanded) host.showCrux(false)
+        oneDrivePrompt=null; oneDriveState=""; oneDriveConnected=false
         offline=true; busy=false; importOp=""; pausing=false
         if (retained) sheet.close()
         canUndo=false; canRedo=false
@@ -801,7 +809,9 @@ Item {
     }
     // Never replace an open draft. The owner checks its original revision on save.
     property bool externalChange:false
-    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && (!sheet.visible || dialog==="Migrate") && ((!job && !review.visible) || (!!job?.cloud && (signingIn || driveWaiting))) && !selecting
+    readonly property bool canRefresh:externalChange && !importing && !busy && !offline && !selecting &&
+        (!sheet.visible || dialog==="Migrate") &&
+        ((!job && !review.visible) || (!!job?.cloud && (signingIn || driveWaiting || reviewingOneDrive)))
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -965,17 +975,17 @@ Item {
                 }
                 return
             }
-            if (ui.command==="dropboxExports" || ui.command==="driveExports") {
+            if (["dropboxExports","driveExports","oneDriveExports"].includes(ui.command)) {
                 if (reply.error || reply.revision!==ui.revision) {
                     if (review.visible) review.close()
                     ui.toast(reply.error || "Reopen Pending exports to refresh the list.")
                 } else if (ui.visible) {
-                    ui.exportReport=Object.assign({},reply,{drive:ui.command==="driveExports"})
+                    ui.exportReport=Object.assign({},reply,{drive:ui.command==="driveExports",oneDrive:ui.command==="oneDriveExports"})
                     if (!review.visible) review.open()
                 }
                 return
             }
-            if (ui.command==="folderChange" || ui.command==="dropboxIssue" || ui.command==="driveIssue") {
+            if (["folderChange","dropboxIssue","driveIssue","oneDriveIssue"].includes(ui.command)) {
                 if (reply.error) ui.notice=reply.error
                 else if (ui.command==="folderChange" && reply.review===ui.job?.folderReview?.review && reply.revision===ui.revision)
                     ui.job=Object.assign({},ui.job,{folderReview:{review:reply.review,issue:reply.issue}})
@@ -1011,6 +1021,13 @@ Item {
             ui.watchedFolder=reply.watch || null
             ui.driveConnected=!!reply.driveConnected
             ui.driveState=reply.driveState || ""
+            ui.oneDriveState=reply.oneDriveState || ""
+            ui.oneDriveConnected=!!reply.oneDriveConnected
+            // Only the native read and connect replies carry the code. Other
+            // replies can refresh the shelf without replacing a pending code.
+            if (!ui.oneDriveWaiting) ui.oneDrivePrompt=null
+            else if (ui.command==="read" || ui.command==="connectOneDrive")
+                ui.oneDrivePrompt=reply.oneDrivePrompt ?? null
             ui.cloudChecks=reply.cloudChecks || ({})
             ui.sourceReviews=reply.sourceReviews || []
             ui.dropboxConnected=!!reply.dropboxConnected
@@ -1150,7 +1167,7 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
-            if (["cloudCheck","discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive"].includes(ui.command)) return
+            if (["cloudCheck","discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive","connectOneDrive","disconnectOneDrive"].includes(ui.command)) return
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
@@ -1279,6 +1296,8 @@ Item {
         if(label==="Favorites") {selected(); favorites=true}
         if(label==="Trash") {selected(); trash=true}
         if(label==="Sort by name" || label==="Manual order") sortByName=!sortByName
+        if(label==="Review OneDrive") apply("inspect",0,{folder:"onedrive"})
+        if(label==="Pending OneDrive exports") apply("oneDriveExports",0,{index:0})
         if(label==="Review Google Drive") apply("inspect",0,{folder:"drive"})
         if(label==="Pending Drive exports") apply("driveExports",0,{index:0})
         if(label==="Review Dropbox") apply("inspect",0,{folder:"dropbox"})
@@ -1296,6 +1315,7 @@ Item {
         if(label==="Swap sides") host.reversed=!host.reversed
     }
     function cloudActions(){
+        if(oneDriveWaiting)return []
         if(driveWaiting)return [driveLabel]
         if(signingIn)return [signInLabel]
         return (driveConnected?["Review Google Drive","Pending Drive exports"]:[])
@@ -1420,6 +1440,142 @@ Item {
                 mipmap:true
             }
         }
+    }
+    // Keep the code inside the active native Migrate popup, including when a
+    // paused transfer needs the same account again after a restart.
+    component OneDrivePanel: Column {
+        id:account
+        required property var owner
+        property bool reconnect:false
+        readonly property bool connected:owner.oneDriveConnected
+        readonly property bool waiting:owner.oneDriveWaiting
+        readonly property string stateName:owner.oneDriveState
+        readonly property bool available:visible && !owner.busy
+        signal actionFocused()
+        readonly property string prefix:reconnect?"reviewOneDrive":"oneDrive"
+        readonly property var prompt:visible && account.owner.visible && account.waiting ? account.owner.oneDrivePrompt : null
+        property double now:Date.now()
+        readonly property bool expired:!!prompt && now>=prompt.expiresAt
+        readonly property bool ready:!!prompt && prompt.verificationUri==="https://microsoft.com/devicelogin" &&
+            typeof prompt.userCode==="string" && /^[A-Z0-9-]{4,32}$/.test(prompt.userCode) &&
+            Number.isFinite(prompt.expiresAt) && prompt.expiresAt>now
+        spacing:10
+        Timer {
+            running:!!account.prompt && !account.expired
+            repeat:true; interval:1000; triggeredOnStart:true
+            onTriggered:account.now=Date.now()
+        }
+        function focusAction() {
+            if (!available) return
+            const first=signIn.visible ? signIn : reviewFiles.visible ? reviewFiles : disconnect
+            if (first.visible && first.enabled) first.forceActiveFocus(Qt.TabFocusReason)
+            actionFocused()
+        }
+        onAvailableChanged:if(available) Qt.callLater(focusAction)
+        onImplicitHeightChanged:if(visible && reconnect) Qt.callLater(focusAction)
+        Ink {
+            width:parent.width; wrapMode:Text.Wrap
+            visible:!!text
+            text:account.waiting ? (account.expired?"Code expired. Cancel and connect again.":
+                account.ready?"On your phone or computer, open":"Waiting for Microsoft. If no code appears, cancel and try again.") :
+                !account.stateName?"OneDrive sign-in is unavailable on this device.":
+                account.connected?(account.reconnect?"":"Connected for this session. Review files directly in the top-level Crux Garden folder.") :
+                account.stateName==="failed"?"Sign-in ended or expired. Connect again.":
+                account.reconnect?"Reconnect the same personal account to continue.":""
+        }
+        Ink {
+            visible:account.ready
+            width:parent.width; wrapMode:Text.WrapAnywhere
+            text:account.ready ? account.prompt.verificationUri : ""
+            font.pixelSize:account.owner.theme.type.topicTitle
+        }
+        Ink {
+            objectName:account.prefix+"Code"
+            width:parent.width; wrapMode:Text.WrapAnywhere
+            visible:account.ready; text:account.ready ? account.prompt.userCode : ""
+            font.pixelSize:account.owner.theme.type.titleSize
+        }
+        Ink {
+            visible:account.ready; width:parent.width; wrapMode:Text.Wrap; color:account.owner.theme.secondary
+            text:account.ready ? "Enter this code by "+Qt.formatTime(new Date(account.prompt.expiresAt),"h:mm:ss ap")+
+                ". Keep it private." : ""
+        }
+        Ink {
+            objectName:account.prefix+"Scope"
+            visible:!!account.stateName && !account.waiting && !account.connected
+            width:parent.width; wrapMode:Text.Wrap
+            text:"Microsoft requests Files.Read for all files in your personal OneDrive. "+
+                "Home looks only at files directly in the top-level “Crux Garden” folder. Subfolders are skipped."
+        }
+        Ink {
+            visible:!!account.stateName && !account.waiting && !account.connected
+            width:parent.width; wrapMode:Text.Wrap; color:account.owner.theme.secondary
+            text:"Access lasts for this session. You review each batch before copying."
+        }
+        Ink {
+            visible:!account.reconnect && !!account.owner.notice
+            width:parent.width; wrapMode:Text.Wrap; text:account.owner.notice
+        }
+        Btn {
+            id:signIn
+            objectName:account.prefix+(account.waiting?"Cancel":"Connect")
+            visible:!!account.stateName && !account.connected
+            width:parent.width
+            enabled:!account.owner.busy && !account.owner.offline && !account.owner.signingIn && !account.owner.driveWaiting
+            text:account.waiting?"Cancel sign-in":"Connect OneDrive"
+            onClicked:account.owner.apply(account.waiting?"disconnectOneDrive":"connectOneDrive",0,null)
+        }
+        Btn {
+            id:reviewFiles; objectName:account.prefix+"Review"
+            visible:account.connected && !account.reconnect
+            width:parent.width; enabled:!account.owner.busy
+            text:"Review OneDrive"; onClicked:account.owner.action(text)
+        }
+        Btn {
+            objectName:account.prefix+"Exports"
+            visible:reviewFiles.visible; width:parent.width; enabled:!account.owner.busy
+            text:"Pending OneDrive exports"; onClicked:account.owner.action(text)
+        }
+        Btn {
+            id:disconnect; objectName:account.prefix+"Disconnect"
+            visible:account.connected
+            width:parent.width; quiet:true; enabled:!account.owner.busy
+            text:"Disconnect OneDrive"; onClicked:account.owner.apply("disconnectOneDrive",0,null)
+        }
+    }
+    // Migrate uses a scrollable list of controls. Include only the actions
+    // currently offered, so the remote cannot move into a hidden page.
+    function migrationKey(event,body,view,back) {
+        if (event.modifiers) return
+        const key=event.key
+        if (key===Qt.Key_Back || key===Qt.Key_Escape) {
+            event.accepted=true
+            if (!event.isAutoRepeat && !busy) back()
+            return
+        }
+        const select=[Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(key)
+        const up=key===Qt.Key_Up || key===Qt.Key_Left
+        if (!select && !up && key!==Qt.Key_Down && key!==Qt.Key_Right) return
+        const actions=[]
+        function collect(group) {
+            for (const item of group.children) {
+                if (!item.visible || !item.enabled) continue
+                if (item instanceof C.Button) actions.push(item)
+                else collect(item)
+            }
+        }
+        collect(body)
+        event.accepted=true
+        if (!actions.length || busy) return
+        const index=actions.findIndex(item=>item.activeFocus)
+        if (select && index>=0) {
+            if (!event.isAutoRepeat) actions[index].click()
+            return
+        }
+        const target=actions[index<0?0:(index+(up?-1:1)+actions.length)%actions.length]
+        target.forceActiveFocus(Qt.TabFocusReason)
+        const y=target.mapToItem(body,0,0).y
+        view.contentY=Math.min(y,Math.max(view.contentY,y+target.height-view.height))
     }
     component Art: ShaderEffect {
         property int which:0
@@ -2023,7 +2179,33 @@ Item {
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:sheet; modal:true; focus:true
         property bool showingChecks:false
-        onAboutToShow:showingChecks=false
+        property bool showingOneDrive:false
+        function back() {
+            if (showingOneDrive && ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
+            else if (showingOneDrive) showingOneDrive=false
+            else if (showingChecks) showingChecks=false
+            else close()
+        }
+        closePolicy:showingOneDrive ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+        onAboutToShow:{
+            showingChecks=false
+            showingOneDrive=ui.dialog==="Migrate" && ui.oneDriveWaiting
+        }
+        onOpened: {
+            if (showingOneDrive) oneDrivePage.focusAction()
+            else if (oneDriveSource.visible) focusSource()
+        }
+        function focusSource() {
+            if (!opened || !oneDriveSource.visible) return
+            oneDriveSource.forceActiveFocus(Qt.TabFocusReason)
+            const y=oneDriveSource.mapToItem(body,0,oneDriveSource.height).y
+            optionsView.contentY=Math.max(0,y-optionsView.height)
+        }
+        onShowingOneDriveChanged:{
+            optionsView.contentY=0
+            if (opened) checksMotion.replay()
+            if (!showingOneDrive && opened) Qt.callLater(focusSource)
+        }
         onShowingChecksChanged:{
             optionsView.contentY=0
             if(opened)checksMotion.replay()
@@ -2038,13 +2220,17 @@ Item {
                 ui.apply("discardGyro",0,null)
             }
         }
-        readonly property bool cloudOptions:ui.dialog==="Migrate" && (!!ui.driveState || !!ui.dropboxState || ui.driveConnected || ui.dropboxConnected)
-        readonly property bool split:cloudOptions && ui.width>=640
+        readonly property bool cloudOptions:ui.dialog==="Migrate" && (!!ui.oneDriveState || !!ui.driveState || !!ui.dropboxState || ui.driveConnected || ui.dropboxConnected)
+        readonly property bool split:cloudOptions && !showingOneDrive && ui.width>=640
         width:Math.min(split?680:ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         contentItem:Flickable {
             id:optionsView
+            Keys.onPressed:event=>{
+                if (ui.dialog==="Migrate" && (ui.oneDriveState || sheet.showingOneDrive))
+                    ui.migrationKey(event,body,optionsView,()=>sheet.back())
+            }
             clip:true; contentHeight:body.implicitHeight; boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
             Column {
@@ -2053,7 +2239,11 @@ Item {
                 transform:Translate { y:checksMotion.offset }
                 Ink {
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
-                    text:sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                    text:sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                }
+                OneDrivePanel {
+                    id:oneDrivePage; owner:ui; width:parent.width
+                    visible:sheet.visible && sheet.showingOneDrive && ui.dialog==="Migrate"
                 }
                 Column {
                     visible:sheet.showingChecks
@@ -2069,7 +2259,7 @@ Item {
                             required property var modelData
                             readonly property bool folder:modelData.provider==="folder"
                             readonly property string label:folder?"Watched folder":
-                                modelData.provider==="drive"?"Google Drive":"Dropbox"
+                                modelData.provider==="onedrive"?"OneDrive":modelData.provider==="drive"?"Google Drive":"Dropbox"
                             width:parent.width; height:reviewLabels.implicitHeight+28
                             color:ui.theme.well; radius:ui.theme.radius
                             Column {
@@ -2103,7 +2293,7 @@ Item {
                     }
                 }
                 Column {
-                    visible:ui.dialog==="Migrate" && !sheet.showingChecks
+                    visible:ui.dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive
                     width:parent.width; spacing:5; bottomPadding:8
                     Ink {
                         visible:!!ui.watchedFolder
@@ -2238,7 +2428,7 @@ Item {
                     }
                 }
                 Flow {
-                    visible:!sheet.showingChecks
+                    visible:!sheet.showingChecks && !sheet.showingOneDrive
                     width:parent.width; spacing:14
                     readonly property real groupWidth:sheet.split ? (width-spacing)/2 : width
                     Column {
@@ -2286,6 +2476,13 @@ Item {
                     Column {
                         visible:sheet.cloudOptions
                         width:parent.groupWidth; spacing:5
+                        Btn {
+                            id:oneDriveSource; objectName:"oneDriveSource"
+                            visible:!!ui.oneDriveState && !ui.signingIn && !ui.driveWaiting
+                            width:parent.width; enabled:!ui.busy && !ui.offline
+                            text:ui.oneDriveConnected?"OneDrive connected":"Personal OneDrive"
+                            onClicked:sheet.showingOneDrive=true
+                        }
                         Repeater {
                             model:sheet.visible && sheet.cloudOptions?ui.cloudActions():[]
                             delegate:Btn {
@@ -2300,13 +2497,12 @@ Item {
                     }
                 }
                 Btn {
-                    objectName:"sourceChecksBack"
-                    text:sheet.showingChecks?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
+                    objectName:sheet.showingOneDrive?"oneDriveBack":"sourceChecksBack"
+                    visible:!sheet.showingOneDrive || !ui.oneDriveWaiting
+                    enabled:!sheet.showingOneDrive || !ui.busy
+                    text:sheet.showingChecks || sheet.showingOneDrive?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
                     width:parent.width; quiet:true
-                    onClicked:{
-                        if(sheet.showingChecks)sheet.showingChecks=false
-                        else sheet.close()
-                    }
+                    onClicked:sheet.back()
                 }
             }
         }
@@ -2329,11 +2525,24 @@ Item {
             })
         }
         onAboutToShow:contentItem.contentY=0
+        function back() {
+            if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
+            else if (ui.exportReport) close()
+            else ui.apply("cancel",ui.folder,null)
+        }
+        onOpened:{
+            if (reviewAccount.visible) reviewAccount.focusAction()
+            else if (ui.reviewingOneDrive || ui.exportReport?.oneDrive) dismissMigration.forceActiveFocus(Qt.TabFocusReason)
+        }
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
         height:Math.min(ui.height-24,reviewBody.implicitHeight+44)
         contentItem:Flickable {
           contentHeight:reviewBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
+          Keys.onPressed:event=>{
+              if (ui.reviewingOneDrive || ui.exportReport?.oneDrive)
+                  ui.migrationKey(event,reviewBody,review.contentItem,()=>review.back())
+          }
           C.ScrollBar.vertical:C.ScrollBar {}
           Column {
             id:reviewBody; width:review.availableWidth
@@ -2341,7 +2550,7 @@ Item {
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
-                text:ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                text:ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingOneDrive?"OneDrive · Crux Garden":ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
             }
             Column {
@@ -2545,7 +2754,7 @@ Item {
                         }
                         const pending=c.blocked ?
                             (c.blocked===1?"1 document needs":"%1 documents need".arg(c.blocked))+
-                            (ui.reviewingDrive?" a separate export or review. Home will save ":" a separate export. Home will save ")+(c.blocked===1?"its name":"their names")+" in Pending exports." :
+                            (ui.reviewingDrive || ui.reviewingOneDrive?" a separate export or review. Home will save ":" a separate export. Home will save ")+(c.blocked===1?"its name":"their names")+" in Pending exports." :
                             c.outstanding?"See Pending exports for earlier documents.":""
                         return (c.restarted?"The previous check expired. We rescanned from the beginning.\n":"")+
                             (pending ? pending+"\n" : "")+
@@ -2612,7 +2821,7 @@ Item {
                         }
                     }
                     Row {
-                        visible:(ui.reviewIssue?.total ?? 0)>1
+                        visible:(ui.reviewIssue?.total ?? 0)>1 && !ui.oneDriveWaiting
                         width:parent.width
                         Btn {
                             objectName:"previousDropboxIssue"
@@ -2700,21 +2909,31 @@ Item {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
             Ink {
-                visible:!!ui.job?.cloud && (ui.reviewingDrive ? !!ui.driveState && !ui.driveConnected : !!ui.dropboxState && !ui.dropboxConnected)
+                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && (ui.reviewingDrive ? !!ui.driveState && !ui.driveConnected : !!ui.dropboxState && !ui.dropboxConnected)
                 width:review.availableWidth; wrapMode:Text.Wrap; color:ui.theme.secondary
                 text:ui.connectionNote
             }
             Btn {
-                visible:!!ui.job?.cloud && (ui.reviewingDrive ?
+                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.oneDriveWaiting && (ui.reviewingDrive ?
                     !!ui.driveState && (!ui.driveConnected || !!ui.notice) :
                     !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice))
                 enabled:!ui.busy
                 width:review.availableWidth; text:ui.reviewingDrive?ui.driveLabel:ui.signInLabel
                 onClicked:ui.reviewingDrive?ui.toggleDrive():ui.toggleDropbox()
             }
+            OneDrivePanel {
+                id:reviewAccount; owner:ui; reconnect:true
+                onActionFocused:review.contentItem.contentY=Math.max(0,reviewBody.implicitHeight-review.availableHeight)
+                onVisibleChanged:if (!visible && review.opened && ui.reviewingOneDrive && ui.oneDriveConnected) {
+                    review.contentItem.contentY=0
+                    dismissMigration.forceActiveFocus(Qt.TabFocusReason)
+                }
+                visible:review.visible && ui.reviewingOneDrive && (!ui.oneDriveConnected || !!ui.notice)
+                width:review.availableWidth
+            }
             Btn {
                 objectName:"confirmMigration"
-                visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && (!ui.job.cloud || (ui.reviewingDrive?ui.driveConnected:ui.dropboxConnected))
+                visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && (!ui.job.cloud || ui.reviewConnected)
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":
                      ui.oversized ? (ui.job.count?"Defer and copy remaining files":"Save to Pending exports") :
@@ -2747,7 +2966,8 @@ Item {
             Btn {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
-                objectName:"dismissMigration"
+                id:dismissMigration; objectName:"dismissMigration"
+                visible:!ui.reviewingOneDrive || !ui.oneDriveWaiting
                 text:reviewBody.done?"Done":ui.oversized?"Cancel batch":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:(ui.activity || ui.exportReport) ? review.close() : ui.apply("cancel",ui.folder,null)
             }
