@@ -1821,6 +1821,40 @@ test('Atlas type pages agree with Files without replacing either pane’s result
     assert.equal((await next(term, 0, false)).total, 0, term);
     assert.equal((await list({ query: term })).shelf.total, 0, term);
   }
+  // Count from the smaller partial index. Compare with the ordinary
+  // filter on the same authorized rows, including literal suffixes, mixed
+  // roles, repeated predicates and an extension inside a longer name.
+  const { indexedFilters } = require('./library-search.cjs');
+  for (const term of [
+    'row type:file',
+    'row type:csv',
+    'type:csv row type:file',
+    'row type:csv type:txt',
+    'row type:note type:file',
+    'row type:folder type:csv',
+    'note type:file',
+    'file.csv type:csv',
+    '岩.℗ type:a_b',
+    'title type:a_b',
+    'two type:' + max,
+    'long type:' + max,
+    'one type:a-b',
+    'test type:7',
+  ]) {
+    const normal = await indexedFilters(db, term);
+    const counted = await indexedFilters(db, term, { countOnly: true });
+    const select = (plan) =>
+      `SELECT ${plan.seq} FROM ${plan.source} WHERE ${plan.where} ORDER BY ${plan.seq}`;
+    assert.deepEqual(
+      await db.all(select(counted), counted.args),
+      await db.all(select(normal), normal.args),
+      term,
+    );
+    if (!normal.rare) {
+      const index = normal.extension ? 'atlas_suffix' : 'atlas_original_seq';
+      assert.ok(counted.source.includes('INDEXED BY ' + index), term);
+    }
+  }
   assert.deepEqual((await list({ query })).shelf.ids, csv.slice(0, 96));
   // Force both Atlas rails to replace their hit tables. Files must still
   // resolve the anchor in its own result set and preserve the late page.
@@ -5830,6 +5864,73 @@ test('source reviews limit persisted diagnostics and reject stale or malformed p
   await finish(false);
   assert.equal(reviews.summary(current)[0].unsaved, true);
 });
+test('Atlas only rules out title and type matches after indexing the whole authorized projection', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'phrases.db'),
+  );
+  t.after(() => db.close());
+  const home = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    authorId: settings['cruxgarden:local:authorId'],
+    homeId: home,
+  };
+  const shell = await installHome(db, scope, home, settings);
+  // The extension is common in the first slice. The first real title hit
+  // is on the last slice. A literal quote and a surrogate pair cross the
+  // three-character boundary used to rule out impossible intersections.
+  const entries = Array.from({ length: 4200 }, (_, i) => [
+    randomUUID(),
+    randomUUID(),
+    i < 4150 ? 'Cloud ' + i + '.csv' : 'Orbit "🌱z ' + i + '.CsV',
+  ]);
+  await db.run(
+    `INSERT INTO cruxes(id,slug,title,kind,author_id,home_id,meta,created,updated)
+     SELECT j.value->>0,j.value->>0,j.value->>2,'page',c.author_id,c.home_id,
+       '{"files":{"file":"original"}}',c.created,c.updated
+     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
+    [entries, shell.filesRoot],
+  );
+  await db.run(
+    `INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,created,updated)
+     SELECT j.value->>1,c.id,j.value->>0,'garden','membership',c.author_id,c.home_id,c.created,c.updated
+     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
+    [entries, shell.filesRoot],
+  );
+  const atlas = await atlasPages(db, scope, shell, undefined, true, true);
+  const page = (term, pane = false) =>
+    atlas.searchWindow(term, 0, false, [], undefined, pane, true);
+  const title = 'Orbit "🌱z type:csv';
+  const partial = await page(title);
+  assert.ok(partial.progress);
+  assert.deepEqual(partial.items, []);
+  const early = await page(title);
+  assert.equal(early.counting, true);
+  assert.deepEqual(
+    early.items.map((x) => x.id),
+    entries.slice(4150, 4174).map((r) => r[0]),
+  );
+  // A shared trigram is insufficient. Keep exact title and suffix checks.
+  assert.equal((await page('Not Orbit "🌱z type:csv', true)).total, 0);
+  const absent = 'Lights type:csv';
+  const miss = await page(absent, true);
+  assert.equal(miss.total, 0);
+  assert.deepEqual(miss.matchFields, ['title', 'type']);
+  assert.equal((await atlas.countStep(title, false)).total, 50);
+  const id = entries[0][0];
+  await db.run('UPDATE cruxes SET title=? WHERE id=?', ['Lights.csv', id]);
+  assert.equal(await atlas.update([{ op: 'rename', id }], id), true);
+  const found = await page(absent, true);
+  assert.equal(found.total, 1);
+  assert.equal(found.items[0].id, id);
+  assert.equal((await atlas.shelfWindow(absent, 0, 96)).items[0].id, id);
+});
+
 test('persistent Atlas preserves row order over sparse signed rowids and invisible batches', async (t) => {
   const { randomUUID } = require('node:crypto');
   const { atlasPages } = require('./atlas-pages.cjs');

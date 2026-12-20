@@ -660,7 +660,7 @@ async function atlasPages(
   const titleArgs = (q) => ['"' + q.replaceAll('"', '""') + '"'];
   // Paging and counting must use exactly the same predicates and cursor.
   // FTS is joined to the authorized projection for title + original type.
-  async function windowFilter(q, quick) {
+  async function windowFilter(q, { quick, countOnly = false }) {
     if (titleQuery(q))
       return {
         source: 'atlas_names',
@@ -674,7 +674,7 @@ async function atlasPages(
     const type = await originalFilter(q, quick);
     if (type) return { ...type, seq: 'seq', matchFields: ['type'] };
     if (!advanced(q)) return;
-    const plan = await indexedFilters(db, q);
+    const plan = await indexedFilters(db, q, { countOnly });
     if (plan.titleFiles)
       return { ...plan, total: totals.get(q), indexedTitle: true };
     return calendarFilter(plan);
@@ -682,7 +682,7 @@ async function atlasPages(
   async function countStep(query, secondPane) {
     const q = query.trim().toLowerCase();
     const pane = secondPane === shelfPane ? shelfPane : secondPane === true;
-    const filter = await windowFilter(q, true);
+    const filter = await windowFilter(q, { quick: true, countOnly: true });
     if (!filter) return;
     const { seq, total: known, indexedTitle } = filter;
     const { source, where, args } = filter;
@@ -770,7 +770,7 @@ async function atlasPages(
     if (pane === shelfPane && !quick) return;
     if (!quick || !offset) pendingPages.delete(pane);
     const filter =
-      within === undefined ? await windowFilter(q, quick) : undefined;
+      within === undefined ? await windowFilter(q, { quick }) : undefined;
     if (pane === shelfPane && !filter?.titleFiles) return;
     if (!filter)
       return search(query, offset, topic, anchors, within, secondPane);
@@ -780,6 +780,30 @@ async function atlasPages(
     const progress = indexedTitle && (await ready(q));
     if (progress && !quick)
       return { query, start: 0, total: 0, items: [], progress };
+    // A first request can rule out a common extension without loading
+    // every posting in a long phrase. An unfinished index cannot prove a
+    // miss. Any possible match still runs the full authorized query below.
+    if (
+      quick &&
+      !offset &&
+      persistent &&
+      !progress &&
+      filter.missProbe &&
+      !filter.rare &&
+      filter.total === undefined &&
+      !(await db.get(
+        'SELECT 1 FROM atlas_names WHERE atlas_names MATCH ? LIMIT 1',
+        [filter.missProbe],
+      ))
+    ) {
+      return {
+        query,
+        start: 0,
+        total: rememberCount(q, 0),
+        items: [],
+        matchFields,
+      };
+    }
     // Files already loads its own label and ancestry for each visible ID.
     const files = pane === shelfPane;
     const fields = files

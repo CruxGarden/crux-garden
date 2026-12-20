@@ -16,8 +16,10 @@ const midnight = (day) => Date.parse(day + 'T00:00:00');
 // The suffix includes the dot and one extra character beyond the
 // 24-character grammar limit. A longer extension cannot match a prefix.
 // Only original files in the authorized projection enter this index.
-const suffix =
-  "lower(substr(title,length(rtrim(title,'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))";
+const fileSuffix = (column) =>
+  `lower(substr(${column},length(rtrim(${column},'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))`;
+const suffix = fileSuffix('title');
+const quotePhrase = (s) => '"' + s.replaceAll('"', '""') + '"';
 const originals = 'version=0 AND original=1';
 
 function fileKind(value) {
@@ -25,7 +27,7 @@ function fileKind(value) {
   return /^[a-z0-9_-]{1,24}$/.test(kind) ? kind : undefined;
 }
 
-function filters(query) {
+function filters(query, { countOnly = false } = {}) {
   const conditions = ['n.version=0'],
     args = [];
   // Every predicate must hold for every hit. Explain the whole page once,
@@ -44,7 +46,7 @@ function filters(query) {
     if (!body) return { hint: 'Enter words after text:' };
   }
   const title = [];
-  let extension;
+  let extension, missProbe;
   for (const part of query.split(/\s+/)) {
     if (!part) continue;
     if (part.startsWith('#')) {
@@ -60,10 +62,15 @@ function filters(query) {
       else if (kind === 'note') conditions.push('n.note=1');
       else if (kind === 'file') conditions.push(original);
       else if (kind) {
-        // Reject nonmatching titles before reading the file role. SQLite
-        // LIKE folds ASCII case. The grammar allows a literal underscore.
-        conditions.push("n.title LIKE ? ESCAPE '!'", original);
-        args.push('%.' + kind.replaceAll('_', '!_'));
+        if (countOnly) {
+          // Match the exact expression in atlas_suffix. The title hit
+          // already gives us the sequence. Avoid fetching each full node.
+          conditions.push(fileSuffix('n.title') + '=?', original);
+          args.push('.' + kind);
+        } else {
+          conditions.push("n.title LIKE ? ESCAPE '!'", original);
+          args.push('%.' + kind.replaceAll('_', '!_'));
+        }
         extension = kind;
       } else return { hint: 'Try type:note, type:folder or type:pdf' };
     } else if (part.startsWith('year:')) {
@@ -101,7 +108,8 @@ function filters(query) {
   if (title.length) {
     const phrase = title.join(' ');
     fields.add('title');
-    if (Array.from(phrase).length >= 3) {
+    const characters = Array.from(phrase);
+    if (characters.length >= 3) {
       // Stream literal phrase matches in FTS row order. Only a filter that
       // requires original files can share the resulting positions with Files
       // without removing system nodes or Growth versions.
@@ -111,16 +119,22 @@ function filters(query) {
           ? 'atlas_names MATCH ?'
           : 'n.seq IN (SELECT rowid FROM atlas_names WHERE atlas_names MATCH ?)',
       );
-      // Intersect the two literal phrases before visiting matching rows.
-      // The trigram tokenizer needs at least three characters including
-      // the dot. LIKE above still requires the suffix at the very end.
-      const narrow = titleFiles && extension?.length >= 2;
+      // Short extensions lack the three characters needed for FTS.
+      const ending =
+        titleFiles && extension?.length >= 2 ? '.' + extension : '';
       args.push(
-        '"' +
-          phrase.replaceAll('"', '""') +
-          '"' +
-          (narrow ? ' AND ".' + extension + '"' : ''),
+        quotePhrase(phrase) + (ending ? ' AND ' + quotePhrase(ending) : ''),
       );
+      if (
+        ending &&
+        !countOnly &&
+        (characters.length > 3 || ending.length > 3)
+      ) {
+        // Both trigrams are necessary, never sufficient. Quoting each one
+        // separately keeps punctuation and FTS operators literal.
+        const tail = characters.slice(-3).join('');
+        missProbe = quotePhrase(tail) + ' AND ' + quotePhrase(ending.slice(-3));
+      }
     } else {
       conditions.push('instr(lower(n.title),?)>0');
       args.push(phrase);
@@ -143,8 +157,13 @@ function filters(query) {
     args,
     body,
     matchFields,
+    missProbe,
     source: titleFiles
-      ? 'atlas_names CROSS JOIN atlas_nodes n ON n.seq=atlas_names.rowid'
+      ? 'atlas_names CROSS JOIN atlas_nodes n' +
+        (countOnly
+          ? ' INDEXED BY ' + (extension ? 'atlas_suffix' : 'atlas_original_seq')
+          : '') +
+        ' ON n.seq=atlas_names.rowid'
       : 'atlas_nodes n',
     seq: titleFiles ? 'atlas_names.rowid' : 'n.seq',
     titleFiles,
@@ -155,8 +174,8 @@ function filters(query) {
 // A rare extension can turn even an extremely common title into a handful
 // of point lookups. Bound the index probe and keep matches in SQLite. The
 // title, role, literal suffix and any scope still apply to every candidate.
-async function indexedFilters(db, query) {
-  const plan = filters(query);
+async function indexedFilters(db, query, options) {
+  const plan = filters(query, options);
   if (!plan.titleFiles || !plan.extension) return plan;
   const probe = `SELECT seq FROM atlas_nodes INDEXED BY atlas_suffix
     WHERE ${originals} AND ${suffix}=?`;

@@ -484,6 +484,8 @@ async function run() {
         ['absent', 'After rain type:zip', 0],
         ['common-miss', 'First light type:csv', 0],
         ['heavy-miss', 'txt type:csv', 0],
+        ['unseen', 'UnseenXYZ type:csv', 0],
+        ['unseen-shared-prefix', 'First glacier type:csv', 0],
         ['short', 'txt type:x', 0],
         ['late', 'Last light type:c', 33],
         ['date-late', 'year:1999', 33],

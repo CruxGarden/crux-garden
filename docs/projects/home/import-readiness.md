@@ -622,6 +622,45 @@ Each run also verified Down during counting, preserved focus, moved through pend
 
 In a separate pair on a fresh process with 1.6M indexed files, `--atlas-filter-frames` averaged 120 swaps/s with no gaps above 16.67 ms in 1,197 samples. Waiting 35 seconds first with `--atlas-search-delay` yielded 6.67 swaps/s and 171 gaps in 180 samples. Both windows were inactive on a locked display. A large gap can occur with an already built index. Verify sustained motion in a focused window before drawing conclusions about the graphics budget.
 
+### Title and type counts
+
+**December 20, 2026 · M3 Pro, Node 22 without JIT, Qt 6.9.3 Release.** A common title paired with the wrong file type used to take longer to rule out than a late match took to find. The [search plan](../../adr/0109-atlas-index.md#sparse-title-and-extension-searches) can now prove some empty intersections with two literal trigrams. For an exact count it can read the original-file index instead of retrieving a full node for every title hit.
+
+The private Home pipe ran the same eight queries on fresh closed copies of each indexed [sparse fixture](#sparse-title-and-extension-searches). Each cell shows the median of three processes before and three after, alternating the order. Timings in milliseconds include the first response and all count requests, with no Qt rendering. CPU seconds and peak RSS cover the whole process, including startup, the initial map and all eight searches.
+
+| Files | First light type:csv, empty | txt type:csv, empty | First light type:file, exact | txt type:file, exact | CPU seconds | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | 3.96 → 2.17 | 3.78 → 2.39 | 40.72 → 17.68 | 12.00 → 11.32 | 0.225 → 0.220 | 122 → 115 |
+| 1M | 27.80 → 12.06 | 29.10 → 21.38 | 363.37 → 124.95 | 158.99 → 115.61 | 0.522 → 0.442 | 122 → 122 |
+| 1.6M | 44.94 → 17.39 | 52.22 → 40.88 | 540.39 → 196.35 | 252.00 → 186.13 | 0.732 → 0.590 | 123 → 123 |
+
+At 1.6M the other four owner medians were 10.41 → 11.08 ms for a late PDF, 40.17 → 40.50 ms for the title alone, 0.36 → 0.93 ms for `UnseenXYZ type:csv` and 151.89 → 147.49 ms for `After rain type:txt`. The extra probe costs time on some cheap queries. A matching trigram pair still needs the complete search.
+
+The installed [Qt probes](../../../apps/home-desktop/README.md) measured from the edit through a frame swap in milliseconds. One paired run per size used `--atlas-sparse-frames` for the first four queries and a separate `--atlas-compound-frames` on ordinary indexed data for the last two columns. The app was exposed at 1920 × 1080 on a locked display, inactive, with AI off and external IP traffic blocked. These are synthetic file identities with shared bytes. File-system caches were left intact.
+
+| Files | First light type:csv | txt type:csv | UnseenXYZ type:csv | After rain type:pdf | First light type:file, first 24 | Same query, exact total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | 50 → 48 | 49 → 57 | 40 → 47 | 52 → 55 | 49 → 55 | 123 → 112 |
+| 1M | 120 → 61 | 74 → 75 | 42 → 47 | 61 → 62 | 62 → 60 | 394 → 217 |
+| 1.6M | 171 → 71 | 103 → 89 | 48 → 48 | 62 → 61 | 58 → 62 | 566 → 278 |
+
+The 1.6M compound total was 144,000. On the modified copy, `After rain type:txt` showed 24 results in 52 → 50 ms and its 71,999 total in 568 → 258 ms. Across all three sizes `First glacier type:csv` confirmed a miss in 48–51 ms after the change. These timings include input handling, page changes and Qt scheduling. Avoid subtracting the owner medians from single Qt runs.
+
+In the six updated samples, combined peak RSS was 325–338 MiB. The two 1.6M windows each peaked at 336 MiB. During the sparse sequence Qt averaged 14.2% of one core and its children 7.1%, down from a combined 24.7%. The compound window used 16.0% and 1.4%. At 1.6M the 95th percentile swap intervals were 9.91 and 10.11 ms and the worst was 15.62 ms. Across all six windows no measured gap exceeded 16.67 ms in 4,424 intervals. These short runs cannot establish sustained 60 fps under focus, after prolonged inactivity or on modest hardware.
+
+### Files while verifying another original
+
+Six further launches used fresh closed copies of the indexed 1M continuous-date trial with `--files-date-frames --atlas-trace-frames`. The only intentional load was a second isolated owner in three of the runs. It had imported a generated 1 GiB + 137 byte file, closed, reopened and removed the disposable source. Each verification process called `transferHistory`, then repeated `checkCopies` for at least 5.5 seconds. Every run verified the stored copy and all 1,073,741,961 bytes twelve times. The Qt sample timestamps fell entirely inside the verification window. Run order was alone, paired, paired, alone, alone, paired.
+
+| Condition | First 96 through swap | Send to reply | Reply to model | Model to swap | Switch year | Empty day | Gaps over 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Alone | 81.49 | 62.09 | 19.57 | 1.07 | 48.50 | 10.19 | 2 of 83 |
+| Verifying | 74.11 | 57.59 | 13.87 | 1.26 | 49.34 | 11.58 | 0 of 83 |
+
+Each latency is a separate median in milliseconds. The first edit included 1.62–2.36 ms median dispatch time. The switch from `year:1993` to `year:2002` kept focus and finished counting 27,745 results. Qt and its children peaked at 324–330 MiB combined. The separate verifier used about 114 MiB. The worst swap gap was 16.95 ms.
+
+The earlier 1.15 s outlier did not recur. These processes shared the host and file-system cache, with different databases. Three trials per condition cannot establish that background verification helps, or predict contention during a write to the same profile. Test uncached, distinct large originals and slower storage separately.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

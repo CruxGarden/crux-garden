@@ -96,7 +96,9 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         if (result.property("items").property(0).property("title").toString()!="After rain 9.pdf" ||
             !field->hasActiveFocus()) return 121;
         for (const auto &term:{QStringLiteral("After rain type:zip"),QStringLiteral("First light type:csv"),
-                              QStringLiteral("txt type:csv"),QStringLiteral("txt type:x"),QStringLiteral("year:2000"),
+                              QStringLiteral("txt type:csv"),QStringLiteral("txt type:x"),
+                              QStringLiteral("UnseenXYZ type:csv"),QStringLiteral("First glacier type:csv"),
+                              QStringLiteral("year:2000"),
                               QStringLiteral("year:2020")}) {
             const auto empty=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double) {
                 const auto hits=map.property("hits");
@@ -119,6 +121,24 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
             });
             if (!rest || !field->hasActiveFocus()) return 131;
             qInfo()<<"Modified sparse"<<term<<"additional count ms"<<rest;
+        }
+        // A populated extension must still match the literal suffix and
+        // finish its count without losing the first page or field focus.
+        {
+            QElapsedTimer clock;
+            clock.start();
+            const int total=4500*copies-1;
+            const auto page=sample("After rain type:txt",total,true);
+            if (!page) return 241;
+            const auto elapsed=clock.nsecsElapsed()/1.e6;
+            const auto rest=frames.timeToSwap([]{},[&](double) {
+                const auto hits=map.property("hits");
+                return hits.property("query").toString()=="After rain type:txt" &&
+                    !hits.property("counting").toBool() && hits.property("total").toInt()==total &&
+                    hits.property("items").property("length").toInt()==24;
+            });
+            if (!rest || !field->hasActiveFocus()) return 242;
+            qInfo()<<"Initial extension page ms"<<page<<"exact swap ms"<<elapsed+rest;
         }
         QElapsedTimer started;
         started.start();
