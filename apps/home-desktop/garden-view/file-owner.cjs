@@ -967,6 +967,15 @@ async function openFiles(
       );
       return { ...result, focus: op === 'move' ? to : id };
     }
+    // The generic journal can include manual or paired edits. A Gyro
+    // session gets a receipt only for the exact item it just committed.
+    const gyroChanges = new WeakMap();
+    function lastGyroChange(ticket) {
+      const change = gyroChanges.get(undo.at(-1));
+      return change && change.ticket === ticket && change.revision === revision
+        ? change
+        : undefined;
+    }
     function recordUndo(inverse) {
       if (!inverse.length) return;
       undo.push(inverse);
@@ -2414,8 +2423,22 @@ async function openFiles(
       conversations:
         profile && require('./gyro-chat.cjs').conversationStore(db, profile),
       gyroFiles: {
-        async plan(intent) {
+        async plan(intent, ticket) {
           if (!canOrganize()) return;
+          if (intent.action === 'undo') {
+            const change = lastGyroChange(ticket);
+            if (!change)
+              return {
+                error:
+                  'No recent Gyro change to undo. Check Files for other changes.',
+              };
+            return {
+              review: change.review,
+              command: { op: 'undo', id: root },
+              revision,
+              ticket,
+            };
+          }
           const atlas = await projection();
           const result = await require('./gyro-plan.cjs').plan(
             { db, scope, root, shell, atlas, prefs },
@@ -2425,6 +2448,9 @@ async function openFiles(
         },
         async perform(plan, beginWrite) {
           if (!canOrganize() || plan.revision !== revision) return false;
+          const reversing = plan.command.op === 'undo';
+          if (reversing && !lastGyroChange(plan.ticket)) return false;
+          const previous = undo.at(-1);
           beginWrite();
           // Same permission checks, index invalidation, Trash and Undo as Files.
           const result = await edit({
@@ -2432,7 +2458,23 @@ async function openFiles(
             windowed: true,
             revision,
           });
-          return !result.error;
+          if (result.error) return false;
+          const entry = undo.at(-1);
+          if (reversing || !entry || entry === previous) return {};
+          // Only describe the effect. Keep prior contents and inverse IDs private.
+          const { action, name, folder, garden, value } = plan.review;
+          const review = {
+            action: 'undo',
+            previous: action,
+            name,
+            folder,
+            garden,
+          };
+          if (['rename', 'move', 'duplicate', 'tag', 'untag'].includes(action))
+            review.value = value;
+          const ticket = randomUUID();
+          gyroChanges.set(entry, { ticket, revision, review });
+          return { ticket };
         },
         draftRevision() {
           return canOrganize() && shell?.capabilities(root, true).canCreate

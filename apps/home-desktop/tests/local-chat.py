@@ -48,7 +48,12 @@ class Fixture(BaseHTTPRequestHandler):
         if packet.get('model') != MODEL or packet.get('stream') is not True:
             return self.send_error(400)
         messages = packet.get('messages', [])[1:]
-        if self.server.documents:
+        if self.server.actions and len(previous) == 4:
+            if self.server.plans or messages != [{'role': 'user', 'content': 'Could you put Iris inside Pond for me?'}]:
+                return self.send_error(400)
+            self.server.plans += 1
+            fragments = ['{"action":"move","name":"Iris",', '"value":"Pond"}']
+        elif self.server.documents:
             if previous or messages != [{'role': 'user', 'content': 'Crux Garden'}]:
                 return self.send_error(400)
             fragments = [BRIEF[:180], BRIEF[180:]]
@@ -120,11 +125,15 @@ if __name__ == '__main__':
             server.names.append('Moonrise.png')
         server.review = args.review_import
         server.documents = args.reply_files
+        server.actions = args.actions
+        server.plans = 0
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             subprocess.run(command, check=True, timeout=90)
             if len(server.turns) != (2 if args.reply_files else 4):
                 raise RuntimeError('Unexpected number of chat turns')
+            if server.plans != int(args.actions):
+                raise RuntimeError('Unexpected number of local planning requests')
             if server.names:
                 raise RuntimeError('Unexpected number of filename requests')
         finally:

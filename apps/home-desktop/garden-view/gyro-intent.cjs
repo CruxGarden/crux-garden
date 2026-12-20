@@ -37,6 +37,9 @@ function parseIntent(text) {
     .replace(/ +/g, ' ')
     .replace(/^(?:gyro,? )?(?:(?:can|could|would) you )?(?:please )?/i, '');
   const command = line.replace(/[.?!]$/, '');
+  // Undo never accepts a title, token, history index or caller-supplied scope.
+  if (/^undo(?: that| last (?:gyro )?change)?$/i.test(command))
+    return { action: 'undo' };
   const quoted = (value) => {
     const match = /^\0(\d+)\0$/.exec(value);
     return match ? values[Number(match[1])] : undefined;

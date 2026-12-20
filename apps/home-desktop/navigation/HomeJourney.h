@@ -221,14 +221,28 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     return false;
                 }
                 if (cancel) capture("GyroAction.png",24);
+                if (command=="Undo") capture("GyroUndo.png",24);
                 if (!cancel && (!press("gyroActionConfirm") || !finished() ||
-                    !chat->property("actionStatus").toString().startsWith("Change saved"))) return false;
+                    !chat->property("actionStatus").toString().startsWith(command=="Undo" ? "Change undone" : "Change saved"))) return false;
                 return press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();}) &&
                     window->property("focusReply")==followUp;
             };
+            const auto planned=[&] {
+                auto *picker=window->findChild<QObject *>("gyroModelPicker");
+                if (!picker || !press("gyroModel") || !wait([&]{return picker->property("opened").toBool();}) ||
+                    !press("gyroPlanChange") || !wait([&]{return dialog->property("opened").toBool() &&
+                        control("gyroPlanInput");})) return false;
+                control("gyroPlanInput")->setProperty("text","Could you put Iris inside Pond for me?");
+                if (!press("gyroPlanSubmit") || !finished() || !wait([&]{return control("gyroActionConfirm") &&
+                    local.property("proposal").property("assisted").toBool();})) return false;
+                capture("GyroPlan.png",24);
+                return press("gyroActionConfirm") && finished() &&
+                    chat->property("actionStatus").toString().startsWith("Change saved") &&
+                    press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();});
+            };
             if (!change("Create a folder called Pond") ||
                 !change("New note Iris: Look for the first flowers.") ||
-                !change("Move Iris to Pond",true) ||
+                !change("Move Iris to Pond",true) || !planned() || !change("Undo") ||
                 !change("Move Iris to Pond") ||
                 !change("Tag Iris with #spring") ||
                 !change("Remove tag #spring from Iris") ||
@@ -244,7 +258,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     engine.newQObject(map).property("selected").property("title").toString()=="Pond";
             })) return 242;
             capture("GyroAtlas.png",55);
-            qInfo()<<"Gyro review, cancellation, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy and private Atlas passed";
+            qInfo()<<"Gyro review, cancellation, local planning, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy and private Atlas passed";
             return 0;
         }
         // Complete the local handoff without putting search strings or

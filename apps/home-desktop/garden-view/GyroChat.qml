@@ -21,7 +21,10 @@ Item {
     readonly property bool deviceSession: deviceCloud && cloud
     readonly property bool inGyro: !!host.engaged
     property bool openingNote:false
-    onInGyroChanged:if (!inGyro && deviceSession && !openingNote) disconnectModel()
+    onInGyroChanged:if (!inGyro) {
+        if (review.visible && !changingFiles) review.close()
+        if (deviceSession && !openingNote) disconnectModel()
+    }
     onDeviceSessionChanged: {
         if (deviceSession) deviceIdle.restart()
         else deviceIdle.stop()
@@ -314,7 +317,8 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
-        if (previous==="proposeAction" || previous==="confirmAction") {
+        if (previous==="proposeAction" || previous==="confirmAction" || previous==="assistAction") {
+            if (previous==="assistAction" && (!review.planning || !review.visible)) return
             if (!host.engaged || !active) return
             if (packet.destination) {
                 host.clearInput()
@@ -327,7 +331,16 @@ Item {
                 return
             }
             proposal=packet.proposal || null
-            actionStatus=packet.error || (packet.fileChanged ? "Change saved. You can undo it in Files." : "")
+            actionStatus=packet.error || (packet.undone ? "Change undone. You can redo it in Files." :
+                packet.fileChanged ? "Change saved. Ask Gyro to undo or use Undo in Files." : "")
+            if (previous==="assistAction") {
+                if (proposal) {
+                    review.planning=false
+                    planInput.clear()
+                    scroll.contentY=0
+                    decline.forceActiveFocus(Qt.TabFocusReason)
+                } else planInput.forceActiveFocus(Qt.TabFocusReason)
+            }
             if (previous==="proposeAction" && proposal) host.clearInput()
             if (previous==="confirmAction") decline.forceActiveFocus(Qt.TabFocusReason)
             if (previous==="proposeAction") review.open()
@@ -419,13 +432,14 @@ Item {
     property var proposal:null
     property string actionStatus:""
     readonly property bool changingFiles:busy && operation==="confirmAction"
+    function beginPlan() { review.start() }
     function offerSearch(line) {
         // Only intercept the person's own input. A failed local command never
         // falls back to sending a private filename to the selected provider.
         const words=line.replace(/\s+/g," ").trim().replace(/^\s*(?:gyro,?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"")
         if (/^(?:(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(?:atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar)|(?:go|take me) home)[.?!]?$/i.test(words) ||
             /^(?:show(?: me)?|locate) .+ in atlas[.?!]?$/i.test(words) ||
-            /^(?:rename|move|trash|restore|tag|untag|delete|remove|erase|purge|duplicate|copy|edit|replace|star|unstar|(?:create|make|new) (?:a )?(?:new )?(?:note|folder))\b/i.test(words)) {
+            /^(?:undo|rename|move|trash|restore|tag|untag|delete|remove|erase|purge|duplicate|copy|edit|replace|star|unstar|(?:create|make|new) (?:a )?(?:new )?(?:note|folder))\b/i.test(words)) {
             if (!request({op:"proposeAction",text:line})) {
                 actionStatus=warning || "Reconnect to Home to review this request."
                 review.open()
@@ -513,17 +527,59 @@ Item {
         exit:RouteTransition { entering:false; instant:systemStill }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
         readonly property var item:chat.proposal
-        readonly property string label:({rename:"Rename",tag:"Add tag",untag:"Remove tag",newFolder:"Create folder",
+        property bool planning:false
+        function start() {
+            if (chat.busy || !chat.active || chat.cloud || !chat.inGyro) return
+            sheet.close()
+            chat.actionStatus=""
+            chat.proposal=null
+            planning=true
+            open()
+        }
+        function suggest() {
+            if (!planning || !opened || chat.busy || !chat.active || chat.cloud || !chat.inGyro || !planInput.text.trim()) return
+            chat.actionStatus=""
+            if (!chat.request({op:"assistAction",confirm:true,provider:chat.provider,model:chat.modelId,text:planInput.text.trim()}))
+                chat.actionStatus=chat.warning || "Reconnect to Home to plan this change."
+            else decline.forceActiveFocus(Qt.TabFocusReason)
+        }
+        readonly property string undoDetail:{
+            if (item?.action!=="undo") return ""
+            const value=item.value || ""
+            switch (item.previous) {
+            case "newFolder":case "newNote":return "Move the new item to Trash."
+            case "duplicate":return "Move the copy in “"+value+"” to Trash. Keep the original."
+            case "editNote":return "Restore the previous note text."
+            case "tag":return "Remove #"+value+"."
+            case "untag":return "Restore #"+value+"."
+            case "rename":return "Change “"+value+"” back to “"+item.name+"”."
+            case "move":return "Move back from “"+value+"” to “"+item.folder+"”."
+            case "star":return "Remove from favorites."
+            case "unstar":return "Add back to favorites."
+            case "trash":return "Restore from Trash."
+            case "restore":return "Return this item to Trash."
+            default:return ""
+            }
+        }
+        readonly property string label:planning ? "Plan a change" : ({undo:"Undo",rename:"Rename",tag:"Add tag",untag:"Remove tag",newFolder:"Create folder",
             newNote:"Create note",editNote:"Replace note text",duplicate:"Copy",star:"Add favorite",unstar:"Remove favorite",trash:"Move to Trash",restore:"Restore",move:"Move"})[item?.action] || "Files"
         // Let remote and keyboard users inspect the full request before approving.
         function scrollDetails(step) {
             scroll.contentY=Math.max(0,Math.min(scroll.contentHeight-scroll.height,scroll.contentY+step*scroll.height*0.8))
         }
-        onOpened:{ scroll.contentY=0; decline.forceActiveFocus(Qt.TabFocusReason) }
+        onOpened:{
+            scroll.contentY=0
+            const target=planning ? planInput : decline
+            target.forceActiveFocus(Qt.TabFocusReason)
+        }
         onAboutToHide:{
+            if (planning) {
+                planning=false
+                if (chat.operation==="assistAction") chat.cancel()
+            }
             if (item && !chat.busy) fileSession.chat({id:++chat.serial,op:"cancel",target:0})
         }
-        onClosed:{ chat.proposal=null; chat.actionStatus="" }
+        onClosed:{ planInput.clear(); chat.proposal=null; chat.actionStatus="" }
         contentItem:Item {
             Flickable {
                 id:scroll; width:parent.width; height:parent.height-62
@@ -533,19 +589,37 @@ Item {
                     id:details; width:parent.width-12; spacing:10
                     Note { text:review.label; color:chat.host.ink; font.pixelSize:chat.host.sky.topicTitle }
                     Note {
+                        visible:review.planning
+                        text:"Describe one file change using exact names. Your local model receives only this request and instructions. Review the result before saving."
+                    }
+                    C.TextField {
+                        id:planInput; objectName:"gyroPlanInput"; visible:review.planning
+                        width:parent.width; height:42; maximumLength:2000; readOnly:chat.busy
+                        font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                        leftPadding:16; rightPadding:16; color:chat.host.ink
+                        placeholderText:"Put Iris inside Pond"; placeholderTextColor:chat.host.mint
+                        Accessible.name:"Describe one change"
+                        background:Rectangle {color:chat.host.finishColors.inset; radius:height/2}
+                        onAccepted:review.suggest()
+                        KeyNavigation.down:decline
+                    }
+                    Note { visible:!!review.item?.assisted; text:"Suggested by your local model. Check both the action and the names." }
+                    Note {
                         visible:!!review.item; wrapMode:Text.WrapAnywhere
-                        text:review.item ? "“"+review.item.name+"” in “"+review.item.folder+"”" : ""
+                        text:!review.item ? "" : review.item.action==="undo" ?
+                            "“"+(review.item.previous==="rename" ? review.item.value : review.item.name)+"”" :
+                            "“"+review.item.name+"” in “"+review.item.folder+"”"
                     }
                     Note {
-                        visible:!!review.item?.value; color:chat.host.ink; wrapMode:Text.WrapAnywhere
+                        visible:!!review.item?.value && review.item?.action!=="undo"; color:chat.host.ink; wrapMode:Text.WrapAnywhere
                         text:!review.item?.value ? "" : ["tag","untag"].includes(review.item.action) ? "#"+review.item.value :
                             review.item.action==="rename" ? "New name · "+review.item.value :
                             ["move","duplicate"].includes(review.item.action) ? "To “"+review.item.value+"” in “"+review.item.destinationParent+"”" : review.item.value
                     }
-                    Note { visible:!!review.item; text:review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
+                    Note { visible:!!review.item; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
                         review.item?.garden && review.item.action==="duplicate" ? "This copies the folder and its contents." :
                         review.item?.garden && review.item.action==="trash" ?
-                        "This moves the folder and its contents to Trash." : "Only this Home will make the change." }
+                        "This moves the folder and its contents to Trash." : "Only this Home will make the change.") }
                     Note { visible:!!chat.actionStatus; text:chat.actionStatus; objectName:"gyroActionStatus" }
                 }
             }
@@ -554,21 +628,21 @@ Item {
                 Choice {
                     id:decline; objectName:"gyroActionCancel"
                     Keys.onDownPressed:review.scrollDetails(1)
-                    Keys.onUpPressed:review.scrollDetails(-1)
-                    text:review.item ? "Cancel" : "Back to Gyro"
-                    width:review.item ? 180 : parent.width; enabled:!chat.busy
+                    Keys.onUpPressed:review.planning ? planInput.forceActiveFocus(Qt.TabFocusReason) : review.scrollDetails(-1)
+                    text:review.item || review.planning ? "Cancel" : "Back to Gyro"
+                    width:review.item || review.planning ? 180 : parent.width; enabled:!chat.busy || review.planning
                     KeyNavigation.right:applyAction.visible ? applyAction : null
                     onClicked:review.close()
                 }
                 Choice {
-                    id:applyAction; objectName:"gyroActionConfirm"; visible:!!review.item
+                    id:applyAction; objectName:review.planning?"gyroPlanSubmit":"gyroActionConfirm"; visible:!!review.item || review.planning
                     Keys.onDownPressed:review.scrollDetails(1)
-                    Keys.onUpPressed:review.scrollDetails(-1)
+                    Keys.onUpPressed:review.planning ? planInput.forceActiveFocus(Qt.TabFocusReason) : review.scrollDetails(-1)
                     width:parent.width-decline.width-parent.spacing
-                    text:chat.changingFiles ? "Saving…" : review.label
-                    enabled:!chat.busy && !!review.item
+                    text:review.planning ? (chat.busy ? "Planning…" : "Suggest change") : chat.changingFiles ? "Saving…" : review.label
+                    enabled:!chat.busy && (review.planning ? !!planInput.text.trim() : !!review.item)
                     KeyNavigation.left:decline
-                    onClicked:chat.request({op:"confirmAction",token:review.item.token,confirm:true})
+                    onClicked:review.planning ? review.suggest() : chat.request({op:"confirmAction",token:review.item.token,confirm:true})
                 }
             }
         }
@@ -966,6 +1040,23 @@ Item {
                                 Accessible.name:"Save "+output.modelData.filename+" to Library"
                                 onClicked:chat.saveFile(output.modelData)
                             }
+                        }
+                    }
+                }
+                Row {
+                    visible:body.manage; width:parent.width; spacing:6
+                    Choice {
+                        objectName:"gyroPlanChange"; visible:!chat.cloud
+                        width:(parent.width-parent.spacing)/2; enabled:!chat.busy
+                        text:"Plan a change"
+                        onClicked:chat.beginPlan()
+                    }
+                    Choice {
+                        objectName:"gyroUndoChange"; width:chat.cloud ? parent.width : (parent.width-parent.spacing)/2
+                        enabled:!chat.busy; text:"Undo Gyro change"
+                        onClicked:{
+                            sheet.close()
+                            chat.request({op:"proposeAction",text:"Undo"})
                         }
                     }
                 }

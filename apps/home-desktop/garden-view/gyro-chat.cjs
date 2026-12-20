@@ -168,15 +168,58 @@ function chatSession(
       }
       extendDevice();
     }
-    if (op === 'proposeAction' || op === 'confirmAction') {
+    if (
+      op === 'proposeAction' ||
+      op === 'confirmAction' ||
+      op === 'assistAction'
+    ) {
       check(
         selection?.model,
         'Choose a model before asking Gyro to manage Files.',
       );
       const approve = op === 'confirmAction';
-      const intent = approve
-        ? previousPlan?.intent
-        : require('./gyro-intent.cjs').parseIntent(packet.text);
+      const selected = selection;
+      let intent, expected;
+      if (op === 'assistAction') {
+        check(
+          packet.confirm === true &&
+            !selected.cloud &&
+            ['ollama', 'lmstudio'].includes(selected.provider) &&
+            packet.provider === selected.provider &&
+            packet.model === selected.model,
+          'Choose a local model and confirm this request.',
+        );
+        expected = await serial(() => files.draftRevision());
+        valid(job);
+        check(
+          expected,
+          'Allow Search and drafts in Files and finish any import first.',
+        );
+        // No journal, listings, file bodies or transcript. Never emit model
+        // output as chat, execute it or send it to another provider.
+        intent = await require('./gyro-assist.cjs').assist(
+          packet.text,
+          (messages) =>
+            inference(() =>
+              transport.streamChat({
+                provider: selected.provider,
+                model: selected.model,
+                messages,
+                signal,
+                onText: () => valid(job),
+              }),
+            ),
+        );
+        valid(job);
+        check(
+          intent,
+          'Could not suggest a single change. Include the exact names or use Files.',
+        );
+      } else {
+        intent = approve
+          ? previousPlan?.intent
+          : require('./gyro-intent.cjs').parseIntent(packet.text);
+      }
       if (approve)
         check(
           previousPlan &&
@@ -197,7 +240,12 @@ function chatSession(
         });
       }
       return serial(async () => {
-        const plan = await files.plan(intent);
+        if (expected)
+          check(
+            files.draftRevision() === expected,
+            'Files changed. Ask for another suggestion.',
+          );
+        const plan = await files.plan(intent, selected.lastChange);
         valid(job);
         check(
           plan,
@@ -207,21 +255,29 @@ function chatSession(
         if (!approve) {
           const token = randomUUID();
           proposed = { intent, token, until: performance.now() + 60000, plan };
-          return { proposal: { ...plan.review, token } };
+          return {
+            proposal: {
+              ...plan.review,
+              token,
+              ...(expected && { assisted: true }),
+            },
+          };
         }
         check(
           performance.now() < previousPlan.until &&
             JSON.stringify(plan) === JSON.stringify(previousPlan.plan),
           'Files changed. Review a fresh request.',
         );
-        check(
-          await files.perform(plan, () => {
-            valid(job);
-            job.committing = true;
-          }),
-          'Could not make this change. Check Files and try again.',
-        );
-        return { fileChanged: true };
+        const change = await files.perform(plan, () => {
+          valid(job);
+          job.committing = true;
+        });
+        check(change, 'Could not make this change. Check Files and try again.');
+        selected.lastChange = change.ticket;
+        return {
+          fileChanged: true,
+          ...(intent.action === 'undo' && { undone: true }),
+        };
       });
     }
     if (op === 'draftReply') {
@@ -468,6 +524,7 @@ function chatSession(
       );
       const history = await serial(() => store.history());
       valid(job);
+      selection.lastChange = undefined;
       selection.model = model;
       return {
         ...history,

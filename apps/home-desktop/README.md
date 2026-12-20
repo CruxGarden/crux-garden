@@ -336,9 +336,13 @@ Connect a model and enable **Search and drafts** in Files for changes. Try these
 - “Move Iris to Pond”, “Copy Iris to Archive”, “Rename Iris to Water lily” or “Star Iris”.
 - “Tag Iris with #spring”, “Remove tag #spring from Iris”, “Trash Iris” or “Restore Iris”.
 
-New items start in Library. Use an exact title and quote unusual names. Multiple matches require selection in Files. Editing replaces the whole Note, including a Note retained inside a converted folder. Confirm or cancel in the local review. After one minute or a change to the target, ask again. Use **Undo** in Files to reverse a change. Gyro interprets these commands locally. An ordinary chat message can still reach the selected provider. Model replies cannot run commands.
+New items start in Library. Use an exact title and quote unusual names. Multiple matches require selection in Files. Editing replaces the whole Note, including a Note retained inside a converted folder. Confirm or cancel in the local review. After one minute or a change to the target, ask again. Gyro interprets these commands locally. An ordinary chat message can still reach the selected provider. Model replies cannot run commands.
 
-Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands on a disposable profile. Keep the chosen port free.
+With Ollama or LM Studio connected, open the model menu and choose **Plan a change**. Try “Could you put Iris inside Pond for me?” Only the instructions and this request go to your local model. Home checks the names and action, then asks you to review the exact change. You can move, copy, rename, tag, remove a tag, change favorites or create a folder or Note. Use direct commands for replacing text, Trash and restore.
+
+For the last change made through Gyro, type “Undo” or choose **Undo Gyro change**. Check the reversal and confirm. Switching connections, restarting or changing Files can retire this option. Check **Undo** and **Redo** in Files for other edits.
+
+Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands, a reviewed local suggestion and Undo on a disposable profile. Keep the chosen port free.
 
 ### Connect Gyro to OpenAI
 
@@ -549,6 +553,8 @@ pages require a manual retry. Changes and conflicts stay under manual review.
 ### Bring an export to Home
 
 In **Apps → Migrate**, use a folder already accessible on this computer. Extract any delivery archives first. Review the proposed copy and check **Transfer history** after importing. Source folders stay untouched.
+
+On TV the picker starts in your home folder. Use **Up** and **Down** to select a folder, **Right** to enter it and **Left** to go up. **OK** reviews the selected folder. **Back** cancels. Check the proposed copy before importing.
 
 | Choice | Select |
 | --- | --- |

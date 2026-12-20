@@ -31,7 +31,7 @@ async function session(t, personalOpenAI) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await restart();
-  const chat = (packet) => home.chat(packet);
+  const chat = (packet, emit) => home.chat(packet, emit);
   async function choose() {
     assert.deepEqual((await chat({ op: 'models', provider })).models, [model]);
     assert.equal(
@@ -484,6 +484,12 @@ test('a cloud model selection keeps local commands and the reviewed replacement 
   assert.ok(
     (await s.chat({ op: 'connect', provider, model: 'gpt-test' })).cloud,
   );
+  // Neither a matching cloud selection nor a forged local selection can
+  // route an assisted Files request through this personal connection.
+  assert.ok(
+    (await s.chat({ ...assistPacket, provider, model: 'gpt-test' })).error,
+  );
+  assert.ok((await s.chat(assistPacket)).error);
   assert.equal((await s.propose('Go home')).destination, 'home');
   assert.deepEqual(await s.propose('Show Packing in Atlas'), {
     destination: 'atlas',
@@ -660,3 +666,343 @@ test('Atlas exact lookup refuses ambiguity, partial titles, revoked names and tr
   await denied('Sunrise');
   assert.equal(s.streamChat.mock.callCount(), 0);
 });
+
+// An approved change can be reversed once, without exposing the Files
+// journal or copying either version of the Note into the Undo proposal.
+async function gyroEdit(s, value = 'Changed by Gyro') {
+  const token = await s.review('Edit note Orchard: ' + JSON.stringify(value), {
+    action: 'editNote',
+    name: 'Orchard',
+    value,
+  });
+  assert.equal((await s.confirm(token)).fileChanged, true);
+}
+
+async function reviewUndo(s, text = 'Undo') {
+  const before = await s.read();
+  const result = await s.propose(text);
+  assert.ifError(result.error);
+  const { token, garden, ...review } = result.proposal;
+  assert.ok(typeof token === 'string' && token.length > 0);
+  if (garden !== undefined) assert.equal(garden, false);
+  assert.deepEqual(review, {
+    action: 'undo',
+    previous: 'editNote',
+    name: 'Orchard',
+    folder: 'Library',
+  });
+  assert.equal(result.fileChanged, undefined);
+  assert.equal((await s.read()).revision, before.revision);
+  return token;
+}
+
+async function noUndo(s) {
+  const before = await s.read();
+  const denied = await s.propose('Undo last Gyro change');
+  assert.ok(denied.error);
+  assert.equal(denied.proposal, undefined);
+  assert.equal((await s.read()).revision, before.revision);
+}
+
+test('a reviewed Undo reverses one direct Gyro edit without reaching earlier Files or Gyro changes', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Orchard');
+  assert.ok((await s.read()).canUndo);
+  await noUndo(s);
+  await gyroEdit(s, 'First edit');
+  await gyroEdit(s, 'Second edit');
+  const token = await reviewUndo(s, 'Undo last Gyro change');
+  assert.equal((await s.find('Orchard')).description, 'Second edit');
+  assert.equal((await s.confirm(token)).fileChanged, true);
+  assert.equal((await s.find('Orchard')).description, 'First edit');
+  assert.ok((await s.confirm(token)).error);
+  assert.ok((await s.read()).canUndo);
+  await noUndo(s);
+  assert.equal((await s.find('Orchard')).description, 'First edit');
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  assert.deepEqual(await s.chat({ op: 'history' }), {
+    topics: [],
+    topic: null,
+  });
+});
+
+test('manual Files changes invalidate the Undo proposal even if the manual change is itself undone', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Orchard');
+  await gyroEdit(s);
+  const token = await reviewUndo(s, 'Undo that');
+  await s.create('Another note');
+  assert.ok((await s.confirm(token)).error);
+  await noUndo(s);
+  assert.equal((await s.find('Another note')).trashed, false);
+  await s.request('undo');
+  await noUndo(s);
+  assert.equal((await s.find('Orchard')).description, 'Changed by Gyro');
+});
+
+test('cancelled, unconfirmed or replaced Undo tokens cannot reverse a newer edit', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Orchard');
+  await gyroEdit(s);
+  const cancelled = await reviewUndo(s, 'Undo last change');
+  await s.chat({ op: 'cancel' });
+  assert.ok((await s.confirm(cancelled)).error);
+  assert.equal((await s.find('Orchard')).description, 'Changed by Gyro');
+  await gyroEdit(s, 'Second edit');
+  const declined = await reviewUndo(s);
+  assert.ok((await s.confirm(declined, { confirm: false })).error);
+  assert.ok((await s.confirm(declined)).error);
+  await gyroEdit(s, 'Third edit');
+  const stale = await reviewUndo(s);
+  await gyroEdit(s, 'Fourth edit');
+  const current = await reviewUndo(s);
+  assert.notEqual(stale, current);
+  assert.ok((await s.confirm(stale)).error);
+  assert.equal((await s.find('Orchard')).description, 'Fourth edit');
+});
+
+test('Undo requires current draft permission and stays inside one connected Home session', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Orchard');
+  for (const access of ['search', 'off']) {
+    await gyroEdit(s, 'Edited before ' + access);
+    const token = await reviewUndo(s);
+    s.setAccess(access);
+    assert.ok((await s.confirm(token)).error);
+    await noUndo(s);
+    s.setAccess('drafts');
+    assert.ok((await s.confirm(token)).error);
+    assert.equal(
+      (await s.find('Orchard')).description,
+      'Edited before ' + access,
+    );
+  }
+  for (const mode of ['disconnect', 'restart', 'reconnect']) {
+    await gyroEdit(s, 'Edited before ' + mode);
+    const token = await reviewUndo(s);
+    if (mode === 'disconnect') await s.chat({ op: 'off' });
+    if (mode === 'restart') await s.restart();
+    if (mode === 'reconnect') {
+      assert.equal(
+        (await s.chat({ op: 'connect', provider, model })).connected,
+        true,
+      );
+    } else await s.choose();
+    await noUndo(s);
+    assert.ok((await s.confirm(token)).error);
+    assert.equal(
+      (await s.find('Orchard')).description,
+      'Edited before ' + mode,
+    );
+  }
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+const assistPacket = {
+  op: 'assistAction',
+  provider,
+  model,
+  confirm: true,
+  text: 'Could you put Iris inside Pond for me?',
+};
+const moveIntent = { action: 'move', name: 'Iris', value: 'Pond' };
+const moveReply = JSON.stringify(moveIntent);
+
+async function assistSession(t) {
+  const s = await session(t);
+  await s.create('Iris');
+  await s.create('Pond', true);
+  await s.choose();
+  s.streamChat.mock.mockImplementation(async ({ onText }) => {
+    onText(moveReply.slice(0, 12));
+    onText(moveReply.slice(12));
+    return moveReply;
+  });
+  return s;
+}
+
+test('one approved local request yields a private suggestion, separate move confirmation and one Gyro Undo', async (t) => {
+  const s = await assistSession(t);
+  await s.create('Unrelated private title');
+  const before = await s.read();
+  const note = await s.find('Iris');
+  const pond = await s.find('Pond');
+  const emitted = [];
+  const reply = await s.chat(assistPacket, (chunk) => emitted.push(chunk));
+  assert.ifError(reply.error);
+  const { token } = reply.proposal;
+  assert.ok(token);
+  assert.deepEqual(reply, {
+    proposal: {
+      ...moveIntent,
+      token,
+      assisted: true,
+      folder: 'Library',
+      garden: false,
+      destinationParent: 'Library',
+    },
+  });
+  assert.deepEqual(emitted, []);
+  assert.equal((await s.read()).revision, before.revision);
+  assert.equal((await s.find('Iris')).parent, note.parent);
+  const [input] = s.streamChat.mock.calls[0].arguments;
+  assert.equal(input.provider, provider);
+  assert.equal(input.model, model);
+  assert.equal(input.messages[0].role, 'system');
+  assert.deepEqual(input.messages.slice(1), [
+    { role: 'user', content: assistPacket.text },
+  ]);
+  const sent = JSON.stringify(input.messages);
+  assert.ok(!sent.includes(secret));
+  for (const row of before.rows) assert.ok(!sent.includes(row.id));
+  assert.doesNotMatch(sent, /Unrelated private title/);
+  const change = await s.confirm(token);
+  assert.ifError(change.error);
+  assert.equal(change.fileChanged, true);
+  const moved = await s.read();
+  assert.equal(
+    moved.rows[moved.rows.find((r) => r.id === note.id).parent].id,
+    pond.id,
+  );
+  assert.ok((await s.confirm(token)).error);
+  const undo = await s.review('Undo that', {
+    action: 'undo',
+    previous: 'move',
+    name: 'Iris',
+    value: 'Pond',
+  });
+  assert.equal((await s.confirm(undo)).undone, true);
+  assert.equal((await s.find('Iris')).parent, note.parent);
+  await noUndo(s);
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  assert.deepEqual(await s.chat({ op: 'history' }), {
+    topics: [],
+    topic: null,
+  });
+});
+
+test('assistance requires a connected local model, exact selection, explicit consent and draft permission before inference', async (t) => {
+  const s = await session(t);
+  assert.ok((await s.chat(assistPacket)).error);
+  await s.choose();
+  for (const fields of [
+    { confirm: false },
+    { confirm: undefined },
+    { provider: 'lmstudio' },
+    { provider: 'openai' },
+    { model: 'other' },
+  ])
+    assert.ok((await s.chat({ ...assistPacket, ...fields })).error);
+  await s.request('gyroAccess', 'search');
+  assert.ok((await s.chat(assistPacket)).error);
+  await s.request('gyroAccess', 'off');
+  assert.ok((await s.chat(assistPacket)).error);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test(
+  'assistance rechecks Files while generating and again before committing the reviewed action',
+  { timeout: 10000 },
+  async (t) => {
+    const s = await assistSession(t);
+    const note = await s.find('Iris');
+    s.streamChat.mock.mockImplementationOnce(async () => {
+      await s.create('Concurrent change');
+      return moveReply;
+    });
+    const changed = await s.chat(assistPacket);
+    assert.ok(await s.find('Concurrent change'));
+    assert.ok(changed.error);
+    assert.equal(changed.proposal, undefined);
+    s.streamChat.mock.mockImplementationOnce(async () => {
+      s.setAccess('search');
+      return moveReply;
+    });
+    const denied = await s.chat(assistPacket);
+    assert.ok(denied.error);
+    assert.equal(denied.proposal, undefined);
+    s.setAccess('drafts');
+    const stale = await s.chat(assistPacket);
+    assert.ok(stale.proposal.assisted);
+    await s.request('syncTags', { labels: ['manual'] }, note);
+    assert.ok((await s.confirm(stale.proposal.token)).error);
+    const current = await s.chat(assistPacket);
+    assert.ok(current.proposal.assisted);
+    s.setAccess('search');
+    assert.ok((await s.confirm(current.proposal.token)).error);
+    s.setAccess('drafts');
+    assert.ok((await s.confirm(current.proposal.token)).error);
+    const unchanged = await s.find('Iris');
+    assert.equal(unchanged.parent, note.parent);
+    assert.deepEqual(unchanged.tags, ['manual']);
+    assert.equal(s.streamChat.mock.callCount(), 4);
+  },
+);
+
+test('invalid generated output stays private and cannot reuse an earlier assisted approval', async (t) => {
+  const s = await assistSession(t);
+  const before = await s.read();
+  const { proposal } = await s.chat(assistPacket);
+  const emitted = [];
+  const raw = 'PRIVATE-RAW-MODEL-TEXT';
+  for (const answer of [
+    raw,
+    JSON.stringify({ ...moveIntent, name: 'Pond', value: 'Iris' }),
+    JSON.stringify({ ...moveIntent, extra: raw }),
+  ]) {
+    s.streamChat.mock.mockImplementationOnce(async ({ onText }) => {
+      onText(raw);
+      return answer;
+    });
+    const result = await s.chat(assistPacket, (chunk) => emitted.push(chunk));
+    assert.ok(result.error);
+    assert.equal(result.proposal, undefined);
+    assert.ok(!JSON.stringify(result).includes(raw));
+  }
+  assert.ok((await s.confirm(proposal.token)).error);
+  assert.deepEqual(emitted, []);
+  assert.equal((await s.read()).revision, before.revision);
+  assert.deepEqual(await s.chat({ op: 'history' }), {
+    topics: [],
+    topic: null,
+  });
+});
+
+test(
+  'cancelling an assisted request discards late model output and leaves no transcript or proposal',
+  { timeout: 10000 },
+  async (t) => {
+    const s = await assistSession(t);
+    const before = await s.read();
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    t.signal.addEventListener('abort', release.resolve, { once: true });
+    s.streamChat.mock.mockImplementationOnce(async ({ signal, onText }) => {
+      started.resolve(signal);
+      await release.promise;
+      onText(moveReply);
+      return moveReply;
+    });
+    const emitted = [];
+    const pending = s.chat({ ...assistPacket, id: 47 }, (part) =>
+      emitted.push(part),
+    );
+    const signal = await started.promise;
+    await s.chat({ op: 'cancel', target: 47 });
+    release.resolve();
+    const result = await pending;
+    assert.ok(signal.aborted);
+    assert.ok(result.error);
+    assert.equal(result.proposal, undefined);
+    assert.deepEqual(emitted, []);
+    assert.equal((await s.read()).revision, before.revision);
+    assert.deepEqual(await s.chat({ op: 'history' }), {
+      topics: [],
+      topic: null,
+    });
+  },
+);

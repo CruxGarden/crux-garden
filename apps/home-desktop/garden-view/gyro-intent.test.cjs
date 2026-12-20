@@ -295,3 +295,39 @@ test('named Atlas navigation requires one explicit title distinct from a built-i
     'How do I show an item in Atlas?',
   ]);
 });
+
+test('Undo requests only the most recent Gyro change and takes no arguments', () => {
+  for (const text of [
+    'Undo',
+    'Undo last change',
+    'Undo that',
+    'Undo last Gyro change',
+    'Gyro, could you please undo that?',
+    '  UNDO  LAST  CHANGE! ',
+  ])
+    assert.deepEqual(parseIntent(text), { action: 'undo' }, text);
+  reject([
+    'Redo',
+    'Redo that',
+    'Redo last Gyro change',
+    'Undo everything',
+    'Undo all',
+    'Undo the last two changes',
+    'Undo twice',
+    'Undo 2',
+    'Undo #1',
+    'Undo rename',
+    'Undo "that"',
+    'Undo my last edit',
+    'Undo last Files change',
+    'Undo last Gyro change to Garden',
+    'Undo last change if possible',
+    'Undo then open Files',
+    'Undo that and redo',
+    'Undo; trash Garden',
+    'Do not undo',
+    'Can you explain Undo?',
+    '“Undo”',
+    'Undo\nUndo',
+  ]);
+});

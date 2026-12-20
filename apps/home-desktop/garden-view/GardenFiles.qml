@@ -1,4 +1,5 @@
 import QtQuick
+import QtCore as Core
 import QtQuick.Controls as C
 import QtQuick.Dialogs as Native
 import "Library.js" as Lib
@@ -20,11 +21,11 @@ Item {
     property bool columns:false
     readonly property string mode:trash?"List":columns?"Columns":rows[folder].layout || "Grid"
     readonly property bool linear:mode==="List" || mode==="Columns"
-    readonly property bool dialogVisible: camera.showing || sheet.visible || review.visible
+    readonly property bool dialogVisible: remotePicker.picking || camera.showing || sheet.visible || review.visible
     readonly property bool dialogReady: (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -1441,7 +1442,8 @@ Item {
     }
     function chooseExport(kind) {
         exportSource.kind=kind
-        exportSource.open()
+        if (television) remotePicker.browse(Core.StandardPaths.writableLocation(Core.StandardPaths.HomeLocation))
+        else exportSource.open()
     }
     Native.FolderDialog {
         id:exportSource
@@ -1453,6 +1455,61 @@ Item {
               kind==="parts"?"Choose the folder containing all extracted parts":
               kind==="incoming"?"Choose a local folder to check":"Choose an extracted export"
         onAccepted:ui.reviewSource(selectedFolder.toString(),kind)
+    }
+    // The TV uses Qt's folder list, including its normal Up/Down selection.
+    // Its popup can have a separate window, so scope shortcuts to the time
+    // it is visible. Opening a child or its parent never submits a review.
+    Loader {
+        id:remotePicker
+        active:false
+        readonly property bool picking:!!item?.visible
+        // Release the folder model once the dialog has finished closing.
+        onPickingChanged:if (!picking) Qt.callLater(function(){ if (!picking) active=false })
+        function browse(folder) {
+            if (!folder) return
+            // Qt's fallback applies currentFolder on the first show only.
+            if (item) item.close()
+            active=false
+            active=true
+            item.currentFolder=folder
+            item.open()
+        }
+        function goUp() {
+            const current=item.currentFolder.toString()
+            if (!current.startsWith("file:///") || current==="file:///") return
+            const parent=current.slice(0,current.lastIndexOf("/"))
+            browse(parent==="file://" ? "file:///" : parent)
+        }
+        sourceComponent:Native.FolderDialog {
+            options:Native.FolderDialog.DontUseNativeDialog | Native.FolderDialog.ReadOnly | Native.FolderDialog.DontResolveSymlinks
+            title:exportSource.title
+            acceptLabel:"OK · Review"
+            rejectLabel:"Back · Cancel"
+            onAccepted:if (selectedFolder.toString()) ui.reviewSource(selectedFolder.toString(),exportSource.kind)
+        }
+    }
+    Shortcut {
+        enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
+        sequence:"Right"
+        onActivated:remotePicker.browse(remotePicker.item.selectedFolder.toString())
+    }
+    Shortcut {
+        enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
+        sequence:"Left"
+        onActivated:remotePicker.goUp()
+    }
+    Shortcut {
+        enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
+        sequences:["Return","Enter","Select"]
+        onActivated:if (remotePicker.item.selectedFolder.toString()) remotePicker.item.accept()
+    }
+    Shortcut {
+        enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
+        sequences:["Back","Escape","Backspace"]
+        onActivated:{
+            remotePicker.item.reject()
+            ui.openMigration()
+        }
     }
     Native.FolderDialog {
         id:importFolder
@@ -2736,7 +2793,8 @@ Item {
                         }
                         Ink {
                             width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                            text:"Choose an extracted Takeout folder or downloaded iCloud originals."
+                            text:"Choose an extracted Takeout folder or downloaded iCloud originals."+
+                                (television ? "\n→ Open folder   ← Go up   OK Review   Back Cancel" : "")
                         }
                         Flow {
                             id:downloadedFolders
