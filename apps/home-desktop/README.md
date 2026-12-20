@@ -560,7 +560,9 @@ pages require a manual retry. Changes and conflicts stay under manual review.
 
 In **Apps → Migrate**, use a folder already accessible on this computer. Extract any delivery archives first. Review the proposed copy and check **Transfer history** after importing. Source folders stay untouched.
 
-On TV the picker starts in your home folder. Use **Up** and **Down** to select a folder, **Right** to enter it and **Left** to go up. **OK** reviews the selected folder. **Back** cancels. Check the proposed copy before importing.
+On TV, choose a drive or **This computer**. If no eligible drive appears, the picker starts in your home folder. Home can only offer drives already mounted and readable by the TV session. If the drive disappears, reconnect it and choose **Refresh locations**.
+
+Use **Up** and **Down** to select a folder, **Right** to enter it and **Left** to go up. **OK** reviews the selected folder. **Back** cancels. Check the proposed copy before importing.
 
 | Choice | Select |
 | --- | --- |

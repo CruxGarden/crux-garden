@@ -79,6 +79,8 @@ desktop Drive scan needs read-only Drive access beyond the scopes listed in
 Keep any future companion grant separate from TV, browser and paired-client
 permissions. Never forward account tokens between these clients.
 
+**TV locations.** The [picker](../../apps/home-desktop/garden-view/ExportVolumes.h) offers up to 16 readable, already mounted local device roots under `/run/media/`, `/media/` or `/mnt/` to the Linux device session. It never mounts or unlocks a drive. Recheck the mount record, folder and displayed selection before passing a local folder to review. Refuse stacked or nested mounts, symlink aliases and silent folder substitutions. A per-list key identifies a shortcut only. The existing local import review and source identity checks still apply. Keep the desktop native chooser and the ordinary local folder option.
+
 **Split exports.** [Part enumeration](../../apps/home-desktop/garden-view/export-parts.cjs) checks each component before excluding hidden entries. Apply the shared download checks to an extracted set as well. A known placeholder, unfinished download, Photos library package, empty media file, Drive link or recognizable delivery archive blocks the review. Preserve legitimate ZIP originals, sidecars and the existing receipt identity. An absent part cannot be inferred from the folders present, so show the count and ask the user to compare it with the source. An unexpected device or directory identity pauses copying until the original is available.
 
 ## Personal OneDrive on TV and desktop

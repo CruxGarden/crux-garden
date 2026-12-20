@@ -18,6 +18,9 @@
 #include <QWheelEvent>
 #include <QVector4D>
 #include "GardenNavigation.h"
+#ifdef HOME_DEVICE
+#include "../tests/ExportVolumesCheck.h"
+#endif
 
 // Exercise the installed scene and its real child with a temporary profile.
 // Advance the same transition clock even on headless builders without vsync.
@@ -1485,6 +1488,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     observed.insert("checked-copy",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
     if (QCoreApplication::arguments().contains("--check-transfer-resume")) {
+#ifdef HOME_DEVICE
+        if (!checkExportVolumes()) return 247;
+        observed.insert("mounted-sources",true);
+#endif
         // Use a new local source. Pause during copy, then again during replay.
         // The second pause must preserve the same durable checkpoint.
         QTemporaryDir resumeSource;

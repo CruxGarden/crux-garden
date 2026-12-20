@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QJsonObject>
 #include "GyroPdf.h"
+#include "ExportVolumes.h"
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
 class FileSession final : public QObject {
@@ -25,6 +26,7 @@ class FileSession final : public QObject {
         QString source, title, text;
         bool editing;
     };
+    ExportVolumes exportPicker;
     QList<NoteDraft> drafts;
     int reviewing = -1;
     bool indexing = false;
@@ -278,6 +280,12 @@ public:
 #else
         return !browserUrl.isEmpty();
 #endif
+    }
+    Q_INVOKABLE QVariantList exportVolumes() { return exportPicker.list(); }
+    Q_INVOKABLE QString exportRoot(const QString &key) const { return exportPicker.root(key); }
+    Q_INVOKABLE QString checkedExport(const QString &key,const QString &requested,
+                                      const QString &current,const QString &selected) const {
+        return exportPicker.checked(key,requested,current,selected);
     }
     Q_INVOKABLE bool openBrowser() const {
         return browserAvailable() && QDesktopServices::openUrl(browserUrl);

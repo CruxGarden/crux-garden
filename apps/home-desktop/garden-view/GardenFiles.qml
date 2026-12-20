@@ -1,5 +1,4 @@
 import QtQuick
-import QtCore as Core
 import QtQuick.Controls as C
 import QtQuick.Dialogs as Native
 import "Library.js" as Lib
@@ -21,11 +20,11 @@ Item {
     property bool columns:false
     readonly property string mode:trash?"List":columns?"Columns":rows[folder].layout || "Grid"
     readonly property bool linear:mode==="List" || mode==="Columns"
-    readonly property bool dialogVisible: remotePicker.picking || camera.showing || sheet.visible || review.visible
-    readonly property bool dialogReady: (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
+    readonly property bool dialogVisible: exportLocations.visible || remotePicker.picking || camera.showing || sheet.visible || review.visible
+    readonly property bool dialogReady: exportLocations.opened || (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -1442,8 +1441,8 @@ Item {
     }
     function chooseExport(kind) {
         exportSource.kind=kind
-        if (television) remotePicker.browse(Core.StandardPaths.writableLocation(Core.StandardPaths.HomeLocation))
-        else exportSource.open()
+        if (!television) { exportSource.open(); return }
+        exportLocations.refresh(true)
     }
     Native.FolderDialog {
         id:exportSource
@@ -1456,42 +1455,180 @@ Item {
               kind==="incoming"?"Choose a local folder to check":"Choose an extracted export"
         onAccepted:ui.reviewSource(selectedFolder.toString(),kind)
     }
+    // Only the TV owner enumerates mounted locations. The UI retains a
+    // short-lived selection key and never asks to mount or unlock a drive.
+    C.Popup {
+        id:exportLocations; objectName:"exportLocations"
+        modal:true; focus:true; closePolicy:C.Popup.NoAutoClose
+        width:Math.min(ui.width-30,460); height:Math.min(ui.height-40,locations.implicitHeight+42)
+        anchors.centerIn:parent; padding:21
+        enter:RouteTransition { entering:true; instant:host.immediate }
+        exit:RouteTransition { entering:false; instant:host.immediate }
+        background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
+        property var volumes:[]
+        property bool failed:false
+        function focusLocation() {
+            locationsView.contentY=0
+            const target=failed ? locationsBack : computer
+            target.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function refresh(initial) {
+            failed=false
+            volumes=fileSession.exportVolumes()
+            if (initial && !volumes.length) { remotePicker.start(""); return }
+            if (opened) focusLocation()
+            else open()
+        }
+        function unavailable() {
+            failed=true
+            volumes=[]
+            if (opened) focusLocation()
+            else open()
+        }
+        function back() {
+            close()
+            ui.openMigration()
+        }
+        onOpened:focusLocation()
+        onClosed:volumes=[]
+        contentItem:Flickable {
+            id:locationsView
+            clip:true; contentHeight:locations.implicitHeight; boundsBehavior:Flickable.StopAtBounds
+            Keys.onPressed:event=>ui.migrationKey(event,locations,locationsView,()=>exportLocations.back())
+            C.ScrollBar.vertical:C.ScrollBar {}
+            Column {
+                id:locations; width:parent.width; spacing:8
+                Ink {
+                    width:parent.width; font.pixelSize:ui.theme.type.topicTitle
+                    text:exportLocations.failed ? "Folder unavailable" : "Choose a location"
+                }
+                Ink {
+                    objectName:"exportLocationError"; visible:exportLocations.failed
+                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    text:"The folder moved or can’t be read. Check the drive and folder access, then refresh the list."
+                }
+                Btn {
+                    id:computer; objectName:"exportComputer"
+                    visible:!exportLocations.failed; width:parent.width; text:"This computer"
+                    onClicked:remotePicker.start("")
+                }
+                Repeater {
+                    model:exportLocations.volumes
+                    delegate:Btn {
+                        id:volumeButton
+                        required property int index
+                        required property var modelData
+                        objectName:"exportVolume"+index
+                        text:modelData.name; width:parent.width
+                        height:Math.max(44,contentItem.implicitHeight+16)
+                        contentItem:Ink {
+                            text:volumeButton.text; wrapMode:Text.WrapAnywhere; elide:Text.ElideNone
+                            horizontalAlignment:Text.AlignHCenter
+                        }
+                        onClicked:remotePicker.start(modelData.key)
+                    }
+                }
+                Btn {
+                    objectName:"refreshExportLocations"; visible:exportLocations.failed
+                    width:parent.width; text:"Refresh locations"
+                    onClicked:exportLocations.refresh(false)
+                }
+                Btn {
+                    id:locationsBack; objectName:"exportLocationsBack"
+                    width:parent.width; text:"Back to Migrate"; quiet:true
+                    onClicked:exportLocations.back()
+                }
+            }
+        }
+    }
     // The TV uses Qt's folder list, including its normal Up/Down selection.
     // Its popup can have a separate window, so scope shortcuts to the time
     // it is visible. Opening a child or its parent never submits a review.
     Loader {
         id:remotePicker
         active:false
-        readonly property bool picking:!!item?.visible
-        // Release the folder model once the dialog has finished closing.
-        onPickingChanged:if (!picking) Qt.callLater(function(){ if (!picking) active=false })
+        property string volumeKey:""
+        property string rootUrl:""
+        property string requested:""
+        property bool switching:false
+        readonly property bool picking:!switching && !!item?.visible
+        // A separate folder window can leave focus on a closing popup.
+        // Release the model and return keyboard input to Home.
+        onPickingChanged:if (!picking) Qt.callLater(function(){
+            if (picking) return
+            active=false
+            rootUrl=requested=volumeKey=""
+            if (ui.Window.window) ui.Window.window.requestActivate()
+        })
+        function start(key) {
+            volumeKey=key
+            rootUrl=fileSession.exportRoot(key)
+            browse(rootUrl)
+        }
+        function checked(dialog,selected) {
+            if (!rootUrl || fileSession.exportRoot(volumeKey)!==rootUrl) return ""
+            return fileSession.checkedExport(volumeKey,requested,dialog.currentFolder.toString(),selected)
+        }
+        function failed() {
+            switching=true
+            if (item?.visible) item.close()
+            switching=false
+            rootUrl=requested=volumeKey=""
+            Qt.callLater(exportLocations.unavailable)
+        }
         function browse(folder) {
-            if (!folder) return
+            if (!folder || fileSession.checkedExport(volumeKey,folder,folder,folder)!==folder) {
+                failed()
+                return
+            }
+            exportLocations.close()
             // Qt's fallback applies currentFolder on the first show only.
+            switching=true
             if (item) item.close()
             active=false
+            requested=folder
             active=true
             item.currentFolder=folder
             item.open()
+            switching=false
+            // Qt can silently fall back to a different directory.
+            if (!picking || !checked(item,requested)) failed()
+        }
+        function selectFolder(openChild) {
+            const selection=item.selectedFolder.toString()
+            const checkedUrl=checked(item,selection || requested)
+            if (!checkedUrl) { failed(); return }
+            if (!selection) return
+            if (openChild) browse(checkedUrl)
+            else item.accept()
         }
         function goUp() {
-            const current=item.currentFolder.toString()
-            if (!current.startsWith("file:///") || current==="file:///") return
+            const current=checked(item,requested)
+            if (!current) { failed(); return }
+            if ((volumeKey && current===rootUrl) || current==="file:///") return
             const parent=current.slice(0,current.lastIndexOf("/"))
-            browse(parent==="file://" ? "file:///" : parent)
+            browse(checked(item,parent==="file://" ? "file:///" : parent))
         }
         sourceComponent:Native.FolderDialog {
+            id:remoteFolder; objectName:"remoteExportFolder"
             options:Native.FolderDialog.DontUseNativeDialog | Native.FolderDialog.ReadOnly | Native.FolderDialog.DontResolveSymlinks
             title:exportSource.title
             acceptLabel:"OK · Review"
             rejectLabel:"Back · Cancel"
-            onAccepted:if (selectedFolder.toString()) ui.reviewSource(selectedFolder.toString(),exportSource.kind)
+            onCurrentFolderChanged:if (remotePicker.picking && !remotePicker.checked(remoteFolder,remotePicker.requested))
+                remotePicker.failed()
+            onRejected:if (!remotePicker.switching) Qt.callLater(ui.openMigration)
+            onAccepted:{
+                const checkedUrl=remotePicker.checked(remoteFolder,selectedFolder.toString())
+                if (checkedUrl) ui.reviewSource(checkedUrl,exportSource.kind)
+                else remotePicker.failed()
+            }
         }
     }
     Shortcut {
         enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
         sequence:"Right"
-        onActivated:remotePicker.browse(remotePicker.item.selectedFolder.toString())
+        onActivated:remotePicker.selectFolder(true)
     }
     Shortcut {
         enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
@@ -1501,15 +1638,12 @@ Item {
     Shortcut {
         enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
         sequences:["Return","Enter","Select"]
-        onActivated:if (remotePicker.item.selectedFolder.toString()) remotePicker.item.accept()
+        onActivated:remotePicker.selectFolder(false)
     }
     Shortcut {
         enabled:remotePicker.picking; context:Qt.ApplicationShortcut; autoRepeat:false
         sequences:["Back","Escape","Backspace"]
-        onActivated:{
-            remotePicker.item.reject()
-            ui.openMigration()
-        }
+        onActivated:remotePicker.item.reject()
     }
     Native.FolderDialog {
         id:importFolder
