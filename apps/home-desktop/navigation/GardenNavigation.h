@@ -22,6 +22,7 @@ class GardenNavigation final : public QAbstractListModel {
     Q_PROPERTY(QVariantMap destinations READ destinations NOTIFY changed)
     Q_PROPERTY(QVariantMap page READ page NOTIFY changed)
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY changed)
+    Q_PROPERTY(bool privateAtlas READ privateAtlas NOTIFY privacyChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool canBack READ canBack NOTIFY changed)
@@ -64,11 +65,12 @@ class GardenNavigation final : public QAbstractListModel {
     // Both Atlas panes share one owner, one revision, and one request serial.
     // Supersede reads only in their originating pane.
     struct AtlasRequests {
-        int map = 0, preview = 0, saved = 0;
+        int map = 0, preview = 0, saved = 0, devices = 0;
         bool reading = false;
-        bool idle() const { return !map && !preview && !saved; }
+        bool idle() const { return !map && !preview && !saved && !devices; }
     };
     std::array<AtlasRequests,2> atlas{};
+    bool privateBrowsing = false;
     int filePreview = 0;
     void checkTimeout() {
         if (!pending && !edit && !filePreview && atlas[0].idle() && atlas[1].idle()) timeout.stop();
@@ -129,6 +131,7 @@ class GardenNavigation final : public QAbstractListModel {
     static QString home(QString id) { return "/home?garden=" + id; }
     static QString detail(QString id, QString garden) { return "/c/" + id + "?garden=" + garden; }
     void request(Visit visit, Mode action, QJsonObject origin = {}) {
+        if (privateBrowsing && action != Replace) return;
         if (!connected || edit)
             return;
         QJsonObject query{{"op", "open"}};
@@ -160,6 +163,14 @@ class GardenNavigation final : public QAbstractListModel {
             request(current, Replace);
             return;
         }
+        if (packet["event"] == "devicesChanged") {
+            // Grants can change independently of the library revision.
+            // Retire outstanding replies in both panes before dismissing names.
+            for (auto &pane : atlas) pane.devices = 0;
+            emit deviceAccessChanged();
+            checkTimeout();
+            return;
+        }
         if (packet["event"] == "invalidate") {
             if (!connected) return;
             // Never deliver a label or preview from a superseded revision.
@@ -167,7 +178,7 @@ class GardenNavigation final : public QAbstractListModel {
             int dropped = 0;
             for (int i=0;i<int(atlas.size());++i) {
                 auto &pane = atlas[i];
-                pane.saved = pane.preview = 0;
+                pane.saved = pane.preview = pane.devices = 0;
                 if (pane.reading && pane.map) {
                     pane.map = 0;
                     dropped |= 1 << i;
@@ -193,6 +204,13 @@ class GardenNavigation final : public QAbstractListModel {
         }
         if (id > 0) {
             for (auto &pane : atlas) {
+                if (id == pane.devices) {
+                    pane.devices = 0;
+                    result.insert("requestId",id);
+                    emit deviceResult(result);
+                    checkTimeout();
+                    return;
+                }
                 if (id != pane.saved && id != pane.preview && id != pane.map) continue;
                 result.insert("requestId",id);
                 if (id == pane.saved) {
@@ -399,6 +417,24 @@ public:
         }
     }
 #endif
+    bool privateAtlas() const { return privateBrowsing; }
+    Q_INVOKABLE bool setPrivateAtlas(bool enabled) {
+        if (enabled && (busy() || !connected || !message.isEmpty())) return false;
+        if (enabled == privateBrowsing) return true;
+        // Retire both panes' reads without rewinding the serial or touching
+        // ordinary Home visits, Files, note recovery or the owner process.
+        atlas = {};
+        checkTimeout();
+#ifdef HOME_SERVICE
+        // Queue the cache reset before any subsequent Atlas search. It has
+        // no UI callback and cannot replace the current route or Files edit.
+        if (!enabled && connected)
+            session.navigate({{"v",1},{"id",++serial},{"op","endPrivateAtlas"}});
+#endif
+        privateBrowsing = enabled;
+        emit privacyChanged();
+        return true;
+    }
     QVariantMap destinations() const { return catalog.toVariantMap(); }
     Q_INVOKABLE void visit(QString id, bool garden, QString filesIntent = {}, QJsonObject origin = {}) {
         if (busy()) return;
@@ -413,6 +449,7 @@ public:
         return fields.toVariantMap();
     }
     Q_INVOKABLE bool copyAddress(const QString &id, bool garden) const {
+        if (privateBrowsing) return false;
         const QString route = garden ? home(id) : "/c/" + id;
         QJsonObject fields;
         if (!parse(route, fields) || fields.size() != 1) return false;
@@ -422,6 +459,7 @@ public:
         return true;
     }
     Q_INVOKABLE int savedPlaces(QVariantMap fields, int index) {
+        if (privateBrowsing) return 0;
         if (!connected || index < 0 || index >= int(atlas.size())) return 0;
         fields.insert("op","atlasSaved");
         return atlas[index].saved = send(QJsonObject::fromVariantMap(fields));
@@ -432,6 +470,10 @@ public:
         if (!connected) return 0;
         return filePreview = send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
     }
+    Q_INVOKABLE int inspectDevices(QString id, QString revision, int index) {
+        if (!connected || index < 0 || index >= int(atlas.size())) return 0;
+        return atlas[index].devices = send({{"op","atlasDevices"},{"cruxId",id},{"revision",revision}});
+    }
     Q_INVOKABLE int inspectCrux(QString id, QString revision, int index) {
         if (!connected || index < 0 || index >= int(atlas.size())) return 0;
         return atlas[index].preview = send({{"op","atlasPreview"},{"cruxId",id},{"revision",revision}});
@@ -439,6 +481,7 @@ public:
     Q_INVOKABLE int mapCommand(QVariantMap query, int index) {
         const auto op=query.value("op").toString();
         if (!connected || index < 0 || index >= int(atlas.size())) return 0;
+        if (privateBrowsing && op!="map") return 0;
         if (op!="map" && op!="mark" && op!="version" && op!="restoreVersion") return 0;
         auto &pane = atlas[index];
         pane.reading=op=="map" || op=="version";
@@ -619,12 +662,15 @@ public:
     void restartTest() { child.kill(); }
 #endif
 signals:
+    void privacyChanged();
     void resettingSession();
     void changed();
     void resumeAtlas(QJsonObject origin);
     void mapResult(QJsonObject result);
     void previewResult(QJsonObject result);
     void savedResult(QJsonObject result);
+    void deviceResult(QJsonObject result);
+    void deviceAccessChanged();
     void atlasInvalidated(int droppedReads);
     void launchView(QString role, QString filesIntent);
     void ready(int tab);

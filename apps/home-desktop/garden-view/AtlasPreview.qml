@@ -24,6 +24,27 @@ Rectangle {
         copied.stop()
         if (item.id) { view.contentY=0; contentMotion.replay() }
     }
+    // Explicit disclosure only. No grant names in snapshots, the graph or a
+    // normal Settings preview. Switching views requires another deliberate read.
+    readonly property bool canInspectDevices: visible && enabled && host.available &&
+        !!host.navigation && !host.navigation.error && item.role==="settings" && item.id===host.previewId
+    property var devicePage:null
+    property int deviceRequest:0
+    function hideDevices() {
+        deviceRequest=0
+        devicePage=null
+    }
+    onCanInspectDevicesChanged:if (!canInspectDevices) hideDevices()
+    Connections {
+        target:pane.host.navigation
+        function onDeviceAccessChanged() { pane.hideDevices() }
+        function onDeviceResult(data) {
+            if (!pane.canInspectDevices || !pane.deviceRequest || data.requestId!==pane.deviceRequest) return
+            pane.deviceRequest=0
+            if (data.revision===pane.host.revision && data.devices) pane.devicePage=data
+            else pane.host.feedback="Device access unavailable"
+        }
+    }
     Timer { id:copied; interval:1600 }
     component PathButton: C.Button {
         id:part
@@ -158,7 +179,7 @@ Rectangle {
                 width:parent.width; spacing:8
                 Flow {
                     id:crumbs
-                    width:pane.small || showFolder.visible ? parent.width : parent.width-copyButton.width-parent.spacing
+                    width:pane.small || !copyButton.visible || showFolder.visible ? parent.width : parent.width-copyButton.width-parent.spacing
                     spacing:6
                     Repeater {
                         model:pane.item.ancestors || []
@@ -179,15 +200,48 @@ Rectangle {
                     Keys.onLeftPressed:pane.host.railFocus()
                     KeyNavigation.right:copyButton
                     text:"Show in folder"
-                    visible:!!pane.item.file && !pane.item.garden && !pane.item.version && !!pane.host.homeScene
+                    visible:!host.privateView && !!pane.item.file && !pane.item.garden && !pane.item.version && !!pane.host.homeScene
                     enabled:pane.host.canStep && pane.item.id===pane.host.previewId
                     onClicked:pane.host.folderRequested(pane.item.id)
                 }
                 PathButton {
-                    id:copyButton; objectName:"copyAtlasAddress"
+                    id:copyButton; objectName:"copyAtlasAddress"; visible:!host.privateView
                     text:copied.running ? "Copied" : "Copy address"
                     onClicked:if (pane.item.id && pane.host.navigation.copyAddress(pane.item.id,!!pane.item.garden))
                         copied.restart()
+                }
+            }
+            Column {
+                width:parent.width; spacing:12
+                visible:pane.canInspectDevices
+                PathButton {
+                    objectName:"atlasPairedDevices"
+                    text:pane.devicePage ? "Hide devices" : pane.deviceRequest ? "Cancel" : "Paired devices"
+                    onClicked:{
+                        if (pane.devicePage || pane.deviceRequest) { pane.hideDevices(); return }
+                        pane.deviceRequest=host.navigation.inspectDevices(pane.item.id,host.revision,host.paneIndex)
+                    }
+                }
+                Ink {
+                    width:parent.width
+                    visible:!!pane.devicePage
+                    text:!pane.devicePage ? "" : pane.devicePage.pairAgain ?
+                        "Pair devices again from the local browser." :
+                        !pane.devicePage.devices.length ? "No paired devices" :
+                        pane.devicePage.sharing ? "Library access" : "Library sharing is paused"
+                }
+                Repeater {
+                    model:pane.devicePage?.devices || []
+                    delegate:Column {
+                        required property var modelData
+                        width:parent.width; spacing:3
+                        Ink { width:parent.width; text:modelData.name }
+                        Ink {
+                            width:parent.width; color:host.mood.secondary
+                            text:modelData.access==="organize" ? "Read, edit and organize" :
+                                modelData.access==="edit" ? "Read and edit" : "Read only"
+                        }
+                    }
                 }
             }
             Image {

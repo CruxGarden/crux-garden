@@ -1866,6 +1866,23 @@ async function openFiles(
           ...(await atlas.savedPage(savedIds, packet.offset)),
         });
       }
+      if (op === 'endPrivateAtlas') {
+        // Only disposable, owner-local searches. Preserve the index, open
+        // Files shelf, library revision, deliberate bookmarks and undo.
+        memoryMap = undefined;
+        await indexed?.forgetSearches();
+        await contentIndex.forget();
+        return reply({ cleared: true });
+      }
+      if (op === 'atlasDevices') {
+        if (
+          packet.revision !== revision ||
+          cruxId !== ids.settings ||
+          !(await (await projection()).visible(cruxId))
+        )
+          return unavailable();
+        return reply({ revision });
+      }
       if (op === 'atlasPreview') {
         if (typeof cruxId !== 'string' || packet.revision !== revision)
           return unavailable();

@@ -830,14 +830,21 @@ async function atlasPages(
       description: row.file || row.version ? undefined : row.description,
     };
   }
-  // Maintain a warm projection for common edits. Any unsupported change
-  // discards this disposable index and rebuilds from the authoritative DB.
-  async function update(commands, focus, { frozen, firstNewRow } = {}) {
+  function clearSearches() {
     folderRoot = undefined;
     searches.clear();
     totals.clear();
     counting.clear();
     pendingPages.clear();
+  }
+  async function forgetSearches() {
+    clearSearches();
+    await run('DELETE FROM temp.atlas_folders');
+  }
+  // Maintain a warm projection for common edits. Any unsupported change
+  // discards this disposable index and rebuilds from the authoritative DB.
+  async function update(commands, focus, { frozen, firstNewRow } = {}) {
+    clearSearches();
     // A Note save during import can invalidate search state. Never publish
     // the frozen, pre-transfer membership as a complete persistent index.
     if (frozen) return true;
@@ -1068,6 +1075,7 @@ async function atlasPages(
     search,
     searchWindow,
     countStep,
+    forgetSearches,
     tagIndex,
     savedPage,
     resolveAddress,

@@ -14,6 +14,12 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 **December 19.** The [Home service](../../apps/home-desktop/garden-view/home.cjs) serializes device permission changes separately from SQLite operations. Waiting for a pending preview before processing a revocation would let the preview leave Home first. Check the grant at admission, before executing queued work and immediately before sending the response. A revoked device receives no response body or loses the connection if the listener closes. Revocation cannot recall delivered data or reverse an accepted mutation.
 
+## Reading grants in Atlas
+
+**December 19 · Qt preview.** Only an explicit request from the private desktop pipe for the current installation's Settings identity and library revision can expose the paired-device list in [Meta](../../apps/home-desktop/README.md#meta-in-atlas). The owner checks visibility first. The [inspector](../../apps/home-desktop/garden-view/devices.cjs) returns at most 16 names and access levels plus sharing and re-pairing status. It never sends device IDs, host addresses, invitations, pins or credentials. The list is local. Reading it does not contact a phone, start a listener or change a grant.
+
+A change in persisted grants invalidates both panes independently of the library revision. The [navigation model](../../apps/home-desktop/navigation/GardenNavigation.h) discards outstanding request IDs before notifying the view. The names also clear when leaving the preview. Only the existing local browser flow can change pairings. Home automation devices remain outside this capability.
+
 ## Imports
 
 Native drops send local file URLs to the existing review and copy workflow. A browser has no native path capability. After confirmation it sends a bounded manifest and the selected bytes to the authenticated loopback endpoint. The owner streams them to an exclusive temporary directory, validates relative paths and lengths, and imports through the same engine. Normal completion or handled failure removes the temporary files. Browser staging requires additional free disk space. Prefer the desktop review for large transfers, interrupted work and recovery. After unexpected process termination check the import status and review before repeating a drop.

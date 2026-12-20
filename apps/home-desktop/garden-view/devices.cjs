@@ -67,6 +67,7 @@ async function devices(
   handle,
   { homeId, authorId },
   localOnly = false,
+  devicesChanged = () => {},
 ) {
   const file = join(directory, 'paired-devices.json');
   const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
@@ -118,6 +119,7 @@ async function devices(
     } else fs.rmSync(file, { force: true });
     state = next;
     pairAgain = false;
+    devicesChanged();
   }
   function stop() {
     clearTimeout(expiry);
@@ -286,6 +288,15 @@ async function devices(
         })) || [],
     };
   }
-  return { manage, stop };
+  // The private desktop inspector can only describe existing grants.
+  // Never pass its packet to manage(), contact a device or expose an invite.
+  function inspect() {
+    const devices = (state?.devices || []).map(({ name, edit, manage }) => ({
+      name: name.slice(0, 60),
+      access: edit ? (manage ? 'organize' : 'edit') : 'read',
+    }));
+    return { devices, pairAgain, sharing: devices.length > 0 && !!live };
+  }
+  return { manage, stop, inspect };
 }
 module.exports = { devices };

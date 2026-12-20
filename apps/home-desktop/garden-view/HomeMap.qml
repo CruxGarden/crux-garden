@@ -5,6 +5,7 @@ import QtQuick.Controls as C
 // Files. Only the trusted owner resolves an identity to a native destination.
 GardenView {
     id: atlas
+    readonly property bool privateView: !!navigation?.privateAtlas
     property int paneIndex:0
     property int mapSerial:0
     property bool selectedPane:true
@@ -628,7 +629,7 @@ GardenView {
         list.positionViewAtBeginning()
         if (selectedPane && !reviewing && !marking) {
             if (searching) query.forceActiveFocus()
-            else if (selected.note) markAction.forceActiveFocus(Qt.TabFocusReason)
+            else if (selected.note && !privateView) markAction.forceActiveFocus(Qt.TabFocusReason)
             else if (selected.version) openAction.forceActiveFocus(Qt.TabFocusReason)
             else list.forceActiveFocus(Qt.TabFocusReason)
         }
@@ -648,7 +649,7 @@ GardenView {
         browse(place.id,place.start)
     }
     function markVersion() {
-        if (!available || !selected.note) return
+        if (privateView || !available || !selected.note) return
         mark.noteId=currentId
         mark.base=revision
         labelInput.text="Version "+(neighbors.filter(n=>n.group==="Growth").length+1)
@@ -667,6 +668,15 @@ GardenView {
     }
     function openSelection() {
         if(!available) return
+        if (privateView) {
+            if (!showPreview) switchView(0)
+            else if (detail && detail.id===previewId) {
+                const id=detail.id
+                if (id!==currentId) jump(id)
+                switchView(dimensions)
+            }
+            return
+        }
         if (showPreview) {
             if (!detail || detail.id!==previewId) return
             if (detail.version)
@@ -818,7 +828,7 @@ GardenView {
         z:4
         transform: Translate { y: -atlas.routeOffset }
         x:atlas.narrow ? 14 : atlas.gutter+8; y:14; spacing:6
-        Action { id:exitMap; text:"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
+        Action { id:exitMap; objectName:"atlasClose"; text:atlas.privateView?"End private":"Close"; onClicked:atlas.dismissed(); KeyNavigation.down:query }
         GraphMode { host:atlas; atlasViews:true }
         Action {
             objectName:"atlasAddPane"; text:"+"; width:40
@@ -827,7 +837,7 @@ GardenView {
             C.ToolTip.text:Accessible.name; C.ToolTip.visible:hovered; C.ToolTip.delay:600
             onClicked:atlas.newPane()
         }
-        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.width-atlas.gutter>440; onClicked:{atlas.inspect(0); atlas.fitAll()} }
+        Action { objectName:"atlasHome"; text:"Home"; visible:atlas.width-atlas.gutter>(atlas.privateView ? 490 : 440); onClicked:{atlas.inspect(0); atlas.fitAll()} }
     }
     Row {
         id: graphTools
@@ -866,7 +876,7 @@ GardenView {
                 visible:atlas.forwardTrail.length>0 || atlas.shellForward; enabled:atlas.canStep; onClicked:atlas.step(1)
             }
             Action {
-                id:savedButton; objectName:"atlasSaved"
+                id:savedButton; objectName:"atlasSaved"; visible:!atlas.privateView
                 width:40; Accessible.name:"Saved in Atlas"
                 C.ToolTip.visible:hovered; C.ToolTip.text:"Saved in Atlas"; C.ToolTip.delay:620
                 Image {
@@ -910,7 +920,8 @@ GardenView {
         C.TextField {
             id:query; objectName:"mapSearch"
             x:14; y:56; width:parent.width-36-tagButton.width; height:38
-            KeyNavigation.down:list; KeyNavigation.up:savedButton
+            KeyNavigation.down:list; KeyNavigation.up:atlas.privateView ? exitMap : savedButton
+            inputMethodHints:atlas.privateView ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
             placeholderText:notice.running ? (width<222 ? "Unavailable" : "Location unavailable") :
                 width<222 ? "Find or paste" : "Find or paste address"
             Accessible.name:placeholderText
@@ -1038,7 +1049,8 @@ GardenView {
             x:14; y:parent.height-54; spacing:6
             Action {
                 id:openAction
-                text:atlas.showPreview ? (atlas.detail?.version?"Read version":"Open") : atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"
+                text:atlas.privateView ? (atlas.showPreview ? "Show on graph" : "Inspect") :
+                    atlas.showPreview ? (atlas.detail?.version?"Read version":"Open") : atlas.inTopic?"Back":atlas.selected.version?"Read version":"Open"
                 enabled:atlas.available && !atlas.addressing && (!atlas.showPreview || !!atlas.detail)
                 onClicked:atlas.openSelection()
                 KeyNavigation.up:list; KeyNavigation.left:list
@@ -1049,7 +1061,7 @@ GardenView {
                 onClicked:atlas.browsePreview()
             }
             Action {
-                id:markAction; visible:!!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
+                id:markAction; visible:!atlas.privateView && !!atlas.selected.note && (!atlas.showPreview || atlas.previewId===atlas.currentId)
                 KeyNavigation.up:list; KeyNavigation.left:openAction
                 text:"Mark version"; enabled:atlas.available
                 onClicked:atlas.markVersion()

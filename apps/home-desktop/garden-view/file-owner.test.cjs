@@ -1401,6 +1401,23 @@ test('two Atlas panes finish interleaved content scans without resetting each ot
       (pane ? [1, 2, 4] : [0, 2, 3]).map((i) => ids[i]),
     );
   }
+  // Warm searches can reuse verified text. After the private session,
+  // both queries must read it again, even with an unchanged graph.
+  const finish = async () => {
+    const reply = await owner.navigate({ v: 1, id: 7, op: 'endPrivateAtlas' });
+    assert.deepEqual(reply.result, { cleared: true });
+  };
+  await finish();
+  waits = 2;
+  assert.ok((await run(true)).progress);
+  assert.ok((await run(false)).progress);
+  // Ending during both scans cannot resume a partial result in another visit.
+  await finish();
+  for (const pane of [false, true]) {
+    let hits = await run(pane);
+    for (let i = 0; hits.progress && i < 6; i++) hits = await run(pane);
+    assert.equal(hits.total, 3);
+  }
   const edit = await owner.request({
     op: 'edit',
     id: ids[2],

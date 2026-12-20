@@ -224,6 +224,7 @@ async function startHome(
     progress,
     access,
     changed = () => {},
+    devicesChanged,
     demo = false,
     expectedProfile,
     loopbackPairing = false,
@@ -577,6 +578,7 @@ async function startHome(
     handle,
     owner.pairingScope,
     loopbackPairing,
+    devicesChanged,
   );
   const server = createServer(
     { requestTimeout: 300000, headersTimeout: 10000 },
@@ -629,10 +631,20 @@ async function startHome(
     concurrent: true,
     openDuringBuild: owner.openDuringBuild,
     navigate: (packet) => {
+      if (packet.op === 'atlasDevices')
+        return betweenItems(async () => {
+          const reply = await owner.navigate(packet);
+          // Read the current grants only after checking the Settings identity.
+          if (reply.result?.revision)
+            Object.assign(reply.result, pairing.inspect());
+          return reply;
+        });
       const early = owner.openDuringBuild(packet);
       if (early) return early;
       if (
-        ['hello', 'open', 'map', 'atlasPreview'].includes(packet.op) ||
+        ['hello', 'open', 'map', 'atlasPreview', 'endPrivateAtlas'].includes(
+          packet.op,
+        ) ||
         (packet.op === 'atlasSaved' &&
           packet.saved === undefined &&
           packet.collection?.action === undefined)
@@ -695,6 +707,8 @@ if (require.main === module) {
     demo: process.argv[4] === 'check',
     expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,
     changed: () => send({ changed: true }),
+    devicesChanged: () =>
+      send({ navigation: { v: 1, event: 'devicesChanged' } }),
   })
     .then((home) => {
       send({ web: home.url, profile: home.profile });

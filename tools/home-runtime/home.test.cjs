@@ -2038,7 +2038,10 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
   assert.deepEqual((await request('shelf?query=%23dawn')).shelf.ids, [id]);
 });
 
-async function phoneSession(t, { manage = false, driveClient } = {}) {
+async function phoneSession(
+  t,
+  { manage = false, driveClient, devicesChanged } = {},
+) {
   const https = require('node:https');
   const { createHash } = require('node:crypto');
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-pair-'));
@@ -2050,6 +2053,7 @@ async function phoneSession(t, { manage = false, driveClient } = {}) {
   const launch = async () => {
     home = await startHome(runtime, dir, {
       loopbackPairing: true,
+      devicesChanged,
       driveClient,
     });
   };
@@ -2117,7 +2121,9 @@ async function phoneSession(t, { manage = false, driveClient } = {}) {
   }
 
   return {
-    home,
+    get home() {
+      return home;
+    },
     dir,
     devices,
     call,
@@ -2129,6 +2135,68 @@ async function phoneSession(t, { manage = false, driveClient } = {}) {
     },
   };
 }
+test('Atlas inspects current device grants only in local Settings without changing them', async (t) => {
+  let changes = 0;
+  const { home, dir, devices, code, call, host } = await phoneSession(t, {
+    manage: true,
+    devicesChanged: () => changes++,
+  });
+  const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+  const { revision } = await home.request({ op: 'read' });
+  const inspect = async (extra = {}) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: 2,
+        op: 'atlasDevices',
+        cruxId: ids.settings,
+        revision,
+        ...extra,
+      })
+    ).result;
+  const empty = { revision, devices: [], pairAgain: false, sharing: false };
+  // An outstanding invitation stays private and usable.
+  assert.deepEqual(await inspect(), empty);
+  assert.equal(changes, 0);
+  const phone = await call('/api/pair', code, {});
+  assert.equal(phone.status, 200);
+  assert.equal(changes, 1);
+  const path = join(dir, 'paired-devices.json');
+  const before = fs.readFileSync(path);
+  const expected = {
+    ...empty,
+    sharing: true,
+    devices: [{ name: 'Phone', access: 'organize' }],
+  };
+  assert.deepEqual(await inspect(), expected);
+  assert.deepEqual(await inspect({ input: { op: 'stop' } }), expected);
+  for (const bad of [
+    { revision: 'stale' },
+    { cruxId: ids.smartHome },
+    { cruxId: ids.home },
+    { v: 0 },
+  ])
+    assert.deepEqual(await inspect(bad), { status: 'unavailable' });
+  assert.equal(changes, 1);
+  assert.deepEqual(fs.readFileSync(path), before);
+  assert.equal((await call('/api/devices', phone.token)).status, 403);
+  const another = await devices({ op: 'invite', host, name: 'Tablet' });
+  assert.equal(
+    (await call('/api/pair', another.code.split(':').at(-1), {})).status,
+    200,
+  );
+  assert.equal(changes, 2);
+  await devices({ op: 'revoke', id: another.devices[0].id });
+  assert.equal(changes, 3);
+  assert.deepEqual(await inspect(), {
+    ...empty,
+    sharing: true,
+    devices: [{ name: 'Tablet', access: 'read' }],
+  });
+  await devices({ op: 'stop' });
+  assert.equal(changes, 4);
+  assert.deepEqual(await inspect(), empty);
+});
 test('a restored phone grant belongs to the issuing Home and owner', async (t) => {
   const first = await phoneSession(t);
   const second = await phoneSession(t);
@@ -2147,6 +2215,21 @@ test('a restored phone grant belongs to the issuing Home and owner', async (t) =
     assert.equal(roster.devices.length, 0);
     assert.equal(roster.pairAgain, true);
     assert.equal(roster.host, undefined);
+    const { ids } = await profile.home.navigate({ v: 1, id: 1, op: 'hello' });
+    const { revision } = await profile.home.request({ op: 'read' });
+    const { result } = await profile.home.navigate({
+      v: 1,
+      id: 2,
+      op: 'atlasDevices',
+      cruxId: ids.settings,
+      revision,
+    });
+    assert.deepEqual(result, {
+      revision,
+      devices: [],
+      sharing: false,
+      pairAgain: true,
+    });
     assert.equal(fs.readFileSync(file(profile), 'utf8') === data, true);
   };
   await check(second, saved);

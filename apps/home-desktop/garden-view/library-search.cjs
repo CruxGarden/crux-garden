@@ -238,6 +238,15 @@ function contentSearch(db, manifest) {
       matchFields: scan.matchFields,
     };
   }
-  return { begin, step };
+  async function forget() {
+    for (const pane of [false, true]) {
+      const { results, candidates } = searchTables(pane);
+      await db.run('DROP TABLE IF EXISTS temp.' + results);
+      await db.run('DROP TABLE IF EXISTS temp.' + candidates);
+    }
+    await db.run('DROP TABLE IF EXISTS temp.library_text');
+    cacheBytes = 0;
+  }
+  return { begin, step, forget };
 }
 module.exports = { advanced, fileKind, contentSearch, filters, searchTables };

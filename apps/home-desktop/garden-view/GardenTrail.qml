@@ -31,6 +31,7 @@ Item {
         for (const garden of chain)
             if (!roots.includes(garden.id) && garden.id!==currentId)
                 items.push({id:garden.id,title:garden.title,tab:-1})
+        if (ids.home) items.push({title:"Private Atlas",privateView:true})
         return items
     }
     function openMenu() {
@@ -43,6 +44,7 @@ Item {
         const item=locations[index]
         if (!places.opened || !item) return
         places.close()
+        if (item.privateView) { host.openMap(false,ids.home,true); return }
         if (item.id===currentId || !navigation || navigation.busy) return
         if (item.tab>=0) host.showSection(item.tab)
         else {

@@ -24,9 +24,19 @@ Select the **globe** beside the current path or press **B** to open **Atlas** fr
 
 Inside Atlas, use **‹** and **›** to retrace a branch or search. Back and Forward remember the focused result, its position in the sidebar and your graph view while Atlas stays open. If the result has moved to a different page, Atlas looks for its ID in the current results. If the result is gone, Atlas tries the next and then the previous neighbor recorded on that page. Closing Atlas ends this trail. The [desktop navigation plan](../../ROADMAP.md#atlas-navigation-mvp) tracks returns across Files and other screens.
 
+### Private Atlas
+
+Open the current location menu at the top left and choose **Private Atlas**. Start from Home, search, follow connections and compare two panes. **Inspect** shows Meta. **Show on graph** locates the item without leaving the private view.
+
+Choose **End private** in either pane to close both. Your previous Home screen and its Back and Forward entries remain in place. Private visits, typed searches and previews stay out of those entries. Use ordinary Atlas to save, edit, copy an address, open a destination or show it in Files.
+
+This is a read-only view of the same library under the same profile. Anyone looking at the screen can see it. Ending the view leaves saved content and existing device permissions alone. It does not sign you out, erase the system clipboard or remove OS-level traces.
+
 ### Meta in Atlas
 
 Choose **Meta** beside **Graph** to see details and a preview. Select a sidebar row or use the arrow keys. **Browse** steps into a Garden within Atlas. **Open** visits the selected destination. Choose **Read version** to compare a saved version. Choose **Graph** to resume the same view, including your **2D** or **3D** choice. Choosing a different Garden with **Browse** changes the branch.
+
+To inspect access, select the built-in **Settings** item in Meta and choose **Paired devices**. Each entry shows the name and library permissions granted to a personal device. The list describes access even if the phone is asleep or offline. **Hide devices** closes it. Pair or revoke from **Devices** in the local browser.
 
 Choose **Show in folder** on a current file or note to see it on its Files shelf. From a highlighted attachment in Meta, press Right twice and Select to do this with directional controls. **Back** from that folder returns to the attachment. If Files was open under Atlas, closing Atlas returns to that original shelf. **Up** follows the parent and **Home** returns to the root.
 

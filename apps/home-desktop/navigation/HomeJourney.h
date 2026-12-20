@@ -139,6 +139,64 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if (!settled(1) || !at("Observatory","First light")) return 142;
     if (!call("backHome") || !settled(1) || nav.count()!=1 || !nav.canForward()) return 55;
     capture("Library.png",0);
+    // A separate read-only Atlas can inspect private results in both panes
+    // without replacing the existing library route or its Forward target.
+    {
+        const auto route=nav.route();
+        const auto page=nav.page();
+        const auto revision=page["revision"].toString();
+        if (!click(trail->findChild<QQuickItem *>("trailCurrent")) ||
+            !wait([&]{return locations->property("opened").toBool();})) return 221;
+        const auto list=chooser.property("locations");
+        const int last=list.property("length").toInt()-1;
+        if (last<0 || !list.property(last).property("privateView").toBool()) return 222;
+        auto enter=chooser.property("visit").callWithInstance(chooser,{last});
+        if (enter.isError()) qWarning()<<enter.toString();
+        QPointer<QQuickItem> desk=window->findChild<QQuickItem *>("atlasWorkspace");
+        QPointer<QQuickItem> left=window->findChild<QQuickItem *>("homeMap");
+        if (!desk || !left || !nav.privateAtlas()) qWarning()<<"Private entry"<<bool(desk)<<bool(left)<<nav.privateAtlas()
+            <<view.property("headerEnabled").toBool()<<view.property("mapOpen").toBool()<<nav.busy()<<nav.error();
+        if (!desk || !left || !nav.privateAtlas() ||
+            !wait([&]{return left->property("available").toBool() && left->property("routeProgress").toReal()==1;})) return 223;
+        auto browser=engine.newQObject(left);
+        browser.property("jump").callWithInstance(browser,{note});
+        browser.property("openSelection").callWithInstance(browser);
+        if (!wait([&]{return browser.property("detail").property("id").toString()==note;}) ||
+            !browser.property("backTrail").property("length").toInt()) return 224;
+        for (auto name:{"showInFolder","copyAtlasAddress","atlasSaved"}) {
+            auto *action=left->findChild<QQuickItem *>(name);
+            if (!action || action->isVisible()) return 225;
+        }
+        if (nav.savedPlaces({{"saved",true},{"cruxId",note},{"revision",revision}},0) ||
+            nav.mapCommand({{"op","mark"},{"cruxId",note},{"revision",revision}},0)) return 226;
+        auto workspace=engine.newQObject(desk);
+        workspace.property("addPane").callWithInstance(workspace);
+        QPointer<QQuickItem> right=desk->findChild<QQuickItem *>("secondaryAtlas");
+        if (!right || !wait([&]{return right->property("available").toBool();})) return 227;
+        auto *query=right->findChild<QQuickItem *>("mapSearch");
+        if (!query || !query->setProperty("text","First light")) return 228;
+        auto peer=engine.newQObject(right);
+        if (!wait([&]{return peer.property("results").property("length").toInt()==1;})) return 229;
+        auto *end=right->findChild<QQuickItem *>("atlasClose");
+        if (!end || end->property("text").toString()!="End private") return 230;
+        bool cleared=false;
+        QObject observer;
+        QObject::connect(&files,&FileSession::navigationReply,&observer,[&](const QJsonObject &packet) {
+            if (packet["result"].toObject()["cleared"].toBool()) cleared=true;
+        });
+        const int first=nav.inspectCrux(note,revision,0),second=nav.inspectCrux(note,revision,1);
+        if (!first || !second || !QMetaObject::invokeMethod(end,"click") || nav.privateAtlas()) return 231;
+        int leaked=0;
+        QObject::connect(&nav,&GardenNavigation::previewResult,&observer,[&](const QJsonObject &){++leaked;});
+        for (const int serial:{first,second})
+            files.navigationReply({{"v",1},{"id",serial},{"result",QJsonObject{{"revision",revision}}}});
+        if (!wait([&]{
+            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            return cleared && !left && !right && !desk && view.property("headerEnabled").toBool() &&
+                view.property("cover").toNumber()==0;
+        }) || leaked || nav.route()!=route || nav.page()!=page || !nav.canForward()) return 232;
+        qInfo()<<"Private Atlas ended both panes, retired late replies and preserved the ordinary Forward target";
+    }
     nav.forward();
     if (!settled(1) || nav.page()["cruxId"].toString()!=note || !click(globe)) return 56;
     auto *atlas=window->findChild<QObject *>("homeMap");
@@ -147,6 +205,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     const auto revealed=[&](QObject *scene) {return scene->property("routeProgress").toReal();};
     if (!wait([&]{return revealed(atlas)==1;})) return 96;
     auto map=engine.newQObject(atlas);
+    if (nav.privateAtlas() || window->findChild<QQuickItem *>("secondaryAtlas") ||
+        map.property("finding").toBool() || map.property("backTrail").property("length").toInt() ||
+        map.property("forwardTrail").property("length").toInt()) return 233;
     const auto choose=[&](const QString &id) {
         map.property("browse").callWithInstance(map,{id});
         return wait([&]{return atlas->property("available").toBool() && atlas->property("currentId").toString()==id;});
@@ -421,6 +482,53 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             map.property("highlight").callWithInstance(map,{options.property(i)});
     if (!inspect(ids["calendar"].toString()) || nav.route()!=beforeRoute) return 134;
     capture("PreviewApp.png");
+    // Inspect only on demand, with no visit and no change to the owner.
+    // A grant can disappear while both panes have independent reads pending.
+    {
+        auto *meta=atlas->findChild<QObject *>("atlasMetaPanel");
+        auto *devices=atlas->findChild<QQuickItem *>("atlasPairedDevices");
+        if (!meta || !devices || devices->isVisible()) return 214;
+        auto panel=engine.newQObject(meta);
+        const auto revision=nav.page()["revision"];
+        const auto highlight=[&](QString role) {
+            auto item=engine.newObject();
+            item.setProperty("id",ids[role].toString());
+            map.property("highlight").callWithInstance(map,{item});
+            return inspect(ids[role].toString());
+        };
+        if (!highlight("settings") || !wait([&]{
+                if (!devices->isVisible() || devices->height()<=0) return false;
+                for (auto *parent=devices->parentItem(); parent; parent=parent->parentItem())
+                    if (parent->opacity()<1 || parent->height()<=0) return false;
+                return true;
+            }) ||
+            !panel.property("devicePage").isNull()) return 215;
+        if (!click(devices) || !panel.property("deviceRequest").toInt()) {
+            qWarning()<<"No device inspection at"<<devices->mapToScene(devices->boundingRect().center());
+            return 216;
+        }
+        if (!wait([&]{return !panel.property("deviceRequest").toInt();}) ||
+            !panel.property("devicePage").isObject() ||
+            panel.property("devicePage").property("devices").property("length").toInt()!=0 ||
+            panel.property("devicePage").property("sharing").toBool()) return 216;
+        if (!click(devices) || !panel.property("devicePage").isNull() || !click(devices)) return 217;
+        const int first=panel.property("deviceRequest").toInt();
+        const int second=nav.inspectDevices(ids["settings"].toString(),revision.toString(),1);
+        if (!first || !second || first==second) return 218;
+        int delivered=0;
+        QObject observer;
+        QObject::connect(&nav,&GardenNavigation::deviceResult,&observer,[&](const QJsonObject &){++delivered;});
+        files.navigationReply({{"v",1},{"event","devicesChanged"}});
+        for (const int serial : {first,second}) {
+            QJsonObject result{{"revision",revision.toString()},{"devices",QJsonArray{QJsonObject{{"name","Removed"}}}}};
+            files.navigationReply({{"v",1},{"id",serial},{"result",result}});
+        }
+        if (delivered || !panel.property("devicePage").isNull() || panel.property("deviceRequest").toInt()) return 219;
+        if (!click(devices) || !wait([&]{return panel.property("devicePage").isObject();}) ||
+            !highlight("calendar") || devices->isVisible() || !panel.property("devicePage").isNull() ||
+            nav.route()!=beforeRoute || nav.page()["revision"]!=revision || delivered!=1) return 220;
+        qInfo()<<"Read-only device inspection and late grant replies in both panes passed";
+    }
     if (!click(graphTab) || !wait([&]{return atlas->property("graphReveal").toReal()==1;}) ||
         atlas->property("panX")!=beforePan || atlas->property("currentId").toString()!=ids["apps"].toString()) return 135;
     const bool returnedToGraph = atlas->property("currentId").toString()==ids["apps"].toString();
