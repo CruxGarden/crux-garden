@@ -802,8 +802,15 @@ review or pause control after navigating away.
 
 Choose **Pause** to stop during a long copy or at the next entry boundary.
 Verification of an already published file can still finish.
-Choose **Resume** to continue or **Keep completed copies** to end the job
-and discard its private staging files. Originals stay in place.
+Choose **Resume** to continue. If Home cannot find a reviewed original,
+the paused transfer shows its relative name when available. Reconnect
+the original folder and try again. **Keep completed copies** opens a
+confirmation. **Back to review** preserves progress. **Stop import**
+ends this job, keeps the copies in Files and clears private staging.
+Back on a paused transfer opens the same choice. Back again returns
+without stopping. Check **Transfer history** for verified and outstanding
+counts. If the last copy could not be confirmed, keep its original and
+check Files before trying another import.
 
 After an interruption, reopen Files and choose **Resume**. The owner verifies
 previous copies against their original location, identity and content, including
@@ -976,7 +983,7 @@ Require exit code zero and a final `restored` event. The JSON lines report elaps
 
 When you resume a paused transfer, **Rechecking copies** shows the percentage of previously saved entries that Home has checked again. A large folder can take [several minutes](../../docs/projects/home/import-readiness.md#checking-membership-during-a-wide-import). Reaching 100% finishes the recheck. Home then continues copying any remaining files. You can pause during either step.
 
-To test the status in an installed desktop build with the Home service, use `--check-home-navigation --check-transfer-resume --ai-off --silent`. Repeat with `--reduce-motion`. The [Qt check](navigation/HomeJourney.h) uses a temporary profile and a generated 256-file folder. It pauses during copy, pauses again as the status changes, checks that the saved position stayed the same, and then finishes. Expect `"resume-check":true` and exit status zero.
+To test the status in an installed desktop build with the Home service, use `--check-home-navigation --check-transfer-resume --ai-off --silent`. Repeat with `--reduce-motion`. The [Qt check](navigation/HomeJourney.h) uses a temporary profile and a generated 256-file folder. It pauses during copy and replay, disconnects the generated folder, retries, backs out of Stop and restores the same folder before verifying all 256 files. A second check removes one of two originals and explicitly stops with one verified copy. Expect `"resume-check":true`, `"keep-completed":true` and exit status zero. For visual checks, add `--screenshots` in an isolated working directory on the actual graphics backend. Confirm the forest appears behind Atlas, Files and Migrate. The full-screen reader uses a solid background. Offscreen software runs can check controls but omit shader layers.
 
 ### Atlas with 100,000 files
 

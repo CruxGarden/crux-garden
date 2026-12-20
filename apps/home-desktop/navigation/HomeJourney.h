@@ -866,6 +866,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         auto *forest=graph->findChild<QObject *>("gardenForest");
         auto *grade=graph->findChild<QObject *>("gardenAtmosphere");
         if (!forest || !grade) return false;
+        // A live shader can still be hidden behind the Files fallback.
+        // Only the shared Atlas layer belongs behind its host panes.
+        auto *surface=qobject_cast<QQuickItem *>(grade);
+        auto *layer=surface ? surface->parentItem() : nullptr;
+        if (!layer || !layer->isVisible() ||
+            (layer->parentItem()==graph && layer->z()<0)) return false;
         const auto climate=window->property("climateChoice");
         const auto time=window->property("fieldTime").toReal();
         for (int i=1;i<=4;++i) {
@@ -1553,7 +1559,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("MigrateWatch.png");
     // The normal owner timer is left alone. This checks the actual consent
     // panel and revocation without ever using a real source or provider.
-    const auto watchButton=[&](const char *name){
+    const auto migrationButton=[&](const char *name){
         auto *item=manager->findChild<QQuickItem *>(QString::fromLatin1(name));
         return item && item->isVisible() && item->isEnabled() && QMetaObject::invokeMethod(item,"click");
     };
@@ -1563,12 +1569,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         return back && back->isVisible() && back->hasActiveFocus();
     };
     const auto watchClosed=[&]{return idle() && !manager->property("dialogVisible").toBool();};
-    if(automatic() || !watchButton("watchAutoOffer") || !wait(consent)) return 208;
+    if(automatic() || !migrationButton("watchAutoOffer") || !wait(consent)) return 208;
     capture("AutomaticCopies.png",35);
-    if(!watchButton("watchAutoBack") || automatic() || !watchButton("watchAutoOffer") ||
-       !wait(consent) || !watchButton("watchAutoConfirm") ||
+    if(!migrationButton("watchAutoBack") || automatic() || !migrationButton("watchAutoOffer") ||
+       !wait(consent) || !migrationButton("watchAutoConfirm") ||
        !wait([&]{return watchClosed() && automatic();})) return 209;
-    if(!openWatch() || !wait(readyDialog) || !watchButton("watchAutoDisable") ||
+    if(!openWatch() || !wait(readyDialog) || !migrationButton("watchAutoDisable") ||
        !wait([&]{return watchClosed() && !automatic();}) || !openWatch() || !wait(readyDialog)) return 210;
     qInfo() << "Watched folder consent, Back and revocation passed";
     // Temporarily detach the generated source. Failure must remain visible
@@ -1678,8 +1684,61 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
         if (!wait(paused) || !visible ||
             ui.property("job").property("completed").toInt()!=checkpoint) return 239;
-        if (!finishCopy()) return 240;
+        // Disconnect the reviewed directory after a real pause. A failed
+        // retry and backing out of Stop must retain the very same checkpoint.
+        const auto focused=[&](const char *name){
+            auto *item=window->activeFocusItem();
+            return item && item->objectName()==QString::fromLatin1(name) && item->isVisible();
+        };
+        const int verified=ui.property("job").property("verified").toInt();
+        const auto unchanged=[&]{
+            const auto job=ui.property("job");
+            return paused() && job.property("started").toBool() &&
+                job.property("completed").toInt()==checkpoint && job.property("verified").toInt()==verified;
+        };
+        const auto resumeFocus=[&]{return unchanged() && focused("confirmMigration");};
+        const auto detached=offline.filePath("detached");
+        if (verified<1 || !wait(resumeFocus) || !QDir().rename(resumeSource.path(),detached)) return 241;
+        key(Qt::Key_Return);
+        const bool missing=wait([&]{return resumeFocus() && !manager->property("notice").toString().isEmpty();});
+        if (!QDir().rename(detached,resumeSource.path()) || !missing) return 242;
+        capture("MigrateMissing.png",25);
+        key(Qt::Key_Escape);
+        if (!wait([&]{return unchanged() && focused("returnToResume");})) return 243;
+        capture("MigrateStop.png",25);
+        key(Qt::Key_Escape);
+        if (!wait(resumeFocus)) return 244;
+        const auto transferClosed=[&]{
+            return watchClosed() && !ui.property("importing").toBool() && ui.property("job").isNull();
+        };
+        const auto checkReceipt=[&](int copied,int remaining){
+            ui.property("showTransfer").callWithInstance(ui,{0});
+            if (!wait([&]{return readyDialog() && receipt().isObject();})) return false;
+            if (receipt().property("verified").toInt()!=copied ||
+                receipt().property("remaining").toInt()!=remaining ||
+                receipt().property("stopped").toBool()!=(remaining>0)) return false;
+            return migrationButton("dismissMigration") && wait(transferClosed);
+        };
+        key(Qt::Key_Return);
+        if (!wait(transferClosed) || !checkReceipt(256,0)) return 240;
         observed.insert("resume-check",true);
+
+        // Make the second downloaded original disappear after review. The
+        // first file is deterministic, with no dependency on pause timing.
+        QTemporaryDir partial;
+        if (!partial.isValid()) return 245;
+        for (const auto &name:QStringList{"A.txt","B.txt"}) {
+            QFile file(partial.filePath(name));
+            if (!file.open(QIODevice::WriteOnly) || file.write("sample")!=6) return 245;
+        }
+        ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(partial.path()).toString(),"icloud-drive"});
+        if (!wait([&]{return paused() && ui.property("job").property("count").toInt()==2;}) ||
+            !QFile::remove(partial.filePath("B.txt")) || !migrationButton("confirmMigration")) return 246;
+        if (!wait([&]{return paused() && ui.property("job").property("verified").toInt()==1 &&
+            focused("confirmMigration") && !manager->property("notice").toString().isEmpty();})) return 248;
+        if (!migrationButton("dismissMigration") || !wait([&]{return focused("returnToResume");}) ||
+            !migrationButton("stopMigration") || !wait(transferClosed) || !checkReceipt(1,1)) return 249;
+        observed.insert("keep-completed",true);
     }
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (QCoreApplication::arguments().contains("--check-document-reader")) {

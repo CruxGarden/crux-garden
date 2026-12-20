@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Migrate recovery and the Garden backdrop.** Back on a paused import now opens a reversible stop choice. A failed local source check can name the relative file. [Stopped receipts](docs/adr/0107-home-cloud-review.md#local-transfer-receipts) verify a possible last unacknowledged copy. The native Files fallback had covered the forest, including behind Migrate. Fixed and visually checked in the GPU app. Use GPU screenshots to show design. Keep the installer on hold.
+
 **December 20 · Read imported originals.** Native Home now [opens PDFs and previews Office and OpenDocument text](apps/home-desktop/README.md#reading-imported-documents) offline with AI off. Still WebP joins JPEG and PNG, with HEIC/HEIF on macOS. Installed macOS builds and a headless Fedora 44 ARM64 device build passed the PDF journey. Native x86_64, TV controls and codec coverage remain open. No installer or release.
 
 **December 20 · Automatic additions.** Desktop and device Migrate can [copy new files from a trusted downloaded folder](apps/home-desktop/README.md#automatic-copies-from-a-trusted-folder) after separate consent. Review stays the default. Test with generated originals only. Provider renewal, automatic Gyro tags and actual hardware qualification remain open. Hold the installer.

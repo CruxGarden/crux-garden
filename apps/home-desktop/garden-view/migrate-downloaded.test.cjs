@@ -396,3 +396,26 @@ for (const kind of [
     },
   );
 }
+
+test('a missing reviewed original names only the relative item and retries the same inventory', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  const name = 'notes/after.txt';
+  const root = source({ 'first.txt': 'first', [name]: 'after' });
+  const original = join(root, name);
+  const away = join(root, 'away');
+  await inspect('drive-export', root);
+  fs.renameSync(original, away);
+  const halted = await send('migrate', undefined, /Restore the original/, true);
+  assert.equal(halted.migration.sourceHint, name);
+  assert.ok(!JSON.stringify(halted.migration).includes(root));
+  assert.equal((await send('read')).migration.sourceHint, undefined);
+  fs.renameSync(away, original);
+  const finished = await send('migrate');
+  assert.equal(finished.migration, null);
+  assert.equal(finished.rows.filter((r) => r.title === 'first.txt').length, 1);
+  assert.equal(finished.rows.filter((r) => r.title === 'after.txt').length, 1);
+  assert.equal(
+    (await send('transferHistory', { index: 0 })).receipt.verified,
+    2,
+  );
+});

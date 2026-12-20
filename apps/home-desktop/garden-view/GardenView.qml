@@ -601,7 +601,10 @@ Rectangle {
     }
     Item {
         parent:win.backdropParent || win
-        z:-1; anchors.fill:parent; visible:win.paintsBackdrop
+        // Atlas shares the forest behind transparent panes. Files owns an
+        // opaque fallback Rectangle, so paint over it before the controls.
+        z:win.backdropParent ? -1 : 0
+        anchors.fill:parent; visible:win.paintsBackdrop
         Forest { id:deep; rear:1 }
         ShaderEffectSource {
             id: distant

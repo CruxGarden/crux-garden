@@ -219,6 +219,16 @@ zero, so a retry never adds an already verified prefix twice. A paused job
 keeps that checkpoint. A user who ends an active transfer gets a stopped
 receipt with outstanding counts. Closing an unapproved review adds nothing.
 
+Home asks before discarding a started transfer. On Stop, only the first
+entry after the checkpoint could have been committed without a saved
+acknowledgement. Verify its local identity, placement and stored bytes
+before counting it. Retain earlier verified totals as historical evidence.
+Set `unconfirmed` on the stopped receipt if that check cannot be trusted.
+[Stopping](../../apps/home-desktop/garden-view/stop-recovery.test.cjs)
+requires neither the original drive nor an account. It never creates a
+replacement, advances a cursor or starts watching. A failed local source
+check can show the relative filename on the native retry screen only.
+
 The [SQLite transaction](../../tools/home-runtime/dropbox-page.patch)
 retires the active job together with its summary and either the provider
 cursor and outcomes or the exact-export marker, as applicable. A write

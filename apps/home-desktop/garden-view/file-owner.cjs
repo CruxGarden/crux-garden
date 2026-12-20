@@ -1535,7 +1535,7 @@ async function openFiles(
           ? msg.value?.folder
           : ((pending ?? staged)?.cloud?.provider ?? 'dropbox');
       const client = cloudClient(provider);
-      let focus, error, commands, firstNewRow;
+      let focus, error, commands, firstNewRow, sourceHint;
       try {
         const draft = proposal;
         proposal = undefined;
@@ -1778,7 +1778,15 @@ async function openFiles(
             await finish?.(complete);
           }
         } else if (msg.op === 'cancel') {
-          if (pending) await migration.settle(db, scope, pending, true);
+          if (pending)
+            await migration.stop({
+              db,
+              scope,
+              job: pending,
+              dir,
+              store,
+              service,
+            });
           if (pending || staged) migration.cleanup(dir, pending || staged);
           if (staged?.cloud) await db.removeSetting(migration.draftKey);
           pending = staged = null;
@@ -1945,6 +1953,17 @@ async function openFiles(
           focus = result.focus;
         }
       } catch (e) {
+        // Show only the reviewed relative name on this native failed attempt.
+        // Do not persist it in a receipt or attach it to browser refreshes.
+        if (
+          msg.op === 'migrate' &&
+          !msg.browser &&
+          !automatic &&
+          pending &&
+          !pending.cloud &&
+          !pending.uploaded
+        )
+          sourceHint = e.sourceHint;
         error =
           e.code === 'EEXIST'
             ? 'Choose another name. A file already exists there.'
@@ -2001,7 +2020,10 @@ async function openFiles(
         revision = randomUUID();
         paged = true;
       } else await refresh();
-      return answer(focus, error);
+      const reply = answer(focus, error);
+      if (sourceHint && reply.migration)
+        reply.migration.sourceHint = sourceHint;
+      return reply;
     }
     // The shelf and Files share this profile, scope, revision and undo history.
     // Resolve placement on every visit, including Back and Forward.

@@ -76,6 +76,20 @@ function requireResident(job, file, stat) {
 }
 
 async function checkSource(job, file, reviewing = false) {
+  try {
+    await verifySource(job, file, reviewing);
+  } catch (error) {
+    if (!reviewing && !job.cloud && !job.uploaded && file?.path) {
+      // This name is for display only. The next attempt still checks the
+      // original inventory, folder identity, residency and reviewed bytes.
+      const name = file.path.replace(/[\p{Cc}\p{Cf}]/gu, '�');
+      error.sourceHint = name.length > 240 ? '…' + name.slice(-239) : name;
+    }
+    throw error;
+  }
+}
+
+async function verifySource(job, file, reviewing) {
   const { root } = job;
   if (!file?.folders)
     throw Error('Keep completed copies and review the source again.');
@@ -994,6 +1008,7 @@ function receipt(scope, job, stopped = false, candidates) {
                 : 'Web import'
               : 'Local import',
     stopped,
+    ...(stopped && job.unconfirmed ? { unconfirmed: true } : {}),
     verified,
     verifiedBytes: job.verifiedBytes ?? 0,
     converted: job.converted ?? 0,
@@ -1111,6 +1126,114 @@ async function checkFolder(db, scope, root, destination, id) {
   throw Error('The import folder is no longer available.');
 }
 
+async function priorEntry(
+  db,
+  scope,
+  job,
+  { id, title, parent, file },
+  beyond = false,
+) {
+  const prior = await db.get(
+    'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
+    [id],
+  );
+  if (prior) {
+    const origin = JSON.parse(prior.meta || '{}')?.files;
+    const parents = await db.gardenParents(id);
+    if (
+      beyond ||
+      prior.deleted ||
+      prior.author_id !== scope.authorId ||
+      prior.home_id !== scope.homeId ||
+      prior.title !== title ||
+      prior.kind !== (file ? 'page' : 'garden') ||
+      parents.length !== 1 ||
+      parents[0].id !== parent ||
+      (file &&
+        (origin?.job !== job.job ||
+          origin.source !== file.path ||
+          origin.sha256 !== file.sha256))
+    )
+      throw Error(
+        'A migrated item changed. Review the copies before starting again.',
+      );
+  }
+  return !!prior;
+}
+
+async function verifyStored(db, store, { id, file }, service) {
+  const expected = await db.fileContentHead(id);
+  if (file.size > streamLimit) {
+    const saved = await db.lookupFileContent(
+      { cruxId: id, path: 'original', expected },
+      store,
+    );
+    if (
+      saved?.entry.fingerprint !== file.sha256 ||
+      saved.entry.size !== file.size
+    )
+      throw Error('Stored reference does not match the source.');
+    await store.verify(saved.entry, service);
+  } else {
+    const saved = await db.readFileContent(
+      { cruxId: id, path: 'original', expected },
+      store,
+    );
+    if (
+      !saved ||
+      saved.bytes.length !== file.size ||
+      createHash('sha256').update(saved.bytes).digest('hex') !== file.sha256
+    )
+      throw Error('Could not verify stored bytes.');
+  }
+}
+
+function countVerified(counts, file) {
+  counts.verified = (counts.verified ?? 0) + 1;
+  counts.verifiedBytes = (counts.verifiedBytes ?? 0) + file.size;
+  if (file.exportMime) counts.converted = (counts.converted ?? 0) + 1;
+  if (file.change?.local.edited)
+    counts.conflictsCopied = (counts.conflictsCopied ?? 0) + 1;
+}
+
+// Only the first uncheckpointed ID could have been created before a crash.
+// Pages can end early at folder boundaries. Walk the authenticated inventory
+// to that position without reading any previously checkpointed original.
+async function outstanding(job, dir, service) {
+  let offset = job.completed;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > total(job))
+    throw Error('Invalid migration checkpoint.');
+  if (offset === total(job)) return;
+  const stage = job.entries ? undefined : staging(dir, job);
+  for (const page of pages(job, stage)) {
+    if (offset < page.length) return page[offset];
+    offset -= page.length;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (service) await service();
+  }
+  throw Error('Incomplete migration inventory.');
+}
+
+// Stopping records historical verifications, never the current health of
+// the whole batch. A missing source or account must not prevent stopping.
+// Do not mutate the checkpoint if the receipt transaction fails and retries.
+async function stop({ db, scope, job, dir, store, service }) {
+  const stopped = { ...job };
+  if (!job.cloud || (job.cloud.ready && !job.cloud.sizeReview)) {
+    try {
+      const entry = await outstanding(job, dir, service);
+      if (entry?.file && (await priorEntry(db, scope, job, entry))) {
+        await verifyStored(db, store, entry, service);
+        countVerified(stopped, entry.file);
+      }
+    } catch {
+      // Keep cancellation possible if the inventory or copy is damaged.
+      stopped.unconfirmed = true;
+    }
+  }
+  await settle(db, scope, stopped, true);
+}
+
 async function transfer({
   job,
   root,
@@ -1178,10 +1301,12 @@ async function transfer({
   // Replay starts at zero. Count only files that passed read-back, never
   // directory entries, staged downloads or in-flight copies.
   const review = reviewPages.collector(db, activityOwner(scope), job);
-  let verified = 0,
-    verifiedBytes = 0,
-    converted = 0,
-    conflictsCopied = 0;
+  const counts = {
+    verified: 0,
+    verifiedBytes: 0,
+    converted: 0,
+    conflictsCopied: 0,
+  };
   // Checkpointed copies still need to exist and verify. Only the first
   // outstanding ID can have committed just before a process interruption.
   // Reopening a large job can spend minutes reading prior copies. Keep
@@ -1215,31 +1340,7 @@ async function transfer({
           }
         }
       }
-      const prior = await db.get(
-        'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
-        [id],
-      );
-      if (prior) {
-        const origin = JSON.parse(prior.meta || '{}')?.files;
-        const parents = await db.gardenParents(id);
-        if (
-          index > through ||
-          prior.deleted ||
-          prior.author_id !== scope.authorId ||
-          prior.home_id !== scope.homeId ||
-          prior.title !== title ||
-          prior.kind !== (file ? 'page' : 'garden') ||
-          parents.length !== 1 ||
-          parents[0].id !== parent ||
-          (file &&
-            (origin?.job !== job.job ||
-              origin.source !== file.path ||
-              origin.sha256 !== file.sha256))
-        )
-          throw Error(
-            'A migrated item changed. Review the copies before starting again.',
-          );
-      } else {
+      if (!(await priorEntry(db, scope, job, entry, index > through))) {
         if (index < through)
           throw Error(
             'A migrated item is missing. Review the copies before starting again.',
@@ -1328,36 +1429,10 @@ async function transfer({
         await db.createCrux(input, undefined, sourceStore);
       }
       if (file) {
-        const expected = await db.fileContentHead(id);
-        if (file.size > streamLimit) {
-          const saved = await db.lookupFileContent(
-            { cruxId: id, path: 'original', expected },
-            store,
-          );
-          if (
-            saved?.entry.fingerprint !== file.sha256 ||
-            saved.entry.size !== file.size
-          )
-            throw Error('Stored reference does not match the source.');
-          await store.verify(saved.entry, service);
-        } else {
-          const saved = await db.readFileContent(
-            { cruxId: id, path: 'original', expected },
-            store,
-          );
-          if (
-            !saved ||
-            createHash('sha256').update(saved.bytes).digest('hex') !==
-              file.sha256
-          )
-            throw Error('Could not verify stored bytes.');
-        }
+        await verifyStored(db, store, entry, service);
         const write = review?.add(id, title, parent, file.sha256);
         if (write) await write;
-        verified++;
-        verifiedBytes += file.size;
-        if (file.exportMime) converted++;
-        if (file.change?.local.edited) conflictsCopied++;
+        countVerified(counts, file);
       }
       if (index < through) {
         const next = Math.floor(((index + 1) * 100) / through);
@@ -1368,13 +1443,7 @@ async function transfer({
         continue;
       }
 
-      const checkpoint = {
-        completed: index + 1,
-        verified,
-        verifiedBytes,
-        converted,
-        conflictsCopied,
-      };
+      const checkpoint = { completed: index + 1, ...counts };
       await db.putSetting(key, JSON.stringify({ ...job, ...checkpoint }));
       Object.assign(job, checkpoint);
       progress(job.completed, total(job));
@@ -1384,7 +1453,7 @@ async function transfer({
     throw Error('Incomplete migration inventory.');
   // A crash here leaves the ordinary checkpoint in place. A replay verifies
   // those same IDs before writing the same receipt and clearing the job.
-  Object.assign(job, { verified, verifiedBytes, converted, conflictsCopied });
+  Object.assign(job, counts);
   const candidates = await review?.finish();
   if (job.cloud) await finishCloud(db, scope, dir, job, candidates);
   else {
@@ -1458,6 +1527,7 @@ module.exports = {
   finishCloud,
   history,
   settle,
+  stop,
   draftKey,
   discardDraft,
   key,

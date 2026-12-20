@@ -1226,7 +1226,10 @@ Item {
             ui.job=reply.migration || null
             if (ui.command!=="read" || !dismiss.running) ui.notice=""
             if (ui.job) {
-                if (reply.error) ui.notice=reply.error
+                if (reply.error) {
+                    ui.notice=reply.error
+                    if (review.stopping) review.chooseStop(false)
+                }
                 if (ui.visible && !review.visible && !sheet.visible) review.open()
                 return
             }
@@ -3179,33 +3182,79 @@ Item {
                     !sheet.visible && !review.visible) review.open()
             })
         }
-        onAboutToShow:contentItem.contentY=0
+        property bool stopping:false
+        readonly property Item currentBody:stopping?stopBody:reviewBody
+        function focusReview() {
+            if (!opened || !ui.job || ui.busy || ui.deviceWaiting || ui.oneDriveWaiting) return
+            const button=stopping?returnToResume:(confirmMigration.visible?confirmMigration:dismissMigration)
+            currentBody.forceLayout()
+            button.forceActiveFocus(Qt.TabFocusReason)
+            const bottom=button.mapToItem(currentBody,0,button.height).y
+            contentItem.contentY=Math.max(0,bottom-contentItem.height)
+        }
+        function chooseStop(ask) {
+            if (ui.busy || !ui.job?.started) return
+            stopping=ask
+            contentItem.contentY=0
+            Qt.callLater(focusReview)
+        }
+        function dismissJob() {
+            if (ui.job?.started) chooseStop(true)
+            else ui.apply("cancel",ui.folder,null)
+        }
+        onAboutToShow:{ stopping=false; contentItem.contentY=0 }
         function back() {
-            if (organizer.confirmPage) organizer.showScope("")
+            if (stopping) chooseStop(false)
+            else if (organizer.confirmPage) organizer.showScope("")
             else if (organizer.shown) organizer.leave()
             else if (ui.activity) close()
             else if (ui.deviceWaiting) ui.toggleDropbox()
             else if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
             else if (ui.exportReport) close()
-            else ui.apply("cancel",ui.folder,null)
+            else dismissJob()
         }
         onOpened:{
             if (ui.activity) focusReceipt()
             else if (reviewAccount.visible) reviewAccount.focusAction()
             else if (ui.reviewingOneDrive || ui.exportReport?.oneDrive) dismissMigration.forceActiveFocus(Qt.TabFocusReason)
+            else if (ui.job?.started || (ui.job && !ui.job.cloud)) focusReview()
         }
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
-        height:Math.min(ui.height-24,reviewBody.implicitHeight+44)
+        height:Math.min(ui.height-24,currentBody.implicitHeight+44)
         contentItem:Flickable {
-          contentHeight:reviewBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
+          contentHeight:review.currentBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
           Keys.onPressed:event=>{
-              if (ui.activity || ui.reviewingOneDrive || ui.exportReport?.oneDrive || (ui.dropboxDevice && ui.reviewingDropbox))
-                  ui.migrationKey(event,reviewBody,review.contentItem,()=>review.back())
+              if (ui.job || ui.activity || ui.reviewingOneDrive || ui.exportReport?.oneDrive || (ui.dropboxDevice && ui.reviewingDropbox))
+                  ui.migrationKey(event,review.currentBody,review.contentItem,()=>review.back())
           }
           C.ScrollBar.vertical:C.ScrollBar {}
           Column {
-            id:reviewBody; width:review.availableWidth
+            id:stopBody; visible:review.stopping; width:review.availableWidth; spacing:13
+            Ink {
+                width:parent.width; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
+                text:"Stop this import?"
+            }
+            Ink {
+                width:parent.width; wrapMode:Text.Wrap
+                text:(ui.job?.verified ?? 0)+" of "+(ui.job?.count ?? 0)+" files verified so far. "+
+                     "Completed copies stay in Files. To copy the rest later, you’ll need to review the source again."
+            }
+            Btn {
+                id:returnToResume; objectName:"returnToResume"
+                width:parent.width; active:true; text:"Back to review"
+                enabled:!ui.busy
+                onClicked:review.chooseStop(false)
+            }
+            Btn {
+                objectName:"stopMigration"; width:parent.width
+                text:ui.busy?"Checking copies…":"Stop import"
+                enabled:!ui.busy && !ui.offline && !!ui.job?.started
+                onClicked:ui.apply("cancel",ui.folder,null)
+            }
+          }
+          Column {
+            id:reviewBody; visible:!review.stopping; width:review.availableWidth
             spacing:13
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             SourceLabel {
@@ -3213,7 +3262,7 @@ Item {
                     (ui.reviewingOneDrive || ui.exportReport?.oneDrive ? "onedrive" : ui.reviewingDrive || ui.exportReport?.drive ? "drive" : "dropbox") : ""
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
                 text:organizer.shown?"Organize with Gyro":ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingOneDrive?"OneDrive · Crux Garden":ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
-                     ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
+                     ui.job?.started?"Import paused":ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
             }
             Column {
                 id:organizer
@@ -3664,6 +3713,7 @@ Item {
                             " This checks local files only. Keep your originals until you’ve tested a backup."
                         const r=activityBody.entry
                         if(!r) return ""
+                        if(r.unconfirmed) return "Stopped early. The last copy could not be confirmed. Keep the original and check Files before retrying."
                         if(r.stopped) return "Stopped early. Check the copies in Library before trying again."
                         if(r.more) return "More pages were available at the time of this transfer."
                         if(r.deferred) return "Review Pending exports for documents that still need attention."
@@ -3700,7 +3750,7 @@ Item {
                     "No pending exports for this "+ui.cloudName+" account."
             }
             Ink {
-                visible:!!ui.job?.incoming; width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!!ui.job?.incoming && (!ui.job?.started || !!ui.job?.cloud); width:review.availableWidth; wrapMode:Text.Wrap
                 text:{
                     const s=ui.job?.incoming
                     if(!s)return ""
@@ -3818,7 +3868,7 @@ Item {
             }
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap
-                visible:!!ui.job && (!ui.job.incoming || (!ui.job.cloud && !!ui.job.count))
+                visible:!!ui.job && !ui.job.started && (!ui.job.incoming || (!ui.job.cloud && !!ui.job.count))
                 text:(ui.job?.count||0)+(ui.job?.count===1?" file":" files")
                      +(ui.job?.previous?" in this export":" into "+(ui.job?.destination||""))
                      +(ui.job?.batches>1?" in "+ui.job.batches+" batches":"")
@@ -3826,7 +3876,7 @@ Item {
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary
                 wrapMode:Text.WrapAnywhere
-                visible:!!text && !ui.reviewIssue
+                visible:!!text && !ui.reviewIssue && !ui.job?.started
                 text:ui.job?ui.job.names.join("   ·   "):""
             }
             Ink {
@@ -3844,7 +3894,9 @@ Item {
                 }
             }
             Ink {
-                visible:!reviewBody.done && !!ui.job?.count && !ui.oversized; width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!reviewBody.done && !!ui.job?.count && !ui.oversized &&
+                        (!ui.job?.started || ui.job?.space?.required>ui.job?.space?.available)
+                width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.cloud && ui.job.space ? ui.spaceLabel(ui.job.space.required)+" required, "+ui.spaceLabel(ui.job.space.available)+" free" :
                      ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
@@ -3865,7 +3917,16 @@ Item {
                     return parts.join("   ·   ")
                 }
             }
-            Ink { visible:!!ui.job?.started && !ui.oversized; text:(ui.job?.verified || 0)+" of "+(ui.job?.count || 0)+" files verified";width:review.availableWidth }
+            Ink {
+                visible:!!ui.job?.started && !ui.oversized; width:review.availableWidth; wrapMode:Text.Wrap
+                text:(ui.job?.verified || 0)+" of "+(ui.job?.count || 0)+" files verified"+
+                     (ui.job?.destination?" in "+ui.job.destination:"")
+            }
+            Ink {
+                visible:!!ui.job?.sourceHint
+                text:"Couldn’t read “"+(ui.job?.sourceHint ?? "")+"”"
+                wrapMode:Text.WrapAnywhere; width:review.availableWidth
+            }
             Ink {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
@@ -3904,7 +3965,7 @@ Item {
                 width:review.availableWidth
             }
             Btn {
-                objectName:"confirmMigration"
+                id:confirmMigration; objectName:"confirmMigration"
                 visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && (!ui.job.cloud || ui.reviewConnected)
                 active:true; enabled:!ui.busy; width:review.availableWidth
                 text:ui.busy?"Verifying…":
@@ -3941,7 +4002,7 @@ Item {
                 id:dismissMigration; objectName:"dismissMigration"
                 visible:!organizer.shown && !ui.deviceWaiting && (!ui.reviewingOneDrive || !ui.oneDriveWaiting)
                 text:reviewBody.done?"Done":ui.oversized?"Cancel batch":ui.job?.started?"Keep completed copies":"Cancel"
-                onClicked:(ui.activity || ui.exportReport) ? review.close() : ui.apply("cancel",ui.folder,null)
+                onClicked:(ui.activity || ui.exportReport) ? review.close() : review.dismissJob()
             }
           }
         }
