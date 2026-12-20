@@ -3,6 +3,11 @@
 const http = require('node:http');
 
 class LocalError extends Error {}
+class ReplyLimit extends LocalError {
+  constructor() {
+    super('The local reply was too long. Ask for a shorter answer.');
+  }
+}
 const invalid = () =>
   new LocalError('The local server sent an invalid or incomplete reply.');
 
@@ -184,10 +189,12 @@ async function readChat(response, stop, onText) {
       Array.isArray(choice.delta) ||
       (choice.index != null && choice.index !== 0) ||
       (choice.delta.role != null && choice.delta.role !== 'assistant') ||
-      (choice.finish_reason != null && choice.finish_reason !== 'stop') ||
       choice.delta.tool_calls ||
       choice.delta.function_call
     )
+      throw invalid();
+    if (choice.finish_reason === 'length') throw new ReplyLimit();
+    if (choice.finish_reason != null && choice.finish_reason !== 'stop')
       throw invalid();
     const text = choice.delta.content;
     if (text == null || text === '') continue;
@@ -221,4 +228,4 @@ async function streamChat({ provider, model, messages, signal, onText }) {
   );
 }
 
-module.exports = { discoverModels, streamChat, chatBody, readChat };
+module.exports = { ReplyLimit, discoverModels, streamChat, chatBody, readChat };

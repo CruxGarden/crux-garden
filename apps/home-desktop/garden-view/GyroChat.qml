@@ -115,10 +115,10 @@ Item {
     function prepareLocal(index) {
         if (!deviceLocal || !settingUpLocal || !inGyro || !sheet.visible || busy) return
         const item=localInventory?.models[index]
-        if (!item?.id || !(item.installed || item.canInstall)) return
+        if (!item?.id || !(item.installed || item.recoverable || item.canInstall)) return
         preparing=item
         localProgress=null
-        if (!request({op:"prepareLocal",model:item.id,confirm:true,download:!item.installed}))
+        if (!request({op:"prepareLocal",model:item.id,confirm:true,download:!(item.installed || item.recoverable)}))
             preparing=null
         picker.contentY=0
         Qt.callLater(picker.focusSetup)
@@ -1329,8 +1329,9 @@ Item {
                             Choice {
                                 id:prepare; objectName:"gyroPrepareLocal"+localOption.index
                                 width:parent.width
-                                enabled:!!localOption.modelData.installed || !!localOption.modelData.canInstall
+                                enabled:!!localOption.modelData.installed || !!localOption.modelData.recoverable || !!localOption.modelData.canInstall
                                 text:localOption.modelData.installed ? "Use installed model" :
+                                     localOption.modelData.recoverable ? "Verify saved download" :
                                      enabled ? "Download and use" : "Unavailable on this device"
                                 Accessible.name:text+" "+localLabel.text
                                 onActiveFocusChanged:if (activeFocus) picker.showControl(prepare)
@@ -1341,7 +1342,7 @@ Item {
                     Choice {
                         id:localRetry; objectName:"gyroLocalRetry"
                         visible:!chat.busy && (!chat.localInventory ||
-                            chat.localInventory.models.some(item=>!item.installed && !item.canInstall))
+                            chat.localInventory.models.some(item=>!item.installed && !item.recoverable && !item.canInstall))
                         width:parent.width; text:chat.localInventory ? "Check again" : "Retry"
                         onActiveFocusChanged:if (activeFocus) picker.showControl(localRetry)
                         onClicked:chat.setupLocal()

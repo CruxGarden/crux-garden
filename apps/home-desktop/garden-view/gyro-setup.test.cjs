@@ -41,19 +41,19 @@ async function fixture(t, access = () => 'drafts') {
           ramBytes: 1024,
         };
       },
-      async prepare({ model: id, download, signal, onProgress }) {
+      async prepare({ model: id, download, signal, onProgress, onVerified }) {
         signal.throwIfAborted();
         activity.push(download ? 'download' : 'reuse');
         assert.equal(id, model);
         installed = true;
         onProgress({ stage: 'verify', bytes: 100, total: 100 });
-        return '/private/model.gguf';
+        await onVerified(41);
       },
     },
     createEngine: () => ({
-      async start({ path, model: id, signal }) {
+      async start({ fd, model: id, signal }) {
         signal.throwIfAborted();
-        assert.equal(path, '/private/model.gguf');
+        assert.equal(fd, 41);
         assert.equal(id, model);
         activity.push('started');
       },
@@ -173,4 +173,20 @@ test('AI Off and cancelled preparation cannot start a model, and a late completi
   assert.ok((await chat(activate)).error);
   assert.ok((await chat(connect)).error);
   assert.deepEqual(activity, ['closed']);
+});
+
+test('a recovered setup is offline only and needs a new review before retrying a download', async (t) => {
+  const { chat, activity, managedLocal } = await fixture(t);
+  const read = managedLocal.weights.inspect;
+  managedLocal.weights.inspect = async () => {
+    const info = await read();
+    Object.assign(info.models[0], { recoverable: true, canInstall: false });
+    return info;
+  };
+  await chat(inspect);
+  assert.ok((await chat(activate)).error);
+  assert.deepEqual(activity, []);
+  await chat(inspect);
+  assert.ok((await chat({ ...activate, download: false })).models);
+  assert.deepEqual(activity, ['reuse', 'started']);
 });

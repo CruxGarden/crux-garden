@@ -147,7 +147,7 @@ const unchanged = (a, b) =>
 // randomUUID() v4. Never sweep the profile or follow a link after a crash.
 const staging =
   /^\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.part$/;
-async function interrupted(root, info, signal) {
+async function interrupted(root, info, signal, saved) {
   let reclaimable = 0;
   for await (const entry of await fs.opendir(root)) {
     signal?.throwIfAborted();
@@ -155,6 +155,15 @@ async function interrupted(root, info, signal) {
     const file = path.join(root, entry.name);
     const leftover = await stat(file);
     if (leftover?.isFile() && leftover.nlink === 1n && privateOwner(leftover)) {
+      // A crash after the last write may have left a complete download.
+      // Reserve at most one candidate per size. Only a full hash can identify it.
+      const match = catalog.find(
+        (item) => BigInt(item.bytes) === leftover.size,
+      );
+      if (match && !saved.has(match.id)) {
+        saved.set(match.id, { file, info: leftover });
+        continue;
+      }
       if (signal) {
         check(same(info, await stat(root)));
         await fs.unlink(file);
@@ -178,7 +187,7 @@ async function regular(file) {
 
 // A matching size is only a hint for the menu. Reopen without following a
 // link and hash the bytes on disk every time, including after downloading.
-async function verified(file, info, entry, signal, callback) {
+async function verified(file, info, entry, signal, callback, accept) {
   if (!info || info.size !== BigInt(entry.bytes)) return false;
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
   const handle = await fs.open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
@@ -194,6 +203,7 @@ async function verified(file, info, entry, signal, callback) {
         buffer,
         0,
         Math.min(buffer.length, entry.bytes - bytes),
+        bytes,
       );
       check(bytesRead > 0);
       hash.update(buffer.subarray(0, bytesRead));
@@ -201,7 +211,10 @@ async function verified(file, info, entry, signal, callback) {
       report(bytes);
     }
     check(unchanged(info, await regular(file)));
-    return hash.digest('hex') === entry.sha256;
+    if (hash.digest('hex') !== entry.sha256) return false;
+    signal.throwIfAborted();
+    await accept(handle);
+    return true;
   } finally {
     await handle.close();
   }
@@ -223,15 +236,17 @@ function createWeights(directory) {
     }
     const info = await stat(root);
     check(!info || (info.isDirectory() && privateOwner(info)));
-    const reclaimable = info ? await interrupted(root, info, signal) : 0;
+    const saved = new Map();
+    const reclaimable = info ? await interrupted(root, info, signal, saved) : 0;
     const disk = await fs.statfs(info ? root : directory, { bigint: true });
     const freeBytes = Number(disk.bavail * disk.bsize);
-    return { root, info, freeBytes, reclaimable };
+    return { root, info, freeBytes, reclaimable, saved };
   }
 
   async function inspect() {
     try {
-      const { root, info, freeBytes, reclaimable } = await location(false);
+      const { root, info, freeBytes, reclaimable, saved } =
+        await location(false);
       const models = [];
       for (const entry of catalog) {
         const { id, name, bytes } = entry;
@@ -242,6 +257,7 @@ function createWeights(directory) {
           name,
           bytes,
           installed,
+          recoverable: !installed && saved.has(id),
           canInstall: freeBytes + reclaimable >= bytes + reserve,
         });
       }
@@ -251,7 +267,7 @@ function createWeights(directory) {
     }
   }
 
-  async function prepare({ model, download, signal, onProgress }) {
+  async function prepare({ model, download, signal, onProgress, onVerified }) {
     check(!busy, 'A model is already being prepared.');
     const entry = catalog.find((item) => item.id === model);
     check(entry, 'Choose a supported local model.');
@@ -260,16 +276,68 @@ function createWeights(directory) {
       const timeout = AbortSignal.timeout(60 * 60 * 1000);
       const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
       stop.throwIfAborted();
-      const { root, info, freeBytes } = await location(download === true, stop);
+      const { root, info, freeBytes, saved } = await location(
+        download === true,
+        stop,
+      );
       const file = path.join(root, filename(entry));
       const previous = info && (await regular(file));
-      if (await verified(file, previous, entry, stop, onProgress)) {
+      // The process gets the same open, read-only descriptor we hashed.
+      // No second path lookup to choose the worker's input.
+      async function use(handle) {
         check(same(info, await stat(root)));
-        damaged.delete(model);
         stop.throwIfAborted();
-        return file;
+        damaged.delete(model);
+        try {
+          await onVerified?.(handle.fd);
+        } catch {
+          throw new WeightError(
+            'The model was verified but could not start. Check available memory and try again.',
+          );
+        }
       }
+      if (await verified(file, previous, entry, stop, onProgress, use))
+        return file;
       if (previous) damaged.add(model);
+      async function promote(temp, staged) {
+        return verified(
+          temp,
+          staged,
+          entry,
+          stop,
+          onProgress,
+          async (handle) => {
+            check(same(info, await stat(root)));
+            const target = await regular(file);
+            check(previous ? unchanged(previous, target) : !target);
+            check(unchanged(staged, await regular(temp)));
+            stop.throwIfAborted();
+            await fs.rename(temp, file);
+            // Rename can advance ctime. Check the published identity and data.
+            const published = await regular(file);
+            check(
+              same(staged, published) &&
+                published.size === staged.size &&
+                published.mtimeNs === staged.mtimeNs,
+            );
+            await use(handle);
+          },
+        );
+      }
+      const candidate = saved.get(model);
+      if (candidate) {
+        if (await promote(candidate.file, candidate.info)) return file;
+        // A failed digest retires only that part. Cancellation leaves it for retry.
+        check(
+          same(info, await stat(root)) &&
+            unchanged(candidate.info, await regular(candidate.file)),
+        );
+        stop.throwIfAborted();
+        await fs.unlink(candidate.file);
+        throw new WeightError(
+          'The saved download failed verification. Review the download again.',
+        );
+      }
       check(
         download === true,
         previous
@@ -293,18 +361,10 @@ function createWeights(directory) {
         } finally {
           await handle.close();
         }
-        check(unchanged(staged, await regular(temp)));
         check(
-          await verified(temp, staged, entry, stop, onProgress),
+          await promote(temp, staged),
           'The downloaded model failed verification.',
         );
-        check(same(info, await stat(root)));
-        const target = await regular(file);
-        check(previous ? unchanged(previous, target) : !target);
-        check(unchanged(staged, await regular(temp)));
-        stop.throwIfAborted();
-        await fs.rename(temp, file);
-        damaged.delete(model);
         return file;
       } finally {
         if (same(info, await stat(root)) && same(staged, await stat(temp)))

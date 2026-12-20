@@ -344,6 +344,8 @@ In the upcoming OS preview, use the remote to open **Gyro → Connect AI → Set
 3. Ask Gyro a question. A local conversation stays on this device. Anyone using this Home profile can see its history. Disconnect to stop the model.
 4. On the next visit choose **Use installed model** and open **History**. Home checks the saved bytes again and can run offline. If verification fails, review the download again.
 
+If Home closed after receiving all the bytes, choose **Verify saved download**. This checks and installs the saved model offline, even when there is no room for a second copy. A corrupt download needs fresh approval to download again. Partial downloads start over. If Gyro reaches the reply limit, ask for a shorter answer in the same conversation. Home saves only completed exchanges.
+
 **AI Off** disables setup. **Local only** allows an explicit model download and keeps inference local. Cloud models require a separate decision. Ollama and LM Studio remain optional for owners who already use them.
 
 For maintainers, the [OS recipe](../../os/poc/Containerfile.deps) installs [Fedora’s llama-cpp package](https://packages.fedoraproject.org/pkgs/llama-cpp/llama-cpp/fedora-44.html). The [model catalogue](garden-view/gyro-weights.cjs) pins the [smaller](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) and [larger](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) Q4_K_M files by revision, length and SHA-256. Test actual download, inference and a cold reboot on both target architectures before making availability claims.

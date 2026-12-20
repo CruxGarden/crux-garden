@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { join, basename } = require('node:path');
 const { createHash } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { EventEmitter } = require('node:events');
@@ -326,5 +326,98 @@ test(
     assert.equal(f.requests.length, 0);
     assert.deepEqual(await fs.readdir(f.root), []);
     assert(!(await f.inspect()).models[0].canInstall);
+  },
+);
+
+test('a full staging file survives restart for a fresh offline verification even when disk space is tight', async (t) => {
+  const f = await fixture(t);
+  await fs.mkdir(f.root, { mode: 0o700 });
+  const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+  await fs.writeFile(part, bytes, { mode: 0o600 });
+  f.disk.bavail = 0n;
+  const inventory = await f.inspect();
+  const [small, large] = inventory.models;
+  assert.equal(small.installed, false);
+  assert.equal(small.recoverable, true);
+  assert.equal(small.canInstall, false);
+  assert.equal(large.recoverable, false);
+  assert(!JSON.stringify(inventory).includes('01234567'));
+  const abort = new AbortController();
+  await assert.rejects(
+    f.prepare({
+      model,
+      download: false,
+      signal: abort.signal,
+      onProgress: () => abort.abort(),
+    }),
+    /canceled/,
+  );
+  assert.deepEqual(await fs.readFile(part), bytes);
+  const events = [];
+  assert.equal(
+    await f.prepare({
+      model,
+      download: false,
+      onProgress: (e) => events.push(e.stage),
+    }),
+    f.file,
+  );
+  assert.deepEqual(events, ['verify', 'verify']);
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+  assert.deepEqual(await fs.readdir(f.root), [basename(f.file)]);
+  assert((await f.inspect()).models[0].installed);
+  assert.equal(f.requests.length, 0);
+});
+
+test('a corrupt interrupted model cannot replace an existing file or silently start a new download', async (t) => {
+  const f = await fixture(t);
+  await fs.mkdir(f.root, { mode: 0o700 });
+  await fs.writeFile(f.file, 'old', { mode: 0o600 });
+  const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+  await fs.writeFile(part, Buffer.alloc(bytes.length), { mode: 0o600 });
+  assert((await f.inspect()).models[0].recoverable);
+  await assert.rejects(
+    f.prepare({ model, download: false }),
+    /failed verification/,
+  );
+  assert.deepEqual(await fs.readFile(f.file, 'utf8'), 'old');
+  assert.equal((await f.inspect()).models[0].recoverable, false);
+  assert.equal(f.requests.length, 0);
+  f.responses.push(good());
+  await f.prepare({ model, download: true });
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+});
+
+test(
+  'launch borrows exactly the verified descriptor on install, recovery and reuse and cannot leak it',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const f = await fixture(t);
+    const io = require('node:fs');
+    const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+    f.responses.push(good());
+    for (const step of ['install', 'recover', 'reuse', 'failed-start']) {
+      if (step === 'recover') await fs.rename(f.file, part);
+      let borrowed;
+      const work = f.prepare({
+        model,
+        download: step === 'install',
+        async onVerified(fd) {
+          borrowed = fd;
+          const copy = Buffer.alloc(bytes.length);
+          assert.equal(io.readSync(fd, copy), bytes.length);
+          assert.deepEqual(copy, bytes);
+          assert.equal(io.fstatSync(fd).ino, io.statSync(f.file).ino);
+          if (step === 'failed-start') throw Error('private failure');
+        },
+      });
+      if (step === 'failed-start') {
+        await assert.rejects(work, /verified but could not start/);
+        assert((await f.inspect()).models[0].installed);
+      } else await work;
+      assert(Number.isInteger(borrowed));
+      assert.throws(() => io.fstatSync(borrowed), { code: 'EBADF' });
+    }
+    assert.equal(f.requests.length, 1);
   },
 );

@@ -26,16 +26,24 @@ const success =
 function fixture(t) {
   const folder = fs.realpathSync(fs.mkdtempSync('/tmp/engine-test-'));
   const file = path.join(folder, 'sample.gguf');
-  fs.writeFileSync(file, 'GGUF');
+  fs.writeFileSync(file, 'GGUF', { mode: 0o600 });
   const engine = createEngine();
   const state = {
     engine,
     file,
     folder,
-    start: (signal) => engine.start({ path: file, model, signal }),
+    async start(signal, alias = model) {
+      const fd = fs.openSync(file, 'r');
+      try {
+        await engine.start({ fd, model: alias, signal });
+      } finally {
+        fs.closeSync(fd);
+      }
+    },
     children: [],
     calls: [],
     auth: 401,
+    authorized: 200,
     health: () => 200,
     reply: (res) => res.end(success),
   };
@@ -68,7 +76,10 @@ function fixture(t) {
       state.calls.push(req.url);
       if (req.url === '/health') return res.writeHead(state.health()).end();
       if (req.url === '/props') {
-        assert.equal(req.headers.authorization, undefined);
+        if (req.headers.authorization) {
+          assert.equal(req.headers.authorization, 'Bearer ' + child.key);
+          return res.writeHead(state.authorized).end();
+        }
         return res.writeHead(state.auth).end();
       }
       assert.equal(req.url, '/v1/chat/completions');
@@ -127,6 +138,7 @@ test(
       '/health',
       '/health',
       '/props',
+      '/props',
       '/v1/chat/completions',
     ]);
     await Promise.all([f.engine.close(), f.engine.close()]);
@@ -152,10 +164,10 @@ test(
       'https://example.invalid/model.gguf',
     ])
       await assert.rejects(f.engine.start({ path, model }), /Could not load/);
-    await assert.rejects(
-      f.engine.start({ path: f.file, model: '--model-url' }),
-      /Could not load/,
-    );
+    await assert.rejects(f.start(undefined, '--model-url'), /Could not load/);
+    fs.chmodSync(f.file, 0o644);
+    await assert.rejects(f.start(), /Could not load/);
+    fs.chmodSync(f.file, 0o600);
     fs.writeFileSync(f.file, 'FAKE');
     await assert.rejects(f.start(), /Could not load/);
     fs.writeFileSync(f.file, 'GGUF');
@@ -235,5 +247,31 @@ test(
       assert.ok(f.children.at(-1).killed);
       assert.ok(!f.calls.includes('/other'));
     }
+  },
+);
+
+test(
+  'startup verifies the worker accepts the private key before selecting it',
+  options,
+  async (t) => {
+    const f = fixture(t);
+    f.authorized = 401;
+    await assert.rejects(f.start(), /Could not load/);
+    assert.equal(f.children[0].killed, 'SIGKILL');
+    assert.deepEqual(f.calls, ['/health', '/props', '/props']);
+  },
+);
+
+test(
+  'a generation reaching the token limit can be retried without reconnecting',
+  options,
+  async (t) => {
+    const f = fixture(t);
+    await f.start();
+    f.reply = (res) => res.end(success.replace('"stop"', '"length"'));
+    await assert.rejects(f.engine.streamChat(chat), /shorter answer/);
+    assert.equal(f.children[0].killed, undefined);
+    f.reply = (res) => res.end(success);
+    assert.equal(await f.engine.streamChat(chat), 'Blue iris');
   },
 );

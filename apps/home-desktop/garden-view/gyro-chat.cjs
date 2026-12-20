@@ -84,7 +84,7 @@ function chatSession(
         valid(job);
         // Only the local transport's sanitized messages may cross the pipe.
         throw new Notice(
-          transport === local
+          transport === local || e instanceof local.ReplyLimit
             ? e.message
             : selection?.engine
               ? 'Local AI could not reply. Disconnect and try setup again.'
@@ -497,8 +497,8 @@ function chatSession(
         option &&
           performance.now() < reviewed.until &&
           packet.confirm === true &&
-          packet.download === !option.installed &&
-          (option.installed || option.canInstall) &&
+          packet.download === !(option.installed || option.recoverable) &&
+          (option.installed || option.recoverable || option.canInstall) &&
           Object.keys(packet).every((key) =>
             ['id', 'op', 'model', 'confirm', 'provider', 'download'].includes(
               key,
@@ -517,20 +517,25 @@ function chatSession(
         emit({ progress });
       };
       try {
-        const path = await managed.weights.prepare({
+        let started = false;
+        await managed.weights.prepare({
           model,
           download: packet.download,
           signal,
           onProgress,
+          async onVerified(fd) {
+            onProgress({
+              stage: 'start',
+              bytes: option.bytes,
+              total: option.bytes,
+            });
+            valid(job);
+            await engine.start({ fd, model, signal });
+            started = true;
+          },
         });
         valid(job);
-        onProgress({
-          stage: 'start',
-          bytes: option.bytes,
-          total: option.bytes,
-        });
-        await engine.start({ path, model, signal });
-        valid(job);
+        check(started);
         selection = { provider: 'managed', models: [model], engine };
         return { models: [model], names: [option.name] };
       } catch (error) {

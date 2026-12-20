@@ -5,7 +5,7 @@ const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const { setTimeout: delay } = require('node:timers/promises');
-const { chatBody, readChat } = require('./gyro-inference.cjs');
+const { ReplyLimit, chatBody, readChat } = require('./gyro-inference.cjs');
 
 // Linux exec keeps this PID. Arm the death signal before checking the parent
 // to cover owner exit during spawn. Keep the key out of argv, env and files.
@@ -35,66 +35,65 @@ const unavailable = () =>
   new Error('The local model stopped. Disconnect and reconnect in Gyro.');
 const busy = () => new Error('The local model is already in use.');
 
-function spawnModel(path, model, socket) {
+// The weights owner lends the checked descriptor until start settles.
+// spawn duplicates it into the child, which can then use it independently.
+function spawnModel(fd, model, socket) {
   if (
     !['qwen2.5-0.5b', 'qwen2.5-1.5b'].includes(model) ||
-    typeof path !== 'string' ||
-    !path.endsWith('.gguf') ||
-    fs.realpathSync.native(path) !== path
+    !Number.isSafeInteger(fd) ||
+    fd < 3
   )
     throw unavailable();
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-  const fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-  try {
-    const magic = Buffer.alloc(4);
-    if (
-      !fs.fstatSync(fd).isFile() ||
-      fs.readSync(fd, magic, 0, 4, 0) !== 4 ||
-      magic.toString('latin1') !== 'GGUF'
-    )
-      throw unavailable();
-    return childProcess.spawn(
-      '/usr/bin/python3',
-      [
-        '-I',
-        '-S',
-        '-c',
-        launch,
-        String(process.pid),
-        '/usr/bin/llama-server',
-        '--host',
-        socket,
-        '--model',
-        '/proc/self/fd/3',
-        '--alias',
-        model,
-        '--no-webui',
-        '--no-slots',
-        '--log-disable',
-        '--no-context-shift',
-        '--parallel',
-        '1',
-        '--threads',
-        '4',
-        '--threads-http',
-        '2',
-        '--ctx-size',
-        '16384',
-        '--n-predict',
-        '1024',
-      ],
-      {
-        cwd: '/',
-        env: { LANG: 'C.UTF-8' },
-        stdio: ['pipe', 'ignore', 'ignore', fd],
-      },
-    );
-  } finally {
-    fs.closeSync(fd);
-  }
+  const magic = Buffer.alloc(4);
+  const info = fs.fstatSync(fd);
+  if (
+    !info.isFile() ||
+    info.nlink !== 1 ||
+    info.uid !== process.getuid() ||
+    info.mode & 0o077 ||
+    fs.readSync(fd, magic, 0, 4, 0) !== 4 ||
+    magic.toString('latin1') !== 'GGUF'
+  )
+    throw unavailable();
+  return childProcess.spawn(
+    '/usr/bin/python3',
+    [
+      '-I',
+      '-S',
+      '-c',
+      launch,
+      String(process.pid),
+      '/usr/bin/llama-server',
+      '--host',
+      socket,
+      '--model',
+      '/proc/self/fd/3',
+      '--alias',
+      model,
+      '--no-webui',
+      '--no-slots',
+      '--log-disable',
+      '--no-context-shift',
+      '--parallel',
+      '1',
+      '--threads',
+      '4',
+      '--threads-http',
+      '2',
+      '--ctx-size',
+      '16384',
+      '--n-predict',
+      '1024',
+    ],
+    {
+      cwd: '/',
+      env: { LANG: 'C.UTF-8' },
+      stdio: ['pipe', 'ignore', 'ignore', fd],
+    },
+  );
 }
 
-function request(run, signal, path, body) {
+function request(run, signal, path, { body, authenticate } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
@@ -103,14 +102,14 @@ function request(run, signal, path, body) {
         path,
         signal,
         method: body ? 'POST' : 'GET',
-        headers: body
-          ? {
-              Authorization: 'Bearer ' + run.key,
-              Accept: 'text/event-stream',
-              'Content-Type': 'application/json',
-              'Content-Length': Buffer.byteLength(body),
-            }
-          : { Accept: 'application/json' },
+        headers: {
+          Accept: body ? 'text/event-stream' : 'application/json',
+          ...(authenticate && { Authorization: 'Bearer ' + run.key }),
+          ...(body && {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(body),
+          }),
+        },
       },
       resolve,
     );
@@ -134,6 +133,11 @@ async function ready(run, signal) {
       const probe = await request(run, signal, '/props');
       probe.destroy();
       if (probe.statusCode !== 401) throw unavailable();
+      const authorized = await request(run, signal, '/props', {
+        authenticate: true,
+      });
+      authorized.destroy();
+      if (authorized.statusCode !== 200) throw unavailable();
       return;
     }
     if (health && health.statusCode !== 503) throw unavailable();
@@ -153,7 +157,7 @@ function createEngine() {
     return run.done;
   }
 
-  async function start({ path, model, signal }) {
+  async function start({ fd, model, signal }) {
     if (current) throw busy();
     signal?.throwIfAborted();
     let directory, run;
@@ -161,7 +165,7 @@ function createEngine() {
       directory = fs.mkdtempSync('/tmp/gyro-');
       const socket = directory + '/gyro.sock';
       const key = randomBytes(32).toString('hex');
-      const child = spawnModel(path, model, socket);
+      const child = spawnModel(fd, model, socket);
       const life = new AbortController();
       run = current = { child, life, key, socket, model, ready: false };
       run.done = new Promise((resolve) => {
@@ -219,7 +223,10 @@ function createEngine() {
     let response;
     run.busy = true;
     try {
-      response = await request(run, reading, '/v1/chat/completions', body);
+      response = await request(run, reading, '/v1/chat/completions', {
+        body,
+        authenticate: true,
+      });
       if (
         response.statusCode !== 200 ||
         response.headers['content-type']?.split(';')[0].trim() !==
@@ -229,10 +236,11 @@ function createEngine() {
       const text = await readChat(response, reading, onText);
       reading.throwIfAborted();
       return text;
-    } catch {
-      // Stop only the HTTP generation on user cancellation. A broken worker
+    } catch (error) {
+      // Cancellation and token limits end only this generation. A broken worker
       // or invalid response requires an explicit reconnect, never a fallback.
       signal?.throwIfAborted();
+      if (error instanceof ReplyLimit && !reading.aborted) throw error;
       await stop(run);
       throw unavailable();
     } finally {
