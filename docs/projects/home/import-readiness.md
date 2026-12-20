@@ -338,6 +338,36 @@ CPU covers Qt and children during search. Peak is simultaneous resident memory. 
 
 **First edit in a new process.** A follow-up with the same warm indexes and no other test process measured two swaps for the very first `First light type:file` edit. At 100K the first 24 matches appeared in 42.33 ms and the exact count in 91.55 ms. At 1M the first 24 appeared in 53.81 ms and the total of 90,000 in 168.57 ms. Qt and children used 19.5% of one core during the 1M search run and peaked at 343 MiB. The maximum of 1,211 frame intervals was 13.97 ms. Repeat on focused modest hardware.
 
+### Sparse title and extension searches
+
+December 19, M3 Pro. A [separate test copy](../../../apps/home-desktop/tests/scale-atlas.py) with `--rare` renames two entries with a PDF extension, 33 late entries with a C extension and 900 entries per tree with an H extension. Only one PDF name matches After rain. These are synthetic display names on the shared import fixture. This measures navigation and makes no claim about document reading.
+
+The [owner probe](../../../apps/home-desktop/tests/atlas-scale.cjs) used `--first-rows --sparse-search` under Node without JIT, with both index and titles ready for these queries. Each column is one timed lookup in ms. The earlier owner and updated owner ran against the same files in sequence. Cache state, background tests and scheduling vary. Use these single samples as examples of query cost.
+
+| Query | 100K before | 100K now | 1M before | 1M now |
+| --- | ---: | ---: | ---: | ---: |
+| After rain type:pdf | 4.21 | 1.17 | 35.35 | 1.57 |
+| After rain type:zip | 2.68 | 0.25 | 35.88 | 0.22 |
+| First light type:csv | 4.27 | 1.74 | 38.67 | 12.34 |
+| txt type:csv | 10.29 | 1.94 | 111.34 | 17.30 |
+| txt type:x | 8.86 | 0.23 | 110.33 | 0.25 |
+| After rain type:txt, first 24 | 0.29 | 0.41 | 0.41 | 0.51 |
+
+On reopening the 1M copy the owner opened in 112.84 ms, served Home in 1.50 ms and returned the first branch in 1.16 ms. The PDF lookup used 1.57 CPU ms. The matching Files shelf fell from 37.16 to 2.53 ms. The common TXT query still took 45.40 ms for a separate exact query and 53.01 ms to build the complete ordered Files results. Owner peak RSS reached 139 MiB through these checks.
+
+**Cancellation and return.** For `First light type:h` at 1M, the [owner](../../../apps/home-desktop/garden-view/atlas-pages.cjs) confirmed zero matches across four calls. The slowest took 11.80 ms. All four with interleaved Home requests took 46.29 ms. The other pane advanced independently after replacing a pending search. The 33 late C names returned a first page in 0.93 ms. Next and anchor lookup agreed on the final nine. The probe also checks an unrelated Files anchor, a scoped miss, access through an existing placement and return after replacing both pane results.
+
+**Desktop trial.** The [installed Release check](../../../apps/home-desktop/tests/AtlasImport.h) used a locked, inactive 1920 × 1080 window on the M3 Pro, with concurrent builds and offscreen tests. AI was off. External IP was blocked. The monitor sampled the app and its children from outside the sandbox. Search times include the field debounce and wait for a synchronized window swap. Empty results wait for an exact zero. The 1M case first interrupted a search before it returned a row, then verified the replacement result and keyboard focus.
+
+| Files | PDF row | Missing ZIP | First light without CSV | Late C page | Exact 33 | Peak RSS | Search CPU, one core |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | 53 ms | 45 ms | 48 ms | 49 ms | 98 ms | 331 MiB | 13.4% |
+| 1M | 62 ms | 48 ms | 133 ms | 46 ms | 86 ms | 338 MiB | 21.7% |
+
+Three repeats at 1M after the other checks finished showed the PDF in 45–46 ms and ruled out a CSV match in 56–64 ms. The late C page took 45–58 ms with the exact total at 86–98 ms. In the separate broad `First light type:file` regression the first page took 44 ms and the exact total took 900 ms. On a quieter repeat these took 52 ms and 149 ms. A fast first page can still mask slow counting.
+
+Neither short run recorded a swap gap above 16.67 ms across 113 and 185 intervals respectively. The 1M miss exceeded 100 ms despite the steady swap cadence. The device still needs testing with an active window and on modest hardware. A separate owner test puts two indistinguishable names far apart. The second pane must retain the earlier identity privately while the first pane changes query and then return both IDs in order.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

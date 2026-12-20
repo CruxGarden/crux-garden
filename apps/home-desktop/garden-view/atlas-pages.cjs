@@ -5,11 +5,14 @@ const {
   advanced,
   contentSearch,
   fileKind,
-  filters,
+  indexedFilters,
+  originals,
+  suffix,
   searchTables,
 } = require('./library-search.cjs');
 const { searchRange, visitAnchors, pageOf } = require('./map-window.cjs');
 const pageSize = 24;
+const searchRangeSize = 131072;
 const budget = 144;
 const offsetOf = (offset, total) =>
   Number.isSafeInteger(offset) && offset >= 0 && offset < total ? offset : 0;
@@ -29,12 +32,6 @@ async function atlasPages(
   const { authorId, homeId } = scope;
   const run = (sql, args = []) => db.run(sql, args);
   const builtins = [...shell.builtins.values()];
-  // The suffix includes the dot and one extra character beyond the
-  // 24-character grammar limit. A longer extension cannot match a prefix.
-  // Only original files in the authorized projection enter this index.
-  const suffix =
-    "lower(substr(title,length(rtrim(title,'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))";
-  const originals = 'version=0 AND original=1';
   const cache = await prepareCache(
     db,
     persistent,
@@ -551,6 +548,7 @@ async function atlasPages(
   // a client that stops asking. Never trust a client-supplied partial total.
   const counting = new Map();
   const pendingPages = new Map();
+  const locating = new Map();
   const titleQuery = (q) =>
     !advanced(q) && !q.startsWith('#') && Array.from(q).length >= 3;
   const titleArgs = (q) => ['"' + q.replaceAll('"', '""') + '"'];
@@ -570,7 +568,7 @@ async function atlasPages(
     const type = await originalFilter(q, quick);
     if (type) return { ...type, seq: 'seq', matchFields: ['type'] };
     if (!advanced(q)) return;
-    const plan = filters(q);
+    const plan = await indexedFilters(db, q);
     if (plan.titleFiles)
       return { ...plan, total: totals.get(q), indexedTitle: true };
   }
@@ -588,6 +586,17 @@ async function atlasPages(
       const progress = await ready(q);
       if (progress) return { query, progress };
     }
+    if (filter.rare) {
+      counting.delete(pane);
+      return {
+        query,
+        total: await matchCount(
+          q,
+          `SELECT count(*) total FROM ${source} WHERE ${where}`,
+          args,
+        ),
+      };
+    }
     // A sparse query needs a bound on the sequence range as well as
     // the number of matches. No OFFSET scan of earlier matches.
     const prior = counting.get(pane);
@@ -596,7 +605,7 @@ async function atlasPages(
     const end = persistent
       ? last
       : (await db.get('SELECT coalesce(max(seq),0) n FROM atlas_nodes')).n;
-    const stop = Math.min(cursor.done + 131072, end);
+    const stop = Math.min(cursor.done + searchRangeSize, end);
     // JS numbers bind as REAL. FTS5 needs integer bounds to seek to
     // the slice instead of visiting the entire posting list each time.
     const { n, tip } = await db.get(
@@ -628,6 +637,8 @@ async function atlasPages(
     const q = query.trim().toLowerCase();
     const pane = secondPane === true;
     const prior = pendingPages.get(pane);
+    const scan = locating.get(pane);
+    locating.delete(pane);
     const adjacent =
       offset > 0 &&
       prior?.q === q &&
@@ -646,34 +657,92 @@ async function atlasPages(
     const progress = indexedTitle && (await ready(q));
     if (progress && !quick)
       return { query, start: 0, total: 0, items: [], progress };
-    const readPage = (size, skip, reverse = false, boundary, pending = false) =>
+    const readPage = (
+      size,
+      { skip = 0, reverse = false, boundary, pending = false, stop },
+    ) =>
       db.all(
         `SELECT ${pending ? 'a.seq,' : ''}a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
        FROM (SELECT ${seq} AS hit FROM ${source} WHERE ${where}
          ${boundary === undefined ? '' : `AND ${seq}${reverse ? '<' : '>'}CAST(? AS INTEGER)`}
+         ${stop === undefined ? '' : `AND ${seq}<=CAST(? AS INTEGER)`}
          ORDER BY ${seq} ${reverse ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?) h
        CROSS JOIN atlas_nodes a ON a.seq=h.hit
        LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent
        ORDER BY a.seq`,
-        [...args, ...(boundary === undefined ? [] : [boundary]), size, skip],
+        [
+          ...args,
+          ...(boundary === undefined ? [] : [boundary]),
+          ...(stop === undefined ? [] : [stop]),
+          size,
+          skip,
+        ],
       );
     // The title index grows in sequence order. A page with one more
     // match is stable. Seek from the owner's previous page in this pane
     // without counting or scanning through all earlier matches.
-    if (quick && filter.total === undefined) {
+    // Only one-character extensions lack a suffix trigram. Repeatedly
+    // restarting a multi-term FTS intersection for each range is slower
+    // than seeking it once, especially when its posting lists never meet.
+    const sparse =
+      persistent &&
+      filter.extension?.length === 1 &&
+      !filter.rare &&
+      last > searchRangeSize;
+    if (
+      quick &&
+      (filter.total === undefined || (sparse && !offset && filter.total))
+    ) {
       const start = offset || 0;
       const reverse = start > 0 && start < prior.start;
       const boundary = start ? (reverse ? prior.first : prior.last) : undefined;
-      const rows = await readPage(
-        reverse ? pageSize : pageSize + 1,
-        0,
-        reverse,
-        boundary,
-        true,
-      );
+      let rows;
+      if (sparse && !reverse) {
+        // LIMIT bounds matches, not the work to find them. Search only
+        // indexed ranges. Leave at most one partial page per pane and let
+        // Qt decide whether to continue or issue a different request.
+        const cursor =
+          scan?.q === q && scan.start === start
+            ? scan
+            : { q, start, done: boundary ?? 0, rows: [] };
+        rows = cursor.rows;
+        const target = Math.min(pageSize + 1, filter.total ?? Infinity);
+        const began = performance.now();
+        const end = Math.min(through, cursor.done + 4 * searchRangeSize);
+        while (cursor.done < end && rows.length < target) {
+          const stop = Math.min(cursor.done + searchRangeSize, end);
+          rows.push(
+            ...(await readPage(target - rows.length, {
+              boundary: cursor.done,
+              pending: true,
+              stop,
+            })),
+          );
+          cursor.done = stop;
+          if (performance.now() - began >= 10) break;
+        }
+        if (rows.length < target && cursor.done < last) {
+          locating.set(pane, cursor);
+          return {
+            query,
+            start,
+            total: 0,
+            items: [],
+            progress: { done: cursor.done, total: last },
+          };
+        }
+      } else {
+        rows = await readPage(reverse ? pageSize : pageSize + 1, {
+          reverse,
+          boundary,
+          pending: true,
+        });
+      }
       const items = rows
         .slice(0, pageSize)
         .map(({ id, title, group }) => ({ id, title, group }));
+      if (filter.total !== undefined)
+        return { query, start, items, matchFields, total: filter.total };
       // Going back, the page we came from is the lookahead.
       if (reverse || rows.length > pageSize) {
         pendingPages.set(pane, {
@@ -708,8 +777,8 @@ async function atlasPages(
       // matches the filter on this revision.
       const hit = await db.get(
         `SELECT ${seq} AS seq FROM ${source}
-        WHERE ${seq}=(SELECT seq FROM atlas_nodes WHERE id=?) AND ${where}`,
-        [id, ...args],
+        WHERE ${where} AND ${seq}=(SELECT seq FROM atlas_nodes WHERE id=?)`,
+        [...args, id],
       );
       if (!hit) return;
       const reverse = hit.seq > last / 2;
@@ -723,7 +792,10 @@ async function atlasPages(
     const size = Math.min(pageSize, total - start);
     const tail = total - start - size;
     const reverse = tail < start;
-    const items = await readPage(size, reverse ? tail : start, reverse);
+    const items = await readPage(size, {
+      skip: reverse ? tail : start,
+      reverse,
+    });
     return { query, start, total, items, matchFields };
   }
   const searches = new Map();
@@ -881,6 +953,7 @@ async function atlasPages(
     totals.clear();
     counting.clear();
     pendingPages.clear();
+    locating.clear();
   }
   async function forgetSearches() {
     clearSearches();

@@ -97,6 +97,44 @@ def grow(trial, copies):
             print(n + 100000, 'file records', path.stat().st_size, 'database bytes', flush=True)
 
 
+def rare(trial):
+    """Give a few late files synthetic extensions without changing any bytes."""
+    home = trial / 'Home-v1'
+    path = home / 'files.db'
+    require(trial.name.startswith('Garden-Trial-') and not home.is_symlink()
+            and not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1
+            and (trial / '.scale-atlas').read_text() == 'Expeditions 100K\n',
+            'Expected a disposable scale copy')
+    require(not (home / 'owner.lock').exists(), 'Close the trial first')
+    with sqlite3.connect(path, timeout=0) as db:
+        db.execute('BEGIN EXCLUSIVE')
+        require(not db.execute("SELECT 1 FROM cruxes WHERE title LIKE '%.pdf' LIMIT 1").fetchone(),
+                'Expected no PDF titles before this test')
+        db.execute("""UPDATE cruxes SET title='After rain 9.pdf' WHERE rowid=(
+            SELECT max(rowid) FROM cruxes WHERE title='After rain 9.txt'
+        )""")
+        require(db.execute('SELECT changes()').fetchone()[0] == 1, 'Missing test title')
+        # A second PDF elsewhere makes the owner check the title and
+        # anchor identity as well as the suffix.
+        db.execute("""UPDATE cruxes SET title='Shelter 4.pdf' WHERE rowid=(
+            SELECT min(rowid) FROM cruxes WHERE title='Shelter 4.txt'
+        )""")
+        require(db.execute('SELECT changes()').fetchone()[0] == 1, 'Missing early title')
+        # Exercise two suffixes too short for trigrams. One has a late
+        # second page. The other spans the library for cancellation tests.
+        db.execute("""UPDATE cruxes SET title=substr(title,1,length(title)-3)||'c'
+            WHERE rowid IN (SELECT rowid FROM cruxes WHERE title LIKE 'Last light %.txt'
+                            ORDER BY rowid DESC LIMIT 33)""")
+        require(db.execute('SELECT changes()').fetchone()[0] == 33, 'Missing late titles')
+        db.execute("UPDATE cruxes SET title='Shelter 2.h' WHERE title='Shelter 2.txt'")
+        require(db.execute('SELECT changes()').fetchone()[0] >= 900, 'Missing distributed titles')
+        db.execute("""UPDATE cruxes SET title='Range marker.h' WHERE rowid IN (
+            SELECT min(rowid) FROM cruxes WHERE title='Shelter 2.h'
+            UNION ALL SELECT max(rowid) FROM cruxes WHERE title='Shelter 2.h'
+        )""")
+        require(db.execute('SELECT changes()').fetchone()[0] == 2, 'Missing separated titles')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
@@ -104,8 +142,11 @@ if __name__ == '__main__':
     mode.add_argument('--create-in', type=Path)
     mode.add_argument('--files', type=int, choices=[100000, 200000, 400000, 800000, 1000000, 1600000,
                                                        3200000, 6400000, 10000000])
+    mode.add_argument('--rare', action='store_true', help='Seed late display names after growing')
     args = parser.parse_args()
     if args.create_in:
         print(create(args.trial.resolve(), args.create_in.resolve()))
+    elif args.rare:
+        rare(args.trial.resolve())
     else:
         grow(args.trial.resolve(), args.files // 100000)

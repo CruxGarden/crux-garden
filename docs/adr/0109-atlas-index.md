@@ -48,6 +48,14 @@ Extend early pages to an unscoped literal title of at least three characters com
 
 For a global title and original type in default Files order, ensure the owner has populated the full hit list for this query before every page read. An intervening Atlas request may have replaced that list. Its positions already give the shelf order because these matches exclude system entries and versions. Look up anchors by identity and read only the requested positions. Keep the separate Files ordering step for sorted and customized shelves. This saves a second copy of every matching identifier and parent. Files still pays for full result construction on a new query. See the [measurements](../projects/home/import-readiness.md#paging-title-and-type-matches).
 
+## Sparse title and extension searches
+
+Use the same [search plan](../../apps/home-desktop/garden-view/library-search.cjs) in the paged Atlas query and the owner that fills Files hit tables. For an original type with a suffix and a literal title of at least three characters, intersect the two quoted phrases in FTS5 when the dot and extension form a trigram. Keep the final escaped suffix comparison. A title like `lake.csv.txt` must never match `lake type:csv`. Preserve the file role, membership, scope and sequence order throughout.
+
+Probe at most 65 entries in the authorized suffix index. An empty probe rules out the query. Up to 64 matches can use individual rowid lookups, or one bounded rowid range when their sequence span is below 16,384. One request also suffices to count these results. These limits choose a plan and never truncate an answer. No new persisted index is required.
+
+For more common one-character extensions, the dot and suffix are too short for FTS5. In a large persistent Atlas, a forward quick page can stop between ranges of 131,072 sequence numbers. Check elapsed time after each statement and yield at 10 ms or four ranges, whichever comes first. A single statement can run longer. Save only a partial page and the last searched sequence for each pane. Return progress until a complete page with lookahead or the true end is available. A replacement query discards the partial page. A revision change or the end of a private session clears both. Anchor restoration, scoped queries and full Files results still use their own complete ordering. See the [owner and Qt trials](../projects/home/import-readiness.md#sparse-title-and-extension-searches).
+
 ## Trade-offs
 
 This spends disk space to avoid repeated CPU and I/O. Building an index still blocks dependent operations. UUID sorting and whole-table checks can delay even independent reads. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.

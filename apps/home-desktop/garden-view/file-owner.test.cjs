@@ -1531,6 +1531,35 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   assert.equal((await page('Hidden type:csv')).total, 0);
   assert.equal((await page('Note.csv type:file')).total, 0);
   assert.equal((await page('Subfolder.csv type:file')).total, 0);
+  // Separators, case and literal wildcards still apply after a suffix
+  // probe. A token inside a filename cannot stand in for its extension.
+  for (const [term, title] of [
+    ['one type:a-b', 'One.A-b'],
+    ['test type:7', 'test.7'],
+    ['岩.℗ type:a_b', '岩.℗.a_b'],
+    ['file.csv type:txt', 'file.csv.txt'],
+    ['type:.' + max + ' two', 'two.' + max],
+  ]) {
+    const found = await next(term, 0, true);
+    assert.equal(found.total, 1, term);
+    assert.equal(found.items[0].title, title, term);
+    const id = found.items[0].id;
+    assert.deepEqual((await page(term, 0, [lost, id])).items, found.items);
+    assert.deepEqual((await list({ query: term })).shelf.ids, [id]);
+    assert.equal((await page(term, 0, [], hidden)).total, 0);
+  }
+  for (const term of [
+    'file.csv type:csv',
+    'type:csv type:txt row',
+    'Title type:a_b',
+    'subfolder type:csv',
+    'note type:csv',
+    'hidden type:csv',
+    'file" OR "row type:csv',
+  ]) {
+    assert.equal((await next(term, 0, false)).total, 0, term);
+    assert.equal((await list({ query: term })).shelf.total, 0, term);
+  }
   assert.deepEqual((await list({ query })).shelf.ids, csv.slice(0, 96));
   // Force both Atlas rails to replace their hit tables. Files must still
   // resolve the anchor in its own result set and preserve the late page.

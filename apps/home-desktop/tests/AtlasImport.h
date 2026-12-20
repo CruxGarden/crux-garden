@@ -32,7 +32,7 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     const bool compound=QCoreApplication::arguments().contains("--atlas-compound-frames");
     const auto sample=[&](QString term,int expected, bool firstPage=false) {
         if (compound) term+=" type:file";
-        const auto reason=compound?"Title + type":term.startsWith("type:")?"Type":"Title";
+        const auto reason=(compound || term.contains(" type:"))?"Title + type":term.startsWith("type:")?"Type":"Title";
         double model=-1;
         const auto ms=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double elapsed) {
             const auto hits=map.property("hits");
@@ -52,6 +52,51 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         qInfo()<<"Atlas search"<<term<<"model ms"<<model<<"swap ms"<<ms;
         return ms;
     };
+    if (QCoreApplication::arguments().contains("--atlas-sparse-frames")) {
+        // A progress reply must not look like a confirmed empty result.
+        // On a large trial, replace the pending query before it emits a row.
+        if (copies>=10) {
+            field->setProperty("text","txt type:h");
+            QElapsedTimer wait;
+            wait.start();
+            while (!map.property("hits").property("progress").isObject() && wait.elapsed()<3000) spin(2);
+            const auto pending=map.property("hits");
+            if (!pending.property("progress").isObject() ||
+                pending.property("items").property("length").toInt()!=0) return 119;
+        }
+        if (!sample("After rain type:pdf",1)) return 120;
+        spin(200);
+        const auto result=map.property("hits");
+        if (result.property("items").property(0).property("title").toString()!="After rain 9.pdf" ||
+            !field->hasActiveFocus()) return 121;
+        for (const auto &term:{QStringLiteral("After rain type:zip"),QStringLiteral("First light type:csv"),
+                              QStringLiteral("txt type:csv"),QStringLiteral("txt type:x")}) {
+            const auto empty=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double) {
+                const auto hits=map.property("hits");
+                return hits.property("query").toString()==term && hits.property("progress").isUndefined() &&
+                    hits.property("total").isNumber() && hits.property("total").toInt()==0 &&
+                    hits.property("items").property("length").toInt()==0 &&
+                    map.property("matchReason").toString()=="Title + type";
+            });
+            if (!empty) return 122;
+            qInfo()<<"Atlas confirmed empty"<<term<<"swap ms"<<empty;
+            spin(100);
+        }
+        QElapsedTimer started;
+        started.start();
+        const auto first=sample("Last light type:c",33,true);
+        if (!first) return 123;
+        const auto elapsed=started.nsecsElapsed()/1.e6;
+        const auto rest=frames.timeToSwap([]{},[&](double) {
+            const auto hits=map.property("hits");
+            return hits.property("query").toString()=="Last light type:c" &&
+                !hits.property("counting").toBool() && hits.property("total").toInt()==33;
+        });
+        if (!rest || !field->hasActiveFocus()) return 124;
+        qInfo()<<"Late suffix first page ms"<<first<<"exact swap ms"<<elapsed+rest;
+        qInfo()<<"Search end active"<<window->isActive()<<"exposed"<<window->isExposed();
+        return frames.report("Sparse search")?0:125;
+    }
     // An empty result cannot measure time to a useful row. Both filters
     // have deterministic, nonempty results at every supported scale.
     const bool filters=QCoreApplication::arguments().contains("--atlas-filter-frames");
@@ -496,6 +541,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     if(!visit("Library") || !visit("Expeditions")) return 113;
     if (QCoreApplication::arguments().contains("--atlas-search-frames") ||
         QCoreApplication::arguments().contains("--atlas-compound-frames") ||
+        QCoreApplication::arguments().contains("--atlas-sparse-frames") ||
         QCoreApplication::arguments().contains("--atlas-filter-frames")) {
         if (QCoreApplication::arguments().contains("--atlas-search-delay")) spin(35000);
         return checkAtlasSearchFrames(window,map,copies,spin);

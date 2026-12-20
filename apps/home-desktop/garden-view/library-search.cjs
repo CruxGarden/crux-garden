@@ -13,6 +13,13 @@ const modified =
   "coalesce(n.modified,(SELECT unixepoch(updated, 'subsec')*1000 FROM cruxes WHERE id=n.id))";
 const midnight = (day) => Date.parse(day + 'T00:00:00');
 
+// The suffix includes the dot and one extra character beyond the
+// 24-character grammar limit. A longer extension cannot match a prefix.
+// Only original files in the authorized projection enter this index.
+const suffix =
+  "lower(substr(title,length(rtrim(title,'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))";
+const originals = 'version=0 AND original=1';
+
 function fileKind(value) {
   const kind = value.replace(/^\./, '');
   return /^[a-z0-9_-]{1,24}$/.test(kind) ? kind : undefined;
@@ -35,6 +42,7 @@ function filters(query) {
     if (!body) return { hint: 'Enter words after text:' };
   }
   const title = [];
+  let extension;
   for (const part of query.split(/\s+/)) {
     if (!part) continue;
     if (part.startsWith('#')) {
@@ -54,6 +62,7 @@ function filters(query) {
         // LIKE folds ASCII case. The grammar allows a literal underscore.
         conditions.push("n.title LIKE ? ESCAPE '!'", original);
         args.push('%.' + kind.replaceAll('_', '!_'));
+        extension = kind;
       } else return { hint: 'Try type:note, type:folder or type:pdf' };
     } else if (part.startsWith('year:')) {
       const year = part.slice(5);
@@ -95,7 +104,16 @@ function filters(query) {
           ? 'atlas_names MATCH ?'
           : 'n.seq IN (SELECT rowid FROM atlas_names WHERE atlas_names MATCH ?)',
       );
-      args.push('"' + phrase.replaceAll('"', '""') + '"');
+      // Intersect the two literal phrases before visiting matching rows.
+      // The trigram tokenizer needs at least three characters including
+      // the dot. LIKE above still requires the suffix at the very end.
+      const narrow = titleFiles && extension?.length >= 2;
+      args.push(
+        '"' +
+          phrase.replaceAll('"', '""') +
+          '"' +
+          (narrow ? ' AND ".' + extension + '"' : ''),
+      );
     } else {
       conditions.push('instr(lower(n.title),?)>0');
       args.push(phrase);
@@ -119,7 +137,40 @@ function filters(query) {
       : 'atlas_nodes n',
     seq: titleFiles ? 'atlas_names.rowid' : 'n.seq',
     titleFiles,
+    extension,
   };
+}
+
+// A rare extension can turn even an extremely common title into a handful
+// of point lookups. Bound the index probe and keep matches in SQLite. The
+// title, role, literal suffix and any scope still apply to every candidate.
+async function indexedFilters(db, query) {
+  const plan = filters(query);
+  if (!plan.titleFiles || !plan.extension) return plan;
+  const probe = `SELECT seq FROM atlas_nodes INDEXED BY atlas_suffix
+    WHERE ${originals} AND ${suffix}=?`;
+  const ext = '.' + plan.extension;
+  const { n, lo, hi } = await db.get(
+    `SELECT count(*) n,min(seq) lo,max(seq) hi FROM (${probe} LIMIT 65)`,
+    [ext],
+  );
+  if (n > 64) return plan;
+  plan.rare = true;
+  if (!n) {
+    plan.where += ' AND 0';
+  } else if (hi - lo < 16384) {
+    // One FTS seek for a group of files imported together. Repeating
+    // a trigram lookup for each adjacent row can cost more than a scan.
+    plan.where +=
+      ' AND atlas_names.rowid BETWEEN CAST(? AS INTEGER) AND CAST(? AS INTEGER)';
+    plan.args.push(lo, hi);
+  } else {
+    plan.source = `(${probe}) few CROSS JOIN atlas_names ON atlas_names.rowid=few.seq
+      CROSS JOIN atlas_nodes n ON n.seq=few.seq`;
+    plan.args.unshift(ext);
+    plan.seq = 'few.seq';
+  }
+  return plan;
 }
 
 // Only select from fixed internal names. A second pane shares verified
@@ -138,7 +189,7 @@ function contentSearch(db, manifest) {
   async function begin(query, scoped = false, secondPane = false) {
     const { results, candidates } = searchTables(secondPane);
     const { where, args, body, hint, matchFields, source, seq } =
-      filters(query);
+      await indexedFilters(db, query);
     if (hint) return { hint, total: 0 };
     // Restrict candidates before inspecting any content or reporting progress.
     const scope = scoped ? ' AND n.parent IN temp.atlas_folders' : '';
@@ -269,4 +320,13 @@ function contentSearch(db, manifest) {
   }
   return { begin, step, forget };
 }
-module.exports = { advanced, fileKind, contentSearch, filters, searchTables };
+module.exports = {
+  indexedFilters,
+  originals,
+  suffix,
+  advanced,
+  fileKind,
+  contentSearch,
+  filters,
+  searchTables,
+};

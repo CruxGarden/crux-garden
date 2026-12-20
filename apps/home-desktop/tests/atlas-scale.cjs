@@ -268,6 +268,141 @@ async function run() {
         assert.deepEqual(returned, shelf);
       }
     }
+    if (process.argv.includes('--sparse-search')) {
+      // --rare changes display names on a separate scale copy. The last
+      // tree holds the matching PDF and all 33 .c names, far from the start.
+      const request = (query, secondPane = false) =>
+        map({ query, firstRows: true, secondPane });
+      if (count >= 1000000) {
+        const pending = await request('txt type:h');
+        assert.ok(pending.hits.progress);
+        assert.deepEqual(pending.hits.items, []);
+        const other = await request('Range marker type:h', true);
+        assert.ok(other.hits.progress);
+        assert.deepEqual(other.hits.items, []);
+        const replacement = await request('Specimen 9999 type:txt');
+        assert.equal(replacement.hits.total, 1);
+        assert.equal(replacement.hits.items[0].id, leaf.id);
+        // Do not expose an incomplete page. The first hit has already
+        // passed, and its ID must survive the other pane changing query.
+        let continued = other;
+        while (continued.hits.progress) {
+          const done = continued.hits.progress.done;
+          continued = await request('Range marker type:h', true);
+          if (continued.hits.progress) {
+            assert.ok(continued.hits.progress.done > done);
+            assert.deepEqual(continued.hits.items, []);
+          }
+        }
+        assert.equal(continued.hits.total, 2);
+        assert.equal(
+          new Set(continued.hits.items.map((row) => row.id)).size,
+          2,
+        );
+        const markers = await map({
+          query: 'Range marker type:h',
+          secondPane: true,
+        });
+        assert.deepEqual(continued.hits.items, markers.hits.items);
+        const restarted = await request('txt type:h');
+        assert.ok(restarted.hits.progress.done <= 524288);
+      }
+      for (const [label, query, total] of [
+        ['rare', 'After rain type:pdf', 1],
+        ['absent', 'After rain type:zip', 0],
+        ['common-miss', 'First light type:csv', 0],
+        ['heavy-miss', 'txt type:csv', 0],
+        ['short', 'txt type:x', 0],
+        ['late', 'Last light type:c', 33],
+        ['distributed', 'First light type:h', 0],
+        ['partial', 'Range marker type:h', 2],
+        ['common-hit', 'After rain type:txt', 4500 * copies - 1],
+      ]) {
+        let steps = 0,
+          worst = 0,
+          done = 0;
+        const first = await bench('sparse-' + label, 1, async () => {
+          for (;;) {
+            const before = performance.now();
+            const page = await request(query);
+            worst = Math.max(worst, performance.now() - before);
+            steps++;
+            if (!page.hits.progress) return page;
+            const progress = page.hits.progress;
+            assert.ok(
+              progress.done > done &&
+                progress.done - done <= 524288 &&
+                progress.done < progress.total,
+            );
+            assert.deepEqual(page.hits.items, []);
+            done = progress.done;
+            const route = await owner.navigate({ op: 'open', v: 1, id: 24 });
+            assert.equal(route.result.role, 'home');
+          }
+        });
+        if (label === 'distributed' && count >= 1000000) assert.ok(steps > 1);
+        const { hits } = first;
+        assert.equal(hits.items.length, Math.min(24, total));
+        if (total === 1) assert.equal(hits.items[0].title, 'After rain 9.pdf');
+        if (total <= 24) assert.equal(hits.total, total);
+        console.log(
+          JSON.stringify({
+            name: 'sparse-steps-' + label,
+            steps,
+            maxMs: +worst.toFixed(2),
+          }),
+        );
+        if (label === 'late') {
+          const second = await map({ query, firstRows: true, offset: 24 });
+          assert.equal(second.hits.total, 33);
+          assert.equal(second.hits.items.length, 9);
+          const anchor = second.hits.items.at(-1).id;
+          assert.deepEqual(
+            (await map({ query, anchors: [leaf.id, anchor] })).hits,
+            second.hits,
+          );
+        }
+        const exact = await bench('sparse-exact-' + label, 1, () =>
+          map({ query }),
+        );
+        assert.equal(exact.hits.total, total);
+        assert.deepEqual(hits.items, exact.hits.items);
+        const files = await bench(
+          'sparse-files-' + label,
+          1,
+          async () =>
+            (
+              await owner.request({
+                op: 'read',
+                windowed: true,
+                revision: home.revision,
+                shelf: { id: wide.id, query },
+              })
+            ).shelf,
+        );
+        assert.equal(files.total, total);
+        assert.deepEqual(
+          files.ids.slice(0, 24),
+          hits.items.map((r) => r.id),
+        );
+        if (label === 'rare') {
+          const target = hits.items[0].id;
+          assert.deepEqual(
+            (await map({ query, anchors: [leaf.id, target] })).hits,
+            exact.hits,
+          );
+          assert.equal((await map({ query, within: wide.id })).hits.total, 0);
+          await map({ query: 'year:1986', secondPane: true });
+          const returned = await owner.request({
+            op: 'read',
+            windowed: true,
+            revision: home.revision,
+            shelf: { id: wide.id, query, anchors: [leaf.id, target] },
+          });
+          assert.deepEqual(returned.shelf.ids, [target]);
+        }
+      }
+    }
     if (process.argv.includes('--compound-search')) {
       // Force each pane and Files to replace the previous result. Measure
       // the first usable page independently from any deferred exact total.
