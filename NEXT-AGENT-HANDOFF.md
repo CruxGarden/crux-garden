@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Five Migrate sources.** Add [Google Photos and iCloud](ROADMAP.md#google-photos-and-icloud-automation) to Drive, personal OneDrive and Dropbox. Plan scheduled Takeout intake and Apple-authorized files and photos. Automate repeat copies after scoped opt-in, with human review for exceptions. Existing checks cover extracted exports and watched folders.
+
 **December 20 · Migrate priorities.** Focus automated one-way imports and updates on [Google Drive, Microsoft OneDrive and Dropbox](ROADMAP.md#port-order-and-provider-evidence). Drive and Dropbox have simulated desktop checks. OneDrive is the next connector to build. Keep downloaded exports and local folders available alongside them.
 
 **December 20 · Mouse navigation.** The Qt desktop window sends mouse Back and Forward presses through the active history shortcuts. The [installed check](apps/home-desktop/navigation/HomeJourney.h) passed offscreen with both motion settings. A wake press leaves the visit alone. Back in a Files filter closes the popup. Physical input and TV focus still need hardware testing.
@@ -65,6 +67,8 @@
 **December 19 · Navigation during Atlas preparation.** The [exclusive owner](docs/adr/0109-atlas-index.md) can serve Home, Apps and Library between batches of 4,096 source rows. At [1.6M synthetic files](docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild), 270 private pipe requests completed during a rebuild. Median 22 ms, p95 69 ms, worst 1.05 s. Dependent operations still wait. Inactive Qt took 25.35 s for the branch and dropped to 6.21 swaps/s under load. Warm repeats reached 120 swaps/s. No focused or modest hardware claim.
 
 **Next.** The three full transfer trials have finished and the disposable copies are gone. No duplicate run is needed. Stay on [desktop Atlas and Files](ROADMAP.md#atlas-design-coverage) before Parity, Migrate and Gyro AI. Keep UUID sorting, exact counts, sustained foreground timing and physical input on the list. Keep persistent visits off pending consent and retention decisions. Daniel handles merges, releases and live accounts.
+
+**December 20 · Photo import checkpoint.** Ten isolated owner checks passed with outbound IP blocked. They included re-extracted Takeout JSON, iCloud HEIC, MOV and CSV files, restored bytes and folder identity checks. Keep synthetic providers only. The [five-source plan](ROADMAP.md#google-photos-and-icloud-automation) keeps personal OneDrive next after desktop and Parity, then adds scheduled photo deliveries and Apple device integration. Existing review approvals and session-only credentials still apply.
 
 **December 20 · Migrate scope.** Reviewed the [desktop owner decision](docs/adr/0107-home-cloud-review.md) and provider documentation. Personal OneDrive is the missing connection. Defer S3. Keep the desktop Atlas and Parity sequence. No live account access or connector changes in this planning step.
 
