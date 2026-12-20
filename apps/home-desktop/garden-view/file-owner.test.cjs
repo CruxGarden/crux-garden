@@ -5301,6 +5301,27 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
     'UPDATE dimensions SET deleted=CURRENT_TIMESTAMP WHERE target_id=?',
     [removed],
   );
+  // A stale index may itself take a long time to discard. The owner can
+  // service shell routes while the old rows are still on disk, but it
+  // must never publish that partial projection, even across another crash.
+  await assert.rejects(
+    atlasPages(db, scope, shell, undefined, true, true, false, async () => {
+      assert.equal(await db.get('SELECT * FROM home_atlas_cache'), undefined);
+      if (await db.get("SELECT 1 FROM sqlite_schema WHERE name='atlas_parent'"))
+        return;
+      assert.ok(
+        await db.get('SELECT 1 FROM atlas_nodes WHERE id=?', [removed]),
+      );
+      throw Error('interrupted during index removal');
+    }),
+    /interrupted during index removal/,
+  );
+  await db.close();
+  db = await LocalGraphRuntime.open(file);
+  assert.equal(
+    await atlasPages(db, scope, shell, undefined, true, true, true),
+    undefined,
+  );
   let atlas = await open();
   assert.equal(await atlas.visible(removed), false);
   const count = atlas.count;

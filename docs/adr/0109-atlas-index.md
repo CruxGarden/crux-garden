@@ -26,6 +26,10 @@ For an unscoped, unanchored first page of a plain title or original-file type, Q
 
 Use one connection and keep the exclusive owner. For a large projection, walk at most 4,096 source rows at a time in rowid order. Build the parent and original-file indexes as rows arrive. Between statements, let the private Qt pipe request the built-in Home, Apps or Library route through the existing navigation and live membership checks. Bound pending reads, admit no Crux targets or mutations, and disable this path during a frozen transfer. Tagged replies can arrive before the original request.
 
+On the interactive pipe, start with 128 source rows. Double the next batch below 14 ms and halve it above 45 ms, staying between 128 and 4,096. Measure only the source lookup and membership insert. A slow shell request should not shrink the next batch. Other large builds keep the 4,096 limit.
+
+When retiring a stale projection, clear the seal before yielding. Service shell reads between drops, including the four known indexes after checking that each belongs to the node table. Existing membership checks use source rows. Interruption during removal must leave the projection unusable. A single SQLite statement can still block a request. Track the [worst shell response](../projects/home/import-readiness.md#cold-rebuild-with-live-shell-requests) as well as the complete branch time.
+
 Keep the uniqueness check, reachability pruning and completion record. Intermediate rows are private working data. An interruption before publication leaves the projection unsealed. A restart must build it again from current permissions. A separate graph writer or independent authorization cache would complicate this guarantee.
 
 ### Short reads during navigation

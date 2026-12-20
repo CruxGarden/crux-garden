@@ -130,6 +130,23 @@ A new broad query painted the first actionable row in 46.46 ms including debounc
 
 The new path serves three built-in destinations between batches. Atlas, Files and edits still need an authorized complete projection. Reduce the remaining long statements and test a wide Library with focus on modest hardware.
 
+### Cold rebuild with live shell requests
+
+December 19, M3 Pro. The [rebuild probe](../../../apps/home-desktop/tests/atlas-rebuild.py) uses a fresh temporary copy of a closed, indexed 1M synthetic library with 1,010,243 identities for each run. It clears the completion record on that copy. With `--empty` it also removes the derived tables before launch. A new process rebuilds the projection while the probe requests Home, Apps and Library in rotation, waiting 35 ms after each reply. It checks the reply ID and role, preparation signals and final identity count. See [how to repeat](../../../apps/home-desktop/README.md#scaling-atlas-navigation).
+
+**Where the time went.** In an instrumented trial, discarding the old node table with its indexes took 1.48 s. The first 4,096 membership rows took 378 ms and bulk UUID sorting took 582 ms. Allowing requests only between whole tables still left one request waiting 1.46 s. Dropping indexes separately reduced that stall, but dropping the parent index alone took 1.22 s. The [owner](../../adr/0109-atlas-index.md#servicing-shell-navigation-during-a-rebuild) now also adjusts membership batch size from 128 to 4,096 rows based on elapsed time. An instrumented comparison on invalidated copies recorded 1,538 and 1,573 MiB of process disk writes respectively before exit. Keep the bulk UUID uniqueness check. Updating that index on every insert risks many random writes.
+
+**Release runtime.** One run per row on separate APFS copies, with the other test processes closed. The invalidated pair ran before then after, the empty pair in reverse order. Branch time starts at the preparation signal. CPU and peak resident memory cover the Node process, including startup, with JIT disabled and a 128 MiB old-space limit. Request times are in milliseconds. These are shell reads while Atlas is preparing. The first Atlas branch still needs the full projection.
+
+| Prior index | Branch s | Replies | Median ms | p95 ms | Worst ms | CPU s | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Invalidated, before | 12.3 | 168 | 18.74 | 50.45 | 2101.27 | 7.46 | 135.7 |
+| Invalidated, after | 12.34 | 198 | 15.72 | 33.72 | 1139.59 | 7.42 | 136.34 |
+| Empty, before | 10.78 | 168 | 18.57 | 53.5 | 636.91 | 7.26 | 133.27 |
+| Empty, after | 10.83 | 195 | 13.06 | 32.99 | 515.34 | 7.33 | 135.19 |
+
+**Release Qt on a separate invalidated copy.** During offscreen test activity, the locked 1920 × 1080 window showed preparation at 437 ms and opened Atlas at 13.62 s. Combined peak was 350 MiB. Qt and the owner used 14.3% and 49.9% of one core during launch. After opening, populated type filters ran at 119.99 swaps/s with no frame interval above 16.67 ms in 1,196 samples. The first CSV result took 106.64 ms. The other 39 edits met 100 ms. This sample covers searches after the rebuild. It cannot establish foreground performance during preparation or on slower storage.
+
 ### Wide Library and pending counts
 
 **December 19 · M3 Pro, separate disposable profiles.** Measurements below distinguish service latency, window swaps and key dispatch. The 1.6M runs used 1,616,381 synthetic identities. The screen was locked and the exposed Release Qt windows were inactive. These timings do not establish sustained performance on a modest computer.

@@ -19,7 +19,14 @@ for (const table of ['cruxes', 'dimensions'])
     );
   }
 
-async function prepareCache(db, persistent, scope, builtins, reuseOnly) {
+async function prepareCache(
+  db,
+  persistent,
+  scope,
+  builtins,
+  reuseOnly,
+  checkpoint,
+) {
   const schema = persistent ? 'main' : 'temp';
   for (const table of [
     ...tables,
@@ -67,8 +74,29 @@ async function prepareCache(db, persistent, scope, builtins, reuseOnly) {
       await db.run(sql);
     }
     await db.run('DROP TABLE IF EXISTS home_atlas_progress');
-    for (const table of tables)
+    // Dropping a stale projection can block shell routes for longer than
+    // building the new UUID index. Only yield after invalidating the seal.
+    const retiring = checkpoint && definitions.has('atlas_nodes');
+    if (retiring) await checkpoint();
+    for (const table of tables) {
+      if (retiring && table === 'atlas_nodes') {
+        const indexes = await db.all(
+          "SELECT name FROM main.sqlite_schema WHERE type='index' AND tbl_name='atlas_nodes'",
+        );
+        for (const name of [
+          'atlas_parent',
+          'atlas_identity',
+          'atlas_original_seq',
+          'atlas_suffix',
+        ]) {
+          if (!indexes.some((index) => index.name === name)) continue;
+          await db.run('DROP INDEX main.' + name);
+          await checkpoint();
+        }
+      }
       await db.run('DROP TABLE IF EXISTS main.' + table);
+      if (retiring && definitions.has(table)) await checkpoint();
+    }
   }
   return {
     schema,

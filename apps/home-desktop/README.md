@@ -735,6 +735,15 @@ For extended stress checks, continue in ascending order with 3200000, 6400000 an
 
 During preparation, the private Qt pipe can still open Home, Apps and Library between [owner batches](../../docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild). Wait for a complete branch before inspecting Atlas or editing.
 
+To [measure Home, Apps and Library during preparation](../../docs/projects/home/import-readiness.md#cold-rebuild-with-live-shell-requests) on macOS or Linux, run from the repository root with a closed, fully indexed scale trial. The probe uses AI Off and rebuilds a disposable copy. Keep room for the copy and journal above the 12 GB reserve. Use the same kit and Node version as the scale test.
+
+```sh
+python3 "$tests/atlas-rebuild.py" "$copy" "$out/kit/src"
+python3 "$tests/atlas-rebuild.py" "$copy" "$out/kit/src" --empty
+```
+
+The first run times replacement of an invalidated index. The second starts without the derived tables. Compare the slowest route reply and p95 alongside branch time, CPU and peak memory.
+
 The optional `--atlas-after-startup` logs a missed opening deadline and keeps checking for recovery. A successful exit in that mode only says the later interactions completed. Omit it to fail on the initial deadline. The standard check begins after 1.8 seconds of display warmup. The normal 10-second navigation timeout extends to five minutes only during an explicit index preparation signal from the local owner. The trial logs the time to the notice and the time to a usable branch separately. Exits 115 and 116 can indicate an obscured window with no frame swaps. Check the log and rerun that size before expanding.
 
 Add `--compound-search` for [title and type together](../../docs/projects/home/import-readiness.md#title-and-type-together). It compares the first 24 IDs across Atlas and Files, times the count steps separately, verifies the last Files page after both panes change searches and checks a result within the original research folder. Compare with [Qt timings](../../docs/projects/home/import-readiness.md#paging-title-and-type-matches) for first rows, focus, paging, cancellation and exact totals.

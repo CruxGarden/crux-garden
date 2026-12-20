@@ -35,7 +35,14 @@ async function atlasPages(
   const suffix =
     "lower(substr(title,length(rtrim(title,'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-')),26))";
   const originals = 'version=0 AND original=1';
-  const cache = await prepareCache(db, persistent, scope, builtins, reuseOnly);
+  const cache = await prepareCache(
+    db,
+    persistent,
+    scope,
+    builtins,
+    reuseOnly,
+    checkpoint,
+  );
   if (!cache) return;
   const { schema, saved } = cache;
   let count, originalsCount;
@@ -81,15 +88,19 @@ async function atlasPages(
       );
     if (!persistent) await members('', []);
     else {
+      // Cold membership lookups are much slower than subsequent reads.
+      // Start small on the interactive pipe and adapt between statements.
+      let size = checkpoint ? 128 : 4096;
       let after;
       for (;;) {
+        const started = performance.now();
         const where = after === undefined ? '' : 'WHERE rowid>?';
         const args = after === undefined ? [] : [after];
         const { last } = await db.get(
           `SELECT CAST(max(rowid) AS TEXT) last FROM (
-             SELECT rowid FROM cruxes ${where} ORDER BY rowid LIMIT 4096
+             SELECT rowid FROM cruxes ${where} ORDER BY rowid LIMIT ?
            )`,
-          args,
+          [...args, size],
         );
         if (last === null) break;
         await members(
@@ -97,7 +108,12 @@ async function atlasPages(
           [...args, last],
         );
         after = last;
-        await checkpoint?.();
+        if (checkpoint) {
+          const elapsed = performance.now() - started;
+          if (elapsed < 14) size = Math.min(4096, size * 2);
+          else if (elapsed > 45) size = Math.max(128, size / 2);
+          await checkpoint();
+        }
       }
     }
     // Bulk-sort UUIDs instead of doing a random index write for every file.
