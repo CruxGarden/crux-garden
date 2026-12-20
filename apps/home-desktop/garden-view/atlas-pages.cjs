@@ -588,8 +588,28 @@ async function atlasPages(
     const filter = await calendarFilter(filters(q));
     if (filter) return filter.dates.files(builtins.length, target);
   }
+  // Never alias either Atlas pane. A Files request cannot select this
+  // private cursor via a serialized pane number.
+  const shelfPane = Symbol('Files');
+  async function shelfWindow(query, start, size) {
+    return searchWindow(
+      query,
+      start,
+      false,
+      [],
+      undefined,
+      shelfPane,
+      true,
+      size,
+    );
+  }
   async function shelfCount(query) {
-    const filter = await calendarFilter(filters(query.trim().toLowerCase()));
+    const plan = filters(query.trim().toLowerCase());
+    if (plan.titleFiles) {
+      const { progress, total } = await countStep(query, shelfPane);
+      return progress ? { progress } : { total };
+    }
+    const filter = await calendarFilter(plan);
     if (!filter) return;
     const { total, progress } = await filter.dates.files(
       builtins.length,
@@ -655,7 +675,7 @@ async function atlasPages(
   }
   async function countStep(query, secondPane) {
     const q = query.trim().toLowerCase();
-    const pane = secondPane === true;
+    const pane = secondPane === shelfPane ? shelfPane : secondPane === true;
     const filter = await windowFilter(q, true);
     if (!filter) return;
     const { seq, total: known, indexedTitle } = filter;
@@ -722,24 +742,30 @@ async function atlasPages(
     within,
     secondPane,
     firstRows = false,
+    windowSize = pageSize,
   ) {
     const q = query.trim().toLowerCase();
-    const pane = secondPane === true;
+    const pane = secondPane === shelfPane ? shelfPane : secondPane === true;
     const prior = pendingPages.get(pane);
     const scan = locating.get(pane);
     locating.delete(pane);
     const adjacent =
       offset > 0 &&
       prior?.q === q &&
-      (offset === prior.start + pageSize || offset === prior.start - pageSize);
+      (offset === prior.start + windowSize ||
+        offset === prior.start - windowSize);
     const quick =
       firstRows === true &&
       (!offset || adjacent) &&
       !visitAnchors(anchors).length &&
       within === undefined;
+    // Only unanchored first and adjacent pages can skip materialization.
+    // A jump or restored anchor still uses the complete ordered hit table.
+    if (pane === shelfPane && !quick) return;
     if (!quick || !offset) pendingPages.delete(pane);
     const filter =
       within === undefined ? await windowFilter(q, quick) : undefined;
+    if (pane === shelfPane && !filter?.titleFiles) return;
     if (!filter)
       return search(query, offset, topic, anchors, within, secondPane);
     if (filter.dates)
@@ -748,18 +774,26 @@ async function atlasPages(
     const progress = indexedTitle && (await ready(q));
     if (progress && !quick)
       return { query, start: 0, total: 0, items: [], progress };
+    // Files already loads its own label and ancestry for each visible ID.
+    const files = pane === shelfPane;
+    const fields = files
+      ? 'a.id'
+      : `a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"`;
+    const parents = files
+      ? ''
+      : 'LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent';
     const readPage = (
       size,
       { skip = 0, reverse = false, boundary, pending = false, stop },
     ) =>
       db.all(
-        `SELECT ${pending ? 'a.seq,' : ''}a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+        `SELECT ${pending ? 'a.seq,' : ''}${fields}
        FROM (SELECT ${seq} AS hit FROM ${source} WHERE ${where}
          ${boundary === undefined ? '' : `AND ${seq}${reverse ? '<' : '>'}CAST(? AS INTEGER)`}
          ${stop === undefined ? '' : `AND ${seq}<=CAST(? AS INTEGER)`}
          ORDER BY ${seq} ${reverse ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?) h
        CROSS JOIN atlas_nodes a ON a.seq=h.hit
-       LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent
+       ${parents}
        ORDER BY a.seq`,
         [
           ...args,
@@ -782,7 +816,9 @@ async function atlasPages(
       last > searchRangeSize;
     if (
       quick &&
-      (filter.total === undefined || (sparse && !offset && filter.total))
+      (files ||
+        filter.total === undefined ||
+        (sparse && !offset && filter.total))
     ) {
       const start = offset || 0;
       const reverse = start > 0 && start < prior.start;
@@ -797,7 +833,7 @@ async function atlasPages(
             ? scan
             : { q, start, done: boundary ?? 0, rows: [] };
         rows = cursor.rows;
-        const target = Math.min(pageSize + 1, filter.total ?? Infinity);
+        const target = Math.min(windowSize + 1, filter.total ?? Infinity);
         const began = performance.now();
         const end = Math.min(through, cursor.done + 4 * searchRangeSize);
         while (cursor.done < end && rows.length < target) {
@@ -823,27 +859,29 @@ async function atlasPages(
           };
         }
       } else {
-        rows = await readPage(reverse ? pageSize : pageSize + 1, {
+        rows = await readPage(reverse ? windowSize : windowSize + 1, {
           reverse,
           boundary,
           pending: true,
         });
       }
       const items = rows
-        .slice(0, pageSize)
-        .map(({ id, title, group }) => ({ id, title, group }));
-      if (filter.total !== undefined)
-        return { query, start, items, matchFields, total: filter.total };
-      // Going back, the page we came from is the lookahead.
-      if (reverse || rows.length > pageSize) {
+        .slice(0, windowSize)
+        .map(({ id, title, group }) => (files ? { id } : { id, title, group }));
+      // Going back, the page we came from is the lookahead. A known Files
+      // total still needs a cursor so Next need not build the whole result.
+      const more = reverse || rows.length > windowSize;
+      if (more && (files || filter.total === undefined)) {
         pendingPages.set(pane, {
           q,
           start,
           first: rows[0].seq,
-          last: rows[pageSize - 1].seq,
+          last: rows[windowSize - 1].seq,
         });
-        return { query, start, items, matchFields, counting: true };
       }
+      if (filter.total !== undefined)
+        return { query, start, items, matchFields, total: filter.total };
+      if (more) return { query, start, items, matchFields, counting: true };
       if (progress) return { query, start: 0, total: 0, items: [], progress };
       pendingPages.delete(pane);
       return {
@@ -880,7 +918,7 @@ async function atlasPages(
       );
     });
     // Walk from the closest end, including Back to a partial final page.
-    const size = Math.min(pageSize, total - start);
+    const size = Math.min(windowSize, total - start);
     const tail = total - start - size;
     const reverse = tail < start;
     const items = await readPage(size, {
@@ -1285,6 +1323,7 @@ async function atlasPages(
   return {
     indexSlice,
     shelfFilter,
+    shelfWindow,
     shelfCount,
     branch,
     folders,

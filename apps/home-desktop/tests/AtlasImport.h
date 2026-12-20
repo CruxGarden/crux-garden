@@ -413,8 +413,16 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         qInfo()<<"Retry reopened the owner with fresh Atlas, Files and AI Off";
         return 0;
     }
+    int copies=1;
+    for (const auto &arg : QCoreApplication::arguments()) {
+        if (!arg.startsWith("--atlas-files=")) continue;
+        const int files=arg.section('=',1).toInt();
+        if (files<100000 || files%100000 || files>10000000) return 112;
+        copies=files/100000;
+    }
+    const bool filesCompound=QCoreApplication::arguments().contains("--files-compound-frames");
     const bool filesDates=QCoreApplication::arguments().contains("--files-date-frames");
-    if (filesDates || QCoreApplication::arguments().contains("--files-history")) {
+    if (filesDates || filesCompound || QCoreApplication::arguments().contains("--files-history")) {
         auto until=[&](auto ready) {
             QElapsedTimer timeout;
             timeout.start();
@@ -438,7 +446,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (!field || !shelf) return 182;
         auto current=[&] {return files.property("host").property("currentId").toString();};
         auto ready=[&] {return !files.property("busy").toBool() && files.property("scan").isNull();};
-        if (filesDates) {
+        if (filesDates || filesCompound) {
             // Compare the native warmup to the interactive JS solver outside
             // frame timing. Use non-contiguous identities and cross-links.
             QFile script(":/Map.js");
@@ -504,17 +512,63 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
                        <<"model ms"<<model<<"swap ms"<<swapped;
                 return sent>=0 && received>=sent && model>=received && swapped>=model ? swapped : 0.;
             };
+            const auto showing=[&](QString previous,int amount) {
+                const auto ids=files.property("page").property("ids");
+                const auto id=ids.property(0).toString();
+                auto *tile=shelf->property("currentItem").value<QQuickItem *>();
+                return ready() && ids.property("length").toInt()==amount && !id.isEmpty() &&
+                    id!=previous && tile && tile->isVisible() && shelf->opacity()>0 &&
+                    engine.newQObject(tile).property("item").property("id").toString()==id;
+            };
+            const auto pending=[&] {
+                return files.property("counting").toBool() &&
+                    files.property("countingFilter").toString()==files.property("filterKey").toString();
+            };
+            if (filesCompound) {
+                QString top;
+                const int expected=9000*copies;
+                for (int pass=0;pass<2;++pass) {
+                    const auto previous=files.property("page").property("ids").property(0).toString();
+                    QElapsedTimer clock;
+                    clock.start();
+                    const auto broad=edit("First light type:file",[&] {
+                        return showing(previous,96) && (pending() || files.property("pageTotal").toInt()==expected);
+                    });
+                    if (!broad || !search->hasActiveFocus()) return 196;
+                    const auto id=files.property("page").property("ids").property(0).toString();
+                    if (pass && top!=id) return 196;
+                    top=id;
+                    shelf->setProperty("currentIndex",2);
+                    QPointer<QQuickItem> selected=shelf->property("currentItem").value<QQuickItem *>();
+                    if (files.property("counting").toBool() && !frames.timeToSwap([]{},[&](double) {
+                        return !files.property("counting").toBool();
+                    })) return 197;
+                    qInfo()<<"Files compound initial ms"<<broad<<"exact ms"<<clock.elapsed()<<"total"<<files.property("pageTotal").toInt();
+                    if (!selected || selected!=shelf->property("currentItem").value<QQuickItem *>() ||
+                        shelf->property("currentIndex").toInt()!=2 || !search->hasActiveFocus() ||
+                        files.property("pageTotal").toInt()!=expected) return 197;
+                    if (!edit("Specimen 9999 type:file",[&] {
+                        return showing(top,1) && files.property("pageTotal").toInt()==1;
+                    }) || !search->hasActiveFocus()) return 198;
+                }
+                // A different spelling forces a new count. Switch to one
+                // match before it completes and reject late pager updates.
+                started=false;
+                const auto single=files.property("page").property("ids").property(0).toString();
+                if (!edit("type:file First light",[&] {return pending() && showing(single,96);})) return 197;
+                if (copies>=10 && !until([&]{return started;})) return 197;
+                if (!edit("Specimen 9999 type:file",[&] {
+                    return showing(top,1) && files.property("pageTotal").toInt()==1;
+                })) return 198;
+                spin(180);
+                if (!search->hasActiveFocus() || !showing(top,1) ||
+                    files.property("page").property("ids").property(0).toString()!=single ||
+                    files.property("pageTotal").toInt()!=1) return 198;
+                qInfo()<<"Cancelled the Files count and retained the single match";
+                return frames.report("Files compound") ? 0 : 199;
+            }
             const auto first=[&](QString query,QString previous) {
-                return edit(query,[&] {
-                    const auto page=files.property("page");
-                    const auto id=page.property("ids").property(0).toString();
-                    auto *tile=shelf->property("currentItem").value<QQuickItem *>();
-                    return ready() && files.property("counting").toBool() &&
-                        files.property("countingFilter").toString()==files.property("filterKey").toString() &&
-                        page.property("ids").property("length").toInt()==96 && !id.isEmpty() && id!=previous &&
-                        tile && tile->isVisible() && shelf->opacity()>0 &&
-                        engine.newQObject(tile).property("item").property("id").toString()==id;
-                });
+                return edit(query,[&] {return pending() && showing(previous,96);});
             };
             const auto initial=first("year:1993",{});
             const auto prior=files.property("page").property("ids").property(0).toString();
@@ -656,13 +710,6 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     const int count=map.property("branchPage").property("count").toInt();
     qInfo()<<"Atlas open ms"<<timer.elapsed()<<"identities"<<count
            <<"pixels"<<window->size()*window->devicePixelRatio();
-    int copies=1;
-    for (const auto &arg : QCoreApplication::arguments()) {
-        if (!arg.startsWith("--atlas-files=")) continue;
-        const int files=arg.section('=',1).toInt();
-        if (files<100000 || files%100000 || files>10000000) return 112;
-        copies=files/100000;
-    }
     if (count!=14+101022*copies) return 112;
     auto visit=[&](QString title) {
         const auto rows=map.property("rows");

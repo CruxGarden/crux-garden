@@ -1756,6 +1756,22 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   );
   const otherQuery = 'type:file Row';
   assert.equal((await next(otherQuery, 0, true)).counting, true);
+  // Files needs 96 rows of its own while both Atlas panes are pending.
+  // Keep complete results for anchors and any scoped or sorted requests.
+  const shelfQuery = 'Row type:file';
+  const shelf = async (start = 0) =>
+    (await list({ query: shelfQuery, start }, true)).shelf;
+  const early = await shelf();
+  assert.equal(early.counting, true);
+  assert.equal(early.total, undefined);
+  assert.deepEqual(early.ids, csv.slice(0, 96));
+  const lastPage = await shelf(96);
+  assert.equal(lastPage.total, 101);
+  assert.deepEqual(lastPage.ids, csv.slice(96));
+  assert.equal((await shelf()).total, 101);
+  assert.deepEqual(await atlas.shelfCount(shelfQuery), { total: 101 });
+  assert.equal((await list({ query: 'Hidden type:csv' }, true)).shelf.total, 0);
+
   for (const [q, pane] of [
     [query, false],
     [otherQuery, true],
@@ -1866,6 +1882,8 @@ test('Atlas type pages agree with Files without replacing either pane’s result
     (await page('type:csv', 0, [], undefined, true)).total,
     csv.length,
   );
+  assert.deepEqual((await shelf()).ids, csv.slice(0, 96));
+  assert.deepEqual((await shelf(96)).ids, csv.slice(96));
   assert.deepEqual(await ids('atlas_hits'), first);
   assert.deepEqual(await ids('atlas_hits_second'), second);
   assert.deepEqual(
@@ -1880,6 +1898,10 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   // the same session. A search in the other pane must see both edits.
   await db.run('UPDATE cruxes SET title=? WHERE id=?', ['Renamed.wav', csv[0]]);
   assert.ok(await atlas.update([{ op: 'rename', id: csv[0] }], csv[0]));
+  const changed = await shelf();
+  assert.equal(changed.counting, true);
+  assert.deepEqual(changed.ids, csv.slice(1, 97));
+  assert.deepEqual(await atlas.shelfCount(shelfQuery), { total: 100 });
   assert.equal((await page('type:csv')).total, 100);
   assert.equal((await page(query)).total, 100);
   assert.equal(

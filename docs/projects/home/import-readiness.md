@@ -353,7 +353,7 @@ At 1M, `Specimen 9999 type:file` found one result in a median 0.39 ms globally i
 
 ### Paging title and type matches
 
-December 19, M3 Pro. A global title of at least three characters combined with an original file type can now [page while counting](../../adr/0109-atlas-index.md#title-and-original-file-type). The first 25 authorized hits establish 24 rows and Next. Files still builds the complete hit list, verifies that it belongs to the current query, then uses its positions directly in default order. Scope, extra fields and custom ordering retain their own checks.
+December 19, M3 Pro. A global title of at least three characters combined with an original file type can now [page while counting](../../adr/0109-atlas-index.md#title-and-original-file-type). The first 25 authorized hits establish 24 rows and Next. At this point Files built the complete hit list before showing a page. See the [subsequent desktop change](#files-title-and-type-timing). Scope, extra fields and custom ordering retain their own checks.
 
 Repeated the [owner probe](#title-and-type-together) before and after the change on the same warm, disposable 100K and 1M profiles, after the other test processes exited. Five calls per median with an unrelated query between calls. Only the old Atlas first response included a total. The new count columns describe one separate sequence of requests. All times in ms.
 
@@ -534,6 +534,27 @@ On the fresh 1.6M run Qt sent the first request at 1.9 ms, received the page by 
 **Owner cost.** The [block index](../../adr/0109-atlas-index.md#continuous-dates-in-projection-order) adds 1.74, 18.17 and 29.40 MiB respectively, about 1.1% at 1.6M. SQLite used a covering seek on the block and both bounds. In the separate warm 1.6M owner probe the first 96 matches took 4.71 ms versus 4.77 ms previously. Finishing the replacement count fell from 109.35 to 3.28 ms, and proving an empty day fell from 116.34 to 4.79 ms (115.42 to 5.12 ms CPU). The probe also checked order, the final anchor, both panes and stale revisions.
 
 An unbuilt projection remains a different case. At 1.6M the owner opened in 111 ms and served Home in 2.5 ms, but preparing the first Files page took 16.14 s including construction, 12.30 s CPU and 176 MiB peak. A separate 1M stale rebuild under concurrent tests took 14.93 s to serve the branch, with 388 shell calls, p95 3.10 ms, worst 11.52 ms and peak owner RSS 191 MiB. Keep initial construction, broad compound searches and large sorts on the desktop list.
+
+### Files title and type timing
+
+December 20, 2026. We repeated the [shelf timing procedure](#files-shelf-timing) with `First light type:file` on ordinary indexed copies. In the earlier version, Files waited for the whole result before showing 96 items. [The new owner](../../adr/0109-atlas-index.md#december-20--early-files-pages-for-title-and-type) reads enough to show the page and enable Next. It counts as long as Files keeps asking. Both Atlas panes retain their own positions.
+
+One installed Release run per condition with a locked M3 Pro and concurrent background checks. Each pair shows the original time on `6fbfa63` with the new timing probe, then the updated time. The exact column runs from the same edit until the pager has the final count. Repeat is the same broad filter after switching to a single match and back. RSS and CPU include Qt and the owner as above.
+
+| Files | Pages | First 96 ms | Exact ms | Repeat ms | Matches | New peak MiB | New CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | Fresh | 89 → 45 | 118 | 17 → 17 | 9,000 | 327 | 45% |
+| 100K | Warm | 23 → 29 | 69 | 17 → 17 | 9,000 | 317 | 43% |
+| 1M | Fresh | 508 → 86 | 577 | 68 → 16 | 90,000 | 335 | 46% |
+| 1M | Warm | 92 → 23 | 99 | 70 → 18 | 90,000 | 321 | 47% |
+| 1.6M | Fresh | 790 → 92 | 905 | 110 → 17 | 144,000 | 333 | 44% |
+| 1.6M | Warm | 110 → 20 | 128 | 96 → 16 | 144,000 | 334 | 46% |
+
+The first page improved most on the large fresh copies. The exact total took longer, especially on the fresh 1.6M copy. The 100K warm first page did not improve. Six further runs switched away during a new count. At 1.6M the first page appeared in 97 ms fresh and 25 ms warm. At 1M one interval in the cancellation run reached 18.98 ms. The replacement kept its single result and keyboard focus. Exact counts preserved the selected third tile. These short runs do not establish sustained frame rates.
+
+The separate owner checks included Next, Previous, both panes, an old revision and a restored anchor. On the ordinary 1.6M copy the first page took 11.33 ms (3.44 ms CPU). After one count step and intervening queries the remaining count took 552 ms (166 ms CPU). The full result path still exists for arbitrary jumps, anchors and custom ordering.
+
+**Concurrent load.** During overlapping scale probes, a repeat on a fresh 1M date fixture took 1,154 ms to show 1993 and 582 ms to switch years. The reply alone took 1,115 ms on that first read. A separate fresh run after those probes took 91 and 48 ms. This is a reason to measure owner and storage contention before claiming a consistent response time. A fast frame loop can still show the previous results while it waits.
 
 ### Scoped search costs
 

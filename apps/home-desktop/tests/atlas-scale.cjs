@@ -620,6 +620,68 @@ async function run() {
           })
         ).shelf;
       const reset = 'unrelated benchmark type:file';
+      if (firstRows) {
+        // A separate spelling keeps this count cold even if Atlas has
+        // already asked for the same words in the opposite field order.
+        const query = 'type:file First light';
+        const read = async (start = 0, term = query, anchors) => {
+          let reply;
+          do {
+            reply = await owner.request({
+              op: 'read',
+              windowed: true,
+              revision: home.revision,
+              firstRows: true,
+              shelf: { id: wide.id, query: term, start, anchors },
+            });
+          } while (reply.progress);
+          return reply.shelf;
+        };
+        const step = (revision = home.revision) =>
+          owner.request({
+            op: 'read',
+            windowed: true,
+            revision,
+            shelfCount: 7,
+            query,
+          });
+        const first = await bench('compound-shelf-first', 1, () => read());
+        assert.equal(first.counting, true);
+        assert.equal(first.total, undefined);
+        assert.equal(first.ids.length, 96);
+        const stale = await step('old');
+        assert.equal(stale.total, undefined);
+        assert.equal(stale.progress, undefined);
+        const partial = await step();
+        assert.equal(partial.shelfCount, 7);
+        if (copies >= 10) assert.ok(partial.progress);
+        await map({ query: 'First light type:txt', firstRows: true });
+        await map({
+          query: 'Row type:file',
+          firstRows: true,
+          secondPane: true,
+        });
+        const second = await read(96);
+        assert.equal(second.start, 96);
+        assert.equal(new Set([...first.ids, ...second.ids]).size, 192);
+        assert.deepEqual((await read()).ids, first.ids);
+        assert.equal((await read(0, 'Specimen 9999 type:file')).total, 1);
+        assert.deepEqual((await read()).ids, first.ids);
+        const exact = await bench('compound-shelf-finish', 1, async () => {
+          let result;
+          do {
+            result = await step();
+          } while (result.progress);
+          return result;
+        });
+        assert.equal(exact.total, 9000 * copies);
+        assert.equal((await read()).total, exact.total);
+        assert.deepEqual((await read(96)).ids, second.ids);
+        assert.deepEqual((await files(query)).ids, first.ids);
+        const restored = await read(0, query, [leaf.id, second.ids[95]]);
+        assert.equal(restored.start, 96);
+        assert.deepEqual(restored.ids, second.ids);
+      }
       for (const [label, query, total] of [
         ['broad', 'First light type:file', 9000 * copies],
         ['single', 'Specimen 9999 type:file', 1],

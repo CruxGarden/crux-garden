@@ -46,7 +46,13 @@ Anchored return and nonadjacent jumps still need a settled total. Separating the
 
 Extend early pages to an unscoped literal title of at least three characters combined only with a type that requires an original file. Walk title hits in rowid order and join each to the current authorized projection before applying the limit. Use the same source, predicates and sequence bounds for both directions, totals and anchor lookup. Keep scoped results in the pane’s own hit list. Extra fields, short titles and folder or Note searches retain the general query path.
 
-For a global title and original type in default Files order, ensure the owner has populated the full hit list for this query before every page read. An intervening Atlas request may have replaced that list. Its positions already give the shelf order because these matches exclude system entries and versions. Look up anchors by identity and read only the requested positions. Keep the separate Files ordering step for sorted and customized shelves. This saves a second copy of every matching identifier and parent. Files still pays for full result construction on a new query. See the [measurements](../projects/home/import-readiness.md#paging-title-and-type-matches).
+For an anchored Files return, an arbitrary page jump or any read requiring a complete answer, first make sure the owner has populated the full hit list for this query. An intervening Atlas request may have replaced that list. Its positions already give the shelf order because these matches exclude system entries and versions. Look up anchors by identity and read only the requested positions. Keep the separate Files ordering step for sorted and customized shelves.
+
+### December 20 · Early Files pages for title and type
+
+For an unanchored desktop read in default order, reuse the authorized Atlas window query with a separate owner-only cursor for Files. Its 96 results and single lookahead are independent of the 24 results in each Atlas pane. Only request IDs since Files already resolves ancestors and metadata. Keep the stable order and the same integer FTS bounds as Atlas. The extra match allows Next during counting. Discard cursors on invalidation. Stop work when the client stops asking.
+
+Both Atlas panes and Files can share a completed count for the same authorized query. Give Files its own partial count and page position. Do not overwrite either pane’s complete hit table to show an early page. Read the exact count through the existing revision-checked shelf request. Retain the full query for scoped, sorted and customized results, anchors, exports and writes. See [the comparison](../projects/home/import-readiness.md#files-title-and-type-timing).
 
 ## Sparse title and extension searches
 

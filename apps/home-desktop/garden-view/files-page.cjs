@@ -48,14 +48,23 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       cached !== key && !Object.values(prefs).some((p) => p.order != null);
     const plain = !trash && !favorites && !collection && !sort && naturalOrder;
     const hitPage = plain && refined && filters(query).titleFiles;
-    let counting = false;
+    let counting = false,
+      preview;
     if (hitPage) {
       // Another pane can replace the hit table. Ask the owner to ensure
       // this exact result is current before reading any positions.
       cached = undefined;
       notice = undefined;
-      const hits = await atlas.search(query, 0);
+      if (firstRows && !visitAnchors(input.anchors).length) {
+        const offset =
+          Number.isSafeInteger(input.start) && input.start > 0
+            ? input.start
+            : 0;
+        preview = await atlas.shelfWindow(query, offset, limit);
+      }
+      const hits = preview ?? (await atlas.search(query, 0));
       if (hits.progress) return { progress: hits.progress };
+      counting = !!hits.counting;
       total = hits.total;
     } else if (cached !== key) {
       cached = undefined;
@@ -215,7 +224,12 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         ? [id]
         : visitAnchors(input.anchors);
     let page;
-    if (hitPage) {
+    if (preview) {
+      // The path lookup below resolves parents on the authorized projection.
+      // A partial result never populates either pane's complete hit table.
+      start = preview.start;
+      page = preview.items;
+    } else if (hitPage) {
       // Every hit is an original. Reuse its position instead of copying
       // every matching UUID and parent into a second result table.
       for (const anchor of anchors) {
