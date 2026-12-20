@@ -1130,6 +1130,76 @@ test('Migrate keeps verified copies if an older checkpoint lacks folder identiti
     assert.equal(fs.readFileSync(file, 'utf8'), 'sample');
 });
 
+test('look up and remove a single Garden membership without scanning its siblings', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'members.db'),
+  );
+  t.after(() => db.close());
+  const homeId = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((x) => [x.key, x.value]),
+  );
+  const scope = { homeId, authorId: settings['cruxgarden:local:authorId'] };
+  const create = (kind, gardenId) =>
+    db.createCrux({
+      ...scope,
+      kind,
+      gardenId,
+      slug: randomUUID(),
+      title: 'Same name',
+    });
+  const folder = await create('garden', homeId);
+  const sibling = await create('page', folder);
+
+  // Collect the actual statements used by the pinned API. A lookup via
+  // source_id revisits all earlier children on every insertion. Check
+  // SQLite's plan without using a timing threshold or a huge fixture.
+  const queries = [];
+  const client = db.db.query();
+  const capture = ({ sql, bindings }) => {
+    if (
+      /^(select|update)\b/i.test(sql) &&
+      /\bdimensions\b/i.test(sql) &&
+      /\bsource_id\b[`"]?\s*=\s*\?/i.test(sql) &&
+      /\btarget_id\b[`"]?\s*=\s*\?/i.test(sql)
+    )
+      queries.push({ sql, bindings });
+  };
+  client.on('query', capture);
+  try {
+    const memberId = await create('page', folder);
+    const input = { ...scope, memberId, gardenId: folder };
+    const [edge] = await db.gardenParents(memberId);
+    assert.equal((await db.addGardenMember(input)).id, edge.edgeId);
+    assert.equal((await db.removeGardenMember(homeId, memberId)).removed, 0);
+    assert.equal((await db.removeGardenMember(folder, memberId)).removed, 1);
+    assert.deepEqual(await db.gardenParents(memberId), []);
+    assert.notEqual((await db.addGardenMember(input)).id, edge.edgeId);
+    assert.deepEqual(
+      (await db.gardenParents(sibling)).map((p) => p.id),
+      [folder],
+    );
+  } finally {
+    client.off('query', capture);
+  }
+  for (const op of ['select', 'update']) {
+    const statements = queries.filter(({ sql }) =>
+      sql.toLowerCase().startsWith(op),
+    );
+    assert.ok(statements.length, op);
+    for (const { sql, bindings } of statements) {
+      const plan = await db.withConnection((c) =>
+        c.prepare('EXPLAIN QUERY PLAN ' + sql).all(bindings),
+      );
+      assert.match(
+        plan.map((row) => row.detail).join('\n'),
+        /SEARCH dimensions USING INDEX idx_dimensions_target \(target_id=\?\)/,
+      );
+    }
+  }
+});
+
 test('an initialized but empty Files profile keeps its root when Home installs destinations', async (t) => {
   const dir = temp(t);
   const { LocalGraphRuntime } = require(api);

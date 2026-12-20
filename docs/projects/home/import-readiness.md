@@ -46,6 +46,14 @@ On two separate closed copies of the tagged 100K trial, the owner copied 1,000 n
 
 [Owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) covered a count split followed by a byte split, stable parent IDs, a repeated large object, insufficient free space, authorization loss, a replaced source, cancellation and a committed final file whose checkpoint failed. The latter recovered with the source disconnected. These trials do not establish multi-terabyte throughput or power-loss durability. The next test is a full production-size copy with interruption across the boundary, verified originals and a restored backup.
 
+### Checking membership during a wide import
+
+**December 20, 2026 · baseline in progress.** The full transfer began on revision `425d086` with 250,001 generated, distinct six-byte files in one folder. A source folder plus its first 249,999 files fills the first production batch. The first 5,000 entries after review took 29.62 seconds. Entries 50,001–55,000 took 77.39 seconds. Those are intervals from one ongoing run. They exclude review and include per-entry verification and checkpointing. The three reads at 25,000, 50,000 and 75,000 saw the expected empty pre-transfer shelf. These measurements alone cannot assign the slowdown to a single cause.
+
+The [local API](../../adr/0105-home-storage.md#membership-checks-in-wide-folders) checks whether a membership already exists even when creating a new file. On the pinned SQLite build we captured the bound SQL from the real add, repeated add and remove operations. `EXPLAIN QUERY PLAN` chose `idx_dimensions_source_type` for the specific pair. If the folder already has N files, all N are candidates for a missing member. Across 250,001 distinct files that plan would consider 31,250,125,000 earlier siblings.
+
+With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. The existing running fixture and its kit were left unchanged. Measure elapsed time on independent closed copies only after the baseline exits.
+
 ## Atlas navigation at scale
 
 **December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the initial trial measured interaction after a timeout and recovery. A [later trial](#indexed-atlas-file-types) opened on its first attempt. The later [persistent index trial](#persistent-atlas-indexes) replaces the whole-library guard with a per-operation budget. Real imports, recovery and slower hardware still need further validation.

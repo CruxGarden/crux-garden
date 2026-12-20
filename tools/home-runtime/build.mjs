@@ -35,6 +35,7 @@ const common = {
 // Temporary Home extension to the pinned local API. Patch private copies
 // only, retaining the package's imports and original dependency provenance.
 const patches = [
+  'membership-target.patch',
   'batch-trash.patch',
   'stream-import.patch',
   'dropbox-page.patch',
@@ -43,6 +44,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'home-runtime-'));
 const overrides = new Map();
 try {
   for (const name of [
+    'garden-membership.repository.js',
     'graph-runtime.js',
     'file-manifest.js',
     'crux-lifecycle.repository.js',
@@ -73,7 +75,7 @@ const backend = await build({
         builder.onLoad(
           {
             filter:
-              /(crux-lifecycle\.(repository|service)|graph-runtime|file-manifest)\.js$/,
+              /(crux-lifecycle\.(repository|service)|garden-membership\.repository|graph-runtime|file-manifest)\.js$/,
           },
           ({ path }) =>
             overrides.has(path)
