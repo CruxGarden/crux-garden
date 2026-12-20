@@ -19,7 +19,7 @@ async function fixture(t) {
   });
   let state = await owner.request({ op: 'read' });
   const id = state.rows[0].id;
-  async function send(op, value, error) {
+  async function send(op, value, error, paused = false) {
     const result = await owner.request({
       op,
       id,
@@ -28,7 +28,8 @@ async function fixture(t) {
     });
     if (error) {
       assert.match(result.error, error);
-      assert.equal(result.migration, null);
+      if (paused) assert.ok(result.migration);
+      else assert.equal(result.migration, null);
     } else assert.ifError(result.error);
     if (op !== 'transferHistory') state = result;
     return result;
@@ -204,3 +205,156 @@ test('Drive intake checks for links and unopened deliveries before accepting an 
   await inspect(mode, source({}), /Choose the extracted Drive folder/);
   assert.equal((await send('transferHistory', { index: 0 })).total, 0);
 });
+
+// Every part has a visible original. A bad sibling must not disappear as
+// hidden metadata, or let an earlier original through as a partial import.
+for (const [problem, error, paths] of [
+  [
+    'hidden iCloud placeholders',
+    /Finish downloading/,
+    ['.third.zip.icloud', '02/.photo.jpg.icloud', '02/Album/.clip.MOV.icloud'],
+  ],
+  [
+    'unfinished downloads',
+    /Finish downloading/,
+    [
+      '02/movie.MOV.partial',
+      '02/Drive/notes.part',
+      '02/Photos.zip.crdownload',
+      '02/photo.download/image.jpg',
+    ],
+  ],
+  ['empty photos and videos', /is empty/, ['02/Album/pic.HEIC', '02/clip.mov']],
+  [
+    'Drive document links',
+    /Export the document/,
+    [
+      '02/Drive/Letter.gdoc',
+      '02/Work/Plan.GSHEET',
+      '02/Slides.gslides',
+      '02/Items.gshortcut',
+    ],
+  ],
+  [
+    'unextracted deliveries at a part root',
+    /Extract the archives/,
+    [
+      '02/takeout-20261220T164000Z-001.zip',
+      '02/takeout-20261220T164000Z-002.tgz',
+      '02/drive-download-20261220T164000Z-001.zip',
+      '02/Takeout/Drive/TAKEOUT-20261220T164000Z-002.tar.gz',
+    ],
+  ],
+  [
+    'Photos library packages',
+    /Export the originals/,
+    [
+      '02/Photo Library.photoslibrary/originals/still.jpg',
+      'Photos.photoslibrary/originals/still.jpg',
+    ],
+  ],
+]) {
+  test(
+    'split export rejects ' + problem + ' without importing either part',
+    async (t) => {
+      const { send, source, inspect } = await fixture(t);
+      const before = await send('read');
+      for (const path of paths) {
+        const root = source({
+          '01/first.jpg': 'first',
+          '02/second.txt': 'second',
+          [path]: /\.(?:HEIC|mov)$/.test(path) ? '' : 'not an original',
+        });
+        await inspect('parts', root, error);
+        // Even a stale Continue command cannot commit a subset after rejection.
+        await send('migrate', undefined, /\S/);
+        assert.deepEqual((await send('read')).rows, before.rows, path);
+        assert.equal(
+          (await send('transferHistory', { index: 0 })).total,
+          0,
+          path,
+        );
+      }
+    },
+  );
+}
+
+test('split export keeps ordinary user archives, visible files and photo sidecars across distinct parts', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  const files = {
+    '01/Photos/dawn.jpg': 'sky',
+    '01/Drive/Assets.zip': 'user archive',
+    '02/Photos/dawn.jpg.supplemental-metadata.json': JSON.stringify({
+      title: 'dawn.jpg',
+      photoTakenTime: { timestamp: '1630258942' },
+    }),
+    '02/Drive/Notes.docx': 'visible document',
+  };
+  const root = source({ ...files, '02/.DS_Store': 'hidden metadata' });
+  const before = await send('read');
+  const { migration, rows } = await inspect('parts', root);
+  assert.equal(migration.parts.count, 2);
+  assert.equal(migration.count, 4);
+  assert.equal(migration.excluded, 1);
+  assert.equal(migration.reconciliation.photos, 1);
+  assert.deepEqual(rows, before.rows);
+  const saved = await send('migrate');
+  const titles = saved.rows
+    .filter(
+      (row) =>
+        row.file === 'original' &&
+        !before.rows.some((old) => old.id === row.id),
+    )
+    .map((row) => row.title)
+    .sort();
+  assert.deepEqual(titles, [
+    'Assets.zip',
+    'Notes.docx',
+    'dawn.jpg',
+    'dawn.jpg.supplemental-metadata.json',
+  ]);
+  const { receipt, total } = await send('transferHistory', { index: 0 });
+  assert.equal(total, 1);
+  assert.equal(receipt.verified, 4);
+  assert.equal(
+    receipt.verifiedBytes,
+    Object.values(files).reduce((n, text) => n + Buffer.byteLength(text), 0),
+  );
+  assert.equal((await inspect('parts', root)).migration.previous, true);
+  await send('cancel');
+});
+
+test('a replaced split source at the same path must be restored before copying originals', async (t) => {
+  const { source, send, inspect } = await fixture(t);
+  const parts = { '01/Iris.jpg': 'first image', '02/Rose.jpg': 'next image' };
+  const root = source(parts);
+  const replacement = source(parts);
+  await inspect('parts', root);
+  fs.renameSync(root, root + '-original');
+  fs.renameSync(replacement, root);
+  const paused = await send('migrate', undefined, /original folder/i, true);
+  assert.equal(paused.rows.filter((row) => row.file === 'original').length, 0);
+  fs.renameSync(root, replacement);
+  fs.renameSync(root + '-original', root);
+  const done = await send('migrate');
+  assert.equal(done.migration, null);
+  assert.equal(done.rows.filter((row) => row.file === 'original').length, 2);
+  assert.equal(
+    (await send('transferHistory', { index: 0 })).receipt.verified,
+    2,
+  );
+});
+
+test(
+  'a nonresident split original stops review before content is read',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const { source, inspect } = await fixture(t);
+    const root = source({ '01/Iris.jpg': 'first image', '02/Rose.jpg': '' });
+    const file = join(root, '02', 'Rose.jpg');
+    fs.truncateSync(file, 1024 * 1024);
+    if (fs.statSync(file).blocks !== 0)
+      return t.skip('Fixture volume allocated the file.');
+    await inspect('parts', root, /offline/);
+  },
+);

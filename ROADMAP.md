@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Check split downloads.** [Migrate](apps/home-desktop/README.md#bring-an-export-to-home) now refuses known partial or placeholder files in a split export before offering to import. Verify the part count against the original delivery. This does not provide an account grant or prove every part is present.
+
 **December 20 · Verified edits through Gyro.** In [Gyro](apps/home-desktop/README.md#manage-files-through-gyro) move, copy or trash two to six files from one folder by naming them explicitly. Review once and undo together. The Home owner checks each affected item in Atlas after saving and after Undo. Keep the OS snapshot on hold for hardware, provider authorization, real inference, all five Migrate paths and recovery. The group commands run locally and require human confirmation.
 
 **December 20 · Local planning and Undo.** The [Gyro menu](apps/home-desktop/README.md#manage-files-through-gyro) can ask a local model to suggest one named change. Home checks the request, lets the person distinguish matching titles by folder and requires approval before editing. Undo targets only the last eligible Gyro edit in that connection. A [TV export picker](apps/home-desktop/README.md#bring-an-export-to-home) supports directional keys. Keep the OS snapshot on hold. Synthetic models and folder tests leave live inference, provider authorization and physical hardware unverified.

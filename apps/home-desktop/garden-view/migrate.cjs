@@ -13,7 +13,11 @@ const {
 } = require('../../../packages/migration-engine/src/files.ts');
 const { streamLimit, hashStream, partialSize } = require('./object-store.cjs');
 const exportsInfo = require('./export-context.cjs');
-const { parts: exportParts } = require('./export-parts.cjs');
+const {
+  parts: exportParts,
+  checkDownloadName,
+  checkDownloadFile,
+} = require('./export-parts.cjs');
 const incoming = require('./incoming.cjs');
 const pageStore = require('./cloud-page.cjs');
 const drive = require('./drive.cjs');
@@ -89,17 +93,6 @@ const downloadedFolders = new Map([
 const photoOriginal =
   /\.(?:jpe?g|heic|heif|webp|png|gif|avif|tiff?|bmp|dng|raw|cr[23]|nef|arw|raf|orf|rw2|mov|mp4|m4v|avi|webm|mkv|mpg|mpeg|mts|m2ts|3gp|wmv)$/i;
 
-function checkDownloadName(name) {
-  if (/\.(?:icloud|download|crdownload|part|partial)$/i.test(name))
-    throw Error(
-      'Finish downloading all files to this device, then choose the folder again.',
-    );
-  if (/\.photoslibrary$/i.test(name))
-    throw Error(
-      'Export the originals from Photos and choose the exported folder.',
-    );
-}
-
 // Review one directory at a time. Collision keys are local to each parent.
 // Keep the archive and explicit selection limits in the shared engine intact.
 async function* walk(root, job, prefix = '', stable = false, monitor) {
@@ -131,17 +124,7 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
       if (count === (job.visited ?? job.count))
         job.empty = (job.empty || 0) + 1;
     } else if (stat.isFile()) {
-      // A nonempty file without resident blocks may still be cloud-only.
-      // Don't trigger a download by opening it during inventory.
-      if (
-        job.exportMode &&
-        process.platform !== 'win32' &&
-        stat.size > 0 &&
-        stat.blocks === 0
-      )
-        throw Error(
-          'A file may be offline. Save a local copy and choose the folder again.',
-        );
+      if (job.exportMode) checkDownloadFile(stat);
       monitor?.hash.update(
         JSON.stringify([
           name,
@@ -408,10 +391,10 @@ async function inspect(
     names: [],
     length: 0,
   };
-  if (downloaded) {
+  if (downloaded || combined) {
     for (const part of root.split(path.sep)) checkDownloadName(part);
-    job.exportMode = folder;
   }
+  if (downloaded) job.exportMode = folder;
   let foundMedia = false;
   let linkBudget = 8 * 1024 * 1024;
   const monitor =
@@ -471,20 +454,22 @@ async function inspect(
         f.size > 256 * 1024 ** 3
       )
         throw Error('Choose files up to 256 GiB each.');
-      // ZIP files can be ordinary Drive originals. Only flag recognizable
-      // delivery archives at the top of a selected Drive folder.
+      // Parts can contain ordinary ZIPs and sidecars. Match delivery names
+      // before any collision renames, even inside nested part folders.
       if (
         (photos && /\.(?:zip|tgz|tar|tar\.gz)$/i.test(f.path)) ||
-        (driveExport &&
+        ((driveExport || combined) &&
           /^(?:takeout|drive-download)-[^/]*\.(?:zip|tgz|tar\.gz)$/i.test(
-            f.path,
+            combined ? path.posix.basename(f.path) : f.path,
           ))
       )
         throw Error(
-          'Extract the archives first. For multiple parts, use Choose split export.',
+          combined
+            ? 'Extract the archives first. Keep each part in its own folder.'
+            : 'Extract the archives first. For multiple parts, use Choose split export.',
         );
-      if (driveExport) {
-        if (/^archive_browser\.html$/i.test(f.path))
+      if (driveExport || combined) {
+        if (driveExport && /^archive_browser\.html$/i.test(f.path))
           throw Error(
             'Choose the Drive folder inside the extracted Takeout export.',
           );
@@ -497,14 +482,12 @@ async function inspect(
             'This folder contains a Drive link. Export the document from Google Drive and choose a folder of downloaded files.',
           );
       }
-      if (photos) {
-        if (photoOriginal.test(f.path)) {
-          if (!f.size)
-            throw Error(
-              'A photo or video is empty. Download the original and try again.',
-            );
-          foundMedia = true;
-        }
+      if ((photos || combined) && photoOriginal.test(f.path)) {
+        if (!f.size)
+          throw Error(
+            'A photo or video is empty. Download the original and try again.',
+          );
+        foundMedia = true;
       }
       reviewedBytes += f.size;
       if (!Number.isSafeInteger(reviewedBytes))

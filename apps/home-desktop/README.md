@@ -569,7 +569,7 @@ On TV the picker starts in your home folder. Use **Up** and **Down** to select a
 | iCloud Drive | A fully downloaded folder. Wait for outstanding downloads before starting. |
 | iCloud Photos | Exported originals in an ordinary folder outside the Photos library package. |
 
-These are one-time copies. They do not sign in or watch an account. Use **Choose split export** for multiple extracted parts. Make a local copy first if a placeholder is reported. Check storage and folder visibility on the target OS before relying on removable media.
+These are one-time copies. They do not sign in or watch an account. For **Choose split export**, extract each archive into a separate subfolder under one parent. Compare the number of parts with your delivery before continuing. Migrate can’t detect an archive you left out. Finish downloads, replace Drive shortcuts with exported documents and use original photos or videos. If a source disappears, restore the original folder before resuming. Check storage and folder visibility on the target OS before relying on removable media.
 
 ### Dropbox on TV
 

@@ -8,6 +8,26 @@ const {
 } = require('../../../packages/migration-engine/src/files.ts');
 const canonical = (name) => name.normalize('NFC').toLowerCase();
 
+function checkDownloadName(name) {
+  if (/\.(?:icloud|download|crdownload|part|partial)$/i.test(name))
+    throw Error(
+      'Finish downloading all files to this device, then choose the folder again.',
+    );
+  if (/\.photoslibrary$/i.test(name))
+    throw Error(
+      'Export the originals from Photos and choose the exported folder.',
+    );
+}
+
+// A nonempty file without resident blocks may still be cloud-only.
+// Do not trigger a download by opening it during inventory.
+function checkDownloadFile(stat) {
+  if (process.platform !== 'win32' && stat.size > 0 && stat.blocks === 0)
+    throw Error(
+      'A file may be offline. Save a local copy and choose the folder again.',
+    );
+}
+
 async function namesAt(root, prefix, job) {
   const directory = prefix ? await checkedPath(root, prefix) : root;
   if (!(await fs.lstat(directory)).isDirectory())
@@ -16,6 +36,8 @@ async function namesAt(root, prefix, job) {
   const seen = new Set(),
     visible = [];
   for (const name of names.sort()) {
+    // Even a hidden entry can be an unfinished iCloud download.
+    checkDownloadName(name);
     if (name.startsWith('.')) {
       job.excluded++;
       continue;
@@ -87,9 +109,10 @@ async function* parts(root, job, service) {
         const file = await checkedPath(root, child.prefix);
         const stat = await fs.lstat(file);
         if (stat.isDirectory()) folders.push(child);
-        else if (stat.isFile())
+        else if (stat.isFile()) {
+          checkDownloadFile(stat);
           files.push({ ...child, size: stat.size, modified: stat.mtimeMs });
-        else throw Error('Links and special files are not supported.');
+        } else throw Error('Links and special files are not supported.');
       }
       const collision = files.length && files.length + folders.length > 1;
       if (collision) {
@@ -131,4 +154,4 @@ async function* parts(root, job, service) {
     );
 }
 
-module.exports = { parts };
+module.exports = { parts, checkDownloadName, checkDownloadFile };

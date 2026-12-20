@@ -79,6 +79,8 @@ desktop Drive scan needs read-only Drive access beyond the scopes listed in
 Keep any future companion grant separate from TV, browser and paired-client
 permissions. Never forward account tokens between these clients.
 
+**Split exports.** [Part enumeration](../../apps/home-desktop/garden-view/export-parts.cjs) checks each component before excluding hidden entries. Apply the shared download checks to an extracted set as well. A known placeholder, unfinished download, Photos library package, empty media file, Drive link or recognizable delivery archive blocks the review. Preserve legitimate ZIP originals, sidecars and the existing receipt identity. An absent part cannot be inferred from the folders present, so show the count and ask the user to compare it with the source. An unexpected device or directory identity pauses copying until the original is available.
+
 ## Personal OneDrive on TV and desktop
 
 The December 20 trial extends the same review boundary to a TV without a
