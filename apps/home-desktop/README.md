@@ -336,7 +336,9 @@ Connect a model and enable **Search and drafts** in Files for changes. Try these
 - “Move Iris to Pond”, “Copy Iris to Archive”, “Rename Iris to Water lily” or “Star Iris”.
 - “Tag Iris with #spring”, “Remove tag #spring from Iris”, “Trash Iris” or “Restore Iris”.
 
-New items start in Library. Use an exact title and quote unusual names. Multiple matches require selection in Files. Editing replaces the whole Note, including a Note retained inside a converted folder. Confirm or cancel in the local review. After one minute or a change to the target, ask again. Gyro interprets these commands locally. An ordinary chat message can still reach the selected provider. Model replies cannot run commands.
+New items start in Library. Use an exact title and quote unusual names. Editing replaces the whole Note, including a Note retained inside a converted folder. Confirm or cancel in the local review. After one minute or a change to the target, ask again. Gyro interprets these commands locally. An ordinary chat message can still reach the selected provider. Model replies cannot run commands.
+
+If two to six items share a title, choose by parent folder. A move or copy may ask twice, first for the item and then for the destination. Use the arrows and OK or click a row. Choosing an item for Atlas opens it privately. Edits still need your separate confirmation. If the list is too large or the parent names look the same, use Files.
 
 With Ollama or LM Studio connected, open the model menu and choose **Plan a change**. Try “Could you put Iris inside Pond for me?” Only the instructions and this request go to your local model. Home checks the names and action, then asks you to review the exact change. You can move, copy, rename, tag, remove a tag, change favorites or create a folder or Note. Use direct commands for replacing text, Trash and restore.
 

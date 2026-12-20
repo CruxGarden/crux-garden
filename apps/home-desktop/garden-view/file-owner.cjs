@@ -2423,8 +2423,9 @@ async function openFiles(
       conversations:
         profile && require('./gyro-chat.cjs').conversationStore(db, profile),
       gyroFiles: {
-        async plan(intent, ticket) {
+        async plan(intent, ticket, picks) {
           if (!canOrganize()) return;
+          const expected = revision;
           if (intent.action === 'undo') {
             const change = lastGyroChange(ticket);
             if (!change)
@@ -2440,11 +2441,14 @@ async function openFiles(
             };
           }
           const atlas = await projection();
+          if (!canOrganize() || revision !== expected) return;
           const result = await require('./gyro-plan.cjs').plan(
             { db, scope, root, shell, atlas, prefs },
             intent,
+            picks,
           );
-          if (canOrganize()) return { ...result, revision };
+          if (canOrganize() && revision === expected)
+            return { ...result, revision };
         },
         async perform(plan, beginWrite) {
           if (!canOrganize() || plan.revision !== revision) return false;
@@ -2519,16 +2523,22 @@ async function openFiles(
           }
         },
         // Resolve only an exact title inside this Home's live Files tree.
-        // Navigation is transient. Never record a visit or return a row.
-        async locate(name) {
+        // Navigation is transient. Owner-side matches never leave this session.
+        async locate(name, picks = {}) {
           const expected = revision;
           const allowed = () => profile && canFind() && revision === expected;
           if (!allowed()) return;
           const atlas = await projection();
           if (!allowed()) return;
-          const row = await require('./gyro-plan.cjs').exact(atlas, name);
+          const row = await require('./gyro-plan.cjs').exact(
+            atlas,
+            name,
+            false,
+            picks.source,
+          );
           if (!allowed()) return;
-          if (row.error) return row;
+          if (row.error)
+            return row.matches ? { ...row, role: 'source', revision } : row;
           const current = await db.get(
             `SELECT 1 FROM cruxes c
              JOIN cruxes r ON r.id=? AND r.home_id=c.home_id AND r.author_id=c.author_id
@@ -2538,7 +2548,7 @@ async function openFiles(
           );
           if (!allowed()) return;
           return current
-            ? { focusId: row.id }
+            ? { focusId: row.id, revision }
             : { error: 'Check the full title in Files.' };
         },
         async find(query) {

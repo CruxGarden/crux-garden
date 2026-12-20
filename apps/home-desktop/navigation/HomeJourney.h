@@ -250,15 +250,29 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !change("Star Iris") || !change("Unstar Iris") ||
                 !change("Rename Iris to Water lily") ||
                 !change("Trash Water lily") || !change("Restore Water lily") ||
-                !change("New folder Archive") || !change("Copy Water lily to Archive")) return 241;
-            if (!submit("Show Pond in Atlas") || !wait([&] {
+                !change("New folder Archive") || !change("Copy Water lily to Archive") ||
+                !change("Rename 'Water lily copy' to Water lily")) return 241;
+            // Same title in Pond and Archive. Choosing a parent is separate
+            // from approving an edit, and must never require a chat turn.
+            const auto chooseMatch=[&](const QString &command, int index) {
+                if (!submit(command) || !wait([&]{return dialog->property("opened").toBool() &&
+                    control("gyroActionChoice0") && control("gyroActionChoice1");}) ||
+                    control("gyroActionConfirm")) return false;
+                if (!index) capture("GyroMatches.png",24);
+                return press(QStringLiteral("gyroActionChoice%1").arg(index)) && finished();
+            };
+            if (!chooseMatch("Rename Water lily to Tulip",0) ||
+                !wait([&]{return control("gyroActionConfirm") && !control("gyroActionChoice0");}) ||
+                local.property("proposal").property("name").toString()!="Water lily" ||
+                !press("gyroActionCancel") || !wait([&]{return !chat->property("choosing").toBool();})) return 243;
+            if (!chooseMatch("Show Water lily in Atlas",1) || !wait([&] {
                 auto *map=window->findChild<QObject *>("homeMap");
                 return map && window->property("mapOpen").toBool() && !window->property("engaged").toBool() &&
                     nav.privateAtlas() && map->property("available").toBool() &&
-                    engine.newQObject(map).property("selected").property("title").toString()=="Pond";
+                    engine.newQObject(map).property("selected").property("title").toString()=="Water lily";
             })) return 242;
             capture("GyroAtlas.png",55);
-            qInfo()<<"Gyro review, cancellation, local planning, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy and private Atlas passed";
+            qInfo()<<"Gyro review, cancellation, local planning, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas passed";
             return 0;
         }
         // Complete the local handoff without putting search strings or

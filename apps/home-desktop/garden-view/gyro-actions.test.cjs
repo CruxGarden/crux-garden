@@ -634,7 +634,7 @@ test('search-only Atlas lookup returns one current focus without a saved visit, 
   assert.equal(s.streamChat.mock.callCount(), 0);
 });
 
-test('Atlas exact lookup refuses ambiguity, partial titles, revoked names and trashed ancestors', async (t) => {
+test('Atlas exact lookup asks about distinct folders and refuses partial, revoked and hidden titles', async (t) => {
   const s = await session(t);
   await s.choose();
   await s.create('Outings', true);
@@ -650,8 +650,26 @@ test('Atlas exact lookup refuses ambiguity, partial titles, revoked names and tr
     assert.equal(result.destination, undefined);
     assert.ok(!JSON.stringify(result).includes(secret));
   }
-  for (const name of ['Twin', 'Daw', 'Missing', 'Settings', 'Files'])
+  for (const name of ['Daw', 'Missing', 'Settings', 'Files'])
     await denied(name);
+  s.setAccess('search');
+  const before = await s.read();
+  const twin = childOf(before, 'Twin', 'Outings');
+  const choice = checkChoice(
+    await s.propose('Locate Twin in Atlas'),
+    before,
+    'source',
+    'Twin',
+    ['Library', 'Outings'],
+  );
+  assert.deepEqual(await selectFolder(s, choice, 'Outings'), {
+    destination: 'atlas',
+    focusId: twin.id,
+  });
+  refused(await selectFolder(s, choice, 'Outings'));
+  assert.equal((await s.read()).revision, before.revision);
+  assert.equal((await s.saved()).total, 0);
+  s.setAccess('drafts');
   await s.request('rename', { title: 'Sunrise' }, note);
   await denied('Dawn');
   assert.deepEqual(await s.propose('Show Sunrise in Atlas'), {
@@ -661,6 +679,11 @@ test('Atlas exact lookup refuses ambiguity, partial titles, revoked names and tr
   await s.request('trash', undefined, folder);
   await denied('Sunrise');
   await denied('Outings');
+  // Hidden descendants must not appear as alternatives.
+  assert.deepEqual(await s.propose('Locate Twin in Atlas'), {
+    destination: 'atlas',
+    focusId: childOf(before, 'Twin', 'Library').id,
+  });
   await s.request('undo');
   await s.request('trash', undefined, note);
   await denied('Sunrise');
@@ -1006,3 +1029,302 @@ test(
     });
   },
 );
+
+// Options expose human-readable context only. Use the returned order, never
+// assume which identically named item the owner will present first.
+function childOf({ rows }, title, folder) {
+  const results = rows.filter(
+    (row) => row.title === title && rows[row.parent]?.title === folder,
+  );
+  assert.equal(results.length, 1);
+  return results[0];
+}
+function checkChoice(reply, state, role, title, parents, garden = false) {
+  assert.ifError(reply.error);
+  const choice = reply.choice;
+  assert.ok(choice && typeof choice.token === 'string' && choice.token.length);
+  const { token, options } = choice;
+  assert.deepEqual(reply, { choice: { token, role, options } });
+  assert.deepEqual(options.map((o) => o.folder).sort(), [...parents].sort());
+  for (const option of options)
+    assert.deepEqual(option, { title, folder: option.folder, garden });
+  const wire = JSON.stringify(reply);
+  assert.ok(!wire.includes(secret) && !wire.includes(state.revision));
+  for (const row of state.rows) assert.ok(!wire.includes(row.id));
+  return choice;
+}
+function selectFolder(s, choice, folder) {
+  const index = choice.options.findIndex((item) => item.folder === folder);
+  assert.notEqual(index, -1);
+  return s.chat({ op: 'chooseAction', token: choice.token, index });
+}
+function refused(result) {
+  assert.ok(result.error);
+  for (const field of [
+    'proposal',
+    'destination',
+    'focusId',
+    'choice',
+    'fileChanged',
+  ])
+    assert.equal(result[field], undefined);
+}
+
+async function twoBranches(t) {
+  const s = await session(t);
+  await s.choose();
+  for (const folder of ['North', 'South']) {
+    await s.create(folder, true);
+    const branch = await s.find(folder);
+    await s.create('Iris', false, branch);
+    await s.create('Pond', true, branch);
+  }
+  return s;
+}
+
+test('two explicit choices bind the right item and destination before a separate approval', async (t) => {
+  const s = await twoBranches(t);
+  const before = await s.read();
+  const iris = childOf(before, 'Iris', 'North');
+  const other = childOf(before, 'Iris', 'South');
+  const pond = childOf(before, 'Pond', 'South');
+  const source = checkChoice(
+    await s.propose('Move Iris to Pond'),
+    before,
+    'source',
+    'Iris',
+    ['North', 'South'],
+  );
+  const destination = checkChoice(
+    await selectFolder(s, source, 'North'),
+    before,
+    'destination',
+    'Pond',
+    ['North', 'South'],
+    true,
+  );
+  assert.notEqual(source.token, destination.token);
+  const result = await selectFolder(s, destination, 'South');
+  assert.ifError(result.error);
+  assert.ok(result.proposal?.token);
+  const { token } = result.proposal;
+  assert.notEqual(token, destination.token);
+  assert.deepEqual(result, {
+    proposal: {
+      ...moveIntent,
+      token,
+      folder: 'North',
+      garden: false,
+      destinationParent: 'South',
+    },
+  });
+  assert.equal((await s.read()).revision, before.revision);
+  assert.equal((await s.confirm(token)).fileChanged, true);
+  const { rows } = await s.read();
+  const parentOf = (id) => rows[rows.find((row) => row.id === id).parent].id;
+  assert.equal(parentOf(iris.id), pond.id);
+  assert.equal(parentOf(other.id), before.rows[other.parent].id);
+  refused(await selectFolder(s, source, 'South'));
+  refused(await selectFolder(s, destination, 'North'));
+  refused(await s.confirm(token));
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  assert.deepEqual(await s.chat({ op: 'history' }), {
+    topics: [],
+    topic: null,
+  });
+});
+
+test('an assisted request keeps choices local and does not infer again for either selection or approval', async (t) => {
+  const s = await assistSession(t);
+  const hidden = 'Private folder name';
+  await s.create(hidden, true);
+  const parent = await s.find(hidden);
+  await s.create('Iris', false, parent);
+  await s.create('Pond', true, parent);
+  const before = await s.read();
+  const source = checkChoice(
+    await s.chat(assistPacket),
+    before,
+    'source',
+    'Iris',
+    ['Library', hidden],
+  );
+  const destination = checkChoice(
+    await selectFolder(s, source, hidden),
+    before,
+    'destination',
+    'Pond',
+    ['Library', hidden],
+    true,
+  );
+  const result = await selectFolder(s, destination, 'Library');
+  assert.ifError(result.error);
+  assert.equal(result.proposal.assisted, true);
+  assert.equal(result.proposal.folder, hidden);
+  assert.equal(result.proposal.destinationParent, 'Library');
+  assert.equal((await s.read()).revision, before.revision);
+  assert.equal((await s.confirm(result.proposal.token)).fileChanged, true);
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  const sent = JSON.stringify(s.streamChat.mock.calls[0].arguments[0].messages);
+  for (const value of [
+    hidden,
+    secret,
+    source.token,
+    destination.token,
+    ...before.rows.map((row) => row.id),
+  ])
+    assert.ok(!sent.includes(value));
+  assert.deepEqual(await s.chat({ op: 'history' }), {
+    topics: [],
+    topic: null,
+  });
+});
+
+test('offer two through six exact matches only when folder labels distinguish all options', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  const parents = [];
+  for (let i = 1; i <= 7; i++) {
+    const title = 'Garden ' + i;
+    await s.create(title, true);
+    parents.push(title);
+    await s.create('Iris', false, await s.find(title));
+    if (i < 2) continue;
+    const before = await s.read();
+    const reply = await s.propose('Star Iris');
+    if (i <= 6) {
+      const choice = checkChoice(reply, before, 'source', 'Iris', parents);
+      if (i === 6) {
+        const last = await s.chat({
+          op: 'chooseAction',
+          token: choice.token,
+          index: 5,
+        });
+        assert.equal(last.proposal.folder, choice.options[5].folder);
+      }
+    } else {
+      refused(reply);
+      refused(await s.propose('Show Iris in Atlas'));
+    }
+    assert.equal((await s.read()).revision, before.revision);
+  }
+  // Different parent identities with identical display names are unsafe too.
+  for (const title of parents.slice(0, 2)) {
+    await s.create('Orchard', true, await s.find(title));
+    const state = await s.read();
+    await s.create('Fern', false, childOf(state, 'Orchard', title));
+  }
+  refused(await s.propose('Trash Fern'));
+  refused(await s.propose('Show Fern in Atlas'));
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('an index must name a current choice and cannot authorize a write', async (t) => {
+  const s = await twoBranches(t);
+  const before = await s.read();
+  const next = async () =>
+    checkChoice(await s.propose('Trash Iris'), before, 'source', 'Iris', [
+      'North',
+      'South',
+    ]);
+  const item = childOf(before, 'Iris', 'North');
+  for (const bad of [
+    { index: -1 },
+    { index: 2 },
+    { index: 0.5 },
+    { index: '0' },
+    { index: null },
+    { index: undefined },
+    { token: item.id },
+    { token: undefined },
+    { index: item.id },
+  ]) {
+    const choice = await next();
+    refused(
+      await s.chat({
+        op: 'chooseAction',
+        token: choice.token,
+        index: 0,
+        ...bad,
+      }),
+    );
+    refused(await selectFolder(s, choice, 'North'));
+  }
+  const confused = await next();
+  refused(await s.confirm(confused.token));
+  const stale = await next();
+  const current = await next();
+  assert.notEqual(stale.token, current.token);
+  refused(await selectFolder(s, stale, 'North'));
+  const valid = await next();
+  const proposal = await selectFolder(s, valid, 'South');
+  assert.equal(proposal.proposal.folder, 'South');
+  refused(await selectFolder(s, valid, 'North'));
+  refused(await s.confirm(proposal.proposal.token));
+  assert.equal((await s.read()).revision, before.revision);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('choices expire and fail closed after cancellation, access loss, restart or a change to either branch', async (t) => {
+  const s = await twoBranches(t);
+  const before = await s.read();
+  const next = async () =>
+    checkChoice(
+      await s.propose('Move Iris to Pond'),
+      before,
+      'source',
+      'Iris',
+      ['North', 'South'],
+    );
+  const cancelled = await next();
+  await s.chat({ op: 'cancel' });
+  refused(await selectFolder(s, cancelled, 'North'));
+  const expired = await next();
+  const later = performance.now() + 61000;
+  const clock = t.mock.method(performance, 'now', () => later);
+  try {
+    refused(await selectFolder(s, expired, 'North'));
+  } finally {
+    clock.mock.restore();
+  }
+  for (const access of ['search', 'off']) {
+    const denied = await next();
+    s.setAccess(access);
+    refused(await selectFolder(s, denied, 'North'));
+    s.setAccess('drafts');
+    refused(await selectFolder(s, denied, 'North'));
+  }
+  const locate = checkChoice(
+    await s.propose('Show Iris in Atlas'),
+    before,
+    'source',
+    'Iris',
+    ['North', 'South'],
+  );
+  s.setAccess('off');
+  refused(await selectFolder(s, locate, 'South'));
+  s.setAccess('drafts');
+  const changed = await next();
+  await s.create('Manual note');
+  refused(await selectFolder(s, changed, 'North'));
+  const destination = checkChoice(
+    await selectFolder(s, await next(), 'North'),
+    await s.read(),
+    'destination',
+    'Pond',
+    ['North', 'South'],
+    true,
+  );
+  const pond = childOf(before, 'Pond', 'South');
+  await s.request('rename', { title: 'Changed Pond' }, pond);
+  refused(await selectFolder(s, destination, 'South'));
+  const restart = await next();
+  await s.restart();
+  await s.choose();
+  refused(await selectFolder(s, restart, 'North'));
+  for (const parent of ['North', 'South']) {
+    const iris = childOf(await s.read(), 'Iris', parent);
+    assert.equal(iris.id, childOf(before, 'Iris', parent).id);
+  }
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});

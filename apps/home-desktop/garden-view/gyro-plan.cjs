@@ -4,21 +4,69 @@ const { editContext } = require('./edit-context.cjs');
 const retry = {
   error: 'Files changed. Check the item in Files and try again.',
 };
-async function exact(atlas, term, deleted = false) {
+const ambiguous = {
+  error: 'Several items match that title. Choose one directly in Files.',
+};
+const missing = { error: 'No exact match. Check the full title in Files.' };
+
+function readable(label) {
+  return (
+    typeof label === 'string' &&
+    label.length > 0 &&
+    label.length <= 120 &&
+    label.trim() === label &&
+    !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(label)
+  );
+}
+
+async function exact(atlas, term, deleted = false, chosenId) {
   const hits = await atlas.gyroExact(term, deleted);
   if (!hits)
     return { error: 'Atlas is still indexing titles. Try again shortly.' };
-  if (hits.length > 1)
-    return {
-      error: 'Several items match that title. Choose one directly in Files.',
-    };
-  const row = hits[0];
-  if (!row || !(await atlas.visibleOriginal(deleted ? row.parent : row.id)))
-    return { error: 'No exact match. Check the full title in Files.' };
-  return row;
+  if (!hits.length) return missing;
+  if (hits.length > 6) return ambiguous;
+  // Never offer a partial list, or use a previous choice to bypass visibility.
+  // A trashed item's original parent must still be a live Files destination.
+  for (const row of hits) {
+    if (!(await atlas.visibleOriginal(deleted ? row.parent : row.id)))
+      return hits.length === 1 ? missing : ambiguous;
+  }
+  if (hits.length > 1) {
+    const labels = new Set();
+    const ids = new Set();
+    for (const { id, title, folder } of hits) {
+      if (!readable(folder) || !readable(title)) return ambiguous;
+      // Keep the exact display text. Do not rely on casing, equivalent Unicode
+      // forms or runs of whitespace to distinguish two parent labels on TV.
+      const label = folder
+        .normalize('NFKC')
+        .replace(/\s+/gu, ' ')
+        .toUpperCase();
+      if (labels.has(label) || ids.has(id)) return ambiguous;
+      labels.add(label);
+      ids.add(id);
+    }
+    if (chosenId === undefined)
+      return {
+        ...ambiguous,
+        matches: hits.map(({ id, title, folder, garden }) => ({
+          id,
+          title,
+          folder,
+          garden: !!garden,
+        })),
+      };
+  }
+  if (chosenId !== undefined)
+    return hits.find((hit) => hit.id === chosenId) ?? missing;
+  return hits[0];
 }
 
-async function plan({ db, scope, root, shell, atlas, prefs }, intent) {
+async function plan(
+  { db, scope, root, shell, atlas, prefs },
+  intent,
+  picks = {},
+) {
   const { action, name, value } = intent;
   if (action === 'newNote' || action === 'newFolder') {
     const garden = action === 'newFolder';
@@ -33,8 +81,8 @@ async function plan({ db, scope, root, shell, atlas, prefs }, intent) {
     };
   }
   const restore = action === 'restore';
-  const row = await exact(atlas, name, restore);
-  if (row.error) return row;
+  const row = await exact(atlas, name, restore, picks.source);
+  if (row.error) return row.matches ? { ...row, role: 'source' } : row;
   if (!shell.capabilities(row.id, !!row.garden).modifiable)
     return { error: 'Home manages this item.' };
   const { raw } = await editContext(db, scope, root, [{ id: row.id }]);
@@ -101,8 +149,9 @@ async function plan({ db, scope, root, shell, atlas, prefs }, intent) {
       return { error: 'This favorite is already set that way.' };
     command.op = 'star';
   } else if (action === 'move' || action === 'duplicate') {
-    const dest = await exact(atlas, value);
-    if (dest.error) return dest;
+    const dest = await exact(atlas, value, false, picks.destination);
+    if (dest.error)
+      return dest.matches ? { ...dest, role: 'destination' } : dest;
     if (
       !dest.garden ||
       !shell.capabilities(dest.id, true).canCreate ||

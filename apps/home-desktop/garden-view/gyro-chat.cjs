@@ -169,6 +169,7 @@ function chatSession(
       extendDevice();
     }
     if (
+      op === 'chooseAction' ||
       op === 'proposeAction' ||
       op === 'confirmAction' ||
       op === 'assistAction'
@@ -178,8 +179,69 @@ function chatSession(
         'Choose a model before asking Gyro to manage Files.',
       );
       const approve = op === 'confirmAction';
+      const choosing = op === 'chooseAction';
       const selected = selection;
+      const fresh = () =>
+        previousPlan &&
+        previousPlan.token === packet.token &&
+        performance.now() < previousPlan.until;
       let intent, expected;
+      // Choices and approvals are different one-use capabilities. Only the
+      // owner can turn the index shown to this connection into a target ID.
+      const picks = {};
+      if (choosing || approve) {
+        check(
+          fresh() &&
+            (choosing
+              ? previousPlan.choice
+              : previousPlan.plan && packet.confirm === true),
+          'This request expired. Ask Gyro again.',
+        );
+        Object.assign(picks, previousPlan.picks);
+        if (choosing) {
+          const { role, matches } = previousPlan.choice;
+          check(
+            Object.keys(packet).every((key) =>
+              ['id', 'op', 'index', 'token'].includes(key),
+            ) &&
+              Number.isInteger(packet.index) &&
+              packet.index >= 0 &&
+              packet.index < matches.length,
+            'Choose one of the listed items.',
+          );
+          picks[role] = matches[packet.index].id;
+          expected = previousPlan.expected;
+        }
+      }
+      function resolveMatch(result) {
+        if (choosing)
+          check(
+            fresh() && previousPlan.choice.revision === result.revision,
+            'Files changed. Ask Gyro again.',
+          );
+        if (!result.matches || approve) return;
+        const { matches, role } = result;
+        const token = randomUUID();
+        proposed = {
+          intent,
+          picks,
+          token,
+          expected,
+          choice: result,
+          until: performance.now() + 60000,
+        };
+        return {
+          choice: {
+            token,
+            role,
+            options: matches.map(({ title, folder, garden }) => ({
+              title,
+              folder,
+              garden: !!garden,
+            })),
+          },
+        };
+      }
       if (op === 'assistAction') {
         check(
           packet.confirm === true &&
@@ -216,25 +278,20 @@ function chatSession(
           'Could not suggest a single change. Include the exact names or use Files.',
         );
       } else {
-        intent = approve
-          ? previousPlan?.intent
-          : require('./gyro-intent.cjs').parseIntent(packet.text);
+        intent =
+          approve || choosing
+            ? previousPlan.intent
+            : require('./gyro-intent.cjs').parseIntent(packet.text);
       }
-      if (approve)
-        check(
-          previousPlan &&
-            packet.confirm === true &&
-            previousPlan.token === packet.token &&
-            performance.now() < previousPlan.until,
-          'This request expired. Ask Gyro again.',
-        );
       check(intent, 'Use a single action and put the exact title in quotes.');
       if (intent.action === 'navigate') {
         if (!intent.name) return { destination: intent.target };
         return serial(async () => {
-          const hit = await files.locate(intent.name);
+          const hit = await files.locate(intent.name, picks);
           valid(job);
           check(hit, 'Allow Search in Files and finish any import first.');
+          const ambiguity = resolveMatch(hit);
+          if (ambiguity) return ambiguity;
           check(!hit.error, hit.error);
           return { destination: 'atlas', focusId: hit.focusId };
         });
@@ -245,16 +302,24 @@ function chatSession(
             files.draftRevision() === expected,
             'Files changed. Ask for another suggestion.',
           );
-        const plan = await files.plan(intent, selected.lastChange);
+        const plan = await files.plan(intent, selected.lastChange, picks);
         valid(job);
         check(
           plan,
           'Allow Search and drafts in Files and finish any import first.',
         );
+        const ambiguity = resolveMatch(plan);
+        if (ambiguity) return ambiguity;
         check(!plan.error, plan.error);
         if (!approve) {
           const token = randomUUID();
-          proposed = { intent, token, until: performance.now() + 60000, plan };
+          proposed = {
+            intent,
+            picks,
+            token,
+            until: performance.now() + 60000,
+            plan,
+          };
           return {
             proposal: {
               ...plan.review,

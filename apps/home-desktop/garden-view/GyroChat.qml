@@ -22,6 +22,7 @@ Item {
     readonly property bool inGyro: !!host.engaged
     property bool openingNote:false
     onInGyroChanged:if (!inGyro) {
+        if (operation==="proposeAction") discardRequest()
         if (review.visible && !changingFiles) review.close()
         if (deviceSession && !openingNote) disconnectModel()
     }
@@ -317,10 +318,26 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
-        if (previous==="proposeAction" || previous==="confirmAction" || previous==="assistAction") {
-            if (previous==="assistAction" && (!review.planning || !review.visible)) return
-            if (!host.engaged || !active) return
+        if (["proposeAction","assistAction","chooseAction","confirmAction"].includes(previous)) {
+            if (!host.engaged || !active ||
+                    (previous==="assistAction" && (!review.planning || !review.visible)) ||
+                    (previous==="chooseAction" && (!actionChoice || !review.visible))) {
+                if (packet.choice || packet.proposal) fileSession.chat({id:++serial,op:"cancel",target:packet.id})
+                return
+            }
+            actionChoice=packet.choice || null
+            if (actionChoice) {
+                proposal=null
+                actionStatus=""
+                review.planning=false
+                planInput.clear()
+                if (previous==="proposeAction") host.clearInput()
+                if (review.opened) Qt.callLater(review.firstMatch)
+                else review.open()
+                return
+            }
             if (packet.destination) {
+                if (previous==="chooseAction") review.close()
                 host.clearInput()
                 const area=packet.destination
                 const tab=["home","library","apps"].indexOf(area)
@@ -342,7 +359,10 @@ Item {
                 } else planInput.forceActiveFocus(Qt.TabFocusReason)
             }
             if (previous==="proposeAction" && proposal) host.clearInput()
-            if (previous==="confirmAction") decline.forceActiveFocus(Qt.TabFocusReason)
+            if (previous==="chooseAction" || previous==="confirmAction") {
+                scroll.contentY=0
+                decline.forceActiveFocus(Qt.TabFocusReason)
+            }
             if (previous==="proposeAction") review.open()
             return
         }
@@ -430,7 +450,14 @@ Item {
     property int offerId: 0
     readonly property bool fileOperation: operation==="findFiles" || operation==="openFile"
     property var proposal:null
+    property var actionChoice:null
     property string actionStatus:""
+    function discardRequest() {
+        cancel()
+        // Ignore a reply already queued before the owner saw Cancel.
+        pending=0
+        operation=""
+    }
     readonly property bool changingFiles:busy && operation==="confirmAction"
     function beginPlan() { review.start() }
     function offerSearch(line) {
@@ -519,7 +546,7 @@ Item {
     C.Popup {
         id:review; objectName:"gyroActionReview"
         parent:chat.parent
-        width:480; height:Math.min(430,details.implicitHeight+124)
+        width:Math.min(480,parent.width-24); height:Math.min(430,parent.height-24,details.implicitHeight+124)
         x:(parent.width-width)/2; y:(parent.height-height)/2
         padding:24; modal:true; focus:true
         closePolicy:chat.changingFiles ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
@@ -533,6 +560,7 @@ Item {
             sheet.close()
             chat.actionStatus=""
             chat.proposal=null
+            chat.actionChoice=null
             planning=true
             open()
         }
@@ -542,6 +570,34 @@ Item {
             if (!chat.request({op:"assistAction",confirm:true,provider:chat.provider,model:chat.modelId,text:planInput.text.trim()}))
                 chat.actionStatus=chat.warning || "Reconnect to Home to plan this change."
             else decline.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function choose(index) {
+            if (!opened || !chat.actionChoice || chat.busy || !chat.inGyro || !chat.active) return
+            chat.actionStatus=""
+            decline.forceActiveFocus(Qt.TabFocusReason)
+            if (!chat.request({op:"chooseAction",token:chat.actionChoice.token,index:index})) {
+                chat.actionStatus=chat.warning || "Reconnect to Home and try again."
+                scroll.contentY=0
+            }
+        }
+        function firstMatch() {
+            if (!opened || !chat.actionChoice || chat.busy) return
+            scroll.contentY=0
+            focusMatch(0)
+        }
+        function focusMatch(index) {
+            if (chat.busy) return
+            const button=index>=0 && index<actionMatches.count ? actionMatches.itemAt(index) : null
+            if (button) button.forceActiveFocus(Qt.TabFocusReason)
+            else decline.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function stepMatch(button,step) {
+            // A long filename can span more than a viewport. Finish showing
+            // it before advancing to another result with the same name.
+            const edge=step>0 ? button.y+button.height-scroll.height : button.y
+            if (step*(edge-scroll.contentY)>1)
+                scroll.contentY+=step*Math.min(Math.abs(edge-scroll.contentY),scroll.height*0.8)
+            else focusMatch(button.index+step)
         }
         readonly property string undoDetail:{
             if (item?.action!=="undo") return ""
@@ -569,25 +625,62 @@ Item {
         }
         onOpened:{
             scroll.contentY=0
+            if (chat.actionChoice) { firstMatch(); return }
             const target=planning ? planInput : decline
             target.forceActiveFocus(Qt.TabFocusReason)
         }
         onAboutToHide:{
-            if (planning) {
-                planning=false
-                if (chat.operation==="assistAction") chat.cancel()
-            }
-            if (item && !chat.busy) fileSession.chat({id:++chat.serial,op:"cancel",target:0})
+            planning=false
+            if (chat.operation==="assistAction" || chat.operation==="chooseAction") chat.discardRequest()
+            else if ((item || chat.actionChoice) && !chat.busy) fileSession.chat({id:++chat.serial,op:"cancel",target:0})
+            chat.actionChoice=null
         }
         onClosed:{ planInput.clear(); chat.proposal=null; chat.actionStatus="" }
         contentItem:Item {
+            Keys.onPressed:event=>{
+                if (chat.actionChoice && [Qt.Key_Back,Qt.Key_Escape,Qt.Key_Backspace].includes(event.key)) {
+                    event.accepted=true
+                    if (!event.isAutoRepeat) review.close()
+                }
+            }
             Flickable {
                 id:scroll; width:parent.width; height:parent.height-62
                 clip:true; contentHeight:details.implicitHeight; boundsBehavior:Flickable.StopAtBounds
                 C.ScrollBar.vertical:C.ScrollBar {}
                 Column {
                     id:details; width:parent.width-12; spacing:10
-                    Note { text:review.label; color:chat.host.ink; font.pixelSize:chat.host.sky.topicTitle }
+                    Note {
+                        objectName:"gyroActionChoiceTitle"
+                        text:!chat.actionChoice ? review.label :
+                            chat.actionChoice.role==="destination" ? "Which destination folder?" : "Which item do you mean?"
+                        color:chat.host.ink; font.pixelSize:chat.host.sky.topicTitle
+                    }
+                    Note { visible:!!chat.actionStatus; text:chat.actionStatus; objectName:"gyroActionStatus" }
+                    Repeater {
+                        id:actionMatches
+                        model:chat.actionChoice?.options ?? []
+                        delegate:Choice {
+                            id:matchButton
+                            required property int index
+                            required property var modelData
+                            objectName:"gyroActionChoice"+index
+                            width:parent.width; height:Math.max(52,contentItem.implicitHeight+20)
+                            enabled:!chat.busy
+                            text:modelData.title+"\n"+(modelData.garden ? "Folder" : "File")+" in “"+modelData.folder+"”"
+                            Accessible.name:text
+                            contentItem:Text {
+                                text:matchButton.text; textFormat:Text.PlainText; wrapMode:Text.Wrap
+                                font:matchButton.font; color:chat.host.ink
+                                verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
+                            }
+                            onActiveFocusChanged:if (activeFocus) {
+                                scroll.contentY=Math.min(y,Math.max(scroll.contentY,y+height-scroll.height))
+                            }
+                            Keys.onUpPressed:review.stepMatch(matchButton,-1)
+                            Keys.onDownPressed:review.stepMatch(matchButton,1)
+                            onClicked:review.choose(index)
+                        }
+                    }
                     Note {
                         visible:review.planning
                         text:"Describe one file change using exact names. Your local model receives only this request and instructions. Review the result before saving."
@@ -620,17 +713,17 @@ Item {
                         review.item?.garden && review.item.action==="duplicate" ? "This copies the folder and its contents." :
                         review.item?.garden && review.item.action==="trash" ?
                         "This moves the folder and its contents to Trash." : "Only this Home will make the change.") }
-                    Note { visible:!!chat.actionStatus; text:chat.actionStatus; objectName:"gyroActionStatus" }
                 }
             }
             Row {
                 anchors.bottom:parent.bottom; width:parent.width; spacing:10
                 Choice {
                     id:decline; objectName:"gyroActionCancel"
-                    Keys.onDownPressed:review.scrollDetails(1)
-                    Keys.onUpPressed:review.planning ? planInput.forceActiveFocus(Qt.TabFocusReason) : review.scrollDetails(-1)
-                    text:review.item || review.planning ? "Cancel" : "Back to Gyro"
-                    width:review.item || review.planning ? 180 : parent.width; enabled:!chat.busy || review.planning
+                    Keys.onDownPressed:chat.actionChoice ? review.focusMatch(0) : review.scrollDetails(1)
+                    Keys.onUpPressed:chat.actionChoice ? review.focusMatch(actionMatches.count-1) :
+                        review.planning ? planInput.forceActiveFocus(Qt.TabFocusReason) : review.scrollDetails(-1)
+                    text:review.item || review.planning || chat.actionChoice ? "Cancel" : "Back to Gyro"
+                    width:review.item || review.planning ? 180 : parent.width; enabled:!chat.busy || review.planning || !!chat.actionChoice
                     KeyNavigation.right:applyAction.visible ? applyAction : null
                     onClicked:review.close()
                 }
