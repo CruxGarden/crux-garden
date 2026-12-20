@@ -5,6 +5,11 @@ const { join } = require('node:path');
 const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
 const fs = require('node:fs'),
   assert = require('node:assert/strict');
+
+// Keep normal motion and the full CSS viewport for these interaction tests.
+// Software WebGL on headless runners can spend an action timeout drawing
+// full-resolution Plasma. The separate scene test retains native resolution.
+const interactive = { deviceScaleFactor: 0.35 };
 test('browser keeps the local edit across conflicts and refreshes desktop updates', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-browser-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -13,6 +18,7 @@ test('browser keeps the local edit across conflicts and refreshes desktop update
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({
+      ...interactive,
       viewport: { width: 1240, height: 800 },
     });
     const errors = [];
@@ -104,7 +110,7 @@ test('Devices explains a profile mismatch without displaying old names', async (
     { mode: 0o600 },
   );
   home = await open();
-  const page = await browser.newPage();
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
   await page.goto(home.url);
   await page.getByRole('button', { name: 'Devices' }).click();
@@ -127,7 +133,7 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
     await home.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage(interactive);
   page.setDefaultTimeout(8000);
   await page.goto(home.url);
   await page.getByText('New Garden').waitFor();
