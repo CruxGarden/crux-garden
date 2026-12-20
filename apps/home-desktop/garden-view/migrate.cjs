@@ -125,6 +125,8 @@ async function verifySource(job, file, reviewing) {
 const downloadedFolders = new Map([
   ['takeout', 'Google Photos Takeout'],
   ['drive-export', 'Google Drive export'],
+  ['dropbox-export', 'Dropbox folder'],
+  ['onedrive-export', 'OneDrive folder'],
   ['icloud-photos', 'iCloud Photos folder'],
   ['icloud-drive', 'iCloud Drive folder'],
 ]);
@@ -700,6 +702,13 @@ async function inspect(
       );
     if (!job.count && driveExport)
       throw Error('Choose the extracted Drive folder with downloaded files.');
+    if (
+      !job.count &&
+      (folder === 'dropbox-export' || folder === 'onedrive-export')
+    )
+      throw Error(
+        'Choose a folder with downloaded files. Extract any delivery archives first.',
+      );
     if (!job.count && folder === 'icloud-drive')
       throw Error(
         'Download files from iCloud Drive before choosing this folder.',

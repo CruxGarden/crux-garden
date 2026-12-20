@@ -524,8 +524,11 @@ Item {
     property var oneDrivePrompt:null
     readonly property bool oneDriveWaiting:oneDriveState==="waiting"
     readonly property bool reviewingOneDrive:job?.cloud?.provider==="OneDrive" || job?.cloud?.provider==="onedrive"
-    readonly property bool reviewConnected:reviewingOneDrive ?
-        oneDriveConnected && (job.started || !!job.cloud.review) : reviewingDrive ? driveConnected : dropboxConnected
+    // Sign-in alone cannot authorize a staged review or a paused copy.
+    readonly property bool reviewSignedIn:reviewingOneDrive ? oneDriveConnected :
+        reviewingDrive ? driveConnected : dropboxConnected
+    readonly property bool reviewConnected:reviewSignedIn && !!job?.cloud?.review
+    readonly property bool reviewLocked:!!job?.cloud && !reviewConnected
     readonly property string cloudName:reviewingOneDrive || exportReport?.oneDrive ? "OneDrive" :
         reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
     property bool dropboxConnected:false
@@ -865,7 +868,7 @@ Item {
     readonly property bool canRefresh:externalChange && !importing && !busy && !offline && !selecting &&
         (!sheet.visible || dialog==="Migrate") &&
         ((!job && (!review.visible || review.refreshReceipt)) ||
-            (!!job?.cloud && (signingIn || driveWaiting || reviewingOneDrive)))
+            !!job?.cloud)
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -1057,11 +1060,11 @@ Item {
                 return
             }
             if (["folderChange","dropboxIssue","driveIssue","oneDriveIssue"].includes(ui.command)) {
-                if (ui.command==="oneDriveIssue" && (reply.error || !reply.issue ||
+                if (ui.command!=="folderChange" && (reply.error || !reply.issue ||
                     reply.review!==ui.job?.cloud?.review || reply.revision!==ui.revision)) {
                     // Retire cached names immediately, including the last issue
                     // and its approval. A fresh owner reply can restore them.
-                    if (ui.reviewingOneDrive)
+                    if (ui.job?.cloud)
                         ui.job=Object.assign({},ui.job,{names:[],cloud:Object.assign({},ui.job.cloud,{review:null,issue:null})})
                     ui.externalChange=true
                 } else if (reply.error) ui.notice=reply.error
@@ -1409,6 +1412,8 @@ Item {
         if(label==="Import folder") importFolder.open()
         if(label==="Google Photos Takeout") chooseExport("takeout")
         if(label==="Google Drive export") chooseExport("drive-export")
+        if(label==="Dropbox folder") chooseExport("dropbox-export")
+        if(label==="OneDrive folder") chooseExport("onedrive-export")
         if(label==="iCloud Photos") chooseExport("icloud-photos")
         if(label==="iCloud Drive") chooseExport("icloud-drive")
         if (["Choose export folder","Choose split export","Check for changes","Check another folder"].includes(label)) {
@@ -1478,6 +1483,8 @@ Item {
         property string kind:"export"
         title:kind==="takeout"?"Choose the extracted Google Photos folder from Takeout":
               kind==="drive-export"?"Choose the extracted Drive folder from Google Takeout":
+              kind==="dropbox-export"?"Choose a fully downloaded Dropbox folder":
+              kind==="onedrive-export"?"Choose a fully downloaded OneDrive folder":
               kind==="icloud-photos"?"Choose a folder of downloaded iCloud Photos originals":
               kind==="icloud-drive"?"Choose an iCloud Drive folder downloaded to this device":
               kind==="parts"?"Choose the folder containing all extracted parts":
@@ -3132,7 +3139,7 @@ Item {
                         }
                         Ink {
                             width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                            text:"Choose an extracted Takeout folder or downloaded iCloud originals."+
+                            text:"Choose a fully downloaded folder or an extracted export. No sign-in needed."+
                                 (television ? "\n→ Open folder   ← Go up   OK Review   Back Cancel" : "")
                         }
                         Flow {
@@ -3150,6 +3157,16 @@ Item {
                                 objectName:"driveExportFolder"; service:"google"; text:"Google Drive export"
                                 width:downloadedFolders.googleSlot
                                 onClicked:ui.action("Google Drive export")
+                            }
+                            Btn {
+                                objectName:"dropboxExportFolder"; service:"dropbox"; text:"Dropbox"
+                                width:downloadedFolders.slot
+                                onClicked:ui.action("Dropbox folder")
+                            }
+                            Btn {
+                                objectName:"oneDriveExportFolder"; service:"onedrive"; text:"OneDrive"
+                                width:downloadedFolders.slot
+                                onClicked:ui.action("OneDrive folder")
                             }
                             Btn {
                                 objectName:"iCloudPhotosFolder"; service:"apple"; text:"iCloud Photos"
@@ -3249,7 +3266,8 @@ Item {
         }
         function focusReview() {
             if (!opened || !ui.job || ui.busy || ui.deviceWaiting || ui.oneDriveWaiting || remaining || reconnecting) return
-            const button=stopping?returnToResume:(confirmMigration.visible?confirmMigration:dismissMigration)
+            const button=stopping?returnToResume:confirmMigration.visible?confirmMigration:
+                reviewConnection.visible?reviewConnection:dismissMigration
             currentBody.forceLayout()
             button.forceActiveFocus(Qt.TabFocusReason)
             const bottom=button.mapToItem(currentBody,0,button.height).y
@@ -3281,7 +3299,7 @@ Item {
             if (ui.activity) focusReceipt()
             else if (reviewAccount.visible) reviewAccount.focusAction()
             else if (ui.reviewingOneDrive || ui.exportReport?.oneDrive) dismissMigration.forceActiveFocus(Qt.TabFocusReason)
-            else if (ui.job?.started || (ui.job && !ui.job.cloud)) focusReview()
+            else if (ui.reviewLocked || ui.job?.started || (ui.job && !ui.job.cloud)) focusReview()
         }
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
         background:Rectangle {radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule}
@@ -3908,7 +3926,7 @@ Item {
                     "No pending exports for this "+ui.cloudName+" account."
             }
             Ink {
-                visible:!!ui.job?.incoming && (!ui.job?.started || !!ui.job?.cloud); width:review.availableWidth; wrapMode:Text.Wrap
+                visible:!!ui.job?.incoming && !ui.reviewLocked && (!ui.job?.started || !!ui.job?.cloud); width:review.availableWidth; wrapMode:Text.Wrap
                 text:{
                     const s=ui.job?.incoming
                     if(!s)return ""
@@ -3941,7 +3959,7 @@ Item {
                 }
             }
             Ink {
-                visible:!!ui.job?.conflicts && !ui.job?.started
+                visible:!!ui.job?.conflicts && !ui.job?.started && !ui.reviewLocked
                 width:review.availableWidth; wrapMode:Text.Wrap
                 text:(ui.job?.conflicts===1?"One file changed here too.":(ui.job?.conflicts ?? 0)+" files changed here too.")+
                      " Keep both versions in Library?"
@@ -4014,7 +4032,7 @@ Item {
                 }
             }
             Ink {
-                visible:!!ui.job?.cloud && !!ui.job?.count && !ui.oversized
+                visible:!!ui.job?.cloud && ui.reviewConnected && !!ui.job?.count && !ui.oversized
                 width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.cloud ? (ui.job.cloud.formats?.length ?
                     "Export as "+ui.job.cloud.formats.join(", ")+". Download up to " : "Download ")+(ui.job.bytes<1048576 ? ui.job.bytes.toLocaleString(Qt.locale(),"f",0)+" bytes" : ui.spaceLabel(ui.job.bytes))+
@@ -4052,7 +4070,7 @@ Item {
                 }
             }
             Ink {
-                visible:!reviewBody.done && !!ui.job?.count && !ui.oversized &&
+                visible:!reviewBody.done && !!ui.job?.count && !ui.oversized && !ui.reviewLocked &&
                         (!ui.job?.started || ui.job?.space?.required>ui.job?.space?.available)
                 width:review.availableWidth; wrapMode:Text.Wrap
                 text:ui.job?.cloud && ui.job.space ? ui.spaceLabel(ui.job.space.required)+" required, "+ui.spaceLabel(ui.job.space.available)+" free" :
@@ -4089,14 +4107,15 @@ Item {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
             Ink {
-                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.deviceWaiting && (ui.reviewingDrive ? !!ui.driveState && !ui.driveConnected : !!ui.dropboxState && !ui.dropboxConnected)
+                visible:ui.reviewLocked && !ui.reviewingOneDrive && !ui.deviceWaiting && !ui.notice
                 width:review.availableWidth; wrapMode:Text.Wrap; color:ui.theme.secondary
-                text:ui.connectionNote
+                text:ui.reviewSignedIn ? "Reconnect the original "+ui.cloudName+" account to continue." :
+                    ui.connectionNote
             }
             Btn {
-                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.oneDriveWaiting && !ui.deviceWaiting && (ui.reviewingDrive ?
-                    !!ui.driveState && (!ui.driveConnected || !!ui.notice) :
-                    !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice))
+                id:reviewConnection
+                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.oneDriveWaiting && !ui.deviceWaiting &&
+                    (ui.reviewingDrive ? !!ui.driveState : !!ui.dropboxState) && (ui.reviewLocked || !!ui.notice)
                 enabled:!ui.busy
                 service:ui.reviewingDrive?"drive":"dropbox"
                 width:review.availableWidth; text:ui.reviewingDrive?ui.driveLabel:ui.signInLabel
@@ -4124,7 +4143,7 @@ Item {
             }
             Btn {
                 id:confirmMigration; objectName:"confirmMigration"
-                visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && (!ui.job.cloud || ui.reviewConnected)
+                visible:!!ui.job && !reviewBody.done && (!ui.oversized || !!ui.reviewIssue) && !ui.reviewLocked
                 active:true; enabled:!ui.busy && !review.mounting; width:review.availableWidth
                 text:review.mounting?"Checking drive…":ui.busy?"Verifying…":
                      ui.oversized ? (ui.job.count?"Defer and copy remaining files":"Save to Pending exports") :

@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -1484,7 +1485,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                   manager->property("dialogVisible").toBool() &&
                   manager->property("dialog").toString()=="Migrate";})) return 164;
     const auto migrationTitle=manager->property("dialog").toString();
-    if (!wait([&]{return serviceReady("photos") && serviceReady("apple");})) return 164;
+    if (!wait([&]{return serviceReady("photos") && serviceReady("apple") &&
+        serviceReady("dropbox") && serviceReady("onedrive");})) return 164;
     capture("Migrate.png");
     ui.property("closeDraft").callWithInstance(ui);
     if(!wait([&]{return !manager->property("dialogVisible").toBool();})) return 165;
@@ -1788,6 +1790,35 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!migrationButton("dismissMigration") || !wait([&]{return focused("returnToResume");}) ||
             !migrationButton("stopMigration") || !wait(transferClosed) || !checkReceipt(1,1)) return 249;
         observed.insert("keep-completed",true);
+
+        // The downloaded-folder path must work with AI off and without
+        // account registrations, even when a connector is compiled in.
+        struct LocalExport { const char *mode; const char *label; };
+        const LocalExport downloads[]={
+            {"drive-export","Google Drive export"}, {"takeout","Google Photos Takeout"},
+            {"icloud-drive","iCloud Drive folder"}, {"icloud-photos","iCloud Photos folder"},
+            {"dropbox-export","Dropbox folder"}, {"onedrive-export","OneDrive folder"}
+        };
+        for (const auto &entry:downloads) {
+            QTemporaryDir download;
+            if (!download.isValid()) return 250;
+            const auto mode=QString::fromLatin1(entry.mode);
+            const auto path=download.filePath(mode+".png");
+            QImage photo(96,64,QImage::Format_RGB32);
+            photo.fill(QColor(42,112,92));
+            if (!photo.save(path)) return 250;
+            const auto bytes=QFileInfo(path).size();
+            ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(download.path()).toString(),mode});
+            if (!wait([&]{return paused() && ui.property("job").property("count").toInt()==1;}) ||
+                ui.property("job").property("cloud").isObject() || !migrationButton("confirmMigration") ||
+                !wait(transferClosed) || !download.remove()) return 250;
+            ui.property("showTransfer").callWithInstance(ui,{0});
+            if (!wait([&]{return readyDialog() && receipt().isObject();}) ||
+                receipt().property("source").toString()!=QString::fromLatin1(entry.label) ||
+                receipt().property("verifiedBytes").toInt()!=bytes ||
+                !migrationButton("dismissMigration") || !wait(transferClosed)) return 250;
+        }
+        observed.insert("offline-cloud-folders",true);
     }
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (QCoreApplication::arguments().contains("--check-document-reader")) {

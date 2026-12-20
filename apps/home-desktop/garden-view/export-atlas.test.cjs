@@ -28,6 +28,20 @@ const downloads = [
     },
   ],
   [
+    'dropbox-export',
+    'Dropbox folder',
+    {
+      'Journal.txt': Buffer.from('Local notes from Dropbox 🌻'),
+    },
+  ],
+  [
+    'onedrive-export',
+    'OneDrive folder',
+    {
+      'Journal.txt': Buffer.from('Local notes from OneDrive 🌱'),
+    },
+  ],
+  [
     'takeout',
     'Google Photos Takeout',
     {
@@ -62,7 +76,7 @@ const downloads = [
   ],
 ];
 
-test('Atlas and Files recover each disconnected Drive and Photos export after Home restarts', async (t) => {
+test('Atlas and Files recover each disconnected downloaded folder after Home restarts', async (t) => {
   const base = fs.mkdtempSync(join(tmpdir(), 'export-atlas-'));
   const profile = join(base, 'profile');
   const volume = join(base, 'removable');
@@ -165,6 +179,7 @@ test('Atlas and Files recover each disconnected Drive and Photos export after Ho
   }
   for (const [, label, originals] of downloads) {
     const receipt = receipts.get(label);
+    assert.ok(receipt, label);
     assert.equal(receipt.verified, Object.keys(originals).length);
     assert.equal(
       receipt.verifiedBytes,

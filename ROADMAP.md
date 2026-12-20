@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Import without sign-in.** [Downloaded folders](apps/home-desktop/README.md#bring-an-export-to-home) now cover all five services, including local copies from Dropbox and OneDrive. [Connected reviews](docs/adr/0107-home-cloud-review.md#desktop-connections) hide private details on disconnect or account mismatch. Public client IDs and live consent are still required for the direct TV connectors. Keep the [snapshot on hold](ROADMAP.md#first-hardware-journey).
+
 **December 20 · OneDrive review.** An [opt-in Gyro rule](apps/home-desktop/README.md#suggest-tags-for-future-onedrive-imports) now separates new filenames from updated files and manual tag edits. Home explains pauses and keeps uncertain pages manual. A disconnected or different OneDrive session cannot reopen the original folder’s private review. The [first hardware journey](ROADMAP.md#first-hardware-journey) still needs live provider and device checks.
 
 **December 20 · Review verified copies after Stop.** [Gyro](apps/home-desktop/README.md#review-imported-files-with-gyro) can suggest tags for the verified files in a stopped local import, even after the source drive is removed. Home withholds uncertain batches, web uploads and stopped provider sessions. Back retires review choices. Reducing Files access interrupts pending local suggestions. No model runs on Stop. [The hardware journey](ROADMAP.md#first-hardware-journey) remains open.
@@ -724,8 +726,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
    | Source | Current device path | Still to prove |
    | --- | --- | --- |
-   | Personal OneDrive | Opt-in device code and direct files in the top-level Crux Garden folder | Microsoft registration, download hosts, checksums and scope on an actual account |
-   | Dropbox | Opt-in QR sign-in, code entry and per-batch review | App registration, account eligibility, physical scan and reconnect |
+   | Personal OneDrive | Downloaded folder, or opt-in device code and direct files in the top-level Crux Garden folder | Microsoft registration, download hosts, checksums and scope on an actual account |
+   | Dropbox | Downloaded folder, or opt-in QR sign-in, code entry and per-batch review | App registration, account eligibility, physical scan and reconnect |
    | Google Drive | Extracted Drive export. My Drive read-only login remains on desktop | Device companion transfer or equivalent supported authorization, export verification on device |
    | Google Photos | Extracted Takeout folder with originals and companion files | Multi-part household library, metadata and duplicate handling on target storage |
    | iCloud | Downloaded iCloud Drive files or exported Photos originals | Offline preparation, mounted media and representative Apple exports |
@@ -1133,6 +1135,8 @@ Drive and Dropbox already have simulated review and renewal checks. Keep the 15-
 **December 20 · Paged review.** In native [Transfer history](apps/home-desktop/README.md#review-imported-files-with-gyro), review verified originals in pages of eight with a local model. A private owner index keeps large batches out of the exported receipt and transfer list. The owner shows the next filename before inference, checks it again before applying the offered tags, and keeps decisions through restart. Unchanged scans cannot enqueue a duplicate. [Owner tests](apps/home-desktop/garden-view/gyro-organize.test.cjs) include a simulated OneDrive copy, local Atlas search, access loss, changed labels, Trash and undo. The [batch preview](docs/adr/0104-home-installation.md#local-gyro-and-the-files-reader) checks access between filenames. [Grouped undo](docs/adr/0104-home-installation.md#local-gyro-and-the-files-reader) now removes only the disclosed, unchanged additions on a single page.
 
 **Personal OneDrive trial · implemented with simulated services.** After a successful local sample, [enable future suggestions](apps/home-desktop/README.md#suggest-tags-for-future-onedrive-imports) for one pinned personal folder and model. Only opening an eligible page from a later verified import triggers local inference. Up to eight direct filenames per page, no backfill, no automatic tag writes. Revocation works offline. Restart requires deliberate reconnection and verification. This preference cannot renew cloud access or start transfers.
+
+**December 20 · Watched folder through Atlas.** [A bundled Home check](apps/home-desktop/garden-view/gyro-organize.test.cjs) covers approval, restart, a new file, two stable observations, an unchanged scan, exactly one new copy, detaching the folder, manual local filename review, offline Atlas tag search after a second restart and Undo. The model is simulated. Copy consent grants no inference authority. Direct provider renewal and automatic tagging remain separate work.
 
 **December 20 · Mixed pages.** [OneDrive suggestions](apps/home-desktop/garden-view/import-tags.cjs) handle the new originals first and count files requiring separate review. Updated copies and files with manual tag edits wait for an explicit preview. Conflicts or missing evidence hold the page. Home explains why the saved rule paused. [Staged review checks](apps/home-desktop/garden-view/onedrive-home.test.cjs) cover expiry, account and folder replacement, cancellation and recovery with synthetic sign-in.
 

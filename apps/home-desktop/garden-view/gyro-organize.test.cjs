@@ -15,7 +15,7 @@ const contents = 'Private bytes for the original.';
 const model = 'small:1b';
 const provider = 'ollama';
 
-async function session(t, oneDriveSignIn) {
+async function session(t, oneDriveSignIn, scheduleFolderCheck) {
   const base = fs.mkdtempSync(join(tmpdir(), 'home-organize-'));
   const dir = join(base, 'home');
   const source = join(base, 'private-source');
@@ -35,6 +35,7 @@ async function session(t, oneDriveSignIn) {
       access: () => access,
       localInference,
       oneDriveSignIn,
+      scheduleFolderCheck,
     });
   }
   t.after(async () => {
@@ -173,6 +174,72 @@ function counts(result, remaining, applied, canUndo) {
     [remaining, applied, canUndo],
   );
 }
+
+test('a watched download survives restart, local tag review, offline Atlas search and Undo', async (t) => {
+  let tick;
+  const s = await session(t, undefined, (fn) => {
+    tick = fn;
+    return { unref() {} };
+  });
+  fs.writeFileSync(join(s.source, 'First.txt'), 'Already copied');
+  await s.request('inspect', {
+    folder: 'incoming',
+    urls: [pathToFileURL(s.source).href],
+  });
+  const first = await s.request('migrate', { watch: true });
+  await s.request('watchAuto', { enable: true, offer: first.watch.offer });
+
+  // Folder consent survives a cold owner restart. Inference requires its
+  // own approval even with a local model already connected.
+  await s.restart();
+  await s.choose();
+  for (let i = 0; i < 200 && (await s.read()).watch.state === 'checking'; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await s.read()).watch.state, 'current');
+  const title = 'Fern.txt';
+  fs.writeFileSync(join(s.source, title), contents);
+  await tick();
+  assert.equal((await s.history()).total, 1);
+  assert.equal((await s.read()).watch.state, 'changed');
+  await tick();
+  await tick();
+  const receipt = await s.history();
+  assert.equal(receipt.total, 2);
+  assert.equal(receipt.receipt.verified, 1);
+  assert.equal(receipt.organizable, true);
+  const copies = (await s.read()).rows.filter((row) => row.title === title);
+  assert.equal(copies.length, 1);
+  const [file] = copies;
+  fs.renameSync(s.source, s.source + '-offline');
+  const review = await s.accept(receipt, 'status');
+  assert.equal(review.nextTitle, title);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  const preview = await s.accept(receipt, 'preview');
+  const [{ messages }] = s.streamChat.mock.calls[0].arguments;
+  assert.deepEqual(JSON.parse(messages[1].content), {
+    filename: title,
+    tags: [],
+  });
+  assert.doesNotMatch(
+    JSON.stringify(messages),
+    /First.txt|Private bytes|private-source/,
+  );
+  assert.deepEqual(await s.tags(file), []);
+  await s.accept(receipt, 'apply', { token: preview.token });
+
+  await s.restart();
+  assert.deepEqual(await s.search('botany'), [file.id]);
+  assert.equal((await s.request('preview', null, file)).text, contents);
+  await s.choose();
+  const unchanged = await s.history();
+  assert.equal(unchanged.stamp, receipt.stamp);
+  const saved = await s.accept(unchanged, 'status');
+  counts(saved, 0, 1, true);
+  await s.accept(unchanged, 'undo', { token: saved.undoToken });
+  assert.deepEqual(await s.search('botany'), []);
+  assert.equal((await s.request('preview', null, file)).text, contents);
+  assert.equal(s.streamChat.mock.callCount(), 1);
+});
 
 test('a stopped export offers only the verified copies for local tag review across restart', async (t) => {
   const s = await session(t);

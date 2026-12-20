@@ -30,6 +30,10 @@ Both values are published in the source archive and compiled into Home. Never su
 
 Run `os/poc/check` for the offline input checks. The installed service probe checks availability in an empty profile without contacting providers. A real owner must still verify sign-in, permitted scope, download, revocation and recovery.
 
+### Check downloads without app registrations
+
+An isolated Home build with both client IDs empty can exercise [downloaded folders](../../apps/home-desktop/README.md#bring-an-export-to-home). Run the installed device executable with `--check-home-navigation --check-transfer-resume --ai-off --silent`. Repeat with `--reduce-motion`. The [navigation check](../../apps/home-desktop/navigation/HomeJourney.h) passes six generated folders through the native picker’s review callback, removes the sources and checks the latest receipt after each transfer. Look for `"offline-cloud-folders":true`. The [owner check](../../apps/home-desktop/garden-view/export-atlas.test.cjs) separately verifies offline Atlas and Files reads after restart. These checks require no accounts. They do not test sign-in, the physical drive picker or automatic provider sync. The official build requirements above remain unchanged.
+
 ## Qualify the document reader
 
 Fedora Home uses the system poppler-utils package for PDF and the Qt image formats plugin for WebP. Run the installed gyro executable with `--check-home-navigation --check-document-reader --ai-off --silent` in an isolated test session on each target architecture. The check imports a generated two-page PDF, removes the source, changes pages and scale, then returns to Files. Repeat with the remote and an offline test folder containing [common documents](../../apps/home-desktop/README.md#reading-imported-documents) and photos. Check the selection after Back, rejection of unreadable samples and export of the unchanged original. Use an ordinary session without extra privileges. Test x86_64 natively because the translated Rosetta process exceeded the PDF worker address-space limit.

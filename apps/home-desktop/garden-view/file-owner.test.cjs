@@ -4512,6 +4512,261 @@ test('a watched folder refuses another folder at its old path and ignores unauth
 const {
   dropboxFixture,
 } = require('../../../tools/home-runtime/dropbox-fixture.cjs');
+// Real owner and in-memory personal account sessions. No OAuth or HTTP.
+async function reviewSession(t, provider, fixture) {
+  const drive = provider === 'drive';
+  const method = drive ? 'json' : 'account';
+  let probes = 0;
+  let next = fixture.client;
+  const session = {
+    get state() {
+      return this.client ? 'connected' : 'available';
+    },
+    begin() {
+      const source = next;
+      this.client = {
+        ...source,
+        [method](...args) {
+          probes++;
+          return source[method](...args);
+        },
+      };
+    },
+    disconnect() {
+      this.client = undefined;
+    },
+  };
+  session.begin();
+  const owner = await openFiles(
+    api,
+    temp(t),
+    undefined,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    drive ? undefined : session,
+    undefined,
+    drive ? session : undefined,
+  );
+  t.after(() => owner.close());
+  const id = (await owner.request({ op: 'read', windowed: true })).rows[0].id;
+  const send = (op, value = null, browser = false, signal) =>
+    owner.request(
+      {
+        op,
+        value,
+        browser,
+        id,
+        revision: owner.currentRevision(),
+        windowed: true,
+      },
+      signal,
+    );
+  const inspect = async () => {
+    const reply = await send('inspect', { folder: provider });
+    assert.ifError(reply.error);
+    return reply.migration;
+  };
+  const label = drive ? 'Drive' : 'Dropbox';
+  const reconnect = async (change) => {
+    next = fixture.client;
+    if (change && drive) {
+      const ownerId = change === 'account' ? 'someone_else' : 'owner';
+      const root = change === 'root' ? 'other_root' : 'home_root';
+      next = {
+        ...fixture.client,
+        identity: 'drive:' + ownerId + ':' + root,
+        async json(path, query) {
+          if (path === '/about') return { user: { permissionId: ownerId } };
+          if (path === '/files/root')
+            return { id: root, mimeType: 'application/vnd.google-apps.folder' };
+          return fixture.client.json(path, query);
+        },
+      };
+    } else if (change) {
+      const account = change === 'account' ? 'dbid:other' : 'dbid:synthetic';
+      const namespace = change === 'root' ? '200' : '100';
+      next = {
+        ...fixture.client,
+        identity: 'dropbox:' + account + ':home:' + namespace,
+        account: async () => ({
+          account_id: account,
+          root_info: { home_namespace_id: namespace },
+        }),
+      };
+    }
+    const result = await send('connect' + label);
+    assert.ifError(result.error);
+    return result;
+  };
+  const disconnect = () => send('disconnect' + label);
+  return { send, inspect, disconnect, reconnect, probes: () => probes };
+}
+
+function privateReview(reply, review) {
+  assert.deepEqual(reply.migration.names, []);
+  assert.equal(reply.migration.cloud.issue, undefined);
+  assert.equal(reply.migration.cloud.review, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(reply),
+    /OrchidSecret|LotusSecret|FernSecret/,
+  );
+  assert.ok(!JSON.stringify(reply).includes(review));
+}
+
+const {
+  driveFixture,
+} = require('../../../tools/home-runtime/drive-fixture.cjs');
+for (const provider of ['dropbox', 'drive']) {
+  test(
+    provider +
+      ' staged and approved reviews require the original personal source',
+    async (t) => {
+      const fixture = provider === 'drive' ? driveFixture() : dropboxFixture();
+      const { file, reads } = fixture;
+      const original = file('a', 'OrchidSecret.txt', 'data');
+      if (provider === 'drive')
+        fixture.pages.push({
+          files: [original, file('b', 'LotusSecret', '', 'shortcut')],
+        });
+      else
+        fixture.page('private-review', [
+          original,
+          { ...file('b', 'LotusSecret.paper', ''), is_downloadable: false },
+        ]);
+      const { inspect, send, disconnect, reconnect, probes } =
+        await reviewSession(t, provider, fixture);
+      const job = await inspect();
+      const { review, issue } = job.cloud;
+      const approval = {
+        approve: review,
+        downloadBytes: job.bytes,
+        deferExports: 1,
+      };
+      const issueAt = (browser = false) =>
+        send(provider + 'Issue', { index: 0, review }, browser);
+      assert.ok(review);
+      assert.match(job.names[0], /OrchidSecret/);
+      assert.match(issue.path, /LotusSecret/);
+      const verified = probes();
+      assert.deepEqual((await issueAt()).issue, issue);
+      assert.equal(probes(), verified);
+      const denied = async (browser = false) => {
+        privateReview(await send('read', null, browser), review);
+        const checked = probes();
+        privateReview(await send('read', null, browser), review);
+        const details = await issueAt(browser);
+        assert.equal(probes(), checked);
+        assert.ok(details.error);
+        assert.equal(details.issue, undefined);
+        assert.ok(!JSON.stringify(details).includes(review));
+        const refused = await send('migrate', approval, browser);
+        assert.ok(refused.error);
+        privateReview(refused, review);
+        assert.deepEqual(reads, []);
+      };
+      await denied(true);
+      assert.equal(probes(), verified);
+      privateReview(await disconnect(), review);
+      await denied();
+      for (const change of ['account', 'root']) {
+        privateReview(await reconnect(change), review);
+        await denied();
+        await disconnect();
+      }
+      await reconnect();
+      const restored = (await send('read')).migration;
+      assert.deepEqual(restored.names, job.names);
+      assert.equal(restored.cloud.review, review);
+      assert.deepEqual((await issueAt()).issue, issue);
+      assert.deepEqual(reads, []);
+      const paused = await send(
+        'migrate',
+        approval,
+        false,
+        AbortSignal.abort(),
+      );
+      assert.ifError(paused.error);
+      assert.equal(paused.migration.started, true);
+      privateReview(await disconnect(), review);
+      await reconnect('account');
+      const wrong = await send('migrate');
+      assert.ok(wrong.error);
+      privateReview(wrong, review);
+      assert.deepEqual(reads, []);
+      await disconnect();
+      await reconnect();
+      assert.deepEqual((await send('read')).migration.names, job.names);
+      const finished = await send('migrate');
+      assert.ifError(finished.error);
+      assert.equal(finished.migration, null);
+      assert.equal(reads.length, 1);
+      assert.ok(
+        finished.rows.some((row) => row.title.startsWith('OrchidSecret')),
+      );
+    },
+  );
+}
+
+test('Drive export size approval and private details stay bound to the original source', async (t) => {
+  const fixture = driveFixture();
+  const { file, pages, reads, client } = fixture;
+  pages.push({
+    files: [
+      file('a', 'OrchidSecret.txt', 'data'),
+      file('b', 'FernSecret', 'large', 'document'),
+    ],
+  });
+  const read = client.read;
+  client.read = async (path, query) => {
+    const result = await read(path, query);
+    return path.endsWith('/export') ? { ...result, size: 10000001 } : result;
+  };
+  const { inspect, send, disconnect, reconnect } = await reviewSession(
+    t,
+    'drive',
+    fixture,
+  );
+  const job = await inspect();
+  const paused = await send('migrate', {
+    approve: job.cloud.review,
+    formats: job.cloud.formats,
+    downloadBytes: job.bytes,
+  });
+  assert.ifError(paused.error);
+  const { review, issue, oversized } = paused.migration.cloud;
+  assert.equal(oversized, 1);
+  assert.notEqual(review, job.cloud.review);
+  assert.match(issue.path, /FernSecret/);
+  assert.match(paused.migration.names[0], /OrchidSecret/);
+  assert.equal(reads.length, 2);
+  const details = { review, index: 0 };
+  const confirm = { approve: review, deferExports: 1 };
+  privateReview(await send('read', null, true), review);
+  assert.ok((await send('driveIssue', details, true)).error);
+  privateReview(await disconnect(), review);
+  assert.ok((await send('driveIssue', details)).error);
+  await reconnect('root');
+  privateReview(await send('read'), review);
+  assert.ok((await send('driveIssue', details)).error);
+  const wrong = await send('migrate', confirm);
+  assert.ok(wrong.error);
+  privateReview(wrong, review);
+  await disconnect();
+  await reconnect();
+  assert.equal((await send('read')).migration.cloud.review, review);
+  assert.deepEqual((await send('driveIssue', details)).issue, issue);
+  assert.ok(
+    (await send('migrate', { ...confirm, approve: job.cloud.review })).error,
+  );
+  const saved = await send('migrate', confirm);
+  assert.ifError(saved.error);
+  assert.equal(saved.migration, null);
+  assert.ok(saved.rows.some((row) => row.title.startsWith('OrchidSecret')));
+  assert.equal(reads.length, 2);
+});
+
 test('Dropbox pages resume in Home, preserve local changes, hold removals and skip verified revisions', async (t) => {
   const { file, client, reads, cursors, page } = dropboxFixture();
   const { approve, send, restart, base } = await setup(t, undefined, client);
@@ -4638,14 +4893,17 @@ test('Dropbox checks reject swapped accounts, wrong revisions, invalid paths and
   };
   await rejectPayload();
   client.read = read;
-  await send('inspect', 0, { folder: 'dropbox' });
+  const reviewed = await send('inspect', 0, { folder: 'dropbox' });
+  const token = reviewed.migration.cloud.review;
   client.account = async () => ({
     account_id: 'dbid:synthetic',
     root_info: { home_namespace_id: '101' },
   });
-  await approve({}, true);
+  privateReview(await approve({}, true), token);
+  // A rejection withholds the token. Retry the original reviewed choice
+  // only after returning to the matching namespace.
   client.account = good;
-  await approve();
+  await approve({ approve: token });
   assert.ok(cursors.every((c) => c === null));
   page('c1', [item], true);
   await send('inspect', 0, { folder: 'dropbox' }, true);

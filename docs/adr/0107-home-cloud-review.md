@@ -53,6 +53,8 @@ reading more content. After a restart the user must reconnect to the same
 account to resume. This lets a review survive a restart without giving
 the app persistent access to the cloud account.
 
+**December 20 · Session changes during review.** For Dropbox and Google Drive, the [owner](../../apps/home-desktop/garden-view/file-owner.cjs) binds the current native review to the authenticated client and its namespace or Drive root. A new session requires a source check before showing the review again. Keep pending copies and oversized document approvals under the same rule. Never disclose review names, issue details or approval tokens on browser reads. The original source is checked again at approval and Resume. The [OneDrive folder check](#personal-onedrive-on-tv-and-desktop) also verifies the folder before each issue request.
+
 ## Dropbox on TV
 
 The December 20 device trial uses a developer-supplied public app key and a
@@ -70,7 +72,8 @@ we simulated. Live registration, actual code entry and TV scanning are open.
 ## Downloaded exports on TV
 
 The device can receive extracted Google Drive and Google Photos Takeout
-folders, iCloud Drive downloads and exported iCloud Photos originals. Keep
+folders, fully downloaded Dropbox, OneDrive and iCloud Drive folders,
+and exported iCloud Photos originals. Keep
 the same deduplication and local receipt identity as a generic folder
 export. Reject known partial downloads, library packages and unconverted
 Drive shortcuts. A folder choice cannot grant cloud access. The existing

@@ -622,10 +622,16 @@ Use **Up** and **Down** to select a folder, **Right** to enter it and **Left** t
 | --- | --- |
 | Google Drive export | The extracted Drive folder inside Takeout. Export Google documents to real files first. |
 | Google Photos Takeout | The extracted Google Photos folder with originals and any sidecars. |
+| Dropbox | A downloaded folder. If Dropbox delivered a ZIP, extract it first. |
+| OneDrive | A downloaded folder. Make cloud-only files available offline before copying the folder to a drive. |
 | iCloud Drive | A fully downloaded folder. Wait for outstanding downloads before starting. |
 | iCloud Photos | Exported originals in an ordinary folder outside the Photos library package. |
 
-These are one-time copies. They do not sign in or watch an account. For **Choose split export**, extract each archive into a separate subfolder under one parent. Compare the number of parts with your delivery before continuing. Migrate can’t detect an archive you left out. Finish downloads, replace Drive shortcuts with exported documents and use original photos or videos. If a source disappears, restore the original folder before resuming. Check storage and folder visibility on the target OS before relying on removable media.
+All six choices under **Downloaded folders** work with AI Off and without provider registrations. They make one-time copies. Check **Transfer history** for the source and verified count. For repeated checks of a locally synchronized folder, start with **Check for changes** instead. Home only sees the files that have reached that folder.
+
+A downloaded folder does not sign in or watch an account. For **Choose split export**, extract each archive into a separate subfolder under one parent. Compare the number of parts with your delivery before continuing. Migrate can’t detect an archive you left out. Finish downloads, replace Drive shortcuts with exported documents and use original photos or videos. If a source disappears, restore the original folder before resuming. Check storage and folder visibility on the target OS before relying on removable media.
+
+When reviewing a connected account, Home hides file names, change details and approval controls if the session ends. Sign back into the original account to recover the review. A different account cannot approve or resume it. You can cancel without reconnecting.
 
 ### Dropbox on TV
 

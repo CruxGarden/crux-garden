@@ -76,6 +76,16 @@ test('named downloads keep originals and sidecars and share repeat protection wi
       },
     ],
     [
+      'dropbox-export',
+      'Dropbox folder',
+      { 'Work/Brief.txt': 'Dropbox notes', 'Work/Designs.zip': 'archive' },
+    ],
+    [
+      'onedrive-export',
+      'OneDrive folder',
+      { 'Work/Brief.txt': 'OneDrive notes', 'Work/Costs.xlsx': 'budget' },
+    ],
+    [
       'icloud-photos',
       'iCloud Photos folder',
       {
@@ -117,6 +127,8 @@ test('download checks reject partial, missing or unextracted originals before st
   for (const mode of [
     'takeout',
     'drive-export',
+    'dropbox-export',
+    'onedrive-export',
     'icloud-photos',
     'icloud-drive',
   ]) {
@@ -138,6 +150,9 @@ test('download checks reject partial, missing or unextracted originals before st
     );
     await inspect(mode, join(library, 'originals'), /Export the originals/);
     await inspect(mode, dirname(library), /Export the originals/);
+  }
+  for (const mode of ['dropbox-export', 'onedrive-export']) {
+    await inspect(mode, source({ '.DS_Store': 'hidden' }), /downloaded files/);
   }
   for (const mode of ['takeout', 'icloud-photos']) {
     await inspect(
@@ -362,6 +377,8 @@ test(
 for (const kind of [
   'takeout',
   'drive-export',
+  'dropbox-export',
+  'onedrive-export',
   'icloud-photos',
   'icloud-drive',
   'parts',
@@ -397,25 +414,42 @@ for (const kind of [
   );
 }
 
-test('a missing reviewed original names only the relative item and retries the same inventory', async (t) => {
-  const { send, source, inspect } = await fixture(t);
-  const name = 'notes/after.txt';
-  const root = source({ 'first.txt': 'first', [name]: 'after' });
-  const original = join(root, name);
-  const away = join(root, 'away');
-  await inspect('drive-export', root);
-  fs.renameSync(original, away);
-  const halted = await send('migrate', undefined, /Restore the original/, true);
-  assert.equal(halted.migration.sourceHint, name);
-  assert.ok(!JSON.stringify(halted.migration).includes(root));
-  assert.equal((await send('read')).migration.sourceHint, undefined);
-  fs.renameSync(away, original);
-  const finished = await send('migrate');
-  assert.equal(finished.migration, null);
-  assert.equal(finished.rows.filter((r) => r.title === 'first.txt').length, 1);
-  assert.equal(finished.rows.filter((r) => r.title === 'after.txt').length, 1);
-  assert.equal(
-    (await send('transferHistory', { index: 0 })).receipt.verified,
-    2,
+for (const mode of ['drive-export', 'dropbox-export', 'onedrive-export']) {
+  test(
+    mode + ' retries the same inventory after a reviewed original goes missing',
+    async (t) => {
+      const { send, source, inspect } = await fixture(t);
+      const name = 'notes/after.txt';
+      const root = source({ 'first.txt': 'first', [name]: 'after' });
+      const original = join(root, name);
+      const away = join(root, 'away');
+      await inspect(mode, root);
+      fs.renameSync(original, away);
+      const halted = await send(
+        'migrate',
+        undefined,
+        /Restore the original/,
+        true,
+      );
+      assert.equal(halted.migration.verified, 1);
+      assert.equal(halted.migration.sourceHint, name);
+      assert.ok(!JSON.stringify(halted.migration).includes(root));
+      assert.equal((await send('read')).migration.sourceHint, undefined);
+      fs.renameSync(away, original);
+      const finished = await send('migrate');
+      assert.equal(finished.migration, null);
+      assert.equal(
+        finished.rows.filter((r) => r.title === 'first.txt').length,
+        1,
+      );
+      assert.equal(
+        finished.rows.filter((r) => r.title === 'after.txt').length,
+        1,
+      );
+      assert.equal(
+        (await send('transferHistory', { index: 0 })).receipt.verified,
+        2,
+      );
+    },
   );
-});
+}
