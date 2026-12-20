@@ -673,6 +673,16 @@ wide=$(mktemp -d "${TMPDIR:-/tmp}/Garden-Trial-XXXXXXXX")
 FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-import.cjs "$wide" wide-review
 ```
 
+For a [copy and restore trial](tests/atlas-wide.cjs), use a separate empty directory. The pilot lowers the batch limit to 1,000 entries for 1,001 files. To check the production limit, repeat with a new directory and replace `--pilot` with `--full`. Allow more than 20 GiB free and several hours for that run. The harness generates small, distinct files. It checks ten reads during transfer, pauses after the first batch, reopens Home and finishes. It then disconnects the source path, reads each file through the API and repeats that check on a restored copy.
+
+```sh
+trial=$(mktemp -d "${TMPDIR:-/tmp}/Garden-Trial-XXXXXXXX")
+node_modules/.bin/esbuild apps/home-desktop/tests/atlas-wide.cjs --bundle --platform=node --outfile="$trial.cjs"
+FILES_API="$out/kit/src/runtime" node --jitless --max-old-space-size=256 "$trial.cjs" "$trial" --pilot
+```
+
+Require exit code zero and a final `restored` event. The JSON lines report elapsed and CPU milliseconds and peak process RSS in MiB. Use `complete` for time through transfer. Later events include verification and backup. This [same-volume restore](../../docs/projects/home/import-readiness.md#checking-membership-during-a-wide-import) tests recovery with a closed profile. Keep the test directory and sibling bundle separate from real data and remove them after inspection.
+
 ### Atlas with 100,000 files
 
 Use an isolated directory on a drive with several GiB free. From the repository root with the kit above, run the [real import trial](tests/atlas-import.cjs). It generates small text, Markdown and CSV files, including repeated content. It stops after 1,000 entries, closes the owner, resumes, then [checks the paths and reads each original through its Crux](../../docs/projects/home/import-readiness.md#verifying-restored-files) after another restart. Keep the generated sources with the profile for this check. The optional last step labels four sample Cruxes and checks that the topics survive reopening.

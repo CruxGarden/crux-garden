@@ -10,7 +10,7 @@ Count original files separately from folders, Trash, metadata and versions. A pe
 
 | Measure | Current desktop guard | Next release test | Long-term design target |
 |---|---|---|---|
-| Inventory | 250,000 new entries per local folder batch, other review or recursive copy | Complete and interrupt a real copy across the production batch boundary | 1 million live files plus separate headroom for folders, history and Trash |
+| Inventory | 250,000 new entries per local folder batch, other review or recursive copy | Repeat the 250,001-file restore on modest hardware and separate storage | 1 million live files plus separate headroom for folders, history and Trash |
 | Total original bytes | Constrained by disk space | 2 TB across successive imports | 12 TB minimum tested collection, larger where disk space permits |
 | One selection | 1 TiB per local folder batch or other review, up to 500 individually picked files | A full 1 TiB folder, including a very wide directory | One selection spanning the collection, checkpointed in smaller jobs |
 | Single file | 256 GiB allowed | Verify 4, 32, 128 and 256 GiB, plus clean rejection above the limit | At least 256 GiB, with restart within long files |
@@ -44,15 +44,31 @@ On two separate closed copies of the tagged 100K trial, the owner copied 1,000 n
 | Default, one batch | 8.56 s | 8.58 s | 235 MiB |
 | 167 entries, six batches | 8.70 s | 8.74 s | 234 MiB |
 
-[Owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) covered a count split followed by a byte split, stable parent IDs, a repeated large object, insufficient free space, authorization loss, a replaced source, cancellation and a committed final file whose checkpoint failed. The latter recovered with the source disconnected. These trials do not establish multi-terabyte throughput or power-loss durability. The next test is a full production-size copy with interruption across the boundary, verified originals and a restored backup.
+[Owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) covered a count split followed by a byte split, stable parent IDs, a repeated large object, insufficient free space, authorization loss, a replaced source, cancellation and a committed final file whose checkpoint failed. The latter recovered with the source disconnected. These trials do not establish multi-terabyte throughput or power-loss durability. The next trial completed a separate full copy across the production boundary.
 
 ### Checking membership during a wide import
 
-**December 20, 2026 · baseline in progress.** The full transfer began on revision `425d086` with 250,001 generated, distinct six-byte files in one folder. A source folder plus its first 249,999 files fills the first production batch. The first 5,000 entries after review took 29.62 seconds. Entries 50,001–55,000 took 77.39 seconds. Those are intervals from one ongoing run. They exclude review and include per-entry verification and checkpointing. The three reads at 25,000, 50,000 and 75,000 saw the expected empty pre-transfer shelf. These measurements alone cannot assign the slowdown to a single cause.
+**December 20, 2026 · complete baseline.** On revision `425d086`, Home imported **250,001 distinct six-byte files** under one folder. The first 250,000 entries were the folder and 249,999 files. We requested a pause there, closed the owner, reopened it and checked that the first batch was visible. Resume rechecked the first batch before copying the final two files. Atlas then counted all 250,001 and found the final filename. Ten in-process reads during the first batch saw the pre-transfer empty shelf, taking at most 0.26 ms each. This measures a request between writes, excluding queue time, IPC and display.
+
+On an M3 Pro with APFS, Node 22.19 ran the owner with `--jitless --max-old-space-size=256` and outbound IP blocked except loopback. The [reproduction steps](../../../apps/home-desktop/README.md#check-a-wide-folder) include a 1,001-file pilot. The baseline used the earlier digest verifier after copying. The stronger reader check ran separately.
+
+| Stage | Baseline |
+|---|---:|
+| Generate sources | 20.38 s |
+| Start and review | 130.07 s |
+| First batch through pause and shelf check | 7,070.87 s |
+| Close, reopen and check shelf | 0.034 s |
+| Resume through final shelf check | 628.36 s |
+| Elapsed through transfer, including generation | 7,849.72 s |
+| User + system CPU through transfer | 7,913.02 s |
+| Peak owner RSS through transfer | 248 MiB |
+| First, median and last 5,000 entries | 29.62, 143.81 and 252.25 s |
+
+The two databases together occupied 529,813,504 bytes after close for 1,500,006 original bytes. Tiny files emphasize the cost per identity. We copied the closed profile to a backup and restored that backup separately on the same volume. Post-transfer checks are excluded from the table. Both profiles passed the [content check](#verifying-restored-files) on fresh clones. This was an orderly checkpoint and restart, without a power cut, hardware failure or independent backup device.
 
 The [local API](../../adr/0105-home-storage.md#membership-checks-in-wide-folders) checks whether a membership already exists even when creating a new file. On the pinned SQLite build we captured the bound SQL from the real add, repeated add and remove operations. `EXPLAIN QUERY PLAN` chose `idx_dimensions_source_type` for the specific pair. If the folder already has N files, all N are candidates for a missing member. Across 250,001 distinct files that plan would consider 31,250,125,000 earlier siblings.
 
-With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. The existing running fixture and its kit were left unchanged. Measure elapsed time on independent closed copies only after the baseline exits.
+With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. A separately built runtime passed the plan check and 203 service, browser and owner tests. Compare fresh transfers before attributing any improvement to this change.
 
 ### Verifying restored files
 
@@ -60,7 +76,9 @@ A stored object can survive even if the imported Crux has lost its link to that 
 
 On December 20 we copied a closed, restored 1,001-file test profile to three isolated locations. We left one intact, exchanged two same-size files’ manifest roots in another and removed one content head in the third. Every packed object remained intact. Looking up objects by digest passed all three. The reader passed the intact profile and identified the first affected file in each damaged profile. The [owner regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) uses two generated files for the same failure modes. This exercises verification after a restore. It does not demonstrate spontaneous corruption during import.
 
-Keep the cost of this second read separate from transfer and startup. The 250,001-file baseline started with the original digest check. Repeat the reader verification on closed copies of both profiles after the transfer and restore finish.
+On closed copies of the production-size original and restore, reading all 250,001 files through their content heads took 200.62 and 198.44 seconds. Both passed byte comparison and final navigation. However, the separate test process peaked near 12 GiB. The verification loop chained promises without yielding back to Node as the transfer itself does.
+
+A controlled 6,144-file check on three disposable copies peaked at 890 MiB without yielding, 268 MiB yielding every 512 files and 225 MiB every 64 files. The [test helper](../../../apps/home-desktop/tests/verify-original.cjs) now yields before each file. In the 100K trial the verifier and subsequent navigation peaked at **298 MiB**, down from **11,187 MiB**. Both checked the same 7,096,744 original bytes using Node with JIT enabled. The second trial reused the closed test copy and its warmed indexes. These figures describe the standalone verifier. The baseline transfer already yielded between entries.
 
 ## Atlas navigation at scale
 
