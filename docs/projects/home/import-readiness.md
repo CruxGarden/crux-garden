@@ -1,18 +1,18 @@
 # Can Home hold a personal media library?
 
-**Desktop engineering report · December 19, 2026 · Apple M3 Pro · APFS**
+**Desktop engineering report · December 20, 2026 · Apple M3 Pro · APFS**
 
 **Ready for supervised imports from local folders. Keep the original library.** We verified complete copies of photos, video, audio and documents. We have yet to demonstrate that a household can move a multi-terabyte cloud account into Home, recover from a drive failure and safely retire the source.
 
 ## Recommended capacity
 
-Count original files separately from folders, Trash, metadata and versions. A person with 100,000 photos may also have 100,000 sidecars. The user should select their whole library once. Home should split it into resumable jobs automatically.
+Count original files separately from folders, Trash, metadata and versions. A person with 100,000 photos may also have 100,000 sidecars. For [ordinary local folders](#local-folder-batches), select the folder once. The desktop owner divides it into resumable batches automatically.
 
 | Measure | Current desktop guard | Next release test | Long-term design target |
 |---|---|---|---|
-| Inventory | 250,000 entries per review or recursive copy | Multiple successive jobs over 250,000 total entries, including interrupted imports | 1 million live files plus separate headroom for folders, history and Trash |
+| Inventory | 250,000 new entries per local folder batch, other review or recursive copy | Complete and interrupt a real copy across the production batch boundary | 1 million live files plus separate headroom for folders, history and Trash |
 | Total original bytes | Constrained by disk space | 2 TB across successive imports | 12 TB minimum tested collection, larger where disk space permits |
-| One selection | 1 TiB per job, or up to 500 individually picked files within that byte limit | A full 1 TiB folder, including a very wide directory | One selection spanning the collection, checkpointed in smaller jobs |
+| One selection | 1 TiB per local folder batch or other review, up to 500 individually picked files | A full 1 TiB folder, including a very wide directory | One selection spanning the collection, checkpointed in smaller jobs |
 | Single file | 256 GiB allowed | Verify 4, 32, 128 and 256 GiB, plus clean rejection above the limit | At least 256 GiB, with restart within long files |
 
 These are test goals. The large-file ceiling is a validation rule. The largest file tested so far was 4.45 GB. A previous million-record index exercise did not ingest a million files.
@@ -31,7 +31,20 @@ To evaluate the 95% goal, count whole proposed imports **before** applying admis
 
 [Apple offers up to 12 TB](https://support.apple.com/en-us/108047), [OneDrive supports 250 GB files](https://support.microsoft.com/en-us/onedrive/restrictions-and-limitations-in-onedrive-and-sharepoint), and [Google Drive allows some files up to 5 TB](https://support.google.com/drive/answer/37603?hl=en). These limits help size stress tests. They say little about typical usage.
 
-An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 MB, 10,000 audio files at 20 MB and 40,000 documents at 1 MB has **178,000 originals totaling 1.92 TB**. A sidecar for every photo would put that household above the single review limit. An external drive, a home server or several source accounts make much larger collections plausible.
+An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 MB, 10,000 audio files at 20 MB and 40,000 documents at 1 MB has **178,000 originals totaling 1.92 TB**. A sidecar for every photo would take that household above both limits for one batch. An external drive, a home server or several source accounts make much larger collections plausible.
+
+## Local folder batches
+
+**December 20, 2026 · M3 Pro, APFS, Node 22 without JIT.** The [wide review](../../../apps/home-desktop/README.md#check-a-wide-folder) used 250,001 generated files in one directory and the ordinary production limits. The owner reviewed all 250,002 identities, including the parent, as **two batches in one selection**. It spent 204.26 s elapsed and 229.70 CPU seconds reviewing the directory under concurrent test load. Process peak was 181 MiB. For 1,500,006 bytes of content it estimated 4,231,750,502 bytes including 16 KiB per identity and a 128 MiB reserve. This is a conservative admission check. The trial deliberately cancelled before copying, verified an empty staging directory and confirmed the Library was unchanged.
+
+On two separate closed copies of the tagged 100K trial, the owner copied 1,000 new text documents. The smaller configuration used 167 entries per batch, counting the new folder. Both trials paused after 500 files, reopened, verified the earlier copies, completed the transfer and reopened again. Ten concurrent reads per run saw only the pre-transfer membership until pause or completion. All 1,000 new identities were searchable. Timings include the owner process and checks. One run per configuration cannot establish a speed difference.
+
+| Allowance | Elapsed | User + system CPU | Peak resident memory |
+|---|---:|---:|---:|
+| Default, one batch | 8.56 s | 8.58 s | 235 MiB |
+| 167 entries, six batches | 8.70 s | 8.74 s | 234 MiB |
+
+[Owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) covered a count split followed by a byte split, stable parent IDs, a repeated large object, insufficient free space, authorization loss, a replaced source, cancellation and a committed final file whose checkpoint failed. The latter recovered with the source disconnected. These trials do not establish multi-terabyte throughput or power-loss durability. The next test is a full production-size copy with interruption across the boundary, verified originals and a restored backup.
 
 ## Atlas navigation at scale
 
@@ -64,7 +77,7 @@ An illustrative household with 120,000 photos at 4 MB, 8,000 video clips at 150 
 
 ### Persistent Atlas indexes
 
-**December 19, 2026.** Large desktop libraries now reuse an [owner-scoped index](../../adr/0109-atlas-index.md). The standard per-library ceiling has been replaced by a limit of 250,000 entries per review or recursive copy. This does not certify arbitrary library sizes. Include headroom for derived data and backups. With 10M files, the trial metadata database grew from 15.0 GB before indexing to 17.83 GB. Contents are separate.
+**December 19, 2026.** Large desktop libraries now reuse an [owner-scoped index](../../adr/0109-atlas-index.md). The former per-library ceiling was replaced by a 250,000-entry limit per review or recursive copy. The December 20 [local folder change](#local-folder-batches) applies that allowance per batch. This does not certify arbitrary library sizes. Include headroom for derived data and backups. With 10M files, the trial metadata database grew from 15.0 GB before indexing to 17.83 GB. Contents are separate.
 
 **Local service.** On the M3 Pro we timed fresh Node 22 processes with JIT disabled and a 128 MiB old-space limit. SQLite and other native memory are outside that limit. The first process had to construct an index. The second could use both the index and the OS file cache. These are individual launches with concurrent builds, test work or other host load. No Qt rendering is included.
 

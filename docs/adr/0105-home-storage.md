@@ -20,6 +20,12 @@ The [API extension](../../tools/home-runtime/stream-import.patch) hashes streams
 
 Use a digest-named private partial for an original over 1 MiB. Compare its bytes with the reviewed source on resume, reuse the matching prefix and write from the first divergent chunk. Reject unexpected file types, hard links and oversized partials. Flush every 32 MiB of writes, on pause and before publication. The entire source is hashed again. Never infer integrity from an offset. The partial is disposable when ending a job. This trades sequential reads for bounded memory and avoids writing a long intact prefix again.
 
+## Local folder batches
+
+**December 20, 2026.** One native folder selection has one approval, ordered inventory, checkpoint and final receipt. The [owner](../../apps/home-desktop/garden-view/migrate.cjs) splits work before a group would exceed 250,000 new identities or 1 TiB of source bytes. A group includes the first file and every newly required parent. Reject an indivisible group that cannot fit a 256-entry inventory page or transfer limit. The 256 GiB individual file guard applies before hashing. Keep the same parent IDs across boundaries. Only ordinary local folder picks and single-folder drops use this policy.
+
+Seal the entire inventory before asking for approval. Estimate the whole transfer, counting each large missing object once. Recompute batch boundaries and remaining costs from verified pages on restart. Hold one cost per boundary in memory. Check live owner, Home, folder membership through the destination, source ancestry and available space before continuing. The read projection stays frozen across boundaries. Stop on a failed check and preserve the last verified entry. Only the first outstanding ID may already exist after interruption. Verify it before advancing. Abandoning the remaining work retains completed copies and reports the number left.
+
 ## Verified preview prefixes
 
 A large original can be too expensive to hash at every selection. When an import, check or export already verifies all its bytes, the [object store](../../apps/home-desktop/garden-view/object-store.cjs) can retain a SHA-256 digest of the first 16 KiB of text-like content or recognized image data over 128 KiB. The optional `preview_prefix_v1` table in `objects.db` binds the digest to the immutable object fingerprint. It stores no path, filename or excerpt. Existing originals stay on metadata until a full check provides this evidence. Opening a profile or browsing a folder never triggers a backfill.

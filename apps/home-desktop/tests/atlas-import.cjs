@@ -12,9 +12,15 @@ assert.match(
   /^Garden-Trial-[A-Za-z0-9]+$/,
 );
 assert.ok(
-  ['generate', 'import', 'verify', 'tags', 'bulk', 'incoming'].includes(
-    process.argv[3],
-  ),
+  [
+    'generate',
+    'import',
+    'verify',
+    'tags',
+    'bulk',
+    'incoming',
+    'wide-review',
+  ].includes(process.argv[3]),
 );
 const root = join(base, 'Sources', 'Expeditions');
 const dir = join(base, 'Home-v1');
@@ -89,6 +95,93 @@ function generate() {
   console.log({ files: 100000, bytes });
 }
 if (process.argv[3] === 'generate') generate();
+
+// Exercise the production count guard without manufacturing a large profile.
+// Use a new, empty disposable directory and leave the sources for inspection.
+async function wideReview() {
+  assert.ok(
+    fs.lstatSync(base).isDirectory() && fs.readdirSync(base).length === 0,
+  );
+  const { bavail, bsize } = fs.statfsSync(base);
+  assert.ok(bavail * bsize > 8 * 1024 ** 3);
+  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(dir);
+  const count = 250001;
+  let bytes = 0;
+  for (let i = 0; i < count; i++) {
+    const text = String(i).padStart(6, '0');
+    fs.writeFileSync(join(root, text + '.txt'), text, { flag: 'wx' });
+    bytes += text.length;
+  }
+  const owner = await openFiles(
+    resolve(process.env.FILES_API),
+    dir,
+    (n, total) => {
+      if (!total && n % 25600 === 0) console.log('reviewed', n);
+    },
+    undefined,
+    false,
+  );
+  try {
+    let state = await owner.request({ op: 'read', windowed: true });
+    const id = state.rows[0].id;
+    const start = performance.now(),
+      cpu = process.cpuUsage();
+    state = await owner.request({
+      op: 'inspect',
+      id,
+      revision: state.revision,
+      windowed: true,
+      value: { folder: true, urls: [pathToFileURL(root).href] },
+    });
+    const { user, system } = process.cpuUsage(cpu);
+    assert.ifError(state.error);
+    const { migration: review } = state;
+    assert.deepEqual(
+      [
+        review.batches,
+        review.count,
+        review.total,
+        review.bytes,
+        review.completed,
+      ],
+      [2, count, count + 1, bytes, 0],
+    );
+    assert.equal(
+      review.space.required,
+      bytes + 16384 * (count + 1) + 128 * 1024 ** 2,
+    );
+    console.log({
+      count,
+      bytes,
+      required: review.space.required,
+      reviewMs: Math.round(performance.now() - start),
+      cpuMs: Math.round((user + system) / 1000),
+      peakMiB: Math.round(process.resourceUsage().maxRSS / 1024),
+    });
+    const cancelled = await owner.request({
+      op: 'cancel',
+      id,
+      revision: state.revision,
+      windowed: true,
+    });
+    assert.ifError(cancelled.error);
+    assert.equal(cancelled.migration, null);
+    assert.deepEqual(
+      cancelled.rows.map((r) => r.id),
+      [id],
+    );
+    assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+    console.log('Cancelled without publishing any copies.');
+  } finally {
+    await owner.close();
+  }
+}
+if (process.argv[3] === 'wide-review')
+  wideReview().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 
 async function ingest() {
   const started = performance.now();

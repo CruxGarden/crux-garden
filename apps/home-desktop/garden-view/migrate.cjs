@@ -163,21 +163,86 @@ function* pages(job, stage) {
 // Budget the remaining payload plus conservative overhead for metadata,
 // pack pages, block rounding and the journal. Free space can still change.
 function budget(profile, entries, payload) {
+  const required = entries ? payload + entries * 16384 + 128 * 1024 ** 2 : 0;
+  if (!Number.isSafeInteger(required) || required < 0)
+    throw Error('Selection too large to estimate safely.');
   const { bavail, bsize } = fs.statfsSync(profile, { bigint: true });
   return {
     available: Number(bavail * bsize),
-    required: entries ? payload + entries * 16384 + 128 * 1024 ** 2 : 0,
+    required,
   };
 }
-async function plan(profile, job, stage, store, service) {
+// Only a regular local folder can cross the single-transfer allowance.
+// Keep new parents with their first original. No parent IDs or file names
+// need to be copied into the checkpoint when a new batch starts.
+function folderBatches({ entries = 250_000, bytes = 1024 ** 4 } = {}) {
+  if (
+    !Number.isSafeInteger(entries) ||
+    entries < 1 ||
+    entries > 250_000 ||
+    !Number.isSafeInteger(bytes) ||
+    bytes < 1 ||
+    bytes > 1024 ** 4
+  )
+    throw Error('Invalid folder batch limits.');
+  let used = 0,
+    size = 0,
+    count = 1;
+  return {
+    limits: { entries, bytes },
+    get count() {
+      return count;
+    },
+    add(group, length) {
+      if (
+        group > pageSize ||
+        group > entries ||
+        !Number.isSafeInteger(length) ||
+        length < 0 ||
+        length > Math.min(bytes, 256 * 1024 ** 3)
+      )
+        throw Error('A file and its folders exceed the transfer limits.');
+      const split = used + group > entries || size + length > bytes;
+      if (split) {
+        count++;
+        used = size = 0;
+      }
+      used += group;
+      size += length;
+      return split;
+    },
+  };
+}
+
+async function plan(profile, job, stage, store, service, starts) {
+  // Reconstruct boundaries from the checked inventory on every restart.
+  // Prefix costs exclude completed entries, loose duplicates and partials.
+  const batches = job.batchLimits && folderBatches(job.batchLimits);
+  let group = 0,
+    files = 0,
+    bytes = 0;
   let index = 0,
     payload = 0;
   const context = exportsInfo.inventory();
   const seen = new Set();
   for (const page of pages(job, stage)) {
-    for (const entry of page) {
+    for (const [position, entry] of page.entries()) {
       context.collect(entry);
       const { file } = entry;
+      if (batches) {
+        group++;
+        if (file) {
+          files++;
+          bytes += file.size;
+          if (batches.add(group, file.size)) {
+            if (position + 1 !== group)
+              throw Error('Invalid folder batch boundary.');
+            const offset = index + 1 - group;
+            starts?.set(offset, payload);
+          }
+          group = 0;
+        }
+      }
       if (index++ < job.completed || !file) continue;
       if (file.size <= streamLimit) payload += file.size;
       else if (!seen.has(file.sha256)) {
@@ -186,9 +251,17 @@ async function plan(profile, job, stage, store, service) {
           payload += file.size - (stage ? partialSize(stage, file) : 0);
       }
     }
+    if (group) throw Error('Incomplete folder batch.');
     await new Promise((resolve) => setImmediate(resolve));
     if (service) await service();
   }
+  if (
+    batches?.count !== job.batches ||
+    (batches && (files !== job.count || bytes !== job.bytes))
+  )
+    throw Error('Invalid folder batch totals.');
+  if (starts)
+    for (const [offset, before] of starts) starts.set(offset, payload - before);
   if (index !== total(job)) throw Error('Incomplete migration inventory.');
   job.space = budget(profile, index - job.completed, payload);
   if (context.needsLookup()) {
@@ -227,7 +300,15 @@ async function inspect(
   progress = idle,
   service,
   store,
-  { db, capacity = limit, scope, expectedSource, remote, onSource } = {},
+  {
+    db,
+    capacity = limit,
+    scope,
+    folderLimits,
+    expectedSource,
+    remote,
+    onSource,
+  } = {},
 ) {
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
@@ -320,6 +401,13 @@ async function inspect(
   const updates = checking
     ? await incoming.review(db, scope, job, remote, store)
     : null;
+  const batches =
+    folder === true && !remote
+      ? folderBatches({
+          entries: Math.min(limit, folderLimits?.entries ?? 250_000),
+          bytes: folderLimits?.bytes,
+        })
+      : null;
   let reviewedBytes = 0;
   if (updates) job.visited = 0;
   try {
@@ -336,7 +424,10 @@ async function inspect(
       )
         throw Error('Choose files up to 256 GiB each.');
       reviewedBytes += f.size;
-      if (reviewedBytes > 1024 ** 4) throw Error('Source exceeds 1 TiB.');
+      if (!Number.isSafeInteger(reviewedBytes))
+        throw Error('Source too large.');
+      if (!batches && reviewedBytes > 1024 ** 4)
+        throw Error('Source exceeds 1 TiB.');
       if (updates && ++job.visited > capacity)
         throw Error('Too many source files for a single check.');
       const file = { ...f };
@@ -393,12 +484,16 @@ async function inspect(
         depth++;
       parents.length = depth;
       const missing = parts.length - depth;
-      if (job.length + missing + 1 > (checking ? limit : reviewLimit))
+      if (
+        !batches &&
+        job.length + missing + 1 > (checking ? limit : reviewLimit)
+      )
         throw Error(
           'Not enough room in this library. Each file and folder counts as one item.',
         );
       // Keep each new ancestor together with its first leaf.
-      if (entries.length + missing + 1 > pageSize) flush();
+      const split = batches?.add(missing + 1, file.size);
+      if (split || entries.length + missing + 1 > pageSize) flush();
       while (depth < parts.length) {
         const parent = {
           title: parts[depth++],
@@ -455,6 +550,10 @@ async function inspect(
       }
     }
     if (!job.count && !updates) throw Error('Choose at least one file.');
+    if (batches?.count > 1) {
+      job.batches = batches.count;
+      job.batchLimits = batches.limits;
+    }
     if (stage) {
       flush();
       job.manifest = writePage(stage, 'manifest', hashes);
@@ -828,8 +927,31 @@ async function finishCloud(db, scope, dir, job) {
   );
 }
 
+// The frozen Atlas projection cannot authorize parents just created by
+// the previous batch. Follow live, unambiguous membership back to Files.
+async function checkFolder(db, scope, root, destination, id) {
+  const seen = new Set();
+  while (!seen.has(id)) {
+    seen.add(id);
+    const folder = await db.get(
+      "SELECT 1 FROM cruxes WHERE id=? AND author_id=? AND home_id=? AND deleted IS NULL AND kind='garden'",
+      [id, scope.authorId, scope.homeId],
+    );
+    if (!folder) break;
+    if (id === root && seen.has(destination)) return;
+    const parents = await db.all(
+      "SELECT source_id FROM dimensions WHERE target_id=? AND home_id=? AND deleted IS NULL AND type='garden' AND kind='membership' LIMIT 2",
+      [id, scope.homeId],
+    );
+    if (parents.length !== 1) break;
+    id = parents[0].source_id;
+  }
+  throw Error('The import folder is no longer available.');
+}
+
 async function transfer({
   job,
+  root,
   db,
   dir,
   scope,
@@ -883,7 +1005,8 @@ async function transfer({
     await db.putSetting(key, JSON.stringify({ ...job, cloud }));
     job.cloud = cloud;
   }
-  const context = await plan(dir, job, stage, store, service);
+  const starts = job.batchLimits ? new Map() : null;
+  const context = await plan(dir, job, stage, store, service, starts);
   await db.putSetting(key, JSON.stringify(job));
   if (job.space.available < job.space.required)
     throw Error('Free up disk space and try again. Originals are unchanged.');
@@ -905,6 +1028,23 @@ async function transfer({
       if (service) await service();
       if (signal?.aborted) return false;
       const { id, title, parent, file } = entry;
+      if (
+        starts &&
+        index >= through &&
+        (index === through || starts.has(index))
+      ) {
+        await checkFolder(db, scope, root, job.destination, parent);
+        if (index > through) {
+          const space = budget(dir, total(job) - index, starts.get(index));
+          if (space.available < space.required) {
+            job.space = space;
+            await db.putSetting(key, JSON.stringify(job));
+            throw Error(
+              'Free up disk space and try again. Originals are unchanged.',
+            );
+          }
+        }
+      }
       const prior = await db.get(
         'SELECT title,kind,author_id,home_id,deleted,meta FROM cruxes WHERE id=?',
         [id],

@@ -756,6 +756,9 @@ async function run() {
 }
 // Opt-in only. Use a separate, closed copy because this changes the fixture.
 async function appendTrial() {
+  // A real owner with smaller internal limits exercises the same boundary
+  // logic as a large local folder. No limit override is exposed over IPC.
+  const split = process.argv.includes('--split-batches');
   const { pathToFileURL } = require('node:url');
   const source = join(trial, 'Append-check');
   fs.mkdirSync(source);
@@ -798,6 +801,13 @@ async function appendTrial() {
       undefined,
       false,
       between,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      split ? { entries: 167 } : undefined,
     );
     id = (await owner.navigate({ op: 'hello', id: 1, v: 1 })).ids.library;
     const state = await owner.request({ op: 'read', windowed: true });
@@ -850,7 +860,9 @@ async function appendTrial() {
   };
   try {
     await open();
-    assert.equal((await send('inspect')).migration.count, 1000);
+    const review = (await send('inspect')).migration;
+    assert.equal(review.count, 1000);
+    assert.equal(review.batches, split ? 6 : undefined);
     const paused = await bench('pause', 1, () =>
       send('migrate', controller.signal),
     );
@@ -859,7 +871,9 @@ async function appendTrial() {
     await owner.close();
     owner = null;
     visible += 500;
-    assert.equal((await open()).migration.completed, 501);
+    const recovered = (await open()).migration;
+    assert.equal(recovered.completed, 501);
+    assert.equal(recovered.batches, review.batches);
     await verify(500);
     after = await bench('resume', 1, () => send('migrate'));
     assert.equal(after.migration, null);

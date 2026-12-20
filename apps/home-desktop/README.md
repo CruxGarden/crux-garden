@@ -530,9 +530,17 @@ folder checks, choose **Keep completed copies**. Review the destination,
 then select only the remaining files for a new job. Starting a new job
 reserves new identities.
 
-Use test copies. **Import folder** walks an entire tree. **Import files**
-accepts up to 500 individual files from one directory. The current review
-limits are 256 GiB per file and 1 TiB per job. Resume checks the entire source but skips writing matching blocks. Each review or recursive copy can cover up to 250,000 entries. Existing entries no longer reduce that budget. Split larger imports into separate selections and leave room for local indexes and backups. Empty
+Use test copies. Choose **Import folder** or drop one local folder. Review
+the total and space estimate once. Home automatically groups the copies
+into batches of up to 250,000 files and folders or 1 TiB, whichever comes
+first. Each file can be up to 256 GiB. Keep the drive attached and leave
+room for indexes and backups. Resume verifies earlier copies and reuses
+matching blocks. After a space warning, free some space and retry the
+same transfer.
+
+**Import files** accepts up to 500 individual files from one directory
+within 1 TiB. The existing limits still apply to exports, checked updates,
+web uploads and recursive copies. Empty
 folders, links, attributes, resource forks and permissions are outside this
 preview. Folder import skips dot-prefixed entries before descending into them.
 A skipped folder counts once. Individual files can be selected explicitly. Use a local
@@ -656,6 +664,15 @@ For profiles above 1,024 personal rows, Atlas asks the local service for a branc
 
 On the GPU, nearby pearls use individual controls. A shared mesh draws distant points. The simulation runs on hubs. Smaller profiles keep their full graph in Atlas. Software rendering and very complex layouts fall back to a smaller neighborhood.
 
+### Check a wide folder
+
+Use a new empty test directory with at least 8 GiB free. This [review trial](tests/atlas-import.cjs) generates **250,001** six-byte files under one folder, checks the default batch count, totals and estimate, then cancels before copying. It leaves the generated sources in the test directory. Remove only that disposable directory after the process exits.
+
+```sh
+wide=$(mktemp -d "${TMPDIR:-/tmp}/Garden-Trial-XXXXXXXX")
+FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-import.cjs "$wide" wide-review
+```
+
 ### Atlas with 100,000 files
 
 Use an isolated directory on a drive with several GiB free. From the repository root with the kit above, run the [real import trial](tests/atlas-import.cjs). It generates small text, Markdown and CSV files, including repeated content. It stops after 1,000 entries, closes the owner, resumes, then checks the paths and bytes after another restart. The optional last step labels four sample Cruxes and checks that the topics survive reopening.
@@ -711,7 +728,7 @@ On macOS a regular profile lives in `~/Library/Application Support/Crux Garden H
 
 ### Scaling Atlas navigation
 
-Use the closed, tagged 100K trial above before running incoming or bulk changes. This test grows a separate database in place. It bypasses admission limits for measurement only. Each tree adds 100,000 file identities and 1,023 folders with new membership edges, sharing the original immutable file contents. The measurement cannot certify an import at that scale. See the [navigation results](../../docs/projects/home/import-readiness.md#atlas-navigation-at-scale).
+Use the closed, tagged 100K trial above before running incoming or bulk changes. This test grows a separate database in place. It bypasses admission limits for measurement only. Each tree adds 100,000 file identities and 1,022 folders with new membership edges, sharing the original immutable file contents. The measurement cannot certify an import at that scale. See the [navigation results](../../docs/projects/home/import-readiness.md#atlas-navigation-at-scale).
 
 On macOS with the same service kit, Node 22, Python 3 with SQLite JSON support and Qt libraries available, run from the monorepo root. Keep the window visible and awake. The monitor samples the installed process and its direct children using macOS `ps`. Allow several GiB of free space for SQLite and builds.
 
@@ -737,7 +754,7 @@ node_modules/.bin/esbuild "$tests/atlas-scale.cjs" --bundle --platform=node --ou
 )
 ```
 
-For extended stress checks, continue in ascending order with 3200000, 6400000 and 10000000. Leave ample space for the database, index, journal and builds. Stop before free space reaches 12 GB. Measure the first service open, Home route and Atlas branch after growing the fixture separately from subsequent opens. Use `node --jitless bench.cjs "$copy" "$count" --type-pages` twice **before** the Qt run to capture both. Add `--first-rows` to check the [first title and CSV pages](../../docs/projects/home/import-readiness.md#home-before-atlas-is-ready) before requesting exact totals. Add `--count-steps` to alternate two new queries in separate panes with Home requests between count steps. It includes `--first-rows`, checks both panes through pages 1 → 2 → 3 → 2 → 1 before counting, compares every page with the exact results and reports the longest step and Home call. See [wide Library and count timings](../../docs/projects/home/import-readiness.md#wide-library-and-pending-counts). To measure a cold Qt rebuild, use a separate freshly grown copy. Use `--append-trial` only on a separate, closed disposable copy after all measurements. That test adds 1,000 generated documents through the importer and verifies concurrent reads, pause, restart, resume and a second reopen. It changes the expected counts.
+For extended stress checks, continue in ascending order with 3200000, 6400000 and 10000000. Leave ample space for the database, index, journal and builds. Stop before free space reaches 12 GB. Measure the first service open, Home route and Atlas branch after growing the fixture separately from subsequent opens. Use `node --jitless bench.cjs "$copy" "$count" --type-pages` twice **before** the Qt run to capture both. Add `--first-rows` to check the [first title and CSV pages](../../docs/projects/home/import-readiness.md#home-before-atlas-is-ready) before requesting exact totals. Add `--count-steps` to alternate two new queries in separate panes with Home requests between count steps. It includes `--first-rows`, checks both panes through pages 1 → 2 → 3 → 2 → 1 before counting, compares every page with the exact results and reports the longest step and Home call. See [wide Library and count timings](../../docs/projects/home/import-readiness.md#wide-library-and-pending-counts). To measure a cold Qt rebuild, use a separate freshly grown copy. Use `--append-trial` only on a separate, closed disposable copy after all measurements. That test adds 1,000 generated documents through the importer and verifies concurrent reads, pause, restart, resume and a second reopen. It changes the expected counts. To repeat on another fresh copy with six batches, use `--append-trial --split-batches`. The test injects a 167-entry allowance into the owner and pauses at the end of batch three. See [local folder batches](../../docs/projects/home/import-readiness.md#local-folder-batches).
 
 During preparation, the private Qt pipe can still open Home, Apps and Library while the [owner](../../docs/adr/0110-atlas-preparation.md) removes old indexes or sorts IDs. Rebuild the service kit and reinstall the application together so the packaged runtime includes `atlas-worker.cjs`. The installed `--check-home-service` probe checks for this file even with an empty profile. Wait for a complete branch before inspecting Atlas or editing.
 

@@ -2581,6 +2581,7 @@ Item {
                 visible:!!ui.job && (!ui.job.incoming || (!ui.job.cloud && !!ui.job.count))
                 text:(ui.job?.count||0)+(ui.job?.count===1?" file":" files")
                      +(ui.job?.previous?" in this export":" into "+(ui.job?.destination||""))
+                     +(ui.job?.batches>1?" in "+ui.job.batches+" batches":"")
             }
             Ink {
                 width:review.availableWidth; color:ui.theme.secondary

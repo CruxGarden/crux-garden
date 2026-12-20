@@ -32,21 +32,29 @@ function temp(t) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   return base;
 }
-async function setup(t, progress, client) {
+async function setup(t, progress, client, folderLimits) {
   const base = temp(t),
     dir = join(base, 'profile'),
     source = join(base, 'samples');
   fs.mkdirSync(dir);
   fs.mkdirSync(source);
-  let service = await openFiles(
-    api,
-    dir,
-    progress,
-    undefined,
-    true,
-    undefined,
-    client,
-  );
+  const open = (notify) =>
+    openFiles(
+      api,
+      dir,
+      notify,
+      undefined,
+      true,
+      undefined,
+      client,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      folderLimits,
+    );
+  let service = await open(progress);
   let data = await service.request({ op: 'read' });
   t.after(async () => {
     if (service) await service.close();
@@ -84,15 +92,7 @@ async function setup(t, progress, client) {
   async function restart() {
     await service.close();
     service = null;
-    service = await openFiles(
-      api,
-      dir,
-      undefined,
-      undefined,
-      true,
-      undefined,
-      client,
-    );
+    service = await open();
     data = await service.request({ op: 'read' });
   }
   function approve(extra = {}, fail = false, signal) {
@@ -1269,6 +1269,251 @@ test('Atlas pages across child and Graft boundaries and reuses only the current 
     .search('Aurora', 0)
     .items.concat(map.search('Aurora', 24).items);
   assert.deepEqual(map.search('Aurora', 21).items, ordered.slice(21, 45));
+});
+
+function batchFixture(dir) {
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  return new Database(join(dir, 'files.db'), { fileMustExist: true });
+}
+
+test('folder batches preserve IDs and the full estimate across count and byte boundaries, pause and restart', async (t) => {
+  const stop = new AbortController();
+  const { source, send, dir, restart } = await setup(
+    t,
+    (n, total) => {
+      if (total && n === 5) stop.abort();
+    },
+    undefined,
+    { entries: 4, bytes: 7 },
+  );
+  fs.mkdirSync(join(source, 'a'));
+  fs.mkdirSync(join(source, 'b'));
+  // Batch 1 fills four identities. The third file shares its parent.
+  // Its five bytes force b/ and its first leaf together into batch 3.
+  for (const [name, bytes] of [
+    ['a/one', 1],
+    ['a/two', 1],
+    ['a/zzz', 5],
+    ['b/last', 3],
+  ])
+    fs.writeFileSync(join(source, name), Buffer.alloc(bytes, 42));
+  const review = await send('inspect', 1, {
+    urls: [url(source)],
+    folder: 'drop',
+  });
+  const { migration: job } = review;
+  assert.deepEqual(
+    [job.batches, job.count, job.bytes, job.total],
+    [3, 4, 10, 7],
+  );
+  assert.equal(job.space.required, 128 * 1024 ** 2 + 7 * 16384 + 10);
+  assert.equal(job.batchLimits, undefined);
+  const paused = await send('migrate', 1, undefined, false, {}, stop.signal);
+  assert.deepEqual(
+    [paused.migration.completed, paused.migration.verified],
+    [5, 3],
+  );
+  const db = batchFixture(dir);
+  let checkpoint;
+  try {
+    checkpoint = JSON.parse(
+      db
+        .prepare("SELECT value FROM settings WHERE key='files:migrate:1'")
+        .pluck()
+        .get(),
+    );
+  } finally {
+    db.close();
+  }
+  const stage = join(dir, 'staging', checkpoint.job);
+  const pages = [0, 1, 2].map((i) =>
+    JSON.parse(fs.readFileSync(join(stage, 'page-' + i))),
+  );
+  assert.deepEqual(
+    pages.map((p) => p.length),
+    [4, 1, 2],
+  );
+  assert.equal(pages[1][0].parent, pages[0][1].id);
+  assert.equal(pages[2][0].parent, pages[0][0].id);
+  assert.equal(pages[2][1].parent, pages[2][0].id);
+  await restart();
+  const final = await send('migrate', 1);
+  assert.equal(final.migration, null);
+  assert.equal(final.rows.length, review.rows.length + 7);
+  for (const { id, parent } of pages.flat()) {
+    const copy = final.rows.find((r) => r.id === id);
+    assert.equal(final.rows[copy.parent].id, parent);
+  }
+  assert.equal(fs.existsSync(stage), false);
+  const { total, receipt } = await send('transferHistory', 0, { index: 0 });
+  assert.deepEqual(
+    [total, receipt.verified, receipt.verifiedBytes, receipt.remaining],
+    [1, 4, 10, 0],
+  );
+});
+
+test('folder batches recheck remaining disk space without charging a shared movie twice', async (t) => {
+  let low = false;
+  const { source, send, restart } = await setup(
+    t,
+    (n, total) => {
+      if (total && n === 2) low = true;
+    },
+    undefined,
+    { bytes: 2 * 1024 ** 2 },
+  );
+  const movie = Buffer.alloc(2 * 1024 ** 2, 55);
+  for (const name of ['a', 'b'])
+    fs.writeFileSync(join(source, name + '.mov'), movie);
+  const { migration } = await send('inspect', 1, {
+    folder: true,
+    urls: [url(source)],
+  });
+  assert.equal(migration.batches, 2);
+  assert.equal(
+    migration.space.required,
+    128 * 1024 ** 2 + 3 * 16384 + movie.length,
+  );
+  const stat = fs.statfsSync;
+  const mock = t.mock.method(fs, 'statfsSync', (...args) =>
+    low ? { bavail: 1n, bsize: 4096n } : stat(...args),
+  );
+  const paused = await send('migrate', 1, null, true);
+  assert.match(paused.error, /disk space/);
+  assert.equal(paused.migration.completed, 2);
+  assert.equal(paused.migration.space.required, 128 * 1024 ** 2 + 16384);
+  mock.mock.restore();
+  await restart();
+  assert.equal((await send('migrate', 1)).migration, null);
+});
+
+test('folder batches stop when the source is replaced and cancellation keeps verified copies', async (t) => {
+  const { source, send, restart } = await setup(
+    t,
+    (n, total) => {
+      if (total && n === 2) {
+        fs.renameSync(source, source + '-old');
+        fs.mkdirSync(source);
+        fs.writeFileSync(join(source, 'b.txt'), 'b');
+      }
+    },
+    undefined,
+    { entries: 2 },
+  );
+  for (const name of ['a', 'b'])
+    fs.writeFileSync(join(source, name + '.txt'), name);
+  const review = await send('inspect', 1, {
+    folder: true,
+    urls: [url(source)],
+  });
+  const blocked = await send('migrate', 1, null, true);
+  assert.match(blocked.error, /original folder/);
+  assert.equal(blocked.migration.verified, 1);
+  await restart();
+  const kept = await send('cancel');
+  assert.equal(kept.rows.length, review.rows.length + 2);
+  const { receipt } = await send('transferHistory', 0, { index: 0 });
+  assert.deepEqual(
+    [receipt.stopped, receipt.verified, receipt.remaining],
+    [true, 1, 1],
+  );
+});
+
+test('folder batches check live destination authorization before the next create', async (t) => {
+  let fixture, destination;
+  const { source, send, dir, restart, get } = await setup(
+    t,
+    (n, total) => {
+      if (total && n === 2)
+        fixture
+          .prepare('UPDATE cruxes SET deleted=1 WHERE id=?')
+          .run(destination);
+    },
+    undefined,
+    { entries: 2 },
+  );
+  destination = get(1).id;
+  for (const name of ['a', 'b'])
+    fs.writeFileSync(join(source, name + '.txt'), name);
+  const review = await send('inspect', 1, {
+    folder: true,
+    urls: [url(source)],
+  });
+  fixture = batchFixture(dir);
+  try {
+    const blocked = await send('migrate', 1, null, true);
+    assert.match(blocked.error, /no longer available/);
+    assert.equal(blocked.migration.completed, 2);
+    fixture
+      .prepare('UPDATE cruxes SET deleted=NULL WHERE id=?')
+      .run(destination);
+  } finally {
+    fixture.close();
+  }
+  await restart();
+  assert.equal((await send('migrate', 1)).rows.length, review.rows.length + 3);
+});
+
+test('folder batches recover a committed last file after a lost acknowledgement without its source', async (t) => {
+  const { source, send, dir, restart } = await setup(t, undefined, undefined, {
+    entries: 2,
+  });
+  for (const name of ['a', 'b'])
+    fs.writeFileSync(join(source, name + '.txt'), name);
+  await send('inspect', 1, { folder: true, urls: [url(source)] });
+  const db = batchFixture(dir);
+  let stopped;
+  try {
+    db.exec(`CREATE TRIGGER lose_ack BEFORE INSERT ON settings WHEN NEW.key='files:migrate:1'
+      AND json_extract(NEW.value,'$.completed')=3 BEGIN SELECT RAISE(ABORT,'interruption'); END;`);
+    stopped = await send('migrate', 1, null, true);
+    assert.equal(stopped.migration.completed, 2);
+    assert.ok(stopped.rows.some((r) => r.title === 'b.txt'));
+    db.exec('DROP TRIGGER lose_ack');
+  } finally {
+    db.close();
+  }
+  fs.renameSync(source, source + '-gone');
+  await restart();
+  const done = await send('migrate', 1);
+  assert.deepEqual(
+    done.rows.map((r) => r.id),
+    stopped.rows.map((r) => r.id),
+  );
+  assert.equal(
+    (await send('transferHistory', 0, { index: 0 })).receipt.verified,
+    2,
+  );
+});
+
+test('folder batches reject indivisible groups and keep other review modes separate', async (t) => {
+  const { source, send } = await setup(t, undefined, undefined, {
+    entries: 2,
+    bytes: 2,
+  });
+  fs.mkdirSync(join(source, 'sub'));
+  fs.writeFileSync(join(source, 'sub', 'a'), '1');
+  const urls = [url(source)];
+  assert.match(
+    (await send('inspect', 0, { folder: true, urls }, true)).error,
+    /transfer limits/,
+  );
+  fs.renameSync(join(source, 'sub', 'a'), join(source, 'a'));
+  fs.writeFileSync(join(source, 'a'), '123');
+  assert.match(
+    (await send('inspect', 0, { folder: true, urls }, true)).error,
+    /transfer limits/,
+  );
+  for (const folder of ['export', 'incoming', 'upload', false]) {
+    const review = await send('inspect', 0, {
+      folder,
+      urls: folder ? urls : [url(join(source, 'a'))],
+    });
+    assert.equal(review.migration.batches, undefined);
+    await send('cancel');
+  }
 });
 
 test('paged migration persists one compact checkpoint and detects changed inventory after reopen', async (t) => {

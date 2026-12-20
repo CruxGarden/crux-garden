@@ -117,6 +117,7 @@ async function openFiles(
   driveConnection,
   building,
   expectedProfile,
+  folderLimits,
 ) {
   const currentDrive = () =>
     driveConnection ? driveConnection.client : providedDrive;
@@ -537,6 +538,7 @@ async function openFiles(
         migration: job
           ? {
               count: job.count,
+              ...(job.batches ? { batches: job.batches } : {}),
               excluded: job.excluded || 0,
               bytes: job.bytes,
               space: job.space,
@@ -1500,6 +1502,7 @@ async function openFiles(
                   db,
                   capacity,
                   scope,
+                  folderLimits,
                   expectedSource: saved?.source,
                   onSource: watched
                     ? undefined
@@ -1605,6 +1608,7 @@ async function openFiles(
           try {
             finished = await migration.transfer({
               job,
+              root,
               approval: job.cloud?.sizeReview ? (msg.value ?? {}) : undefined,
               watch,
               client,
