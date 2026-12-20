@@ -88,7 +88,7 @@ FocusScope {
         Keys.onSelectPressed:event=>{if(!event.isAutoRepeat) click()}
         contentItem:Ink {
             text:button.text; horizontalAlignment:Text.AlignHCenter
-            color:button.enabled?viewer.mood.ink:viewer.mood.secondary
+            color:button.enabled?button.background.ink:viewer.mood.secondary
         }
         background:ControlFrost {
             mood:viewer.finishColors; bright:false; resting:true

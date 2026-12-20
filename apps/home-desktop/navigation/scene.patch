@@ -326,6 +326,11 @@
 +                    corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
 +                    gauge: win.sky.railGauge
 +                }
++                Rectangle {
++                    anchors.fill: parent; visible: win.libraryIndex===tile.index
++                    radius: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
++                    color: win.finishColors.coverLight
++                }
 +                Label {
 +                    x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
 +                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "GARDEN" : "CRUX"
@@ -337,11 +342,6 @@
 +                    width: parent.width-2*x; elide: Text.ElideRight
 +                    text: tile.card.title || "Untitled"
 +                    font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
-+                }
-+                Rectangle {
-+                    anchors.fill: parent; visible: win.libraryIndex===tile.index
-+                    radius: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
-+                    color: "transparent"; border.color: win.sw[5]; border.width: win.finishColors.focusStroke
 +                }
 +                Tap {
 +                    label: tile.card.title || "Untitled"

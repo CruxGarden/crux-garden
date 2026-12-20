@@ -2989,7 +2989,7 @@
      }else c*=alpha;
 --- a/tv/Palettes.js
 +++ b/tv/Palettes.js
-@@ -5,2 +5,325 @@
+@@ -5,2 +5,330 @@
   ["Botanical Plasma", "#050e0d","#125742","#48c69b","#102321","#9fe8d0","#eff4ec","#b995cd","#48c69b","#e9d6a0","#eff4ec"]
  ]
 +
@@ -3017,6 +3017,8 @@
 +    controlNightRest: "#2a463f",
 +    controlNightHover: "#405f55",
 +    controlNightFocus: "#456759",
++    controlActive: "#9fc2b2",
++    controlActiveInk: "#09251d",
 +    controlDayRest: "#9bc3ad",
 +    controlDayHover: "#a7d4bd",
 +    controlDayFocus: "#caead6",
@@ -3276,6 +3278,9 @@
 +    const panel=color(0), choice=color(1), secondary=color(2), ink=color(3)
 +    return {light:light, panel:panel, inset:color(4), nightSelectedInk:ink, nightAccent:secondary,
 +            focusStroke:daylight.focusStroke, nightSelection:choice,
++            controlActive:Qt.tint(choice,Qt.alpha(secondary,.76)),
++            controlActiveInk:color(4),
++            coverLight:Qt.alpha(secondary,.22),
 +            controlNightHover:Qt.tint(choice,Qt.alpha(ink,.045)),
 +            controlNightRest:Qt.tint(panel,Qt.alpha(choice,.52)),
 +            controlNightFocus:Qt.tint(choice,Qt.alpha(ink,.065))}

@@ -100,7 +100,7 @@ Item {
             visible:!!trail.parentTitle
             width:Math.min(previousName.implicitWidth+20,trail.width*.45)
             text:trail.parentTitle
-            contentItem:Name { id:previousName; text:previous.text; horizontalAlignment:Text.AlignHCenter }
+            contentItem:Name { id:previousName; text:previous.text; color:previous.background.ink; horizontalAlignment:Text.AlignHCenter }
             onClicked:trail.goUp()
         }
         Item {
@@ -117,10 +117,10 @@ Item {
                 Name {
                     id:currentName
                     x:16; width:parent.width-47; height:parent.height
-                    text:current.text; color:trail.host.finishColors.nightSelectedInk
+                    text:current.text; color:current.background.ink
                 }
                 Chevron {
-                    rotation:places.visible?90:-90
+                    ink:current.background.ink; rotation:places.visible?90:-90
                     anchors.right:parent.right; anchors.rightMargin:11
                     Behavior on rotation {
                         enabled:!systemStill
@@ -158,7 +158,7 @@ Item {
                 required property int index
                 height:42; width:choices.width
                 text:modelData.title; horizontalPadding:14
-                contentItem:Name { text:choice.text }
+                contentItem:Name { text:choice.text; color:choice.background.ink }
                 background:ControlFrost {
                     mood:trail.host.finishColors; bright:false
                     chosen:choice.modelData.id===trail.currentId

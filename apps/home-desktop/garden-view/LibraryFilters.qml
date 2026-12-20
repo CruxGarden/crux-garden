@@ -26,7 +26,7 @@ C.Button {
         pressed:button.down; keyboard:button.visualFocus; chosen:button.filtering
     }
     contentItem:Image {
-        source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4" stroke="'+button.host.mood.ink+'" stroke-width="2" stroke-linecap="round"/></svg>')
+        source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4" stroke="'+button.background.ink+'" stroke-width="2" stroke-linecap="round"/></svg>')
         sourceSize.width:48; sourceSize.height:48
     }
     function insert(value) {
@@ -112,11 +112,11 @@ C.Button {
                         contentItem:Text {
                             text:option.modelData[0]; textFormat:Text.PlainText; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter
                             font.family:button.host.mood.family; font.pixelSize:16
-                            color:button.host.mood.ink
+                            color:option.background.ink
                             Text {
                                 anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter
                                 text:option.modelData[1].startsWith("@") ? "" : option.modelData[1].replace(/\d{4}-\d{2}-\d{2}$/,""); font:parent.font
-                                color:button.host.mood.secondary
+                                color:option.background.secondary
                             }
                         }
                     }

@@ -822,7 +822,7 @@ GardenView {
         Keys.onReturnPressed:event=>{if(!event.isAutoRepeat) click()}
         Keys.onEnterPressed:event=>{if(!event.isAutoRepeat) click()}
         height:40; implicitWidth:Math.max(58,label.implicitWidth+30)
-        contentItem:Caption { id:label; text:button.text; horizontalAlignment:Text.AlignHCenter }
+        contentItem:Caption { id:label; text:button.text; color:button.background.ink; horizontalAlignment:Text.AlignHCenter }
         background:ControlFrost {
             bright:false; mood:atlas.finishColors; resting:true; hovered:button.hovered; pressed:button.down
             keyboard:button.visualFocus
@@ -889,7 +889,7 @@ GardenView {
                 Image {
                     anchors.centerIn:parent; width:20; height:20
                     sourceSize.width:48; sourceSize.height:48
-                    source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 20.5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15.5L12 16Z" stroke="'+atlas.mood.ink+'" stroke-width="1.8" stroke-linejoin="round" fill="none"/></svg>')
+                    source:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 20.5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15.5L12 16Z" stroke="'+savedButton.background.ink+'" stroke-width="1.8" stroke-linejoin="round" fill="none"/></svg>')
                 }
                 enabled:atlas.available
                 KeyNavigation.down:query
@@ -1036,11 +1036,11 @@ GardenView {
                 }
                 contentItem:Item {
                     readonly property int count:neighbor.modelData.uses || atlas.rows[neighbor.modelData.index]?.descendants || 0
-                    Caption {height:parent.height; width:parent.width-total.width; text:neighbor.text}
+                    Caption {height:parent.height; width:parent.width-total.width; text:neighbor.text; color:neighbor.background.ink}
                     Caption {
                         id:total; anchors.right:parent.right; height:parent.height
                         text:parent.count ? "  "+parent.count.toLocaleString(Qt.locale(),"f",0) : ""
-                        color:atlas.mood.secondary; font.pixelSize:14
+                        color:neighbor.background.secondary; font.pixelSize:14
                     }
                 }
                 background:ControlFrost {

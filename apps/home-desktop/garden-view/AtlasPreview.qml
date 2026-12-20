@@ -57,7 +57,7 @@ Rectangle {
         Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
         Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
         contentItem:Ink {
-            id:label; text:part.text; font.pixelSize:14
+            id:label; text:part.text; color:part.background.ink; font.pixelSize:14
             verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
             wrapMode:Text.NoWrap; elide:Text.ElideRight
         }

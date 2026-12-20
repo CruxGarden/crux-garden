@@ -60,7 +60,7 @@ FocusScope {
         Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
         Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
         Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) click() }
-        contentItem:Ink { text:button.text; horizontalAlignment:Text.AlignHCenter }
+        contentItem:Ink { text:button.text; color:button.background.ink; horizontalAlignment:Text.AlignHCenter }
         background:ControlFrost {
             mood:viewer.host.finishColors; bright:false; resting:true
             hovered:button.hovered; pressed:button.down; keyboard:button.visualFocus

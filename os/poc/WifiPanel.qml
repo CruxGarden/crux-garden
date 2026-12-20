@@ -169,7 +169,7 @@ Rectangle {
             hovered: button.hovered; pressed: button.down
         }
         contentItem: Label {
-            text: button.text
+            text: button.text; color: button.background.ink
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
@@ -248,13 +248,13 @@ Rectangle {
                             leftPadding: 14; rightPadding: 14; spacing: 2
                             Label {
                                 width: parent.width - 28
-                                text: network.text
+                                text: network.text; color: network.background.ink
                                 font.pixelSize: wifi.home.sky.chatText
                             }
                             Label {
                                 width: parent.width - 28
                                 text: wifi.describe(network.modelData)
-                                color: wifi.home.mint
+                                color: network.background.secondary
                             }
                         }
                         onClicked: wifi.inspect(modelData)

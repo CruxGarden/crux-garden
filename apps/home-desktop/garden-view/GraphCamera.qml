@@ -31,7 +31,7 @@ C.Button {
     contentItem: Image {
         sourceSize.width: 48; sourceSize.height: 48
         source: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="'+camera.host.mood.ink+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg>')
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="'+camera.background.ink+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg>')
     }
 
     function move(dx,dy) {
@@ -45,7 +45,7 @@ C.Button {
         Keys.onEnterPressed: click()
         Keys.onSelectPressed: click()
         contentItem: Text {
-            text: step.text; color: step.enabled ? camera.host.mood.ink : camera.host.mood.secondary
+            text: step.text; color: step.enabled ? step.background.ink : camera.host.mood.secondary
             font.family: camera.host.mood.family; font.pixelSize: text.length===1 ? 22 : 16
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter

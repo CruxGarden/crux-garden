@@ -1085,7 +1085,7 @@ Item {
         }
         contentItem: ServiceLabel {
             service: option.service; text: option.text
-            font: option.font; color: chat.host.ink
+            font: option.font; color: option.background.ink
             horizontalAlignment: Text.AlignHCenter
         }
     }

@@ -193,7 +193,7 @@ C.Popup {
         Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) click()}
         Keys.onReturnPressed:event=>{if (!event.isAutoRepeat) click()}
         Keys.onEnterPressed:event=>{if (!event.isAutoRepeat) click()}
-        contentItem:Label { id:caption; text:control.text; horizontalAlignment:Text.AlignHCenter }
+        contentItem:Label { id:caption; text:control.text; color:control.background.ink; horizontalAlignment:Text.AlignHCenter }
         background:ControlFrost {
             bright:false; mood:sheet.host.finishColors; resting:true; hovered:control.hovered
             keyboard:control.visualFocus; pressed:control.down
@@ -386,14 +386,14 @@ C.Popup {
                     Label {
                         x:14; width:parent.width-28
                         height:entry.modelData.location ? parent.height*.55 : parent.height
-                        text:entry.text
+                        text:entry.text; color:entry.background.ink
                         elide:sheet.grid ? Text.ElideMiddle : Text.ElideRight
                         horizontalAlignment:sheet.grid ? Text.AlignHCenter : Text.AlignLeft
                         verticalAlignment:sheet.grid ? Text.AlignBottom : Text.AlignVCenter
                     }
                     Label {
                         x:14; width:parent.width-28; y:parent.height*.55; height:parent.height-y
-                        font.pixelSize:14; color:sheet.host.mood.secondary
+                        font.pixelSize:14; color:entry.background.secondary
                         text:entry.modelData.location || ""
                         horizontalAlignment:sheet.grid ? Text.AlignHCenter : Text.AlignLeft
                         verticalAlignment:sheet.grid ? Text.AlignTop : Text.AlignVCenter

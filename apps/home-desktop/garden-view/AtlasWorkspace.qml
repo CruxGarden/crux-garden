@@ -150,7 +150,7 @@ Item {
         contentItem:Text {
             id:caption
             text:control.text; textFormat:Text.PlainText; elide:Text.ElideRight
-            font.family:first.map.mood.family; font.pixelSize:16; color:first.map.mood.ink
+            font.family:first.map.mood.family; font.pixelSize:16; color:control.background.ink
             horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter
         }
         background:ControlFrost {

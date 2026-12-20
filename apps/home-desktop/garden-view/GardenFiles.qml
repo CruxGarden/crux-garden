@@ -1727,7 +1727,7 @@ Item {
             keyboard:b.visualFocus; resting:!b.quiet
         }
         contentItem:SourceLabel {
-            id:inner; text:b.text; service:b.service; horizontalAlignment:Text.AlignHCenter
+            id:inner; text:b.text; service:b.service; color:b.background.ink; horizontalAlignment:Text.AlignHCenter
             Image {
                 anchors.centerIn:parent; width:21; height:21; visible:!!b.vector
                 source:!b.vector?"":"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
@@ -2400,6 +2400,7 @@ Item {
                 required property int index
                 readonly property var item:ui.rows[modelData] || ({})
                 readonly property bool line:ui.linear
+                readonly property bool activeTile:GridView.isCurrentItem && shelf.activeFocus && ui.keys
                 readonly property var childrenIds:item.garden?Lib.members(ui.rows,modelData):[]
                 readonly property var startGrid:shelf.splitGrid
                 readonly property var endGrid:shelf.fullGrid
@@ -2421,10 +2422,9 @@ Item {
                 }
                 Rectangle {
                     anchors.fill:parent; anchors.margins:2; radius:17
-                    color:ui.dropId===tile.modelData || (ui.selecting?ui.selection.includes(tile.modelData):(pane.inColumns?tile.GridView.isCurrentItem:ui.chosen===tile.modelData))?ui.theme.selected:
+                    color:tile.activeTile?host.finishColors.controlActive:
+                          ui.dropId===tile.modelData || (ui.selecting?ui.selection.includes(tile.modelData):(pane.inColumns?tile.GridView.isCurrentItem:ui.chosen===tile.modelData))?ui.theme.selected:
                           hit.previewing || host.hot===tile.modelData?ui.theme.hover:"transparent"
-                    border.width:tile.GridView.isCurrentItem && shelf.activeFocus && ui.keys?2:0
-                    border.color:ui.theme.focus
                 }
                 Item {
                     id:thumb
@@ -2459,12 +2459,14 @@ Item {
                 }
                 Ink {
                     id:caption
+                    color:tile.activeTile?host.finishColors.controlActiveInk:ui.theme.ink
                     x:tile.line?96:14; y:tile.line?12:thumb.y+thumb.height+7
                     width:tile.width-x-44; text:(tile.item.star?"★  ":"")+(tile.item.title||"")
                     font.pixelSize:tile.line?17:16
                 }
                 Ink {
-                    x:caption.x; y:caption.y+23; width:caption.width; font.pixelSize:14; color:ui.theme.secondary
+                    x:caption.x; y:caption.y+23; width:caption.width; font.pixelSize:14
+                    color:tile.activeTile?host.finishColors.controlActiveInk:ui.theme.secondary
                     text:ui.searching?ui.rows[tile.item.parent]?.title || "":
                          tile.item.garden?(tile.item.children ?? tile.childrenIds.length)+((tile.item.children ?? tile.childrenIds.length)===1?" item":" items"):tile.item.type||""
                 }
@@ -2525,7 +2527,7 @@ Item {
                 Btn {
                     anchors.right:parent.right; anchors.rightMargin:2
                     visible:!ui.importing || (!ui.trash && tile.item.file==="note.txt" && tile.item.modifiable!==false)
-                    y:tile.line?15:caption.y; quiet:true; text:ui.selecting?(ui.selection.includes(tile.modelData)?"✓":"○"):"•••"
+                    y:tile.line?15:caption.y; quiet:!tile.activeTile; text:ui.selecting?(ui.selection.includes(tile.modelData)?"✓":"○"):"•••"
                     hint:(ui.selecting?"Select ":"Actions for ")+tile.item.title; onClicked:ui.selecting?ui.toggle(tile.modelData):ui.menu("Crux",tile.modelData)
                 }
             }

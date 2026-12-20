@@ -653,7 +653,7 @@ Rectangle {
         C.ToolTip.delay:700
         contentItem:Label {
             id:caption; horizontalAlignment:Text.AlignHCenter; text:btn.text
-            color:btn.enabled?win.mood.ink:win.mood.secondary
+            color:btn.enabled?btn.background.ink:win.mood.secondary
         }
         background: ControlFrost {
             mood:win.finishColors

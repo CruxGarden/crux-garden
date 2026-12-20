@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Quieter focus.** [Plasma controls](docs/projects/home/design/README.md) use one brighter, mood-tinted fill for keyboard and remote focus. Keep hover and saved choices quieter. Library covers brighten under the label. Preserve text entry and media seek cues. The common surface also serves the Installer. No installer, merge or release.
+
 **December 20 · Migrate recovery and the Garden backdrop.** Back on a paused import now opens a reversible stop choice. A failed local source check can name the relative file. [Stopped receipts](docs/adr/0107-home-cloud-review.md#local-transfer-receipts) verify a possible last unacknowledged copy. The native Files fallback had covered the forest, including behind Migrate. Fixed and visually checked in the GPU app. Use GPU screenshots to show design. Keep the installer on hold.
 
 **December 20 · Read imported originals.** Native Home now [opens PDFs and previews Office and OpenDocument text](apps/home-desktop/README.md#reading-imported-documents) offline with AI off. Still WebP joins JPEG and PNG, with HEIC/HEIF on macOS. Installed macOS builds and a headless Fedora 44 ARM64 device build passed the PDF journey. Native x86_64, TV controls and codec coverage remain open. No installer or release.
@@ -433,7 +435,7 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 
 **December 13 · [Interactive Plasma preview](https://github.com/CruxGarden/crux-garden/pull/5).** Merged at `215527e`. The [signed OS preview](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.2.0-alpha.21) and [Fedora 44 Home and Installer](https://github.com/CruxGarden/crux-garden/releases/tag/fedora-preview-2) shipped for both architectures. Mac and Windows public distribution still requires platform signing and dependency review. Use Settings → Play demo or F9, Esc to take over and F8 for frame timing.
 
-**Plasma design.** Keep the equal 0.116 radial steps, the outer silhouette and pearl, muted controls, checkmarks for saved choices, and outlines for keyboard or remote focus. Preserve Library focus on artwork. Keep “OS Preview” together. Use a pipe only between distinct shortcut groups or levels. A matching homepage with Gyro, the wordmark, newsletter and system lighting is a separate design study. Leave the live site unchanged.
+**Plasma design.** Keep the equal 0.116 radial steps, the outer silhouette and pearl, muted controls, checkmarks for saved choices, and a brighter fill for keyboard or remote focus. Light the focused Library artwork under its label. Keep “OS Preview” together. Use a pipe only between distinct shortcut groups or levels. A matching homepage with Gyro, the wordmark, newsletter and system lighting is a separate design study. Leave the live site unchanged.
 
 **December 13 · [Screen checks and library replacement](docs/projects/dependency-review.md#rebuilding-qtsvg-for-the-mac-home-check).** Desktop and OS builds passed isolated Settings, F9 and F8 checks. Keep live TV timing open. All 167 shared source files matched across Home 29, OS 17, Installer 16 and [Installer 17](https://github.com/CruxGarden/crux-garden/actions/runs/49168568821). Installer 17 passed every job at `9b42a09`, including Windows. The combined report matched an independent replay of all five input artifacts. The previous OS and Home runs are from `9c26733`. Keep distinct revisions separate for promotion.
 

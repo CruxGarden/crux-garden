@@ -29,7 +29,7 @@ Rectangle {
         Accessible.checked: bar.second===second
         Keys.onReturnPressed: click()
         contentItem: Text {
-            text: choice.text; color: bar.host.mood.ink
+            text: choice.text; color: choice.background.ink
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             font.family: bar.host.mood.family; font.pixelSize: 16
