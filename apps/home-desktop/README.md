@@ -741,7 +741,30 @@ Use a one-time import if the drive cannot identify files reliably.
 To keep checking one folder, choose **Copy and watch**, or **Watch folder**
 if there is nothing to copy. Home remembers the folder on this device. It
 checks file metadata at startup and every 15 minutes while running. Checks
-can wait during a transfer. They never trigger a copy.
+can wait during a transfer. By default you approve every batch.
+
+#### Automatic copies from a trusted folder
+
+After the first successful review, open **Migrate → Set up automatic copies**.
+Check the folder name and choose **Turn on automatic copies**. Anyone who
+can write to that folder can now add files to Library. This choice survives
+restart. Use a dedicated, fully downloaded folder you trust.
+
+Home waits for two matching checks, usually 15–30 minutes after a change.
+It checks content and available space before copying, then verifies the
+stored bytes. Each batch can add at most 100 files totaling 1 GiB. Larger
+batches, conflicting local changes, missing originals and changed versions
+need manual review. A file larger than 1 GiB anywhere in the folder, a hard
+link or a nested drive also requires manual review. A partial download or a
+disconnected drive keeps the check waiting. Home leaves the source alone.
+It never mirrors deletions or adds tags automatically. Starting a copy
+clears Files Undo and Redo.
+
+Choose **Turn off automatic copies** to keep checking without copying,
+even with the source unplugged. Check that Home confirms the change.
+If interrupted, choose **Resume** or stop the batch and keep completed
+copies. Review again before enabling future automatic copies. This option
+does not connect to a cloud account or keep a provider signed in.
 
 An incomplete download can trigger **Review changes** even when the only new item is a hidden placeholder. Finish downloading the source, then review again. If a reviewed original goes offline, restore the original before choosing **Resume**. Detection based on allocated blocks is best effort and unavailable on Windows.
 

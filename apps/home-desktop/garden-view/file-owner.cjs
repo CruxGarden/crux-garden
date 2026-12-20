@@ -194,7 +194,6 @@ async function openFiles(
       ),
     };
     const checkFor = (cloud) => checks[cloud.provider ?? 'dropbox'];
-    const watch = migration.folderWatch(db, scope, settings);
     const reviews = require('./source-reviews.cjs').sourceReviews(
       db,
       scope,
@@ -208,6 +207,11 @@ async function openFiles(
     const profile = shell ? profileKey(settings, shell) : undefined;
     requireOk(expectedProfile === undefined || expectedProfile === profile);
     const root = shell?.filesRoot ?? homeId;
+    const watch = migration.folderWatch(
+      db,
+      { ...scope, profile, destination: root },
+      settings,
+    );
     const ids =
       seed ?? (demo ? sample.map((r, i) => (i ? randomUUID() : root)) : [root]);
     requireOk(ids[0] === root && (state === 'creating' || settings[seedKey]));
@@ -298,6 +302,10 @@ async function openFiles(
       pending,
     );
     let staged = null;
+    // A pending automatic batch requires deliberate Resume or Stop on return.
+    // The checkpoint preserves IDs, never permission for the next batch.
+    if (pending?.automatic && watch.summary()?.automatic)
+      await watch.configure(false);
     let rows = [],
       revision;
     let indexed, memoryMap, rowIds, listFiles;
@@ -1462,7 +1470,7 @@ async function openFiles(
         return null;
       }
     }
-    async function edit(msg, signal, rechecking, guard) {
+    async function edit(msg, signal, rechecking, guard, automatic) {
       const scoped = msg.windowed && paged;
       if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
@@ -1486,6 +1494,19 @@ async function openFiles(
               (await draftAllowed(msg, msg.draftSource)),
             'Draft unavailable. Check access to the original note or folder.',
           );
+        }
+        if (msg.op === 'watchAuto') {
+          const { enable, offer } = msg.value ?? {};
+          requireOk(
+            profile &&
+              !msg.browser &&
+              msg.id === root &&
+              (enable === false || (enable === true && !pending && !staged)) &&
+              Object.keys(msg.value).length === (enable ? 2 : 1) &&
+              (await watch.configure(enable, offer)),
+            'Review the watched folder again before changing automatic copies.',
+          );
+          return answer(root);
         }
         if (msg.op === 'forgetOneDriveRule') {
           requireOk(profile && !msg.browser && msg.id === root);
@@ -1782,6 +1803,8 @@ async function openFiles(
           }
           if (!pending || (job.cloud && !job.cloud.ready))
             await migration.validateChanges(db, scope, dir, job, service);
+          if (automatic)
+            requireOk(automatic.valid() && job.automatic && !pending);
           // A partial import can change a subtree referenced by older undo commands.
           undo.length = redo.length = 0;
           pending = job;
@@ -1803,8 +1826,9 @@ async function openFiles(
               scope,
               store,
               put,
-              progress,
+              progress: automatic ? () => {} : progress,
               rechecking,
+              automatic,
               signal,
               service,
             });
@@ -2431,12 +2455,108 @@ async function openFiles(
         type: item.type,
       });
     }
+    // Only the owner clock can enter this path. A caller cannot supply a
+    // path, provider, destination or approval flag. Rebuild the inventory
+    // inside the normal import queue, allowing reads between originals.
+    async function copyAdditions(candidate) {
+      if (pending || staged || !candidate.valid()) return false;
+      let job;
+      try {
+        const source = await watch.source();
+        requireOk(
+          source.source === candidate.source && source.root === candidate.root,
+        );
+        const check = async () => {
+          if (service) await service();
+          requireOk(candidate.valid());
+        };
+        job = await migration.inspect(
+          dir,
+          [pathToFileURL(source.root).href],
+          'incoming',
+          root,
+          capacity,
+          undefined,
+          check,
+          store,
+          {
+            db,
+            capacity,
+            scope,
+            expectedSource: source.source,
+            automatic: true,
+          },
+        );
+        const counts = job.incoming;
+        requireOk(
+          candidate.valid() &&
+            job.watchSource === candidate.source &&
+            job.root === candidate.root &&
+            job.watchStamp === candidate.stamp &&
+            job.automatic &&
+            !job.cloud &&
+            !job.conflicts &&
+            counts &&
+            !counts.changed &&
+            !counts.missing &&
+            !counts.held &&
+            counts.added === job.count,
+        );
+        if (!job.count) {
+          await watch.reviewed(job);
+          migration.cleanup(dir, job);
+          return true;
+        }
+        requireOk(job.space.available >= job.space.required);
+        staged = job;
+        // The approval lives in this closure. The persisted automatic marker
+        // only tightens source validation and recovery, never authorizes work.
+        const reply = await edit(
+          { op: 'migrate', windowed: true, id: root, revision },
+          {
+            get aborted() {
+              return !candidate.valid();
+            },
+          },
+          undefined,
+          undefined,
+          candidate,
+        );
+        requireOk(!reply.error && !pending && !staged);
+      } catch {
+        try {
+          // A failed receipt write can leave a pending job after reviewed()
+          // already replaced the watch. No new approval can enter this queue.
+          if (pending === job && job?.automatic && watch.summary()?.automatic)
+            await watch.configure(false);
+          else await candidate.pause();
+        } finally {
+          if (job && pending !== job) {
+            if (staged === job) staged = null;
+            migration.cleanup(dir, job);
+          }
+        }
+      } finally {
+        if (paged) dropModel();
+      }
+      return true;
+    }
     return {
-      async pollChanges() {
+      async pollChanges(schedule = (run) => run()) {
         const polls = [watch.poll()];
         if (!pending && !staged)
           polls.push(checks.drive.poll(), checks.dropbox.poll());
-        return (await Promise.all(polls)).some(Boolean);
+        const observed = (await Promise.all(polls)).some(Boolean);
+        if (!profile || pending || staged) return observed;
+        const status = watch.summary();
+        if (!status?.automatic || status.state !== 'changed') return observed;
+        // Don't consume a stable pair if a foreground job took the queue.
+        return (
+          (await schedule(() => {
+            const candidate = watch.candidate();
+            return candidate ? copyAdditions(candidate) : false;
+          })) || observed
+        );
       },
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.

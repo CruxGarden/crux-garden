@@ -1551,6 +1551,26 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     };
     if(!openWatch() || !wait(readyDialog)) return 183;
     capture("MigrateWatch.png");
+    // The normal owner timer is left alone. This checks the actual consent
+    // panel and revocation without ever using a real source or provider.
+    const auto watchButton=[&](const char *name){
+        auto *item=manager->findChild<QQuickItem *>(QString::fromLatin1(name));
+        return item && item->isVisible() && item->isEnabled() && QMetaObject::invokeMethod(item,"click");
+    };
+    const auto automatic=[&]{return watched().property("automatic").toBool();};
+    const auto consent=[&]{
+        auto *back=manager->findChild<QQuickItem *>("watchAutoBack");
+        return back && back->isVisible() && back->hasActiveFocus();
+    };
+    const auto watchClosed=[&]{return idle() && !manager->property("dialogVisible").toBool();};
+    if(automatic() || !watchButton("watchAutoOffer") || !wait(consent)) return 208;
+    capture("AutomaticCopies.png",35);
+    if(!watchButton("watchAutoBack") || automatic() || !watchButton("watchAutoOffer") ||
+       !wait(consent) || !watchButton("watchAutoConfirm") ||
+       !wait([&]{return watchClosed() && automatic();})) return 209;
+    if(!openWatch() || !wait(readyDialog) || !watchButton("watchAutoDisable") ||
+       !wait([&]{return watchClosed() && !automatic();}) || !openWatch() || !wait(readyDialog)) return 210;
+    qInfo() << "Watched folder consent, Back and revocation passed";
     // Temporarily detach the generated source. Failure must remain visible
     // alongside the previous successful review, even without a new receipt.
     const auto sourceStatus=[&]{return ui.property("sourceReviews").property(0);};

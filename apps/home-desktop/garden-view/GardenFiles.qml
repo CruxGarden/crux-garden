@@ -631,14 +631,20 @@ Item {
         apply("migrate",folder,approval)
     }
     property var watchedFolder:null
+    readonly property bool automaticCopies:watchedFolder?.automatic===true
+    readonly property bool offersCopies:!automaticCopies && typeof watchedFolder?.offer==="string" && !!watchedFolder.offer
     property bool justWatched:false
     function copyAndWatch() { apply("migrate",0,{watch:true,approve:job.folderReview?.review,preserve:job.conflicts}) }
     function folderStatus() {
         const saved=watchedFolder
         if (!saved) return ""
-        if (saved.state==="unavailable") return "Reconnect the original folder or stop watching it."
+        if (saved.state==="unavailable") return automaticCopies ?
+            "Automatic copies paused. Reconnect the original folder to resume." :
+            "Reconnect the original folder or stop watching it."
         if (saved.state==="checking") return "Checking folder…"
-        if (saved.state==="changed") return "Changes detected. Review before copying."
+        if (saved.state==="changed") return automaticCopies ?
+            "Waiting for a stable scan. Review changed, removed or held files manually." :
+            "Changes detected. Review before copying."
         return "No changes detected. Checking every 15 minutes while Home runs."
     }
     property string command:""
@@ -1242,6 +1248,10 @@ Item {
             }
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
+            if (ui.command==="watchAuto") {
+                ui.toast(ui.automaticCopies ? "Automatic copies on" : "Automatic copies off. Home still checks for changes.")
+                return
+            }
             if (ui.command==="unwatch") {ui.toast("Stopped watching. Your files stay in Library.");return}
             if (ui.command==="migrate") ui.toast(cloudReview?.blocked?"Saved to Pending exports":
                 cloudReview?cloudReview.provider+" batch reviewed":reply.watch && ui.justWatched?"Watching folder":"Import verified")
@@ -2573,13 +2583,28 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:sheet; modal:true; focus:true
+        objectName:ui.dialog==="Migrate"?"migrateSheet":""
+        // The watch can refresh while this page is open. Consent belongs
+        // only to the folder and Library revision that opened the page.
+        property var copyOffer:null
+        readonly property bool offerCurrent:!!copyOffer && ui.offersCopies &&
+            copyOffer.offer===ui.watchedFolder.offer && copyOffer.name===ui.watchedFolder.name &&
+            copyOffer.revision===ui.revision && !ui.externalChange && !ui.offline
+        onCopyOfferChanged:{
+            optionsView.contentY=0
+            if (opened) checksMotion.replay()
+        }
         property bool showingChecks:false
         property bool showingOneDrive:false
         property bool showingUsb:false
         readonly property bool showingDropbox:ui.dialog==="Migrate" && ui.deviceWaiting
-        readonly property bool showingOptions:!showingChecks && !showingOneDrive && !showingDropbox && !showingUsb
+        readonly property bool showingOptions:!copyOffer && !showingChecks && !showingOneDrive && !showingDropbox && !showingUsb
         function back() {
-            if (showingUsb) {
+            if (copyOffer) {
+                copyOffer=null
+                Qt.callLater(()=>focusChoice(autoOffer.visible ? autoOffer : transferHistory))
+            }
+            else if (showingUsb) {
                 showingUsb=false
                 Qt.callLater(()=>focusChoice(findUsbDrive.visible ? findUsbDrive : transferHistory))
             }
@@ -2589,7 +2614,7 @@ Item {
             else if (showingChecks) showingChecks=false
             else close()
         }
-        closePolicy:showingOneDrive || showingDropbox || showingUsb ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+        closePolicy:copyOffer || showingOneDrive || showingDropbox || showingUsb ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         onAboutToShow:{
             showingChecks=false
             showingUsb=false
@@ -2629,7 +2654,10 @@ Item {
             if (!showingDropbox && opened) Qt.callLater(focusSource)
         }
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
-        onClosed:if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
+        onClosed:{
+            copyOffer=null
+            if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
+        }
         onAboutToHide:{
             if(ui.dialog==="Migrate") ui.abandonDropbox()
             ui.cancelTags()
@@ -2659,7 +2687,50 @@ Item {
                 SourceLabel {
                     service:sheet.showingDropbox?"dropbox":sheet.showingOneDrive?"onedrive":""
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
-                    text:sheet.showingUsb?"USB drives":sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                    text:sheet.copyOffer?"Automatic copies":sheet.showingUsb?"USB drives":sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                }
+                Column {
+                    visible:!!sheet.copyOffer
+                    width:parent.width; spacing:10
+                    Btn {
+                        id:autoBack; objectName:"watchAutoBack"
+                        width:parent.width; quiet:true; text:"Back to Migrate"
+                        onClicked:sheet.back()
+                    }
+                    Ink {
+                        objectName:"watchAutoScope"
+                        width:parent.width; wrapMode:Text.Wrap
+                        text:"While Home is open, automatically copy new files from the downloaded folder “"+
+                             (sheet.copyOffer?.name ?? "")+"” into Library?"
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap
+                        text:"Choose a trusted folder. Anyone who adds files there can put them in your Library. Home remembers this choice across restarts."
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        text:"Home checks every 15 minutes and waits for two matching metadata checks. Each scan can copy up to 100 files and 1 GiB in total."
+                    }
+                    Ink {
+                        width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                        text:"Review changed, removed or held originals manually. Home leaves the source untouched, never syncs deletions and adds no tags automatically. Starting a copy clears Files Undo and Redo."
+                    }
+                    Ink {
+                        visible:!sheet.offerCurrent
+                        width:parent.width; wrapMode:Text.Wrap
+                        text:"This offer is out of date. Go back to Migrate to check the folder again."
+                    }
+                    Btn {
+                        objectName:"watchAutoConfirm"
+                        width:parent.width; text:"Turn on automatic copies"
+                        enabled:sheet.offerCurrent && !ui.busy && !ui.importing
+                        onClicked:{
+                            if (!enabled || !visible || !sheet.opened || !sheet.offerCurrent) return
+                            const offer=sheet.copyOffer.offer
+                            sheet.close()
+                            ui.apply("watchAuto",0,{enable:true,offer:offer})
+                        }
+                    }
                 }
                 Column {
                     id:usbPage
@@ -2777,14 +2848,36 @@ Item {
                     Ink {
                         visible:!!ui.watchedFolder
                         width:parent.width
-                        text:ui.watchedFolder ? "Watching “"+ui.watchedFolder.name+"”" : ""
+                        text:ui.watchedFolder ? (ui.automaticCopies?"Automatic copies on · ":"Watching ")+
+                            "“"+ui.watchedFolder.name+"”" : ""
                     }
                     Ink {
                         visible:!!ui.watchedFolder
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                         text:ui.watchedFolder ? ui.folderStatus() : ""
                     }
-
+                    Btn {
+                        id:autoOffer; objectName:"watchAutoOffer"
+                        visible:ui.offersCopies
+                        width:parent.width; text:"Set up automatic copies"
+                        enabled:!ui.busy && !ui.offline && !ui.externalChange && !ui.importing
+                        onClicked:{
+                            if (!enabled || !visible || !sheet.opened) return
+                            sheet.copyOffer={offer:ui.watchedFolder.offer,name:ui.watchedFolder.name,revision:ui.revision}
+                            sheet.focusChoice(autoBack)
+                        }
+                    }
+                    Btn {
+                        objectName:"watchAutoDisable"
+                        visible:ui.automaticCopies
+                        width:parent.width; text:"Turn off automatic copies"
+                        enabled:!ui.busy && !ui.offline && !ui.importing
+                        onClicked:{
+                            if (!enabled || !visible || !sheet.opened) return
+                            sheet.close()
+                            ui.apply("watchAuto",0,{enable:false})
+                        }
+                    }
                 }
                 Column {
                     visible:ui.dialog==="Gyro in Files"
@@ -3043,7 +3136,7 @@ Item {
                 }
                 Btn {
                     objectName:sheet.showingUsb?"usbBack":sheet.showingOneDrive?"oneDriveBack":"sourceChecksBack"
-                    visible:!sheet.showingDropbox && (!sheet.showingOneDrive || !ui.oneDriveWaiting)
+                    visible:!sheet.copyOffer && !sheet.showingDropbox && (!sheet.showingOneDrive || !ui.oneDriveWaiting)
                     enabled:!sheet.showingOneDrive || !ui.busy
                     text:sheet.showingChecks || sheet.showingOneDrive || sheet.showingUsb?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
                     width:parent.width; quiet:true

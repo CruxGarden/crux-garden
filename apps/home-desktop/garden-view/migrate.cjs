@@ -31,6 +31,16 @@ const providerFor = (cloud) => providers.get(cloud.provider ?? 'dropbox');
 const reader = (cloud) => providerFor(cloud).reader;
 const label = (cloud) => providerFor(cloud).label;
 const idle = () => {};
+const automaticBytes = 1024 ** 3;
+const automaticCount = 100;
+function checkAutomatic(job, stat) {
+  if (
+    job.automatic &&
+    (stat.dev !== job.volume ||
+      (stat.isFile() && (stat.nlink !== 1 || stat.size > automaticBytes)))
+  )
+    throw Error('Review this source manually.');
+}
 const key = 'files:migrate:1';
 const draftKey = 'files:dropbox:review:1';
 // A killed process can leave a reviewed inventory in the private staging area.
@@ -60,6 +70,7 @@ async function folderFingerprint(root, name) {
 function requireResident(job, file, stat) {
   // A local original can become cloud-only between Review, Copy and Resume.
   // Provider downloads have their own verified physical staging file.
+  checkAutomatic(job, stat);
   if (job.exportMode || job.parts || (file.incoming && !file.physical))
     checkDownloadFile(stat);
 }
@@ -144,6 +155,7 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
     seen.add(normalized);
     const full = await checkedPath(root, name);
     const stat = await fs.promises.lstat(full);
+    checkAutomatic(job, stat);
     if (stat.isDirectory()) {
       const count = job.visited ?? job.count;
       yield* walk(root, job, name + '/', stable, monitor);
@@ -359,6 +371,7 @@ async function inspect(
     capacity = limit,
     scope,
     folderLimits,
+    automatic = false,
     expectedSource,
     remote,
     onSource,
@@ -423,6 +436,12 @@ async function inspect(
     names: [],
     length: 0,
   };
+  if (automatic) {
+    if (!localUpdates || !expectedSource)
+      throw Error('Choose a watched folder.');
+    job.automatic = true;
+    job.volume = (await fs.promises.lstat(root)).dev;
+  }
   if (downloaded || combined || localUpdates) {
     for (const part of root.split(path.sep)) checkDownloadName(part);
   }
@@ -569,6 +588,11 @@ async function inspect(
           job.cloud.formats.sort();
         }
       }
+      if (
+        automatic &&
+        (job.count >= automaticCount || job.bytes + file.size > automaticBytes)
+      )
+        throw Error('Review this larger import manually.');
       job.bytes += file.size;
       const parts = (f.logical ?? f.path).split('/'),
         title = parts.pop();
@@ -1102,6 +1126,7 @@ async function transfer({
   watch,
   client,
   approval,
+  automatic,
 }) {
   const through = job.completed;
   if (!Number.isSafeInteger(through) || through < 0 || through > total(job))
@@ -1146,6 +1171,7 @@ async function transfer({
   }
   const starts = job.batchLimits ? new Map() : null;
   const context = await plan(dir, job, stage, store, service, starts);
+  if (automatic && !automatic.valid()) return false;
   await db.putSetting(key, JSON.stringify(job));
   if (job.space.available < job.space.required)
     throw Error('Free up disk space and try again. Originals are unchanged.');
@@ -1285,11 +1311,20 @@ async function transfer({
                   for await (const part of store.chunks(key, size)) {
                     yield part;
                     await service();
+                    // The API finishes reading before its create transaction.
+                    // Revocation may have been serviced on the final chunk.
+                    if (automatic && !automatic.valid())
+                      throw Error('Automatic copies stopped.');
                   }
                 },
               }
             : store;
         if (file?.change) await incoming.recheck(db, scope, job, file);
+        if (automatic) {
+          if (!automatic.valid()) return false;
+          await checkFolder(db, scope, root, job.destination, parent);
+          if (!automatic.valid()) return false;
+        }
         await db.createCrux(input, undefined, sourceStore);
       }
       if (file) {

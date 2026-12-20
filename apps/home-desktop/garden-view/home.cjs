@@ -256,6 +256,7 @@ async function startHome(
   // Reads and note saves take turns between import operations. No concurrent
   // graph writes, nested owner transactions or unsynchronized TEMP-table use.
   let queue = null;
+  let automatic = false;
   async function service() {
     if (queue?.length) await queue.shift()();
   }
@@ -379,6 +380,10 @@ async function startHome(
     };
     if (
       msg.op === 'read' ||
+      (automatic &&
+        !msg.browser &&
+        msg.op === 'watchAuto' &&
+        msg.value?.enable === false) ||
       msg.op === 'edit' ||
       (msg.op === 'preview' && msg.windowed && msg.contentOnly)
     )
@@ -692,7 +697,29 @@ async function startHome(
   }
   scheduleIndex();
   const checkChanges = async () => {
-    if (!queue && !uploading && (await owner.pollChanges())) changed();
+    if (closedIndex || queue || uploading) return;
+    try {
+      const updated = await owner.pollChanges(async (copy) => {
+        // A manual operation may have acquired the queue during the scan.
+        if (closedIndex || queue || uploading) return false;
+        return importTask(async () => {
+          if (closedIndex || uploading) return false;
+          automatic = true;
+          try {
+            return await copy();
+          } finally {
+            automatic = false;
+          }
+        });
+      });
+      if (updated && !closedIndex) {
+        scheduleIndex();
+        changed();
+      }
+    } catch {
+      // Keep the owner and its recovery controls available on disk failure.
+      if (!closedIndex) changed();
+    }
   };
   const timer = scheduleFolderCheck(checkChanges, 15 * 60 * 1000);
   timer.unref?.();

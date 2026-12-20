@@ -1,7 +1,7 @@
 // A manually selected, locally hydrated folder, never a provider account.
 // Identity comes from the host filesystem. A replacement is a new object,
 // even if it occupies the same path. Changes always enter separate batches.
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 
 async function identity(path, directory = false) {
@@ -273,11 +273,61 @@ function watcher(db, scope, settings, scan) {
   let active = settings[key] ? JSON.parse(settings[key]) : null;
   let state = 'checking',
     checked = null,
+    offer,
+    sample,
+    enabling,
+    suspended,
+    closed = false,
     running,
     control;
-  function replace(record) {
+
+  // A metadata watch is not permission to copy. Bind the separate opt-in
+  // to this installation, destination and exact reviewed folder record.
+  function binding(record) {
+    if (
+      !record ||
+      ![
+        scope.profile,
+        scope.destination,
+        scope.homeId,
+        scope.authorId,
+        record.root,
+        record.source,
+        record.stamp,
+      ].every((v) => typeof v === 'string' && v) ||
+      !Number.isSafeInteger(record.reviewed)
+    )
+      return;
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          'verified-additions:1',
+          key,
+          scope.profile,
+          scope.destination,
+          record.root,
+          record.source,
+          record.stamp,
+          record.reviewed,
+        ]),
+      )
+      .digest('hex');
+  }
+  function automatic(record) {
+    return !!record?.automatic && record.automatic === binding(record);
+  }
+  function allowed(record) {
+    return !closed && suspended !== record && automatic(record);
+  }
+  function interrupt() {
     control?.abort();
+    enabling?.abort();
+    offer = sample = undefined;
+  }
+  function replace(record) {
+    interrupt();
     active = record;
+    suspended = undefined;
     state = 'current';
     checked = record?.reviewed;
   }
@@ -289,23 +339,118 @@ function watcher(db, scope, settings, scan) {
     )
       throw Error('Folder changed.');
   }
+  async function check(record, signal) {
+    await validate(record);
+    const digest = await scan(record.root, signal);
+    await validate(record);
+    return digest;
+  }
+  async function configure(enable, token) {
+    const record = active;
+    if (closed || !record || typeof enable !== 'boolean') return false;
+    if (!enable) {
+      // Revocation needs neither the original drive nor a current offer.
+      interrupt();
+      // Suppress further work immediately. If storage fails, keep the
+      // durable setting visible so the owner can retry turning it off.
+      suspended = record;
+      const { automatic: _, ...manual } = record;
+      await db.putSetting(key, JSON.stringify(manual));
+      active = manual;
+      suspended = undefined;
+      return true;
+    }
+    const authority = binding(record);
+    if (
+      !offer ||
+      token !== offer.token ||
+      !authority ||
+      offer.authority !== authority ||
+      offer.record !== record ||
+      state !== 'current' ||
+      automatic(record)
+    )
+      return false;
+    // Consume before any await. A folder may have changed while the
+    // confirmation was visible, before the next periodic metadata scan.
+    interrupt();
+    const attempt = (enabling = new AbortController());
+    try {
+      let digest;
+      try {
+        digest = await check(record, attempt.signal);
+      } catch {
+        if (!attempt.signal.aborted) state = 'unavailable';
+        return false;
+      }
+      if (attempt.signal.aborted || record !== active) return false;
+      checked = Date.now();
+      if (!digest || digest !== record.stamp) {
+        state = 'changed';
+        return false;
+      }
+      if (authority !== binding(record)) return false;
+      const next = { ...record, automatic: authority };
+      await db.putSetting(key, JSON.stringify(next));
+      if (attempt.signal.aborted || record !== active) return false;
+      active = next;
+      return true;
+    } finally {
+      if (enabling === attempt) enabling = undefined;
+    }
+  }
   return {
     identity: () => active?.source,
     summary() {
-      return active
-        ? { name: require('node:path').basename(active.root), state, checked }
-        : null;
+      if (!active) return null;
+      const summary = {
+        name: require('node:path').basename(active.root),
+        state,
+        checked,
+      };
+      if (automatic(active)) summary.automatic = true;
+      else if (state === 'current' && !closed && !enabling) {
+        const authority = binding(active);
+        if (authority) {
+          if (offer?.authority !== authority)
+            offer = { token: randomUUID(), record: active, authority };
+          summary.offer = offer.token;
+        }
+      }
+      return summary;
+    },
+    configure,
+    candidate() {
+      const record = active,
+        observed = sample;
+      if (running || !observed?.stable || observed.claimed || !allowed(record))
+        return;
+      observed.claimed = true;
+      return {
+        source: record.source,
+        root: record.root,
+        stamp: observed.digest,
+        valid: () =>
+          active === record && sample === observed && allowed(record),
+        // The owner invokes this on its writer queue when the full review
+        // finds a risk. An old attempt cannot revoke a later approval.
+        pause: async () =>
+          active === record && automatic(record) && configure(false),
+      };
     },
     async source() {
       try {
         await validate(active);
         return active;
       } catch {
+        interrupt();
         state = 'unavailable';
         throw Error('Reconnect the original folder or stop watching it.');
       }
     },
     async forget() {
+      interrupt();
+      suspended = active;
       await db.removeSetting(key);
       replace(null);
     },
@@ -326,27 +471,40 @@ function watcher(db, scope, settings, scan) {
         throw Error('Stop watching the other folder first.');
       // A moved root cannot transfer consent to its replacement.
       await validate(record);
+      if (
+        allowed(active) &&
+        active.root === record.root &&
+        job.destination === scope.destination &&
+        !job.follow &&
+        !job.cloud
+      )
+        record.automatic = binding(record);
       await db.putSetting(key, JSON.stringify(record));
       replace(record);
     },
     async poll() {
-      if (!active || running) return false;
+      if (!active || running || enabling || closed) return false;
       const record = active;
       control = new AbortController();
       const signal = control.signal;
       running = (async () => {
-        let next;
+        let next, digest;
         try {
-          await validate(record);
-          const digest = await scan(record.root, signal);
-          await validate(record);
-          next = digest === record.stamp ? 'current' : 'changed';
+          digest = await check(record, signal);
+          next = digest && digest === record.stamp ? 'current' : 'changed';
         } catch {
           next = 'unavailable';
         }
         if (signal.aborted || active !== record) return false;
         const changed = next !== state;
         state = next;
+        if (next !== 'current') offer = undefined;
+        // A partial download produces null. It can prompt manual review,
+        // but cannot count toward either of the two stable observations.
+        if (next === 'changed' && digest && allowed(record)) {
+          if (sample?.digest === digest) sample.stable = true;
+          else sample = { digest };
+        } else sample = undefined;
         if (next !== 'unavailable') checked = Date.now();
         return changed;
       })();
@@ -358,7 +516,8 @@ function watcher(db, scope, settings, scan) {
       }
     },
     async close() {
-      control?.abort();
+      closed = true;
+      interrupt();
       await running;
     },
   };

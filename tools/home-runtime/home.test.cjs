@@ -5555,3 +5555,127 @@ test(
     ]);
   },
 );
+
+for (const phase of ['stream-in', 'manifest verification']) {
+  test(
+    'the Home clock verifies once and honors native revocation during ' + phase,
+    async (t) => {
+      const folder = fs.mkdtempSync(join(tmpdir(), 'watched-copies-'));
+      t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+      let tick;
+      let ctx = await session(t, {
+        scheduleFolderCheck(fn, ms) {
+          assert.equal(ms, 900000);
+          tick = fn;
+          return { unref() {} };
+        },
+      });
+      const read = () => ctx.home.request({ op: 'read', windowed: true });
+      const id = (await read()).rows[0].id;
+      const send = async (op, value) => {
+        const state = await ctx.home.request({
+          op,
+          value,
+          id,
+          windowed: true,
+          revision: (await read()).revision,
+        });
+        assert.ifError(state.error);
+        return state;
+      };
+      const history = () => send('transferHistory', { index: 0 });
+      fs.writeFileSync(join(folder, 'first.txt'), 'river');
+      await send('inspect', {
+        folder: 'incoming',
+        urls: [require('node:url').pathToFileURL(folder).href],
+      });
+      const first = await send('migrate', { watch: true });
+      const value = { enable: true, offer: first.watch.offer };
+      assert.ok(value.offer);
+      const web = await ctx.get();
+      assert.ok(!('watch' in web));
+      assert.ok(!JSON.stringify(web).includes(value.offer));
+      const denied = await ctx.post({
+        op: 'watchAuto',
+        id,
+        revision: web.revision,
+        value,
+      });
+      assert.ok(denied.status >= 400);
+      assert.equal((await send('watchAuto', value)).watch.automatic, true);
+      fs.writeFileSync(join(folder, 'second.txt'), 'rain');
+      await tick();
+      assert.equal((await read()).watch.state, 'changed');
+      assert.equal((await history()).total, 1);
+      const notices = ctx.changes();
+      await Promise.all([tick(), tick()]);
+      assert.equal(ctx.changes(), notices + 1);
+      await tick();
+      assert.equal(ctx.changes(), notices + 1);
+      const second = await history();
+      assert.equal(second.total, 2);
+      assert.equal(second.receipt.verified, 1);
+      assert.equal(second.receipt.verifiedBytes, 4);
+
+      // Revoke on the native command pipe during either source streaming
+      // or the manifest's final readback, before the Crux transaction.
+      const large = join(fs.realpathSync(folder), 'third.bin');
+      const bytes = Buffer.alloc(2 * 1024 * 1024, 12);
+      fs.writeFileSync(large, bytes);
+      const object = join(
+        ctx.dir,
+        'objects',
+        require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
+      );
+      await tick();
+      const { revision } = await read();
+      const open = fs.promises.open;
+      let opens = 0,
+        revoke;
+      const hook = t.mock.method(
+        fs.promises,
+        'open',
+        async function (path, ...args) {
+          if (
+            phase === 'stream-in'
+              ? path === large && ++opens === 2
+              : path === object && fs.existsSync(object) && !revoke
+          )
+            revoke = ctx.home.request({
+              op: 'watchAuto',
+              windowed: true,
+              id,
+              revision,
+              value: { enable: false },
+            });
+          return open.call(this, path, ...args);
+        },
+      );
+      await tick();
+      hook.mock.restore();
+      assert.ok(revoke, 'intercepted ' + phase);
+      assert.ifError((await revoke).error);
+      assert.notEqual((await read()).watch.automatic, true);
+      assert.ok((await read()).migration);
+      ctx = await ctx.restart(async (db) => {
+        const found = await db.get(
+          "SELECT count(*) n FROM cruxes WHERE title='third.bin'",
+        );
+        assert.equal(found.n, 0, 'revoked before the Crux was committed');
+      });
+      const paused = await read();
+      assert.notEqual(paused.watch.automatic, true);
+      assert.ok(paused.migration);
+      await tick();
+      await tick();
+      assert.equal((await history()).total, 2);
+      await send('migrate');
+      assert.equal((await history()).total, 3);
+      assert.equal(
+        (await history()).receipt.verifiedBytes,
+        fs.statSync(large).size,
+      );
+      assert.notEqual((await read()).watch.automatic, true);
+    },
+  );
+}

@@ -271,6 +271,32 @@ cannot be substituted by name. Changing the Library revision, restarting
 the service or starting another check invalidates the selection. No row
 details enter exported receipts, the browser API or paired responses.
 
+## December 20 amendment · Downloaded folders
+
+The native owner can explicitly authorize additions from one trusted,
+already downloaded folder into Library. Metadata checks alone still grant
+no authority. Any writer to the chosen source can add content to Library,
+so the confirmation names the folder, states this consequence and starts
+on Back. Browser, paired and model requests cannot authorize the watcher.
+
+Bind approval to the member, Home profile, destination, canonical root,
+physical folder identity and last reviewed inventory. Rescan before
+accepting the one-use offer. The local setting can survive startup. It
+contains no provider token. A provider account always needs its own review.
+
+After two matching changed inventories, rebuild the content review in the
+normal owner queue. Check the inventory again, protect local changes and
+Trash, require free space and limit the batch to 100 additions and 1 GiB.
+Require resident regular files on the source volume and refuse hard links.
+On conflict or loss of authority leave the batch for manual review. Preserve
+the standard verified receipts and reserved identities. Revocation can
+interrupt a stream and does not require a mounted source. A checkpoint
+can constrain manual recovery but cannot approve another batch.
+
+The checks rely on a trusted source and the host filesystem. This is not a
+sandbox for hostile writers. A failed settings write suspends automation
+for this session. Retry revocation before restart to clear durable consent.
+
 ## Alternatives and limits
 
 Matching on path alone mistakes replacements for edits. Matching on ID
@@ -290,5 +316,5 @@ of every previous filename. A reused name can hold an unrelated replacement
 while the old original remains excluded. Keep these cases visible in review.
 The index grows with distinct associations. Expiration needs an explicit
 retention decision. Account-wide reconciliation, persisted account grants
-and unattended updates remain outside this preview. The [offline trial](../projects/home/import-readiness.md#dropbox-change-pages-in-an-isolated-home)
+and unattended provider updates remain outside this preview. The [offline trial](../projects/home/import-readiness.md#dropbox-change-pages-in-an-isolated-home)
 documents the checks and their limits.
