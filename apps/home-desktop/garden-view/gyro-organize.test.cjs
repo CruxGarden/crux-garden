@@ -1018,6 +1018,7 @@ test('OneDrive rule is a separate choice after a preview and never backfills old
   await s.reject(initial, 'saveRule', { token: second.ruleToken });
   const old = await s.accept(initial, 'openPage');
   counts(old, 1, 0, false);
+  assert.equal(old.manualReason, 'earlier');
   assert.equal(s.streamChat.mock.callCount(), 2);
 });
 
@@ -1064,7 +1065,9 @@ test('a replaced OneDrive folder and a different account never inherit rule acce
     state[key] += '-other';
     await connect();
     const other = await copy();
-    counts(await s.accept(other, 'openPage'), 1, 0, false);
+    const held = await s.accept(other, 'openPage');
+    counts(held, 1, 0, false);
+    assert.equal(held.manualReason, 'source');
     assert.equal(s.streamChat.mock.callCount(), 1);
   }
 });
@@ -1119,7 +1122,7 @@ test('a rule cannot send changed versions, manually tagged originals or files un
   await s.chat({ op: 'models', provider: 'lmstudio' });
   const result = await s.chat({ op: 'connect', provider: 'lmstudio', model });
   assert.equal(result.connected, true);
-  counts(await s.accept(later, 'openPage'), 1, 0, false);
+  assert.equal((await s.accept(later, 'openPage')).manualReason, 'model');
   await s.choose();
   await s.sync(fresh, [manual]);
   counts(await s.accept(later, 'openPage'), 1, 0, false);
@@ -1209,4 +1212,152 @@ test('an interrupted automatic preview stays manual and an expired connection ca
     assert.equal(s.streamChat.mock.callCount(), 2);
     assert.deepEqual(await s.search('late'), []);
   }
+});
+
+test('a mixed OneDrive page offers only the new neighbor and keeps the changed file manual', async (t) => {
+  for (const action of ['apply', 'skip']) {
+    const { s, state, copy, enable } = await ruleTrial(t);
+    await enable();
+    state.bytes = Buffer.from('Another edition.');
+    state.extra = Buffer.from('New file.');
+    const receipt = await copy();
+    const { organization: offered, error } = await s.organize(
+      receipt,
+      'openPage',
+    );
+    assert.ifError(error);
+    assert.equal(offered.byRule, true);
+    assert.equal(offered.title, 'Iris.txt');
+    assert.equal(offered.manualCount, 1);
+    assert.doesNotMatch(JSON.stringify(offered), /Fern|test-user|folder-1/i);
+    const next = await s.accept(receipt, action, { token: offered.token });
+    assert.equal(next.manualReason, 'edited');
+    assert.match(next.nextTitle, /Fern/);
+    const iris = (await s.read()).rows.find((f) => f.title === 'Iris.txt');
+    assert.deepEqual(await s.tags(iris), action === 'apply' ? ['botany'] : []);
+    assert.equal((await s.accept(receipt, 'openPage')).manualReason, 'visited');
+    assert.equal(s.streamChat.mock.callCount(), 2);
+    const manualFile = await s.accept(receipt, 'preview');
+    assert.equal(manualFile.title, next.nextTitle);
+    assert.equal(s.streamChat.mock.callCount(), 3);
+  }
+});
+
+test('clearing manual tags before first review never re-enrolls a OneDrive filename', async (t) => {
+  const { s, state, copy, enable } = await ruleTrial(t);
+  await enable();
+  state.extra = Buffer.from('Hand organized.');
+  const receipt = await copy();
+  const file = (await s.read()).rows.find((f) => f.title === 'Iris.txt');
+  await s.sync(file, [manual]);
+  await s.sync(file, []);
+  const held = await s.accept(receipt, 'openPage');
+  assert.equal(held.manualReason, 'edited');
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  assert.equal((await s.accept(receipt, 'preview')).title, 'Iris.txt');
+});
+
+test('missing originals keep their page manual even after restoration', async (t) => {
+  const { s, state, copy, enable } = await ruleTrial(t);
+  await enable();
+  const before = (await s.read()).rows.map((f) => f.id);
+  state.bytes = Buffer.from('Updated.');
+  state.extra = Buffer.from('New.');
+  const receipt = await copy();
+  const file = (await s.read()).rows.find(
+    (f) => !before.includes(f.id) && f.title.includes('Fern'),
+  );
+  assert.ok(file);
+  await s.request('trash', undefined, file);
+  const held = await s.accept(receipt, 'openPage');
+  assert.equal(held.manualReason, 'unavailable');
+  assert.equal(held.nextTitle, 'Iris.txt');
+  assert.doesNotMatch(JSON.stringify(held), /Fern|test-user|folder-1/i);
+  await s.request('undo');
+  assert.equal((await s.accept(receipt, 'openPage')).manualReason, 'visited');
+  assert.equal(s.streamChat.mock.callCount(), 1);
+});
+
+test('editing a manual exception retires a pending OneDrive choice for its new neighbor', async (t) => {
+  for (const action of ['apply', 'skip']) {
+    const { s, state, copy, enable } = await ruleTrial(t);
+    await enable();
+    const old = (await s.read()).rows.map((row) => row.id);
+    state.bytes = Buffer.from('Another edition.');
+    state.extra = Buffer.from('New file.');
+    const receipt = await copy();
+    const { organization: offered } = await s.organize(receipt, 'openPage');
+    assert.equal(offered.title, 'Iris.txt');
+    const changed = (await s.read()).rows.find(
+      (f) => !old.includes(f.id) && f.title.includes('Fern'),
+    );
+    await s.sync(changed, [manual]);
+    await s.reject(receipt, action, { token: offered.token });
+    const held = await s.accept(receipt, 'openPage');
+    counts(held, 2, 0, false);
+    assert.equal(held.manualReason, 'visited');
+    assert.deepEqual(await s.tags(changed), [manual]);
+    assert.deepEqual(await s.search('botany'), []);
+    assert.equal(s.streamChat.mock.callCount(), 2);
+  }
+});
+
+test('a verified OneDrive receipt needs a live folder pin after restart', async (t) => {
+  const { s, state, copy, enable } = await ruleTrial(t);
+  await enable();
+  state.extra = Buffer.from('Later');
+  const receipt = await copy();
+  await s.restart();
+  await s.choose();
+  const held = await s.accept(receipt, 'openPage');
+  assert.equal(held.manualReason, 'reconnect');
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  assert.equal(held.nextTitle, 'Iris.txt');
+});
+
+test('expiry during commit acknowledges the decision without revealing the next automatic suggestion', async () => {
+  const { organize } = require('./import-tags.cjs');
+  let active = true;
+  const batch = {
+    pending: ['a', 'b'].map((id) => ({
+      id,
+      version: id,
+      title: id + '.txt',
+      tags: [],
+    })),
+    revision: 1,
+    manualCount: 0,
+    applied: [],
+    page: 0,
+    pages: 1,
+  };
+  const owner = {
+    inspect: async () => batch,
+    rule: {
+      claim: async () => ({ grant: { pin: {} } }),
+      valid: () => active,
+    },
+    async commit() {
+      active = false;
+      batch.pending.shift();
+      return 2;
+    },
+  };
+  const options = {
+    serial: (fn) => fn(),
+    owner,
+    localModel: { provider, model },
+    propose: async () => ['private'],
+    beginWrite: () => {},
+  };
+  const packet = { stamp: 'sample', action: 'openPage', confirm: true };
+  const first = await organize(packet, options);
+  const second = await organize(
+    { ...packet, action: 'skip', token: first.organization.token },
+    { ...options, prior: first.draft },
+  );
+  assert.equal(second.revision, 2);
+  assert.equal(second.organization.nextTitle, 'b.txt');
+  assert.equal(second.organization.manualReason, 'reconnect');
+  assert.doesNotMatch(JSON.stringify(second), /private|byRule/);
 });

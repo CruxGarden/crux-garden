@@ -19,13 +19,19 @@ async function inspect(
   check(report.stamp === stamp && report.candidates.length);
   const source =
     report.origin?.provider === 'onedrive' ? report.origin.source : undefined;
-  let newOnly = !!source && report.receipt.conflicts === 0;
+  // Keep the model-eligible prefix in the same order through preview,
+  // Apply and Skip. Never dispatch a filtered list against an unfiltered
+  // decision queue. An unverifiable member holds the entire page.
+  let hold = report.receipt.conflicts === 0 ? undefined : 'conflict';
+  const manual = [];
+  let verified = 0;
   const pending = [],
     applied = [];
   for (const { id, fingerprint } of report.candidates) {
     if (!(await atlas.visibleOriginal(id))) continue;
     const { row, stamp: version } = await snapshot(db, scope, root, id);
-    const { files, tags = [], importTags } = JSON.parse(row.meta);
+    const meta = JSON.parse(row.meta);
+    const { files, tags = [], importTags } = meta;
     if (
       files?.job !== report.job ||
       files.file !== 'original' ||
@@ -44,21 +50,31 @@ async function inspect(
     );
     if (entry?.fingerprint !== files.sha256) continue;
     const item = { id, version, title: row.title, tags };
-    if (!importTags) {
-      pending.push(item);
+    if (source) {
       const incoming = files.incoming;
       if (
-        !incoming ||
-        incoming.source !== source ||
-        incoming.previous ||
+        incoming?.source !== source ||
         incoming.local !== id ||
         incoming.parent !== row.parent ||
         incoming.title !== row.title ||
-        incoming.representation !== 'original' ||
-        tags.length
+        incoming.representation !== 'original'
       )
-        newOnly = false;
-    } else if (
+        continue;
+      // Even an empty tags field records an explicit manual edit.
+      if (!Object.hasOwn(meta, 'importTags')) {
+        const edited =
+          Object.hasOwn(incoming, 'previous') || Object.hasOwn(meta, 'tags');
+        (edited ? manual : pending).push(item);
+      } else if (
+        !importTags ||
+        (importTags.done !== true && importTags.batch !== stamp)
+      ) {
+        continue;
+      }
+    } else if (!importTags) pending.push(item);
+    verified++;
+    if (
+      importTags &&
       importTags.batch === stamp &&
       importTags.after === digest(tags) &&
       Array.isArray(importTags.added) &&
@@ -72,6 +88,8 @@ async function inspect(
       });
     }
   }
+  if (verified !== report.candidates.length) hold = 'unavailable';
+  pending.push(...manual);
   applied.sort((a, b) => a.order - b.order);
   return {
     pending,
@@ -80,7 +98,8 @@ async function inspect(
     pages: report.pages,
     job: report.job,
     source,
-    newOnly,
+    hold,
+    manualCount: manual.length,
   };
 }
 
@@ -148,7 +167,11 @@ async function commit(db, batch, stamp, action, draft, allowed) {
 
 // The native user sees the exact next filename before allowing inference.
 // A later decision may never silently shift to another file in the batch.
-function status({ pending, applied, revision, page, pages }, stamp) {
+function status(
+  { pending, applied, revision, page, pages },
+  stamp,
+  manualReason,
+) {
   const next = pending[0],
     last = applied.at(-1);
   // Page consent must never be interchangeable with a single-file choice.
@@ -172,6 +195,7 @@ function status({ pending, applied, revision, page, pages }, stamp) {
       undoScope: undoPageToken && digest(applied),
     },
     organization: {
+      ...(manualReason ? { manualReason } : {}),
       page,
       pages,
       remaining: pending.length,
@@ -260,6 +284,7 @@ function offer(batch, stamp, queue, grant) {
       revision: batch.revision,
       labels: current.labels,
       grant,
+      ruleScope: grant && digest(batch.pending, batch.manualCount),
       rest,
     },
     organization: {
@@ -269,7 +294,7 @@ function offer(batch, stamp, queue, grant) {
       applied: batch.applied.length,
       canUndo: false,
       title: item.title,
-      ...(grant ? { byRule: true } : {}),
+      ...(grant ? { byRule: true, manualCount: batch.manualCount } : {}),
       labels: current.labels,
       token,
     },
@@ -294,30 +319,36 @@ async function organize(
     action === 'openPage'
   ) {
     let approved = prior,
+      manualReason,
       grant;
     const inspectApproved = (initial = false) =>
       serial(async () => {
         const batch = await owner.inspect(packet);
         if (action === 'openPage') {
           if (initial) {
-            grant = await rule.claim(batch, model);
+            ({ grant, manualReason } = await rule.claim(batch, model));
             if (!grant) return batch;
             approved = {
               revision: batch.revision,
-              scope: digest(batch.pending),
+              scope: digest(batch.pending, batch.manualCount),
             };
           }
           check(
             rule.valid(batch, model, grant) &&
               batch.revision === approved.revision &&
-              digest(batch.pending) === approved.scope,
+              !batch.hold &&
+              digest(batch.pending, batch.manualCount) === approved.scope,
           );
         } else authorize(batch, approved, packet);
         return batch;
       });
     let batch = await inspectApproved(true);
-    if (action === 'openPage' && !grant) return status(batch, stamp);
-    const count = action === 'preview' ? 1 : batch.pending.length;
+    if (action === 'openPage' && !grant)
+      return status(batch, stamp, manualReason);
+    const count =
+      action === 'preview'
+        ? 1
+        : batch.pending.length - (grant ? batch.manualCount : 0);
     const queue = [];
     for (let index = 0; index < count; index++) {
       const { id, version, title, tags } = batch.pending[index];
@@ -344,7 +375,12 @@ async function organize(
   return serial(async () => {
     const batch = await owner.inspect(packet);
     authorize(batch, prior, packet);
-    if (prior.grant) check(rule.valid(batch, model, prior.grant));
+    if (prior.grant)
+      check(
+        !batch.hold &&
+          rule.valid(batch, model, prior.grant) &&
+          prior.ruleScope === digest(batch.pending, batch.manualCount),
+      );
     beginWrite();
     if (action === 'saveRule') {
       const savedRule = await rule.save(batch, model, prior.choice);
@@ -359,11 +395,24 @@ async function organize(
     batch.revision = revision;
     // Apply changed the saved tags and version. Bind a new page undo to
     // the committed originals rather than the pre-write preview.
-    if (action === 'apply' && !prior.rest?.length && batch.applied.length > 1)
-      return { ...status(await owner.inspect(packet), stamp), revision };
-    const result = prior.rest?.length
-      ? offer(batch, stamp, prior.rest, prior.grant)
-      : status(batch, stamp);
+    const refresh =
+      action === 'apply' && !prior.rest?.length && batch.applied.length > 1;
+    const current = refresh ? await owner.inspect(packet) : batch;
+    // A session can expire during an already approved write. Acknowledge
+    // it, but never surface another proposal using the expired grant.
+    const expired = prior.grant && !rule.valid(current, model, prior.grant);
+    const result =
+      prior.rest?.length && !expired
+        ? offer(current, stamp, prior.rest, prior.grant)
+        : status(
+            current,
+            stamp,
+            expired
+              ? 'reconnect'
+              : prior.grant && current.manualCount
+                ? 'edited'
+                : undefined,
+          );
     return { ...result, revision };
   });
 }

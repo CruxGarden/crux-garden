@@ -331,6 +331,36 @@ async function openFiles(
       pending,
     );
     let staged = null;
+    // The review ID survives a reconnect. It does not by itself authorize
+    // showing filenames to a different OneDrive session. Never put a client
+    // on the staged job, which can later become a durable checkpoint.
+    const oneDriveReviews = new WeakMap();
+    function canShowOneDrive(job) {
+      const client = oneDriveConnection?.client;
+      return (
+        !!client && !client.closed && oneDriveReviews.get(client) === job.job
+      );
+    }
+    async function confirmOneDrive(job, client) {
+      if (!client || client.closed) return false;
+      // Record a failed attempt too. A normal Files refresh must not keep
+      // polling a mismatched account or a replacement folder.
+      oneDriveReviews.set(client, null);
+      try {
+        if (
+          (await migration.reader(job.cloud).account(client)) !==
+            job.cloud.source ||
+          client !== oneDriveConnection.client ||
+          client.closed ||
+          job !== (pending ?? staged)
+        )
+          return false;
+        oneDriveReviews.set(client, job.job);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     // A pending automatic batch requires deliberate Resume or Stop on return.
     // The checkpoint preserves IDs, never permission for the next batch.
     if (pending?.automatic && watch.summary()?.automatic)
@@ -574,6 +604,8 @@ async function openFiles(
     function answer(focus, error, native = false) {
       const drive = currentDrive();
       const job = pending || staged;
+      const showReview =
+        job?.cloud?.provider !== 'onedrive' || (native && canShowOneDrive(job));
       return {
         rows,
         revision,
@@ -639,8 +671,10 @@ async function openFiles(
                     ...(job.cloud.formats?.length
                       ? { formats: job.cloud.formats }
                       : {}),
-                    review: job.cloud.sizeReview ?? job.job,
-                    ...(job.cloud.sizeReview
+                    ...(showReview
+                      ? { review: job.cloud.sizeReview ?? job.job }
+                      : {}),
+                    ...(showReview && job.cloud.sizeReview
                       ? {
                           oversized: job.cloud.oversized,
                           issue: issueAt(job, 0),
@@ -659,7 +693,7 @@ async function openFiles(
                     ...(job.cloud.blocked
                       ? { blocked: job.cloud.blocked }
                       : {}),
-                    ...(!pending && job.issues?.length
+                    ...(showReview && !pending && job.issues?.length
                       ? { issue: issueAt(job, 0) }
                       : {}),
                   }
@@ -671,12 +705,13 @@ async function openFiles(
               verified: job.verified ?? 0,
               verifiedBytes: job.verifiedBytes ?? 0,
               total: migration.total(job),
-              names:
-                job.names ??
-                job.entries
-                  .filter((e) => e.file)
-                  .slice(0, 4)
-                  .map((e) => e.title),
+              names: !showReview
+                ? []
+                : (job.names ??
+                  job.entries
+                    .filter((e) => e.file)
+                    .slice(0, 4)
+                    .map((e) => e.title)),
             }
           : null,
       };
@@ -1167,6 +1202,21 @@ async function openFiles(
         : rights.canCreate;
     }
     async function request(msg, signal, rechecking) {
+      // A fresh native root read after sign-in can restore an unapproved
+      // review. Never initiate this check for browser or background reads.
+      if (
+        msg.op === 'read' &&
+        !msg.browser &&
+        !Number.isSafeInteger(msg.shelfCount) &&
+        msg.id === root &&
+        msg.revision === revision &&
+        !pending &&
+        staged?.cloud?.provider === 'onedrive'
+      ) {
+        const client = oneDriveConnection?.client;
+        if (client && !oneDriveReviews.has(client))
+          await confirmOneDrive(staged, client);
+      }
       // The review request carries identity only. Text stays in Qt.
       if (msg.op === 'checkDraft') {
         return { revision, draftAllowed: await draftAllowed(msg, msg) };
@@ -1369,7 +1419,10 @@ async function openFiles(
               ? job.incoming.changed
               : job.cloud.sizeReview
                 ? job.cloud.oversized
-                : job.issues.length)
+                : job.issues.length) &&
+          (msg.op !== 'oneDriveIssue' ||
+            ((await confirmOneDrive(job, oneDriveConnection?.client)) &&
+              msg.revision === revision))
         ) {
           const issue = issueAt(job, index);
           if (issue) return { revision, review, issue };
@@ -1797,6 +1850,10 @@ async function openFiles(
                   store,
                   { db, capacity, scope },
                 );
+                // inspectCloud already confirmed the current source at the
+                // end of this review, including its exact folder ID.
+                if (provider === 'onedrive')
+                  oneDriveReviews.set(client, staged.job);
               } catch {
                 throw Error(
                   'Could not verify the ' +
@@ -1879,8 +1936,10 @@ async function openFiles(
               );
             try {
               requireOk(
-                (await migration.reader(job.cloud).account(client)) ===
-                  job.cloud.source,
+                job.cloud.provider === 'onedrive'
+                  ? await confirmOneDrive(job, client)
+                  : (await migration.reader(job.cloud).account(client)) ===
+                      job.cloud.source,
               );
             } catch {
               throw Error('Reconnect the original ' + name + ' account.');

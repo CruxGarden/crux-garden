@@ -598,6 +598,11 @@ schedules a download or sends file contents. After restart, reconnect the
 same source and model and verify the folder again. Cancelled or failed
 pages require a manual retry. Changes and conflicts stay under manual review.
 
+On a mixed page, Gyro suggests tags for new files first. Updated copies
+and files whose tags you edited wait for **Suggest tags**, even if you
+cleared their tags. If a copy conflicts or an original cannot be verified,
+Home keeps the page manual. You can still review available copies individually.
+
 ### Bring an export to Home
 
 In **Apps → Migrate**, use a folder already accessible on this computer. Extract any delivery archives first. Review the proposed copy and check **Transfer history** after importing. Source folders stay untouched.
@@ -655,7 +660,9 @@ Never supply a secret or a user's grant at build time.
    [which hashes are available](https://learn.microsoft.com/en-us/graph/api/resources/hashes?view=graph-rest-1.0).
 4. Reopen the local copy offline or review the folder again for new files.
    Reconnect to the same account after expiry or restart. Disconnect ends
-   this Home session. Copies remain in Library.
+   this Home session. Copies remain in Library. Home hides the filenames
+   in an unfinished review until it verifies the original account and folder.
+   If the folder has been replaced, cancel and review the new folder.
 
 The preview requires manual review. It runs with AI Off and never writes
 back to OneDrive. [Owner tests](garden-view/onedrive-home.test.cjs) use an

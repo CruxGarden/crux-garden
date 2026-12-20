@@ -524,7 +524,8 @@ Item {
     property var oneDrivePrompt:null
     readonly property bool oneDriveWaiting:oneDriveState==="waiting"
     readonly property bool reviewingOneDrive:job?.cloud?.provider==="OneDrive" || job?.cloud?.provider==="onedrive"
-    readonly property bool reviewConnected:reviewingOneDrive?oneDriveConnected:reviewingDrive?driveConnected:dropboxConnected
+    readonly property bool reviewConnected:reviewingOneDrive ?
+        oneDriveConnected && (job.started || !!job.cloud.review) : reviewingDrive ? driveConnected : dropboxConnected
     readonly property string cloudName:reviewingOneDrive || exportReport?.oneDrive ? "OneDrive" :
         reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
     property bool dropboxConnected:false
@@ -1056,7 +1057,14 @@ Item {
                 return
             }
             if (["folderChange","dropboxIssue","driveIssue","oneDriveIssue"].includes(ui.command)) {
-                if (reply.error) ui.notice=reply.error
+                if (ui.command==="oneDriveIssue" && (reply.error || !reply.issue ||
+                    reply.review!==ui.job?.cloud?.review || reply.revision!==ui.revision)) {
+                    // Retire cached names immediately, including the last issue
+                    // and its approval. A fresh owner reply can restore them.
+                    if (ui.reviewingOneDrive)
+                        ui.job=Object.assign({},ui.job,{names:[],cloud:Object.assign({},ui.job.cloud,{review:null,issue:null})})
+                    ui.externalChange=true
+                } else if (reply.error) ui.notice=reply.error
                 else if (ui.command==="folderChange" && reply.review===ui.job?.folderReview?.review && reply.revision===ui.revision)
                     ui.job=Object.assign({},ui.job,{folderReview:{review:reply.review,issue:reply.issue}})
                 else if (reply.review===ui.job?.cloud?.review && reply.revision===ui.revision)
@@ -1893,7 +1901,9 @@ Item {
             text:account.waiting ? (account.expired?"Code expired. Cancel and connect again.":
                 account.ready?"On your phone or computer, open":"Waiting for Microsoft. If no code appears, cancel and try again.") :
                 !account.stateName?"OneDrive sign-in is unavailable on this device.":
-                account.connected?(account.reconnect?"":"Connected for this session. Review files directly in the top-level Crux Garden folder.") :
+                account.connected?(account.reconnect?
+                    (account.owner.reviewConnected?"":"Reconnect the original OneDrive folder or cancel this review."):
+                    "Connected for this session. Review files directly in the top-level Crux Garden folder.") :
                 account.stateName==="failed"?"Sign-in ended or expired. Connect again.":
                 account.reconnect?"Reconnect the same personal account to continue.":""
         }
@@ -3471,6 +3481,25 @@ Item {
                     if (!pending) feedback="Choose a local model in Gyro, then reopen this transfer."
                     Qt.callLater(focusAction)
                 }
+                function reviewNotice(result) {
+                    if (result.byRule) {
+                        const count=result.manualCount
+                        if (count) return count===1 ? "One file needs separate review." :
+                            count+" files need separate review."
+                        return "OneDrive suggestions · Review each file before adding tags."
+                    }
+                    switch (result.manualReason) {
+                    case "source": return "The saved rule is for a different OneDrive folder."
+                    case "reconnect": return "Reconnect OneDrive and verify the folder to resume suggestions."
+                    case "model": return "The saved rule uses a different local model."
+                    case "earlier": return "This import predates your OneDrive rule."
+                    case "visited": return "This page was opened before. Choose which filenames to send."
+                    case "conflict": return "This import has conflicting copies. Review files manually."
+                    case "unavailable": return "Some originals could not be verified. Review available files manually."
+                    case "edited": return "Updated files and manual tag edits need separate review."
+                    default: return ""
+                    }
+                }
                 function receive(packet) {
                     pending=0
                     if (!shown || !review.visible || !ui.activity) return
@@ -3486,9 +3515,12 @@ Item {
                         if (result.savedRule) {
                             ui.oneDriveRule=result.savedRule
                             feedback="Saved for new OneDrive imports. Review this file separately."
-                        } else if (result.byRule) feedback="OneDrive suggestions · Review each file before adding tags."
-                        else if (action==="apply") feedback="Tags added to this file."
-                        else if (action==="skip") feedback="File skipped."
+                        } else if (result.byRule) feedback=reviewNotice(result)
+                        else if (action==="apply" || action==="skip") {
+                            const outcome=action==="apply" ? "Tags added to this file." : "File skipped."
+                            feedback=result.remaining ? (outcome+" "+reviewNotice(result)).trim() : outcome
+                        } else if (result.manualReason && (result.remaining || result.manualReason==="unavailable"))
+                            feedback=reviewNotice(result)
                         else if (action==="undoPage") feedback="Removed the listed tags. Your other tags are unchanged."
                         else if (action==="undo") feedback="Last tag addition undone."
                         else if (action==="preview" && !preview) feedback="No new tags suggested."
@@ -4087,7 +4119,7 @@ Item {
                     review.contentItem.contentY=0
                     dismissMigration.forceActiveFocus(Qt.TabFocusReason)
                 }
-                visible:review.visible && ui.reviewingOneDrive && (!ui.oneDriveConnected || !!ui.notice)
+                visible:review.visible && ui.reviewingOneDrive && (!ui.reviewConnected || !!ui.notice)
                 width:review.availableWidth
             }
             Btn {

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · OneDrive review.** An [opt-in Gyro rule](apps/home-desktop/README.md#suggest-tags-for-future-onedrive-imports) now separates new filenames from updated files and manual tag edits. Home explains pauses and keeps uncertain pages manual. A disconnected or different OneDrive session cannot reopen the original folder’s private review. The [first hardware journey](ROADMAP.md#first-hardware-journey) still needs live provider and device checks.
+
 **December 20 · Review verified copies after Stop.** [Gyro](apps/home-desktop/README.md#review-imported-files-with-gyro) can suggest tags for the verified files in a stopped local import, even after the source drive is removed. Home withholds uncertain batches, web uploads and stopped provider sessions. Back retires review choices. Reducing Files access interrupts pending local suggestions. No model runs on Stop. [The hardware journey](ROADMAP.md#first-hardware-journey) remains open.
 
 **December 20 · Paused imports.** [Remaining files](apps/home-desktop/README.md#migrate-on-desktop) lists up to five originals awaiting verification at a time, even after restart with the source disconnected. A TV user can [reopen a trusted USB drive](apps/home-desktop/README.md#bring-an-export-to-home) without abandoning the transfer. Resume stays explicit and requires the original folder and contents. A changed mount identity needs fresh review. [Fedora and physical USB checks](os/poc/README.md#qualify-usb-imports) are still open. Keep the [snapshot on hold](ROADMAP.md#first-hardware-journey).
@@ -1086,6 +1088,8 @@ Use **Sources**, **Activity** and **Review** in Migrate. A source card opens its
 
 Run credentials and jobs on the Home owner. Keep per-member scope, local OS credential storage, explicit read-only consent, token renewal, revocation and account identity checks. Support downloaded exports without sign-in. A desktop window closing and a host going offline are different events. Decide separately whether to install an opt-in background service. Never promise unattended sync while Home is stopped. Support an always-on device without requiring a Crux-hosted relay.
 
+**Protected renewal proposal · pending a separate decision.** Keep the current sessions temporary. Test a future provider grant against a disposable credential store before connecting any accounts. Keep the renewal secret in the platform store and only a reference, scope and consent revision in the owner database. A locked store pauses the source. One refresh at a time must recheck account, namespace, folder and scope before the next read. Disconnect invalidates the consent revision first, cancels in-flight work and retires the credential. Reject a late refresh after cancellation or restart. Test crashes on both sides of credential rotation and fail closed on disagreement. Preserve verified copies, keep cloud deletions out of scope and resume only after fresh consent when access is uncertain. A filename suggestion preference can never authorize these reads.
+
 ### One-way change handling
 
 1. Bind provider, account, namespace, stable remote object ID and representation to a local Crux ID. Track remote revision and path, last imported local content head, last applied placement, provenance and last successful observation. Separate links from content. Do not use a path, title or content hash as the identity.
@@ -1130,7 +1134,9 @@ Drive and Dropbox already have simulated review and renewal checks. Keep the 15-
 
 **Personal OneDrive trial · implemented with simulated services.** After a successful local sample, [enable future suggestions](apps/home-desktop/README.md#suggest-tags-for-future-onedrive-imports) for one pinned personal folder and model. Only opening an eligible page from a later verified import triggers local inference. Up to eight direct filenames per page, no backfill, no automatic tag writes. Revocation works offline. Restart requires deliberate reconnection and verification. This preference cannot renew cloud access or start transfers.
 
-**Next.** Explain pauses and show exceptions separately on mixed pages. Keep changes, conflicts and prior decisions out of automatic previews. Prove revocation and source identity on hardware before extending to other providers or considering automatic application.
+**December 20 · Mixed pages.** [OneDrive suggestions](apps/home-desktop/garden-view/import-tags.cjs) handle the new originals first and count files requiring separate review. Updated copies and files with manual tag edits wait for an explicit preview. Conflicts or missing evidence hold the page. Home explains why the saved rule paused. [Staged review checks](apps/home-desktop/garden-view/onedrive-home.test.cjs) cover expiry, account and folder replacement, cancellation and recovery with synthetic sign-in.
+
+**Next.** Prove revocation and source identity on hardware before extending to other providers or considering automatic application. Continue testing provider approval and reconnection independently of AI. Keep session-only access under [the cloud review decision](docs/adr/0107-home-cloud-review.md).
 
 **Requested December 20 for the Gyro AI phase.** Migrate offers **Organize with Gyro** for a single import or future additions from an approved source. Default to off. Allow **Tag files** and **Sort files** separately or together. Offer a sample preview before saving the rule. A person can review a batch or approve automatic application within the displayed limits and review only exceptions.
 

@@ -25,7 +25,7 @@ async function setup(t, enabled = true) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await restart();
-  const send = async (op, value = null, signal) => {
+  const send = async (op, value = null, signal, browser = false) => {
     const { rows, revision } = await home.request({ op: 'read' });
     const reply = await home.request(
       {
@@ -33,6 +33,7 @@ async function setup(t, enabled = true) {
         id: op === 'preview' ? value.id : rows[0].id,
         revision,
         windowed: true,
+        browser,
         contentOnly: op === 'preview',
         value,
       },
@@ -278,4 +279,74 @@ test('After a restart only the new original downloads, and an expired grant cann
   assert.equal(again.incoming.unchanged, 2);
   assert.ifError((await send('migrate', approve(again))).error);
   assert.equal(state.downloads, 2);
+});
+
+function withheld(reply) {
+  assert.deepEqual(reply.migration.names, []);
+  assert.equal(reply.migration.cloud.issue, undefined);
+  assert.equal(reply.migration.cloud.review, undefined);
+  assert.doesNotMatch(JSON.stringify(reply), /Fern\.txt|Missing digest\.txt/);
+}
+
+test('a staged review stays private after expiry or account change until the same folder is verified', async (t) => {
+  const { send, state, connect, inspect, approve } = await setup(t);
+  state.defer = true;
+  await connect();
+  const job = await inspect();
+  const issue = { index: 0, review: job.cloud.review };
+  assert.equal(job.cloud.issue.path, 'Missing digest.txt');
+  assert.deepEqual(job.names, ['Fern.txt']);
+  const requests = state.requests.length;
+  withheld(await send('read', null, undefined, true));
+  assert.ok((await send('oneDriveIssue', issue, undefined, true)).error);
+  assert.equal(state.requests.length, requests);
+
+  state.offset += 3600001;
+  withheld(await send('read'));
+  assert.ok((await send('oneDriveIssue', issue)).error);
+  assert.equal(state.requests.length, requests);
+
+  state.user = 'different-user';
+  await connect();
+  withheld(await send('read'));
+  assert.ok((await send('oneDriveIssue', issue)).error);
+  const wrong = await send('migrate', approve(job));
+  assert.ok(wrong.error);
+  withheld(wrong);
+  withheld(await send('disconnectOneDrive'));
+  state.user = 'test-user';
+  state.folder = 'replacement';
+  await connect();
+  withheld(await send('read'));
+  assert.ok((await send('oneDriveIssue', issue)).error);
+  assert.equal(state.downloads, 0);
+
+  await send('disconnectOneDrive');
+  state.folder = 'folder-1';
+  await connect();
+  const restored = await send('read');
+  assert.deepEqual(restored.migration.names, job.names);
+  assert.equal(restored.migration.cloud.review, issue.review);
+  assert.equal(
+    (await send('oneDriveIssue', issue)).issue.path,
+    'Missing digest.txt',
+  );
+  assert.equal(state.downloads, 0);
+  assert.ifError((await send('migrate', approve(job))).error);
+  assert.equal(state.downloads, 1);
+});
+
+test('a changed folder or explicit disconnect blocks the next private issue and keeps Cancel available', async (t) => {
+  const { send, state, connect, inspect } = await setup(t);
+  state.defer = true;
+  await connect();
+  const job = await inspect();
+  const issue = { index: 0, review: job.cloud.review };
+  state.folder = 'replacement';
+  assert.ok((await send('oneDriveIssue', issue)).error);
+  withheld(await send('read'));
+  withheld(await send('disconnectOneDrive'));
+  assert.ok((await send('oneDriveIssue', issue)).error);
+  assert.equal((await send('cancel')).migration, null);
+  assert.equal(state.downloads, 0);
 });

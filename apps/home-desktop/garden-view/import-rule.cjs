@@ -123,19 +123,22 @@ function importRule({ db, settings, scope, connection, allowed }) {
   // children per OneDrive scan fit in 25 pages of eight. Retention follows
   // the owner's latest 100 receipts, including out-of-order reviews.
   async function claim(batch, model) {
-    if (!rule || !batch.pending.length || !batch.newOnly || batch.page >= 25)
-      return;
+    if (!rule || !batch.source || batch.page >= 25) return {};
+    if (rule.source !== batch.source) return { manualReason: 'source' };
+    if (!matches(batch) || rule.account !== pin.account)
+      return { manualReason: 'reconnect' };
+    if (rule.model !== model) return { manualReason: 'model' };
     const grant = { pin, revision: rule.revision };
-    if (!valid(batch, model, grant)) return;
     const { sequence } = await db.get(
       'SELECT sequence FROM files_transfer_receipts WHERE owner=? AND job=?',
       [owner, batch.job],
     );
-    if (!positive(sequence) || sequence <= rule.after) return;
+    if (!positive(sequence) || sequence <= rule.after)
+      return { manualReason: 'earlier' };
     const claims = new Map(rule.claims);
     const mask = claims.get(sequence) ?? 0;
     const bit = 1 << batch.page;
-    if (mask & bit) return;
+    if (mask & bit) return { manualReason: 'visited' };
     claims.set(sequence, mask | bit);
     const next = {
       ...rule,
@@ -145,7 +148,12 @@ function importRule({ db, settings, scope, connection, allowed }) {
     await db.putSetting(key, JSON.stringify(next));
     rule = next;
     check(valid(batch, model, grant));
-    return grant;
+    // An unavailable original must not silently re-enable a page after
+    // restore. Reserve held pages too, without dispatching any filename.
+    if (batch.hold) return { manualReason: batch.hold };
+    if (batch.pending.length === batch.manualCount)
+      return batch.manualCount ? { manualReason: 'edited' } : {};
+    return { grant };
   }
   return { reset, verified, summary, sample, save, forget, valid, claim };
 }

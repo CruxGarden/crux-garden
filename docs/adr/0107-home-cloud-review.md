@@ -111,6 +111,8 @@ supply only QuickXor. Revisit the first page after completing a scan.
 The incoming ledger prevents unchanged downloads across sessions.
 A missing item on a later pass never instructs Home to delete a local file.
 
+**December 20 · Review privacy.** A stored review identifier cannot authorize access to names or issue details. Bind a staged [review](../../apps/home-desktop/garden-view/file-owner.cjs) to a live client in memory. On reconnection verify the original personal folder once before redisplaying those details. Recheck its identity before paging through issues and before transfer. Expiry or mismatch withholds names, issue details and the approval token. Clear stale issue details in Qt and keep Cancel available. Browser requests cannot initiate the check. Existing verified originals stay available locally.
+
 ## My Drive
 
 The [Drive reader](../../apps/home-desktop/garden-view/drive.cjs) captures
