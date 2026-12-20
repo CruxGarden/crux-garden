@@ -70,6 +70,14 @@ Page and count in separate requests. A date scan can advance past the last index
 
 A full timestamp index cost about 16 MiB per million entries in the [trial](../projects/home/import-readiness.md#global-modification-dates). It also orders entries by date, while Atlas needs stable projection order. The [mixed archive trials](../projects/home/import-readiness.md#mixed-archive-dates) show where block summaries help and where they still require a scan. Continuous date distributions can still overlap portions of every block. The second range helps when two distinct generations of files are interleaved.
 
+### Desktop Files during a calendar count
+
+Unanchored Qt reads can request early rows in the default order. Count enough matches for the requested offset, 96 items, one more match and the matching system prefix. Until the scan finishes the reply omits the total. The extra match makes Next safe. Never cache a partially counted shelf as complete. Anchors, other clients, customized ordering and write replies still require the full answer.
+
+Qt sends numbered count requests on the existing private pipe, separately from the foreground Files command. Each step requires the current owner revision and a date-only filter. It can only use an already opened projection. Changing the filter or page abandons the previous request. Pause while hidden, reviewing a recovered draft or waiting for a foreground reply. Update just the pager when the answer arrives. A count response must never acknowledge an edit or consume the pending draft slot.
+
+In [continuous archives](../projects/home/import-readiness.md#files-before-atlas) a single 16-block statement could monopolize the owner for more than 30 ms on a fresh copy. Incremental reads now start with four blocks after the first single-block lookup. Halve the next batch above four milliseconds and double it below two, between one and sixteen blocks. Keep the existing request budget. This changes neither the stored projection nor the order or precision of results.
+
 ## Trade-offs
 
 This spends disk space to avoid repeated CPU and I/O. Building an index still blocks dependent operations. UUID sorting and whole-table checks can delay even independent reads. Measure these separately from reopening and title indexing. A second database would complicate transactional invalidation and recovery. Loading everything into each client would scale memory and network cost with the library.

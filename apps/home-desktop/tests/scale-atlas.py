@@ -110,8 +110,7 @@ def grow(trial, copies):
             print(n + 100000, 'file records', path.stat().st_size, 'database bytes', flush=True)
 
 
-def rare(trial):
-    """Give a few files synthetic extensions and timestamps without changing any bytes."""
+def marked_database(trial):
     home = trial / 'Home-v1'
     path = home / 'files.db'
     require(trial.name.startswith('Garden-Trial-') and not home.is_symlink()
@@ -119,7 +118,27 @@ def rare(trial):
             and (trial / '.scale-atlas').read_text() == 'Expeditions 100K\n',
             'Expected a disposable scale copy')
     require(not (home / 'owner.lock').exists(), 'Close the trial first')
-    with sqlite3.connect(path, timeout=0) as db:
+    return path
+
+
+def continuous(trial):
+    """Mix 36 years through each block. Leave one interior day empty."""
+    with sqlite3.connect(marked_database(trial), timeout=0) as db:
+        db.execute('BEGIN EXCLUSIVE')
+        source_range(db)
+        # Permute 13149 days with a coprime step. Use noon UTC with
+        # fractional milliseconds, moving 2002-05-03 to the next day.
+        db.execute("""UPDATE cruxes SET meta=json_set(meta,'$.files.modified',
+            631195200000 + 86400000 * CASE (rowid*15485863)%13149
+                WHEN 4505 THEN 4506 ELSE (rowid*15485863)%13149 END + (rowid%1000)*0.25)
+            WHERE json_extract(meta,'$.files.file')='original'""")
+        changed = db.execute('SELECT changes()').fetchone()[0]
+        require(changed >= 100000 and changed % 100000 == 0, 'Incomplete scale copy')
+
+
+def rare(trial):
+    """Give a few files synthetic extensions and timestamps without changing any bytes."""
+    with sqlite3.connect(marked_database(trial), timeout=0) as db:
         db.execute('BEGIN EXCLUSIVE')
         require(not db.execute("SELECT 1 FROM cruxes WHERE title LIKE '%.pdf' LIMIT 1").fetchone(),
                 'Expected no PDF titles before this test')
@@ -171,9 +190,12 @@ if __name__ == '__main__':
     mode.add_argument('--files', type=int, choices=[100000, 200000, 400000, 800000, 1000000, 1600000,
                                                        3200000, 6400000, 10000000])
     mode.add_argument('--rare', action='store_true', help='Seed rare display names and dates after growing')
+    mode.add_argument('--continuous', action='store_true', help='Mix 36 years of dates after growing')
     args = parser.parse_args()
     if args.create_in:
         print(create(args.trial.resolve(), args.create_in.resolve()))
+    elif args.continuous:
+        continuous(args.trial.resolve())
     elif args.rare:
         rare(args.trial.resolve())
     else:

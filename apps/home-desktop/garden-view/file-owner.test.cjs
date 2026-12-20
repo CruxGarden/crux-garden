@@ -1689,6 +1689,25 @@ test('calendar pages and Files anchors agree with an ordered scan across gaps, g
         [lower, upper],
       )
     ).map((row) => row.seq);
+    // Files may be the first reader. The three system records can match,
+    // but never count toward the extra row or the exact Files total.
+    const files = expected.filter((seq) => seq > 3);
+    const plain = await datePages(db, { lower, upper });
+    const partial = await plain.files(3, 97);
+    if (!files.length) assert.ok(partial.progress);
+    else {
+      assert.equal(partial.counting, true);
+      assert.deepEqual(
+        (await partial.dates.page(0, 96)).map((r) => r.seq),
+        files.slice(0, 96),
+      );
+    }
+    let exact;
+    do {
+      exact = await plain.files(3, Infinity);
+    } while (exact.progress);
+    assert.equal(exact.total, files.length);
+    assert.equal(exact.counting, false);
     const dates = await datePages(db, { lower, upper });
     const first = await dates.scan(25, true);
     if (expected.length === 0) assert.ok(first.progress);
@@ -1699,7 +1718,6 @@ test('calendar pages and Files anchors agree with an ordered scan across gaps, g
     } while (result.progress);
     assert.equal(result.total, expected.length);
     const shelf = await dates.files(3);
-    const files = expected.filter((seq) => seq > 3);
     assert.equal(shelf.total, files.length);
     assert.equal(await shelf.dates.rank('r1'), undefined);
     for (const [source, ids, limit] of [
@@ -1782,6 +1800,9 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   const calendar = async (q, second = false, within) =>
     atlas.searchWindow(q, 0, false, [], within, second, true);
   const ids = (page) => page.items.map((row) => row.id);
+  assert.deepEqual(await atlas.shelfCount(' YEAR:1986 '), { total: 2 });
+  assert.equal(await atlas.shelfCount('year:1986 type:pdf'), undefined);
+  assert.equal(await atlas.shelfCount('year:invalid'), undefined);
   assert.deepEqual(ids(await calendar('year:1986')), [photo, note]);
   assert.deepEqual(ids(await calendar('year:1986', true, shell.filesRoot)), [
     photo,
@@ -1800,6 +1821,7 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
     note,
   ]);
   assert.ok(await atlas.update([{ op: 'edit', id: note }], note));
+  assert.deepEqual(await atlas.shelfCount('year:1986'), { total: 1 });
   assert.deepEqual(ids(await calendar('year:1970', true)), [note]);
   assert.deepEqual(ids(await calendar('year:1986')), [photo]);
   await db.run('UPDATE cruxes SET updated=? WHERE id=?', [

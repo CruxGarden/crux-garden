@@ -1150,6 +1150,21 @@ async function openFiles(
       // Desktop reads and edits stay scoped even when a browser has also
       // requested a complete snapshot from this owner.
       if (!msg.windowed) return edit(msg, signal);
+      // Separate from the foreground command slot. A stale request may
+      // neither rebuild the index nor return a count for another revision.
+      if (
+        msg.op === 'read' &&
+        !msg.browser &&
+        Number.isSafeInteger(msg.shelfCount)
+      ) {
+        const hits =
+          msg.revision === revision &&
+          typeof msg.query === 'string' &&
+          msg.query.length <= 320
+            ? await indexed?.shelfCount(msg.query)
+            : undefined;
+        return { shelfCount: msg.shelfCount, revision, ...hits };
+      }
       if (msg.op === 'folders') {
         if (
           shell &&
@@ -1248,7 +1263,10 @@ async function openFiles(
       // several reads, so let the UI resume it after applying the revision.
       const resume = msg.op !== 'read' && /(?:^|\s)text:/i.test(spec.query);
       if (resume) spec.query = '';
-      const page = await listFiles(spec);
+      const page = await listFiles(
+        spec,
+        msg.op === 'read' && !msg.browser && msg.firstRows === true,
+      );
       if (resume && !page.shelf?.unavailable) page.resumeSearch = true;
       if (page.progress && msg.op === 'read')
         return { revision, progress: page.progress };

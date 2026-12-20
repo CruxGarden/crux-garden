@@ -18,7 +18,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
     );
     return Buffer.from(result.bytes).toString('utf8');
   }
-  async function list(input = {}) {
+  async function list(input = {}, firstRows = false) {
     const focus = typeof input.id === 'string' ? input.id : root;
     const current = await db.get(
       'SELECT id,parent,garden FROM atlas_nodes WHERE id=? AND version=0',
@@ -48,6 +48,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       cached !== key && !Object.values(prefs).some((p) => p.order != null);
     const plain = !trash && !favorites && !collection && !sort && naturalOrder;
     const hitPage = plain && refined && filters(query).titleFiles;
+    let counting = false;
     if (hitPage) {
       // Another pane can replace the hit table. Ask the owner to ensure
       // this exact result is current before reading any positions.
@@ -62,7 +63,15 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       direct = false;
       // A return to a global type or date should only read the anchored page.
       // Retain full Atlas hits for every compound, sorted or customized shelf.
-      shelfFilter = plain ? await atlas.shelfFilter(query) : undefined;
+      const startAt =
+        Number.isSafeInteger(input.start) && input.start > 0 ? input.start : 0;
+      const target =
+        firstRows && !visitAnchors(input.anchors).length
+          ? startAt + limit + 1
+          : undefined;
+      shelfFilter = plain ? await atlas.shelfFilter(query, target) : undefined;
+      if (shelfFilter?.progress) return { progress: shelfFilter.progress };
+      counting = !!shelfFilter?.counting;
       if (refined && !shelfFilter) {
         const hits = await atlas.search(query, 0);
         if (hits.progress) return { progress: hits.progress };
@@ -190,7 +199,8 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
           await db.run('DROP TABLE temp.files_filtered');
         }
       }
-      cached = key;
+      // A partial count cannot authorize a return anchor or the last page.
+      if (!counting) cached = key;
     }
     let start =
       Number.isSafeInteger(input.start) &&
@@ -340,7 +350,7 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       focus: id,
       shelf: {
         start,
-        total,
+        ...(counting ? { counting: true } : { total }),
         limit,
         notice,
         ...(unavailable

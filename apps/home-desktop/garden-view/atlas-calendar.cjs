@@ -79,6 +79,9 @@ async function datePages(db, { lower, upper }) {
            WHERE ${between} AND n.version=0 AND n.modified IS NULL${bounds('n.fallback')}) AS hits
     FROM atlas_calendar b WHERE b.id>? AND b.id<=? ORDER BY b.id`;
   const ranges = [];
+  // The first pass over scattered timestamps can fault in many pages.
+  // Start small and adapt the next statement to the observed read time.
+  let blocks = 4;
   let done = lower >= upper ? last : 0,
     total = 0;
   async function scan(target = Infinity, incremental = false) {
@@ -87,7 +90,9 @@ async function datePages(db, { lower, upper }) {
     while (total < target && done < last) {
       // A single block typically suffices for the first page. Bound
       // subsequent statements even when every interval needs an exact scan.
-      const size = !done && Number.isFinite(target) ? 1 : 16;
+      const size =
+        !done && Number.isFinite(target) ? 1 : incremental ? blocks : 16;
+      const started = performance.now();
       const stop = Math.min(until, done + size * span);
       const rows = await db.all(sql, [
         ...args,
@@ -104,6 +109,11 @@ async function datePages(db, { lower, upper }) {
         total += hits;
       }
       done = stop;
+      if (incremental && size === blocks) {
+        const elapsed = performance.now() - started;
+        if (elapsed > 4) blocks = Math.max(1, blocks / 2);
+        else if (elapsed < 2) blocks = Math.min(16, blocks * 2);
+      }
       if (
         incremental &&
         done < last &&
@@ -147,14 +157,21 @@ async function datePages(db, { lower, upper }) {
   }
   // The system destinations form a contiguous prefix. Reuse the exact
   // same blocks in Files, translating positions only by matching system rows.
-  async function files(builtins) {
-    await scan();
+  async function files(builtins, target) {
     const { skip } = await db.get(
       `SELECT count(*) skip FROM atlas_nodes n WHERE n.seq<=? AND ${where}`,
       [builtins, ...args],
     );
+    // Unanchored desktop pages read one extra match. Keep rank lookups
+    // and clients that require an exact total on the complete scan.
+    const { progress } = await scan(
+      target === undefined ? Infinity : skip + target,
+      target !== undefined,
+    );
+    if (progress) return { progress };
     return {
       total: total - skip,
+      counting: done < last,
       dates: {
         page: (start, size) => page(start + skip, size),
         async rank(id) {

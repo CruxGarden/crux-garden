@@ -579,11 +579,20 @@ async function atlasPages(
     calendars.set(key, dates);
     return { dates, matchFields: plan.matchFields };
   }
-  async function shelfFilter(q) {
+  async function shelfFilter(q, target) {
     const type = await originalFilter(q);
     if (type || !advanced(q)) return type;
     const filter = await calendarFilter(filters(q));
-    if (filter) return filter.dates.files(builtins.length);
+    if (filter) return filter.dates.files(builtins.length, target);
+  }
+  async function shelfCount(query) {
+    const filter = await calendarFilter(filters(query.trim().toLowerCase()));
+    if (!filter) return;
+    const { total, progress } = await filter.dates.files(
+      builtins.length,
+      Infinity,
+    );
+    return progress ? { progress } : { total };
   }
   async function dateWindow(query, filter, pane, offset, anchors, quick) {
     const { dates, matchFields } = filter;
@@ -1273,6 +1282,7 @@ async function atlasPages(
   return {
     indexSlice,
     shelfFilter,
+    shelfCount,
     branch,
     folders,
     search,

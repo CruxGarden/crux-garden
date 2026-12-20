@@ -465,6 +465,42 @@ Each owner appended 1,000 real text files to a separate 100K copy, interrupted a
 
 At 1.6M the mixed run averaged 120 swaps per second, with no interval over 16.67 ms across 200 intervals. The ordinary 2026 first page took 47.22 ms. The 2014 count needed another 48.32 ms after the first page. Short inactive runs do not establish performance on a focused display or modest hardware. Cache conditions were uncontrolled. In a separate regression run before the final change to the summaries, a 1M combined title and type query showed rows in 58.67 ms and the exact count in 673.42 ms. Four of 392 frame intervals exceeded 16.67 ms in the 2,000-photo Meta preview run.
 
+### Files before Atlas
+
+December 20, 2026. A [separate fixture](../../../apps/home-desktop/tests/scale-atlas.py) distributes original timestamps over 1990–2025, mixing generations throughout each block. May 3, 2002 is empty between populated days. This stresses the case where summaries cannot rule out entire blocks. Each additional tree has fresh identities and shares content. These are synthetic navigation trials on an M3 Pro. They do not establish import capacity.
+
+**First 96 items.** On the same indexed database at each size, alternate the owner from `281c02b` with the updated owner. Medians of three fresh Node 22.19 processes per version after a warm-up pair, using `--jitless`. The [probe](../../../apps/home-desktop/tests/atlas-scale.cjs) requests 2002 in Files before any Atlas query. Previously that first page waited for the exact count. The new path reads ahead one item, steps the count, switches to 1993, returns to 2002 and checks Next, Previous and a last-page anchor. The owner rejects a stale revision. Both Atlas panes agree with Files, and a separate read-only check of the original timestamps confirms order and count.
+
+| Files | First page ms before → after | First page CPU ms before → after | Switch ms | Empty day ms before → after | Peak MiB before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100K | 12.15 → 4.14 | 12.55 → 4.14 | 2.70 | 5.28 → 8.42 | 118 → 119 |
+| 1M | 123.77 → 4.51 | 82.86 → 4.52 | 3.07 | 72.23 → 74.71 | 118 → 119 |
+| 1.6M | 123.57 → 4.88 | 124.81 → 5.72 | 3.25 | 114.29 → 116.60 | 118 → 120 |
+
+Peak is sampled through the last timed read, before the reference scan. Other offscreen checks were active. At 1.6M the first count step took 8.77 ms. Finishing the count after the intervening requests still took 107.71 ms across multiple steps. The improvement is time to usable results. Proving no match still requires checking all overlapping blocks.
+
+**Without a usable projection.** One separate cold run per size and version on fresh copies. First Files access includes rebuilding membership, before any Atlas query. The new run overlapped other tests and compilation. The comparison shows the cost people may encounter, with no isolated estimate of a change in build speed. No new persistent index or cache format was introduced.
+
+| Files | New open ms | New Home route ms | First Files seconds before → after | First Files CPU seconds before → after | Peak MiB at first page before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100K | 156 | 3.39 | 0.90 → 1.08 | 0.55 → 0.69 | 124 → 124 |
+| 1M | 150 | 3.84 | 10.81 → 12.21 | 7.39 → 8.08 | 153 → 152 |
+| 1.6M | 154 | 3.89 | 18.03 → 20.63 | 12.24 → 13.38 | 161 → 161 |
+
+**Installed Qt Release.** Open Files directly on a fresh copy with both membership and title indexes prepared. Change the year from 1993 to 2002 after the owner answers the first count request. The [display test](../../../apps/home-desktop/tests/AtlasImport.h) waits for an actual visible delegate and a synchronized swap. Exact time starts at the second edit. Field focus and the selected third delegate survived the total update. Afterward search for the missing day. Each pair below compares a fresh clone to a different clone whose database was read sequentially before launch. This approximates warm filesystem pages. A fresh clone does not guarantee a cold disk.
+
+| Files | 1993 ms | 2002 ms | Exact ms | Matches | Empty day ms | Peak MiB | CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | 112 / 71 | 81 / 73 | 139 / 96 | 2,764 | 49 / 51 | 320 / 330 | 41% / 42% |
+| 1M | 134 / 83 | 101 / 71 | 585 / 170 | 27,745 | 142 / 142 | 333 / 330 | 43% / 43% |
+| 1.6M | 137 / 86 | 96 / 66 | 963 / 215 | 44,365 | 184 / 192 | 338 / 333 | 43% / 47% |
+
+CPU is Qt and its children over the sampled lifetime, including startup, with one full core at 100%. Peak is simultaneous sampled RSS. The Mac was locked, the window inactive and a separate offscreen regression suite was running. At 1.6M the fresh clone averaged 118.5 swaps/s, p95 9.99 ms, worst 28.89 ms. Two of 157 intervals exceeded 16.67 ms. The warmed run also missed two frames out of 63 intervals. First use still misses the 100 ms goal. Profile the shelf replacement and first read separately before promising smooth navigation on modest hardware.
+
+**Related desktop checks.** On the ordinary 1M fixture the installed app showed preparation at 430 ms and opened Atlas at 13.25 s while rebuilding. The subsequent file type searches averaged 120 swaps/s. One CSV result took 120 ms. A separate stale rebuild answered 334 shell requests, worst 10.91 ms, with 174 MiB peak owner RSS. Both the 100K and 1M interrupted builds excluded the revoked identity on restart.
+
+On the 1M combined title and type trial the initial page reached a swap at 62 ms and the exact count at 538 ms. On the 1.6M sparse trial, the first PDF appeared in 70 ms but confirming no match for `First light type:csv` took 163 ms. The ordinary 2026 query showed a page in 49 ms and the total at 98 ms. Empty 2000 and 2020 queries took 58 and 71 ms. Keep the slow cases in future comparisons.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

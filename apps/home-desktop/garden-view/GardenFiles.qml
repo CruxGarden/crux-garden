@@ -29,11 +29,30 @@ Item {
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
     property var page:null
+    // Only update the pager when the count finishes. Replacing the page
+    // would reset delegates, keyboard focus and the scroll position.
+    property string requestedFilter:""
+    property string countingFilter:""
+    property int countRequest:0
+    property int countedTotal:-1
+    readonly property bool counting:!!page?.counting && countedTotal<0
+    readonly property int pageTotal:page?.total ?? countedTotal
+    readonly property bool canCount:counting && countingFilter===filterKey && !offline &&
+            !externalChange && !busy && visible && !host.navigator && !draftToken && recoverySlot<0
+    // Give Qt a chance to present and accept input on the first shelf.
+    Timer { id:firstCount; interval:35; onTriggered:ui.continueCount() }
+    onCanCountChanged: if (canCount) firstCount.restart()
+    function continueCount() {
+        if (!canCount || countRequest) return
+        countRequest=fileSession.countShelf(find.text,revision)
+        if (!countRequest) unavailable()
+    }
     readonly property string filterKey: JSON.stringify([find.text,trash,favorites,collection?.role,sortByName])
     property var scan:null
     property int requestedStart:0
     onFilterKeyChanged: {
         lastLayout=null
+        countingFilter=""
         scan=null
         returning=null
         if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
@@ -46,8 +65,9 @@ Item {
         refreshPage.restart()
     }
     Timer {
-        id:refreshPage; interval:ui.scan?12:150
-        onTriggered: {
+        id:refreshPage; interval:filters.filtering?35:150
+        onTriggered: refresh()
+        function refresh() {
             if ((!ui.page && !filters.filtering && !ui.scan) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return
             if (ui.recoverySlot>=0) { ui.refreshAfterReview=true; return }
             if (ui.busy) {restart(); return}
@@ -63,6 +83,7 @@ Item {
         refreshPage.stop()
         command="read"
         requestedId=id
+        requestedFilter=filterKey
         requestedStart=start
         busy=true
         const spec=scope(id,start)
@@ -77,7 +98,7 @@ Item {
                 spec.sort=returning.sort
             }
         }
-        if (!fileSession.send({op:"read",revision:revision,shelf:spec})) unavailable()
+        if (!fileSession.send({op:"read",revision:revision,firstRows:!returning,shelf:spec})) unavailable()
     }
     // Shelf positions change on every fetch. Keep history by stable identity.
     property var visits:[]
@@ -729,6 +750,11 @@ Item {
                    expectedParent:i?rows[rows[i].parent].id:""}
         if (op==="create" && recoverySlot>=0) msg.recoverySlot=recoverySlot
         if (page) msg.shelf=scope(remembered>=0 ? rows[remembered]?.id : "",page.start)
+        if (op==="read") {
+            requestedFilter=filterKey
+            requestedStart=page?.start || 0
+            requestedId=msg.shelf?.id || host.currentId
+        }
         if (op==="preview") msg.contentOnly=true
         if (op==="layout") msg.layoutOnly=true
         if (op==="inspect" || op==="migrate") {
@@ -766,6 +792,17 @@ Item {
                 return
             }
             ui.importStatus=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
+        function onShelfCounted(reply) {
+            if (reply.shelfCount!==ui.countRequest) return
+            ui.countRequest=0
+            if (!ui.canCount) return
+            if (reply.revision!==ui.revision || (!reply.progress && !Number.isInteger(reply.total))) {
+                ui.externalChange=true
+                return
+            }
+            if (reply.progress) Qt.callLater(ui.continueCount)
+            else ui.countedTotal=reply.total
+        }
         function onResult(reply) {
             if (ui.offline) return
             if (ui.command==="checkDraft" && !reply.importResult) {
@@ -904,8 +941,11 @@ Item {
             }
             if (reply.progress && ui.command==="read") {
                 if (!filters.filtering && !ui.returning?.query) {ui.scan=null;return}
+                if (ui.requestedFilter!==ui.filterKey && !ui.returning) return
                 ui.scan=reply.progress
-                refreshPage.restart()
+                // Let the next event turn process edits before resuming.
+                // A timer per batch adds up across a large empty interval.
+                Qt.callLater(function(){if (ui.scan) refreshPage.refresh()})
                 return
             }
             const returnVisit=ui.returning
@@ -966,7 +1006,11 @@ Item {
                 host.current=0
                 host.screenPoints=[]
                 host.rows=records
+                ui.countRequest=0
+                ui.countedTotal=-1
+                ui.countingFilter=reply.shelf.counting ? ui.requestedFilter : ""
                 ui.page=reply.shelf
+                if (ui.canCount) firstCount.restart()
                 host.branchPage=ui.page
                 host.branchVisit=id=>ui.goTo(id)
                 host.current=Math.max(0,records.findIndex(r=>r.id===reply.focus))
@@ -1473,7 +1517,7 @@ Item {
         }
         Row {
             id:pager
-            visible:!!ui.page && ui.page.total>ui.page.limit && !ui.selecting
+            visible:!!ui.page && (ui.counting || ui.pageTotal>ui.page.limit) && !ui.selecting
             anchors.bottom:parent.bottom; anchors.bottomMargin:10
             anchors.horizontalCenter:parent.horizontalCenter
             spacing:8
@@ -1481,9 +1525,9 @@ Item {
                 enabled:!ui.busy && !!ui.page && ui.page.start>0
                 onClicked:ui.loadPage(host.currentId,ui.page.start-ui.page.limit) }
             Ink { anchors.verticalCenter:parent.verticalCenter
-                text:!ui.page?"":(ui.page.start+1)+"–"+(ui.page.start+ui.page.ids.length)+" of "+ui.page.total }
+                text:!ui.page?"":(ui.page.start+1)+"–"+(ui.page.start+ui.page.ids.length)+(ui.counting?"  ·  Counting…":" of "+ui.pageTotal) }
             Btn { vector:"M9 5 L16 12 L9 19"; hint:"Next page"
-                enabled:!ui.busy && !!ui.page && ui.page.start+ui.page.limit<ui.page.total
+                enabled:!ui.busy && !!ui.page && (ui.counting || ui.page.start+ui.page.limit<ui.pageTotal)
                 onClicked:ui.loadPage(host.currentId,ui.page.start+ui.page.limit) }
         }
         readonly property bool inColumns:ui.mode==="Columns" && !ui.selecting

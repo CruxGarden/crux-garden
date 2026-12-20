@@ -412,7 +412,8 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         qInfo()<<"Retry reopened the owner with fresh Atlas, Files and AI Off";
         return 0;
     }
-    if (QCoreApplication::arguments().contains("--files-history")) {
+    const bool filesDates=QCoreApplication::arguments().contains("--files-date-frames");
+    if (filesDates || QCoreApplication::arguments().contains("--files-history")) {
         auto until=[&](auto ready) {
             QElapsedTimer timeout;
             timeout.start();
@@ -436,6 +437,55 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (!field || !shelf) return 182;
         auto current=[&] {return files.property("host").property("currentId").toString();};
         auto ready=[&] {return !files.property("busy").toBool() && files.property("scan").isNull();};
+        if (filesDates) {
+            // Start from Files, without warming the calendar in Atlas.
+            // Replace an in-flight search and verify the final count never
+            // replaces the delegates or moves the user's selected row.
+            auto *search=qobject_cast<QQuickItem *>(field);
+            if (!search || !until(ready)) return 181;
+            spin(400);
+            search->forceActiveFocus(Qt::TabFocusReason);
+            AtlasFrames frames(window);
+            const auto first=[&](QString query,QString previous) {
+                return frames.timeToSwap([&]{field->setProperty("text",query);},[&](double) {
+                    const auto page=files.property("page");
+                    const auto id=page.property("ids").property(0).toString();
+                    auto *tile=shelf->property("currentItem").value<QQuickItem *>();
+                    return ready() && files.property("counting").toBool() &&
+                        files.property("countingFilter").toString()==files.property("filterKey").toString() &&
+                        page.property("ids").property("length").toInt()==96 && !id.isEmpty() && id!=previous &&
+                        tile && tile->isVisible() && shelf->opacity()>0 &&
+                        engine.newQObject(tile).property("item").property("id").toString()==id;
+                });
+            };
+            auto *runtime=qobject_cast<FileSession *>(engine.rootContext()->contextProperty("fileSession").value<QObject *>());
+            if (!runtime) return 190;
+            bool started=false;
+            QObject observer;
+            QObject::connect(runtime,&FileSession::shelfCounted,&observer,[&](const QVariantMap &){started=true;});
+            const auto initial=first("year:1993",{});
+            const auto prior=files.property("page").property("ids").property(0).toString();
+            if (!initial || !search->hasActiveFocus() || !until([&]{return started;})) return 191;
+            QElapsedTimer clock;
+            clock.start();
+            const auto replacement=first("year:2002",prior);
+            if (!replacement || !search->hasActiveFocus()) return 192;
+            shelf->setProperty("currentIndex",2);
+            QPointer<QQuickItem> selected=shelf->property("currentItem").value<QQuickItem *>();
+            const auto settled=frames.timeToSwap([]{},[&](double) {
+                return !files.property("counting").toBool() && files.property("pageTotal").toInt()>192;
+            });
+            qInfo()<<"Files date initial ms"<<initial<<"replacement ms"<<replacement
+                   <<"exact ms"<<clock.elapsed()<<"total"<<files.property("pageTotal").toInt();
+            if (!settled || !selected || !search->hasActiveFocus() ||
+                selected!=shelf->property("currentItem").value<QQuickItem *>() ||
+                shelf->property("currentIndex").toInt()!=2) return 193;
+            const auto empty=frames.timeToSwap([&]{field->setProperty("text","after:2002-05-03 before:2002-05-04");},
+                [&](double){return ready() && files.property("pageTotal").toInt()==0 &&
+                    files.property("page").property("ids").property("length").toInt()==0;});
+            qInfo()<<"Files date confirmed empty ms"<<empty;
+            return empty && search->hasActiveFocus() && frames.report("Files date") ? 0 : 194;
+        }
         const auto root=current();
         files.setProperty("sortByName",true);
         field->setProperty("text","type:csv");

@@ -71,6 +71,116 @@ async function run() {
     );
     assert.equal(route.result.status, 'ready');
     assert.equal(route.result.role, 'home');
+    if (process.argv.includes('--continuous-dates')) {
+      // Use Files before any Atlas query or title work. Compare with the
+      // original Crux records only after measuring the indexed reads.
+      const { ids } = await owner.navigate({ op: 'hello', v: 1, id: 23 });
+      const query = 'year:2002';
+      const read = (query, params = {}, revision = route.result.revision) =>
+        owner.request({
+          op: 'read',
+          windowed: true,
+          revision,
+          firstRows: true,
+          shelf: { id: ids.library, query, ...params },
+        });
+      const untilPage = async (...args) => {
+        let result;
+        do {
+          result = await read(...args);
+        } while (result.progress);
+        return result;
+      };
+      const first = await bench('mixed-files-first', 1, () => untilPage(query));
+      const { revision, shelf } = first;
+      assert.equal(shelf.ids.length, 96);
+      const step = (query, rev = revision) =>
+        owner.request({
+          op: 'read',
+          windowed: true,
+          revision: rev,
+          shelfCount: 1,
+          query,
+        });
+      assert.equal(shelf.counting, true);
+      assert.equal(shelf.total, undefined);
+      const slice = await bench('mixed-step', 1, () => step(query));
+      assert.equal(slice.shelfCount, 1);
+      if (count >= 1000000) assert.ok(slice.progress);
+      // Change filters without draining the first count. Stale requests
+      // cannot advance the projection or expose a total.
+      const stale = await step(query, 'stale');
+      assert.equal(stale.total, undefined);
+      assert.equal(stale.progress, undefined);
+      const other = await bench('mixed-switch', 1, () =>
+        untilPage('year:1993'),
+      );
+      assert.equal(other.shelf.ids.length, 96);
+      assert.notDeepEqual(other.shelf.ids, shelf.ids);
+      const next = await untilPage(query, { start: 96 }, revision);
+      assert.equal(next.shelf.start, 96);
+      assert.equal(next.shelf.ids.length, 96);
+      assert.equal(new Set([...shelf.ids, ...next.shelf.ids]).size, 192);
+      const previous = await untilPage(query, { start: 0 }, revision);
+      assert.deepEqual(previous.shelf.ids, shelf.ids);
+      const exact = await bench('mixed-finish', 1, async () => {
+        let result;
+        do {
+          result = await step(query);
+        } while (result.progress);
+        assert.ok(Number.isSafeInteger(result.total));
+        return result;
+      });
+      const year = await map({ query });
+      assert.equal(year.hits.total, exact.total);
+      assert.deepEqual(
+        year.hits.items.map((r) => r.id),
+        shelf.ids.slice(0, 24),
+      );
+      const end = await map({
+        query,
+        offset: Math.floor((exact.total - 1) / 24) * 24,
+        secondPane: true,
+      });
+      const last = end.hits.items.at(-1).id;
+      const anchored = await untilPage(
+        query,
+        { anchors: ['gone', last] },
+        revision,
+      );
+      assert.equal(anchored.shelf.ids.at(-1), last);
+      assert.equal(anchored.shelf.total, exact.total);
+      const gap = await bench('mixed-files-miss', 1, () =>
+        untilPage('after:2002-05-03 before:2002-05-04'),
+      );
+      assert.equal(gap.shelf.total, 0);
+      // The standalone reference scan never shares the owner connection.
+      const db = new (require('node:sqlite').DatabaseSync)(
+        join(dir, 'files.db'),
+        { readOnly: true },
+      );
+      try {
+        const reference = db
+          .prepare(
+            "SELECT id FROM cruxes WHERE json_extract(meta,'$.files.modified')>=? AND json_extract(meta,'$.files.modified')<? ORDER BY rowid",
+          )
+          .all(+new Date(2002, 0, 1), +new Date(2003, 0, 1));
+        assert.equal(reference.length, exact.total);
+        assert.deepEqual(
+          shelf.ids,
+          reference.slice(0, 96).map((r) => r.id),
+        );
+        assert.deepEqual(
+          next.shelf.ids,
+          reference.slice(96, 192).map((r) => r.id),
+        );
+        assert.equal(reference.at(-1).id, last);
+        console.log(JSON.stringify({ mixedMatches: exact.total }));
+      } finally {
+        db.close();
+      }
+      return;
+    }
     const home = await bench('first', 1, () => map());
     assert.equal(home.window.count, 14 + 101022 * copies);
     if (firstRows) {

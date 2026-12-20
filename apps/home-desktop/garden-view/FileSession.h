@@ -1,5 +1,6 @@
 #pragma once
 #include <QDir>
+#include <limits>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QFile>
@@ -39,6 +40,7 @@ class FileSession final : public QObject {
     QLockFile lock;
     bool pending = false, importing = false;
     QString migrationRevision, lastRevision;
+    int shelfSerial = 0;
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
         lock.setStaleLockTime(0);
@@ -50,6 +52,12 @@ public:
                 buffer.remove(0,end+1);
                 if (reply.object().contains("atlasBuilding")) {
                     setBuilding(reply.object()["atlasBuilding"].toBool());
+                    continue;
+                }
+                // Never consume a foreground edit, draft review or import
+                // acknowledgement when a background shelf count returns.
+                if (reply.object().contains("shelfCount")) {
+                    emit shelfCounted(reply.object().toVariantMap());
                     continue;
                 }
                 if (reply.object().contains("navigation")) {
@@ -287,6 +295,14 @@ public:
                              .toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size();
     }
+    Q_INVOKABLE int countShelf(QString query, QString revision) {
+        if (child.state()==QProcess::NotRunning) return 0;
+        if (shelfSerial==std::numeric_limits<int>::max()) shelfSerial=0;
+        const QJsonObject request{{"op","read"},{"windowed",true},{"shelfCount",++shelfSerial},
+                                  {"query",query},{"revision",revision}};
+        const auto bytes=QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n';
+        return child.write(bytes)==bytes.size() ? shelfSerial : 0;
+    }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
@@ -325,6 +341,7 @@ public:
     }
 signals:
     void navigationReply(QJsonObject packet);
+    void shelfCounted(QVariantMap reply);
     void revisionChanged();
     void browserChanged();
     void draftsChanged();
