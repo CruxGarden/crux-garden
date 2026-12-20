@@ -258,9 +258,19 @@ async function startHome(
   async function service() {
     if (queue?.length) await queue.shift()();
   }
-  const connection = dropboxSignIn
-    ? require('./cloud-signin.cjs').dropboxSession(dropboxSignIn, changed)
-    : undefined;
+  const deviceDropbox = !!dropboxSignIn?.device;
+  const {
+    deviceDropboxSession,
+    dropboxSession,
+  } = require('./cloud-signin.cjs');
+  const connection =
+    dropboxSignIn && !demo
+      ? (deviceDropbox ? deviceDropboxSession : dropboxSession)(
+          dropboxSignIn,
+          changed,
+        )
+      : undefined;
+  let lastPrompt, qr;
   const driveConnection = driveSignIn
     ? require('./cloud-signin.cjs').driveSession(driveSignIn, changed)
     : undefined;
@@ -335,6 +345,33 @@ async function startHome(
         (msg.op === 'read' || msg.op === 'connectOneDrive')
       )
         reply.oneDrivePrompt = oneDriveConnection?.prompt;
+      if (
+        deviceDropbox &&
+        connection &&
+        !msg.browser &&
+        reply.rows &&
+        owner.profile
+      ) {
+        reply.dropboxDevice = true;
+        const prompt = connection.prompt;
+        if (prompt !== lastPrompt) {
+          lastPrompt = prompt;
+          qr =
+            prompt &&
+            require('../../../tools/home-runtime/signin-qr.cjs')(
+              prompt.authorizationUrl,
+            );
+        }
+        if (
+          prompt &&
+          ['read', 'connectDropbox', 'submitDropbox'].includes(msg.op)
+        )
+          reply.dropboxPrompt = {
+            attempt: prompt.attempt,
+            expiresAt: prompt.expiresAt,
+            qr,
+          };
+      }
       scheduleIndex();
       return reply;
     };
@@ -694,7 +731,11 @@ async function startHome(
     },
     async chat(packet, emit) {
       const result = await chat.handle(packet, emit);
-      if ((result.organization && result.revision) || result.savedFile)
+      if (
+        (result.organization && result.revision) ||
+        result.savedFile ||
+        result.fileChanged === true
+      )
         changed();
       return result;
     },
@@ -739,14 +780,19 @@ module.exports = {
 if (require.main === module) {
   console.log = console.info = console.debug = console.error;
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
+  const dropbox = process.argv[5] || '';
+  const device = dropbox.startsWith('device:');
+  const clientId = device ? dropbox.slice('device:'.length) : dropbox;
   startHome(__dirname, process.argv[2], {
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
     personalOpenAI:
       process.argv[4] === 'home' &&
-      process.argv[8] === 'personal-openai' &&
-      process.argv[3] !== 'off',
+      process.argv[3] !== 'off' &&
+      (process.argv[8] === 'device-openai'
+        ? { device: true }
+        : process.argv[8] === 'personal-openai'),
     oneDriveSignIn:
       process.argv[7] && process.argv[4] === 'home'
         ? { clientId: process.argv[7] }
@@ -759,11 +805,13 @@ if (require.main === module) {
           )
         : undefined,
     dropboxSignIn:
-      process.argv[5] && process.argv[4] === 'home'
-        ? {
-            clientId: process.argv[5],
-            open: (authorizeDropbox) => send({ authorizeDropbox }),
-          }
+      clientId && process.argv[4] === 'home'
+        ? device
+          ? { clientId, device }
+          : {
+              clientId,
+              open: (authorizeDropbox) => send({ authorizeDropbox }),
+            }
         : undefined,
     demo: process.argv[4] === 'check',
     expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,

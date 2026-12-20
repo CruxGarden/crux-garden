@@ -100,16 +100,19 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         // Inspect the account disclosure and back out before any network
         // operation. Neither supported path should arm itself on entry.
         const bool personal=chat->property("cloudAvailable").toBool();
-#ifdef HOME_DEVICE
-        if (personal) return 229;
-#else
         if (personal==options.contains("--ai-local-only")) return 229;
-#endif
         if (personal && synthetic) {
             auto *button=window->findChild<QObject *>("gyroModel");
             auto *picker=window->findChild<QObject *>("gyroModelPicker");
             if (!button || !picker || !QMetaObject::invokeMethod(button,"click") ||
                 !wait([&]{return picker->property("opened").toBool();})) return 229;
+#ifdef HOME_DEVICE
+            if (!chat->property("deviceCloud").toBool() ||
+                !wait([&]{return serviceReady("openai");}) ||
+                !invoke("reviewCloud",{"chatgpt"}) || chat->property("settingUp").toBool() ||
+                !invoke("reviewCloud",{"openai"}) || !chat->property("settingUp").toBool()) return 229;
+            capture("DeviceProject.png",20);
+#else
             if (!wait([&]{return serviceReady("ollama") && serviceReady("lmstudio")
                 && serviceReady("chatgpt") && serviceReady("openai");})) return 229;
             capture("ConnectAI.png",20);
@@ -117,6 +120,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !chat->property("settingUp").toBool() || chat->property("active").toBool() ||
                 !local.property("accounts").toVariant().toList().isEmpty()) return 229;
             capture("ChatGPTPlan.png",20);
+#endif
             if (!invoke("disconnectModel") || !wait([&]{return !chat->property("choosing").toBool();})) return 229;
         }
         auto connectModel=[&] {
@@ -203,6 +207,46 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         const auto followUp=window->property("focusReply").toString();
         if (synthetic ? followUp!="By the pond." : !followUp.contains("pond",Qt::CaseInsensitive)) return 225;
         capture("LocalChat.png");
+        if (synthetic && options.contains("--check-gyro-actions")) {
+            auto *dialog=window->findChild<QObject *>("gyroActionReview");
+            if (!dialog) return 240;
+            const auto submit=[&](const QString &command) {
+                input->setProperty("text",command);
+                return call("submitTurn") && finished();
+            };
+            const auto change=[&](const QString &command,bool cancel=false) {
+                if (!submit(command) || !wait([&]{return dialog->property("opened").toBool() &&
+                    control("gyroActionConfirm") && control("gyroActionCancel");})) {
+                    qWarning()<<"Missing confirmation"<<command<<chat->property("actionStatus").toString();
+                    return false;
+                }
+                if (cancel) capture("GyroAction.png",24);
+                if (!cancel && (!press("gyroActionConfirm") || !finished() ||
+                    !chat->property("actionStatus").toString().startsWith("Change saved"))) return false;
+                return press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();}) &&
+                    window->property("focusReply")==followUp;
+            };
+            if (!change("Create a folder called Pond") ||
+                !change("New note Iris: Look for the first flowers.") ||
+                !change("Move Iris to Pond",true) ||
+                !change("Move Iris to Pond") ||
+                !change("Tag Iris with #spring") ||
+                !change("Remove tag #spring from Iris") ||
+                !change("Edit note Iris: Look for two flowers.") ||
+                !change("Star Iris") || !change("Unstar Iris") ||
+                !change("Rename Iris to Water lily") ||
+                !change("Trash Water lily") || !change("Restore Water lily") ||
+                !change("New folder Archive") || !change("Copy Water lily to Archive")) return 241;
+            if (!submit("Show Pond in Atlas") || !wait([&] {
+                auto *map=window->findChild<QObject *>("homeMap");
+                return map && window->property("mapOpen").toBool() && !window->property("engaged").toBool() &&
+                    nav.privateAtlas() && map->property("available").toBool() &&
+                    engine.newQObject(map).property("selected").property("title").toString()=="Pond";
+            })) return 242;
+            capture("GyroAtlas.png",55);
+            qInfo()<<"Gyro review, cancellation, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy and private Atlas passed";
+            return 0;
+        }
         // Complete the local handoff without putting search strings or
         // file bodies in the provider conversation. The fixture requires
         // exactly the original two requests.

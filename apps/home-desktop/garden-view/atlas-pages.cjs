@@ -1375,6 +1375,31 @@ async function atlasPages(
     visibleOriginal,
     // Gyro's literal title lookup has no pane cursor, group, exact count
     // or shared result table. Never expose an incomplete negative result.
+    async gyroExact(term, trash) {
+      // Refuse ambiguity. A partial index cannot prove that a name is unique.
+      // Trash uses the same outermost-row boundary as the Files shelf.
+      if (trash)
+        return db.all(
+          `SELECT c.id,c.title,d.source_id parent,p.title folder,c.kind='garden' garden
+        FROM cruxes c JOIN dimensions d ON d.target_id=c.id
+        JOIN atlas_nodes p ON p.id=d.source_id AND p.garden=1
+        WHERE c.author_id=? AND c.home_id=? AND d.home_id=? AND c.deleted IS NOT NULL
+          AND c.kind IN ('garden','page') AND d.deleted IS NULL
+          AND d.type='garden' AND d.kind='membership'
+          AND c.title=? COLLATE NOCASE LIMIT 2`,
+          [authorId, homeId, homeId, term],
+        );
+      const indexed = Array.from(term).length >= 3;
+      if (indexed && through < last && (await indexSlice())) return null;
+      return db.all(
+        `SELECT a.id,a.title,a.parent,p.title folder,a.garden
+          FROM ${indexed ? 'atlas_names f CROSS JOIN atlas_nodes a ON a.seq=f.rowid' : 'atlas_nodes a'}
+          JOIN atlas_nodes p ON p.id=a.parent
+          WHERE ${indexed ? 'atlas_names MATCH ? AND' : ''} a.version=0
+          AND a.title=? COLLATE NOCASE LIMIT 2`,
+        indexed ? [...titleArgs(term), term] : [term],
+      );
+    },
     async gyroTitles(term) {
       if (through < last && (await indexSlice())) return null;
       return db.all(

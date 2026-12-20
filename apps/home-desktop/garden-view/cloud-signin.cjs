@@ -1,4 +1,4 @@
-// Desktop owner only. Port of migration-engine/src/cloud/oauth.ts at 314ee31.
+// Native owner only. Port of migration-engine/src/cloud/oauth.ts at 314ee31.
 // The browser receives a public PKCE challenge. Only this process receives
 // the callback and exchanges its code. Nothing in a Files request configures it.
 const { createServer } = require('node:http');
@@ -7,14 +7,20 @@ const { exchangeDropbox, access } = require('./dropbox-transport.cjs');
 
 const { exchangeDrive, scope } = require('./drive-transport.cjs');
 
+const dropboxAuthorize = 'https://www.dropbox.com/oauth2/authorize';
+const validDropboxId = (id) =>
+  typeof id === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id);
+const challenge = (verifier) =>
+  createHash('sha256').update(verifier).digest('base64url');
+
 function dropboxSession(config, changed) {
   return session(config, changed, {
     name: 'Dropbox',
-    endpoint: 'https://www.dropbox.com/oauth2/authorize',
+    endpoint: dropboxAuthorize,
     port: 53683,
     path: '/callback/dropbox',
     exchange: exchangeDropbox,
-    valid: (id) => /^[a-zA-Z0-9_-]{1,256}$/.test(id),
+    valid: validDropboxId,
     parameters: { scope: access.join(' '), token_access_type: 'offline' },
   });
 }
@@ -221,9 +227,7 @@ function session(
         state,
         ...provider.parameters,
         code_challenge_method: 'S256',
-        code_challenge: createHash('sha256')
-          .update(verifier)
-          .digest('base64url'),
+        code_challenge: challenge(verifier),
       }).toString();
       open(url.href);
     } catch {
@@ -253,4 +257,134 @@ function session(
     },
   };
 }
-module.exports = { dropboxSession, driveSession, desktopDrive };
+
+// Dropbox's no-redirect authorization code flow is distinct from device-code
+// polling. Only native Home presents the URL and accepts a single pasted code.
+// https://docs.dropboxapi.com/dropbox-api/docs/oauth
+function deviceDropboxSession(
+  { clientId, request, timeout = 300000, now = Date.now },
+  changed = () => {},
+) {
+  if (
+    !validDropboxId(clientId) ||
+    !Number.isSafeInteger(timeout) ||
+    timeout < 1 ||
+    timeout > 300000
+  )
+    throw Error('Invalid Dropbox configuration.');
+  let active,
+    reader,
+    timer,
+    failed = false;
+  function disconnect() {
+    clearTimeout(timer);
+    active?.controller.abort();
+    reader?.close();
+    active = reader = undefined;
+    failed = false;
+  }
+  function fail() {
+    disconnect();
+    failed = true;
+    changed();
+  }
+  async function redeem(current, code) {
+    try {
+      const client = await exchangeDropbox({
+        clientId,
+        request,
+        now,
+        code,
+        device: true,
+        verifier: current.verifier,
+        signal: current.controller.signal,
+      });
+      if (active !== current || now() >= current.expiresAt || client.closed) {
+        client.close();
+        if (active === current) fail();
+        return;
+      }
+      clearTimeout(timer);
+      active = undefined;
+      reader = client;
+      // The reader declines a new request in its final minute. There is
+      // no refresh token in this flow. Drop the grant on expiry even if idle.
+      timer = setTimeout(fail, Math.max(0, client.expiresAt - now()));
+      timer.unref();
+    } catch {
+      // Never echo an entered code, a token response or a transport error.
+      if (active === current) fail();
+      return;
+    }
+    changed();
+  }
+  return {
+    toJSON() {
+      return { state: this.state };
+    },
+    async begin() {
+      if (active || (reader && !reader.closed))
+        throw Error('Finish the current Dropbox connection first.');
+      disconnect();
+      const verifier = randomBytes(32).toString('base64url');
+      const url = new URL(dropboxAuthorize);
+      url.search = new URLSearchParams({
+        client_id: clientId,
+        response_type: 'code',
+        scope: access.join(' '),
+        token_access_type: 'online',
+        code_challenge_method: 'S256',
+        code_challenge: challenge(verifier),
+      }).toString();
+      const expiresAt = now() + timeout;
+      active = {
+        verifier,
+        expiresAt,
+        controller: new AbortController(),
+        prompt: Object.freeze({
+          authorizationUrl: url.href,
+          attempt: randomBytes(16).toString('hex'),
+          expiresAt,
+        }),
+      };
+      timer = setTimeout(fail, timeout);
+      timer.unref();
+    },
+    submit(code, attempt) {
+      if (
+        !active?.prompt ||
+        active.prompt.attempt !== attempt ||
+        now() >= active.expiresAt
+      )
+        throw Error('Restart Dropbox sign-in.');
+      if (typeof code !== 'string' || !/^[A-Za-z0-9._~-]{1,512}$/.test(code))
+        throw Error('Enter the authorization code shown by Dropbox.');
+      active.prompt = undefined;
+      // Free the owner's writer queue for Cancel during the network exchange.
+      void redeem(active, code);
+    },
+    disconnect,
+    get prompt() {
+      return active && now() < active.expiresAt ? active.prompt : undefined;
+    },
+    get client() {
+      return reader?.closed ? undefined : reader;
+    },
+    get state() {
+      return active
+        ? 'waiting'
+        : reader?.closed || failed
+          ? 'failed'
+          : reader
+            ? 'connected'
+            : 'available';
+    },
+  };
+}
+
+module.exports = {
+  dropboxSession,
+  deviceDropboxSession,
+  driveSession,
+  desktopDrive,
+};

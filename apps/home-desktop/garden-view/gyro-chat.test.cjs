@@ -36,7 +36,7 @@ async function session(t, access = () => 'drafts') {
     }),
   };
   let home;
-  async function restart(prepare) {
+  async function restart({ prepare, personalOpenAI } = {}) {
     await home?.close();
     home = undefined;
     if (prepare) {
@@ -49,7 +49,11 @@ async function session(t, access = () => 'drafts') {
         await db.close();
       }
     }
-    home = await startHome(runtime, dir, { access, localInference: mock });
+    home = await startHome(runtime, dir, {
+      access,
+      localInference: mock,
+      personalOpenAI,
+    });
   }
   t.after(async () => {
     await home?.close();
@@ -118,6 +122,99 @@ test('named conversations stream, resume, rename and delete across Home restarts
   assert.ok((await chat({ ...history, topicId: more.topic.id })).error);
 });
 
+test('a named topic survives local and private API restarts, but sharing consent and model choices do not', async (t) => {
+  let access = 'drafts';
+  const { chat, mock, restart } = await session(t, () => access);
+  const api = { provider: 'openai', model: 'gpt-test' };
+  const discover = {
+    op: 'models',
+    provider: api.provider,
+    confirm: true,
+    apiKey: 'sk-test-ONLY-fixture-key',
+  };
+  const client = {
+    discoverModels: t.mock.fn(async () => [api.model]),
+    streamChat: t.mock.fn(async ({ onText }) => {
+      onText('In autumn.');
+      return 'In autumn.';
+    }),
+  };
+  async function reconnect(topic) {
+    await restart({ personalOpenAI: { client } });
+    const saved = await chat({ ...history, topicId: topic.id });
+    assert.deepEqual(saved.topic, topic);
+    const packet = {
+      op: 'send',
+      ...api,
+      ...ref(saved.topic),
+      prompt: 'When do we harvest?',
+      confirm: true,
+    };
+    const approved = { ...packet, shareHistory: true };
+    assert.match((await chat(approved)).error, /Choose an installed model/);
+    assert.ok((await chat({ op: 'connect', ...api })).error);
+    assert.deepEqual((await chat(discover)).models, [api.model]);
+    assert.ok((await chat({ op: 'connect', ...api })).cloud);
+    assert.match((await chat(packet)).error, /Approve sharing/);
+    assert.match(
+      (await chat({ ...approved, confirm: false })).error,
+      /Confirm sending/,
+    );
+    return approved;
+  }
+
+  await choose(chat);
+  const local = await chat(send);
+  await chat({ ...send, name: 'Private topic', prompt: 'Unrelated question' });
+  const approved = await reconnect(local.topic);
+  assert.equal(client.streamChat.mock.callCount(), 0);
+  const shared = await chat(approved);
+  assert.equal(shared.topic.id, local.topic.id);
+  assert.equal(shared.topic.name, send.name);
+  assert.deepEqual(shared.topic.turns, [
+    ...local.topic.turns,
+    approved.prompt,
+    'In autumn.',
+  ]);
+  const { messages } = client.streamChat.mock.calls[0].arguments[0];
+  assert.deepEqual(messages.slice(1), [
+    { role: 'user', content: send.prompt },
+    { role: 'assistant', content: 'Apple trees.' },
+    { role: 'user', content: approved.prompt },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(messages),
+    /Private topic|Unrelated|Orchard/,
+  );
+
+  // Even an unchanged revision approved just before shutdown needs fresh consent.
+  const again = await reconnect(shared.topic);
+  assert.equal(client.streamChat.mock.callCount(), 1);
+  access = 'off';
+  await restart({ personalOpenAI: { client } });
+  for (const packet of [history, discover, again])
+    assert.match((await chat(packet)).error, /AI is off/);
+  access = 'drafts';
+  await restart();
+  assert.match((await chat(discover)).error, /private desktop/);
+  assert.deepEqual(await chat(history), shared);
+  await choose(chat);
+  const prompt = 'How many baskets?';
+  const resumed = await chat({ ...send, ...ref(shared.topic), prompt });
+  assert.deepEqual(resumed.topic.turns, [
+    ...shared.topic.turns,
+    prompt,
+    'Apple trees.',
+  ]);
+  const localTurn = mock.streamChat.mock.calls.at(-1).arguments[0];
+  assert.deepEqual(
+    localTurn.messages.slice(1).map((m) => m.content),
+    [...shared.topic.turns, prompt],
+  );
+  assert.equal(client.discoverModels.mock.callCount(), 2);
+  assert.equal(client.streamChat.mock.callCount(), 1);
+});
+
 // Keep the model pending until the test has acted. Simulate a provider that
 // sends an extra chunk even after its signal has been aborted.
 function pendingReply(t, mock) {
@@ -133,6 +230,29 @@ function pendingReply(t, mock) {
   });
   return { ready: started.promise, release: resume.resolve };
 }
+
+test(
+  'closing Home during a reply preserves the last complete revision and drops late text',
+  { timeout: 10000 },
+  async (t) => {
+    const { chat, mock, restart } = await session(t);
+    await choose(chat);
+    const saved = await chat(send);
+    const wait = pendingReply(t, mock);
+    const chunks = [];
+    const pending = chat(
+      { ...send, ...ref(saved.topic), prompt: 'Interrupted question' },
+      (chunk) => chunks.push(chunk),
+    );
+    const signal = await wait.ready;
+    signal.addEventListener('abort', wait.release, { once: true });
+    await restart();
+    assert.equal(signal.aborted, true);
+    assert.match((await pending).error, /Stopped/);
+    assert.deepEqual(chunks, [{ delta: 'first' }]);
+    assert.deepEqual(await chat(history), saved);
+  },
+);
 
 test(
   'navigation and Files remain usable during inference, cancellation drops late text and both turns',
@@ -263,12 +383,13 @@ test('a conversation belonging to another profile cannot be listed, opened, sent
   const { topic } = await chat(send);
   // Keep the ID and revision valid, but assign this synthetic row to a
   // different profile in the same database while the owner is closed.
-  await restart((db) =>
-    db.run('UPDATE home_gyro_conversations SET profile=? WHERE id=?', [
-      'elsewhere',
-      topic.id,
-    ]),
-  );
+  await restart({
+    prepare: (db) =>
+      db.run('UPDATE home_gyro_conversations SET profile=? WHERE id=?', [
+        'elsewhere',
+        topic.id,
+      ]),
+  });
   assert.deepEqual(await chat(history), empty);
   await choose(chat);
   for (const op of ['history', 'send', 'rename', 'delete']) {
@@ -579,3 +700,104 @@ test('a photo opens via the private Files reader without disclosing bytes to cha
   assert.equal(mock.streamChat.mock.callCount(), 0);
   assert.deepEqual(await chat(history), empty);
 });
+
+test(
+  'two topics survive abrupt owner loss mid-stream, with no partial turn or restored model',
+  { timeout: 30000 },
+  async (t) => {
+    // Stop a disposable owner without calling close(). A clean restart alone
+    // cannot exercise SQLite recovery after a process dies between deltas.
+    const { spawn } = require('node:child_process');
+    const { once } = require('node:events');
+    const dir = fs.mkdtempSync(join(tmpdir(), 'home-gyro-recovery-'));
+    const childSource = async () => {
+      const [runtime, dir] = process.argv.slice(1);
+      const { startHome } = require(
+        require('node:path').join(runtime, 'home.cjs'),
+      );
+      const localInference = {
+        discoverModels: async () => ['small:1b'],
+        streamChat: async ({ messages, onText }) => {
+          if (messages.at(-1).content === 'Interrupt') {
+            onText('Partial');
+            return new Promise(() => {});
+          }
+          // Echo this turn's history so a cross-topic leak breaks the test.
+          return messages
+            .slice(1)
+            .map((m) => m.content)
+            .join(' / ');
+        },
+      };
+      const home = await startHome(runtime, dir, {
+        access: () => 'drafts',
+        localInference,
+      });
+      process.on('message', async (packet) => {
+        const answer = await home.chat(packet, (delta) => process.send(delta));
+        process.send(answer);
+      });
+      process.send('ready');
+    };
+    let child;
+    const stop = async () => {
+      if (!child || child.exitCode !== null || child.signalCode !== null)
+        return;
+      const exited = once(child, 'exit');
+      child.kill('SIGKILL');
+      await exited;
+    };
+    t.after(async () => {
+      await stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const launch = async () => {
+      child = spawn(
+        process.execPath,
+        ['--jitless', '-e', '(' + childSource.toString() + ')()', runtime, dir],
+        { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
+      );
+      const [ready] = await once(child, 'message');
+      assert.equal(ready, 'ready');
+    };
+    const chat = async (packet) => {
+      const result = once(child, 'message');
+      child.send(packet);
+      return (await result)[0];
+    };
+    await launch();
+    await choose(chat);
+    const one = (await chat(send)).topic;
+    const two = (await chat({ ...send, name: 'Pond', prompt: 'Why blue?' }))
+      .topic;
+    assert.equal(one.name, 'Orchard');
+    assert.equal(two.name, 'Pond');
+    assert.deepEqual(
+      await chat({ ...send, ...ref(one), prompt: 'Interrupt' }),
+      { delta: 'Partial' },
+    );
+    await stop();
+    await launch();
+    for (const topic of [one, two]) {
+      const recovered = await chat({ ...history, topicId: topic.id });
+      assert.equal(recovered.topics.length, 2);
+      assert.deepEqual(recovered.topic, topic);
+    }
+    const resume = { ...send, ...ref(one), prompt: 'When?' };
+    assert.ok((await chat(resume)).error);
+    await choose(chat);
+    const more = await chat(resume);
+    assert.deepEqual(more.topic.turns, [
+      ...one.turns,
+      'When?',
+      [...one.turns, 'When?'].join(' / '),
+    ]);
+    await stop();
+    await launch();
+    assert.deepEqual(
+      (await chat({ ...history, topicId: one.id })).topic,
+      more.topic,
+    );
+    assert.deepEqual((await chat({ ...history, topicId: two.id })).topic, two);
+  },
+);

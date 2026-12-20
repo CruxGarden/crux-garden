@@ -1462,6 +1462,13 @@ async function openFiles(
           await rule.forget(msg.value);
           return answer(root);
         }
+        if (msg.op === 'submitDropbox') {
+          requireOk(
+            profile && !msg.browser && msg.id === root && connection?.submit,
+          );
+          connection.submit(msg.value?.code, msg.value?.attempt);
+          return answer(root);
+        }
         if (msg.op === 'cloudCheck') {
           const provider = msg.value?.provider;
           requireOk(
@@ -1469,7 +1476,8 @@ async function openFiles(
               msg.id === root &&
               !pending &&
               !staged &&
-              (provider === 'drive' || provider === 'dropbox') &&
+              (provider === 'drive' ||
+                (provider === 'dropbox' && !connection?.submit)) &&
               checks[provider].set(msg.value.enabled),
             'Finish reviewing this account before changing automatic checks.',
           );
@@ -2406,6 +2414,26 @@ async function openFiles(
       conversations:
         profile && require('./gyro-chat.cjs').conversationStore(db, profile),
       gyroFiles: {
+        async plan(intent) {
+          if (!canOrganize()) return;
+          const atlas = await projection();
+          const result = await require('./gyro-plan.cjs').plan(
+            { db, scope, root, shell, atlas, prefs },
+            intent,
+          );
+          if (canOrganize()) return { ...result, revision };
+        },
+        async perform(plan, beginWrite) {
+          if (!canOrganize() || plan.revision !== revision) return false;
+          beginWrite();
+          // Same permission checks, index invalidation, Trash and Undo as Files.
+          const result = await edit({
+            ...plan.command,
+            windowed: true,
+            revision,
+          });
+          return !result.error;
+        },
         draftRevision() {
           return canOrganize() && shell?.capabilities(root, true).canCreate
             ? revision
@@ -2447,6 +2475,29 @@ async function openFiles(
             if (staged?.uploaded || pending?.uploaded)
               await request({ ...target, op: 'cancel', revision });
           }
+        },
+        // Resolve only an exact title inside this Home's live Files tree.
+        // Navigation is transient. Never record a visit or return a row.
+        async locate(name) {
+          const expected = revision;
+          const allowed = () => profile && canFind() && revision === expected;
+          if (!allowed()) return;
+          const atlas = await projection();
+          if (!allowed()) return;
+          const row = await require('./gyro-plan.cjs').exact(atlas, name);
+          if (!allowed()) return;
+          if (row.error) return row;
+          const current = await db.get(
+            `SELECT 1 FROM cruxes c
+             JOIN cruxes r ON r.id=? AND r.home_id=c.home_id AND r.author_id=c.author_id
+             WHERE r.deleted IS NULL AND r.kind='garden' AND c.id=? AND c.title=?
+               AND c.home_id=? AND c.author_id=? AND c.deleted IS NULL`,
+            [root, row.id, row.title, scope.homeId, scope.authorId],
+          );
+          if (!allowed()) return;
+          return current
+            ? { focusId: row.id }
+            : { error: 'Check the full title in Files.' };
         },
         async find(query) {
           if (!canFind()) return;

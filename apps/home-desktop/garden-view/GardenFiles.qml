@@ -455,6 +455,7 @@ Item {
     onVisibleChanged: {
         if (!visible) {
             waitingForMigration=false
+            abandonDropbox()
             if (organizer.shown) organizer.reset()
         }
         else if (job && !importing && !busy) review.open()
@@ -528,15 +529,50 @@ Item {
         reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
     property bool dropboxConnected:false
     property string dropboxState:""
+    property bool dropboxDevice:false
+    property var dropboxPrompt:null
+    property bool dropboxRequested:false
+    property bool dropboxCancelling:false
+    readonly property bool deviceWaiting:dropboxDevice && signingIn
+    readonly property bool reviewingDropbox:!!job?.cloud && !reviewingDrive && !reviewingOneDrive
+    readonly property bool dropboxPage:visible && !offline && !host.navigator &&
+        ((sheet.visible && dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive) ||
+         (review.visible && reviewingDropbox))
+    onDropboxPageChanged:if (!dropboxPage) abandonDropbox()
+    readonly property bool cancelDropboxReady:dropboxCancelling && !busy && !offline && !importing
+    onCancelDropboxReadyChanged:if (cancelDropboxReady) Qt.callLater(function(){
+        if (!ui.cancelDropboxReady) return
+        ui.dropboxCancelling=false
+        if (ui.dropboxDevice && (ui.signingIn || ui.dropboxConnected))
+            ui.apply("disconnectDropbox",0,null)
+    })
+    function abandonDropbox() {
+        if (!dropboxRequested) return
+        dropboxRequested=false
+        dropboxPrompt=null
+        dropboxCancelling=true
+    }
     readonly property bool signingIn:dropboxState==="waiting"
     readonly property string signInLabel:signingIn?"Cancel sign-in":dropboxConnected?"Disconnect Dropbox":"Connect Dropbox"
-    readonly property string connectionNote:(signingIn || driveWaiting)?"Finish signing in through your browser. No files will download yet.":
+    readonly property string connectionNote:dropboxDevice && !driveWaiting ?
+        (dropboxConnected ? "Dropbox is connected for this session. Review before copying." :
+        (dropboxState==="failed"?"Sign-in ended. Try again. ":"")+
+        "Use your phone to allow read access to your personal Dropbox account and files for this session. Review here before copying.") :
+        (signingIn || driveWaiting)?"Finish signing in through your browser. No files will download yet.":
         driveState==="failed"?"Google sign-in ended. Connect again to continue.":
         dropboxState==="failed"?"Dropbox sign-in ended. Connect again to continue.":
         (cloudChecks.drive || cloudChecks.dropbox)?"Checks look for changes this session only. You choose when to copy.":
         (driveConnected || dropboxConnected)?"Connected for this session. Local copies stay here.":
         "Allow read access in your browser. Review files here before downloading."
     function toggleDropbox(){
+        if (busy || offline || importing || driveWaiting || oneDriveWaiting || dropboxCancelling) return
+        if (dropboxDevice && !signingIn && !dropboxConnected) {
+            if (!dropboxPage) return
+            dropboxRequested=true
+        } else {
+            dropboxRequested=false
+            dropboxPrompt=null
+        }
         apply(signingIn || dropboxConnected ? "disconnectDropbox":"connectDropbox",0,null)
     }
     readonly property bool keepLocal:!!job?.cloud && (!!job.cloud.removed || !!job.incoming.held)
@@ -665,6 +701,8 @@ Item {
         const retained=keepInterruptedNote()
         if (host.expanded) host.showCrux(false)
         oneDrivePrompt=null; oneDriveRule=null; oneDriveState=""; oneDriveConnected=false
+        dropboxPrompt=null; dropboxRequested=false; dropboxCancelling=false
+        dropboxState=""; dropboxConnected=false; dropboxDevice=false
         offline=true; busy=false; importOp=""; pausing=false
         if (retained) sheet.close()
         canUndo=false; canRedo=false
@@ -1050,7 +1088,14 @@ Item {
             ui.cloudChecks=reply.cloudChecks || ({})
             ui.sourceReviews=reply.sourceReviews || []
             ui.dropboxConnected=!!reply.dropboxConnected
+            ui.dropboxDevice=!!reply.dropboxDevice
             ui.dropboxState=reply.dropboxState || ""
+            if (!ui.deviceWaiting || !ui.dropboxRequested || !ui.dropboxPage) {
+                ui.dropboxPrompt=null
+                ui.dropboxRequested=false
+            } else if (["read","connectDropbox","submitDropbox"].includes(ui.command)) {
+                ui.dropboxPrompt=reply.dropboxPrompt ?? null
+            }
             ui.gyroAccess=reply.gyroAccess
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
@@ -1186,7 +1231,7 @@ Item {
                 } else ui.toast(reply.error)
                 return
             }
-            if (["cloudCheck","discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive","connectOneDrive","disconnectOneDrive"].includes(ui.command)) return
+            if (["cloudCheck","discardGyro","connectDropbox","submitDropbox","disconnectDropbox","connectDrive","disconnectDrive","connectOneDrive","disconnectOneDrive"].includes(ui.command)) return
             if (ui.command==="forgetOneDriveRule") {ui.toast("OneDrive tag suggestions stopped. Your tags stay in Atlas.");return}
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             // Tag changes advance the shelf revision. Keep the receipt in
@@ -1292,6 +1337,7 @@ Item {
         }
         if(dialog==="Migrate"){
             for(const provider of ["drive","dropbox"]){
+                if(provider==="dropbox" && dropboxDevice)continue
                 const check=cloudChecks[provider]
                 if(check && label===checkLabel(provider)){
                     apply("cloudCheck",0,{provider:provider,enabled:check.state==="off"})
@@ -1332,9 +1378,12 @@ Item {
         if(label==="Stop watching") apply("unwatch",0,null)
         if(label==="Import files") importFiles.open()
         if(label==="Import folder") importFolder.open()
+        if(label==="Google Photos Takeout") chooseExport("takeout")
+        if(label==="Google Drive export") chooseExport("drive-export")
+        if(label==="iCloud Photos") chooseExport("icloud-photos")
+        if(label==="iCloud Drive") chooseExport("icloud-drive")
         if (["Choose export folder","Choose split export","Check for changes","Check another folder"].includes(label)) {
-            exportSource.kind=label==="Choose split export"?"parts":label==="Choose export folder"?"export":"incoming"
-            exportSource.open()
+            chooseExport(label==="Choose split export"?"parts":label==="Choose export folder"?"export":"incoming")
         }
         if(label==="Export copy") exportFile.open()
         if(label==="Load edited copy") editedCopy.open()
@@ -1347,7 +1396,8 @@ Item {
         const items=[]
         function account(provider,connected,state,label,review,exports){
             if(connected)items.push({label:review,service:provider},{label:exports})
-            if(cloudChecks[provider])items.push({label:checkLabel(provider),check:provider})
+            if(cloudChecks[provider] && !(provider==="dropbox" && dropboxDevice))
+                items.push({label:checkLabel(provider),check:provider})
             if(state)items.push({label:label,service:connected?"":provider})
         }
         account("drive",driveConnected,driveState,driveLabel,"Review Google Drive","Pending Drive exports")
@@ -1389,10 +1439,18 @@ Item {
     function reviewSource(folderUrl,kind) {
         apply("inspect",0,{urls:[folderUrl],folder:kind})
     }
+    function chooseExport(kind) {
+        exportSource.kind=kind
+        exportSource.open()
+    }
     Native.FolderDialog {
         id:exportSource
         property string kind:"export"
-        title:kind==="parts"?"Choose the folder containing all extracted parts":
+        title:kind==="takeout"?"Choose the extracted Google Photos folder from Takeout":
+              kind==="drive-export"?"Choose the extracted Drive folder from Google Takeout":
+              kind==="icloud-photos"?"Choose a folder of downloaded iCloud Photos originals":
+              kind==="icloud-drive"?"Choose an iCloud Drive folder downloaded to this device":
+              kind==="parts"?"Choose the folder containing all extracted parts":
               kind==="incoming"?"Choose a local folder to check":"Choose an extracted export"
         onAccepted:ui.reviewSource(selectedFolder.toString(),kind)
     }
@@ -1471,6 +1529,117 @@ Item {
                 source:!b.vector?"":"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
                     '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="0 0 24 24"><path fill="none" stroke="'+ui.theme.ink+'" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" d="'+b.vector+'"/></svg>')
                 mipmap:true
+            }
+        }
+    }
+    // Only the initiating Migrate view can show a device authorization.
+    // The owner encodes the URL. Never send it to a browser or image service.
+    component DropboxPanel: Column {
+        id:box
+        required property var owner
+        property bool reconnect:false
+        readonly property string prefix:reconnect?"reviewDropbox":"dropbox"
+        readonly property var prompt:visible && owner.dropboxPage && owner.dropboxRequested ?
+            owner.dropboxPrompt : null
+        readonly property string attempt:typeof prompt?.attempt==="string" ? prompt.attempt : ""
+        readonly property var grid:Array.from(prompt?.qr || [])
+        property double now:Date.now()
+        readonly property bool expired:!!prompt && now>=prompt.expiresAt
+        readonly property bool available:visible && !owner.busy
+        readonly property bool ready:!!prompt && !expired && Number.isFinite(prompt.expiresAt) &&
+            !!attempt && grid.length>=21 && grid.length<=177 &&
+            grid.every(row=>typeof row==="string" && row.length===grid.length && /^[01]+$/.test(row))
+        signal actionFocused()
+        spacing:9
+        function focusAction() {
+            if (!available) return
+            const first=ready ? codeInput : stop
+            first.forceActiveFocus(Qt.TabFocusReason)
+            actionFocused()
+        }
+        function submit() {
+            if (!ready || owner.busy || owner.offline || Date.now()>=prompt.expiresAt || !codeInput.acceptableInput) return
+            const code=codeInput.text.trim(), token=attempt
+            codeInput.clear()
+            owner.dropboxPrompt=null
+            owner.apply("submitDropbox",0,{code:code,attempt:token})
+        }
+        onAttemptChanged:codeInput.clear()
+        onPromptChanged:now=Date.now()
+        onAvailableChanged:if (available && (!ready || (!codeInput.activeFocus && !enterCode.activeFocus && !stop.activeFocus)))
+            Qt.callLater(focusAction)
+        onReadyChanged:{
+            if (!ready) codeInput.clear()
+            if (visible) Qt.callLater(focusAction)
+        }
+        Timer {
+            running:!!box.prompt && !box.expired
+            repeat:true; interval:1000; triggeredOnStart:true
+            onTriggered:box.now=Date.now()
+        }
+        Ink {
+            width:parent.width; wrapMode:Text.Wrap
+            text:box.expired ? "Code expired. Cancel and connect again." :
+                box.ready ? "Scan with your phone and approve read access on www.dropbox.com. Enter the code here by "+
+                    Qt.formatTime(new Date(box.prompt.expiresAt),"h:mm ap")+"." :
+                box.prompt ? "Can’t display this code. Cancel and connect again." :
+                "Waiting for Dropbox. Cancel to stop sign-in."
+        }
+        Canvas {
+            id:qrImage
+            objectName:box.prefix+"Qr"
+            visible:box.ready
+            readonly property var modules:box.ready ? box.grid : []
+            readonly property int side:modules.length+8
+            readonly property int scaleFactor:Math.max(1,Math.floor(Math.min(300,box.width)/side))
+            width:side*scaleFactor; height:width
+            anchors.horizontalCenter:parent.horizontalCenter
+            onModulesChanged:requestPaint()
+            onAvailableChanged:if (available) requestPaint()
+            onPaint:{
+                const ctx=getContext("2d")
+                ctx.clearRect(0,0,width,height)
+                if (!visible || !modules.length) return
+                // Preserve full scanner contrast and a four-module quiet zone.
+                ctx.fillStyle="white"
+                ctx.fillRect(0,0,width,height)
+                ctx.fillStyle="black"
+                const size=scaleFactor
+                for (let y=0;y<modules.length;y++)
+                    for (let x=0;x<modules.length;x++)
+                        if (modules[y][x]==="1") ctx.fillRect((x+4)*size,(y+4)*size,size,size)
+            }
+        }
+        C.TextField {
+            id:codeInput; objectName:box.prefix+"Code"
+            visible:box.ready; readOnly:box.owner.busy
+            width:parent.width; height:44; leftPadding:16; rightPadding:16
+            Accessible.name:"Dropbox authorization code"
+            placeholderText:"Enter or paste the Dropbox code"
+            placeholderTextColor:box.owner.theme.secondary
+            color:box.owner.theme.ink; font.family:box.owner.theme.family; font.pixelSize:16
+            echoMode:TextInput.Password; passwordMaskDelay:0
+            inputMethodHints:Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
+            validator:RegularExpressionValidator { regularExpression:/^[A-Za-z0-9._~-]{1,512}$/ }
+            background:Rectangle {
+                color:box.owner.theme.panel; radius:box.owner.theme.radius
+                border.color:codeInput.activeFocus ? box.owner.theme.focus : box.owner.theme.rule
+            }
+            onAccepted:box.submit()
+        }
+        Row {
+            width:parent.width; spacing:8
+            Btn {
+                id:enterCode; objectName:box.prefix+"Submit"
+                visible:box.ready; enabled:codeInput.acceptableInput && !box.owner.busy
+                width:(parent.width-parent.spacing)/2
+                text:"Submit code"; onClicked:box.submit()
+            }
+            Btn {
+                id:stop; objectName:box.prefix+"Cancel"
+                width:enterCode.visible ? enterCode.width : parent.width
+                enabled:!box.owner.busy
+                text:"Cancel sign-in"; onClicked:box.owner.toggleDropbox()
             }
         }
     }
@@ -1594,7 +1763,7 @@ Item {
         function collect(group) {
             for (const item of group.children) {
                 if (!item.visible || !item.enabled) continue
-                if (item instanceof C.Button) actions.push(item)
+                if (item instanceof C.Button || item instanceof C.TextField) actions.push(item)
                 else collect(item)
             }
         }
@@ -1603,7 +1772,8 @@ Item {
         if (!actions.length || (busy && !checkingCopies)) return
         const index=actions.findIndex(item=>item.activeFocus)
         if (select && index>=0) {
-            if (!event.isAutoRepeat) actions[index].click()
+            if (actions[index] instanceof C.TextField) Qt.inputMethod.show()
+            else if (!event.isAutoRepeat) actions[index].click()
             return
         }
         const target=actions[index<0?0:(index+(up?-1:1)+actions.length)%actions.length]
@@ -2214,25 +2384,30 @@ Item {
         id:sheet; modal:true; focus:true
         property bool showingChecks:false
         property bool showingOneDrive:false
+        readonly property bool showingDropbox:ui.dialog==="Migrate" && ui.deviceWaiting
         function back() {
-            if (showingOneDrive && ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
+            if (showingDropbox) ui.toggleDropbox()
+            else if (showingOneDrive && ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
             else if (showingOneDrive) showingOneDrive=false
             else if (showingChecks) showingChecks=false
             else close()
         }
-        closePolicy:showingOneDrive ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+        closePolicy:showingOneDrive || showingDropbox ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         onAboutToShow:{
             showingChecks=false
             showingOneDrive=ui.dialog==="Migrate" && ui.oneDriveWaiting
         }
         onOpened: {
-            if (showingOneDrive) oneDrivePage.focusAction()
+            if (showingDropbox) dropboxAccount.focusAction()
+            else if (showingOneDrive) oneDrivePage.focusAction()
             else if (ui.dialog==="Migrate") focusSource()
         }
         function focusSource() {
             const target=oneDriveSource.visible ? oneDriveSource : transferHistory
             if (!opened || !target.visible) return
             target.forceActiveFocus(Qt.TabFocusReason)
+            // Resolve both columns before positioning the initial focus.
+            body.forceLayout()
             const y=target.mapToItem(body,0,target.height).y
             optionsView.contentY=Math.max(0,y-optionsView.height)
         }
@@ -2245,9 +2420,14 @@ Item {
             optionsView.contentY=0
             if(opened)checksMotion.replay()
         }
+        onShowingDropboxChanged:{
+            optionsView.contentY=0
+            if (!showingDropbox && opened) Qt.callLater(focusSource)
+        }
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         onAboutToHide:{
+            if(ui.dialog==="Migrate") ui.abandonDropbox()
             ui.cancelTags()
             if (!ui.submittingNote && ui.recoverySlot>=0) ui.closeRecovery(!ui.offline)
             if (ui.draftToken) {
@@ -2256,7 +2436,7 @@ Item {
             }
         }
         readonly property bool cloudOptions:ui.dialog==="Migrate" && (!!ui.oneDriveState || !!ui.driveState || !!ui.dropboxState || ui.driveConnected || ui.dropboxConnected)
-        readonly property bool split:cloudOptions && !showingOneDrive && ui.width>=640
+        readonly property bool split:ui.dialog==="Migrate" && !showingOneDrive && !showingDropbox && ui.width>=640
         width:Math.min(split?680:ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
@@ -2273,9 +2453,13 @@ Item {
                 opacity:checksMotion.progress
                 transform:Translate { y:checksMotion.offset }
                 SourceLabel {
-                    service:sheet.showingOneDrive?"onedrive":""
+                    service:sheet.showingDropbox?"dropbox":sheet.showingOneDrive?"onedrive":""
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
-                    text:sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                    text:sheet.showingDropbox?"Connect Dropbox":sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
+                }
+                DropboxPanel {
+                    id:dropboxAccount; owner:ui; width:parent.width
+                    visible:sheet.visible && sheet.showingDropbox && ui.dropboxPage
                 }
                 OneDrivePanel {
                     id:oneDrivePage; owner:ui; width:parent.width
@@ -2329,24 +2513,19 @@ Item {
                     }
                 }
                 Column {
-                    visible:ui.dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive
+                    visible:ui.dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive && !sheet.showingDropbox
                     width:parent.width; spacing:5; bottomPadding:8
                     Ink {
                         visible:!!ui.watchedFolder
                         width:parent.width
                         text:ui.watchedFolder ? "Watching “"+ui.watchedFolder.name+"”" : ""
                     }
-                    Flow {
-                        visible:!ui.watchedFolder
-                        width:parent.width; spacing:18
-                        SourceLabel { service:"photos"; text:"Google Photos"; height:28 }
-                        SourceLabel { service:"apple"; text:"iCloud"; height:28 }
-                    }
                     Ink {
+                        visible:!!ui.watchedFolder
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                        text:ui.watchedFolder ? ui.folderStatus() :
-                            "Choose an unpacked export from these or other services. For split exports, put each part in its own folder under one parent."
+                        text:ui.watchedFolder ? ui.folderStatus() : ""
                     }
+
                 }
                 Column {
                     visible:ui.dialog==="Gyro in Files"
@@ -2471,7 +2650,7 @@ Item {
                     }
                 }
                 Flow {
-                    visible:!sheet.showingChecks && !sheet.showingOneDrive
+                    visible:!sheet.showingChecks && !sheet.showingOneDrive && !sheet.showingDropbox
                     width:parent.width; spacing:14
                     readonly property real groupWidth:sheet.split ? (width-spacing)/2 : width
                     Column {
@@ -2530,7 +2709,7 @@ Item {
                         }
                     }
                     Column {
-                        visible:sheet.cloudOptions
+                        visible:ui.dialog==="Migrate"
                         width:parent.groupWidth; spacing:5
                         Btn {
                             id:oneDriveSource; objectName:"oneDriveSource"; service:"onedrive"
@@ -2544,17 +2723,57 @@ Item {
                             delegate:Btn {
                                 required property var modelData
                                 text:modelData.label; width:parent.width; service:modelData.service || ""
-                                objectName:modelData.check ? modelData.check+"CheckButton" : ""
+                                objectName:modelData.check ? modelData.check+"CheckButton" :
+                                    text===ui.signInLabel ? (ui.dropboxConnected ? "dropboxDisconnect" : "dropboxConnect") : ""
                                 quiet:text.startsWith("Disconnect ") || text.startsWith("Stop ")
                                 enabled:!ui.busy
-                                onClicked:ui.action(modelData)
+                                onClicked:ui.action(modelData.label)
                             }
+                        }
+                        Ink {
+                            width:parent.width; topPadding:sheet.cloudOptions?9:0
+                            text:"Downloaded folders"
+                        }
+                        Ink {
+                            width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                            text:"Choose an extracted Takeout folder or downloaded iCloud originals."
+                        }
+                        Flow {
+                            id:downloadedFolders
+                            width:parent.width; spacing:6
+                            enabled:!ui.busy
+                            readonly property real slot:(width-spacing)/2
+                            readonly property real googleSlot:width>=500 ? slot : width
+                            Btn {
+                                objectName:"takeoutFolder"; service:"photos"; text:"Google Photos Takeout"
+                                width:downloadedFolders.googleSlot
+                                onClicked:ui.action("Google Photos Takeout")
+                            }
+                            Btn {
+                                objectName:"driveExportFolder"; service:"google"; text:"Google Drive export"
+                                width:downloadedFolders.googleSlot
+                                onClicked:ui.action("Google Drive export")
+                            }
+                            Btn {
+                                objectName:"iCloudPhotosFolder"; service:"apple"; text:"iCloud Photos"
+                                width:downloadedFolders.slot
+                                onClicked:ui.action("iCloud Photos")
+                            }
+                            Btn {
+                                objectName:"iCloudDriveFolder"; service:"apple"; text:"iCloud Drive"
+                                width:downloadedFolders.slot
+                                onClicked:ui.action("iCloud Drive")
+                            }
+                        }
+                        Ink {
+                            width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                            text:"For split exports, keep each part in its own folder under one parent."
                         }
                     }
                 }
                 Btn {
                     objectName:sheet.showingOneDrive?"oneDriveBack":"sourceChecksBack"
-                    visible:!sheet.showingOneDrive || !ui.oneDriveWaiting
+                    visible:!sheet.showingDropbox && (!sheet.showingOneDrive || !ui.oneDriveWaiting)
                     enabled:!sheet.showingOneDrive || !ui.busy
                     text:sheet.showingChecks || sheet.showingOneDrive?"Back to Migrate":ui.dialog==="Migrate"?"Close":"Cancel"
                     width:parent.width; quiet:true
@@ -2568,7 +2787,10 @@ Item {
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
         readonly property bool refreshReceipt:opened && ui.activity?.organizable===true && !organizer.shown && !ui.copyCheck
-        onAboutToHide:organizer.reset()
+        onAboutToHide:{
+            if(ui.reviewingDropbox) ui.abandonDropbox()
+            organizer.reset()
+        }
         function focusReceipt() {
             if (!opened || !ui.activity || organizer.shown || ui.busy) return
             const button=organizeImport.visible ? organizeImport : checkCopies.visible ? checkCopies : dismissMigration
@@ -2594,6 +2816,7 @@ Item {
             if (organizer.confirmPage) organizer.showScope("")
             else if (organizer.shown) organizer.leave()
             else if (ui.activity) close()
+            else if (ui.deviceWaiting) ui.toggleDropbox()
             else if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
             else if (ui.exportReport) close()
             else ui.apply("cancel",ui.folder,null)
@@ -2609,7 +2832,7 @@ Item {
         contentItem:Flickable {
           contentHeight:reviewBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
           Keys.onPressed:event=>{
-              if (ui.activity || ui.reviewingOneDrive || ui.exportReport?.oneDrive)
+              if (ui.activity || ui.reviewingOneDrive || ui.exportReport?.oneDrive || (ui.dropboxDevice && ui.reviewingDropbox))
                   ui.migrationKey(event,reviewBody,review.contentItem,()=>review.back())
           }
           C.ScrollBar.vertical:C.ScrollBar {}
@@ -2912,7 +3135,10 @@ Item {
                 readonly property var entry:ui.activity?.receipt
                 SourceLabel {
                     service:ui.checkingCopies ? "" : activityBody.entry?.source==="Google Drive" ? "drive" :
-                        activityBody.entry?.source==="OneDrive" ? "onedrive" : activityBody.entry?.source==="Dropbox" ? "dropbox" : ""
+                        activityBody.entry?.source==="OneDrive" ? "onedrive" : activityBody.entry?.source==="Dropbox" ? "dropbox" :
+                        activityBody.entry?.source==="Google Photos Takeout" ? "photos" :
+                        activityBody.entry?.source==="Google Drive export" ? "google" :
+                        activityBody.entry?.source?.startsWith("iCloud ") ? "apple" : ""
                     width:parent.width; wrapMode:Text.Wrap
                     text:ui.checkingCopies ? ui.checkProgress :
                          ui.copyCheck ? activityBody.entry.source+" · "+ui.copyCheck.objects+
@@ -3276,18 +3502,28 @@ Item {
                 visible:!!ui.notice; text:ui.notice;wrapMode:Text.Wrap; width:review.availableWidth
             }
             Ink {
-                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && (ui.reviewingDrive ? !!ui.driveState && !ui.driveConnected : !!ui.dropboxState && !ui.dropboxConnected)
+                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.deviceWaiting && (ui.reviewingDrive ? !!ui.driveState && !ui.driveConnected : !!ui.dropboxState && !ui.dropboxConnected)
                 width:review.availableWidth; wrapMode:Text.Wrap; color:ui.theme.secondary
                 text:ui.connectionNote
             }
             Btn {
-                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.oneDriveWaiting && (ui.reviewingDrive ?
+                visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.oneDriveWaiting && !ui.deviceWaiting && (ui.reviewingDrive ?
                     !!ui.driveState && (!ui.driveConnected || !!ui.notice) :
                     !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice))
                 enabled:!ui.busy
                 service:ui.reviewingDrive?"drive":"dropbox"
                 width:review.availableWidth; text:ui.reviewingDrive?ui.driveLabel:ui.signInLabel
                 onClicked:ui.reviewingDrive?ui.toggleDrive():ui.toggleDropbox()
+            }
+            DropboxPanel {
+                owner:ui; reconnect:true
+                visible:review.visible && ui.reviewingDropbox && ui.deviceWaiting && ui.dropboxPage
+                width:review.availableWidth
+                onActionFocused:review.contentItem.contentY=Math.max(0,reviewBody.implicitHeight-review.availableHeight)
+                onVisibleChanged:if (!visible && review.opened && ui.reviewingDropbox && !ui.deviceWaiting) {
+                    review.contentItem.contentY=0
+                    dismissMigration.forceActiveFocus(Qt.TabFocusReason)
+                }
             }
             OneDrivePanel {
                 id:reviewAccount; owner:ui; reconnect:true
@@ -3335,7 +3571,7 @@ Item {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
                 id:dismissMigration; objectName:"dismissMigration"
-                visible:!organizer.shown && (!ui.reviewingOneDrive || !ui.oneDriveWaiting)
+                visible:!organizer.shown && !ui.deviceWaiting && (!ui.reviewingOneDrive || !ui.oneDriveWaiting)
                 text:reviewBody.done?"Done":ui.oversized?"Cancel batch":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:(ui.activity || ui.exportReport) ? review.close() : ui.apply("cancel",ui.folder,null)
             }

@@ -87,6 +87,7 @@ class FileSession final : public QObject {
         emit modelChanged();
     }
     Q_PROPERTY(bool cloudAvailable READ cloudAvailable CONSTANT)
+    Q_PROPERTY(bool deviceCloud READ deviceCloud CONSTANT)
     Q_PROPERTY(bool cloudModel READ cloudModel NOTIFY modelChanged)
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
@@ -101,7 +102,7 @@ public:
                 if (reply.object().contains("chat")) {
                     const auto packet=reply.object()["chat"].toObject();
                     if (packet.contains("authorizeOpenAI")) {
-                        if (!authorizing || packet["id"].toInt()!=authorizing || !cloudAvailable()) continue;
+                        if (!authorizing || packet["id"].toInt()!=authorizing || !cloudAvailable() || deviceCloud()) continue;
                         const QUrl url(packet["authorizeOpenAI"].toString(),QUrl::StrictMode);
                         if (!url.isValid() || url.scheme()!="https" || url.authority()!="auth.openai.com" ||
                             url.path()!="/api/accounts/authorize" || url.hasFragment() || !QDesktopServices::openUrl(url)) {
@@ -165,7 +166,7 @@ public:
                     continue;
                 }
                 if (reply.object().contains("authorizeDropbox")) {
-#ifdef HOME_DROPBOX_APP_KEY
+#if defined(HOME_DROPBOX_APP_KEY) && !defined(HOME_DEVICE)
                     const QUrl url(reply.object()["authorizeDropbox"].toString(),QUrl::StrictMode);
                     if (url.isValid() && url.scheme()=="https" && url.authority()=="www.dropbox.com" &&
                         url.path()=="/oauth2/authorize" && !url.hasFragment())
@@ -351,7 +352,17 @@ public:
         const bool check=args.contains("--files-check") || args.contains("--home-files-check");
         requireProfile=!check;
         QStringList launchArgs{"--jitless",host,directory,access,check ? QString("check") : QString("home")};
+#ifdef HOME_DEVICE
+        // argv[5] distinguishes device sign-in even without a registration.
+        // Only the public app key goes on the command line.
+        if (!check) {
+            QString dropbox=QStringLiteral("device:");
 #ifdef HOME_DROPBOX_APP_KEY
+            dropbox+=QStringLiteral(HOME_DROPBOX_APP_KEY);
+#endif
+            launchArgs.append(dropbox);
+        }
+#elif defined(HOME_DROPBOX_APP_KEY)
         if (!check) launchArgs.append(QStringLiteral(HOME_DROPBOX_APP_KEY));
 #endif
 #ifdef HOME_GOOGLE_DRIVE
@@ -370,7 +381,7 @@ public:
 #endif
         if (cloudAvailable()) {
             while (launchArgs.size()<8) launchArgs.append(QString());
-            launchArgs.append(QStringLiteral("personal-openai"));
+            launchArgs.append(deviceCloud() ? QStringLiteral("device-openai") : QStringLiteral("personal-openai"));
         }
         child.start(node,launchArgs);
 #else
@@ -388,10 +399,17 @@ public:
         return child.write(bytes)==bytes.size();
     }
     bool cloudAvailable() const {
-#if defined(HOME_SERVICE) && !defined(HOME_DEVICE)
+#ifdef HOME_SERVICE
         const auto args=QCoreApplication::arguments();
         return !args.contains("--ai-off") && !args.contains("--ai-local-only") &&
                !args.contains("--files-check") && !args.contains("--home-files-check");
+#else
+        return false;
+#endif
+    }
+    bool deviceCloud() const {
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE)
+        return cloudAvailable();
 #else
         return false;
 #endif
@@ -419,6 +437,8 @@ public:
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
         const QString op=packet.value("op").toString();
+        if (deviceCloud() && (op=="accounts" || packet.value("provider")=="chatgpt" ||
+                              packet.contains("registrationId") || packet.value("createFiles").toBool())) return false;
         if (op=="connect" || op=="off" || op=="models") {
             connectionRequest=packet.value("id").toInt();
             if (op=="off" || op=="models") setModelConnected(false);
@@ -447,6 +467,14 @@ public:
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
+        if (op=="submitDropbox") {
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(HOME_DROPBOX_APP_KEY)
+            // Authorization codes travel only over the private Files pipe.
+            if (!requireProfile || expectedProfile.isEmpty() || request.value("browser").toBool()) return false;
+#else
+            return false;
+#endif
+        }
         if (importing && op!="read" && op!="preview" && op!="edit") return false;
         request.remove("mediaSlot");
         if (op=="preview" && request.value("contentOnly").toBool()) {

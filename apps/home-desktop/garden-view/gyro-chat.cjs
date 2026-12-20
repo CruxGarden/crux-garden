@@ -113,7 +113,12 @@ function chatSession(
 ) {
   // Only Qt receives these choices. Model output, prompts, saved history
   // and network clients cannot mint or execute a file action.
-  let offer, tagDraft, noteDraft;
+  let offer, tagDraft, noteDraft, proposed;
+  const device = cloud?.device === true;
+  let deviceDeadline = 0;
+  const extendDevice = () => {
+    deviceDeadline = performance.now() + 300000;
+  };
   let active,
     closed = false,
     selection;
@@ -151,7 +156,74 @@ function chatSession(
     tagDraft = undefined;
     const prior = offer;
     offer = undefined;
+    const previousPlan = proposed;
+    proposed = undefined;
     valid(job);
+    if (device && selection?.cloud) {
+      if (performance.now() >= deviceDeadline) {
+        const old = selection;
+        selection = undefined;
+        await old.cloud.disconnect();
+        throw new Notice('Device session ended. Reconnect to use cloud AI.');
+      }
+      extendDevice();
+    }
+    if (op === 'proposeAction' || op === 'confirmAction') {
+      check(
+        selection?.model,
+        'Choose a model before asking Gyro to manage Files.',
+      );
+      const approve = op === 'confirmAction';
+      const intent = approve
+        ? previousPlan?.intent
+        : require('./gyro-intent.cjs').parseIntent(packet.text);
+      if (approve)
+        check(
+          previousPlan &&
+            packet.confirm === true &&
+            previousPlan.token === packet.token &&
+            performance.now() < previousPlan.until,
+          'This request expired. Ask Gyro again.',
+        );
+      check(intent, 'Use a single action and put the exact title in quotes.');
+      if (intent.action === 'navigate') {
+        if (!intent.name) return { destination: intent.target };
+        return serial(async () => {
+          const hit = await files.locate(intent.name);
+          valid(job);
+          check(hit, 'Allow Search in Files and finish any import first.');
+          check(!hit.error, hit.error);
+          return { destination: 'atlas', focusId: hit.focusId };
+        });
+      }
+      return serial(async () => {
+        const plan = await files.plan(intent);
+        valid(job);
+        check(
+          plan,
+          'Allow Search and drafts in Files and finish any import first.',
+        );
+        check(!plan.error, plan.error);
+        if (!approve) {
+          const token = randomUUID();
+          proposed = { intent, token, until: performance.now() + 60000, plan };
+          return { proposal: { ...plan.review, token } };
+        }
+        check(
+          performance.now() < previousPlan.until &&
+            JSON.stringify(plan) === JSON.stringify(previousPlan.plan),
+          'Files changed. Review a fresh request.',
+        );
+        check(
+          await files.perform(plan, () => {
+            valid(job);
+            job.committing = true;
+          }),
+          'Could not make this change. Check Files and try again.',
+        );
+        return { fileChanged: true };
+      });
+    }
     if (op === 'draftReply') {
       check(
         selection?.model &&
@@ -327,13 +399,26 @@ function chatSession(
       return { reader: result };
     }
     if (op === 'accounts') {
-      check(cloud, 'Online AI is unavailable on this Home.');
+      check(
+        cloud && !device,
+        'Personal accounts are unavailable on this Home.',
+      );
       return { accounts: await serial(() => store.accounts.list()) };
     }
     if (op === 'models') {
       check(!selection?.cloud, 'Disconnect before changing providers.');
       selection = undefined;
       if (provider === 'chatgpt' || provider === 'openai') {
+        if (device)
+          check(
+            provider === 'openai' &&
+              packet.confirmDevice === true &&
+              typeof packet.apiKey === 'string' &&
+              /^sk-proj-[a-zA-Z0-9_-]{12,760}$/.test(packet.apiKey) &&
+              packet.registrationId === undefined &&
+              packet.another === undefined,
+            'Review this device and use a dedicated project API key.',
+          );
         check(
           cloud && packet.confirm === true,
           'Confirm a personal OpenAI connection on a private desktop.',
@@ -357,6 +442,7 @@ function chatSession(
             models: session.display.models,
             shared: new Map(),
           };
+          if (device) extendDevice();
           return session.display;
         } catch (error) {
           valid(job);
@@ -490,7 +576,10 @@ function chatSession(
     const createFiles = packet.createFiles === true;
     if (createFiles) {
       check(
-        selected.cloud && provider === 'openai' && packet.confirm === true,
+        !device &&
+          selected.cloud &&
+          provider === 'openai' &&
+          packet.confirm === true,
         'Choose OpenAI API billing to create files.',
       );
       check(
@@ -499,6 +588,12 @@ function chatSession(
       );
     }
     if (selected.cloud) {
+      if (device)
+        check(
+          packet.confirmDevice === true &&
+            (!topicId || packet.shareHistory === true),
+          'Review this message and any recent conversation before sending.',
+        );
       check(packet.confirm === true, 'Confirm sending this message to OpenAI.');
       if (topicId)
         check(
@@ -602,7 +697,16 @@ function chatSession(
       if (packet.op === 'off' || !active || active.id === packet.target) {
         offer = undefined;
         tagDraft = undefined;
-        noteDraft = undefined;
+        proposed = undefined;
+        if (
+          device &&
+          selection?.cloud &&
+          packet.op === 'off' &&
+          packet.keepNote === true &&
+          noteDraft
+        )
+          noteDraft.afterDisconnect = true;
+        else noteDraft = undefined;
       }
       const leaving = packet.op === 'off' ? selection?.cloud : undefined;
       if (packet.op === 'off') selection = undefined;
@@ -642,7 +746,7 @@ function chatSession(
       noteDraft = undefined;
       if (
         !closed &&
-        selection?.model &&
+        (selection?.model || draft?.afterDisconnect) &&
         allowed() &&
         draft?.intent === intent &&
         performance.now() < draft.expires

@@ -16,7 +16,24 @@ Item {
     property string operation: ""
     property bool confirming: false
     readonly property bool cloudAvailable: !disabledByHost && !!fileSession?.cloudAvailable
+    readonly property bool deviceCloud: cloudAvailable && !!fileSession?.deviceCloud
     readonly property bool cloud: provider==="chatgpt" || provider==="openai"
+    readonly property bool deviceSession: deviceCloud && cloud
+    readonly property bool inGyro: !!host.engaged
+    property bool openingNote:false
+    onInGyroChanged:if (!inGyro && deviceSession && !openingNote) disconnectModel()
+    onDeviceSessionChanged: {
+        if (deviceSession) deviceIdle.restart()
+        else deviceIdle.stop()
+    }
+    Timer {
+        id:deviceIdle; objectName:"gyroDeviceIdle"
+        interval:5*60*1000
+        onTriggered:if (chat.deviceSession) {
+            chat.disconnectModel()
+            chat.warning="Project key disconnected after five minutes without a request."
+        }
+    }
     readonly property bool active: !!modelId && host.linked && !disabledByHost &&
         (cloud ? cloudAvailable && !!fileSession?.cloudModel : !!fileSession?.localModel)
     property string account:""
@@ -32,7 +49,7 @@ Item {
     readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
-    readonly property bool choosing: sheet.visible || search.visible
+    readonly property bool choosing: sheet.visible || search.visible || review.visible
     readonly property bool streaming: busy && operation==="send"
     readonly property bool disabledByHost: host.args.includes("--ai-off")
     property string question: ""
@@ -51,10 +68,12 @@ Item {
         }
         operation=packet.op
         pending=packet.id
+        if (deviceSession) deviceIdle.restart()
         return true
     }
     function reviewCloud(name) {
         if (!cloudAvailable || busy || active || !["chatgpt","openai"].includes(name)) return
+        if (deviceCloud && (name!=="openai" || !inGyro)) return
         choices=[]
         modelNames=[]
         warning=""
@@ -72,6 +91,14 @@ Item {
             packet.apiKey=apiKey.text.trim()
             apiKey.text=""
             if (!packet.apiKey) return
+            if (deviceCloud) {
+                if (!inGyro) return
+                if (!packet.apiKey.startsWith("sk-proj-")) {
+                    warning="Use a separate OpenAI project key starting with sk-proj-."
+                    return
+                }
+                packet.confirmDevice=true
+            }
         } else if (another) packet.another=true
         else if (accounts[registration]) packet.registrationId=accounts[registration].id
         account=""
@@ -103,7 +130,7 @@ Item {
     }
     // An answer can offer downloads, never an instruction to open or save
     // anything. Keep both consent and file handles out of saved chat history.
-    readonly property bool apiSession:active && provider==="openai"
+    readonly property bool apiSession:active && provider==="openai" && !deviceCloud
     readonly property string topicKey:(host.topic?.id || "")+"/"+(host.topic?.revision || "")
     readonly property bool completed:!!host.topic?.id && !!host.topic.revision &&
         host.topic.turns?.length>=2 && host.topic.turns.length%2===0
@@ -179,7 +206,7 @@ Item {
         if (!active || busy || sharing) return
         const create=apiSession && createNext
         createNext=false
-        if (cloud && item.id && sharedTopics[item.id]!==item.revision) {
+        if (deviceSession || (cloud && item.id && sharedTopics[item.id]!==item.revision)) {
             sharing={id:item.id,revision:item.revision,name:item.name,text:text,create:create}
             warning=""
             sheet.open()
@@ -196,15 +223,17 @@ Item {
         }
         sharing=null
         sheet.close()
-        if (asNew) host.startCloudTopic()
-        sendMessage(host.topic,draft.text,!asNew,draft.create)
+        if (asNew && draft.id) host.startCloudTopic()
+        sendMessage(host.topic,draft.text,!asNew && !!draft.id,draft.create,deviceSession)
     }
-    function sendMessage(item,text,share=false,create=false) {
+    function sendMessage(item,text,share=false,create=false,confirmedDevice=false) {
+        if (deviceSession && (!inGyro || !confirmedDevice)) return
         const title=item.name==="New conversation" ? text.slice(0,48).replace(/[\r\n\t]/g," ") : item.name
         const packet={op:"send",provider:provider,model:modelId,topicId:item.id || "",
                       name:title,revision:item.revision,prompt:text}
         if (cloud) {
             packet.confirm=true
+            if (deviceSession) packet.confirmDevice=true
             if (share) packet.shareHistory=true
         }
         if (create && apiSession) packet.createFiles=true
@@ -224,10 +253,12 @@ Item {
     function cancel() {
         if (busy) fileSession.chat({id:++serial,op:"cancel",target:pending})
     }
-    function releaseModel() {
+    function releaseModel(keepNote=false) {
         if (busy) cancel()
         disconnectId=++serial
-        fileSession.chat({id:disconnectId,op:"off"})
+        const packet={id:disconnectId,op:"off"}
+        if (deviceSession && keepNote) packet.keepNote=true
+        fileSession.chat(packet)
         reset()
     }
     function disconnectModel() {
@@ -239,6 +270,7 @@ Item {
         clearOutputs()
         requestedFiles=false
         search.close()
+        review.close()
         paint.stop()
         pending=0
         operation=""
@@ -282,6 +314,25 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
+        if (previous==="proposeAction" || previous==="confirmAction") {
+            if (!host.engaged || !active) return
+            if (packet.destination) {
+                host.clearInput()
+                const area=packet.destination
+                const tab=["home","library","apps"].indexOf(area)
+                host.leave()
+                if (area==="atlas") host.openMap(false,packet.focusId || "",!!packet.focusId)
+                else if (tab>=0) host.showSection(tab)
+                else if (["settings","files","migrate","photos","music","films","books","calendar"].includes(area)) host.visitView(area)
+                return
+            }
+            proposal=packet.proposal || null
+            actionStatus=packet.error || (packet.fileChanged ? "Change saved. You can undo it in Files." : "")
+            if (previous==="proposeAction" && proposal) host.clearInput()
+            if (previous==="confirmAction") decline.forceActiveFocus(Qt.TabFocusReason)
+            if (previous==="proposeAction") review.open()
+            return
+        }
         if (previous==="findFiles" || previous==="openFile") { filesReply(packet); return }
         if (previous==="exportReply") {
             if (!exportExtension || !active || !host.engaged) return
@@ -303,8 +354,14 @@ Item {
             } else if (previous==="draftReply" && sheet.visible && !sheet.exit.running &&
                        typeof packet.draftIntent==="string" && packet.draftIntent) {
                 sheet.close()
-                host.leave()
-                host.visitView("files",packet.draftIntent)
+                openingNote=deviceSession
+                try {
+                    host.leave()
+                    host.visitView("files",packet.draftIntent)
+                } finally {
+                    if (openingNote) releaseModel(true)
+                    openingNote=false
+                }
             }
             return
         }
@@ -359,7 +416,27 @@ Item {
     property string searchNotice: ""
     property int offerId: 0
     readonly property bool fileOperation: operation==="findFiles" || operation==="openFile"
+    property var proposal:null
+    property string actionStatus:""
+    readonly property bool changingFiles:busy && operation==="confirmAction"
     function offerSearch(line) {
+        // Only intercept the person's own input. A failed local command never
+        // falls back to sending a private filename to the selected provider.
+        const words=line.replace(/\s+/g," ").trim().replace(/^\s*(?:gyro,?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"")
+        if (/^(?:(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(?:atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar)|(?:go|take me) home)[.?!]?$/i.test(words) ||
+            /^(?:show(?: me)?|locate) .+ in atlas[.?!]?$/i.test(words) ||
+            /^(?:rename|move|trash|restore|tag|untag|delete|remove|erase|purge|duplicate|copy|edit|replace|star|unstar|(?:create|make|new) (?:a )?(?:new )?(?:note|folder))\b/i.test(words)) {
+            if (!request({op:"proposeAction",text:line})) {
+                actionStatus=warning || "Reconnect to Home to review this request."
+                review.open()
+            }
+            return true
+        }
+        if (/^(?:create garden |find )/i.test(words)) {
+            host.leave()
+            host.visitView("files",words)
+            return true
+        }
         const match=/^(?:(?:can|could|would) you |please )?(?:find|locate|open|show me|look for|search for) (?:me )?(?:(?:my|the|a) )?(?:file|note|document|photo|song|video)(?: named| called)? (.+?)\??$/i.exec(line)
                  || /^(?:(?:can|could|would) you |please )?open (?:my |the )?(.+?)\??$/i.exec(line)
         if (!match) return false
@@ -419,8 +496,80 @@ Item {
         function onEngagedChanged() {
             if (!chat.host.engaged) {
                 chat.createNext=false
+                review.close()
                 search.close()
                 sheet.close()
+            }
+        }
+    }
+    C.Popup {
+        id:review; objectName:"gyroActionReview"
+        parent:chat.parent
+        width:480; height:Math.min(430,details.implicitHeight+124)
+        x:(parent.width-width)/2; y:(parent.height-height)/2
+        padding:24; modal:true; focus:true
+        closePolicy:chat.changingFiles ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
+        enter:RouteTransition { entering:true; instant:systemStill }
+        exit:RouteTransition { entering:false; instant:systemStill }
+        background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        readonly property var item:chat.proposal
+        readonly property string label:({rename:"Rename",tag:"Add tag",untag:"Remove tag",newFolder:"Create folder",
+            newNote:"Create note",editNote:"Replace note text",duplicate:"Copy",star:"Add favorite",unstar:"Remove favorite",trash:"Move to Trash",restore:"Restore",move:"Move"})[item?.action] || "Files"
+        // Let remote and keyboard users inspect the full request before approving.
+        function scrollDetails(step) {
+            scroll.contentY=Math.max(0,Math.min(scroll.contentHeight-scroll.height,scroll.contentY+step*scroll.height*0.8))
+        }
+        onOpened:{ scroll.contentY=0; decline.forceActiveFocus(Qt.TabFocusReason) }
+        onAboutToHide:{
+            if (item && !chat.busy) fileSession.chat({id:++chat.serial,op:"cancel",target:0})
+        }
+        onClosed:{ chat.proposal=null; chat.actionStatus="" }
+        contentItem:Item {
+            Flickable {
+                id:scroll; width:parent.width; height:parent.height-62
+                clip:true; contentHeight:details.implicitHeight; boundsBehavior:Flickable.StopAtBounds
+                C.ScrollBar.vertical:C.ScrollBar {}
+                Column {
+                    id:details; width:parent.width-12; spacing:10
+                    Note { text:review.label; color:chat.host.ink; font.pixelSize:chat.host.sky.topicTitle }
+                    Note {
+                        visible:!!review.item; wrapMode:Text.WrapAnywhere
+                        text:review.item ? "“"+review.item.name+"” in “"+review.item.folder+"”" : ""
+                    }
+                    Note {
+                        visible:!!review.item?.value; color:chat.host.ink; wrapMode:Text.WrapAnywhere
+                        text:!review.item?.value ? "" : ["tag","untag"].includes(review.item.action) ? "#"+review.item.value :
+                            review.item.action==="rename" ? "New name · "+review.item.value :
+                            ["move","duplicate"].includes(review.item.action) ? "To “"+review.item.value+"” in “"+review.item.destinationParent+"”" : review.item.value
+                    }
+                    Note { visible:!!review.item; text:review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
+                        review.item?.garden && review.item.action==="duplicate" ? "This copies the folder and its contents." :
+                        review.item?.garden && review.item.action==="trash" ?
+                        "This moves the folder and its contents to Trash." : "Only this Home will make the change." }
+                    Note { visible:!!chat.actionStatus; text:chat.actionStatus; objectName:"gyroActionStatus" }
+                }
+            }
+            Row {
+                anchors.bottom:parent.bottom; width:parent.width; spacing:10
+                Choice {
+                    id:decline; objectName:"gyroActionCancel"
+                    Keys.onDownPressed:review.scrollDetails(1)
+                    Keys.onUpPressed:review.scrollDetails(-1)
+                    text:review.item ? "Cancel" : "Back to Gyro"
+                    width:review.item ? 180 : parent.width; enabled:!chat.busy
+                    KeyNavigation.right:applyAction.visible ? applyAction : null
+                    onClicked:review.close()
+                }
+                Choice {
+                    id:applyAction; objectName:"gyroActionConfirm"; visible:!!review.item
+                    Keys.onDownPressed:review.scrollDetails(1)
+                    Keys.onUpPressed:review.scrollDetails(-1)
+                    width:parent.width-decline.width-parent.spacing
+                    text:chat.changingFiles ? "Saving…" : review.label
+                    enabled:!chat.busy && !!review.item
+                    KeyNavigation.left:decline
+                    onClicked:chat.request({op:"confirmAction",token:review.item.token,confirm:true})
+                }
             }
         }
     }
@@ -646,7 +795,8 @@ Item {
                     text:body.exporting ? (chat.exportedName ? "Saved to Library" :
                         chat.exportExtension===".pdf" ? "Save as PDF" : "Save as PowerPoint") :
                         chat.reviewingFiles ? "Files from this answer" :
-                        chat.sharing ? "Share this conversation?" : chat.confirming ? "Delete this conversation?" :
+                        chat.sharing ? (chat.deviceSession ? "Send to OpenAI?" : "Share this conversation?") :
+                        chat.confirming ? "Delete this conversation?" :
                         chat.welcome ? "You’re using your ChatGPT plan" :
                         chat.cloud ? chat.providerName : chat.cloudAvailable && body.start ? "Connect AI" : "Local AI"
                 }
@@ -655,6 +805,9 @@ Item {
                     visible:!!text
                     text:body.exporting ? "" : chat.reviewingFiles ? (chat.generatedFiles.length ?
                         "Choose files to download to Library. Each file can be up to 128 MiB. Review them before sending another message or changing conversations." : "") :
+                        chat.sharing && chat.deviceSession ? "“"+chat.sharing.text+"”\n\n"+
+                        (chat.sharing.id ? "Include recent messages from “"+chat.sharing.name+"” or send just this message as a new conversation. " : "")+
+                        "OpenAI bills this project. Anyone using this Home profile can read the saved chat." :
                         chat.sharing ? "Send your message and recent messages from “"+chat.sharing.name+
                         "” directly to OpenAI? This choice lasts for this conversation and session." :
                         chat.confirming ? chat.host.topic.name : body.manage ?
@@ -673,26 +826,32 @@ Item {
                 }
                 Column {
                     width:parent.width; spacing:8; visible:body.start && chat.cloudAvailable
-                    Note { text:"Personal accounts · Private computers only" }
+                    Note { text:chat.deviceCloud ? "Shared device · Optional paid API" : "Personal accounts · Private computers only" }
                     Row {
                         spacing:8
                         Choice {
                             objectName:"gyroChatGPT"; width:186; service:"chatgpt"; text:"ChatGPT plan"
+                            visible:!chat.deviceCloud
                             enabled:!chat.busy; onClicked:chat.reviewCloud("chatgpt")
                         }
                         Choice {
-                            objectName:"gyroOpenAIKey"; width:186; service:"openai"; text:"OpenAI API key"
+                            objectName:"gyroOpenAIKey"; width:chat.deviceCloud ? body.width : 186; service:"openai"
+                            text:chat.deviceCloud ? "Use OpenAI project key" : "OpenAI API key"
                             enabled:!chat.busy; onClicked:chat.reviewCloud("openai")
                         }
                     }
                 }
                 Note {
                     visible:body.review && !chat.welcome
-                    text:"Your messages and recent conversation go directly to OpenAI. Files stay here. Home saves chats on this computer. Use a private profile."
+                    text:chat.deviceCloud ?
+                        "Use a separate project key for this device. Anyone here can use it while connected. OpenAI bills the project for messages." :
+                        "Your messages and recent conversation go directly to OpenAI. Files stay here. Home saves chats on this computer. Use a private profile."
                 }
                 Note {
                     visible:body.review && !chat.welcome
-                    text:chat.provider==="chatgpt" ?
+                    text:chat.deviceCloud ?
+                        "Review each message and any recent history before sending to OpenAI. Files stay here. Anyone using this Home profile can read saved chats. The key stays in memory until you leave Gyro or go five minutes without a request." :
+                        chat.provider==="chatgpt" ?
                         "Your plan or credits cover eligible requests. Home remembers your registration and verified email. Sign in each session. Your ChatGPT history stays separate." :
                         "OpenAI bills API usage separately from ChatGPT. Your key is used only for this session."
                 }
@@ -700,17 +859,19 @@ Item {
                     id:apiKey; objectName:"gyroAPIKey"
                     visible:body.review && chat.provider==="openai"
                     width:parent.width; height:42; leftPadding:16; rightPadding:16
-                    placeholderText:"OpenAI API key"; placeholderTextColor:chat.host.mint
+                    placeholderText:chat.deviceCloud ? "Project key (sk-proj-…)" : "OpenAI API key"
+                    placeholderTextColor:chat.host.mint
                     font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
                     color:chat.host.ink; echoMode:TextInput.Password; passwordMaskDelay:0
                     inputMethodHints:Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
+                    onTextEdited:if (chat.deviceSession) deviceIdle.restart()
                     background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
                     onAccepted:chat.connectCloud()
                 }
                 Choice {
                     objectName:"gyroSubmitAPIKey"
                     visible:apiKey.visible; enabled:!!apiKey.text.trim()
-                    width:parent.width; text:"Use key for this session"
+                    width:parent.width; text:chat.deviceCloud ? "Connect project and list models" : "Use key for this session"
                     onClicked:chat.connectCloud()
                 }
                 Column {
@@ -769,11 +930,11 @@ Item {
                 }
                 Choice {
                     objectName:"gyroSendNew"; visible:!!chat.sharing
-                    width:parent.width; text:"Send as new conversation"
+                    width:parent.width; text:chat.sharing?.id ? "Send as new conversation" : "Send message to OpenAI"
                     onClicked:chat.confirmTopic(true)
                 }
                 Choice {
-                    objectName:"gyroShareTopic"; visible:!!chat.sharing
+                    objectName:"gyroShareTopic"; visible:!!chat.sharing?.id
                     width:parent.width; text:"Share recent messages and send"
                     onClicked:chat.confirmTopic(false)
                 }
@@ -912,7 +1073,7 @@ Item {
                 Choice {
                     objectName:"gyroDisconnect"
                     width:parent.width; visible:body.manage; enabled:!chat.busy
-                    text:chat.cloud?"Disconnect account":"Disconnect model"
+                    text:chat.deviceSession ? "Disconnect project key" : chat.cloud ? "Disconnect account" : "Disconnect model"
                     onClicked:chat.disconnectModel()
                 }
                 Choice {

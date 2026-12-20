@@ -65,7 +65,10 @@ async function fixture(t) {
       app = await startHome(runtime, root, {
         localInference,
         access: () => session.access,
-        personalOpenAI: enabled === 'native' ? true : enabled && { client },
+        personalOpenAI:
+          enabled === 'native'
+            ? true
+            : enabled && { client, device: enabled === 'device' },
       });
     },
     async choose(packet = plan) {
@@ -89,7 +92,7 @@ async function fixture(t) {
   return session;
 }
 
-test('only private desktops can enable cloud chat and explicit consent never enables Files tags or background inference', async (t) => {
+test('personal sign-in requires a private desktop and never enables Files tags or background inference', async (t) => {
   const f = await fixture(t);
   const { chat, client } = f;
   await f.restart(false);
@@ -143,6 +146,90 @@ test('only private desktops can enable cloud chat and explicit consent never ena
   assert.equal(client.revoke.mock.callCount(), 1);
   assert.ok((await chat(message)).error);
   assert.equal(f.localInference.streamChat.mock.callCount(), 0);
+});
+
+const project = {
+  ...key,
+  apiKey: 'sk-proj-test-ONLY-fixture-key',
+  confirmDevice: true,
+};
+const deviceMessage = {
+  ...message,
+  provider: 'openai',
+  confirmDevice: true,
+};
+
+test('a shared Home requires a project key and approval for each message and its history', async (t) => {
+  const f = await fixture(t);
+  const { chat, client } = f;
+  await f.restart('device');
+  for (const packet of [
+    { op: 'accounts' },
+    { ...project, provider: 'chatgpt' },
+    { ...project, registrationId: 'saved' },
+    { ...project, another: true },
+    { ...project, apiKey: key.apiKey },
+    { ...project, confirm: false },
+    { ...project, confirmDevice: false },
+  ])
+    assert.ok((await chat(packet)).error);
+  assert.equal(client.signIn.mock.callCount(), 0);
+  assert.equal(client.discoverModels.mock.callCount(), 0);
+  await f.choose(project);
+  for (const packet of [
+    { ...deviceMessage, confirm: false },
+    { ...deviceMessage, confirmDevice: false },
+    { ...deviceMessage, createFiles: true },
+  ])
+    assert.ok((await chat(packet)).error);
+  assert.equal(client.streamChat.mock.callCount(), 0);
+  const first = await chat(deviceMessage);
+  assert.deepEqual(first.topic.turns, [message.prompt, 'Iris']);
+  const again = { ...deviceMessage, ...ref(first.topic), prompt: 'When?' };
+  assert.ok((await chat(again)).error);
+  const approved = { ...again, shareHistory: true };
+  assert.ok((await chat({ ...approved, confirmDevice: false })).error);
+  assert.equal(client.streamChat.mock.callCount(), 1);
+  const second = await chat(approved);
+  assert.deepEqual(second.topic.turns, [...first.topic.turns, 'When?', 'Iris']);
+  assert.ok((await chat({ ...again, ...ref(second.topic) })).error);
+  const draft = await chat({
+    op: 'draftReply',
+    confirm: true,
+    ...ref(second.topic),
+  });
+  await chat({ ...end, keepNote: true });
+  const { revision } = await f.read();
+  assert.equal((await f.gyro(draft.draftIntent, revision)).description, 'Iris');
+  assert.ok((await f.gyro(draft.draftIntent, revision)).error);
+  assert.ok((await chat(deviceMessage)).error);
+  assert.equal(client.streamChat.mock.callCount(), 2);
+  assert.equal(f.localInference.streamChat.mock.callCount(), 0);
+  await f.restart('device');
+  assert.ok((await chat(deviceMessage)).error);
+  assert.deepEqual(await chat({ op: 'history' }), second);
+  for (const name of fs
+    .readdirSync(f.root)
+    .filter((n) => n.startsWith('files.db')))
+    assert.equal(
+      fs.readFileSync(join(f.root, name)).includes(project.apiKey),
+      false,
+    );
+});
+
+test('a device key expires after five idle minutes even without a UI disconnect', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  f.access = 'off';
+  assert.match((await f.chat(project)).error, /AI is off/);
+  assert.equal(f.client.discoverModels.mock.callCount(), 0);
+  f.access = 'drafts';
+  await f.choose(project);
+  const later = performance.now() + 300001;
+  t.mock.method(performance, 'now', () => later);
+  assert.match((await f.chat(deviceMessage)).error, /session ended/);
+  assert.ok((await f.chat(deviceMessage)).error);
+  assert.equal(f.client.streamChat.mock.callCount(), 0);
 });
 
 test('per-profile registration survives restart, holds no secrets and cannot silently change identity or workspace', async (t) => {

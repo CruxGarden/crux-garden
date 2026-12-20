@@ -82,16 +82,21 @@ if __name__ == '__main__':
     parser.add_argument('--reduce-motion', action='store_true')
     parser.add_argument('--lmstudio', action='store_true')
     parser.add_argument('--screenshots', action='store_true')
+    parser.add_argument('--actions', action='store_true', help='Review local Gyro changes and open Atlas')
     parser.add_argument('--review-import', action='store_true')
     parser.add_argument('--review-pages', action='store_true')
     parser.add_argument('--reply-files', action='store_true',
                         help='Export a sample answer to PDF and PowerPoint in the working directory')
     args = parser.parse_args()
+    if args.actions and (args.review_import or args.review_pages or args.reply_files):
+        parser.error('Run action checks separately from export and import checks')
     if args.reply_files and (args.review_import or args.review_pages):
         parser.error('Run the reply export separately from transfer review')
     if args.review_pages:
         args.review_import = True
     command = [args.executable, '--check-home-navigation', '--check-local-chat', '--silent']
+    if args.actions:
+        command.append('--check-gyro-actions')
     if args.reply_files:
         command.append('--check-reply-files')
     if args.review_import:

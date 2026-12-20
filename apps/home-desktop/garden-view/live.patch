@@ -370,7 +370,7 @@
          const line=composer.text.trim()
 -        if (!line) return
 +        if (!line || localChat.busy || localChat.choosing) return
-+        if (!showingDemo && !capture && /^(open files|(find|create note|create garden) .+)$/i.test(line)) {
++        if (!localChat.active && !showingDemo && !capture && /^(open files|(find|create note|create garden) .+)$/i.test(line)) {
 +            composer.clear()
 +            leave()
 +            if(linked) visitView("files",line)

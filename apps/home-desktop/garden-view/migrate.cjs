@@ -78,6 +78,28 @@ async function checkSource(root, file, reviewing = false) {
   }
 }
 
+// These are explicit local choices, never provider identities. Keep the same
+// receipt hash as a generic export of the exact same files.
+const downloadedFolders = new Map([
+  ['takeout', 'Google Photos Takeout'],
+  ['drive-export', 'Google Drive export'],
+  ['icloud-photos', 'iCloud Photos folder'],
+  ['icloud-drive', 'iCloud Drive folder'],
+]);
+const photoOriginal =
+  /\.(?:jpe?g|heic|heif|webp|png|gif|avif|tiff?|bmp|dng|raw|cr[23]|nef|arw|raf|orf|rw2|mov|mp4|m4v|avi|webm|mkv|mpg|mpeg|mts|m2ts|3gp|wmv)$/i;
+
+function checkDownloadName(name) {
+  if (/\.(?:icloud|download|crdownload|part|partial)$/i.test(name))
+    throw Error(
+      'Finish downloading all files to this device, then choose the folder again.',
+    );
+  if (/\.photoslibrary$/i.test(name))
+    throw Error(
+      'Export the originals from Photos and choose the exported folder.',
+    );
+}
+
 // Review one directory at a time. Collision keys are local to each parent.
 // Keep the archive and explicit selection limits in the shared engine intact.
 async function* walk(root, job, prefix = '', stable = false, monitor) {
@@ -90,6 +112,8 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
     monitor?.signal?.throwIfAborted();
     if (monitor && ++monitor.entries > 500000)
       throw Error('Too many entries to monitor.');
+    // An iCloud placeholder can be hidden even alongside visible files.
+    if (job.exportMode) checkDownloadName(part);
     if (part.startsWith('.')) {
       job.excluded++;
       continue;
@@ -107,6 +131,17 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
       if (count === (job.visited ?? job.count))
         job.empty = (job.empty || 0) + 1;
     } else if (stat.isFile()) {
+      // A nonempty file without resident blocks may still be cloud-only.
+      // Don't trigger a download by opening it during inventory.
+      if (
+        job.exportMode &&
+        process.platform !== 'win32' &&
+        stat.size > 0 &&
+        stat.blocks === 0
+      )
+        throw Error(
+          'A file may be offline. Save a local copy and choose the folder again.',
+        );
       monitor?.hash.update(
         JSON.stringify([
           name,
@@ -318,7 +353,10 @@ async function inspect(
   // Repeating an export needs no new slots. Bound the review by the
   // whole library, then enforce free slots before staging any new transfer.
   const combined = folder === 'parts';
-  const isExport = combined || folder === 'export';
+  const downloaded = downloadedFolders.has(folder);
+  const photos = folder === 'takeout' || folder === 'icloud-photos';
+  const driveExport = folder === 'drive-export';
+  const isExport = combined || folder === 'export' || downloaded;
   const checking = folder === 'incoming';
   const reviewLimit = isExport || checking ? capacity : limit;
   if (
@@ -370,6 +408,11 @@ async function inspect(
     names: [],
     length: 0,
   };
+  if (downloaded) {
+    for (const part of root.split(path.sep)) checkDownloadName(part);
+    job.exportMode = folder;
+  }
+  let foundMedia = false;
   let linkBudget = 8 * 1024 * 1024;
   const monitor =
     checking && !remote ? { hash: createHash('sha256'), entries: 0 } : null;
@@ -428,6 +471,41 @@ async function inspect(
         f.size > 256 * 1024 ** 3
       )
         throw Error('Choose files up to 256 GiB each.');
+      // ZIP files can be ordinary Drive originals. Only flag recognizable
+      // delivery archives at the top of a selected Drive folder.
+      if (
+        (photos && /\.(?:zip|tgz|tar|tar\.gz)$/i.test(f.path)) ||
+        (driveExport &&
+          /^(?:takeout|drive-download)-[^/]*\.(?:zip|tgz|tar\.gz)$/i.test(
+            f.path,
+          ))
+      )
+        throw Error(
+          'Extract the archives first. For multiple parts, use Choose split export.',
+        );
+      if (driveExport) {
+        if (/^archive_browser\.html$/i.test(f.path))
+          throw Error(
+            'Choose the Drive folder inside the extracted Takeout export.',
+          );
+        if (
+          /\.(?:gdoc|gsheet|gslides|gdraw|gform|gsite|gmap|gshortcut)$/i.test(
+            f.path,
+          )
+        )
+          throw Error(
+            'This folder contains a Drive link. Export the document from Google Drive and choose a folder of downloaded files.',
+          );
+      }
+      if (photos) {
+        if (photoOriginal.test(f.path)) {
+          if (!f.size)
+            throw Error(
+              'A photo or video is empty. Download the original and try again.',
+            );
+          foundMedia = true;
+        }
+      }
       reviewedBytes += f.size;
       if (!Number.isSafeInteger(reviewedBytes))
         throw Error('Source too large.');
@@ -554,6 +632,18 @@ async function inspect(
         job.watchStamp = monitor.hash.digest('hex');
       }
     }
+    if (photos && !foundMedia)
+      throw Error(
+        folder === 'takeout'
+          ? 'Choose the extracted Google Photos folder with photos or videos from Takeout.'
+          : 'Choose a folder with downloaded iCloud Photos originals.',
+      );
+    if (!job.count && driveExport)
+      throw Error('Choose the extracted Drive folder with downloaded files.');
+    if (!job.count && folder === 'icloud-drive')
+      throw Error(
+        'Download files from iCloud Drive before choosing this folder.',
+      );
     if (!job.count && !updates) throw Error('Choose at least one file.');
     if (batches?.count > 1) {
       job.batches = batches.count;
@@ -853,7 +943,7 @@ function receipt(scope, job, stopped = false, candidates) {
       : job.parts
         ? 'Split export'
         : job.receipt
-          ? 'Export folder'
+          ? (downloadedFolders.get(job.exportMode) ?? 'Export folder')
           : counts
             ? 'Folder check'
             : job.uploaded

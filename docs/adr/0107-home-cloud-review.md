@@ -53,6 +53,32 @@ reading more content. After a restart the user must reconnect to the same
 account to resume. This lets a review survive a restart without giving
 the app persistent access to the cloud account.
 
+## Dropbox on TV
+
+The December 20 device trial uses a developer-supplied public app key and a
+[Dropbox authorization code](https://docs.dropboxapi.com/dropbox-api/docs/oauth)
+with PKCE. The local service builds the authorization URL, keeps its verifier
+and sends the QR matrix to the initiating Qt screen. No external QR service,
+web callback, shared secret or refresh grant. Bind one submitted code to the
+current attempt. Forget it on submission, cancellation or expiry. Validate
+the provider account against the returned token before opening a reader.
+Reconnecting a paused review must still match its original account and
+namespace. Require review before download. Disable automatic checks for
+this device flow. A synthetic exchange proves the handling of the replies
+we simulated. Live registration, actual code entry and TV scanning are open.
+
+## Downloaded exports on TV
+
+The device can receive extracted Google Drive and Google Photos Takeout
+folders, iCloud Drive downloads and exported iCloud Photos originals. Keep
+the same deduplication and local receipt identity as a generic folder
+export. Reject known partial downloads, library packages and unconverted
+Drive shortcuts. A folder choice cannot grant cloud access. The existing
+desktop Drive scan needs read-only Drive access beyond the scopes listed in
+[Google's limited-input flow](https://developers.google.com/identity/protocols/oauth2/limited-input-device#allowedscopes).
+Keep any future companion grant separate from TV, browser and paired-client
+permissions. Never forward account tokens between these clients.
+
 ## Personal OneDrive on TV and desktop
 
 The December 20 trial extends the same review boundary to a TV without a

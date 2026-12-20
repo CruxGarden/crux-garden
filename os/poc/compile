@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$1"
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
+  -DHOME_DROPBOX_APP_KEY="${HOME_DROPBOX_APP_KEY:-}" \
   -DHOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID:-}"
 cmake --build out --target crux-home -j 4
 cmake --install out --prefix "$PWD/payload/usr"

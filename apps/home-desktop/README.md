@@ -154,7 +154,7 @@ Run the following checks against an isolated service. The installed executable a
 export HOME_RUNTIME="$out/kit/src/runtime"
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
 node --test tools/home-runtime/{home,browser}.test.cjs
-FILES_API="$HOME_RUNTIME" node --test apps/home-desktop/garden-view/file-owner.test.cjs
+FILES_API="$HOME_RUNTIME" node --test apps/home-desktop/garden-view/*.test.cjs
 ```
 
 Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
@@ -316,7 +316,7 @@ Columns lasts for the browsing session. Choosing Grid, List or Gallery again set
 ### Local Gyro chat
 
 1. Run a trusted local server with a model installed on this computer. Home connects to Ollama on `127.0.0.1:11434` or an LM Studio compatible server on `127.0.0.1:1234`. It does not install a model or start the server. For offline use, check that the server itself runs the model locally.
-2. Open Gyro, choose **Connect AI** (or **Connect local AI** on a device), choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
+2. Open Gyro, choose **Connect AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
 3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the model name to disconnect or confirm deletion of the selected conversation. Saved conversations remain on this Home across restarts. Choose a model again to continue one. Anyone with the same local profile can see that history.
 4. Choose **Find in Files**, or type “Could you open my note called Orchid?” and check the title Gyro picked out. Choose **Search**, then **Open** on the right result. **Back** returns to this conversation. For private searches, use the button. Only recognized phrases open the search dialog. Other questions go to the selected model.
 5. To classify one imported original, enable **Search and drafts** in [Gyro in Files](#gyro-in-files). Choose **Tags → Suggest tags with Gyro** on the file. The model receives its filename and saved tags only. Edit up to five suggestions and choose **Save** before searching Atlas with `#tag`. Cancel to leave the file unchanged.
@@ -327,9 +327,26 @@ Use `--ai-off` to block model discovery, chat access and suggestions for the ses
 
 To check a development install with **synthetic replies**, run `python3 apps/home-desktop/tests/local-chat.py "/path/to/executable"` on a machine with the Ollama port free. Use `--lmstudio` for the other protocol or `--reduce-motion` to check reduced motion. The fixture must bind first. The installed check also creates an isolated note and imports a generated photo, opens each through Gyro and checks Back and cleanup. Only the two chat questions should reach the model. Wait for previous test connections to close before repeating. For an **opt-in real inference check** with an already running trusted offline server, run the executable with `--check-home-navigation --check-local-chat --check-local-model=EXACT_MODEL_ID --silent`. Add `--check-lmstudio` for the compatible endpoint on port 1234. It uses a temporary profile and two synthetic questions about a blue iris and a pond. A model can answer differently. Check the transcript if the expected words are missing.
 
+### Manage Files through Gyro
+
+Connect a model and enable **Search and drafts** in Files for changes. Try these requests one at a time.
+
+- “Open Atlas”, “Open Migrate” or “Show Pond in Atlas”. A named jump opens a private view.
+- “New folder Pond”, “New note Iris: Look for the first flowers.” or “Edit note Iris: Two flowers opened.”
+- “Move Iris to Pond”, “Copy Iris to Archive”, “Rename Iris to Water lily” or “Star Iris”.
+- “Tag Iris with #spring”, “Remove tag #spring from Iris”, “Trash Iris” or “Restore Iris”.
+
+New items start in Library. Use an exact title and quote unusual names. Multiple matches require selection in Files. Editing replaces the whole Note, including a Note retained inside a converted folder. Confirm or cancel in the local review. After one minute or a change to the target, ask again. Use **Undo** in Files to reverse a change. Gyro interprets these commands locally. An ordinary chat message can still reach the selected provider. Model replies cannot run commands.
+
+Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands on a disposable profile. Keep the chosen port free.
+
 ### Connect Gyro to OpenAI
 
-Use a private desktop profile. The device session, paired devices and browser do not receive personal cloud access. The account choices are available in the free open-source desktop build with the Home service. Use `--ai-local-only` to hide and block online models, or `--ai-off` to disable all models.
+**Device trial.** In Gyro choose **Connect AI → Use OpenAI project key**. Only use a separate project key intended for this device. The prefix check cannot verify who owns the project. Anyone at the screen can use that connection while it is active. Project usage can incur charges. Approve each message and review whether to include recent history. Leaving Gyro or five minutes of inactivity ends the connection. The key stays in memory. Conversations remain in the current Home profile. Device mode excludes personal ChatGPT sign-in and hosted file tools. A keyboard is useful for setup. Real provider and household trials remain outstanding.
+
+**Desktop sign-in**
+
+Use a private desktop profile. The device session, paired devices and browser do not receive your personal desktop connection. The account choices are available in the free open-source desktop build with the Home service. Use `--ai-local-only` to hide and block online models, or `--ai-off` to disable all models.
 
 1. Open **Gyro → Connect AI**. Choose **ChatGPT plan** to use an [eligible ChatGPT plan](https://developers.openai.com/siwc/token-sharing-open-source). Choose a saved registration or add an account, then **Continue with ChatGPT**. Approve plan use in the system browser, return to Home and choose a model. Account sign-in alone cannot authorize inference. **Manage usage** opens ChatGPT settings.
 2. Alternatively choose **OpenAI API key** and enter your personal key into the masked field. API charges are separate. The list filters likely text models and the API decides which support chat. Home never switches accounts, providers or billing methods after an error.
@@ -529,6 +546,29 @@ schedules a download or sends file contents. After restart, reconnect the
 same source and model and verify the folder again. Cancelled or failed
 pages require a manual retry. Changes and conflicts stay under manual review.
 
+### Bring an export to Home
+
+In **Apps → Migrate**, use a folder already accessible on this computer. Extract any delivery archives first. Review the proposed copy and check **Transfer history** after importing. Source folders stay untouched.
+
+| Choice | Select |
+| --- | --- |
+| Google Drive export | The extracted Drive folder inside Takeout. Export Google documents to real files first. |
+| Google Photos Takeout | The extracted Google Photos folder with originals and any sidecars. |
+| iCloud Drive | A fully downloaded folder. Wait for outstanding downloads before starting. |
+| iCloud Photos | Exported originals in an ordinary folder outside the Photos library package. |
+
+These are one-time copies. They do not sign in or watch an account. Use **Choose split export** for multiple extracted parts. Make a local copy first if a placeholder is reported. Check storage and folder visibility on the target OS before relying on removable media.
+
+### Dropbox on TV
+
+Registered test builds use the public Dropbox application key supplied through `HOME_DROPBOX_APP_KEY` at compile time. No key hides this option. Use a developer registration for personal files with read-only account, metadata and content scopes. Never ship a user token or app secret.
+
+1. In **Migrate**, choose **Connect Dropbox**. Scan the QR code with a phone, check the Dropbox domain and review permissions. This permits reads across the personal Dropbox account.
+2. Enter the returned code on Home within five minutes. Cancel to discard the attempt.
+3. **Review Dropbox**, check the proposed batch and approve before downloading. When finished, disconnect. Reconnect the same account to resume a paused copy after quitting.
+
+The device session has no refresh grant or automatic checks. Tests used a simulated account. Production registration and physical scanning remain outstanding.
+
 ### Personal OneDrive on TV and desktop
 
 This experimental source is hidden by default. A build with the Home service
@@ -622,7 +662,7 @@ renames, moves and Trash stay intact. This checks a receipt, so use
 **A changed export copies the whole set again** if you confirm. Renaming
 the part folders counts as a change. Published builds use downloaded
 folders. The [Dropbox sign-in trial](../../docs/projects/home/import-readiness.md#dropbox-change-pages-in-an-isolated-home)
-is opt-in for configured desktop builds. It requires approval for each
+is opt-in for configured desktop builds. The [device trial](#dropbox-on-tv) has separate sign-in. It requires approval for each
 batch and reconnecting after quitting. Use **Previous** and **Next** to
 review affected paths. A moved file keeps its local name. If you put its
 folder in Trash, Migrate also skips replacements at its new Dropbox path.

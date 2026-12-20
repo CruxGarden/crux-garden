@@ -53,6 +53,7 @@ async function connectDropbox({
   request = postDropbox,
   now = Date.now,
   setupSignal,
+  expectedAccountId,
 }) {
   if (typeof clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(clientId))
     throw denied();
@@ -217,7 +218,10 @@ async function connectDropbox({
   async function account(checking = false) {
     const value = await rpc('users/get_current_account', null, checking);
     const key = personalIdentity(value);
-    if (identity && identity !== key) {
+    if (
+      (expectedAccountId && value.account_id !== expectedAccountId) ||
+      (identity && identity !== key)
+    ) {
       close();
       throw denied();
     }
@@ -234,6 +238,9 @@ async function connectDropbox({
   return {
     get closed() {
       return closed.aborted;
+    },
+    get expiresAt() {
+      return expires;
     },
     get retrySeconds() {
       return Math.max(0, Math.ceil((retryAt - now()) / 1000));
@@ -314,7 +321,11 @@ async function exchangeDropbox({
   verifier,
   redirect,
   signal,
+  device = false,
+  now,
 }) {
+  if (device && redirect !== undefined) throw denied();
+  signal.throwIfAborted();
   const url = api + 'oauth2/token';
   const result = await request(url, {
     method: 'POST',
@@ -328,7 +339,8 @@ async function exchangeDropbox({
       code,
       code_verifier: verifier,
       grant_type: 'authorization_code',
-      redirect_uri: redirect,
+      // A code shown by Dropbox is bound to the no-redirect flow.
+      ...(device ? {} : { redirect_uri: redirect }),
     }).toString(),
   });
   if (
@@ -341,6 +353,25 @@ async function exchangeDropbox({
   }
   const grant = await json(result, 65536);
   signal.throwIfAborted();
-  return connectDropbox({ clientId, request, grant, setupSignal: signal });
+  if (
+    device &&
+    (!grant ||
+      grant.error !== undefined ||
+      grant.refresh_token !== undefined ||
+      grant.id_token !== undefined ||
+      typeof grant.account_id !== 'string' ||
+      !/^dbid:[A-Za-z0-9_-]{1,512}$/.test(grant.account_id) ||
+      typeof grant.token_type !== 'string' ||
+      grant.expires_in > 86400)
+  )
+    throw denied();
+  return connectDropbox({
+    clientId,
+    request,
+    grant,
+    setupSignal: signal,
+    now,
+    expectedAccountId: device ? grant.account_id : undefined,
+  });
 }
 module.exports = { connectDropbox, exchangeDropbox, access };
