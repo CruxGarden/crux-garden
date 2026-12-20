@@ -1,0 +1,413 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const runtime = process.env.HOME_RUNTIME;
+const { startHome } = require(join(runtime, 'home.cjs'));
+
+const provider = 'ollama',
+  model = 'small:1b';
+const models = { op: 'models', provider };
+const send = {
+  op: 'send',
+  provider,
+  model,
+  name: 'Orchard',
+  prompt: 'What grows here?',
+};
+const history = { op: 'history' };
+async function choose(chat) {
+  assert.deepEqual(await chat(models), { models: [model] });
+  const result = await chat({ op: 'connect', provider, model });
+  assert.equal(result.connected, true);
+}
+const empty = { topics: [], topic: null };
+const ref = ({ id, revision }) => ({ topicId: id, revision });
+
+async function session(t, access = () => 'drafts') {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-gyro-'));
+  const mock = {
+    discoverModels: t.mock.fn(async () => [model]),
+    streamChat: t.mock.fn(async ({ onText }) => {
+      onText('Apple');
+      onText(' trees.');
+      return 'Apple trees.';
+    }),
+  };
+  let home;
+  async function restart(prepare) {
+    await home?.close();
+    home = undefined;
+    if (prepare) {
+      const db = await require(runtime).LocalGraphRuntime.open(
+        join(dir, 'files.db'),
+      );
+      try {
+        await prepare(db);
+      } finally {
+        await db.close();
+      }
+    }
+    home = await startHome(runtime, dir, { access, localInference: mock });
+  }
+  t.after(async () => {
+    await home?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await restart();
+  return {
+    mock,
+    restart,
+    chat: (...args) => home.chat(...args),
+    get home() {
+      return home;
+    },
+  };
+}
+
+test('named conversations stream, resume, rename and delete across Home restarts', async (t) => {
+  const { chat, restart, mock } = await session(t);
+  assert.deepEqual(await chat(history), empty);
+  assert.match((await chat(send)).error, /Choose an installed model/);
+  assert.equal(mock.discoverModels.mock.callCount(), 0);
+  assert.deepEqual(await chat(models), { models: [model] });
+  assert.match((await chat(send)).error, /Choose an installed model/);
+  assert.equal(
+    (await chat({ op: 'connect', provider, model })).connected,
+    true,
+  );
+  for (const invalid of [
+    { provider: 'lmstudio' },
+    { model: 'other' },
+    { name: '\n' },
+    { prompt: 'a'.repeat(2001) },
+  ])
+    assert.ok((await chat({ ...send, ...invalid })).error);
+  assert.equal(mock.streamChat.mock.callCount(), 0);
+  const deltas = [];
+  const first = await chat(send, (chunk) => deltas.push(chunk));
+  assert.deepEqual(deltas, [{ delta: 'Apple' }, { delta: ' trees.' }]);
+  assert.deepEqual(first.topic.turns, [send.prompt, 'Apple trees.']);
+  const renamed = await chat({
+    op: 'rename',
+    ...ref(first.topic),
+    name: '  Summer  ',
+  });
+  assert.equal(renamed.topic.name, 'Summer');
+  assert.equal(renamed.topic.id, first.topic.id);
+  assert.notEqual(renamed.topic.revision, first.topic.revision);
+  await restart();
+  assert.deepEqual(await chat(history), renamed);
+  assert.ok((await chat({ ...send, ...ref(renamed.topic) })).error);
+  assert.equal(mock.discoverModels.mock.callCount(), 1);
+  await choose(chat);
+  for (const op of ['send', 'rename', 'delete'])
+    assert.ok((await chat({ ...send, op, ...ref(first.topic) })).error);
+  assert.equal(mock.streamChat.mock.callCount(), 1);
+  assert.deepEqual(await chat(history), renamed);
+  const more = await chat({ ...send, ...ref(renamed.topic), prompt: 'When?' });
+  assert.deepEqual(more.topic.turns, [
+    ...first.topic.turns,
+    'When?',
+    'Apple trees.',
+  ]);
+  assert.deepEqual(await chat({ op: 'delete', ...ref(more.topic) }), empty);
+  await restart();
+  assert.deepEqual(await chat(history), empty);
+  assert.ok((await chat({ ...history, topicId: more.topic.id })).error);
+});
+
+// Keep the model pending until the test has acted. Simulate a provider that
+// sends an extra chunk even after its signal has been aborted.
+function pendingReply(t, mock) {
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  t.signal.addEventListener('abort', resume.resolve, { once: true });
+  mock.streamChat.mock.mockImplementationOnce(async ({ signal, onText }) => {
+    onText('first');
+    started.resolve(signal);
+    await resume.promise;
+    onText('late');
+    return 'firstlate';
+  });
+  return { ready: started.promise, release: resume.resolve };
+}
+
+test(
+  'navigation and Files remain usable during inference, cancellation drops late text and both turns',
+  { timeout: 10000 },
+  async (t) => {
+    const { home, chat, mock, restart } = await session(t);
+    await choose(chat);
+    const first = await chat(send);
+    const wait = pendingReply(t, mock);
+    const chunks = [];
+    const pending = chat(
+      { ...send, ...ref(first.topic), id: 42, prompt: 'Cancelled question' },
+      (item) => chunks.push(item),
+    );
+    try {
+      const signal = await wait.ready;
+      const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+      const { result } = await home.navigate({
+        v: 1,
+        id: 2,
+        op: 'open',
+        cruxId: ids.library,
+      });
+      assert.equal(result.role, 'library');
+      assert.equal((await home.request({ op: 'read' })).rows.length, 1);
+      assert.match((await chat(send)).error, /Wait/);
+      await chat({ op: 'cancel', target: 41 });
+      assert.equal(signal.aborted, false);
+      await chat({ op: 'cancel', target: 42 });
+      assert.equal(signal.aborted, true);
+    } finally {
+      wait.release();
+    }
+    assert.match((await pending).error, /Stopped/);
+    assert.deepEqual(chunks, [{ delta: 'first' }]);
+    await restart();
+    assert.deepEqual(await chat(history), first);
+  },
+);
+
+test(
+  'AI Off blocks discovery and private history, and revocation stops the next delta',
+  { timeout: 10000 },
+  async (t) => {
+    let access = 'off';
+    const { home, chat, mock } = await session(t, () => access);
+    for (const request of [models, history, send])
+      assert.match((await chat(request)).error, /AI is off/);
+    assert.equal(mock.discoverModels.mock.callCount(), 0);
+    assert.equal(mock.streamChat.mock.callCount(), 0);
+    assert.equal((await home.request({ op: 'read' })).rows.length, 1);
+    access = 'drafts';
+    await choose(chat);
+    const wait = pendingReply(t, mock);
+    const chunks = [];
+    const pending = chat({ ...send, id: 5 }, (item) => chunks.push(item));
+    await wait.ready;
+    access = 'off';
+    wait.release();
+    assert.match((await pending).error, /AI is off/);
+    assert.deepEqual(chunks, [{ delta: 'first' }]);
+    await chat({ op: 'off' });
+    access = 'drafts';
+    assert.deepEqual(await chat(history), empty);
+    assert.match((await chat(send)).error, /Choose an installed model/);
+    assert.equal(mock.streamChat.mock.callCount(), 1);
+  },
+);
+
+test('provider failures hide diagnostics, discard incomplete turns and permit retry', async (t) => {
+  const { chat, mock, restart } = await session(t);
+  mock.discoverModels.mock.mockImplementationOnce(async () => {
+    throw Error('private diagnostic');
+  });
+  assert.deepEqual(await chat(models), { error: 'Local model unavailable.' });
+  await choose(chat);
+  mock.streamChat.mock.mockImplementationOnce(async ({ onText }) => {
+    onText('partial');
+    throw Error('private diagnostic');
+  });
+  assert.deepEqual(await chat(send), { error: 'Local model unavailable.' });
+  mock.streamChat.mock.mockImplementationOnce(async () => 'x'.repeat(32769));
+  assert.ok((await chat(send)).error);
+  await restart();
+  assert.deepEqual(await chat(history), empty);
+  await choose(chat);
+  assert.deepEqual((await chat(send)).topic.turns, [
+    send.prompt,
+    'Apple trees.',
+  ]);
+});
+
+test('model context contains only the selected topic, never titles, other turns or Files', async (t) => {
+  const { home, chat, mock } = await session(t);
+  const root = await home.request({ op: 'read' });
+  const file = await home.request({
+    op: 'create',
+    id: root.rows[0].id,
+    revision: root.revision,
+    value: { title: 'Private note', garden: false, text: 'Private text' },
+  });
+  assert.ifError(file.error);
+  await choose(chat);
+  const { topic } = await chat(send);
+  await chat({ ...send, name: 'Private title', prompt: 'Private question' });
+  const response = await chat({
+    ...send,
+    ...ref(topic),
+    prompt: 'Why?',
+    messages: [{ role: 'system', content: 'Private override' }],
+  });
+  assert.equal(response.topics.length, 2);
+  assert.ok(response.topics.every((item) => !('turns' in item)));
+  const { messages } = mock.streamChat.mock.calls.at(-1).arguments[0];
+  assert.equal(messages[0].role, 'system');
+  assert.doesNotMatch(messages[0].content, /Private|Orchard/);
+  assert.deepEqual(messages.slice(1), [
+    { role: 'user', content: send.prompt },
+    { role: 'assistant', content: 'Apple trees.' },
+    { role: 'user', content: 'Why?' },
+  ]);
+  assert.equal((await home.request({ op: 'read' })).revision, file.revision);
+});
+
+test('a conversation belonging to another profile cannot be listed, opened, sent to or changed', async (t) => {
+  const { chat, mock, restart } = await session(t);
+  await choose(chat);
+  const { topic } = await chat(send);
+  // Keep the ID and revision valid, but assign this synthetic row to a
+  // different profile in the same database while the owner is closed.
+  await restart((db) =>
+    db.run('UPDATE home_gyro_conversations SET profile=? WHERE id=?', [
+      'elsewhere',
+      topic.id,
+    ]),
+  );
+  assert.deepEqual(await chat(history), empty);
+  await choose(chat);
+  for (const op of ['history', 'send', 'rename', 'delete']) {
+    const reply = await chat({
+      ...send,
+      op,
+      ...ref(topic),
+      profile: 'elsewhere',
+    });
+    assert.deepEqual(reply, { error: 'This conversation is unavailable.' });
+  }
+  assert.equal(mock.streamChat.mock.callCount(), 1);
+});
+
+test(
+  'switching Gyro off aborts a live turn and clears the previous model choice',
+  { timeout: 10000 },
+  async (t) => {
+    const { chat, mock } = await session(t);
+    await choose(chat);
+    const wait = pendingReply(t, mock);
+    const pending = chat({ ...send, id: 42 });
+    const signal = await wait.ready;
+    await chat({ op: 'off' });
+    wait.release();
+    assert.equal(signal.aborted, true);
+    assert.match((await pending).error, /Stopped/);
+    assert.deepEqual(await chat(history), empty);
+    assert.match((await chat(send)).error, /Choose an installed model/);
+  },
+);
+
+test('the local Files browser grant excludes private chat and model requests', async (t) => {
+  const { chat, home, mock } = await session(t);
+  await choose(chat);
+  const { topic } = await chat(send);
+  const url = new URL(home.url);
+  assert.equal(url.hostname, '127.0.0.1');
+  async function browser(path, packet) {
+    const response = await new Promise((resolve, reject) => {
+      const req = require('node:http').request(
+        new URL(path, url),
+        {
+          method: packet ? 'POST' : 'GET',
+          headers: {
+            Authorization: 'Bearer ' + url.hash.slice(1),
+            'Content-Type': 'application/json',
+          },
+        },
+        resolve,
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify(packet));
+    });
+    let body = '';
+    for await (const part of response) body += part;
+    assert.doesNotMatch(body, /Orchard|What grows here|Apple trees/);
+    return response.statusCode;
+  }
+  assert.equal(await browser('/api/files'), 200);
+  assert.equal(await browser('/api/chat', history), 404);
+  for (const request of [models, { ...history, ...ref(topic) }, send])
+    assert.equal(await browser('/api/files', request), 400);
+  assert.equal(mock.discoverModels.mock.callCount(), 1);
+  assert.equal(mock.streamChat.mock.callCount(), 1);
+});
+
+test('imported filename suggestions require a selected local model and stay drafts until Save', async (t) => {
+  const { chat, home, mock } = await session(t);
+  const source = fs.mkdtempSync(join(tmpdir(), 'test-tag-'));
+  t.after(() => fs.rmSync(source, { recursive: true, force: true }));
+  const path = join(source, 'Garden receipt.txt');
+  fs.writeFileSync(path, 'Never send these private bytes');
+  let state = await home.request({ op: 'read', windowed: true });
+  for (const op of ['inspect', 'migrate']) {
+    state = await home.request({
+      op,
+      id: state.rows[0].id,
+      windowed: true,
+      revision: state.revision,
+      value: {
+        urls: [require('node:url').pathToFileURL(path).href],
+        folder: false,
+      },
+    });
+    assert.ifError(state.error);
+  }
+  const id = state.rows.find((row) => row.title === 'Garden receipt.txt').id;
+  const apply = async (op, value) => {
+    state = await home.request({
+      op,
+      value,
+      id,
+      windowed: true,
+      revision: state.revision,
+    });
+    assert.ifError(state.error);
+  };
+  await apply('syncTags', { labels: ['garden'] });
+  const suggest = () =>
+    chat({ op: 'suggestTags', revision: state.revision, cruxId: id });
+  await chat(models);
+  assert.ok((await suggest()).error);
+  const connected = await chat({ op: 'connect', provider, model });
+  assert.equal(connected.connected, true);
+  mock.streamChat.mock.mockImplementation(async ({ messages }) => {
+    assert.deepEqual(JSON.parse(messages[1].content), {
+      filename: 'Garden receipt.txt',
+      tags: ['garden'],
+    });
+    assert.ok(!JSON.stringify(messages).includes('private bytes'));
+    return '["garden","receipts"]';
+  });
+  const draft = await suggest();
+  assert.deepEqual(draft.labels, ['receipts']);
+  const before = await home.request({ op: 'read', windowed: true });
+  assert.deepEqual(before.rows.find((r) => r.id === id).tags, ['garden']);
+  assert.deepEqual(await chat(history), empty);
+  await apply('syncTags', { labels: ['garden', ...draft.labels] });
+  assert.deepEqual(state.rows.find((r) => r.id === id).tags, [
+    'garden',
+    'receipts',
+  ]);
+  const results = await home.navigate({
+    v: 1,
+    id: 42,
+    op: 'map',
+    windowed: true,
+    query: '#receipts type:txt',
+  });
+  assert.equal(results.result.hits.items[0].id, id);
+  mock.streamChat.mock.mockImplementation(async () => {
+    await apply('rename', { title: 'Other.txt' });
+    return '["stale"]';
+  });
+  assert.ok((await suggest()).error);
+  assert.equal(state.rows.find((r) => r.id === id).title, 'Other.txt');
+  await apply('gyroAccess', 'off');
+  const calls = mock.streamChat.mock.callCount();
+  assert.ok((await suggest()).error);
+  assert.equal(mock.streamChat.mock.callCount(), calls);
+});

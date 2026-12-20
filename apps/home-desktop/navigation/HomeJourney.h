@@ -23,7 +23,10 @@
 // Advance the same transition clock even on headless builders without vsync.
 static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *window,
                                GardenNavigation &nav, FileSession &files) {
-    if (!window->isVisible() && QGuiApplication::platformName()=="offscreen") window->show();
+    // Device checks run before the normal fullscreen launch. Expose a window
+    // for captures too, so Retina grabs use the actual backing scale.
+    if (!window->isVisible() && (QGuiApplication::platformName()=="offscreen" ||
+        QCoreApplication::arguments().contains("--screenshots"))) window->show();
     auto view = engine.newQObject(window);
     auto call = [&](const char *name, QJSValueList args = {}) {
         auto value = view.property(name).callWithInstance(view, args);
@@ -57,6 +60,58 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+    if (QCoreApplication::arguments().contains("--check-local-chat")) {
+        // tests/local-chat.py starts the loopback fixture first. A real model
+        // requires an explicit matching local ID and synthetic prompts. This check
+        // always uses the disposable navigation profile, never personal data.
+        auto *chat=window->findChild<QObject *>("gyroChat");
+        auto *input=window->findChild<QObject *>("composer");
+        if (!chat || !input || !call("enter") || !call("changeView",{true})) return 221;
+        auto local=engine.newQObject(chat);
+        auto invoke=[&](const char *name,QJSValueList args={}) {
+            const auto value=local.property(name).callWithInstance(local,args);
+            if (value.isError()) qWarning() << value.toString();
+            return !value.isError();
+        };
+        auto finished=[&] {
+            return wait([&]{return !chat->property("busy").toBool();}) &&
+                   chat->property("warning").toString().isEmpty();
+        };
+        const auto options=QCoreApplication::arguments();
+        const auto prefix=QStringLiteral("--check-local-model=");
+        const auto explicitModel=options.filter(prefix);
+        const bool synthetic=explicitModel.isEmpty();
+        const auto model=synthetic ? QStringLiteral("crux-local-fixture:1") :
+            explicitModel.first().mid(prefix.size());
+        const auto provider=options.contains("--check-lmstudio") ?
+            QStringLiteral("lmstudio") : QStringLiteral("ollama");
+        auto connectModel=[&] {
+            auto *button=window->findChild<QObject *>("gyroModel");
+            auto *picker=window->findChild<QObject *>("gyroModelPicker");
+            if (!button || !picker || !QMetaObject::invokeMethod(button,"click") ||
+                !wait([&]{return picker->property("opened").toBool();}) ||
+                !invoke("discover",{provider}) || !finished() || model.isEmpty() ||
+                !local.property("choices").toVariant().toStringList().contains(model)) return false;
+            capture("LocalModels.png",20);
+            return invoke("choose",{model}) && finished() && chat->property("active").toBool()
+                && wait([&]{return !chat->property("choosing").toBool();});
+        };
+        if (!connectModel()) return 222;
+        input->setProperty("text",synthetic ? "Which flower?" :
+            "A blue iris grows beside my pond. What color is the iris? One word, please.");
+        if (!call("submitTurn") || !finished()) return 223;
+        const auto answer=window->property("focusReply").toString();
+        if (synthetic ? answer!="A blue iris." : !answer.contains("blue",Qt::CaseInsensitive)) return 223;
+        if (!invoke("disconnectModel") || !window->property("focusReply").toString().isEmpty()
+            || !connectModel() || window->property("focusReply")!=answer) return 224;
+        input->setProperty("text",synthetic ? "Where?" : "Where does it grow? A short sentence, please.");
+        if (!call("submitTurn") || !finished()) return 225;
+        const auto followUp=window->property("focusReply").toString();
+        if (synthetic ? followUp!="By the pond." : !followUp.contains("pond",Qt::CaseInsensitive)) return 225;
+        capture("LocalChat.png");
+        qInfo() << "Local Gyro chat, saved history and follow-up passed";
+        return 0;
+    }
     auto *trail=window->findChild<QQuickItem *>("gardenTrail");
     auto *locations=window->findChild<QObject *>("gardenLocations");
     auto *globe=window->findChild<QQuickItem *>("atlasButton");

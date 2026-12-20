@@ -86,7 +86,13 @@ Rectangle {
         if (value && !previewing) return
         expanded=value
         if (value) { if (fileMode) files.preview(current); reader.open() }
-        else { reader.close(); treeFocus.forceActiveFocus() }
+        else {
+            reader.close()
+            if (fileMode) {
+                files.clearReader()
+                files.focusOriginal()
+            } else treeFocus.forceActiveFocus()
+        }
     }
     property int hot: -1
     property int moving: -1
@@ -1213,7 +1219,7 @@ Rectangle {
         closePolicy:C.Popup.NoAutoClose
         background:Rectangle { color:win.sw[1] }
         contentItem:Item {
-            Artwork { anchors.fill:parent; corner:0 }
+            Artwork { visible:!mediaReader.active; anchors.fill:parent; corner:0 }
             Rectangle {
                 anchors.fill:parent
                 gradient:Gradient {
@@ -1221,7 +1227,17 @@ Rectangle {
                     GradientStop { position:1; color:win.sw[1] }
                 }
             }
-            Chip { x:30; y:28; text:"‹   Back"; onClicked:win.showCrux(false) }
+            Chip { visible:!mediaReader.active; x:30; y:28; text:"‹   Back"; onClicked:win.showCrux(false) }
+            Loader {
+                id:mediaReader
+                anchors.fill:parent
+                active:win.expanded && !!files.previewMedia
+                sourceComponent:HomeMedia {
+                    host:win
+                    media:files.previewMedia
+                    onBackRequested:win.showCrux(false)
+                }
+            }
             C.ScrollView {
                 id:noteReader
                 visible:fileMode && files.previewText!==null
@@ -1241,7 +1257,7 @@ Rectangle {
                 }
             }
             Column {
-                visible:!noteReader.visible
+                visible:!noteReader.visible && !mediaReader.active
                 x:win.width*.082; y:win.height-height-win.height*.1; spacing:9
                 Label { text:win.rows[win.current].type || ""; color:win.mood.secondary; font.pixelSize:19 }
                 Label { text:win.rows[win.current].title; font.pixelSize:Math.min(66,Math.max(win.mood.type.topicTitle,win.width*.055)); width:win.width*.83; elide:Text.ElideRight }

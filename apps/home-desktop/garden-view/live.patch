@@ -249,16 +249,58 @@
 +        else if(naming.visible) naming.close()
          else if(menuOpen) deviceOverlay.item.cancel()
          else if (customizing) customizing=false
-@@ -582,6 +637,6 @@
-         clearInput()
+@@ -583,5 +638,5 @@
      }
--    readonly property bool rememberChats: !gardenNav && args.includes("--remember-chats") && !capture &&
+     readonly property bool rememberChats: !gardenNav && args.includes("--remember-chats") && !capture &&
 -        !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !chatTour && !chatPreview && !voicePreview
-+    readonly property bool rememberChats: args.includes("--remember-chats") && !capture &&
 +        !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !args.includes("--check-home-navigation") && !chatTour && !chatPreview && !voicePreview
      property var topics: sampleTopics
      readonly property var sampleTopics: [
-@@ -618,6 +673,6 @@
+@@ -609,5 +664,42 @@
+     ]
+     property int topicIndex: 0
+-    readonly property var topic: topics[topicIndex]
++    readonly property var topic: topics[topicIndex] || topics[0]
++    function resetChat(demo) {
++        clearInput()
++        historyOpen=false
++        topicIndex=0
++        topics=demo ? sampleTopics : [{name:"New conversation",turns:[]}]
++        historyCursor=0
++        positions={}
++        drafts={}
++        composer.clear()
++        finder.clear()
++        focusReply=""
++    }
++    function showPartial(turns) {
++        const list=topics.slice()
++        list[topicIndex]=Object.assign({},topic,{turns:turns})
++        topics=list
++        focusReply=turns.length ? turns[turns.length-1] : ""
++        Qt.callLater(()=>logView.contentY=logView.endY)
++    }
++    function acceptChat(packet,operation) {
++        const current=packet.topic
++        if (!current) { resetChat(false); return }
++        const list=packet.topics.map(t=>t.id===current.id ? current : {id:t.id,name:t.name,revision:t.revision,turns:[]})
++        const index=list.findIndex(t=>t.id===current.id)
++        if(index<0) return
++        topics=list
++        topicIndex=index
++        historyCursor=index
++        if(operation!=="rename") composer.text=drafts[current.id] || ""
++        if(operation==="send") {
++            delete drafts[current.id]
++            composer.clear()
++        }
++        showHistory(false)
++        focusReply=topic.turns.length ? topic.turns[topic.turns.length-1] : ""
++        Qt.callLater(()=>logView.contentY=logView.endY)
++    }
+     property bool historyOpen: args.includes("--history")
+     property real historyTime: historyOpen ? 1 : 0
+@@ -618,6 +710,6 @@
          historyList.positionViewAtIndex(historyCursor,ListView.Contain)
      }
 -    Shortcut { sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.historyOpen && !win.editingText; onActivated: win.moveHistory(-1) }
@@ -267,9 +309,59 @@
 +    Shortcut { sequence: "Down"; enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && win.engaged && win.historyOpen && !win.editingText); onActivated: win.moveHistory(1) }
      function showHistory(show) {
          historyCursor=topicIndex
-@@ -713,4 +768,11 @@
+@@ -630,5 +722,5 @@
+     property real chatTime: chatPreview ? 1 : 0
+     readonly property real paper: ease(chatTime)
+-    readonly property bool editingText: naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
++    readonly property bool editingText: localChat.choosing || naming.visible || composer.activeFocus || titleField.activeFocus || finder.activeFocus
+     property bool renaming: false
+     property var positions: ({})
+@@ -671,4 +763,11 @@
+         if(n<0 || n>=topics.length || n===topicIndex) return
+         clearInput()
++        if (localChat.active) {
++            if (!localChat.busy) {
++                if (topic.id) drafts[topic.id]=composer.text
++                localChat.openTopic(topics[n])
++            }
++            return
++        }
+         drafts[topicIndex]=composer.text
+         positions[topicIndex]=logView.contentY
+@@ -685,4 +784,5 @@
+     }
+     function renameTopic() {
++        if(localChat.busy) return
+         clearInput()
+         renaming=true
+@@ -700,7 +800,21 @@
+         const title=titleField.text.trim()
+         clearInput()
+-        if(title) updateTopic(title,topic.turns)
++        if(title && localChat.active && topic.id) localChat.rename(topic,title)
++        else if(title) updateTopic(title,topic.turns)
+     }
+     function newTopic() {
++        if (localChat.busy || localChat.choosing) return
++        if (localChat.active) {
++            if (topic.id) {
++                drafts[topic.id]=composer.text
++                topics=[{name:"New conversation",turns:[]}].concat(topics)
++                topicIndex=0
++                composer.clear()
++                focusReply=""
++            }
++            showHistory(false)
++            renameTopic()
++            return
++        }
+         clearInput()
+         finder.text=""
+@@ -712,5 +826,16 @@
+     function submitTurn() {
          const line=composer.text.trim()
-         if (!line) return
+-        if (!line) return
++        if (!line || localChat.busy || localChat.choosing) return
 +        if (!showingDemo && !capture && /^(open files|(find|create note|create garden) .+)$/i.test(line)) {
 +            composer.clear()
 +            leave()
@@ -277,9 +369,13 @@
 +            else openFiles(line)
 +            return
 +        }
++        if (localChat.active) {
++            localChat.send(topic,line)
++            return
++        }
          const title=topic.name==="New conversation" ? line.slice(0,48) : topic.name
          // The demo only responds to local keywords. Never send or execute text.
-@@ -751,13 +813,13 @@
+@@ -751,13 +876,13 @@
      }
      Shortcut {
 -        sequence: "Tab"; enabled: !win.menuOpen && win.engaged && !win.editingText
@@ -296,7 +392,20 @@
 +        sequence: "Ctrl+H"; enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && win.engaged && win.reading && !win.editingText)
          onActivated: win.showHistory(!win.historyOpen)
      }
-@@ -887,10 +949,10 @@
+@@ -808,4 +933,5 @@
+     }
+     function leave() {
++        if (localChat.busy) localChat.cancel()
+         micPreview=false
+         clearInput()
+@@ -821,5 +947,5 @@
+     readonly property real demoDay: smooth((demoTime-2)/12)*(1-smooth((demoTime-29)/12))
+     function playDemo() {
+-        if((linked && gardenNav.busy) || showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
++        if(localChat.busy || (linked && gardenNav.busy) || showingDemo || menuOpen || engaged || advance>0 || preview>=0 || systemStill || exploring ||
+            frozen || tour || weatherTour || layoutTour || appTour || tabTour || chatTour || carouselTour) return
+         customizing=false
+@@ -887,10 +1013,10 @@
      Shortcut {
          sequence: "F9"; autoRepeat: false
 -        enabled: !win.engaged && !win.menuOpen && !win.quiet
@@ -309,7 +418,7 @@
 +        enabled: !win.filesOpen && !win.mapOpen && (!television)
          onActivated: win.visibility===Window.FullScreen ? win.showNormal() : win.showFullScreen()
      }
-@@ -898,8 +960,19 @@
+@@ -898,8 +1024,19 @@
      onMeasuringChanged: if(!television) frameStats.measure(measuring)
      Shortcut {
 -        sequence: "F8"; autoRepeat: false; enabled: !television
@@ -330,7 +439,7 @@
 +        }
          if(showingDemo) demoTick(dt)
          chatTick(dt)
-@@ -914,6 +987,26 @@
+@@ -914,6 +1051,26 @@
      }
      readonly property real railInset: 60
 -    readonly property var tabs: ["Home","Library","Apps"]
@@ -359,7 +468,7 @@
 +    readonly property bool headerEnabled: !filesOpen && !mapOpen && preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
      property int activeTab: startTab
      property real highlightPosition: startTab
-@@ -921,17 +1014,185 @@
+@@ -921,17 +1078,185 @@
      readonly property real railHeight: 38
      readonly property real railWidth: 74
 -    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
@@ -552,7 +661,7 @@
 +        visible: filesPane.opacity<1 && atlas.opacity<1
          width: 960; height: 540
          anchors.centerIn: parent
-@@ -1280,5 +1540,6 @@
+@@ -1280,5 +1605,6 @@
      PlasmaProvider {
          id: board
 -        opacity: win.homeLevel*win.panelReveal
@@ -560,7 +669,7 @@
 +        transform: Translate { y: -win.sky.lift*win.cover }
          anchors.fill: parent
          sourceItem: vista
-@@ -1313,15 +1574,15 @@
+@@ -1313,15 +1639,15 @@
          anchors.fill: parent
          visible: !unframed
 -        // Only the moving selection has a frosted background in the header.
@@ -579,14 +688,14 @@
 +            model: win.linked ? [] : win.tabs
              delegate: Label {
                  required property int index
-@@ -1330,5 +1591,5 @@
+@@ -1330,5 +1656,5 @@
                  horizontalAlignment: Text.AlignHCenter
                  verticalAlignment: Text.AlignVCenter
 -                x: win.railInset+index*win.tabPitch
 +                x: win.tabStart+index*win.tabPitch
                  y: selection.y
                  width: selection.width; height: selection.height
-@@ -1528,10 +1789,10 @@
+@@ -1528,10 +1854,10 @@
                          required property int index
                          required property var modelData
 -                        readonly property int row: Math.floor(index/4)
@@ -601,7 +710,7 @@
 +                        x: win.appColumn(index)*width
                          y: row*height+win.sky.lift*(1-opacity)
                          Image {
-@@ -1656,8 +1917,7 @@
+@@ -1656,8 +1982,7 @@
          readonly property var page: win.linked ? gardenNav.page : ({})
          readonly property bool detail: !!page.cruxId
 -        readonly property int sampleIndex: page.item?.sample ?? -1
@@ -612,7 +721,7 @@
 +        transform: Translate { y: -win.sky.lift*win.cover }
          enabled: win.headerEnabled && !win.changingGarden && win.activeTab===1 && win.shelfAlpha===1
          Item {
-@@ -1666,17 +1926,13 @@
+@@ -1666,17 +1991,13 @@
              y: win.sky.lift*(1-opacity)
              NavAction {
 -                text: "Back"; visible: win.linked && gardenNav.canBack
@@ -634,28 +743,28 @@
 +                NavAction { text: "Up"; visible: !trail.parentTitle && (!!destinations.page.up || !!destinations.page.chooseUp); onTriggered: gardenNav.up() }
                  NavAction { text: "Next"; visible: !!destinations.page.next; onTriggered: gardenNav.nextPage() }
                  NavAction { text: "Forward"; visible: win.linked && gardenNav.canForward; onTriggered: gardenNav.forward() }
-@@ -1696,5 +1952,5 @@
+@@ -1696,5 +2017,5 @@
                  Silver {
                      origin: Qt.point(destinations.x+tile.x,destinations.y+tile.y)
 -                    artwork: tile.card.sample>=0 ? win.examples[tile.card.sample][3] : tile.card.lake ? 5 : 0
 +                    artwork: tile.card.kind==="garden" ? 5 : 12
                      corner: tile.index===0 ? win.sky.displayRadius : win.sky.tileRadius
                      gauge: win.sky.railGauge
-@@ -1702,5 +1958,5 @@
+@@ -1702,5 +2023,5 @@
                  Label {
                      x: tile.index===0 ? 34 : 20; y: tile.index===0 ? 56 : 71
 -                    text: tile.card.sample>=0 ? win.examples[tile.card.sample][1].toUpperCase() : tile.card.kind==="garden" ? "GARDEN" : "CRUX"
 +                    text: tile.card.kind==="garden" ? "GARDEN" : "CRUX"
                      color: win.sw[5]; font.pixelSize: win.sky.eventTimeSize
                      font.letterSpacing: win.sky.coverTracking
-@@ -1709,5 +1965,5 @@
+@@ -1709,5 +2030,5 @@
                      x: tile.index===0 ? 31 : 19; y: tile.index===0 ? 76 : 88
                      width: parent.width-2*x; elide: Text.ElideRight
 -                    text: tile.card.title || "Untitled"
 +                    textFormat: Text.PlainText; text: tile.card.title || "Untitled"
                      font.pixelSize: tile.index===0 ? win.sky.featureSize : win.sky.coverSize
                  }
-@@ -1732,19 +1988,20 @@
+@@ -1732,19 +2053,20 @@
                  origin: Qt.point(destinations.x,destinations.y+parent.y)
                  corner: win.sky.displayRadius; gauge: win.sky.railGauge
 -                artwork: destinations.example ? destinations.example[3] : 0
@@ -680,7 +789,7 @@
 +                text: destinations.detail ? destinations.page.teaser || "" : "New Gardens and creations will appear here."
              }
          }
-@@ -1761,12 +2018,4 @@
+@@ -1761,12 +2083,4 @@
      }
      NavAction {
 -        anchors.horizontalCenter: parent.horizontalCenter
@@ -693,7 +802,7 @@
 -    NavAction {
          z: 4
          anchors.horizontalCenter: parent.horizontalCenter
-@@ -1821,5 +2070,6 @@
+@@ -1821,5 +2135,6 @@
          }
          id: card
 -        readonly property var entry: win.examples[retained]
@@ -701,7 +810,7 @@
 +            [win.apps[retained-4]?.title || "", "App", "This app is still in development.", 12] : win.examples[retained]
          Rectangle { anchors.fill: parent; color: win.sky.surface }
          Tap { label: "Back to "+win.tabs[win.activeTab]; onClicked: win.preview=-1 }
-@@ -1855,6 +2105,6 @@
+@@ -1855,6 +2170,6 @@
                  hovered: discussTap.containsMouse
                  pressed: discussTap.pressed
 -                Label { anchors.centerIn: parent; text: "Open sample chat"; color: parent.ink }
@@ -710,7 +819,7 @@
 +                Tap { id: discussTap; label: win.linked?"Ask Gyro":"Open sample chat"; onClicked: win.discuss() }
              }
          }
-@@ -1866,7 +2116,7 @@
+@@ -1866,7 +2181,7 @@
              required property int index
              required property var modelData
 -            width: gallery.width/4; height: gallery.height/2
@@ -721,7 +830,7 @@
 +            y: gallery.y+Math.floor(index/win.appColumns)*height
              enabled: win.browsing && win.shownTab===2 && win.shelfAlpha===1
              hoverEnabled: true
-@@ -1880,10 +2130,46 @@
+@@ -1880,10 +2195,46 @@
          }
      }
 +    ControlFrost {
@@ -770,21 +879,21 @@
 +            x: win.tabStart+index*win.tabPitch
              y: selection.y; width: selection.width; height: selection.height
              enabled: win.headerEnabled
-@@ -1910,5 +2196,5 @@
+@@ -1910,5 +2261,5 @@
          x: parent.width*win.homeX-width/2; y: parent.height*win.homeY-height/2
          cursorShape: Qt.PointingHandCursor
 -        onClicked: win.enter()
 +        onClicked: win.visitView("gyro")
          Accessible.role: Accessible.Button
          Accessible.name: "Talk to Gyro"
-@@ -1921,5 +2207,5 @@
+@@ -1921,5 +2272,5 @@
          Accessible.name: "Ask Gyro or search"
          cursorShape: Qt.PointingHandCursor
 -        onClicked: win.enter()
 +        onClicked: win.visitView("gyro")
      }
      MouseArea {
-@@ -1938,6 +2224,6 @@
+@@ -1938,6 +2289,6 @@
          Accessible.role: Accessible.Button
          Accessible.name: "Customize Home"
 -        Accessible.onPressAction: win.customizing=true
@@ -793,7 +902,18 @@
 +        onClicked: win.visitView("settings")
      }
      MouseArea {
-@@ -2180,9 +2466,9 @@
+@@ -1961,4 +2312,10 @@
+         opacity: win.overlay*win.showUI
+         enabled: win.engaged && !win.menuOpen
++        GyroChat {
++            id:localChat
++            host:win
++            visible:win.linked && !capture && !win.chatTour && !win.chatPreview && !win.voicePreview
++            x:250; y:23; width:460; height:40
++        }
+         // One title and one transcript survive both presentations.
+         Item {
+@@ -2180,9 +2537,9 @@
                      }
                      Shortcut {
 -                        sequence: "Up"; enabled: !win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen
@@ -805,6 +925,36 @@
 +                        sequence: "Down"; enabled: !win.filesOpen && !win.mapOpen && (!win.menuOpen && win.engaged && win.reading && !win.editingText && !win.historyOpen)
                          onActivated: logView.contentY=Math.min(logView.endY,logView.contentY+65)
                      }
+@@ -2213,4 +2570,5 @@
+                 id: composer
+                 objectName: "composer"
++                readOnly:localChat.busy
+                 x: 22; width: parent.width-126; height: parent.height
+                 font.family: outfitFamily; font.pixelSize: win.sky.chatText
+@@ -2221,5 +2579,5 @@
+                     visible: !composer.text && !composer.activeFocus
+                     anchors.verticalCenter: parent.verticalCenter
+-                    text: "Message Gyro   ·   Demo"; color: win.mint; font.pixelSize: win.sky.chatText
++                    text: localChat.active ? "Message Gyro" : "Message Gyro   ·   Demo"; color: win.mint; font.pixelSize: win.sky.chatText
+                 }
+                 onAccepted: win.submitTurn()
+@@ -2228,4 +2586,5 @@
+             Utility {
+                 x: parent.width-98; y: 4; width: 44; height: 44
++                visible:!localChat.active
+                 chosen: win.micPreview
+                 Icon {
+@@ -2241,7 +2600,7 @@
+             Utility {
+                 x: parent.width-51; y: 4; width: 44; height: 44
+-                enabled: composer.text.trim().length>0
+-                Icon { anchors.centerIn: parent; width: 23; pathData: win.icons.controls.send }
+-                Tap { label: "Send message"; onClicked: win.submitTurn() }
++                enabled: localChat.streaming || (!localChat.busy && composer.text.trim().length>0)
++                Icon { anchors.centerIn: parent; width: 23; pathData: localChat.streaming ? win.icons.controls.stop : win.icons.controls.send }
++                Tap { label: localChat.streaming ? "Stop response" : "Send message"; onClicked: localChat.streaming ? localChat.cancel() : win.submitTurn() }
+             }
+         }
 --- a/Palettes.js
 +++ b/Palettes.js
 @@ -116,4 +116,9 @@

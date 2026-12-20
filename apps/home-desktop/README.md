@@ -79,7 +79,7 @@ Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch dire
 - **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
 - **Grafts** connect related Cruxes across branches. Files links to Library.
 
-Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films, Books and Calendar open Files collections filtered by filename extension, including .ics for Calendar. They do not play media or execute files. Games and Smart Home are placeholders. Gyro conversations still use examples. The browser currently receives only the personal Files projection.
+Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films, Books and Calendar open Files collections filtered by filename extension, including .ics for Calendar. Use **Open** on a supported original for the [local reader](#opening-media). Games and Smart Home are placeholders. Gyro starts with examples until you [connect a local model](#local-gyro-chat). The browser currently receives only the personal Files projection.
 
 Try a note without an account or another device.
 
@@ -312,6 +312,29 @@ Use the fourth view button to browse across folders. Select a file to inspect it
 The list stays visible at all widths. At 540 logical pixels the folder path and sibling folders fit alongside it. At 930 the inspector also fits. Use **Expand** to give Files more room. The preview shares Atlas’s authorized lookup for small images and text. Changing the selection clears the earlier preview. Large media still has metadata and generic artwork.
 
 Columns lasts for the browsing session. Choosing Grid, List or Gallery again sets the current folder’s preference. Each switch keeps the file and its vertical position where space allows. If a tall tile has to move to the top, switching back recovers the preferred position. After scrolling the focused item away, the first fully visible row becomes the anchor.
+
+### Local Gyro chat
+
+1. Run a trusted local server with a model installed on this computer. Home connects to Ollama on `127.0.0.1:11434` or an LM Studio compatible server on `127.0.0.1:1234`. It does not install a model or start the server. For offline use, check that the server itself runs the model locally.
+2. Open Gyro, choose **Connect local AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
+3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the model name to disconnect or confirm deletion of the selected conversation. Saved conversations remain on this Home across restarts. Choose a model again to continue one. Anyone with the same local profile can see that history.
+4. To classify one imported original, enable **Search and drafts** in [Gyro in Files](#gyro-in-files). Choose **Tags → Suggest tags with Gyro** on the file. The model receives its filename and saved tags only. Edit up to five suggestions and choose **Save** before searching Atlas with `#tag`. Cancel to leave the file unchanged.
+
+Use `--ai-off` to block model discovery, chat access and suggestions for the session. Chat answers are plain text. The model has no command or file interface. The Files permission controls the separate shortcuts and tag suggestions. Automatic import rules, tool calls from conversation and hosted providers remain planned.
+
+To check a development install with **synthetic replies**, run `python3 apps/home-desktop/tests/local-chat.py "/path/to/executable"` on a machine with the Ollama port free. Use `--lmstudio` for the other protocol or `--reduce-motion` to check reduced motion. The fixture must bind first. Wait for previous test connections to close before repeating. For an **opt-in real inference check** with an already running trusted offline server, run the executable with `--check-home-navigation --check-local-chat --check-local-model=EXACT_MODEL_ID --silent`. Add `--check-lmstudio` for the compatible endpoint on port 1234. It uses a temporary profile and two synthetic questions about a blue iris and a pond. A model can answer differently. Check the transcript if the expected words are missing.
+
+### Opening media
+
+In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten seconds either way or go **Back** to the shelf. Playback stays inside Home. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
+
+| Original | Preview limits |
+| --- | --- |
+| JPEG and PNG | 16 MiB, 20 million pixels, at most 8,192 pixels per side |
+| MP3, AAC, M4A, FLAC, WAV and Opus | 128 MiB |
+| MP4, MOV, WebM and MKV | 128 MiB |
+
+The installed Qt backend, codec and file headers determine what opens. The native Mac backend rejected the test MKV and WebM files. Use **Export copy** for an external player when the source is too large or unsupported. Large movie playback, subtitles, PDF reading and playback position across sessions remain open. See [the generated media check](tests/tst_homemedia.qml).
 
 ### Gyro in Files
 

@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 20 · Hardware first.** Daniel moved new web, iOS and Android Parity work behind the [installed Home journey](ROADMAP.md#first-hardware-journey). Start real Gyro inference in Qt and the local API now. Bring one cloud folder into the OS, auto-tag verified imports, browse Atlas and open or play the originals. Keep the full Gyro plan. Earlier notes putting Parity or all five connectors ahead of Gyro are superseded.
+**December 20 · Local Gyro in Home.** [Chat](apps/home-desktop/README.md#local-gyro-chat) works with a chosen local model. Qwen answered two questions through installed Qt and recalled the first answer after reconnecting. In a separate bundled Home trial it proposed five tags from a synthetic filename. Atlas found the file after Save. [Files](apps/home-desktop/README.md#opening-media) opens checked small media. OneDrive device sign-in and change pages have simulated tests only. Automatic tagging, cloud transfers on the device, conversational actions and physical qualification remain open.
+
+**December 20 · Hardware first.** Daniel moved new web, iOS and Android Parity work behind the [installed Home journey](ROADMAP.md#first-hardware-journey). Keep real Gyro inference in Qt and the local API. Bring one cloud folder into the OS, auto-tag verified imports, browse Atlas and open or play the originals. Keep the full Gyro plan. Earlier notes putting Parity or all five connectors ahead of Gyro are superseded.
 
 **December 20 · Atlas after a rebuild.** The [1M installed owner probe](docs/projects/home/import-readiness.md#search-after-rebuilding-atlas) waited 9.61 s for the empty branch build. After that, the first 24 title hits took 5.57 ms during indexing and 0.43 ms with the index ready. The slowest shell reply during construction took 9.34 ms. Keep the current worker.
 
@@ -72,7 +74,7 @@
 
 **December 19 · Navigation during Atlas preparation.** The [exclusive owner](docs/adr/0109-atlas-index.md) can serve Home, Apps and Library between batches of 4,096 source rows. At [1.6M synthetic files](docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild), 270 private pipe requests completed during a rebuild. Median 22 ms, p95 69 ms, worst 1.05 s. Dependent operations still wait. Inactive Qt took 25.35 s for the branch and dropped to 6.21 swaps/s under load. Warm repeats reached 120 swaps/s. No focused or modest hardware claim.
 
-**Next.** Start with AI Off and a real provider interface for local-only Gyro, named conversations and permission-checked tools. Test with isolated loopback replies and the installed Qt device build. In parallel with that design, resolve OS sign-in for one Migrate source. Keep Atlas and Files regressions, fix blockers as they arise and leave further scale experiments off the critical path. The three full transfer trials are complete. Persistent visits remain off pending consent and retention decisions. Daniel handles live accounts, merges and releases.
+**Next.** Make it possible to ask Gyro to find and open a permitted file with stale and denied result tests. Advance a single scoped TV folder connection in parallel. Protect the explicit model choice, AI Off, Files permissions, review and undo. Then add opt-in per-source automation, larger media and document readers. Preserve Atlas and Files regressions. Defer new ports and further scale experiments. Persistent visits stay off pending consent and retention. Daniel handles live accounts, merges and releases.
 
 **December 20 · A10 checkpoint.** The new mouse test stopped at the first Forward after waking (exit 242) on the old handler. With [side button routing](apps/home-desktop/idle.h), the installed macOS build passed the wake and shell sequence, three Atlas returns with camera and focus intact, Forward and Files filter dismissal. Modifier, held-button and double-click checks passed. Run `--check-home-navigation --check-transfer-resume --ai-off --silent` with and without `--reduce-motion`. Both used disposable profiles and offscreen Qt with outbound IP blocked except loopback. Root verification and 31 desktop Python tests passed. No physical mouse or TV was exercised.
 
@@ -651,6 +653,10 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 ### First hardware journey
 
+**Progress on the feature branch.** [ADR 0104](docs/adr/0104-home-installation.md#local-gyro-and-the-files-reader) covers per-session local model selection, private streamed conversations and bounded media reads. Confirmed with an installed Qt build on macOS and a local Qwen model. A cloud provider, household policy and model-driven actions are still open. The Files tag editor suggests tags from an imported filename and saved labels on request. It has no unattended rules yet.
+
+**TV source experiment.** [Personal OneDrive sign-in](apps/home-desktop/garden-view/onedrive-signin.cjs) can present a short code on a TV while the user signs in on another device. Simulated tests cover start, polling, expiry, disconnect and account changes. The [read-only delta reader](apps/home-desktop/garden-view/onedrive-delta.cjs) lists drive-wide metadata. Do not attach it to a folder-only approval. Try folder-scoped reads with explicit scope disclosure, or use the existing Dropbox route with supported device handoff. Still needed are Qt and owner wiring, verified downloads, reconciliation across pages, secure renewal and repeat sync. Keep the other Migrate sources on the roadmap.
+
 **Priority changed December 20.** Use the same Qt Home and local API in the standalone and device builds. Prove the following journey on an installed OS before new cross-platform adaptations. Continue running existing compatibility checks. The complete [Gyro AI plan](#gyro-ai-delivery-order) is still in scope. A first working journey can be tested before all providers, all five Migrate sources, app integrations and the full Atlas scale study are complete.
 
 1. **Connect Gyro.** Start with AI Off, a local model and one explicitly selected cloud provider. Reuse the existing provider code where applicable. Stream, cancel, persist and reopen a named conversation after reboot. Ask Gyro to find a file, inspect an authorized result and open it. Keep manual use available with inference unavailable. Test after losing permissions.
@@ -1119,7 +1125,7 @@ Prove the controller can switch from the game back to Home and let the player re
 
 ## Gyro AI delivery order
 
-**Active priority, December 20.** Build Gyro in the shared Home service and Qt now. Prove the [first hardware journey](#first-hardware-journey) with one source before new client ports. Continue the full AI checklist below. The existing Home demo answers and [Files shortcuts](apps/home-desktop/README.md#gyro-in-files) are useful controls for tests. They do not demonstrate model inference.
+**Active priority, December 20.** Build Gyro in the shared Home service and Qt now. Prove the [first hardware journey](#first-hardware-journey) with one source before new client ports. Continue the full AI checklist below. The existing Home demo answers and [Files shortcuts](apps/home-desktop/README.md#gyro-in-files) are useful controls for tests. Use the explicit model selector and a trusted server to test inference separately.
 
 ### Reuse the existing work
 

@@ -465,6 +465,11 @@ Item {
     }
     property bool offline:false
     property string revision:""
+    property int tagging:0
+    function cancelTags() {
+        if (tagging) fileSession.chat({id:0,op:"cancel",target:tagging})
+        tagging=0
+    }
     property var clipboard:null
     function copyItem(i,cut) {
         clipboard={id:rows[i].id,parent:rows[rows[i].parent]?.id}
@@ -613,6 +618,20 @@ Item {
     property string dialog:""
     property int remembered:0
     property var previewText:null
+    property var previewMedia:null
+    function clearReader() {
+        previewMedia=null
+        previewText=null
+        if (!fixedClock && fileMode) fileSession.releaseMedia()
+    }
+    function focusOriginal() {
+        const at=items.indexOf(chosen)
+        if (!paneShown || at<0) return
+        keys=true
+        shelf.currentIndex=at
+        shelf.positionViewAtIndex(at,GridView.Contain)
+        shelf.forceActiveFocus(Qt.TabFocusReason)
+    }
     readonly property bool searching:!!collection || find.text.trim().length>0
     readonly property bool showCover:!selecting && !!rows[chosen].type && !trash && !favorites && !searching
     readonly property bool mapShown:host.layoutMode!==0
@@ -629,6 +648,7 @@ Item {
         pendingReveal=""
         const interrupted=(busy || importing) && revision!==""
         const retained=keepInterruptedNote()
+        if (host.expanded) host.showCrux(false)
         offline=true; busy=false; importOp=""; pausing=false
         if (retained) sheet.close()
         canUndo=false; canRedo=false
@@ -640,7 +660,7 @@ Item {
     function toast(text) { notice=text; dismiss.restart() }
     Timer { id:dismiss; interval:4500; onTriggered:if (!ui.offline) ui.notice="" }
     function preview(i) {
-        previewText=null
+        clearReader()
         if (!busy && !fixedClock && rows[i].file) apply("preview",i,null,i)
     }
     function selected() {
@@ -764,7 +784,10 @@ Item {
             requestedStart=page?.start || 0
             requestedId=msg.shelf?.id || host.currentId
         }
-        if (op==="preview") msg.contentOnly=true
+        if (op==="preview") {
+            msg.contentOnly=true
+            msg.mediaSuffix=rows[i].title.split(".").pop()
+        }
         if (op==="layout") msg.layoutOnly=true
         if (op==="inspect" || op==="migrate") {
             justWatched=!!value?.watch
@@ -787,6 +810,7 @@ Item {
     Connections {
         target:host.navigator?null:fileSession
         function onChanged(){
+            if (host.expanded && (ui.previewMedia || ui.command==="preview")) host.showCrux(false)
             ui.externalChange=true
             if (ui.recoverySlot>=0 && !ui.submittingNote) {
                 ui.closeRecovery(true)
@@ -794,7 +818,22 @@ Item {
                 ui.toast("Files changed. Choose Recover note to check access again.")
             }
         }
-        function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
+        function onFailed(){ui.tagging=0; if(fileMode && !fixedClock) ui.unavailable()}
+        function onChatReply(packet) {
+            if (!ui.tagging || ui.tagging!==packet.id || !packet.done) return
+            ui.tagging=0
+            if (ui.dialog!=="Tags" || !sheet.visible || !ui.draftTarget) return
+            if (packet.error) { ui.notice=packet.error; return }
+            if (ui.revision!==packet.revision || ui.draftTarget.id!==packet.cruxId || ui.externalChange) {
+                ui.notice="The file changed. Reopen Tags to try again."
+                return
+            }
+            const entered=titleInput.text.split(",").map(x=>x.trim().toLowerCase().replace(/^#/,""))
+            const extra=packet.labels.filter(x=>!entered.includes(x))
+            if (!extra.length) { ui.notice="No new suggestions."; return }
+            titleInput.text=[titleInput.text.trim(),...extra].filter(Boolean).join(", ")
+            ui.notice="Review the suggested tags before saving."
+        }
         function onRechecking(percent){
             if (ui.importOp==="migrate") ui.importStatus="Rechecking copies  "+percent+"%"
         }
@@ -946,9 +985,14 @@ Item {
             }
             if (ui.command==="gyro") { ui.showShortcut(reply); return }
             if (ui.command==="preview" && reply.contentOnly) {
-                if (reply.error) { ui.toast(reply.error); return }
-                if (reply.revision===ui.revision && reply.focus===host.currentId && host.expanded)
+                if (reply.error) {
+                    if (host.expanded) ui.previewText=reply.error
+                    return
+                }
+                if (reply.revision===ui.revision && reply.focus===host.currentId && host.expanded && !ui.externalChange) {
                     ui.previewText=reply.text ?? null
+                    ui.previewMedia=reply.media ?? null
+                } else ui.clearReader()
                 return
             }
             if (reply.progress && ui.command==="read") {
@@ -1987,6 +2031,7 @@ Item {
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         onAboutToHide:{
+            ui.cancelTags()
             if (!ui.submittingNote && ui.recoverySlot>=0) ui.closeRecovery(!ui.offline)
             if (ui.draftToken) {
                 ui.draftToken=""
@@ -2116,6 +2161,19 @@ Item {
                     Ink {
                         visible:ui.dialog==="Tags"; width:parent.width; wrapMode:Text.Wrap
                         text:"Separate tags with commas. Use #tag in Files or browse Tags in Atlas."
+                    }
+                    Btn {
+                        visible:ui.dialog==="Tags" && ui.gyroAccess==="drafts" && !!fileSession?.localModel &&
+                            ui.rows[ui.subject]?.file==="original"
+                        width:parent.width
+                        text:ui.tagging ? "Cancel suggestions" : "Suggest tags with Gyro"
+                        enabled:!ui.offline && !ui.busy && !!ui.draftTarget
+                        onClicked:{
+                            if (ui.tagging) { ui.cancelTags(); return }
+                            ui.notice="Using the filename and saved tags only."
+                            ui.tagging=fileSession.suggestTags(ui.draftTarget.id,ui.revision)
+                            if (!ui.tagging) ui.notice="Connect a local model in Gyro first."
+                        }
                     }
                     Ink { visible:!!ui.notice; text:ui.notice; width:parent.width; wrapMode:Text.Wrap }
                     Ink { visible:noteInput.text.length>12000; text:"Limit notes to 12,000 characters" }

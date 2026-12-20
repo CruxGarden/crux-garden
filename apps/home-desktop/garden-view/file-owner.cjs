@@ -18,6 +18,7 @@ const {
   imageHeader,
   maxPreviewBytes,
 } = require('./atlas-image.cjs');
+const { mediaKind, stageOriginal } = require('./media-original.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
@@ -1192,11 +1193,43 @@ async function openFiles(
           const atlas = await projection();
           requireOk(msg.revision === revision && (await atlas.visible(msg.id)));
           const row = await db.get(
-            'SELECT meta FROM cruxes WHERE id=? AND deleted IS NULL AND author_id=? AND home_id=?',
+            'SELECT title,meta FROM cruxes WHERE id=? AND deleted IS NULL AND author_id=? AND home_id=?',
             [msg.id, scope.authorId, scope.homeId],
           );
           const info = JSON.parse(row?.meta || '{}').files;
           requireOk(info?.file);
+          const kind = info.file === 'original' && mediaKind(row.title);
+          if (kind && msg.mediaSlot !== undefined && !msg.browser) {
+            requireOk(await atlas.visibleOriginal(msg.id));
+            const expected = await db.fileContentHead(msg.id);
+            const { entry } = await db.lookupFileContent(
+              { cruxId: msg.id, path: 'original', expected },
+              store.preview,
+            );
+            requireOk(
+              entry.size === info.size &&
+                (await stageOriginal(
+                  msg.mediaSlot,
+                  row.title,
+                  entry,
+                  store,
+                  saveCopy.bind(null, dir),
+                )),
+            );
+            const current = await db.fileContentHead(msg.id);
+            requireOk(
+              expected.root === current.root &&
+                expected.revision === current.revision &&
+                (await atlas.visibleOriginal(msg.id)) &&
+                msg.revision === revision,
+            );
+            return {
+              revision,
+              focus: msg.id,
+              contentOnly: true,
+              mediaKind: kind,
+            };
+          }
           if (info.file === 'original' && info.size > maxPreviewBytes)
             return { revision, focus: msg.id, contentOnly: true, text: null };
           const expected = await db.fileContentHead(msg.id);
@@ -2254,6 +2287,27 @@ async function openFiles(
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.
       profile,
+      conversations:
+        profile && require('./gyro-chat.cjs').conversationStore(db, profile),
+      async tagSource(id, expected) {
+        requireOk(
+          access() === 'drafts' &&
+            expected === revision &&
+            typeof id === 'string' &&
+            !pending &&
+            !staged &&
+            visibleUntil === undefined,
+        );
+        const atlas = await projection();
+        requireOk(await atlas.visibleOriginal(id));
+        const row = await db.get(
+          'SELECT title,meta FROM cruxes WHERE id=? AND author_id=? AND home_id=? AND deleted IS NULL',
+          [id, scope.authorId, scope.homeId],
+        );
+        const meta = JSON.parse(row?.meta || '{}');
+        requireOk(meta.files?.file === 'original');
+        return { title: row.title, tags: meta.tags || [] };
+      },
       pairingScope: Object.freeze({ ...scope }),
       openDuringBuild,
       currentRevision: () => revision,
@@ -2332,6 +2386,21 @@ async function serve(owner) {
   try {
     for await (const line of lines) {
       const msg = JSON.parse(line);
+      // Chat has its own numbered replies. Do not hold the navigation or
+      // Files writer queue while a local model is generating tokens.
+      if (msg.chat && owner.chat) {
+        const id = msg.chat.id;
+        if (Number.isSafeInteger(id)) {
+          const emit = (part) =>
+            process.stdout.write(
+              JSON.stringify({ chat: { id, ...part } }) + '\n',
+            );
+          void owner
+            .chat(msg.chat, emit)
+            .then((result) => emit({ ...result, done: true }));
+        }
+        continue;
+      }
       if (msg.op === 'pause') {
         if (transfer && transfer.revision === msg.revision)
           transfer.control.abort();

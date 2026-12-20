@@ -1,6 +1,8 @@
 #pragma once
 #include <QDir>
 #include <limits>
+#include <memory>
+#include <QTemporaryDir>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QFile>
@@ -30,6 +32,10 @@ class FileSession final : public QObject {
         indexing = active;
         emit atlasBuildingChanged();
     }
+    // One local reader per Files session. The owner receives a slot name
+    // only and cannot choose the source URL consumed by Qt.
+    std::unique_ptr<QTemporaryDir> readerSlot;
+    QString readerSuffix;
     QProcess child;
     QUrl browserUrl;
     QString expectedProfile;
@@ -40,7 +46,14 @@ class FileSession final : public QObject {
     QLockFile lock;
     bool pending = false, importing = false;
     QString migrationRevision, lastRevision;
-    int shelfSerial = 0;
+    int shelfSerial = 0, tagSerial = 0;
+    bool modelConnected = false;
+    void setModelConnected(bool value) {
+        if (modelConnected==value) return;
+        modelConnected=value;
+        emit modelChanged();
+    }
+    Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
         lock.setStaleLockTime(0);
@@ -50,6 +63,12 @@ public:
                 const auto end = buffer.indexOf('\n');
                 const auto reply = QJsonDocument::fromJson(buffer.left(end));
                 buffer.remove(0,end+1);
+                if (reply.object().contains("chat")) {
+                    const auto packet=reply.object()["chat"].toObject();
+                    if (packet.contains("connected")) setModelConnected(packet["connected"].toBool());
+                    emit chatReply(packet.toVariantMap());
+                    continue;
+                }
                 if (reply.object().contains("atlasBuilding")) {
                     setBuilding(reply.object()["atlasBuilding"].toBool());
                     continue;
@@ -125,6 +144,23 @@ public:
                         emit revisionChanged();
                     }
                     auto response=reply.object().toVariantMap();
+                    response.remove("media");
+                    const auto kind=response.take("mediaKind").toString();
+                    if (readerSlot && response.value("contentOnly").toBool()) {
+                        // AVFoundation needs the container suffix. Keep the
+                        // generated base name, even for titles containing URLs.
+                        const QFileInfo file(readerSlot->filePath("original"));
+                        const auto source=file.absoluteFilePath()+"."+readerSuffix;
+                        if ((kind=="image" || kind=="audio" || kind=="video") &&
+                            readerSlot->isValid() && file.isFile() && !file.isSymLink() &&
+                            QFile::rename(file.absoluteFilePath(),source))
+                            response.insert("media",QVariantMap{{"kind",kind},
+                                {"source",QUrl::fromLocalFile(source)}});
+                        else {
+                            if (!kind.isEmpty()) response.insert("error","Could not open this file.");
+                            releaseMedia();
+                        }
+                    }
                     if (reviewing>=0 && !reply.object().contains("importResult")) {
                         if (reviewing<draftCount() && reply.object()["draftAllowed"].toBool()) {
                             const auto &draft=drafts.at(reviewing);
@@ -140,7 +176,7 @@ public:
             }
         });
         connect(this,&FileSession::browserChanged,this,&FileSession::draftsChanged);
-        connect(this,&FileSession::failed,this,[this]{ reviewing=-1; setBuilding(false); });
+        connect(this,&FileSession::failed,this,[this]{ reviewing=-1; setBuilding(false); setModelConnected(false); });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
         connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
@@ -302,6 +338,19 @@ public:
                              .toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size();
     }
+    bool localModel() const { return modelConnected; }
+    Q_INVOKABLE int suggestTags(QString id,QString revision) {
+        if (!modelConnected) return 0;
+        if (tagSerial==std::numeric_limits<int>::min()) tagSerial=0;
+        --tagSerial;
+        return chat({{"id",tagSerial},{"op","suggestTags"},{"cruxId",id},{"revision",revision}}) ? tagSerial : 0;
+    }
+    Q_INVOKABLE bool chat(QVariantMap packet) {
+        if (child.state()==QProcess::NotRunning) return false;
+        const auto bytes=QJsonDocument(QJsonObject{{"chat", QJsonObject::fromVariantMap(packet)}})
+                             .toJson(QJsonDocument::Compact)+'\n';
+        return child.write(bytes)==bytes.size();
+    }
     Q_INVOKABLE int countShelf(QString query, QString revision) {
         if (child.state()==QProcess::NotRunning) return 0;
         if (shelfSerial==std::numeric_limits<int>::max()) shelfSerial=0;
@@ -310,10 +359,21 @@ public:
         const auto bytes=QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size() ? shelfSerial : 0;
     }
+    Q_INVOKABLE void releaseMedia() { readerSlot.reset(); }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
         if (importing && op!="read" && op!="preview" && op!="edit") return false;
+        request.remove("mediaSlot");
+        if (op=="preview" && request.value("contentOnly").toBool()) {
+            static const QStringList suffixes={"jpeg","jpg","png","wav","aac","m4a","mp3","flac",
+                                               "opus","mp4","mov","mkv","webm"};
+            readerSuffix=request.take("mediaSuffix").toString().toLower();
+            if (suffixes.contains(readerSuffix)) {
+                readerSlot=std::make_unique<QTemporaryDir>(QDir::temp().filePath("crux-reader-XXXXXX"));
+                request.insert("mediaSlot",readerSlot->isValid() ? QFileInfo(readerSlot->path()).fileName() : QString());
+            }
+        }
         if (request.contains("recoverySlot")) {
             bool valid=false;
             const auto slot=request.take("recoverySlot").toInt(&valid);
@@ -352,6 +412,8 @@ signals:
     void shelfSent();
     void shelfReceived();
 #endif
+    void modelChanged();
+    void chatReply(QVariantMap packet);
     void navigationReply(QJsonObject packet);
     void shelfCounted(QVariantMap reply);
     void revisionChanged();

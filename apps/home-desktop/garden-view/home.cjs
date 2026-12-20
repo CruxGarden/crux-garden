@@ -229,6 +229,7 @@ async function startHome(
     expectedProfile,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
+    localInference,
     building,
     dropboxClient,
     dropboxSignIn,
@@ -283,6 +284,13 @@ async function startHome(
   // permission check in send() must see that change before any data leaves.
   const storage = serialQueue();
   const run = storage.run;
+  const chat = require('./gyro-chat.cjs').chatSession(
+    owner.conversations,
+    () => !!owner.conversations && ['search', 'drafts'].includes(access?.()),
+    run,
+    localInference,
+    owner.tagSource,
+  );
   const grants = serialQueue();
   function betweenItems(task) {
     if (!queue) return run(task);
@@ -658,6 +666,7 @@ async function startHome(
         });
       return run(() => owner.navigate(packet));
     },
+    chat: chat.handle,
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
       closedIndex = true;
@@ -673,6 +682,7 @@ async function startHome(
       await closed;
       await grants.idle();
       pairing.stop();
+      await chat.close();
       await storage.idle();
       await owner.close();
     },

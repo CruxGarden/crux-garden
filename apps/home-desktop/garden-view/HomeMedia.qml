@@ -1,0 +1,152 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as C
+import QtMultimedia
+
+// Loaded only while the Files reader owns the verified local copy.
+FocusScope {
+    id: viewer
+    objectName:"homeMedia"
+    required property var host
+    required property var media
+    signal backRequested()
+    readonly property var mood:host.mood
+    readonly property bool photo:media?.kind==="image"
+    readonly property string title:host.rows[host.current]?.title || ""
+    readonly property bool failed:photo ? still.status===Image.Error :
+        player.error!==MediaPlayer.NoError || player.mediaStatus===MediaPlayer.InvalidMedia
+    readonly property bool playing:player.playbackState===MediaPlayer.PlayingState
+    readonly property int pad:width<600 ? 14 : 24
+    function time(ms) {
+        const seconds=Math.floor(ms/1000)
+        const hours=Math.floor(seconds/3600)
+        const minutes=Math.floor(seconds/60)%60
+        return (hours ? hours+":"+(minutes<10?"0":"") : "")+minutes+":"+
+            (seconds%60<10?"0":"")+seconds%60
+    }
+    function seek(delta) {
+        if (player.seekable) player.setPosition(Math.max(0,Math.min(player.duration,player.position+delta)))
+    }
+    function toggle() {
+        if (playing) player.pause()
+        else player.play()
+    }
+    Component.onCompleted:(photo || failed ? back : play).forceActiveFocus(Qt.TabFocusReason)
+    onFailedChanged:if (failed) back.forceActiveFocus(Qt.TabFocusReason)
+    Keys.onPressed:event=>{
+        if (event.modifiers || photo || failed) return
+        if (event.key===Qt.Key_Left) seek(-10000)
+        else if (event.key===Qt.Key_Right) seek(10000)
+        else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
+            if (!event.isAutoRepeat) toggle()
+        } else return
+        event.accepted=true
+    }
+    component Ink: Text {
+        font.family:viewer.mood.family; font.pixelSize:16
+        color:viewer.mood.ink; textFormat:Text.PlainText; elide:Text.ElideRight
+        verticalAlignment:Text.AlignVCenter
+    }
+    component Action: C.Button {
+        id:button
+        width:104; height:44
+        Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
+        Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
+        Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) click() }
+        contentItem:Ink { text:button.text; horizontalAlignment:Text.AlignHCenter }
+        background:ControlFrost {
+            mood:viewer.host.finishColors; bright:false; resting:true
+            hovered:button.hovered; pressed:button.down; keyboard:button.visualFocus
+        }
+    }
+    Action {
+        id:back; objectName:"mediaBack"; text:"‹  Back"
+        x:viewer.pad; y:viewer.pad
+        onClicked:viewer.backRequested()
+        KeyNavigation.down:play.visible ? play : null
+    }
+    Ink {
+        x:back.x+back.width+16; y:back.y
+        height:back.height; width:parent.width-x-viewer.pad
+        text:player.hasAudio && !player.hasVideo && !viewer.failed ? "Audio" : viewer.title
+        font.pixelSize:viewer.mood.type.topicTitle
+    }
+    Item {
+        id:stage
+        x:viewer.pad; y:back.y+back.height+12
+        width:parent.width-2*x
+        height:Math.max(0,(controls.visible ? controls.y-12 : parent.height-viewer.pad)-y)
+        Image {
+            id:still; objectName:"mediaPhoto"
+            anchors.fill:parent
+            asynchronous:true; autoTransform:true; cache:false
+            source:viewer.photo ? viewer.media.source : ""
+            sourceSize:Qt.size(3840,2160); fillMode:Image.PreserveAspectFit
+        }
+        VideoOutput {
+            id:video
+            anchors.fill:parent
+            visible:player.hasVideo && !viewer.failed
+        }
+        Ink {
+            anchors.centerIn:parent
+            width:parent.width; horizontalAlignment:Text.AlignHCenter
+            wrapMode:Text.Wrap
+            text:viewer.failed ? "Can’t open this format on this device." :
+                viewer.photo ? (still.status===Image.Loading ? "Opening photo…" : "") :
+                player.mediaStatus===MediaPlayer.LoadingMedia ? "Opening…" :
+                player.hasVideo ? "" : player.hasAudio ? viewer.title : ""
+            maximumLineCount:3
+            font.pixelSize:viewer.mood.type.titleSize
+        }
+    }
+    MediaPlayer {
+        id:player; objectName:"mediaPlayer"
+        source:viewer.media && !viewer.photo ? viewer.media.source : ""
+        videoOutput:video
+        audioOutput:AudioOutput {}
+    }
+    Item {
+        id:controls
+        visible:!viewer.photo && !viewer.failed
+        x:viewer.pad; width:parent.width-2*x
+        height:44; y:parent.height-height-viewer.pad
+        Action {
+            id:play; objectName:"mediaPlay"
+            text:viewer.playing ? "Pause" : player.mediaStatus===MediaPlayer.EndOfMedia ? "Replay" : "Play"
+            onClicked:viewer.toggle()
+            KeyNavigation.up:back
+            KeyNavigation.down:position.enabled ? position : null
+        }
+        Ink {
+            id:elapsed
+            anchors.right:parent.right; height:parent.height
+            text:viewer.time(player.position)+(controls.width<380 ? "" : "  /  "+viewer.time(player.duration))
+        }
+        C.Slider {
+            id:position; objectName:"mediaSeek"
+            Accessible.name:"Playback position"
+            x:play.width+14; width:Math.max(0,elapsed.x-x-14); height:parent.height
+            enabled:player.seekable && player.duration>0
+            from:0; to:Math.max(1,player.duration); value:player.position
+            Keys.onLeftPressed:viewer.seek(-10000)
+            Keys.onRightPressed:viewer.seek(10000)
+            onMoved:player.setPosition(value)
+            KeyNavigation.up:play
+            background:Rectangle {
+                x:position.leftPadding; y:(position.height-height)/2
+                width:position.availableWidth; height:6; radius:height/2
+                color:viewer.mood.rule
+                Rectangle { width:position.visualPosition*parent.width; height:parent.height; radius:parent.radius; color:viewer.mood.focus }
+            }
+            handle:Rectangle {
+                x:position.leftPadding+position.visualPosition*(position.availableWidth-width)
+                y:(position.height-height)/2
+                width:position.visualFocus ? 24 : 16; height:width; radius:width/2
+                color:viewer.mood.ink
+                border.width:position.visualFocus ? viewer.mood.type.focusStroke : 0
+                border.color:viewer.mood.focus
+            }
+        }
+    }
+}
