@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Migrate priorities.** Focus automated one-way imports and updates on [Google Drive, Microsoft OneDrive and Dropbox](ROADMAP.md#port-order-and-provider-evidence). Drive and Dropbox have simulated desktop checks. OneDrive is the next connector to build. Keep downloaded exports and local folders available alongside them.
+
 **December 20 · Mouse navigation.** The Qt desktop window sends mouse Back and Forward presses through the active history shortcuts. The [installed check](apps/home-desktop/navigation/HomeJourney.h) passed offscreen with both motion settings. A wake press leaves the visit alone. Back in a Files filter closes the popup. Physical input and TV focus still need hardware testing.
 
 **December 20 · Verified wide resume.** In the [250,001-file run](docs/projects/home/import-readiness.md#resuming-a-250001-file-transfer), resume fell from 10 min 28 s to 4 min 28 s. The complete transfer took 25 min 36 s at 245 MiB peak RSS. All 20 Atlas checks and both byte verifications passed. These are generated six-byte files on an M3 Pro.
@@ -998,12 +1000,17 @@ Run credentials and jobs on the Home owner. Keep per-member scope, local OS cred
 
 Start from the [original cloud workflows](https://github.com/CruxGarden/crux-garden/blob/314ee31bc0171b7203be820c77a80b504e8b245c/docs/cloud-services.md) and [lifecycle notes](https://github.com/CruxGarden/crux-garden/blob/314ee31bc0171b7203be820c77a80b504e8b245c/docs/background-lifecycle.md). Recover the contracts, providers, fixtures and verification logic onto the current SQLite owner. Keep current Qt, its shared Files engine and the bundled web app. Retire duplicate hosts and consent UI. The older branch includes Google Drive and Dropbox account workflows, S3, public Bluesky archives, downloaded export parts and photo metadata work. Requalify each provider before advertising it.
 
-| Priority | Route | Qualification |
+**December 20 · Three personal cloud connections.** Prioritize by household use case and support for incremental reads. These are product priorities, not measured market share. Migrate runs on the Home owner. A first import and later changes flow only into Library. Keep sign-in, source scope and approval explicit. Preserve local edits and keep local copies when access ends or a remote item disappears. Follow [ADR 0107](docs/adr/0107-home-cloud-review.md) for review and account boundaries.
+
+| Priority | Connection | First scope and next check |
 |---|---|---|
-| 1 | Extracted exports, multiple archive parts and a watched local folder | Rehearse a full import, a second run with zero duplicates and one offline restore before live OAuth. Include Takeout, iCloud exports and Flickr. |
-| 2 | Google Drive and Dropbox | Reuse the existing account flows. Prototype [Drive change tokens](https://developers.google.com/workspace/drive/api/guides/manage-changes) and [Dropbox folder cursors](https://developers.dropbox.com/detecting-changes-guide) with polling before webhooks. Qualify renewals, shared scopes and native document conversion separately. |
-| 3 | OneDrive and S3 | Evaluate [Microsoft Graph delta](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0) and periodic S3 inventory comparison. Surface storage class and transfer cost. |
-| 4 | Photos and specialist collections | Test PhotoKit on Mac only with permission. Use downloaded exports for complete historical Google Photos collections. The [Photos API changes](https://developers.google.com/photos/support/updates) limit broad library access. Picker selections cannot be sold as an unattended full-library feed. Prioritize additional formats by actual household trials. |
+| 1 | Google Drive | Owned My Drive files and explicitly approved native document exports. Qualify [change tokens](https://developers.google.com/workspace/drive/api/guides/manage-changes) and [restricted read-only access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) before public rollout. |
+| 2 | Microsoft OneDrive | Start with personal accounts, including Desktop, Documents and Pictures when backed up there. Use delegated [Files.Read and Graph delta](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0). Test initial pagination, repeated IDs, moves, removals, account changes and cursor recovery with simulated replies. Defer SharePoint and organization-wide access. |
+| 3 | Dropbox | Personal files and folders. Qualify [folder cursors](https://docs.dropboxapi.com/dropbox-api/docs/detecting-changes), reset recovery, revision checks and conflict handling. Defer team spaces. |
+
+Drive and Dropbox already have simulated review and renewal checks. Keep the 15-minute session checks distinct from unattended copying. Gate automatic transfers separately on explicit opt-in, reconnect after restart, durable checkpoints, conflict handling, restore and evidence of zero writes to the provider. Qualify each connection with a repeat import that produces no duplicates.
+
+**Other sources.** Keep extracted archives, split exports and watched local folders as general routes, including Takeout and iCloud exports. Use downloaded exports for complete historical Google Photos collections. [Google Photos Picker](https://developers.google.com/photos/support/updates) covers user selections. Defer S3 inventory and transfer costs, PhotoKit and specialist connectors until after the first three.
 
 ## App integration framework
 
