@@ -198,7 +198,7 @@ async function atlasPages(
     originalsCount = (
       await db.get('SELECT count(*) n FROM atlas_nodes WHERE ' + originals)
     ).n;
-    await cache.seal?.(count, originalsCount);
+    await cache.publish?.(count, originalsCount);
   } else {
     count = saved.nodes;
     originalsCount = saved.originals;

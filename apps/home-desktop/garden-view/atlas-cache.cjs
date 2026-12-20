@@ -97,9 +97,25 @@ async function prepareCache(
       await db.run('DROP TABLE IF EXISTS main.' + table);
       if (retiring && definitions.has(table)) await checkpoint();
     }
+    // ID 2 is never reusable. The same triggers that clear a finished
+    // projection also cancel publication if membership changes mid-build.
+    await db.run('INSERT INTO home_atlas_cache(id,owner) VALUES(2,?)', [key]);
   }
   return {
     schema,
+    async publish(nodes, originals) {
+      await db.run(
+        'UPDATE home_atlas_cache SET id=1,nodes=?,originals=? WHERE id=2 AND owner=?',
+        [nodes, originals, key],
+      );
+      if (
+        !(await db.get(
+          'SELECT 1 FROM home_atlas_cache WHERE id=1 AND owner=?',
+          [key],
+        ))
+      )
+        throw Error('Atlas source changed during preparation');
+    },
     saved,
     async startTitles() {
       // Each slice and its cursor commit in one SQLite statement.

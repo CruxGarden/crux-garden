@@ -147,6 +147,33 @@ December 19, M3 Pro. The [rebuild probe](../../../apps/home-desktop/tests/atlas-
 
 **Release Qt on a separate invalidated copy.** During offscreen test activity, the locked 1920 × 1080 window showed preparation at 437 ms and opened Atlas at 13.62 s. Combined peak was 350 MiB. Qt and the owner used 14.3% and 49.9% of one core during launch. After opening, populated type filters ran at 119.99 swaps/s with no frame interval above 16.67 ms in 1,196 samples. The first CSV result took 106.64 ms. The other 39 edits met 100 ms. This sample covers searches after the rebuild. It cannot establish foreground performance during preparation or on slower storage.
 
+### Shell navigation during index removal and sorting
+
+December 19, 2026, M3 Pro. The installed local API now [prepares a large index on a worker](../../adr/0110-atlas-preparation.md). Home, Apps and Library still check access on the original connection. The time to navigate to one of those three destinations is separate from the time until Atlas can show an authorized branch.
+
+**Method.** [Run the shell probe](../../../apps/home-desktop/README.md#scaling-atlas-navigation) on separate disposable copies of each closed synthetic trial, with AI Off and outbound IP restricted to loopback. The previous service at `8ac29c7` and the new build ran once per condition on the same 100K and 1M inputs. Replace invalidates an existing index. Empty also drops the derived tables before starting. Each run requests the three routes in turn, 35 ms after each previous reply. The probe checks role, request ID and final identity count. CPU seconds and peak RSS include the whole Node process with its worker. The 1.6M checks overlapped other tests. Disk cache and background load can vary.
+
+| Files and start | Branch s | Replies | Median ms | p95 ms | Worst ms | CPU s | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K replace, before | 0.94 | 17 | 18.77 | 45.11 | 45.11 | 0.76 | 129 |
+| 100K replace, worker | 0.96 | 25 | 1.23 | 4.12 | 4.49 | 0.78 | 140 |
+| 100K empty, before | 0.90 | 17 | 16.02 | 43.97 | 43.97 | 0.72 | 129 |
+| 100K empty, worker | 0.91 | 24 | 1.26 | 4.19 | 4.45 | 0.79 | 140 |
+| 1M replace, before | 12.61 | 203 | 12.23 | 36.82 | 1166.97 | 7.47 | 137 |
+| 1M replace, worker | 12.47 | 328 | 1.28 | 1.65 | 13.72 | 7.80 | 174 |
+| 1M empty, before | 10.98 | 197 | 12.51 | 31.80 | 517.20 | 7.29 | 136 |
+| 1M empty, worker | 11.77 | 310 | 1.31 | 1.75 | 11.39 | 8.22 | 174 |
+| 1.6M replace, worker | 24.83 | 650 | 1.47 | 2.15 | 19.84 | 14.01 | 159 |
+| 1.6M empty, worker | 20.57 | 542 | 1.46 | 1.97 | 17.56 | 13.38 | 159 |
+
+**Recovery.** The [interruption test](../../../apps/home-desktop/tests/atlas-rebuild.py) killed the test process after at least one original had been projected. On the copy it revoked that file's membership before restarting. Both sizes produced a valid new index without that identity, with 101,035 and 1,010,242 entries. The 1M restart took 10.96 s to a complete branch. The longest shell wait during that restart was 10.70 ms. A separate test held the write slot until all three destinations replied. The old service failed that check. The new one returned all three and kept a dependent Atlas page waiting.
+
+**Installed Qt.** On a different invalidated 1M copy the locked, inactive Mac showed the preparation notice at 441 ms and opened the Atlas branch at 13.94 s. Peak combined RSS was 371 MiB. During launch Qt and the service used 13.6% and 47.8% of one core. After opening, the first CSV edit took 123 ms. The other 39 file filter edits finished within 100 ms. No interval exceeded 16.67 ms among 1,207 swaps in that search window. In a separate warm compound query the first 24 matches appeared in 57 ms and the exact total in 480 ms. The sparse test showed the PDF in 62 ms and confirmed no matching CSV in 115 ms. This does not establish a frame rate on a focused window or on modest hardware.
+
+**Inactive window check.** On the same warm 1M trial, waiting 35 seconds before starting the title search test gave 6.26 swaps/s and 342 ms median for a broad title. Immediately starting that test on the next launch gave 120 swaps/s and 49 ms median. Peak combined RSS was 334 and 336 MiB respectively. Search CPU for Qt plus the service was 5.2% and 19.4% of one core. The delayed run had no cold rebuild. Repeat with focus before attributing visible pauses to indexing or claiming a frame rate.
+
+**Separate navigation costs at 1.6M.** The direct owner probe on a warm reopen took 166 ms to open, 1.55 ms for Home and 1.31 ms for the first branch. On the first run after growth, once the branch was available, the first 24 title matches took 3.02 ms. Completing title indexing took another 2.88 s and the exact title count took 32.25 ms. A broad title and type query took 0.25 ms median for the first Atlas page and 83.77 ms for the complete ordered Files results. The first global `year:1986` miss still cost 158 ms and 141 ms on two runs. Cached repeats took about 0.1 ms. These are owner calls on synthetic records. They exclude UI rendering and the cost of uploading media.
+
 ### Wide Library and pending counts
 
 **December 19 · M3 Pro, separate disposable profiles.** Measurements below distinguish service latency, window swaps and key dispatch. The 1.6M runs used 1,616,381 synthetic identities. The screen was locked and the exposed Release Qt windows were inactive. These timings do not establish sustained performance on a modest computer.

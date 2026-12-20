@@ -1,6 +1,7 @@
-// Trusted command layer. The only writer is LocalGraphRuntime. Do not expose
+// Trusted command layer. LocalGraphRuntime owns all graph writes. Do not expose
 // its full surface to HTTP. File URLs come from the native pickers.
 const fs = require('node:fs');
+const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 const { fileURLToPath, pathToFileURL } = require('node:url');
 const { randomUUID, createHash } = require('node:crypto');
@@ -303,7 +304,7 @@ async function openFiles(
     let visibleUntil;
     const contentIndex = contentSearch(db, new FileManifest(store));
     // Only independent, read-only shell destinations may overtake a cold
-    // projection. Service them at statement boundaries on the same owner.
+    // projection. Keep these reads on the owner while its worker builds.
     // Never admit arbitrary IDs, edits, partial Atlas pages or import reads.
     let buildReads;
     function openDuringBuild(packet) {
@@ -318,44 +319,65 @@ async function openFiles(
       )
         return;
       const { id, v, gardenId, after } = packet;
-      if (buildReads.length >= 16)
+      const reads = buildReads;
+      if (reads.size >= 16)
         return Promise.resolve({ v: 1, id, result: { status: 'unavailable' } });
-      return new Promise((resolve, reject) => {
-        buildReads.push(async () => {
-          try {
-            resolve(await route({ op: 'open', id, v, gardenId, after }));
-          } catch (error) {
-            reject(error);
-          }
-        });
-      });
+      reads.size++;
+      const reply = reads.tail.then(() =>
+        route({ op: 'open', id, v, gardenId, after }),
+      );
+      const done = () => {
+        reads.size--;
+      };
+      reads.tail = reply.then(done, done);
+      return reply;
     }
-    async function checkpoint() {
-      await new Promise((resolve) => setImmediate(resolve));
-      for (const read of buildReads.splice(0)) await read();
+    async function rebuild() {
+      const { ids, builtins, filesRoot } = shell;
+      // The owner's service queue stays occupied. Only read-only shell
+      // requests above can run while this connection builds derived tables.
+      const worker = new Worker(path.join(runtime, 'atlas-worker.cjs'), {
+        workerData: { filename, scope, shell: { ids, builtins, filesRoot } },
+      });
+      buildReads = { size: 0, tail: Promise.resolve() };
+      try {
+        await new Promise((resolve, reject) => {
+          let complete = false,
+            failure;
+          worker.once('message', (message) => {
+            complete = message === 'complete';
+          });
+          worker.once('error', (error) => {
+            failure = error;
+          });
+          worker.once('exit', (code) => {
+            if (failure || code || !complete)
+              reject(failure ?? Error('Atlas preparation interrupted'));
+            else resolve();
+          });
+        });
+      } finally {
+        const { tail } = buildReads;
+        buildReads = undefined;
+        await tail;
+      }
     }
     const loadAtlas = (reuseOnly = false) =>
-      atlasPages(
-        db,
-        scope,
-        shell,
-        contentIndex,
-        paged,
-        !!service,
-        reuseOnly,
-        buildReads && checkpoint,
-      );
+      atlasPages(db, scope, shell, contentIndex, paged, !!service, reuseOnly);
     async function projection() {
       if (indexed) return indexed;
-      if (paged && service) buildReads = [];
+
       try {
         if (paged) building?.(true);
-        indexed = await loadAtlas();
+        if (paged && service && building && visibleUntil === undefined) {
+          await rebuild();
+          // Revalidate the seal, scope and invalidation triggers on the
+          // original connection before opening any indexed page.
+          indexed = await loadAtlas(true);
+          requireOk(indexed, 'Atlas preparation was invalidated');
+        } else indexed = await loadAtlas();
         return indexed;
       } finally {
-        const pending = buildReads;
-        buildReads = undefined;
-        for (const read of pending ?? []) await read();
         if (paged) building?.(false);
       }
     }
@@ -2291,7 +2313,7 @@ async function serve(owner) {
         continue;
       }
       // A tagged reply can pass a waiting map or Files request only when
-      // the owner explicitly accepts this destination between build slices.
+      // the owner explicitly admits this destination during preparation.
       if (msg.navigation && !importing) {
         const early = owner.openDuringBuild?.(msg.navigation);
         if (early) {

@@ -3,6 +3,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include <QFile>
+#include <QFileInfo>
 #include <QLockFile>
 #include <QProcess>
 #include <QStandardPaths>
@@ -252,6 +253,11 @@ public:
         const QString access=args.contains("--ai-off") ? "off" :
                              args.contains("--gyro-files-read-only") ? "search" : "drafts";
 #ifdef HOME_SERVICE
+        // The empty packaging probe never reaches the large-library path.
+        if (args.contains("--check-home-service") && !QFileInfo(base+"/atlas-worker.cjs").isFile()) {
+            qWarning("Missing Atlas worker in the Home service package");
+            return false;
+        }
         const bool check=args.contains("--files-check") || args.contains("--home-files-check");
         requireProfile=!check;
         QStringList launchArgs{"--jitless",host,directory,access,check ? QString("check") : QString("home")};

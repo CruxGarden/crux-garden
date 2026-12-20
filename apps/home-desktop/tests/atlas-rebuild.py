@@ -1,6 +1,7 @@
 """Time Home, Apps and Library during a private Atlas rebuild on macOS or Linux."""
 import argparse
 import asyncio
+from contextlib import closing
 import json
 import math
 from pathlib import Path
@@ -94,11 +95,50 @@ async def measure(proc, count):
                 worst_ms=samples[-1])
 
 
-async def run(kit, home, count):
-    start = time.monotonic()
-    proc = await asyncio.create_subprocess_exec(
+async def launch(kit, home):
+    return await asyncio.create_subprocess_exec(
         'node', '--jitless', '--max-old-space-size=128', kit / 'runtime/home.cjs', home, 'off', 'home',
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=1024 * 1024)
+
+async def interrupt(kit, home):
+    # Only called with the disposable copy created by prepare(). Terminate
+    # the whole owner while its worker has a partial projection on disk.
+    proc = await launch(kit, home)
+    try:
+        if not json.loads(await asyncio.wait_for(proc.stdout.readline(), timeout=30)).get('web'):
+            raise RuntimeError('Home did not start')
+        proc.stdin.write(b'{"navigation":{"v":1,"id":1,"op":"map","windowed":true}}\n')
+        if not json.loads(await asyncio.wait_for(proc.stdout.readline(), timeout=30)).get('atlasBuilding'):
+            raise RuntimeError('Missing preparation signal')
+        deadline = time.monotonic() + 300
+        with closing(sqlite3.connect((home / 'files.db').as_uri() + '?mode=ro', uri=True)) as reader:
+            while time.monotonic() < deadline and proc.returncode is None:
+                if (reader.execute('SELECT 1 FROM home_atlas_cache WHERE id=2').fetchone() and
+                        reader.execute("SELECT 1 FROM sqlite_schema WHERE name='atlas_nodes'").fetchone()):
+                    item = reader.execute('SELECT id FROM atlas_nodes WHERE original=1 LIMIT 1').fetchone()
+                    if item:
+                        break
+                await asyncio.sleep(0.01)
+            else:
+                raise RuntimeError('Missed the interrupted build')
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+        await proc.wait()
+
+    with closing(sqlite3.connect(home / 'files.db')) as db, db:
+        if db.execute('SELECT id FROM home_atlas_cache').fetchall() != [(2,)]:
+            raise RuntimeError('Expected only a partial projection')
+        revoked = db.execute("""UPDATE dimensions SET deleted=CURRENT_TIMESTAMP
+            WHERE target_id=? AND type='garden' AND kind='membership' AND deleted IS NULL""", item)
+        if revoked.rowcount != 1 or db.execute('SELECT 1 FROM home_atlas_cache').fetchone():
+            raise RuntimeError('Expected membership loss to invalidate preparation')
+    return item
+
+
+async def run(kit, home, count):
+    start = time.monotonic()
+    proc = await launch(kit, home)
     try:
         result = await measure(proc, count)
         proc.stdin.close()
@@ -117,14 +157,24 @@ if __name__ == '__main__':
     parser.add_argument('trial', type=Path)
     parser.add_argument('kit', type=Path)
     parser.add_argument('--empty', action='store_true', help='Remove derived tables on the copy before timing')
+    parser.add_argument('--interrupt', action='store_true', help='Kill a partial build and revoke one file on the copy')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='atlas-build-') as work:
         home = Path(work) / 'Home-v1'
         home.mkdir()
         count = prepare(args.trial.resolve(), home, args.empty)
+        if args.interrupt:
+            revoked = asyncio.run(interrupt(args.kit.resolve(), home))
+            count -= 1
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         result = asyncio.run(run(args.kit.resolve(), home, count))
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        if args.interrupt:
+            with closing(sqlite3.connect(home / 'files.db')) as db:
+                if (db.execute('SELECT nodes FROM home_atlas_cache WHERE id=1').fetchone() != (count,) or
+                        db.execute('SELECT 1 FROM atlas_nodes WHERE id=?', revoked).fetchone()):
+                    raise RuntimeError('Revoked item survived recovery')
+            print('Recovered the interrupted build and excluded the revoked identity')
         result['cpu_s'] = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
         result['peak_mib'] = after.ru_maxrss / (1048576 if sys.platform == 'darwin' else 1024)
         print(json.dumps({k: round(v, 2) for k, v in result.items()}))

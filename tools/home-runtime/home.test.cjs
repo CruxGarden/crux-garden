@@ -24,6 +24,7 @@ async function session(t, options = {}) {
     const post = (data) =>
       fetch(endpoint, { headers, method: 'POST', body: JSON.stringify(data) });
     return {
+      dir,
       home,
       url,
       endpoint,
@@ -5409,8 +5410,44 @@ test('source review interrupted during a Dropbox list survives a process exit wi
     await home.close();
   }
 });
+test('Atlas preparation refuses a different installation before changing any tables', async (t) => {
+  const { Worker } = require('node:worker_threads');
+  const { once } = require('node:events');
+  const { dir, home } = await session(t);
+  const { ids } = await home.navigate({ op: 'hello', id: 1, v: 1 });
+  const filename = join(dir, 'files.db');
+  const SQLite = require('node:module').createRequire(
+    join(runtime, 'index.js'),
+  )('better-sqlite3');
+  const db = new SQLite(filename, { readonly: true, fileMustExist: true });
+  try {
+    const settings = db
+      .prepare('SELECT value FROM settings WHERE key=?')
+      .pluck();
+    const scope = {
+      homeId: ids.home,
+      authorId: settings.get('cruxgarden:local:authorId'),
+    };
+    const shell = {
+      ids: { ...ids, library: 'different' },
+      filesRoot: ids.library,
+      builtins: new Map(),
+    };
+    const version = db.pragma('data_version', { simple: true });
+    const worker = new Worker(join(runtime, 'atlas-worker.cjs'), {
+      workerData: { filename, scope, shell },
+    });
+    const failure = once(worker, 'error');
+    const exit = new Promise((resolve) => worker.once('exit', resolve));
+    assert.notEqual(await exit, 0);
+    assert.match((await failure)[0].message, /different Home/);
+    assert.equal(db.pragma('data_version', { simple: true }), version);
+  } finally {
+    db.close();
+  }
+});
 test(
-  'the Qt pipe returns Home and Apps while a cold Atlas build keeps dependent reads waiting',
+  'the Qt pipe returns Home, Apps and Library while a cold Atlas build keeps dependent reads waiting',
   { timeout: 30000 },
   async (t) => {
     const dir = fs.mkdtempSync(join(tmpdir(), 'build-pipe-'));
@@ -5457,19 +5494,37 @@ test(
         JSON.stringify({ navigation: { op, id, v: 1, ...extra } }) + '\n',
       );
     assert.ok((await next()).web);
-    send(1, 'map', { windowed: true, focus: ids.library });
-    assert.equal((await next()).atlasBuilding, true);
-    send(2, 'open', { gardenId: ids.home });
-    send(3, 'open', { gardenId: ids.apps });
-    send(4, 'map', { windowed: true, focus: ids.library, offset: 12984 });
-    for (const [id, role] of [
-      [2, 'home'],
-      [3, 'apps'],
-    ]) {
-      const { navigation } = await next();
-      assert.equal(navigation?.id, id);
-      assert.equal(navigation.result.role, role);
-      assert.equal(navigation.result.status, 'ready');
+    // Simulate one long, indivisible SQLite statement. Hold the write
+    // slot until all three routes have replied from live membership.
+    const SQLite = require('node:module').createRequire(
+      join(runtime, 'index.js'),
+    )('better-sqlite3');
+    const lock = new SQLite(join(dir, 'files.db'), { fileMustExist: true });
+    try {
+      lock.exec('BEGIN IMMEDIATE');
+      send(1, 'map', { windowed: true, focus: ids.library });
+      assert.equal((await next()).atlasBuilding, true);
+      send(2, 'open', { gardenId: ids.home });
+      send(3, 'open', { gardenId: ids.apps });
+      send(4, 'open', { gardenId: ids.library });
+      send(5, 'map', { windowed: true, focus: ids.library, offset: 12984 });
+      for (const [id, role] of [
+        [2, 'home'],
+        [3, 'apps'],
+        [4, 'library'],
+      ]) {
+        const { navigation } = await next();
+        assert.equal(navigation?.id, id);
+        assert.equal(navigation.result.role, role);
+        assert.equal(navigation.result.status, 'ready');
+        if (role === 'library') assert.equal(navigation.result.items.length, 4);
+      }
+      assert.equal(
+        lock.prepare('SELECT * FROM home_atlas_cache WHERE id=1').get(),
+        undefined,
+      );
+    } finally {
+      lock.close();
     }
     assert.equal((await next()).atlasBuilding, false);
     const first = (await next()).navigation;
@@ -5478,7 +5533,7 @@ test(
     assert.equal(first.result.window.total, 13001);
     assert.equal(first.result.window.ids[0], 'item-1');
     const last = (await next()).navigation;
-    assert.equal(last.id, 4);
+    assert.equal(last.id, 5);
     assert.deepEqual(last.result.window.ids.slice(-2), [
       'item-13000',
       ids.files,

@@ -24,7 +24,7 @@ For an unscoped, unanchored first page of a plain title or original-file type, Q
 
 ### Servicing shell navigation during a rebuild
 
-Use one connection and keep the exclusive owner. For a large projection, walk at most 4,096 source rows at a time in rowid order. Build the parent and original-file indexes as rows arrive. Between statements, let the private Qt pipe request the built-in Home, Apps or Library route through the existing navigation and live membership checks. Bound pending reads, admit no Crux targets or mutations, and disable this path during a frozen transfer. Tagged replies can arrive before the original request.
+The original implementation used one connection in the exclusive owner. [ADR 0110](0110-atlas-preparation.md) moves large cold builds in the installed service to a temporary connection inside the same owner. For a large projection, walk at most 4,096 source rows at a time in rowid order. Build the parent and original-file indexes as rows arrive. Between statements, let the private Qt pipe request the built-in Home, Apps or Library route through the existing navigation and live membership checks. Bound pending reads, admit no Crux targets or mutations, and disable this path during a frozen transfer. Tagged replies can arrive before the original request.
 
 On the interactive pipe, start with 128 source rows. Double the next batch below 14 ms and halve it above 45 ms, staying between 128 and 4,096. Measure only the source lookup and membership insert. A slow shell request should not shrink the next batch. Other large builds keep the 4,096 limit.
 

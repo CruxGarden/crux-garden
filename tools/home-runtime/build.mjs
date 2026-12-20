@@ -103,8 +103,13 @@ const backend = await build({
 const service = await build({
   ...common,
   nodePaths: [modules],
-  entryPoints: ['apps/home-desktop/garden-view/home.cjs'],
-  outfile: join(out, 'home.cjs'),
+  entryPoints: [
+    'apps/home-desktop/garden-view/home.cjs',
+    'apps/home-desktop/garden-view/atlas-worker.cjs',
+  ],
+  outdir: out,
+  outExtension: { '.js': '.cjs' },
+  external: ['better-sqlite3'],
 });
 const sqlite = 'node_modules/better-sqlite3';
 for (const name of ['lib', 'prebuilds', 'LICENSE', 'package.json'])

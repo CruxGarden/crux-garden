@@ -5480,7 +5480,37 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
     await atlasPages(db, scope, shell, undefined, true, true, true),
     undefined,
   );
+  // Exercise a committed membership change after its source row has already
+  // been projected. A partial marker cannot turn back into a reusable seal.
+  const revoked = uuid();
+  await add(revoked, album, 'Revoked mid-build.pdf');
+  let revokedDuringBuild = false;
+  await assert.rejects(
+    atlasPages(db, scope, shell, undefined, true, true, false, async () => {
+      if (
+        revokedDuringBuild ||
+        !(await db.get('SELECT 1 FROM home_atlas_cache WHERE id=2'))
+      )
+        return;
+      assert.ok(
+        await db.get('SELECT 1 FROM atlas_nodes WHERE id=?', [revoked]),
+      );
+      await db.run(
+        'UPDATE dimensions SET deleted=CURRENT_TIMESTAMP WHERE target_id=?',
+        [revoked],
+      );
+      revokedDuringBuild = true;
+    }),
+    /source changed during preparation/,
+  );
+  assert.ok(revokedDuringBuild);
+  assert.equal(await db.get('SELECT * FROM home_atlas_cache'), undefined);
+  assert.equal(
+    await atlasPages(db, scope, shell, undefined, true, true, true),
+    undefined,
+  );
   let atlas = await open();
+  assert.equal(await atlas.visible(revoked), false);
   assert.equal(await atlas.visible(removed), false);
   const count = atlas.count;
   assert.equal(await atlas.indexSlice(), false);

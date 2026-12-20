@@ -54,7 +54,9 @@ def measure(build, trial, count, after_startup, *, mode=None, trace_frames=False
                 seconds = 0
                 for component in elapsed.split(':'):
                     seconds = seconds * 60 + float(component)
-                times[int(pid)] = seconds
+                # A child exiting between samples can appear as zero CPU
+                # and zero RSS in ps. Keep its already consumed CPU time.
+                times[int(pid)] = max(times.get(int(pid), 0), seconds)
                 rss[int(int(pid) != proc.pid)] += int(kib) * 1024
             if not rss[0]:
                 time.sleep(0.2)
