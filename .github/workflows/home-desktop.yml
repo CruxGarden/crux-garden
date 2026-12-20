@@ -124,6 +124,14 @@ jobs:
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/Crux Garden Home" --check-scene
           QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-demo
+          # A background Cocoa window can display the scene but cannot receive
+          # Qt window shortcuts. Exercise the packaged app on Cocoa first.
+          # Only ad hoc candidates may load the SDK's offscreen test plugin.
+          if [[ "$HOME_CHANNEL" = internal ]]; then
+            python3 -B apps/home-desktop/tests/local-chat.py "$app/Contents/MacOS/Crux Garden Home" --lmstudio
+            export QT_QPA_PLATFORM_PLUGIN_PATH="$RUNNER_TEMP/Qt/6.9.3/macos/plugins/platforms"
+            export QT_QPA_PLATFORM=offscreen
+          fi
           QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --ai-off --silent
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt

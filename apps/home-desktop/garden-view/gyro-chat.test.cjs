@@ -411,3 +411,171 @@ test('imported filename suggestions require a selected local model and stay draf
   assert.ok((await suggest()).error);
   assert.equal(mock.streamChat.mock.callCount(), calls);
 });
+
+const searchFiles = { op: 'findFiles', query: 'Blue iris', confirm: true };
+const openFile = (token) => ({ op: 'openFile', token, confirm: true });
+async function irisNote(home, title = 'Blue iris') {
+  const root = await home.request({ op: 'read' });
+  const page = await home.request({
+    op: 'create',
+    id: root.rows[0].id,
+    revision: root.revision,
+    value: { title, garden: false, description: 'At the pond' },
+  });
+  assert.ifError(page.error);
+  return page;
+}
+
+test('file search and Open require separate consent, keep results out of inference and consume the offer', async (t) => {
+  const { home, chat, mock } = await session(t);
+  const page = await irisNote(home);
+  assert.ok((await chat(searchFiles)).error);
+  await choose(chat);
+  for (const query of ['ab', 'a/b', 'c:\\maps', 'a\nb', 'x'.repeat(121)])
+    assert.ok((await chat({ ...searchFiles, query })).error);
+  assert.ok((await chat({ ...searchFiles, confirm: false })).error);
+  assert.deepEqual(
+    (await chat({ ...searchFiles, query: 'Blue OR iris' })).choices,
+    [],
+  );
+  const find = async () => {
+    const result = await chat(searchFiles);
+    assert.ifError(result.error);
+    assert.equal(result.choices.length, 1);
+    const [item] = result.choices;
+    assert.equal(item.title, 'Blue iris');
+    assert.deepEqual(Object.keys(item).sort(), ['folder', 'title', 'token']);
+    assert.ok(!JSON.stringify(item).includes('pond'));
+    return item.token;
+  };
+  const first = await find();
+  assert.ok((await chat({ ...openFile(first), confirm: false })).error);
+  assert.ok((await chat(openFile(first))).error);
+  const second = await find();
+  assert.ok((await chat(openFile(page.rows[1].id))).error);
+  assert.ok((await chat(openFile(second))).error);
+  const third = await find();
+  const opened = await chat(openFile(third));
+  assert.ifError(opened.error);
+  assert.equal(opened.reader.text, 'At the pond');
+  assert.equal(opened.reader.title, 'Blue iris');
+  assert.ok((await chat(openFile(third))).error);
+  assert.deepEqual(await chat(history), empty);
+  assert.equal(mock.streamChat.mock.callCount(), 0);
+});
+
+test('a changed, revoked, cancelled or disconnected file result cannot reopen', async (t) => {
+  let access = 'drafts';
+  const { home, chat } = await session(t, () => access);
+  let page = await irisNote(home);
+  await choose(chat);
+  const next = async () => openFile((await chat(searchFiles)).choices[0].token);
+  const renamed = await next();
+  page = await home.request({
+    op: 'rename',
+    id: page.rows[1].id,
+    revision: page.revision,
+    value: { title: 'Blue iris 2' },
+  });
+  assert.ifError(page.error);
+  assert.ok((await chat(renamed)).error);
+  const cancel = await next();
+  await chat({ op: 'cancel' });
+  assert.ok((await chat(cancel)).error);
+  const disconnected = await next();
+  await chat({ op: 'off' });
+  await choose(chat);
+  assert.ok((await chat(disconnected)).error);
+  const deny = await next();
+  access = 'off';
+  assert.ok((await chat(deny)).error);
+  access = 'search';
+  assert.ok((await chat(deny)).error);
+  const reduced = await next();
+  page = await home.request({
+    op: 'gyroAccess',
+    revision: page.revision,
+    id: page.rows[0].id,
+    value: 'off',
+  });
+  assert.ifError(page.error);
+  assert.ok((await chat(reduced)).error);
+  assert.ok((await chat(searchFiles)).error);
+});
+
+test('literal local searches return at most six matching files and leave Atlas panes alone', async (t) => {
+  const { home, chat } = await session(t);
+  for (let i = 0; i < 8; i++) await irisNote(home, 'Blue iris ' + i);
+  await choose(chat);
+  const map = (id, query, secondPane) =>
+    home.navigate({
+      v: 1,
+      id,
+      op: 'map',
+      query,
+      secondPane,
+      windowed: true,
+      firstRows: true,
+    });
+  const first = await map(1, 'Blue type:note', false),
+    second = await map(2, 'iris type:note', true);
+  const results = await chat(searchFiles);
+  assert.equal(results.choices.length, 6);
+  assert.equal(results.more, true);
+  assert.equal(new Set(results.choices.map((r) => r.token)).size, 6);
+  assert.ok(first.result.hits.items.length && second.result.hits.items.length);
+  assert.deepEqual(
+    (await map(3, 'Blue type:note', false)).result.hits,
+    first.result.hits,
+  );
+  assert.deepEqual(
+    (await map(4, 'iris type:note', true)).result.hits,
+    second.result.hits,
+  );
+});
+
+test('a photo opens via the private Files reader without disclosing bytes to chat', async (t) => {
+  const { home, chat, mock } = await session(t);
+  const profile = fs.mkdtempSync(join(tmpdir(), 'gyro-find-'));
+  const slot = fs.mkdtempSync(join(tmpdir(), 'crux-reader-'));
+  t.after(() => {
+    for (const dir of [profile, slot])
+      fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const path = join(profile, 'Moonrise.png');
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgTNQEAAEKAJRDd0sCAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  fs.writeFileSync(path, image);
+  let page = await home.request({ op: 'read', windowed: true });
+  await irisNote(home);
+  await choose(chat);
+  await chat(searchFiles);
+  page = await home.request({ op: 'read', windowed: true });
+  for (const op of ['inspect', 'migrate']) {
+    page = await home.request({
+      op,
+      id: page.rows[0].id,
+      windowed: true,
+      revision: page.revision,
+      value: {
+        urls: [require('node:url').pathToFileURL(path).href],
+        folder: false,
+      },
+    });
+    assert.ifError(page.error);
+  }
+  const query = { ...searchFiles, query: 'Moonrise' };
+  const [item] = (await chat(query)).choices;
+  const result = await chat({
+    ...openFile(item.token),
+    mediaSlot: require('node:path').basename(slot),
+  });
+  assert.ifError(result.error);
+  assert.equal(result.reader.mediaKind, 'image');
+  assert.equal(result.reader.text, undefined);
+  assert.deepEqual(fs.readFileSync(join(slot, 'original')), image);
+  assert.equal(mock.streamChat.mock.callCount(), 0);
+  assert.deepEqual(await chat(history), empty);
+});

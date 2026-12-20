@@ -290,6 +290,7 @@ async function startHome(
     run,
     localInference,
     owner.tagSource,
+    owner.gyroFiles,
   );
   const grants = serialQueue();
   function betweenItems(task) {

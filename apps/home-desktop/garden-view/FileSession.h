@@ -32,10 +32,40 @@ class FileSession final : public QObject {
         indexing = active;
         emit atlasBuildingChanged();
     }
-    // One local reader per Files session. The owner receives a slot name
-    // only and cannot choose the source URL consumed by Qt.
-    std::unique_ptr<QTemporaryDir> readerSlot;
-    QString readerSuffix;
+    // Separate slots let a cancelled chat preview retire without affecting
+    // Files. The owner only receives a generated subdirectory name.
+    struct Reader {
+        std::unique_ptr<QTemporaryDir> slot;
+        QString suffix;
+        void prepare(QVariantMap &request) {
+            static const QStringList suffixes={"jpeg","jpg","png","wav","aac","m4a","mp3","flac",
+                                               "opus","mp4","mov","mkv","webm"};
+            slot.reset();
+            suffix=request.take("mediaSuffix").toString().toLower();
+            if (!suffixes.contains(suffix)) return;
+            slot=std::make_unique<QTemporaryDir>(QDir::temp().filePath("crux-reader-XXXXXX"));
+            request.insert("mediaSlot",slot->isValid() ? QFileInfo(slot->path()).fileName() : QString());
+        }
+        void receive(QVariantMap &response) {
+            response.remove("media");
+            const auto kind=response.take("mediaKind").toString();
+            if (kind.isEmpty()) { slot.reset(); return; }
+            if (slot && slot->isValid() && (kind=="image" || kind=="audio" || kind=="video")) {
+                // AVFoundation needs a container suffix. Never use a user
+                // title, remote URL or model string as a path.
+                const QFileInfo file(slot->filePath("original"));
+                const auto source=file.absoluteFilePath()+"."+suffix;
+                if (file.isFile() && !file.isSymLink() && QFile::rename(file.absoluteFilePath(),source)) {
+                    response.insert("media",QVariantMap{{"kind",kind},{"source",QUrl::fromLocalFile(source)}});
+                    return;
+                }
+            }
+            response.insert("error","Could not open this file.");
+            slot.reset();
+        }
+    };
+    Reader filesReader,chatReader;
+    int chatReadId=0;
     QProcess child;
     QUrl browserUrl;
     QString expectedProfile;
@@ -66,7 +96,15 @@ public:
                 if (reply.object().contains("chat")) {
                     const auto packet=reply.object()["chat"].toObject();
                     if (packet.contains("connected")) setModelConnected(packet["connected"].toBool());
-                    emit chatReply(packet.toVariantMap());
+                    auto result=packet.toVariantMap();
+                    if (packet.contains("reader")) {
+                        if (chatReadId!=packet["id"].toInt() || !chatReadId) continue;
+                        auto reader=result.take("reader").toMap();
+                        chatReader.receive(reader);
+                        if (reader.contains("error")) result.insert("error",reader["error"]);
+                        else result.insert("reader",reader);
+                    }
+                    emit chatReply(result);
                     continue;
                 }
                 if (reply.object().contains("atlasBuilding")) {
@@ -144,23 +182,8 @@ public:
                         emit revisionChanged();
                     }
                     auto response=reply.object().toVariantMap();
-                    response.remove("media");
-                    const auto kind=response.take("mediaKind").toString();
-                    if (readerSlot && response.value("contentOnly").toBool()) {
-                        // AVFoundation needs the container suffix. Keep the
-                        // generated base name, even for titles containing URLs.
-                        const QFileInfo file(readerSlot->filePath("original"));
-                        const auto source=file.absoluteFilePath()+"."+readerSuffix;
-                        if ((kind=="image" || kind=="audio" || kind=="video") &&
-                            readerSlot->isValid() && file.isFile() && !file.isSymLink() &&
-                            QFile::rename(file.absoluteFilePath(),source))
-                            response.insert("media",QVariantMap{{"kind",kind},
-                                {"source",QUrl::fromLocalFile(source)}});
-                        else {
-                            if (!kind.isEmpty()) response.insert("error","Could not open this file.");
-                            releaseMedia();
-                        }
-                    }
+                    if (response.value("contentOnly").toBool()) filesReader.receive(response);
+                    else response.remove("media");
                     if (reviewing>=0 && !reply.object().contains("importResult")) {
                         if (reviewing<draftCount() && reply.object()["draftAllowed"].toBool()) {
                             const auto &draft=drafts.at(reviewing);
@@ -345,8 +368,14 @@ public:
         --tagSerial;
         return chat({{"id",tagSerial},{"op","suggestTags"},{"cruxId",id},{"revision",revision}}) ? tagSerial : 0;
     }
+    Q_INVOKABLE void releaseChatMedia() { chatReadId=0; chatReader.slot.reset(); }
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
+        packet.remove("mediaSlot");
+        if (packet.value("op")=="openFile") {
+            chatReadId=packet.value("id").toInt();
+            chatReader.prepare(packet);
+        }
         const auto bytes=QJsonDocument(QJsonObject{{"chat", QJsonObject::fromVariantMap(packet)}})
                              .toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size();
@@ -359,20 +388,14 @@ public:
         const auto bytes=QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size() ? shelfSerial : 0;
     }
-    Q_INVOKABLE void releaseMedia() { readerSlot.reset(); }
+    Q_INVOKABLE void releaseMedia() { filesReader.slot.reset(); }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
         if (importing && op!="read" && op!="preview" && op!="edit") return false;
         request.remove("mediaSlot");
         if (op=="preview" && request.value("contentOnly").toBool()) {
-            static const QStringList suffixes={"jpeg","jpg","png","wav","aac","m4a","mp3","flac",
-                                               "opus","mp4","mov","mkv","webm"};
-            readerSuffix=request.take("mediaSuffix").toString().toLower();
-            if (suffixes.contains(readerSuffix)) {
-                readerSlot=std::make_unique<QTemporaryDir>(QDir::temp().filePath("crux-reader-XXXXXX"));
-                request.insert("mediaSlot",readerSlot->isValid() ? QFileInfo(readerSlot->path()).fileName() : QString());
-            }
+            filesReader.prepare(request);
         }
         if (request.contains("recoverySlot")) {
             bool valid=false;

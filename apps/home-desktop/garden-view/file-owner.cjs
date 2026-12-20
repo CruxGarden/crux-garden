@@ -383,6 +383,8 @@ async function openFiles(
         if (paged) building?.(false);
       }
     }
+    const canFind = () =>
+      access() !== 'off' && !pending && !staged && visibleUntil === undefined;
     const notes = new Map();
     function dropModel() {
       rowIds = undefined;
@@ -2289,6 +2291,61 @@ async function openFiles(
       profile,
       conversations:
         profile && require('./gyro-chat.cjs').conversationStore(db, profile),
+      gyroFiles: {
+        async find(query) {
+          if (!canFind()) return;
+          const atlas = await projection();
+          const rows = await atlas.gyroTitles(query);
+          if (!canFind()) return;
+          if (!rows) return { indexing: true };
+          const matches = [];
+          for (const row of rows) {
+            if (await atlas.visibleOriginal(row.id)) matches.push(row);
+          }
+          return canFind() ? { matches, revision } : undefined;
+        },
+        async open(row, expected, mediaSlot) {
+          if (!canFind() || expected !== revision) return;
+          const atlas = await projection();
+          const current = async () => {
+            if (
+              !canFind() ||
+              revision !== expected ||
+              !(await atlas.visibleOriginal(row.id))
+            )
+              return false;
+            const item = await db.get(
+              'SELECT title FROM cruxes WHERE id=? AND deleted IS NULL',
+              [row.id],
+            );
+            return item?.title === row.title;
+          };
+          if (!(await current())) return;
+          const head = await db.fileContentHead(row.id);
+          const result = await request({
+            op: 'preview',
+            windowed: true,
+            contentOnly: true,
+            id: row.id,
+            revision: expected,
+            mediaSlot,
+          });
+          if (result.error || result.focus !== row.id || !(await current()))
+            return;
+          const now = await db.fileContentHead(row.id);
+          if (
+            !head ||
+            now?.revision !== head.revision ||
+            now.root !== head.root
+          )
+            return;
+          return {
+            title: row.title,
+            text: result.text,
+            mediaKind: result.mediaKind,
+          };
+        },
+      },
       async tagSource(id, expected) {
         requireOk(
           access() === 'drafts' &&

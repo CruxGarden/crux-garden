@@ -1366,6 +1366,19 @@ async function atlasPages(
     resolveAddress,
     visible,
     visibleOriginal,
+    // Gyro's literal title lookup has no pane cursor, group, exact count
+    // or shared result table. Never expose an incomplete negative result.
+    async gyroTitles(term) {
+      if (through < last && (await indexSlice())) return null;
+      return db.all(
+        `SELECT a.id,a.title,a.parent,p.title AS folder
+          FROM atlas_names f CROSS JOIN atlas_nodes a ON a.seq=f.rowid
+          JOIN atlas_nodes p ON p.id=a.parent
+          WHERE atlas_names MATCH ? AND a.file IN ('note.txt','original')
+          ORDER BY f.rowid LIMIT 7`,
+        titleArgs(term),
+      );
+    },
     get count() {
       return count;
     },

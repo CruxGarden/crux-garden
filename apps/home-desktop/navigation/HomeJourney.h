@@ -109,6 +109,78 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         const auto followUp=window->property("focusReply").toString();
         if (synthetic ? followUp!="By the pond." : !followUp.contains("pond",Qt::CaseInsensitive)) return 225;
         capture("LocalChat.png");
+        // Complete the local handoff without putting search strings or
+        // file bodies in the provider conversation. The fixture requires
+        // exactly the original two requests.
+        const auto library=nav.destinations()["ids"].toMap()["library"].toString();
+        QVariantMap reply;
+        const auto connection=QObject::connect(&files,&FileSession::result,window,[&](QVariantMap value){reply=value;});
+        const bool created=!library.isEmpty() &&
+            files.send({{"op","create"},{"id",library},{"revision",nav.page()["revision"]},
+                        {"value",QVariantMap{{"garden",false},{"title","Orchid observations"},
+                                              {"description","The first buds opened before dawn."}}}}) &&
+            wait([&]{return !reply.isEmpty();});
+        QObject::disconnect(connection);
+        if (!created || reply.contains("error")) return 226;
+        auto *panel=window->findChild<QObject *>("gyroFileSearch");
+        input->setProperty("text","Could you open my note called Orchid?");
+        if (!panel || !call("submitTurn") || !wait([&]{return panel->property("opened").toBool();}) ||
+            chat->property("busy").toBool() || local.property("matches").property("length").toInt()!=0) return 227;
+        auto press=[&](const QString &name){
+            auto find=[&](auto &self,QQuickItem *node)->QQuickItem *{
+                if (node->objectName()==name && node->isVisible() && node->isEnabled()) return node;
+                for (auto *child:node->childItems())
+                    if (auto *target=self(self,child)) return target;
+                return nullptr;
+            };
+            auto *button=find(find,window->contentItem());
+            return button && QMetaObject::invokeMethod(button,"click");
+        };
+        if (!press("gyroFileConfirm") || !finished() ||
+            local.property("matches").property("length").toInt()!=1 ||
+            !local.property("reader").isNull()) return 228;
+        capture("GyroResults.png",25);
+        if (!press("gyroFileOpen0") || !finished() ||
+            local.property("reader").property("text").toString()!="The first buds opened before dawn.") return 229;
+        capture("GyroReader.png",65);
+        if (!press("gyroReaderBack") || !wait([&]{return !chat->property("choosing").toBool();}) ||
+            !local.property("reader").isNull() || !window->property("engaged").toBool() ||
+            window->property("focusReply")!=followUp || window->property("filesOpen").toBool()) return 230;
+        qInfo() << "Local Files search, selected note, Back to the same Gyro conversation passed";
+        QTemporaryDir photos;
+        const auto imagePath=photos.filePath("Moonrise.png");
+        if (!photos.isValid()) return 231;
+        QImage image(96,64,QImage::Format_RGB32);
+        image.fill(QColor(42,112,92));
+        if (!image.save(imagePath)) return 231;
+        for (const auto &op:{QStringLiteral("inspect"),QStringLiteral("migrate")}) {
+            const auto revision=reply["revision"];
+            reply.clear();
+            const auto listening=QObject::connect(&files,&FileSession::result,window,
+                [&](QVariantMap value){reply=value;});
+            const auto url=QUrl::fromLocalFile(imagePath).toString();
+            const bool completed=files.send({{"op",op},{"id",library},{"revision",revision},
+                {"value",QVariantMap{{"urls",QStringList{url}},{"folder",false}}}}) &&
+                wait([&]{return !reply.isEmpty();});
+            QObject::disconnect(listening);
+            if (!completed || reply.contains("error")) return 232;
+        }
+        input->setProperty("text","Please open my photo Moonrise");
+        if (!call("submitTurn") || !wait([&]{return panel->property("opened").toBool();}) ||
+            !press("gyroFileConfirm") || !finished() || !press("gyroFileOpen0") || !finished()) return 233;
+        const auto media=local.property("reader").property("media");
+        const auto temp=media.property("source").toVariant().toUrl();
+        if (media.property("kind").toString()!="image" || !temp.isLocalFile() ||
+            !QFile::exists(temp.toLocalFile()) || temp.toLocalFile()==imagePath) {
+            qWarning() << "Photo check" << media.property("kind").toString() << temp.isLocalFile()
+                       << chat->property("searchNotice").toString();
+            capture("PhotoError.png");
+            return 234;
+        }
+        if (!press("mediaBack") || !wait([&]{return !chat->property("choosing").toBool();}) ||
+            QFile::exists(temp.toLocalFile()) || !QFile::exists(imagePath) ||
+            window->property("focusReply")!=followUp) return 235;
+        qInfo() << "Gyro opened an imported photo, disposed the temporary copy and kept the original";
         qInfo() << "Local Gyro chat, saved history and follow-up passed";
         return 0;
     }

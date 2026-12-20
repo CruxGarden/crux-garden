@@ -17,7 +17,7 @@ if [[ -f "$resources/files/home.cjs" ]]; then
   for binary in "$app/Contents/MacOS/Crux Garden Home" \
                 "$resources/plasma/Crux/Plasma/libplasmanative.dylib" \
                 "$resources/files/node_modules/better-sqlite3/prebuilds/darwin-$cpu.node"; do
-    if ! lipo -verify_arch "$arch" "$binary"; then
+    if ! lipo "$binary" -verify_arch "$arch"; then
       echo "Home requires $arch for the bundled API. Reconfigure with -DCMAKE_OSX_ARCHITECTURES=$arch." >&2
       exit 1
     fi

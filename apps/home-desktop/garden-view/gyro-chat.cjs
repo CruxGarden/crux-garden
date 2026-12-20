@@ -94,7 +94,10 @@ function conversationStore(db, profile) {
 
 // The model only produces plain text. Strings here never become commands.
 // Tests inject a local transport at service construction, never via IPC.
-function chatSession(store, allowed, run, transport = local, tagSource) {
+function chatSession(store, allowed, run, transport = local, tagSource, files) {
+  // Only Qt receives these choices. Model output, prompts, saved history
+  // and network clients cannot mint or execute a file action.
+  let offer;
   let active,
     closed = false,
     selection;
@@ -127,7 +130,63 @@ function chatSession(store, allowed, run, transport = local, tagSource) {
         );
       }
     };
+    const prior = offer;
+    offer = undefined;
     valid(job);
+    if (op === 'findFiles') {
+      check(
+        selection?.model && packet.confirm === true,
+        'Confirm a local Files search.',
+      );
+      const q = packet.query;
+      check(
+        typeof q === 'string' &&
+          q.length <= 120 &&
+          Array.from(q.trim()).length >= 3 &&
+          !/[\\/\x00-\x1f\x7f]/.test(q),
+        'Enter 3 to 120 characters from a filename.',
+      );
+      const result = await serial(() => files.find(q.trim()));
+      valid(job);
+      check(
+        result,
+        'Search is unavailable. Check Gyro in Files or finish the current import.',
+      );
+      if (result.indexing) return { indexing: true };
+      const matches = new Map();
+      const choices = result.matches.slice(0, 6).map((row) => {
+        const token = randomUUID();
+        matches.set(token, row);
+        return { token, title: row.title, folder: row.folder };
+      });
+      offer = {
+        matches,
+        revision: result.revision,
+        expires: performance.now() + 60000,
+      };
+      return { choices, more: result.matches.length > choices.length };
+    }
+    if (op === 'openFile') {
+      const row = prior?.matches.get(packet.token);
+      const message = 'This result expired or changed. Search again.';
+      check(
+        selection?.model &&
+          packet.confirm === true &&
+          row &&
+          performance.now() < prior.expires,
+        message,
+      );
+      const result = await serial(() =>
+        files.open(row, prior.revision, packet.mediaSlot),
+      );
+      valid(job);
+      check(result, message);
+      check(
+        result.mediaKind || typeof result.text === 'string',
+        'Preview unavailable. Use Export copy in Files.',
+      );
+      return { reader: result };
+    }
     if (op === 'models') {
       selection = undefined;
       check(
@@ -259,6 +318,8 @@ function chatSession(store, allowed, run, transport = local, tagSource) {
   }
   function handle(packet, emit = () => {}) {
     if (packet?.op === 'cancel' || packet?.op === 'off') {
+      if (packet.op === 'off' || !active || active.id === packet.target)
+        offer = undefined;
       if (packet.op === 'off') selection = undefined;
       if (packet.op === 'off' || active?.id === packet.target) stop();
       return Promise.resolve(
