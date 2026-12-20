@@ -173,6 +173,53 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         while (!ready() && wait.elapsed()<5000) spin(15);
         return ready();
     };
+    if (QCoreApplication::arguments().contains("--atlas-excerpts")) {
+        auto *field=atlas->findChild<QQuickItem *>("mapSearch");
+        auto *label=atlas->findChild<QQuickItem *>("atlasExcerptLabel");
+        auto *text=atlas->findChild<QQuickItem *>("atlasExcerpt");
+        if (!field || !label || !text) return 131;
+        field->forceActiveFocus(Qt::TabFocusReason);
+        QElapsedTimer timer;
+        timer.start();
+        field->setProperty("text","Canopy.ts");
+        if (!until([&] {
+            return map.property("detail").property("title").toString()=="Canopy.ts" &&
+                text->isVisible() && label->isVisible();
+        })) return 132;
+        const auto elapsed=timer.elapsed();
+        const auto previous=map.property("detail");
+        const auto shown=text->property("text").toString();
+        if (shown.size()!=4096 || !shown.startsWith("export const canopy = '<b>Fern</b>';") ||
+            !previous.property("truncated").toBool() || previous.property("size").toNumber()<=32*1024*1024) return 133;
+        spin(500);
+        capture("Excerpt");
+        auto late=engine.newObject();
+        late.setProperty("requestId",nav.property("inspectCrux").callWithInstance(nav,{previous.property("id"),map.property("revision"),0}));
+        if (late.property("requestId").toInt()<=0) return 134;
+        late.setProperty("detail",previous);
+        late.setProperty("revision",map.property("revision"));
+        field->setProperty("text","Opaque.txt");
+        const auto metadataOnly=[&] {
+            const auto detail=map.property("detail");
+            return detail.property("title").toString()=="Opaque.txt" && detail.property("size").toInt()==160*1024 &&
+                !detail.property("text").isString() && text->property("text").toString().isEmpty() && !label->isVisible();
+        };
+        if (!until(metadataOnly)) return 135;
+        if (nav.property("previewResult").callWithInstance(nav,{late}).isError()) return 136;
+        spin(400);
+        if (!metadataOnly()) return 137;
+        field->setProperty("text","Wetlands.png");
+        if (!until([&] {
+            const auto detail=map.property("detail");
+            return detail.property("title").toString()=="Wetlands.png" && detail.property("size").toInt()>128*1024 &&
+                detail.property("pixelWidth").toInt()==512 && detail.property("pixelHeight").toInt()==384 &&
+                detail.property("image").isUndefined() && text->property("text").toString().isEmpty();
+        })) return 138;
+        spin(500);
+        capture("Dimensions");
+        qInfo()<<"Atlas large code excerpt, binary metadata, delayed reply and dimensions passed. Query to text ms"<<elapsed;
+        return 0;
+    }
     if (QCoreApplication::arguments().contains("--graph-controls")) {
         const auto checkCamera=[&](QObject *parent,QJSValue graph,bool isAtlas) {
             auto *button=parent->findChild<QQuickItem *>(isAtlas?"atlasCamera":"filesCamera");

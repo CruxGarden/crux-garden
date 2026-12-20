@@ -1896,7 +1896,7 @@ test('Atlas memory windows resolve only matching anchors, including tags and lin
   assert.equal(atlas.branch('folder', 24, 'p189').window.start, 24);
 });
 
-test('Atlas navigation skips original bytes and only small previews fetch them', async (t) => {
+test('Atlas navigation skips original bytes and large previews avoid whole-file reads', async (t) => {
   const base = temp(t);
   const dir = join(base, 'profile');
   const source = join(base, 'originals');
@@ -1945,11 +1945,140 @@ test('Atlas navigation skips original bytes and only small previews fetch them',
       });
       assert.equal(detail.size, sizes[i]);
       assert.equal(reads.mock.callCount(), i === 2 ? 0 : 1);
-      assert.equal(detail.text?.length, [64, 4096, undefined][i]);
+      assert.equal(detail.text?.length, [64, 4096, 4096][i]);
     }
   } finally {
     await owner.close();
   }
+});
+
+test('Atlas verifies bounded text prefixes and refuses stale heads and lost ancestor access', async (t) => {
+  const base = temp(t),
+    dir = join(base, 'profile'),
+    source = join(base, 'Example');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(source);
+  const prefix = 16 * 1024;
+  const code = Buffer.alloc(2 * 1024 * 1024 + 9, 65);
+  code.write('<b>literal code</b>\n');
+  code.write('🌱', 4095);
+  code.write('🌱', prefix - 2);
+  code.write('HIDDEN TAIL', code.length - 20);
+  const binary = Buffer.from(code);
+  binary[9000] = 0;
+  const invalid = Buffer.from(code);
+  invalid[80] = 255;
+  const samples = {
+    'Example.ts': code,
+    'Video.mp4': code,
+    'Binary.txt': binary,
+    'Invalid.md': invalid,
+  };
+  for (const [name, bytes] of Object.entries(samples))
+    fs.writeFileSync(join(source, name), bytes);
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    let state = await owner.request({ op: 'read', windowed: true });
+    for (const op of ['inspect', 'migrate']) {
+      state = await owner.request({
+        op,
+        windowed: true,
+        id: state.rows[0].id,
+        revision: state.revision,
+        value: { folder: true, urls: [url(source)] },
+      });
+      assert.ifError(state.error);
+    }
+  } finally {
+    await owner.close();
+  }
+  const opened = t.mock.method(require(api).LocalGraphRuntime, 'open');
+  const home = await openFiles(api, dir, undefined, undefined, false);
+  t.after(() => home.close());
+  const db = await opened.mock.calls[0].result;
+  const navigate = async (params) =>
+    (await home.navigate({ v: 1, id: 1, windowed: true, ...params })).result;
+  const full = t.mock.method(db, 'readFileContent');
+  const map = await navigate({ op: 'map' });
+  const node = (name) => map.nodes.find((n) => n.title === name).id;
+  const inspect = (name, revision = map.revision) =>
+    navigate({ op: 'atlasPreview', cruxId: node(name), revision });
+  const key = require('node:crypto')
+    .createHash('sha256')
+    .update(code)
+    .digest('hex');
+  const path = join(dir, 'objects', key);
+  const nativeOpen = fs.promises.open;
+  let requested = 0,
+    fault;
+  t.mock.method(fs.promises, 'open', async (file, ...args) => {
+    const fd = await nativeOpen(file, ...args);
+    if (file === path) {
+      const read = fd.read.bind(fd);
+      fd.read = async (buffer, offset, length, position) => {
+        requested += length;
+        if (fault) await fault();
+        return read(buffer, offset, length, position);
+      };
+    }
+    return fd;
+  });
+  assert.equal((await inspect('Example.ts', 'old')).status, 'unavailable');
+  assert.equal(requested, 0);
+  const { detail } = await inspect('Example.ts');
+  assert.equal(detail.text, code.subarray(0, 4095).toString());
+  assert.equal(detail.truncated, true);
+  assert.equal(detail.size, code.length);
+  assert.equal(requested, prefix);
+  assert.doesNotMatch(
+    JSON.stringify(detail),
+    /HIDDEN TAIL|fingerprint|sha256|source|\.db/,
+  );
+  for (const name of ['Binary.txt', 'Invalid.md', 'Video.mp4']) {
+    const { detail: skipped } = await inspect(name);
+    assert.equal(skipped.text, undefined);
+    assert.equal(skipped.size, code.length);
+    assert.equal(skipped.unreadable, undefined);
+  }
+  assert.equal(requested, prefix);
+  fault = () => {
+    throw Error('interrupted');
+  };
+  const failed = await inspect('Example.ts');
+  assert.equal(failed.detail.unreadable, true);
+  assert.equal(failed.detail.text, undefined);
+  fault = null;
+  const fd = fs.openSync(path, 'r+');
+  try {
+    fs.writeSync(fd, Buffer.from('x'), 0, 1, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const changed = await inspect('Example.ts');
+  assert.equal(changed.detail.unreadable, true);
+  assert.equal(changed.detail.text, undefined);
+  fs.writeFileSync(path, code);
+  const head = db.fileContentHead.bind(db);
+  let swapped = false;
+  const heads = t.mock.method(db, 'fileContentHead', async (id) => {
+    const current = await head(id);
+    return swapped ? { ...current, revision: current.revision + 1 } : current;
+  });
+  fault = () => {
+    swapped = true;
+  };
+  assert.equal((await inspect('Example.ts')).status, 'unavailable');
+  heads.mock.restore();
+  fault = async () =>
+    db.run(
+      "UPDATE dimensions SET deleted=CURRENT_TIMESTAMP WHERE target_id=? AND kind='membership'",
+      [node('Example')],
+    );
+  assert.equal((await inspect('Example.ts')).status, 'unavailable');
+  const after = requested;
+  assert.equal((await inspect('Example.ts')).status, 'unavailable');
+  assert.equal(requested, after);
+  assert.equal(full.mock.callCount(), 0);
 });
 
 test('SQLite Atlas and Files pages agree on placement, literal search, Grafts and hidden ancestors', async (t) => {
@@ -5382,4 +5511,32 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   );
   assert.equal(await denied.visible(photo), false);
   assert.equal((await denied.searchWindow('Lagoon', 0)).total, 0);
+});
+
+test('Atlas verifies bounded excerpts of older copies only after a full check', async (t) => {
+  const dir = temp(t);
+  const { blobStore } = require('./object-store.cjs');
+  const store = blobStore(api, dir, 'creating');
+  t.after(() => store.close());
+  const bytes = Buffer.alloc(131073, 65);
+  const fingerprint = require('node:crypto')
+    .createHash('sha256')
+    .update(bytes)
+    .digest('hex');
+  const entry = { size: bytes.length, fingerprint };
+  const file = join(dir, 'objects', fingerprint);
+  fs.writeFileSync(file, bytes);
+  assert.equal(await store.previewPrefix(entry), undefined);
+  await assert.rejects(store.preview.read(fingerprint), /integrity/);
+  await store.verify(entry);
+  assert.deepEqual(await store.previewPrefix(entry), bytes.subarray(0, 16384));
+  await assert.rejects(
+    store.previewPrefix({ ...entry, size: entry.size + 1 }),
+    /integrity/,
+  );
+  bytes[bytes.length - 1] = 66;
+  fs.writeFileSync(file, bytes);
+  // Preview proves only the bytes shown. Check copies still verifies the tail.
+  assert.deepEqual(await store.previewPrefix(entry), bytes.subarray(0, 16384));
+  await assert.rejects(store.verify(entry), /integrity/);
 });

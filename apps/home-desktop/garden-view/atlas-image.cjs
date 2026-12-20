@@ -22,7 +22,13 @@ function preview(bytes, format, width, height) {
   return detail;
 }
 
-function png(bytes) {
+function dimensions(width, height) {
+  if (!width || !height || width > 0x7fffffff || height > 0x7fffffff)
+    return null;
+  return { pixelWidth: width, pixelHeight: height };
+}
+
+function png(bytes, headerOnly = false) {
   let palette = false;
   let data = 0;
   let ended = false;
@@ -45,6 +51,8 @@ function png(bytes) {
         bytes[28] > 1
       )
         return null;
+      if (headerOnly)
+        return dimensions(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
     } else if (type === 'IDAT') {
       if (ended || (bytes[25] === 3 && !palette)) return null;
       data += length;
@@ -74,7 +82,7 @@ function png(bytes) {
   return null;
 }
 
-function jpeg(bytes) {
+function jpeg(bytes, headerOnly = false) {
   // Walk marker lengths, including scans in progressive JPEGs. A byte
   // pattern inside EXIF or escaped scan data cannot define a frame.
   let width, height, components;
@@ -101,6 +109,7 @@ function jpeg(bytes) {
       components = bytes[at + 7];
       if (![1, 3, 4].includes(components) || length !== 8 + 3 * components)
         return null;
+      if (headerOnly) return dimensions(width, height);
     } else if (marker === 0xdb) {
       if (length < 67) return null;
       quantization = true;
@@ -147,4 +156,17 @@ function imagePreview(bytes) {
   return null;
 }
 
-module.exports = { imagePreview, maxPreviewBytes };
+// Only the size declared by a complete header. A JPEG with long metadata
+// before its frame gets no dimensions. Never decode or return partial pixels.
+function imageHeader(bytes, format) {
+  if (format !== 'jpeg' && bytes.subarray(0, 8).equals(pngSignature))
+    return png(bytes, true);
+  if (format !== 'png' && bytes[0] === 0xff && bytes[1] === 0xd8)
+    return jpeg(bytes, true);
+  return null;
+}
+function imageName(title) {
+  if (/\.png$/i.test(title)) return 'png';
+  if (/\.jpe?g$/i.test(title)) return 'jpeg';
+}
+module.exports = { imagePreview, imageHeader, imageName, maxPreviewBytes };

@@ -12,7 +12,7 @@ def measure(build, trial, count, after_startup, *, mode=None, trace_frames=False
     prefix = Path(build)
     cache = (prefix / 'CMakeCache.txt').read_text().splitlines()
     pinned = next(line.split('=', 1)[1] for line in cache if line.startswith('HOME_GARDEN_TRIAL:PATH='))
-    photos = mode == '--atlas-preview-frames'
+    photos = mode in ('--atlas-preview-frames', '--atlas-excerpts')
     marker = trial / ('.atlas-photos' if photos else '.scale-atlas')
     if not pinned or Path(pinned).resolve() != trial or not marker.is_file():
         raise ValueError('The Qt build must be pinned to this scratch database')
@@ -121,7 +121,7 @@ if __name__ == '__main__':
     parser.add_argument('--atlas-trace-frames', action='store_true')
     parser.add_argument('--atlas-search-delay', action='store_true')
     tests = parser.add_mutually_exclusive_group()
-    for option in ('--atlas-preview-frames', '--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames', '--atlas-panes'):
+    for option in ('--atlas-preview-frames', '--atlas-excerpts', '--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames', '--atlas-panes'):
         tests.add_argument(option, action='store_const', const=option, dest='mode')
     args = parser.parse_args()
     if args.atlas_search_delay and args.mode not in ('--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames'):

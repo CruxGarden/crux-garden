@@ -17,10 +17,8 @@ function chunk(name, bytes) {
   return Buffer.concat([word(bytes.length), data, word(crc32(data))]);
 }
 // Small distinct PNGs exercise the same original-byte preview path as a photo.
-function picture(i) {
-  const w = 96,
-    h = 64,
-    line = w * 3 + 1;
+function picture(i, w = 96, h = 64, level = -1) {
+  const line = w * 3 + 1;
   const pixels = Buffer.alloc(line * h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -38,7 +36,7 @@ function picture(i) {
       'IHDR',
       Buffer.concat([word(w), word(h), Buffer.from([8, 2, 0, 0, 0])]),
     ),
-    chunk('IDAT', deflateSync(pixels)),
+    chunk('IDAT', deflateSync(pixels, { level })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
@@ -72,6 +70,31 @@ async function seed() {
       assert.ifError(state.error);
     }
     assert.equal(state.migration, null);
+    if (process.argv.includes('--with-excerpts')) {
+      const code = join(trial, 'Canopy.ts');
+      const binary = join(trial, 'Opaque.txt');
+      const photo = join(trial, 'Wetlands.png');
+      fs.writeFileSync(photo, picture(7, 512, 384, 0));
+      const sample = "export const canopy = '<b>Fern</b>';\n";
+      const block = Buffer.from('  // Leaves under the canopy\n'.repeat(4096));
+      fs.writeFileSync(code, sample);
+      for (let i = 0; i < 288; i++) fs.appendFileSync(code, block);
+      fs.writeFileSync(binary, Buffer.alloc(160 * 1024));
+      for (const op of ['inspect', 'migrate']) {
+        state = await owner.request({
+          op,
+          id,
+          revision: state.revision,
+          windowed: true,
+          value: {
+            folder: false,
+            urls: [code, binary, photo].map((file) => pathToFileURL(file).href),
+          },
+        });
+        assert.ifError(state.error);
+      }
+      assert.equal(state.migration, null);
+    }
   } finally {
     await owner.close();
   }

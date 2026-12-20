@@ -4,13 +4,15 @@ const fs = require('node:fs');
 const { join } = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { createRequire } = require('node:module');
+const { prefixBytes, excerpt } = require('./atlas-text.cjs');
+const { maxPreviewBytes, imageHeader } = require('./atlas-image.cjs');
 const packLimit = 64 * 1024;
 const streamLimit = 1024 * 1024;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const corrupt = () => Error('A stored file failed its integrity check.');
 
 // Reuse one buffer. Consumers must finish with each slice before advancing.
-async function* chunks(file, size) {
+async function* chunks(file, size, limit = size) {
   const fd = await fs.promises.open(
     file,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
@@ -18,13 +20,13 @@ async function* chunks(file, size) {
   try {
     const stat = await fd.stat();
     if (!stat.isFile() || stat.size !== size) throw corrupt();
-    const buf = Buffer.allocUnsafe(streamLimit);
+    const buf = Buffer.allocUnsafe(Math.min(streamLimit, limit));
     let count = 0;
-    while (count < size) {
+    while (count < limit) {
       const { bytesRead } = await fd.read(
         buf,
         0,
-        Math.min(buf.length, size - count),
+        Math.min(buf.length, limit - count),
         count,
       );
       if (!bytesRead) throw corrupt();
@@ -44,17 +46,22 @@ async function hashStream(source, size, service) {
   }
   return digest.digest('hex');
 }
-async function copyChecked(source, size, key, dest, service) {
+async function copyChecked(source, size, key, dest, service, record) {
+  const prefix =
+    record && size > maxPreviewBytes ? Buffer.alloc(prefixBytes) : null;
+  let copied = 0;
   const digest = createHash('sha256');
   const fd = dest ? await fs.promises.open(dest, 'wx', 0o600) : null;
   try {
     for await (const bytes of chunks(source, size)) {
       digest.update(bytes);
+      if (prefix && copied < prefixBytes) copied += bytes.copy(prefix, copied);
       if (fd) await fd.writeFile(bytes);
       if (service) await service();
     }
     if (digest.digest('hex') !== key) throw corrupt();
     if (fd) await fd.sync();
+    if (prefix) record(key, prefix);
   } finally {
     await fd?.close();
   }
@@ -175,12 +182,37 @@ function blobStore(runtime, dir, state) {
       db.exec(
         'CREATE TABLE IF NOT EXISTS objects(hash BLOB PRIMARY KEY,data BLOB NOT NULL) WITHOUT ROWID',
       );
-    const get = db.prepare('SELECT data FROM objects WHERE hash=?').pluck();
+    const get = db
+      .prepare(
+        'SELECT CASE WHEN length(data)<=? THEN data END FROM objects WHERE hash=?',
+      )
+      .pluck();
     const insert = db.prepare('INSERT INTO objects(hash,data) VALUES (?,?)');
     function packed(key) {
-      return get.get(Buffer.from(key, 'hex'));
+      const data = get.get(packLimit, Buffer.from(key, 'hex'));
+      if (data === null) throw corrupt();
+      return data;
     }
-    function read(key) {
+    // Only a whole, verified object can attest its own prefix. No plaintext
+    // or names in this optional index. A missing row leaves Meta on metadata.
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS preview_prefix_v1(hash BLOB PRIMARY KEY,digest BLOB NOT NULL) WITHOUT ROWID',
+    );
+    const recordPrefix = db.prepare(
+      'INSERT OR IGNORE INTO preview_prefix_v1(hash,digest) VALUES(?,?)',
+    );
+    const proof = db
+      .prepare('SELECT digest FROM preview_prefix_v1 WHERE hash=?')
+      .pluck();
+    function remember(key, bytes) {
+      const prefix = Buffer.from(bytes.subarray(0, prefixBytes));
+      if (imageHeader(prefix) || excerpt(prefix, true))
+        recordPrefix.run(
+          Buffer.from(key, 'hex'),
+          createHash('sha256').update(prefix).digest(),
+        );
+    }
+    function read(key, limit = 32 * 1024 * 1024) {
       const file = location(key);
       let data = packed(key);
       if (data === undefined) {
@@ -193,8 +225,17 @@ function blobStore(runtime, dir, state) {
               fs.constants.O_NONBLOCK,
           );
           const stat = fs.fstatSync(fd);
-          if (!stat.isFile() || stat.size > 32 * 1024 * 1024) throw corrupt();
-          data = fs.readFileSync(fd);
+          if (!stat.isFile() || stat.size > limit) throw corrupt();
+          // A concurrent change cannot turn a stat-sized preview into
+          // an unbounded read. Short reads and growth fail closed.
+          data = Buffer.allocUnsafe(stat.size);
+          let used = 0;
+          while (used < data.length) {
+            const n = fs.readSync(fd, data, used, data.length - used, used);
+            if (!n) throw corrupt();
+            used += n;
+          }
+          if (fs.fstatSync(fd).size !== stat.size) throw corrupt();
         } catch (e) {
           if (e.code === 'ENOENT') return null;
           throw e;
@@ -207,6 +248,24 @@ function blobStore(runtime, dir, state) {
     }
     return {
       read: async (key) => read(key),
+      preview: { read: async (key) => read(key, maxPreviewBytes) },
+      async previewPrefix({ fingerprint: key, size }) {
+        if (!Number.isSafeInteger(size) || size <= maxPreviewBytes)
+          throw corrupt();
+        const file = location(key);
+        const expected = proof.get(Buffer.from(key, 'hex'));
+        if (!expected) return;
+        const prefix = Buffer.alloc(prefixBytes);
+        let offset = 0;
+        for await (const part of chunks(file, size, prefixBytes))
+          offset += part.copy(prefix, offset);
+        if (
+          offset !== prefixBytes ||
+          !createHash('sha256').update(prefix).digest().equals(expected)
+        )
+          throw corrupt();
+        return prefix;
+      },
       chunks: (key, size) => chunks(location(key), size),
       hasLoose(file) {
         const stat = fs.lstatSync(location(file.sha256), {
@@ -233,6 +292,7 @@ function blobStore(runtime, dir, state) {
           entry.fingerprint,
           null,
           service,
+          remember,
         );
       },
       async exportCopy(entry, tmp) {
@@ -242,12 +302,22 @@ function blobStore(runtime, dir, state) {
           entry.fingerprint,
           tmp,
         );
-        await copyChecked(tmp, entry.size, entry.fingerprint);
+        await copyChecked(
+          tmp,
+          entry.size,
+          entry.fingerprint,
+          null,
+          null,
+          remember,
+        );
       },
       async write(key, data) {
         const file = location(key);
         if (hash(data) !== key) throw corrupt();
-        if (read(key) !== null) return;
+        if (read(key) !== null) {
+          if (data.length > maxPreviewBytes) remember(key, data);
+          return;
+        }
         if (data.length <= packLimit) {
           // Do not allow an older build to open a profile with packed references.
           if (state === '1') {
@@ -261,6 +331,7 @@ function blobStore(runtime, dir, state) {
         try {
           fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600, flush: true });
           fs.renameSync(tmp, file);
+          if (data.length > maxPreviewBytes) remember(key, data);
         } finally {
           fs.rmSync(tmp, { force: true });
         }

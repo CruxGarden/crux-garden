@@ -40,9 +40,11 @@ To inspect access, select the built-in **Settings** item in Meta and choose **Pa
 
 Choose **Show in folder** on a current file or note to see it on its Files shelf. From a highlighted attachment in Meta, press Right twice and Select to do this with directional controls. **Back** from that folder returns to the attachment. If Files was open under Atlas, closing Atlas returns to that original shelf. **Up** follows the parent and **Home** returns to the root.
 
-A collection or folder shows its item count and the first five entries. Apps have their own artwork or symbol and a short description. Notes, saved versions and small text files show an excerpt. Location, tags, dates and size appear when available. Only the selected identity requests content from the local service. Map and search results carry no file bodies.
+A collection or folder shows its item count and the first five entries. Apps have their own artwork or symbol and a short description. Notes, saved versions and readable text files show plain text. Location, tags, dates and size appear when available. Only the selected identity requests content from the local service. Map and search results carry no file bodies.
 
-Meta shows a thumbnail and the source pixel dimensions for supported small PNG and JPEG files. The [owner](garden-view/atlas-image.cjs) checks the file structure before sending an image to Qt. Originals must fit within 128 KiB, 4,096 pixels per side and 4,194,304 pixels total. A small file that exceeds the pixel limit can still show dimensions. Larger files, unsupported formats and damaged images retain their file details. The original stays unchanged. A single step starts on the next tick. Scrolling rapidly lets the last selection settle before another image is requested.
+**Excerpt** marks a shortened preview. For larger text and code files such as Markdown, TypeScript and Python, Meta shows up to 4,096 UTF-16 units from the first 16 KiB. Markup stays literal. Binary data, unsupported encodings and older copies without a verified prefix keep their file details. For an older copy, try **Check copies** on a linked source or export a verified copy. Neither action requires reimporting the original. The limits for Open and content search stay the same.
+
+Meta shows a thumbnail and the source pixel dimensions for supported small PNG and JPEG files. The [owner](garden-view/atlas-image.cjs) checks the file structure before sending an image to Qt. A thumbnail requires an original within 128 KiB, 4,096 pixels per side and 4,194,304 pixels total. For larger PNG and JPEG files, **Pixels** shows the dimensions declared in a verified header within the first 16 KiB. Long JPEG metadata can put the frame outside that range. Other file details remain available. The original stays unchanged. A single step starts on the next tick. Scrolling rapidly lets the last selection settle before another image is requested.
 
 ### Local Atlas addresses
 
@@ -609,6 +611,8 @@ To reproduce the [desktop check](tests/AtlasPhotos.h), substitute the following 
 ```sh
 FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-photos.cjs "$out"
 ```
+
+For the [large text journey](../../docs/projects/home/import-readiness.md#large-text-in-meta), add `--with-excerpts` to the seed command. Pin a fresh Release build to that trial. Run the installed executable with `--check-atlas-photos --atlas-excerpts --ai-off --midnight --calm --silent` and repeat with `--reduce-motion` on a separate closed copy. To sample memory on macOS use `--atlas-excerpts` in place of `--atlas-preview-frames` below. The test checks a TypeScript excerpt, a binary file with a text extension, a delayed reply after selection changes and the dimensions of a large PNG.
 
 For [preview timing](../../docs/projects/home/import-readiness.md#time-to-an-atlas-photo-preview) on macOS, use a fresh marked photo fixture and its pinned Release build. Install the executable under `$build/installed` and run from a separate writable results directory. Set `tests` to the absolute path of `apps/home-desktop/tests`. The app needs the display and loopback, and the monitor needs permission to sample processes with `ps`.
 

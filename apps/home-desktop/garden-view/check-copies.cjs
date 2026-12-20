@@ -2,7 +2,7 @@
 // resolves a receipt to a source. Never enumerate or reopen the provider.
 const { buildKnown, snapshot } = require('./incoming.cjs');
 const { key, outstanding, digest } = require('./cloud-page.cjs');
-const { streamLimit } = require('./object-store.cjs');
+const { maxPreviewBytes } = require('./atlas-image.cjs');
 
 async function checkCopies({
   db,
@@ -103,7 +103,8 @@ async function checkCopies({
             { cruxId: row.id, path: 'original', expected },
             store,
           );
-          if (entry.size > streamLimit) await store.verify(entry, yieldRead);
+          if (entry.size > maxPreviewBytes)
+            await store.verify(entry, yieldRead);
           else {
             // Packed and loose reads both authenticate the object fingerprint.
             const bytes = await store.read(entry.fingerprint);

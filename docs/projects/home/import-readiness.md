@@ -184,6 +184,19 @@ December 19, M3 Pro. The [rebuild probe](../../../apps/home-desktop/tests/atlas-
 
 **Sparse start to a wide Library.** In a 100K fixture, put the files directly under Library except for a run of 1,024 IDs starting after the first two. Keep those in Expeditions. Before widening the ID range, four cards took 162.09 ms with no projection and 68.84 ms indexed. [Widening once](../../adr/0109-atlas-index.md#short-reads-during-navigation) reduced those observations to 6.57 and 2.01 ms. The first twelve IDs matched across cold and warm reads. A much sparser first range can still require the parent lookup.
 
+### Large text in Meta
+
+The [desktop fixture](../../../apps/home-desktop/tests/atlas-photos.cjs) adds a generated 34,209,829-byte TypeScript file, a 160 KiB binary named `Opaque.txt` and a 512 × 384 uncompressed PNG alongside 2,000 photos. In [Release Qt](../../../apps/home-desktop/tests/AtlasPhotos.h) with AI Off and outbound IP blocked except loopback, the query reached a visible text control in 113 ms with normal motion and 81 ms with reduced motion. This includes search and polling at 15 ms intervals. It ends at the text property, before measuring presentation. Both runs retained literal markup, cleared the excerpt on the binary and ignored a delayed text reply and displayed the large PNG dimensions without sending pixels.
+
+| Motion | Qt peak MiB | Children peak MiB | Concurrent peak MiB | Sampled CPU seconds, Qt + children | Sampled elapsed seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Normal | 311 | 116 | 427 | 2.22 + 0.33 | 7.25 |
+| Reduced | 306 | 116 | 422 | 1.49 + 0.32 | 6.82 |
+
+These are whole-journey samples from an inactive, locked M3 Pro under concurrent test load. They include opening Files, Atlas, search and two screenshots. No focused frame rate or modest hardware conclusion follows from two runs.
+
+The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) measured exactly 16 KiB requested from a valid 2 MiB original and no full content call. They also cover both UTF boundaries, a stale head, interrupted read, wrong size, changed prefix, removed ancestor and a prior copy without a digest. A corrupt tail outside the excerpt still fails full verification. See [storage](../../adr/0105-home-storage.md#verified-preview-prefixes).
+
 ### Time to an Atlas photo preview
 
 **December 19 · Qt Release, Apple M3 Pro with 36 GiB, 1920 × 1080.** The Mac was locked and the window inactive throughout both runs. Use the [photo fixture instructions](../../../apps/home-desktop/README.md#return-to-a-photo-from-atlas) with a fresh copy of the 2,000 generated 96 × 64 PNGs. Both builds used the same image checks. Only the wait before requesting a preview changed.
@@ -422,7 +435,7 @@ The owner creates temporary SQLite indexes before the first map request. Initial
 
 At 1M, three additional service launches with macOS background priority, normal priority and background priority took 24.28, 6.41, 31.17 seconds respectively. Their Atlas page p95 values were 1.68, 0.68, 4.5 ms. This is a scheduling comparison within one Mac. It does not simulate a particular processor or RAM limit. Faster single-core work and storage should matter most at startup. Warm browsing and drawing are much less sensitive to total count for this library shape.
 
-A separate import used 64-byte, 128 KiB and 16 MiB originals. Three hundred map requests made no original content reads. Explicit previews read the first two files and returned metadata only for the last. Original size matters for import, integrity checks, storage and playback. Full-text search has separate limits.
+A separate import used 64-byte, 128 KiB and 16 MiB originals. Three hundred map requests made no original content reads. The first two explicit previews read the files in full. The 16 MiB text file now returns a [bounded excerpt](#large-text-in-meta) without a full read. Original size matters for import, integrity checks, storage and playback. Full-text search has separate limits.
 
 **Next tests.** Explore reusing a validated index across restarts or loading the current branch first. Recheck access, Trash and stale results after edits. Test a much wider folder, deep hierarchies, diverse names, dense tags, a low-memory device and real concurrent imports before raising the cap. The 1.6M metadata database alone was 2.40 GB, excluding temporary indexes and the object store.
 

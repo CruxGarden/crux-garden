@@ -252,15 +252,24 @@ Rectangle {
                 sourceSize:Qt.size(960,540); fillMode:Image.PreserveAspectFit; autoTransform:true
             }
             Rectangle {
-                width:parent.width; height:excerpt.height+32
+                width:parent.width; height:previewBody.height+32
                 visible:!!excerpt.text
                 radius:host.mood.radius; color:host.mood.well
-                Ink {
-                    id:excerpt
-                    x:18; y:16; width:parent.width-36; lineHeight:1.3
-                    text:pane.item.unreadable ? "Content unavailable" :
-                        pane.item.text!==undefined ? (pane.item.text || "Empty")+(pane.item.truncated?"…":"") :
-                        pane.appSummary[pane.item.role] || pane.item.description || ""
+                Column {
+                    id:previewBody
+                    x:18; y:16; width:parent.width-36; spacing:8
+                    Ink {
+                        objectName:"atlasExcerptLabel"
+                        width:parent.width; visible:!!pane.item.truncated
+                        text:"Excerpt"; color:host.mood.secondary
+                    }
+                    Ink {
+                        id:excerpt; objectName:"atlasExcerpt"
+                        width:parent.width; lineHeight:1.3
+                        text:pane.item.unreadable ? "Content unavailable" :
+                            pane.item.text!==undefined ? (pane.item.text || "Empty") :
+                            pane.appSummary[pane.item.role] || pane.item.description || ""
+                    }
                 }
             }
             Column {

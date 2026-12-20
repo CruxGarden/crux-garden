@@ -20,6 +20,14 @@ The [API extension](../../tools/home-runtime/stream-import.patch) hashes streams
 
 Use a digest-named private partial for an original over 1 MiB. Compare its bytes with the reviewed source on resume, reuse the matching prefix and write from the first divergent chunk. Reject unexpected file types, hard links and oversized partials. Flush every 32 MiB of writes, on pause and before publication. The entire source is hashed again. Never infer integrity from an offset. The partial is disposable when ending a job. This trades sequential reads for bounded memory and avoids writing a long intact prefix again.
 
+## Verified preview prefixes
+
+A large original can be too expensive to hash at every selection. When an import, check or export already verifies all its bytes, the [object store](../../apps/home-desktop/garden-view/object-store.cjs) can retain a SHA-256 digest of the first 16 KiB of text-like content or recognized image data over 128 KiB. The optional `preview_prefix_v1` table in `objects.db` binds the digest to the immutable object fingerprint. It stores no path, filename or excerpt. Existing originals stay on metadata until a full check provides this evidence. Opening a profile or browsing a folder never triggers a backfill.
+
+For a [recognized name](../../apps/home-desktop/garden-view/atlas-text.cjs), resolve the current head and original manifest entry under visible Files membership. Require a regular file of the recorded size. Authenticate the bounded read against that digest and check the revision, current head and live ancestor chain before returning details. Reject invalid UTF-8 and binary controls. Drop a partial final scalar at the byte boundary. Qt receives at most 4,096 UTF-16 units as plain text. Skip content on failure. The digest covers only the first 16 KiB. A complete check is still required to verify the rest of the file.
+
+For PNG and JPEG files, the [image reader](../../apps/home-desktop/garden-view/atlas-image.cjs) reports only the dimensions from a complete PNG IHDR with valid CRC or a supported JPEG frame within the verified prefix. Skip embedded JPEG markers in metadata. Do not send partial images, decompress, request a second range or imply the remaining file is decodable. The thumbnail path still requires the whole small object.
+
 ## Alternatives and limits
 
 A file per tiny object consumed most of the space in the [measured fixture](../projects/home/import-readiness.md). Packing every video would make large database backups and recovery unnecessarily expensive. PostgreSQL adds a second service to maintain while the app currently needs only one writer. Reconsider if independent household writers regularly contend after measuring queue time. Serving reads between import operations preserves the permission and transaction boundaries without introducing a second graph owner.

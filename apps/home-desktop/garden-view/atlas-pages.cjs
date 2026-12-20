@@ -304,6 +304,25 @@ async function atlasPages(
 
   const visible = async (id) =>
     !!(await db.get('SELECT 1 FROM atlas_nodes WHERE id=?', [id]));
+  // Large previews read loose bytes asynchronously. Check the actual chain
+  // against the selected placement before opening and again before replying.
+  // Reach the installation's Files root via current membership only.
+  async function visibleOriginal(id) {
+    return !!(await db.get(
+      `WITH RECURSIVE chain(id) AS (
+        SELECT ? UNION SELECT n.parent FROM chain a
+        CROSS JOIN atlas_nodes n ON n.id=a.id
+        JOIN cruxes c ON c.id=a.id
+        JOIN dimensions d ON d.target_id=a.id AND d.source_id=n.parent
+        WHERE a.id<>? AND c.home_id=? AND c.author_id=? AND c.deleted IS NULL
+          AND d.home_id=? AND d.deleted IS NULL AND d.type='garden' AND d.kind='membership'
+          AND NOT EXISTS (SELECT 1 FROM dimensions other WHERE other.target_id=d.target_id
+            AND other.rowid<>d.rowid AND other.home_id=d.home_id AND other.deleted IS NULL
+            AND other.type='garden' AND other.kind='membership')
+      ) SELECT 1 FROM chain WHERE id=?`,
+      [id, shell.filesRoot, homeId, authorId, homeId, shell.filesRoot],
+    ));
+  }
   // A local address confers no rights. A supplied context must still be
   // the item's actual parent. Never use branch()'s missing-focus fallback.
   async function resolveAddress(address) {
@@ -1106,6 +1125,7 @@ async function atlasPages(
     savedPage,
     resolveAddress,
     visible,
+    visibleOriginal,
     get count() {
       return count;
     },

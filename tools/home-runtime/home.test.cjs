@@ -1247,7 +1247,10 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
   for (const title of ['photo.png', 'large.txt', 'binary']) {
     const row = result.rows.find((item) => item.title === title);
     const { detail } = await inspect(row.id, result.revision);
-    assert.equal(detail.text, undefined);
+    if (title === 'large.txt') {
+      assert.equal(detail.text, 'a'.repeat(4096));
+      assert.equal(detail.truncated, true);
+    } else assert.equal(detail.text, undefined);
     assert.equal(detail.size, row.size);
     assert.equal(detail.source, undefined);
     assert.equal(JSON.stringify(detail).includes(dir), false);
@@ -1311,7 +1314,43 @@ test('Atlas offers bounded image previews and keeps metadata when an image is un
   brokenCrc[47] ^= 1;
   const brokenLength = Buffer.from(jpeg);
   brokenLength.writeUInt16BE(65535, 4);
+  // Put padding after the header. A frame beyond the prefix must not
+  // trigger a second read or be inferred from markers inside metadata.
+  const padding = chunk('tEXt', Buffer.alloc(140 * 1024, 65));
+  const paddedPng = (bytes) =>
+    Buffer.concat([bytes.subarray(0, 33), padding, bytes.subarray(33)]);
+  const badHeader = Buffer.from(png);
+  badHeader[32] ^= 1;
+  const comment = Buffer.alloc(50002, 65);
+  comment.set([0xff, 0xfe, 0xc3, 0x50]);
+  jpeg.copy(comment, 4, frame, frame + 19);
+  const paddedJpeg = (bytes, at) =>
+    Buffer.concat([
+      bytes.subarray(0, at),
+      comment,
+      comment,
+      comment,
+      bytes.subarray(at),
+    ]);
   const samples = [
+    ['large.png', paddedPng(png), null, 1, 1],
+    ['large-crc.png', paddedPng(badHeader)],
+    ['large-zero.png', paddedPng(flat(0, 1))],
+    ['large.jpg', paddedJpeg(jpeg, frame + 19), null, 16, 12],
+    [
+      'large.jpeg',
+      paddedJpeg(
+        progressive,
+        progressive.indexOf(Buffer.from([0xff, 0xc2])) + 13,
+      ),
+      null,
+      4,
+      3,
+    ],
+    ['large-exif.jpg', paddedJpeg(jpeg, 2)],
+    ['large-invalid.jpg', paddedJpeg(brokenLength, frame + 19)],
+    ['large-disguised.jpg', paddedPng(png)],
+    ['large-disguised.txt', paddedPng(png)],
     ['small.png', png, 'png', 1, 1],
     ['gray.jpg', jpeg, 'jpeg', 16, 12],
     ['progressive.jpg', progressive, 'jpeg', 4, 3],
@@ -1387,6 +1426,10 @@ test('Atlas offers bounded image previews and keeps metadata when an image is un
       assert.equal(detail.pixelHeight, height);
     } else {
       assert.equal(detail.image, undefined, title);
+      if (title.startsWith('large')) {
+        assert.equal(detail.pixelWidth, width, title);
+        assert.equal(detail.pixelHeight, height, title);
+      }
       if (title === 'many.png') {
         assert.equal(detail.pixelWidth, 2048);
         assert.equal(detail.pixelHeight, 2049);

@@ -10,7 +10,13 @@ const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasCollections } = require('./atlas-collections.cjs');
-const { imagePreview, maxPreviewBytes } = require('./atlas-image.cjs');
+const { textName, excerpt } = require('./atlas-text.cjs');
+const {
+  imagePreview,
+  imageName,
+  imageHeader,
+  maxPreviewBytes,
+} = require('./atlas-image.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
@@ -80,7 +86,7 @@ function put(path, bytes, file) {
     bytes,
   };
 }
-const { blobStore, mark, streamLimit } = require('./object-store.cjs');
+const { blobStore, mark } = require('./object-store.cjs');
 // A private process restart must reopen the same installation and author.
 // This comparison is independent of the browser grant and device permissions.
 function profileKey(settings, plan) {
@@ -772,7 +778,7 @@ async function openFiles(
         await saveCopy(
           dir,
           value,
-          entry.size > streamLimit
+          entry.size > maxPreviewBytes
             ? (tmp) => store.exportCopy(entry, tmp)
             : await content(id),
         );
@@ -1894,13 +1900,49 @@ async function openFiles(
       if (op === 'atlasPreview') {
         if (typeof cruxId !== 'string' || packet.revision !== revision)
           return unavailable();
-        const detail = await (await projection()).detail(cruxId);
+        const atlas = await projection();
+        const detail = await atlas.detail(cruxId);
         if (!detail) return unavailable();
         const note = detail.note || detail.version;
         const original = detail.file === 'original';
-        // A metadata-only response is always useful, including for a large
-        // import. Only read small originals or a managed text note on demand.
-        if (
+        const format = original && imageName(detail.title);
+        const largePreview =
+          original &&
+          Number.isSafeInteger(detail.size) &&
+          detail.size > maxPreviewBytes &&
+          (format || textName(detail.title));
+        if (largePreview) {
+          const authorized = async () =>
+            packet.revision === revision && atlas.visibleOriginal(cruxId);
+          if (!(await authorized())) return unavailable();
+          let expected, bytes;
+          try {
+            expected = await db.fileContentHead(cruxId);
+            const { entry } = await db.lookupFileContent(
+              { cruxId, expected, path: 'original' },
+              store.preview,
+            );
+            if (entry.size !== detail.size) return unavailable();
+            bytes = await store.previewPrefix(entry);
+          } catch {
+            detail.unreadable = true;
+          }
+          if (!(await authorized())) return unavailable();
+          const current = await db.fileContentHead(cruxId);
+          if (
+            !expected ||
+            !current ||
+            packet.revision !== revision ||
+            current.root !== expected.root ||
+            current.revision !== expected.revision
+          )
+            return unavailable();
+          if (bytes)
+            Object.assign(
+              detail,
+              format ? imageHeader(bytes, format) : excerpt(bytes, true),
+            );
+        } else if (
           note ||
           (original &&
             Number.isSafeInteger(detail.size) &&
@@ -1911,7 +1953,7 @@ async function openFiles(
             const expected = await db.fileContentHead(cruxId);
             const saved = await db.readFileContent(
               { cruxId, expected, path: note ? 'note.txt' : 'original' },
-              store,
+              store.preview,
             );
             const bytes = Buffer.from(saved.bytes);
             detail.size = bytes.length;
@@ -1919,11 +1961,7 @@ async function openFiles(
             if (image) {
               Object.assign(detail, image);
             } else {
-              const text = previewText(bytes);
-              if (text !== null) {
-                detail.text = text.slice(0, 4096);
-                detail.truncated = text.length > detail.text.length;
-              }
+              Object.assign(detail, excerpt(bytes));
             }
           } catch {
             detail.unreadable = true;
