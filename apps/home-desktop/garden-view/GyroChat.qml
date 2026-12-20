@@ -348,8 +348,7 @@ Item {
                 return
             }
             proposal=packet.proposal || null
-            actionStatus=packet.error || (packet.undone ? "Change undone. You can redo it in Files." :
-                packet.fileChanged ? "Change saved. Ask Gyro to undo or use Undo in Files." : "")
+            actionStatus=changeStatus(packet)
             if (previous==="assistAction") {
                 if (proposal) {
                     review.planning=false
@@ -452,6 +451,17 @@ Item {
     property var proposal:null
     property var actionChoice:null
     property string actionStatus:""
+    function changeStatus(packet) {
+        if (packet.checkFailed)
+            return (packet.undone ? "Undo saved" : "Change saved")+
+                ", but Atlas could not verify the result. Check Files before retrying."
+        if (packet.error) return packet.error
+        if (!packet.fileChanged && !packet.undone) return ""
+        const checked=Number.isInteger(packet.checkedCount) && packet.checkedCount>0 ?
+            " Atlas verified "+packet.checkedCount+(packet.checkedCount===1 ? " item." : " items.") : ""
+        return packet.undone ? "Change undone."+checked+" You can redo it in Files." :
+            "Change saved."+checked+" Ask Gyro to undo or use Undo in Files."
+    }
     function discardRequest() {
         cancel()
         // Ignore a reply already queued before the owner saw Cancel.
@@ -599,6 +609,32 @@ Item {
                 scroll.contentY+=step*Math.min(Math.abs(edge-scroll.contentY),scroll.height*0.8)
             else focusMatch(button.index+step)
         }
+        readonly property bool undoBatch:item?.action==="undo" && item.previous==="batch"
+        readonly property bool batch:item?.action==="batch" || undoBatch
+        readonly property string batchLabel:{
+            if (!batch || !item?.names) return ""
+            const count=item.names.length+" files"
+            if (item.operation==="trash") return (undoBatch ? "Restore " : "Trash ")+count
+            if (item.operation==="duplicate") return undoBatch ? "Undo copy" : "Copy "+count
+            return undoBatch ? "Undo move" : "Move "+count
+        }
+        readonly property string batchDetails:{
+            if (!batch || !item?.names) return ""
+            const source="“"+item.folder+"”"
+            const destination=item.operation==="trash" ? "Trash" :
+                "“"+item.value+"”"+(item.destinationParent ? " in “"+item.destinationParent+"”" : "")
+            const names=item.names.map(name=>"“"+name+"”").join("\n")
+            if (item.operation==="duplicate") {
+                // Match copyTree's top-level title limit and literal suffix.
+                const copies=item.names.map(name=>"“"+name.slice(0,114)+" copy”").join("\n")
+                const originals="Originals stay in "+source+"\n"+names
+                if (undoBatch) return "Move these copies from "+destination+" to Trash\n"+copies+"\n\n"+originals
+                return originals+"\n\nCopies go to "+destination+"\n"+copies
+            }
+            const from=undoBatch ? destination : source
+            const to=undoBatch ? source : destination
+            return "From "+from+"\nTo "+to+"\n\n"+names
+        }
         readonly property string undoDetail:{
             if (item?.action!=="undo") return ""
             const value=item.value || ""
@@ -617,7 +653,7 @@ Item {
             default:return ""
             }
         }
-        readonly property string label:planning ? "Plan a change" : ({undo:"Undo",rename:"Rename",tag:"Add tag",untag:"Remove tag",newFolder:"Create folder",
+        readonly property string label:planning ? "Plan a change" : batch ? batchLabel : ({undo:"Undo",rename:"Rename",tag:"Add tag",untag:"Remove tag",newFolder:"Create folder",
             newNote:"Create note",editNote:"Replace note text",duplicate:"Copy",star:"Add favorite",unstar:"Remove favorite",trash:"Move to Trash",restore:"Restore",move:"Move"})[item?.action] || "Files"
         // Let remote and keyboard users inspect the full request before approving.
         function scrollDetails(step) {
@@ -638,7 +674,8 @@ Item {
         onClosed:{ planInput.clear(); chat.proposal=null; chat.actionStatus="" }
         contentItem:Item {
             Keys.onPressed:event=>{
-                if (chat.actionChoice && [Qt.Key_Back,Qt.Key_Escape,Qt.Key_Backspace].includes(event.key)) {
+                if ((chat.actionChoice || (review.batch && !chat.changingFiles)) &&
+                        [Qt.Key_Back,Qt.Key_Escape,Qt.Key_Backspace].includes(event.key)) {
                     event.accepted=true
                     if (!event.isAutoRepeat) review.close()
                 }
@@ -698,18 +735,23 @@ Item {
                     }
                     Note { visible:!!review.item?.assisted; text:"Suggested by your local model. Check both the action and the names." }
                     Note {
-                        visible:!!review.item; wrapMode:Text.WrapAnywhere
-                        text:!review.item ? "" : review.item.action==="undo" ?
+                        objectName:"gyroBatchNames"; visible:review.batch
+                        color:chat.host.ink; textFormat:Text.PlainText; wrapMode:Text.Wrap; elide:Text.ElideNone
+                        text:review.batchDetails
+                    }
+                    Note {
+                        visible:!!review.item && !review.batch; wrapMode:Text.WrapAnywhere
+                        text:!review.item || review.batch ? "" : review.item.action==="undo" ?
                             "“"+(review.item.previous==="rename" ? review.item.value : review.item.name)+"”" :
                             "“"+review.item.name+"” in “"+review.item.folder+"”"
                     }
                     Note {
-                        visible:!!review.item?.value && review.item?.action!=="undo"; color:chat.host.ink; wrapMode:Text.WrapAnywhere
-                        text:!review.item?.value ? "" : ["tag","untag"].includes(review.item.action) ? "#"+review.item.value :
+                        visible:!!review.item?.value && !review.batch && review.item?.action!=="undo"; color:chat.host.ink; wrapMode:Text.WrapAnywhere
+                        text:!review.item?.value || review.batch ? "" : ["tag","untag"].includes(review.item.action) ? "#"+review.item.value :
                             review.item.action==="rename" ? "New name · "+review.item.value :
                             ["move","duplicate"].includes(review.item.action) ? "To “"+review.item.value+"” in “"+review.item.destinationParent+"”" : review.item.value
                     }
-                    Note { visible:!!review.item; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
+                    Note { visible:!!review.item && !review.batch; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
                         review.item?.garden && review.item.action==="duplicate" ? "This copies the folder and its contents." :
                         review.item?.garden && review.item.action==="trash" ?
                         "This moves the folder and its contents to Trash." : "Only this Home will make the change.") }

@@ -214,16 +214,27 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 input->setProperty("text",command);
                 return call("submitTurn") && finished();
             };
-            const auto change=[&](const QString &command,bool cancel=false) {
+            const auto change=[&](const QString &command,bool cancel=false,bool group=false) {
                 if (!submit(command) || !wait([&]{return dialog->property("opened").toBool() &&
                     control("gyroActionConfirm") && control("gyroActionCancel");})) {
                     qWarning()<<"Missing confirmation"<<command<<chat->property("actionStatus").toString();
                     return false;
                 }
-                if (cancel) capture("GyroAction.png",24);
-                if (command=="Undo") capture("GyroUndo.png",24);
+                if (group) {
+                    const auto *names=control("gyroBatchNames");
+                    const auto details=names ? names->property("text").toString() : QString();
+                    if (!details.contains("Iris") || !details.contains("Rose") || !details.contains("Library")) return false;
+                    if (command.startsWith("Copy")) capture("GyroBatch.png",24);
+                    if (command=="Undo" && details.contains("Iris copy")) capture("GyroBatchUndo.png",24);
+                } else if (cancel) capture("GyroAction.png",24);
+                else if (command=="Undo") capture("GyroUndo.png",24);
                 if (!cancel && (!press("gyroActionConfirm") || !finished() ||
                     !chat->property("actionStatus").toString().startsWith(command=="Undo" ? "Change undone" : "Change saved"))) return false;
+                if (!cancel && !chat->property("actionStatus").toString().contains(
+                        group ? "Atlas verified 2 items" : "Atlas verified 1 item")) {
+                    qWarning()<<"Unverified result"<<command<<chat->property("actionStatus").toString();
+                    return false;
+                }
                 return press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();}) &&
                     window->property("focusReply")==followUp;
             };
@@ -237,12 +248,17 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     local.property("proposal").property("assisted").toBool();})) return false;
                 capture("GyroPlan.png",24);
                 return press("gyroActionConfirm") && finished() &&
-                    chat->property("actionStatus").toString().startsWith("Change saved") &&
+                    chat->property("actionStatus").toString().contains("Atlas verified 1 item") &&
                     press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();});
             };
             if (!change("Create a folder called Pond") ||
                 !change("New note Iris: Look for the first flowers.") ||
                 !change("Move Iris to Pond",true) || !planned() || !change("Undo") ||
+                !change("New note Rose: A second flower.") ||
+                !change(R"(Trash "Iris", "Rose")",true,true) ||
+                !change(R"(Copy "Iris", "Rose" to "Pond")",false,true) || !change("Undo",false,true) ||
+                !change(R"(Trash "Iris", "Rose")",false,true) || !change("Undo",false,true) ||
+                !change(R"(Move "Iris", "Rose" to "Pond")",false,true) || !change("Undo",false,true) ||
                 !change("Move Iris to Pond") ||
                 !change("Tag Iris with #spring") ||
                 !change("Remove tag #spring from Iris") ||
@@ -272,7 +288,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     engine.newQObject(map).property("selected").property("title").toString()=="Water lily";
             })) return 242;
             capture("GyroAtlas.png",55);
-            qInfo()<<"Gyro review, cancellation, local planning, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas passed";
+            qInfo()<<"Gyro review, cancellation, local planning, verified groups, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas passed";
             return 0;
         }
         // Complete the local handoff without putting search strings or

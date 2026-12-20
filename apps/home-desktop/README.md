@@ -338,13 +338,17 @@ Connect a model and enable **Search and drafts** in Files for changes. Try these
 
 New items start in Library. Use an exact title and quote unusual names. Editing replaces the whole Note, including a Note retained inside a converted folder. Confirm or cancel in the local review. After one minute or a change to the target, ask again. Gyro interprets these commands locally. An ordinary chat message can still reach the selected provider. Model replies cannot run commands.
 
-If two to six items share a title, choose by parent folder. A move or copy may ask twice, first for the item and then for the destination. Use the arrows and OK or click a row. Choosing an item for Atlas opens it privately. Edits still need your separate confirmation. If the list is too large or the parent names look the same, use Files.
+For a single request, if two to six items share a title, choose by parent folder. A move or copy may ask twice, first for the item and then for the destination. Use the arrows and OK or click a row. Choosing an item for Atlas opens it privately. Edits still need your separate confirmation. If the list is too large or the parent names look the same, use Files.
+
+To work with **two to six files together**, use exact double-quoted names and commas in the regular chat box. For example, try `Move "Iris", "Rose" to "Pond"`, `Copy "Iris", "Rose" to "Pond"` or `Trash "Iris", "Rose"`. Use files from one folder with unique titles. A folder, ambiguous name or unavailable item stops the whole request. Check the entire list and destination before you confirm. Copy adds “ copy” to each name. Undo moves those new copies to Trash and leaves the originals in place.
+
+After saving, Gyro shows how many items Atlas verified. If the change was saved but could not be verified, inspect Files before trying again. Repeating a copy could create another set.
 
 With Ollama or LM Studio connected, open the model menu and choose **Plan a change**. Try “Could you put Iris inside Pond for me?” Only the instructions and this request go to your local model. Home checks the names and action, then asks you to review the exact change. You can move, copy, rename, tag, remove a tag, change favorites or create a folder or Note. Use direct commands for replacing text, Trash and restore.
 
 For the last change made through Gyro, type “Undo” or choose **Undo Gyro change**. Check the reversal and confirm. Switching connections, restarting or changing Files can retire this option. Check **Undo** and **Redo** in Files for other edits.
 
-Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands, a reviewed local suggestion and Undo on a disposable profile. Keep the chosen port free.
+Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands, a reviewed local suggestion, grouped changes, duplicate selection and Undo on a disposable profile. Keep the chosen port free.
 
 ### Connect Gyro to OpenAI
 

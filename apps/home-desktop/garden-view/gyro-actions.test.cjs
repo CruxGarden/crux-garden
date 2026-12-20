@@ -10,6 +10,8 @@ const { startHome } = require(join(runtime, 'home.cjs'));
 const provider = 'ollama',
   model = 'small:1b';
 const secret = 'Private note contents';
+const verifiedChange = { fileChanged: true, checkedCount: 1 };
+const verifiedUndo = { ...verifiedChange, undone: true };
 
 async function session(t, personalOpenAI) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-actions-'));
@@ -17,9 +19,10 @@ async function session(t, personalOpenAI) {
     access = 'drafts';
   const streamChat = t.mock.fn(async () => 'Trash "Sunrise"');
   const localInference = { discoverModels: async () => [model], streamChat };
-  async function restart() {
+  async function restart(whenClosed) {
     await home?.close();
     home = undefined;
+    if (whenClosed) whenClosed(join(dir, 'files.db'));
     home = await startHome(runtime, dir, {
       access: () => access,
       localInference,
@@ -93,7 +96,7 @@ async function session(t, personalOpenAI) {
     const token = await review(text, expected);
     const change = await confirm(token);
     assert.ifError(change.error);
-    assert.equal(change.fileChanged, true);
+    assert.deepEqual(change, verifiedChange);
     assert.ok((await confirm(token)).error);
     return read();
   }
@@ -509,7 +512,7 @@ test('a cloud model selection keeps local commands and the reviewed replacement 
     value: 'Changed',
     text: 'Trash Untouched',
   });
-  assert.equal(result.fileChanged, true);
+  assert.deepEqual(result, verifiedChange);
   assert.equal((await s.find('Packing')).description, expected.value);
   assert.equal((await s.find('Untouched')).description, secret);
   assert.equal((await s.find('Untouched')).trashed, false);
@@ -698,7 +701,7 @@ async function gyroEdit(s, value = 'Changed by Gyro') {
     name: 'Orchard',
     value,
   });
-  assert.equal((await s.confirm(token)).fileChanged, true);
+  assert.deepEqual(await s.confirm(token), verifiedChange);
 }
 
 async function reviewUndo(s, text = 'Undo') {
@@ -727,6 +730,103 @@ async function noUndo(s) {
   assert.equal((await s.read()).revision, before.revision);
 }
 
+test('Gyro verifies a single created item or copy and reverses only that identity', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Iris');
+  await s.create('Pond', true);
+  const source = await s.find('Iris');
+  for (const [action, text, name, title, parent] of [
+    [
+      'newFolder',
+      'Create a folder called Garden',
+      'Garden',
+      'Garden',
+      'Library',
+    ],
+    [
+      'newNote',
+      'Create a note called Rose: New petals.',
+      'Rose',
+      'Rose',
+      'Library',
+    ],
+    ['duplicate', 'Copy Iris to Pond', 'Iris', 'Iris copy', 'Pond'],
+  ]) {
+    const changed = await s.apply(text, { action, name });
+    const created = childOf(changed, title, parent);
+    assert.notEqual(created.id, source.id);
+    assert.equal(created.trashed, false);
+    assert.equal(created.garden, action === 'newFolder');
+    if (action === 'newNote') assert.equal(created.description, 'New petals.');
+    if (action === 'duplicate') assert.equal(created.description, secret);
+    const token = await s.review('Undo', {
+      action: 'undo',
+      previous: action,
+      name,
+    });
+    assert.deepEqual(await s.confirm(token), verifiedUndo, action);
+    assert.equal(
+      (await s.read()).rows.find((row) => row.id === created.id).trashed,
+      true,
+    );
+    assert.equal((await s.find('Iris')).id, source.id);
+    assert.equal((await s.find('Iris')).trashed, false);
+    await noUndo(s);
+  }
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('each single Gyro edit and Undo verifies the same item and restores its prior state', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Iris');
+  await s.create('Pond', true);
+  const note = await s.find('Iris');
+  const pond = await s.find('Pond');
+  await s.request('syncTags', { labels: ['manual', 'summer'] }, note);
+  function state({ rows }) {
+    const row = rows.find((row) => row.id === note.id);
+    return {
+      title: row.title,
+      parent: rows[row.parent].id,
+      description: row.description,
+      tags: row.tags,
+      star: !!row.star,
+      trashed: row.trashed,
+    };
+  }
+  async function check(action, text, effect) {
+    const before = state(await s.read());
+    const after = await s.apply(text, { action, name: note.title });
+    assert.deepEqual(state(after), { ...before, ...effect }, action);
+    const token = await s.review('Undo', {
+      action: 'undo',
+      previous: action,
+      name: note.title,
+    });
+    assert.deepEqual(await s.confirm(token), verifiedUndo, action);
+    assert.deepEqual(state(await s.read()), before, action);
+    await noUndo(s);
+  }
+  await check('rename', 'Rename Iris to Tulip', { title: 'Tulip' });
+  await check('editNote', 'Edit note Iris: New petals.', {
+    description: 'New petals.',
+  });
+  await check('tag', 'Tag Iris with #pink', {
+    tags: ['manual', 'summer', 'pink'],
+  });
+  await check('untag', 'Untag Iris #summer', { tags: ['manual'] });
+  await check('star', 'Star Iris', { star: true });
+  await s.request('star', undefined, note);
+  await check('unstar', 'Unstar Iris', { star: false });
+  await check('move', 'Move Iris to Pond', { parent: pond.id });
+  await check('trash', 'Trash Iris', { trashed: true });
+  await s.request('trash', undefined, note);
+  await check('restore', 'Restore Iris from Trash', { trashed: false });
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
 test('a reviewed Undo reverses one direct Gyro edit without reaching earlier Files or Gyro changes', async (t) => {
   const s = await session(t);
   await s.choose();
@@ -737,7 +837,7 @@ test('a reviewed Undo reverses one direct Gyro edit without reaching earlier Fil
   await gyroEdit(s, 'Second edit');
   const token = await reviewUndo(s, 'Undo last Gyro change');
   assert.equal((await s.find('Orchard')).description, 'Second edit');
-  assert.equal((await s.confirm(token)).fileChanged, true);
+  assert.deepEqual(await s.confirm(token), verifiedUndo);
   assert.equal((await s.find('Orchard')).description, 'First edit');
   assert.ok((await s.confirm(token)).error);
   assert.ok((await s.read()).canUndo);
@@ -885,7 +985,7 @@ test('one approved local request yields a private suggestion, separate move conf
   assert.doesNotMatch(sent, /Unrelated private title/);
   const change = await s.confirm(token);
   assert.ifError(change.error);
-  assert.equal(change.fileChanged, true);
+  assert.deepEqual(change, verifiedChange);
   const moved = await s.read();
   assert.equal(
     moved.rows[moved.rows.find((r) => r.id === note.id).parent].id,
@@ -898,7 +998,7 @@ test('one approved local request yields a private suggestion, separate move conf
     name: 'Iris',
     value: 'Pond',
   });
-  assert.equal((await s.confirm(undo)).undone, true);
+  assert.deepEqual(await s.confirm(undo), verifiedUndo);
   assert.equal((await s.find('Iris')).parent, note.parent);
   await noUndo(s);
   assert.equal(s.streamChat.mock.callCount(), 1);
@@ -1119,7 +1219,7 @@ test('two explicit choices bind the right item and destination before a separate
     },
   });
   assert.equal((await s.read()).revision, before.revision);
-  assert.equal((await s.confirm(token)).fileChanged, true);
+  assert.deepEqual(await s.confirm(token), verifiedChange);
   const { rows } = await s.read();
   const parentOf = (id) => rows[rows.find((row) => row.id === id).parent].id;
   assert.equal(parentOf(iris.id), pond.id);
@@ -1163,7 +1263,7 @@ test('an assisted request keeps choices local and does not infer again for eithe
   assert.equal(result.proposal.folder, hidden);
   assert.equal(result.proposal.destinationParent, 'Library');
   assert.equal((await s.read()).revision, before.revision);
-  assert.equal((await s.confirm(result.proposal.token)).fileChanged, true);
+  assert.deepEqual(await s.confirm(result.proposal.token), verifiedChange);
   assert.equal(s.streamChat.mock.callCount(), 1);
   const sent = JSON.stringify(s.streamChat.mock.calls[0].arguments[0].messages);
   for (const value of [
@@ -1327,4 +1427,425 @@ test('choices expire and fail closed after cancellation, access loss, restart or
     assert.equal(iris.id, childOf(before, 'Iris', parent).id);
   }
   assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+const pair = ['Iris', 'Rose'];
+const batchCommands = {
+  move: 'Move "Iris", "Rose" to "Pond"',
+  duplicate: 'Copy "Iris", "Rose" to "Pond"',
+  trash: 'Trash "Iris", "Rose"',
+};
+
+async function batchSession(t) {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Pond', true);
+  // Input order and creation order differ. Each original has distinct bytes.
+  for (const title of ['Rose', 'Iris', 'Fern'])
+    await s.request('create', {
+      title,
+      garden: false,
+      description: secret + ' ' + title,
+    });
+  return s;
+}
+
+async function batchReview(s, operation, undo = false) {
+  const before = await s.read();
+  const result = await s.propose(
+    undo ? 'Undo last Gyro change' : batchCommands[operation],
+  );
+  assert.ifError(result.error);
+  const token = result.proposal?.token;
+  assert.ok(typeof token === 'string' && token.length);
+  const wire = JSON.stringify(result);
+  assert.deepEqual(JSON.parse(wire), {
+    proposal: {
+      token,
+      ...(undo ? { action: 'undo', previous: 'batch' } : { action: 'batch' }),
+      names: pair,
+      operation,
+      folder: 'Library',
+      ...(operation !== 'trash' && {
+        value: 'Pond',
+        ...(!undo && { destinationParent: 'Library' }),
+      }),
+    },
+  });
+  assert.ok(!wire.includes(secret) && !wire.includes(before.revision));
+  for (const row of before.rows) assert.ok(!wire.includes(row.id));
+  assert.equal((await s.read()).revision, before.revision);
+  return token;
+}
+
+// Compare identities and placements independently of the owner's row order.
+function fileState({ rows }) {
+  return rows
+    .map(({ id, title, parent, trashed, description }) => ({
+      id,
+      title,
+      parent: rows[parent]?.id,
+      trashed,
+      description,
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+for (const operation of ['move', 'duplicate', 'trash']) {
+  test(
+    'one approval and one Undo cover the whole Gyro ' + operation + ' batch',
+    async (t) => {
+      const s = await batchSession(t);
+      const before = await s.read();
+      const token = await batchReview(s, operation);
+      assert.deepEqual(await s.confirm(token), {
+        fileChanged: true,
+        checkedCount: pair.length,
+      });
+      refused(await s.confirm(token));
+      const changed = await s.read();
+      const pond = childOf(before, 'Pond', 'Library');
+      const originals = fileState(before);
+      const after = fileState(changed);
+      assert.equal(
+        after.length,
+        originals.length + (operation === 'duplicate' ? pair.length : 0),
+      );
+      for (const original of originals) {
+        const expected = { ...original };
+        if (pair.includes(original.title)) {
+          if (operation === 'move') expected.parent = pond.id;
+          if (operation === 'trash') expected.trashed = true;
+          if (operation === 'duplicate') {
+            const copy = childOf(changed, original.title + ' copy', 'Pond');
+            assert.notEqual(copy.id, original.id);
+            assert.equal(copy.description, original.description);
+            assert.equal(copy.trashed, false);
+          }
+        }
+        assert.deepEqual(
+          after.find((row) => row.id === original.id),
+          expected,
+        );
+      }
+      const reverse = await batchReview(s, operation, true);
+      assert.notEqual(reverse, token);
+      assert.deepEqual(await s.confirm(reverse), {
+        fileChanged: true,
+        undone: true,
+        checkedCount: pair.length,
+      });
+      refused(await s.confirm(reverse));
+      const restored = await s.read();
+      assert.deepEqual(
+        fileState(restored).filter((row) => !row.trashed),
+        originals,
+      );
+      assert.equal(restored.canRedo, true);
+      await noUndo(s);
+      // One native Redo restores both changes. Restart loses the authorization
+      // to undo them, while each original and copy keeps its exact placement.
+      await s.request('redo');
+      assert.deepEqual(fileState(await s.read()), after);
+      await s.restart();
+      assert.deepEqual(fileState(await s.read()), after);
+      await s.choose();
+      await noUndo(s);
+      assert.equal(s.streamChat.mock.callCount(), 0);
+      assert.deepEqual(await s.chat({ op: 'history' }), {
+        topics: [],
+        topic: null,
+      });
+    },
+  );
+}
+
+test('six quoted siblings can move together, while seven or repeated entries cannot', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  await s.create('Beds', true);
+  const beds = await s.find('Beds');
+  await s.create('Pond', true);
+  const names = ['Iris', 'Rose', 'Daisy', 'Fern', 'Mint', 'Tulip', 'Orchid'];
+  for (const name of names) await s.create(name, false, beds);
+  const before = await s.read();
+  const move = (items) =>
+    'Move ' +
+    items.map((name) => JSON.stringify(name)).join(', ') +
+    ' to "Pond"';
+  for (const items of [
+    names,
+    ['Iris', 'Iris'],
+    ['Iris', 'iris'],
+    ['Rose', 'Fern', 'Rose'],
+  ])
+    refused(await s.propose(move(items)));
+  const firstSix = names.slice(0, 6);
+  const { proposal } = await s.propose(move(firstSix));
+  assert.deepEqual(proposal.names, firstSix);
+  assert.equal(proposal.folder, 'Beds');
+  assert.equal(proposal.operation, 'move');
+  assert.equal((await s.read()).revision, before.revision);
+  assert.deepEqual(await s.confirm(proposal.token), {
+    fileChanged: true,
+    checkedCount: firstSix.length,
+  });
+  const after = await s.read();
+  for (const name of names)
+    assert.equal(
+      childOf(after, name, name === 'Orchid' ? 'Beds' : 'Pond').id,
+      childOf(before, name, 'Beds').id,
+    );
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('one missing, mixed, protected or ambiguous member blocks the batch without a partial write or a choice', async (t) => {
+  const s = await batchSession(t);
+  await s.create('North', true);
+  const north = await s.find('North');
+  await s.create('Mint', false, north);
+  await s.create('Twin');
+  await s.create('Twin', false, north);
+  await s.create('Lake', true);
+  await s.create('Lake', true, north);
+  await s.create('Hidden');
+  await s.request('trash', undefined, await s.find('Hidden'));
+  const before = await s.read();
+  for (const text of [
+    'Move "Iris", "Missing" to "Pond"',
+    'Copy "Iris", "Mint" to "Pond"',
+    'Trash "Iris", "Mint"',
+    'Copy "Iris", "North" to "Pond"',
+    'Trash "Iris", "Library"',
+    'Trash "Iris", "Settings"',
+    'Move "Iris", "Hidden" to "Pond"',
+    'Trash "Iris", "Twin"',
+    'Copy "Iris", "Twin" to "Pond"',
+    'Move "Iris", "Rose" to "Lake"',
+    'Copy "Iris", "Rose" to "Fern"',
+    'Move "Iris", "Rose" to "Missing"',
+    'Trash "Iris", Rose',
+    'Move "Iris", "Rose" to "Pond" and trash "Fern"',
+  ]) {
+    const result = await s.propose(text);
+    refused(result);
+    const wire = JSON.stringify(result);
+    for (const row of before.rows) assert.ok(!wire.includes(row.id));
+    assert.ok(!wire.includes(secret));
+  }
+  const after = await s.read();
+  assert.equal(after.revision, before.revision);
+  assert.deepEqual(fileState(after), fileState(before));
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('batch review cannot survive cancellation, permission loss or an edit to any member', async (t) => {
+  const s = await batchSession(t);
+  const before = await s.read();
+  const cancelled = await batchReview(s, 'move');
+  await s.chat({ op: 'cancel' });
+  refused(await s.confirm(cancelled));
+  const declined = await batchReview(s, 'trash');
+  refused(await s.confirm(declined, { confirm: false }));
+  refused(await s.confirm(declined));
+  for (const access of ['search', 'off']) {
+    const token = await batchReview(s, 'duplicate');
+    s.setAccess(access);
+    refused(await s.confirm(token));
+    refused(await s.propose(batchCommands.trash));
+    s.setAccess('drafts');
+    refused(await s.confirm(token));
+  }
+  const stale = await batchReview(s, 'move');
+  await s.request('rename', { title: 'Changed rose' }, await s.find('Rose'));
+  const manual = await s.read();
+  refused(await s.confirm(stale));
+  assert.deepEqual(fileState(await s.read()), fileState(manual));
+  await s.request('undo');
+  assert.deepEqual(fileState(await s.read()), fileState(before));
+  const previous = await batchReview(s, 'trash');
+  await s.create('Unrelated');
+  const unrelated = await s.read();
+  refused(await s.confirm(previous));
+  assert.deepEqual(fileState(await s.read()), fileState(unrelated));
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('caller-supplied batch fields cannot add members, change operation or redirect a reviewed change', async (t) => {
+  const s = await batchSession(t);
+  const before = await s.read();
+  const fern = await s.find('Fern');
+  const forged = {
+    action: 'batch',
+    operation: 'trash',
+    names: ['Fern', 'Rose'],
+    ids: [fern.id],
+    value: 'Library',
+    command: { op: 'trash', id: fern.id },
+  };
+  refused(await s.confirm(fern.id, forged));
+  const token = await batchReview(s, 'move');
+  const result = await s.confirm(token, forged);
+  const after = await s.read();
+  if (result.error) {
+    refused(result);
+    assert.deepEqual(fileState(after), fileState(before));
+  } else {
+    assert.equal(result.fileChanged, true);
+    assert.equal(result.checkedCount, pair.length);
+    const destination = childOf(before, 'Pond', 'Library');
+    const expected = fileState(before);
+    for (const row of expected)
+      if (pair.includes(row.title)) row.parent = destination.id;
+    assert.deepEqual(fileState(after), expected);
+  }
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('batch copy and Undo use fresh identities even when the destination already has an Iris copy', async (t) => {
+  const s = await batchSession(t);
+  const pond = await s.find('Pond');
+  await s.request(
+    'create',
+    {
+      title: 'Iris copy',
+      garden: false,
+      description: 'An older, unrelated note',
+    },
+    pond,
+  );
+  const before = fileState(await s.read());
+  const older = before.find((row) => row.title === 'Iris copy');
+  const token = await batchReview(s, 'duplicate');
+  assert.deepEqual(await s.confirm(token), {
+    fileChanged: true,
+    checkedCount: pair.length,
+  });
+  const after = fileState(await s.read());
+  const created = after.filter(
+    (row) => !before.some((original) => original.id === row.id),
+  );
+  assert.equal(created.length, pair.length);
+  for (const title of pair) {
+    const copy = created.find((row) => row.title === title + ' copy');
+    assert.equal(copy.parent, pond.id);
+    assert.equal(copy.description, secret + ' ' + title);
+    assert.equal(copy.trashed, false);
+  }
+  assert.deepEqual(
+    after.find((row) => row.id === older.id),
+    older,
+  );
+  const reverse = await batchReview(s, 'duplicate', true);
+  assert.deepEqual(await s.confirm(reverse), {
+    fileChanged: true,
+    undone: true,
+    checkedCount: pair.length,
+  });
+  await s.restart();
+  const restored = fileState(await s.read());
+  assert.deepEqual(
+    restored.filter((row) => !row.trashed),
+    before,
+  );
+  assert.deepEqual(
+    restored.filter((row) => row.trashed).map((row) => row.id),
+    created.map((row) => row.id),
+  );
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+async function batchWithTrigger(t, trigger) {
+  const s = await batchSession(t);
+  await s.restart((filename) => {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(filename);
+    try {
+      db.exec(trigger);
+    } finally {
+      db.close();
+    }
+  });
+  await s.choose();
+  return s;
+}
+
+test('a failed second copy rolls back both files and cannot reuse approval after restart', async (t) => {
+  const s = await batchWithTrigger(
+    t,
+    `CREATE TRIGGER block_copy BEFORE INSERT ON cruxes
+    WHEN NEW.title='Rose copy' AND EXISTS (SELECT 1 FROM cruxes WHERE title='Iris copy')
+    BEGIN SELECT RAISE(ABORT,'fixture refuses second copy'); END`,
+  );
+  const before = fileState(await s.read());
+  const token = await batchReview(s, 'duplicate');
+  refused(await s.confirm(token));
+  assert.deepEqual(fileState(await s.read()), before);
+  await noUndo(s);
+  await s.restart();
+  await s.choose();
+  refused(await s.confirm(token));
+  assert.deepEqual(fileState(await s.read()), before);
+});
+
+test('a storage failure during grouped Undo never leaves a partially removed copy set', async (t) => {
+  const s = await batchWithTrigger(
+    t,
+    `CREATE TRIGGER block_undo BEFORE UPDATE OF deleted ON cruxes
+    WHEN OLD.title IN ('Rose copy','Iris copy') AND NEW.deleted IS NOT NULL
+      AND EXISTS (SELECT 1 FROM cruxes WHERE title IN ('Rose copy','Iris copy') AND deleted IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT,'fixture refuses second removal'); END`,
+  );
+  const saved = await s.confirm(await batchReview(s, 'duplicate'));
+  assert.equal(saved.checkedCount, 2);
+  const before = fileState(await s.read());
+  const token = await batchReview(s, 'duplicate', true);
+  refused(await s.confirm(token));
+  assert.deepEqual(fileState(await s.read()), before);
+  await s.restart();
+  assert.deepEqual(fileState(await s.read()), before);
+});
+
+test('a committed copy with a mismatched Atlas title reports saved but unverified and blocks automatic reversal', async (t) => {
+  const s = await batchWithTrigger(
+    t,
+    `CREATE TRIGGER change_title AFTER INSERT ON cruxes
+    WHEN NEW.title='Rose copy' BEGIN UPDATE cruxes SET title='Other copy' WHERE id=NEW.id; END`,
+  );
+  const token = await batchReview(s, 'duplicate');
+  assert.deepEqual(await s.confirm(token), {
+    fileChanged: true,
+    checkFailed: true,
+  });
+  refused(await s.confirm(token));
+  assert.ok(await s.find('Other copy'));
+  await noUndo(s);
+  assert.ok(!(await s.find('Other copy')).trashed);
+  assert.ok(!(await s.find('Iris copy')).trashed);
+});
+
+test('a committed rename with a different stored title reports an unverified change and cannot be undone by Gyro', async (t) => {
+  const s = await batchWithTrigger(
+    t,
+    `CREATE TRIGGER change_rename AFTER UPDATE OF title ON cruxes
+    WHEN OLD.title='Iris' AND NEW.title='Tulip'
+    BEGIN UPDATE cruxes SET title='Other flower' WHERE id=NEW.id; END`,
+  );
+  const original = await s.find('Iris');
+  const token = await s.review('Rename Iris to Tulip', {
+    action: 'rename',
+    name: 'Iris',
+    value: 'Tulip',
+  });
+  assert.deepEqual(await s.confirm(token), {
+    fileChanged: true,
+    checkFailed: true,
+  });
+  refused(await s.confirm(token));
+  await noUndo(s);
+  const saved = await s.find('Other flower');
+  assert.equal(saved.id, original.id);
+  assert.equal(saved.description, original.description);
+  assert.equal(saved.trashed, false);
+  assert.equal(await s.find('Tulip'), undefined);
 });

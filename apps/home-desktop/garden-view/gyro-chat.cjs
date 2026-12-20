@@ -335,12 +335,18 @@ function chatSession(
         );
         const change = await files.perform(plan, () => {
           valid(job);
+          check(
+            performance.now() < previousPlan.until,
+            'Review this request again.',
+          );
           job.committing = true;
         });
         check(change, 'Could not make this change. Check Files and try again.');
         selected.lastChange = change.ticket;
         return {
           fileChanged: true,
+          ...(change.checkedCount && { checkedCount: change.checkedCount }),
+          ...(change.checkFailed && { checkFailed: true }),
           ...(intent.action === 'undo' && { undone: true }),
         };
       });

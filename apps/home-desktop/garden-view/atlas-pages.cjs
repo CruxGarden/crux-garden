@@ -1373,6 +1373,63 @@ async function atlasPages(
     resolveAddress,
     visible,
     visibleOriginal,
+    // Verify exact identities against live ownership, placement and the Atlas
+    // projection. In particular, two copies can have identical display names.
+    async verifyFiles({ ids, names, parent, garden, trashed, labels, star }) {
+      if (
+        !ids.length ||
+        ids.length > 6 ||
+        ids.length !== names.length ||
+        new Set(ids).size !== ids.length ||
+        !(await visibleOriginal(parent))
+      )
+        return false;
+      for (const [i, id] of ids.entries()) {
+        const rows = await db.all(
+          `SELECT c.title,c.deleted,d.source_id folder,n.id projected,n.parent,n.title displayed,
+            n.garden, n.tags, json_extract(c.meta,'$.tags') storedTags
+           FROM cruxes c JOIN dimensions d ON d.target_id=c.id
+           LEFT JOIN atlas_nodes n ON n.id=c.id
+           WHERE c.id=? AND c.author_id=? AND c.home_id=? AND c.kind=?
+             AND d.type='garden' AND d.kind='membership' AND d.home_id=? AND d.deleted IS NULL LIMIT 2`,
+          [id, authorId, homeId, garden ? 'garden' : 'page', homeId],
+        );
+        if (rows.length !== 1) return false;
+        const row = rows[0];
+        if (
+          row.folder !== parent ||
+          row.title !== names[i] ||
+          !!row.deleted !== trashed
+        )
+          return false;
+        if (
+          trashed
+            ? row.projected != null
+            : row.projected !== id ||
+              row.parent !== parent ||
+              !!row.garden !== garden ||
+              row.displayed !== names[i]
+        )
+          return false;
+        if (
+          labels &&
+          [row.tags, row.storedTags].some(
+            (val) =>
+              JSON.stringify(JSON.parse(val ?? '[]')) !==
+              JSON.stringify(labels),
+          )
+        )
+          return false;
+        if (star !== undefined) {
+          const favorite = await db.get(
+            "SELECT json_extract(value,?) starred FROM settings WHERE key='files:layout'",
+            ['$."' + id + '".star'],
+          );
+          if (!favorite || !!favorite.starred !== star) return false;
+        }
+      }
+      return true;
+    },
     // Gyro's literal title lookup has no pane cursor, group, exact count
     // or shared result table. Never expose an incomplete negative result.
     async gyroExact(term, trash) {

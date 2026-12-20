@@ -84,6 +84,84 @@ function reject(lines) {
     assert.equal(parseIntent(line), undefined, String(line));
 }
 
+test('direct batches keep two to six double-quoted titles in request order', () => {
+  for (const [verb, operation] of [
+    ['Move', 'move'],
+    ['Copy', 'duplicate'],
+  ]) {
+    assert.deepEqual(parseIntent(verb + ' "Iris", "Rose" to "Pond"'), {
+      action: 'batch',
+      operation,
+      names: ['Iris', 'Rose'],
+      value: 'Pond',
+    });
+  }
+  assert.deepEqual(
+    parseIntent(
+      'Gyro, could you please move “B, C”, "Road to Rome" to “My photos”?',
+    ),
+    {
+      action: 'batch',
+      operation: 'move',
+      names: ['B, C', 'Road to Rome'],
+      value: 'My photos',
+    },
+  );
+  assert.deepEqual(
+    parseIntent('Trash "B","A", “Tea and coffee”, "四", "五", "六".'),
+    {
+      action: 'batch',
+      operation: 'trash',
+      names: ['B', 'A', 'Tea and coffee', '四', '五', '六'],
+    },
+  );
+  assert.deepEqual(parseIntent('Trash "Rose, Iris"'), {
+    action: 'trash',
+    name: 'Rose, Iris',
+  });
+  assert.deepEqual(parseIntent("Copy 'Rose' to 'Pond'"), {
+    action: 'duplicate',
+    name: 'Rose',
+    value: 'Pond',
+  });
+});
+
+test('batches reject guesses, mixed quotes, duplicate names and additional clauses', () => {
+  reject([
+    'Move "A", B to "C"',
+    'Move A, "B" to "C"',
+    'Move "A", "B" to C',
+    'Move "A", "B" to the folder "C"',
+    'Move "A", "B" to Trash',
+    'Move "A", "B"',
+    'Copy "A", "B" to ""',
+    'Copy "A", "B" to "../C"',
+    'Copy "A", "B" to "b"',
+    'Copy "A", “a” to "C"',
+    'Copy "A", "A" to "C"',
+    'Copy "A", "B" to "C" and "D"',
+    'Move "A", "B" to "C" then trash "D"',
+    'Move "A", "B" to \'C\'',
+    'Trash "A", \'B\'',
+    'Trash ‘A’, “B”',
+    'Trash "A" and "B"',
+    'Trash "A", "B" to "C"',
+    'Trash "A", "B",',
+    'Trash "A",, "B"',
+    'Trash "A", ""',
+    'Trash "A", " B"',
+    'Trash "A", "B/C"',
+    'Trash "A", "B\u202eC"',
+    'Trash "É", "E\u0301"',
+    'Trash "A", "B", "C", "D", "E", "F", "G"',
+    'Trash "A", "' + 'B'.repeat(121) + '"',
+    'Restore "A", "B"',
+    'Delete "A", "B"',
+    'Rename "A", "B" to "C"',
+    'Tag "A", "B" with #red',
+  ]);
+});
+
 test('questions, prose, multiple actions, uncertain references and permanent deletions stay unparsed', () => {
   reject([
     'Atlas',

@@ -637,7 +637,7 @@ async function openFiles(
     }
     // Copy a snapshot of the live subtree. Allocate every identity first so
     // references within the selection point to the copies, even across roots.
-    async function copyTree(roots, destination) {
+    async function copyTree(roots, destination, guard) {
       const dest = byId(destination);
       requireOk(rows[dest]?.garden && !hidden(dest));
       const order = [],
@@ -675,6 +675,7 @@ async function openFiles(
       // A single owner transaction covers identities, memberships and file
       // heads. Only immutable, unreferenced blob data can outlive a rollback.
       await db.execute(async ({ lifecycle, garden, fileContent }) => {
+        guard?.();
         for (const i of order) {
           const r = rows[i],
             id = ids.get(i),
@@ -724,6 +725,7 @@ async function openFiles(
             gardenId: top ? destination : ids.get(r.parent),
           });
         }
+        guard?.();
       });
       return {
         focus: created[0],
@@ -887,7 +889,7 @@ async function openFiles(
 
     // Only sibling moves and Trash changes can be grouped. Other undo
     // records are standalone commands. Never nest queued runtime methods.
-    async function changePlacement(commands) {
+    async function changePlacement(commands, guard) {
       requireOk(commands.length);
       const seen = new Set();
       const prepared = commands.map(({ op, id, value, expectedParent }) => {
@@ -928,16 +930,19 @@ async function openFiles(
         };
       });
       await db.execute(async ({ garden, lifecycle }) => {
+        guard?.();
         if (
           prepared.length > 1 &&
           lifecycle.trashMany &&
           prepared.every((item) => item.trashed)
         )
-          return lifecycle.trashMany(prepared.map((item) => item.id));
-        for (const item of prepared) {
-          if (item.move) await garden.move(item.move);
-          else await lifecycle.setTrashed(item.id, item.trashed);
-        }
+          await lifecycle.trashMany(prepared.map((item) => item.id));
+        else
+          for (const item of prepared) {
+            if (item.move) await garden.move(item.move);
+            else await lifecycle.setTrashed(item.id, item.trashed);
+          }
+        guard?.();
       });
       return {
         focus: prepared.at(-1).focus,
@@ -945,7 +950,7 @@ async function openFiles(
       };
     }
 
-    async function batch({ id, value }) {
+    async function batch({ id, value }, guard) {
       const parent = byId(id);
       const { op, ids, to } = value;
       requireOk(
@@ -960,10 +965,11 @@ async function openFiles(
       requireOk(
         indices.every((i) => i > 0 && rows[i].parent === parent && !hidden(i)),
       );
-      if (op === 'duplicate') return copyTree(indices, to);
+      if (op === 'duplicate') return copyTree(indices, to, guard);
       requireOk(['move', 'trash'].includes(op));
       const result = await changePlacement(
         ids.map((item) => ({ op, id: item, expectedParent: id, value: to })),
+        guard,
       );
       return { ...result, focus: op === 'move' ? to : id };
     }
@@ -975,6 +981,21 @@ async function openFiles(
       return change && change.ticket === ticket && change.revision === revision
         ? change
         : undefined;
+    }
+    async function verifyChange(expected) {
+      if (!canOrganize()) return false;
+      const atlas = await projection();
+      if (!(await atlas.verifyFiles(expected))) return false;
+      if (expected.note) {
+        const [cruxId] = expected.ids;
+        const head = await db.fileContentHead(cruxId);
+        const { entry } = await db.lookupFileContent(
+          { cruxId, expected: head, path: 'note.txt' },
+          store,
+        );
+        if (entry?.fingerprint !== expected.note) return false;
+      }
+      return canOrganize();
     }
     function recordUndo(inverse) {
       if (!inverse.length) return;
@@ -1441,7 +1462,7 @@ async function openFiles(
         return null;
       }
     }
-    async function edit(msg, signal, rechecking) {
+    async function edit(msg, signal, rechecking, guard) {
       const scoped = msg.windowed && paged;
       if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
@@ -1833,13 +1854,13 @@ async function openFiles(
           const result =
             commands.length === 1
               ? await commit(commands[0], true)
-              : await changePlacement(commands);
+              : await changePlacement(commands, guard);
           from.pop();
           to.push(result.inverse);
           focus = result.focus;
         } else {
           const result =
-            msg.op === 'batch' ? await batch(msg) : await commit(msg);
+            msg.op === 'batch' ? await batch(msg, guard) : await commit(msg);
           recordUndo(result.inverse);
           focus = result.focus;
         }
@@ -2453,18 +2474,54 @@ async function openFiles(
         async perform(plan, beginWrite) {
           if (!canOrganize() || plan.revision !== revision) return false;
           const reversing = plan.command.op === 'undo';
-          if (reversing && !lastGyroChange(plan.ticket)) return false;
+          const reversingChange = reversing && lastGyroChange(plan.ticket);
+          if (reversing && !reversingChange) return false;
           const previous = undo.at(-1);
-          beginWrite();
+          const grouped =
+            plan.review.action === 'batch' || plan.review.previous === 'batch';
+          if (reversing && !(await verifyChange(reversingChange.receipt.after)))
+            return false;
+          // Recheck inside the owner transaction, after paged rows load and
+          // again before COMMIT. Revocation must roll back the whole group.
+          const guard = () => {
+            requireOk(
+              canOrganize() &&
+                plan.revision === revision &&
+                (!reversing || lastGyroChange(plan.ticket) === reversingChange),
+            );
+            beginWrite();
+          };
+          if (!grouped) beginWrite();
           // Same permission checks, index invalidation, Trash and Undo as Files.
-          const result = await edit({
-            ...plan.command,
-            windowed: true,
-            revision,
-          });
+          const result = await edit(
+            {
+              ...plan.command,
+              windowed: true,
+              revision,
+            },
+            undefined,
+            undefined,
+            grouped ? guard : undefined,
+          );
           if (result.error) return false;
           const entry = undo.at(-1);
-          if (reversing || !entry || entry === previous) return {};
+          const change = {};
+          // Failure after COMMIT is not permission to retry the edit. Issue
+          // a Gyro Undo only for an exact result verified in the projection.
+          let receipt;
+          try {
+            if (!reversing && (!entry || entry === previous))
+              return { checkFailed: true };
+            receipt = reversing
+              ? reversingChange.receipt
+              : require('./gyro-receipt.cjs').receipt(plan, entry);
+            const expected = reversing ? receipt.reversed : receipt.after;
+            if (!(await verifyChange(expected))) return { checkFailed: true };
+            change.checkedCount = expected.ids.length;
+          } catch {
+            return { checkFailed: true };
+          }
+          if (reversing) return change;
           // Only describe the effect. Keep prior contents and inverse IDs private.
           const { action, name, folder, garden, value } = plan.review;
           const review = {
@@ -2476,9 +2533,14 @@ async function openFiles(
           };
           if (['rename', 'move', 'duplicate', 'tag', 'untag'].includes(action))
             review.value = value;
+          if (grouped) {
+            const { operation, names } = plan.review;
+            Object.assign(review, { operation, names });
+            if (value) review.value = value;
+          }
           const ticket = randomUUID();
-          gyroChanges.set(entry, { ticket, revision, review });
-          return { ticket };
+          gyroChanges.set(entry, { ticket, revision, review, receipt });
+          return { ...change, ticket };
         },
         draftRevision() {
           return canOrganize() && shell?.capabilities(root, true).canCreate

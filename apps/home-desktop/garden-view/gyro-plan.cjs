@@ -62,12 +62,111 @@ async function exact(atlas, term, deleted = false, chosenId) {
   return hits[0];
 }
 
+async function batchPlan(
+  { db, scope, root, shell, atlas },
+  { operation, names, value },
+) {
+  const trash = operation === 'trash';
+  if (
+    !['move', 'duplicate', 'trash'].includes(operation) ||
+    !Array.isArray(names) ||
+    names.length < 2 ||
+    names.length > 6 ||
+    (trash ? value !== undefined : !readable(value))
+  )
+    return retry;
+
+  // Resolve every title afresh. No saved disambiguation, partial list or
+  // guessed destination can become part of a grouped command.
+  const files = [];
+  const ids = new Set();
+  for (const name of names) {
+    if (!readable(name)) return retry;
+    // Files takes 114 UTF-16 units before adding " copy". Never propose a
+    // truncated title or split a surrogate pair in a grouped copy.
+    if (operation === 'duplicate' && name.length > 114)
+      return {
+        error:
+          'To copy files together, use titles up to 114 characters so “ copy” fits.',
+      };
+    const row = await exact(atlas, name);
+    if (row.error) return { error: row.error };
+    if (row.garden || (files.length && row.parent !== files[0].parent))
+      return { error: 'Choose files from the same folder.' };
+    if (!shell.capabilities(row.id, false).modifiable)
+      return { error: 'Home manages this item.' };
+    if (!row.id || ids.has(row.id)) return retry;
+    ids.add(row.id);
+    files.push(row);
+  }
+  const { parent, folder } = files[0];
+  let dest;
+  if (!trash) {
+    dest = await exact(atlas, value);
+    if (dest.error) return { error: dest.error };
+    if (
+      !dest.id ||
+      !dest.garden ||
+      ids.has(dest.id) ||
+      !shell.capabilities(dest.id, true).canCreate ||
+      (operation === 'move' && dest.id === parent)
+    )
+      return { error: 'Choose a different writable folder.' };
+  }
+
+  // One bounded read of the selected identities and their ancestor chains.
+  // Check live kinds and labels as well as IDs before projecting a review.
+  const selected = dest ? [...files, dest] : files;
+  const { raw } = await editContext(
+    db,
+    scope,
+    root,
+    selected.map(({ id }) => ({ id })),
+  );
+  if (raw.some((r) => ids.has(r.parent))) return retry;
+  for (const row of selected) {
+    const [current, ...extra] = raw.filter((r) => r.id === row.id);
+    if (
+      !current ||
+      extra.length ||
+      current.deleted ||
+      current.kind !== (row.garden ? 'garden' : 'page') ||
+      current.title !== row.title ||
+      current.parent !== row.parent ||
+      !raw.some(
+        (r) =>
+          r.id === row.parent &&
+          r.kind === 'garden' &&
+          !r.deleted &&
+          r.title === row.folder,
+      )
+    )
+      return retry;
+  }
+  return {
+    review: {
+      action: 'batch',
+      operation,
+      names: files.map((row) => row.title),
+      folder,
+      ...(dest && { value: dest.title, destinationParent: dest.folder }),
+    },
+    command: {
+      op: 'batch',
+      id: parent,
+      value: { op: operation, ids: [...ids], ...(dest && { to: dest.id }) },
+    },
+  };
+}
+
 async function plan(
   { db, scope, root, shell, atlas, prefs },
   intent,
   picks = {},
 ) {
   const { action, name, value } = intent;
+  if (action === 'batch')
+    return batchPlan({ db, scope, root, shell, atlas }, intent);
   if (action === 'newNote' || action === 'newFolder') {
     const garden = action === 'newFolder';
     if (!shell.capabilities(root, true).canCreate) return retry;
@@ -143,7 +242,7 @@ async function plan(
     command.op = 'edit';
     command.value = value;
     const head = await db.fileContentHead(row.id);
-    return { review, command, head: head.revision };
+    return { review, command, parent: row.parent, head: head.revision };
   } else if (action === 'star' || action === 'unstar') {
     if (!!prefs[row.id]?.star === (action === 'star'))
       return { error: 'This favorite is already set that way.' };
@@ -170,6 +269,6 @@ async function plan(
   } else if (action === 'trash' || restore) {
     command.op = 'trash';
   } else return retry;
-  return { review, command };
+  return { review, command, parent: row.parent };
 }
 module.exports = { exact, plan };

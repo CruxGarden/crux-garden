@@ -24,11 +24,13 @@ function parseIntent(text) {
   // Reserve NUL (rejected above) for whole quoted arguments. A quoted
   // title such as “Road to Rome” cannot supply the delimiter of a move.
   const values = [];
+  let doubleQuoted = true;
   const masked = text
     .trim()
     .replace(
       /"([^"]*)"|“([^“”]*)”|‘([^‘’]*)’|(?<!\S)'([^']*)'/gu,
       (_, a, b, c, d) => {
+        if (a === undefined && b === undefined) doubleQuoted = false;
         values.push(a ?? b ?? c ?? d);
         return '\0' + (values.length - 1) + '\0';
       },
@@ -74,6 +76,28 @@ function parseIntent(text) {
     return name;
   }
   const source = (value) => title(value.replace(qualifier, ''));
+
+  // Match whole quoted slots only. A comma or "to" inside a title is data.
+  // Never infer a selection from a collection, range, or conjunction.
+  const batch =
+    /^(move|copy|trash) (\0\d+\0(?: ?, ?\0\d+\0){1,5})(?: to (\0\d+\0))?$/i.exec(
+      command,
+    );
+  if (batch) {
+    if (!doubleQuoted) return;
+    const verb = batch[1].toLowerCase();
+    const operation = verb === 'copy' ? 'duplicate' : verb;
+    const names = batch[2].split(/ ?, ?/).map(title);
+    const value = batch[3] && title(batch[3]);
+    if (operation === 'trash' ? batch[3] : !value) return;
+    const titles = value ? [...names, value] : names;
+    if (titles.some((name) => !name)) return;
+    const keys = titles.map((name) =>
+      name.normalize('NFKC').replace(/\s+/gu, ' ').toUpperCase(),
+    );
+    if (new Set(keys).size !== keys.length) return;
+    return { action: 'batch', operation, names, ...(value && { value }) };
+  }
 
   if (/^(?:go|take me) home$/i.test(command))
     return { action: 'navigate', target: 'home' };
