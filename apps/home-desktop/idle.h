@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QCoreApplication>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QQuickWindow>
 
 // This filter belongs to the study window only. A wake gesture must never
@@ -71,6 +73,24 @@ public:
             if (view->property("returning").toBool()) {
                 event->accept();
                 return true;
+            }
+            // Give a physical side button the same shortcut routing as a
+            // remote key. The active pane or popup owns the action. A wake,
+            // release or extra double-click notification must never step.
+            if (!sleeping && type == QEvent::MouseButtonPress) {
+                auto *mouse = static_cast<QMouseEvent *>(event);
+                const auto button = mouse->button();
+                if ((button == Qt::BackButton || button == Qt::ForwardButton) &&
+                    mouse->buttons() == button && mouse->modifiers() == Qt::NoModifier) {
+                    const auto key = button == Qt::BackButton ? Qt::Key_Back : Qt::Key_Forward;
+                    for (auto kind : {QEvent::KeyPress, QEvent::KeyRelease}) {
+                        QKeyEvent press(kind, key, Qt::NoModifier);
+                        press.setTimestamp(mouse->timestamp());
+                        QCoreApplication::sendEvent(view, &press);
+                    }
+                    event->accept();
+                    return true;
+                }
             }
             break;
         case QEvent::MouseMove:

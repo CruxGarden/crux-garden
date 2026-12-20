@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Mouse navigation.** The Qt desktop window sends mouse Back and Forward presses through the active history shortcuts. The [installed check](apps/home-desktop/navigation/HomeJourney.h) passed offscreen with both motion settings. A wake press leaves the visit alone. Back in a Files filter closes the popup. Physical input and TV focus still need hardware testing.
+
 **December 20 · Verified wide resume.** In the [250,001-file run](docs/projects/home/import-readiness.md#resuming-a-250001-file-transfer), resume fell from 10 min 28 s to 4 min 28 s. The complete transfer took 25 min 36 s at 245 MiB peak RSS. All 20 Atlas checks and both byte verifications passed. These are generated six-byte files on an M3 Pro.
 
 **December 20 · Reading content heads.** A [matched desktop pilot](docs/projects/home/import-readiness.md#rechecking-existing-copies) rechecked 999 files and their folder in 1.07 s, down from 2.45 s. Ten reads saw the correct paused shelf and all bytes matched after restore. The [local API](tools/home-runtime/read-head.patch) still checks for a changed revision and manifest on every read.
@@ -61,6 +63,8 @@
 **December 19 · Navigation during Atlas preparation.** The [exclusive owner](docs/adr/0109-atlas-index.md) can serve Home, Apps and Library between batches of 4,096 source rows. At [1.6M synthetic files](docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild), 270 private pipe requests completed during a rebuild. Median 22 ms, p95 69 ms, worst 1.05 s. Dependent operations still wait. Inactive Qt took 25.35 s for the branch and dropped to 6.21 swaps/s under load. Warm repeats reached 120 swaps/s. No focused or modest hardware claim.
 
 **Next.** The three full transfer trials have finished and the disposable copies are gone. No duplicate run is needed. Stay on [desktop Atlas and Files](ROADMAP.md#atlas-design-coverage) before Parity, Migrate and Gyro AI. Keep UUID sorting, exact counts, sustained foreground timing and physical input on the list. Keep persistent visits off pending consent and retention decisions. Daniel handles merges, releases and live accounts.
+
+**December 20 · A10 checkpoint.** The new mouse test stopped at the first Forward after waking (exit 242) on the old handler. With [side button routing](apps/home-desktop/idle.h), the installed macOS build passed the wake and shell sequence, three Atlas returns with camera and focus intact, Forward and Files filter dismissal. Modifier, held-button and double-click checks passed. Run `--check-home-navigation --check-transfer-resume --ai-off --silent` with and without `--reduce-motion`. Both used disposable profiles and offscreen Qt with outbound IP blocked except loopback. Root verification and 31 desktop Python tests passed. No physical mouse or TV was exercised.
 
 **December 20 · Full replay checkpoint.** The [third full trial](docs/projects/home/import-readiness.md#resuming-a-250001-file-transfer) at `19a5fef` saw 249,999 files throughout replay. The slowest of ten shelf reads in that phase took 0.46 ms within the owner. The complete check through restore took 31 min 12 s. The source was disconnected for both byte checks.
 

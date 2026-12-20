@@ -65,6 +65,17 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             trail->property("currentTitle").toString()==title &&
             trail->property("parentTitle").toString()==owner;
     };
+    const auto sideClick=[&](Qt::MouseButton button, bool doubleClick=false,
+                             Qt::KeyboardModifiers modifiers=Qt::NoModifier,
+                             Qt::MouseButtons held=Qt::NoButton) {
+        const QPointF point(window->width()/2,window->height()/2);
+        for (auto kind:{QEvent::MouseButtonPress,QEvent::MouseButtonDblClick,QEvent::MouseButtonRelease}) {
+            if (!doubleClick && kind==QEvent::MouseButtonDblClick) continue;
+            QMouseEvent event(kind,point,point,window->mapToGlobal(point),button,
+                kind==QEvent::MouseButtonRelease ? held : held|button,modifiers);
+            QCoreApplication::sendEvent(window,&event);
+        }
+    };
     if (!locations || !at({},"Home")) return 137;
     capture("TrailHome.png");
     // Start both reads in one event turn, then redeliver the first real
@@ -90,6 +101,17 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         nav.back();
         if (!settled(0) || !at({},"Home") || nav.canBack() || !nav.canForward()) return 213;
         qInfo()<<"Delayed Apps reply preserved Library and one Back to Home";
+        // A side button must wake without stepping into the next visit.
+        window->setProperty("exploring",true);
+        window->setProperty("quiet",true);
+        sideClick(Qt::ForwardButton);
+        if (window->property("exploring").toBool() || nav.busy() ||
+            !wait([&]{return !window->property("returning").toBool() &&
+                view.property("headerEnabled").toBool();}) || !at({},"Home")) return 241;
+        sideClick(Qt::ForwardButton);
+        if (!settled(1) || !at({},"Library") || nav.canForward()) return 242;
+        sideClick(Qt::BackButton);
+        if (!settled(0) || !at({},"Home") || nav.canBack()) return 243;
     }
     auto *settings=window->findChild<QQuickItem *>("settingsRoute");
     if (!settings || !window->setProperty("customizing",true) ||
@@ -432,8 +454,14 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     map.property("switchView").callWithInstance(map,{originalMode==2 ? 3 : 2});
     map.property("jump").callWithInstance(map,{ids["home"].toString()});
     map.property("jump").callWithInstance(map,{ids["library"].toString()});
+    // Neither a modified click nor a press mid-drag should change branches.
+    sideClick(Qt::BackButton,false,Qt::ShiftModifier);
+    sideClick(Qt::BackButton,false,Qt::NoModifier,Qt::LeftButton);
+    if (map.property("currentId").toString()!=ids["library"].toString()) return 246;
+    int presses=0;
     for (const auto &expected : {"home","apps","home"}) {
-        map.property("step").callWithInstance(map,{-1});
+        // Qt also delivers a double-click event following a second press.
+        sideClick(Qt::BackButton,++presses==2);
         if (map.property("currentId").toString()!=ids[expected].toString()) return 208;
     }
     if (!rail->hasActiveFocus() || rail->property("currentIndex").toInt()!=appsRow ||
@@ -441,7 +469,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         qAbs(map.property("panX").toNumber()-23)>.01 || qAbs(map.property("panY").toNumber()+8)>.01)
         return 209;
     capture("AtlasBack.png",40);
-    map.property("step").callWithInstance(map,{1});
+    sideClick(Qt::ForwardButton);
     if (map.property("currentId").toString()!=ids["apps"].toString() ||
         map.property("dimensions").toInt()==originalMode) return 210;
     map.property("step").callWithInstance(map,{-1});
@@ -569,6 +597,15 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     auto idle=[&]{return !manager->property("busy").toBool() && !manager->property("externalChange").toBool();};
     if(!wait(idle)) return 64;
     filesView.property("showCrux").callWithInstance(filesView,{false});
+    // A modal consumes Back ahead of Files, Atlas and the shell.
+    auto *fileFilters=manager->findChild<QObject *>("filesFilters");
+    const auto beforeFilter=pane->property("currentId");
+    if (!fileFilters || !QMetaObject::invokeMethod(fileFilters,"click") ||
+        !wait([&]{return fileFilters->property("showing").toBool();})) return 244;
+    sideClick(Qt::BackButton);
+    if (!wait([&]{return !fileFilters->property("showing").toBool() && idle();}) ||
+        !view.property("filesOpen").toBool() || pane->property("currentId")!=beforeFilter) return 245;
+    qInfo()<<"Mouse history buttons passed wake, shell, Atlas and Files filter checks";
     search->setProperty("text","MORNING");
     const auto found=ui.property("items");
     const int index=found.property(0).toInt();

@@ -253,7 +253,10 @@ int main(int argc, char **argv) {
     window->setTitle(QStringLiteral("Crux Garden Atlas · Test Garden"));
 #endif
 #ifdef HOME_SERVICE
-    if (checkingNavigation) return checkHomeNavigation(engine, window, *navigation, session);
+    if (checkingNavigation) {
+        GardenActivity activity(window);
+        return checkHomeNavigation(engine, window, *navigation, session);
+    }
 #endif
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;
 #if defined(HOME_SERVICE) && !defined(HOME_DEVICE)
