@@ -556,6 +556,25 @@ The separate owner checks included Next, Previous, both panes, an old revision a
 
 **Concurrent load.** During overlapping scale probes, a repeat on a fresh 1M date fixture took 1,154 ms to show 1993 and 582 ms to switch years. The reply alone took 1,115 ms on that first read. A separate fresh run after those probes took 91 and 48 ms. This is a reason to measure owner and storage contention before claiming a consistent response time. A fast frame loop can still show the previous results while it waits.
 
+### Membership build profile
+
+December 20, 2026 on M3 Pro at `5abbe58`. A fresh copy without the Atlas projection spent most of its first branch wait reading the original graph. At 1.6M the owner spent 3.22 seconds locating source batch boundaries and 13.50 seconds adding members, together 85% of the 19.60 seconds to a usable branch. The added fixed date index took 0.53 seconds. Broad title indexing continues separately.
+
+For each row, use [atlas-rebuild.py](../../../apps/home-desktop/tests/atlas-rebuild.py) on a closed, indexed synthetic trial. Use `--empty` for the first case and default invalidation for the stale case. In a disposable copy of the packaged [worker](../../../apps/home-desktop/garden-view/atlas-worker.cjs), time only the synchronous statement call and argument binding with `performance.now()`. Sum elapsed times by prepared statement without recording bindings. Do this outside the production kit. Count only repeated membership inserts. Exclude setup of the built-in destinations. Drops include all DROP statements. Remaining time includes other work such as pruning unreachable parents, links, summaries and final publication.
+
+| Files | Start | Boundaries s | Members s | UUID index s | Fixed dates s | Drops s | Branch s | CPU s | Peak MiB | Worst shell ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | empty | 0.26 | 0.56 | 0.05 | 0.02 | 0.00 | 1.03 | 0.84 | 144 | 4.12 |
+| 100K | stale | 0.25 | 0.59 | 0.06 | 0.02 | 0.16 | 1.2 | 0.88 | 144 | 17.93 |
+| 1M | empty | 1.75 | 8.05 | 0.67 | 0.38 | 0.00 | 11.8 | 8.25 | 191 | 8.28 |
+| 1M | stale | 1.77 | 7.99 | 0.62 | 0.37 | 1.88 | 13.57 | 8.6 | 191 | 11.45 |
+| 1.6M | empty | 3.22 | 13.50 | 0.90 | 0.53 | 0.00 | 19.6 | 13.34 | 167 | 13.45 |
+| 1.6M | stale | 3.22 | 13.00 | 1.02 | 0.61 | 2.63 | 21.89 | 13.45 | 173 | 17.08 |
+
+One run per condition with the packaged local owner and no Qt window. CPU and peak RSS cover the child process. These are diagnostic runs with concurrent shell reads and instrumentation. They do not measure physical import, guaranteed cold storage or focused frame times. Despite the branch wait, the shell answered 515 requests during the empty 1.6M build.
+
+Start by measuring alternatives to the second source traversal for each batch. Check sparse and negative rowids, 64-bit boundaries, entirely inaccessible stretches, deleted ancestors and cycles. Keep projection order, incremental cancellation, the exclusive owner and the final publication check. Test the write cost of maintaining each secondary index during insertion versus building it after pruning. A faster branch must still reject interrupted or stale membership.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.
