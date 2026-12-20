@@ -5827,6 +5827,71 @@ test('source check separates two folders with identical names and content, detec
   assert.equal(damaged.verified, 1);
   assert.deepEqual(await check(0), stopped);
 });
+test('import verification detects missing and crossed content heads even when all objects survive', async (t) => {
+  const { verifyOriginal } = require('../tests/verify-original.cjs');
+  const { blobStore } = require('./object-store.cjs');
+  const dir = temp(t),
+    source = temp(t);
+  const files = new Map([
+    ['one.txt', Buffer.from('abc')],
+    ['two.txt', Buffer.from('xyz')],
+  ]);
+  for (const [name, bytes] of files)
+    fs.writeFileSync(join(source, name), bytes);
+  const owner = await openFiles(api, dir, undefined, undefined, false);
+  try {
+    const state = await owner.request({ op: 'read', windowed: true });
+    const id = state.rows[0].id;
+    const review = await owner.request({
+      op: 'inspect',
+      id,
+      windowed: true,
+      revision: state.revision,
+      value: { folder: true, urls: [url(source)] },
+    });
+    assert.ifError(review.error);
+    const done = await owner.request({
+      op: 'migrate',
+      id,
+      windowed: true,
+      revision: review.revision,
+    });
+    assert.ifError(done.error);
+    assert.equal(done.migration, null);
+  } finally {
+    await owner.close();
+  }
+  const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+  t.after(() => db.close());
+  const store = blobStore(
+    api,
+    dir,
+    fs.readFileSync(join(dir, 'files.version'), 'utf8'),
+  );
+  t.after(() => store.close());
+  const rows = await db.all(
+    "SELECT id,title,meta FROM cruxes WHERE json_extract(meta,'$.files.file')='original' ORDER BY title",
+  );
+  assert.deepEqual(
+    rows.map((r) => r.title),
+    [...files.keys()],
+  );
+  const check = (row) => verifyOriginal(db, store, row, files.get(row.title));
+  const [one, two] = rows;
+  await check(one);
+  await check(two);
+  // Corrupt just this disposable graph. The receipt and the packed objects
+  // still agree with both source files, even though opening them would fail.
+  await db.run(
+    'UPDATE file_content_heads SET root=(SELECT root FROM file_content_heads WHERE crux_id=?) WHERE crux_id=?',
+    [two.id, one.id],
+  );
+  await assert.rejects(check(one), /Wrong original/);
+  await check(two);
+  await db.run('DELETE FROM file_content_heads WHERE crux_id=?', [two.id]);
+  await assert.rejects(check(two), /Missing original head/);
+});
+
 test('source check can locate a missing head but will not follow a lost link or hidden parent', async (t) => {
   const { source, dir, send } = await setup(t);
   fs.writeFileSync(join(source, 'private.txt'), 'private');

@@ -246,7 +246,7 @@ if (process.argv[3] === 'import')
 // Check every source identity, its parent chain and its stored bytes again
 // after the writer has closed. The import itself reads back each API head.
 async function verify() {
-  const { createHash } = require('node:crypto');
+  const { verifyOriginal } = require('./verify-original.cjs');
   const api = resolve(
     process.env.FILES_API ||
       'tools/home-runtime/node_modules/@cruxgarden/local-api',
@@ -295,9 +295,7 @@ async function verify() {
         assert.equal(path.shift(), 'Expeditions');
         assert.equal(path.join('/'), file.source);
         const source = fs.readFileSync(join(root, ...path));
-        const hash = createHash('sha256').update(source).digest('hex');
-        assert.equal(hash, file.sha256);
-        assert.ok(source.equals(await store.read(hash)));
+        await verifyOriginal(db, store, r, source);
         count++;
         bytes += source.length;
       }

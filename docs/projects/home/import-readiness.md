@@ -54,6 +54,14 @@ The [local API](../../adr/0105-home-storage.md#membership-checks-in-wide-folders
 
 With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. The existing running fixture and its kit were left unchanged. Measure elapsed time on independent closed copies only after the baseline exits.
 
+### Verifying restored files
+
+A stored object can survive even if the imported Crux has lost its link to that object. The [import trial](../../../apps/home-desktop/tests/atlas-import.cjs) still compares each generated source path and digest with its metadata. The [verification helper](../../../apps/home-desktop/tests/verify-original.cjs) also loads the current file content head, reads the `original` entry through the local API and checks its fingerprint, size and actual bytes. A direct lookup by the expected digest bypasses the very link that needs verification.
+
+On December 20 we copied a closed, restored 1,001-file test profile to three isolated locations. We left one intact, exchanged two same-size files’ manifest roots in another and removed one content head in the third. Every packed object remained intact. Looking up objects by digest passed all three. The reader passed the intact profile and identified the first affected file in each damaged profile. The [owner regression](../../../apps/home-desktop/garden-view/file-owner.test.cjs) uses two generated files for the same failure modes. This exercises verification after a restore. It does not demonstrate spontaneous corruption during import.
+
+Keep the cost of this second read separate from transfer and startup. The 250,001-file baseline started with the original digest check. Repeat the reader verification on closed copies of both profiles after the transfer and restore finish.
+
 ## Atlas navigation at scale
 
 **December 19, 2026.** The target is one million live files plus folders and history. The desktop trial reached that navigation target on one Mac. At 1.6M the initial trial measured interaction after a timeout and recovery. A [later trial](#indexed-atlas-file-types) opened on its first attempt. The later [persistent index trial](#persistent-atlas-indexes) replaces the whole-library guard with a per-operation budget. Real imports, recovery and slower hardware still need further validation.

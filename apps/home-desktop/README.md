@@ -675,7 +675,7 @@ FILES_API="$out/kit/src/runtime" node apps/home-desktop/tests/atlas-import.cjs "
 
 ### Atlas with 100,000 files
 
-Use an isolated directory on a drive with several GiB free. From the repository root with the kit above, run the [real import trial](tests/atlas-import.cjs). It generates small text, Markdown and CSV files, including repeated content. It stops after 1,000 entries, closes the owner, resumes, then checks the paths and bytes after another restart. The optional last step labels four sample Cruxes and checks that the topics survive reopening.
+Use an isolated directory on a drive with several GiB free. From the repository root with the kit above, run the [real import trial](tests/atlas-import.cjs). It generates small text, Markdown and CSV files, including repeated content. It stops after 1,000 entries, closes the owner, resumes, then [checks the paths and reads each original through its Crux](../../docs/projects/home/import-readiness.md#verifying-restored-files) after another restart. Keep the generated sources with the profile for this check. The optional last step labels four sample Cruxes and checks that the topics survive reopening.
 
 ```sh
 export FILES_API="$out/kit/src/runtime"
