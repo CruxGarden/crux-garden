@@ -9,7 +9,7 @@ const limit = 96;
 function filesPage(db, scope, shell, prefs, store, atlas) {
   const root = shell.filesRoot,
     builtin = [...shell.builtins.keys()];
-  let cached, total, notice, direct, typeFilter;
+  let cached, total, notice, direct, shelfFilter;
   async function note(id) {
     const expected = await db.fileContentHead(id);
     const result = await db.readFileContent(
@@ -60,10 +60,10 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       cached = undefined;
       notice = undefined;
       direct = false;
-      // A return to a global file type should only read the anchored page.
+      // A return to a global type or date should only read the anchored page.
       // Retain full Atlas hits for every compound, sorted or customized shelf.
-      typeFilter = plain ? await atlas.originalFilter(query) : undefined;
-      if (refined && !typeFilter) {
+      shelfFilter = plain ? await atlas.shelfFilter(query) : undefined;
+      if (refined && !shelfFilter) {
         const hits = await atlas.search(query, 0);
         if (hits.progress) return { progress: hits.progress };
         notice =
@@ -77,9 +77,9 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         'CREATE TEMP TABLE files_results(pos INTEGER PRIMARY KEY,id TEXT,parent TEXT,trashed INTEGER)',
       );
       // Trash shows only the outermost deleted row under a visible parent.
-      if (typeFilter) {
+      if (shelfFilter) {
         direct = true;
-        total = typeFilter.total;
+        total = shelfFilter.total;
       } else if (trash) {
         total = (
           await db.run(
@@ -225,22 +225,22 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
       );
     } else if (direct) {
       const system = shell.builtins.has(folder);
-      const source = typeFilter?.source ?? 'atlas_nodes';
+      const source = shelfFilter?.source ?? 'atlas_nodes';
       const hasChild =
-        typeFilter?.where ??
+        shelfFilter?.where ??
         (system
           ? 'parent=? AND version=0 AND id NOT IN (SELECT value FROM json_each(?))'
           : 'parent=?');
-      const args = typeFilter?.args ?? (system ? [folder, builtin] : [folder]);
+      const args = shelfFilter?.args ?? (system ? [folder, builtin] : [folder]);
       for (const anchor of anchors) {
         const match = await db.get(
-          `SELECT seq FROM atlas_nodes WHERE id=? AND ${hasChild}`,
+          `SELECT seq FROM atlas_nodes n WHERE id=? AND ${hasChild}`,
           [anchor, ...args],
         );
         if (!match) continue;
-        // Count from the nearer end of a global type index. A stale
+        // Count from the nearer end of a global result. A stale
         // anchor was rejected above, so the match itself consumes one row.
-        const fromEnd = typeFilter && match.seq > atlas.count / 2;
+        const fromEnd = shelfFilter && match.seq > atlas.count / 2;
         const { n } = await db.get(
           `SELECT count(*) n FROM ${source} WHERE ${hasChild} AND seq${fromEnd ? '>' : '<'}?`,
           [...args, match.seq],

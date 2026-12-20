@@ -123,10 +123,10 @@ if __name__ == '__main__':
     parser.add_argument('--atlas-trace-frames', action='store_true')
     parser.add_argument('--atlas-search-delay', action='store_true')
     tests = parser.add_mutually_exclusive_group()
-    for option in ('--atlas-preview-frames', '--atlas-excerpts', '--atlas-sparse-frames', '--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames', '--atlas-panes'):
+    for option in ('--atlas-preview-frames', '--atlas-excerpts', '--atlas-date-frames', '--atlas-sparse-frames', '--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames', '--atlas-panes'):
         tests.add_argument(option, action='store_const', const=option, dest='mode')
     args = parser.parse_args()
-    if args.atlas_search_delay and args.mode not in ('--atlas-sparse-frames', '--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames'):
+    if args.atlas_search_delay and args.mode not in ('--atlas-date-frames', '--atlas-sparse-frames', '--atlas-compound-frames', '--atlas-filter-frames', '--atlas-search-frames'):
         parser.error('--atlas-search-delay needs a frame test')
     status = measure(args.build.resolve(), args.trial.resolve(), args.count,
                      args.atlas_after_startup, mode=args.mode,

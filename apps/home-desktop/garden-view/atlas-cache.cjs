@@ -7,6 +7,7 @@ const tables = [
   'atlas_summary',
   'atlas_links',
   'atlas_tags',
+  'atlas_calendar',
   'atlas_nodes',
 ];
 const guards = new Map();
@@ -28,6 +29,7 @@ async function prepareCache(
   checkpoint,
 ) {
   const schema = persistent ? 'main' : 'temp';
+  await db.run('DROP TRIGGER IF EXISTS temp.atlas_refresh_date');
   for (const table of [
     ...tables,
     'atlas_folders',
@@ -38,7 +40,7 @@ async function prepareCache(
   ])
     await db.run('DROP TABLE IF EXISTS temp.' + table);
   if (!persistent) return { schema };
-  const key = JSON.stringify([1, scope.authorId, scope.homeId, builtins]);
+  const key = JSON.stringify([3, scope.authorId, scope.homeId, builtins]);
   await db.run(
     'CREATE TABLE IF NOT EXISTS home_atlas_cache(id INTEGER PRIMARY KEY, owner TEXT, nodes INTEGER, originals INTEGER)',
   );
@@ -58,6 +60,7 @@ async function prepareCache(
       "SELECT 1 FROM sqlite_schema WHERE name='home_atlas_progress'",
     )) &&
     definitions.has('atlas_progress_step') &&
+    definitions.has('atlas_live_dates') &&
     tables.every((name) => definitions.has(name)) &&
     (await db.get(
       'SELECT nodes,originals FROM home_atlas_cache WHERE id=1 AND owner=?',
@@ -88,6 +91,7 @@ async function prepareCache(
           'atlas_identity',
           'atlas_original_seq',
           'atlas_suffix',
+          'atlas_live_dates',
         ]) {
           if (!indexes.some((index) => index.name === name)) continue;
           await db.run('DROP INDEX main.' + name);

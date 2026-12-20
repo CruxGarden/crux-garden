@@ -41,7 +41,7 @@ def prepare(trial, home, empty):
         db.execute('DELETE FROM home_atlas_cache')
         if empty:
             for name in ('home_atlas_progress', 'atlas_names', 'atlas_slots', 'atlas_summary',
-                         'atlas_links', 'atlas_tags', 'atlas_nodes'):
+                         'atlas_links', 'atlas_tags', 'atlas_calendar', 'atlas_nodes'):
                 db.execute('DROP TABLE ' + name)
     db.close()
     return sealed[0]

@@ -16,6 +16,18 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def source_range(db):
+    # Older Expeditions trials added Migrate after the import. Newer ones
+    # install it first. In both cases only the imported tree belongs in Files.
+    row = db.execute("SELECT rowid FROM cruxes WHERE rowid IN (14,15) AND title='Expeditions'").fetchone()
+    require(row is not None, 'Expected the Expeditions root')
+    first = row[0]
+    other = 101036 if first == 14 else 14
+    require(db.execute("SELECT json_extract(meta,'$.home.role') FROM cruxes WHERE rowid=?", (other,)).fetchone()
+            == ('migrate',), 'Unexpected built-in layout')
+    return first, first + 101022 - 1
+
+
 def create(source, work):
     home = source / 'Home-v1'
     require(source.name.startswith('Garden-Trial-'), 'Expected an isolated trial')
@@ -27,9 +39,9 @@ def create(source, work):
         require(not (home / name).exists() or (home / name).stat().st_size == 0, 'Close the trial first')
     with sqlite3.connect((home / 'files.db').as_uri() + '?immutable=1') as db:
         require(db.execute("SELECT count(*) FROM cruxes").fetchone()[0] == 101036
-                and db.execute("SELECT title FROM cruxes WHERE rowid=14").fetchone() == ('Expeditions',)
                 and db.execute("SELECT count(*) FROM file_content_heads").fetchone()[0] == 100000,
                 'Expected the 100K Expeditions fixture')
+        source_range(db)
     trial = work / ('Garden-Trial-' + uuid.uuid4().hex[:10])
     trial.mkdir(mode=0o700)
     target = trial / 'Home-v1'
@@ -54,6 +66,7 @@ def grow(trial, copies):
     with sqlite3.connect(path, timeout=0) as db:
         db.execute('PRAGMA cache_size=-65536')
         db.execute('PRAGMA temp_store=FILE')
+        first, last = source_range(db)
         for _ in range(copies):
             db.execute('BEGIN EXCLUSIVE')
             n = db.execute('SELECT count(*) FROM file_content_heads').fetchone()[0]
@@ -71,23 +84,23 @@ def grow(trial, copies):
             db.execute('CREATE TEMP TABLE ids(old TEXT PRIMARY KEY, fresh TEXT UNIQUE)')
             db.execute("""INSERT INTO ids SELECT id,lower(coalesce(?,hex(randomblob(1)))||hex(randomblob(3))||'-'||hex(randomblob(2))
                 ||'-4'||substr(hex(randomblob(2)),2)||'-8'||substr(hex(randomblob(2)),2)
-                ||'-'||hex(randomblob(6))) FROM cruxes WHERE rowid BETWEEN 14 AND 101036""", (prefix,))
+                ||'-'||hex(randomblob(6))) FROM cruxes WHERE rowid BETWEEN ? AND ?""", (prefix, first, last))
             job = str(uuid.uuid4())
             db.execute("""INSERT INTO cruxes(id,slug,title,description,kind,author_id,home_id,meta,created,updated)
-                SELECT i.fresh,i.fresh,CASE WHEN c.rowid=14 THEN ? ELSE replace(c.title,'Specimen ','Record ') END,
+                SELECT i.fresh,i.fresh,CASE WHEN c.rowid=? THEN ? ELSE replace(c.title,'Specimen ','Record ') END,
                 replace(c.description,'Specimen ','Record '),c.kind,c.author_id,c.home_id,
                 CASE WHEN c.kind='garden' THEN '{}' ELSE json_set(json_remove(c.meta,'$.tags'),
                     '$.files.job',?,'$.files.source',replace(json_extract(c.meta,'$.files.source'),'Specimen ','Record ')) END,
                 c.created,c.updated FROM cruxes c JOIN ids i ON i.old=c.id
-                WHERE c.rowid BETWEEN 14 AND 101036 ORDER BY c.rowid""",
-                       (f'Archive {n//100000 + 1}', job))
+                WHERE c.rowid BETWEEN ? AND ? ORDER BY c.rowid""",
+                       (first, f'Archive {n//100000 + 1}', job, first, last))
             db.execute("""INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,meta,created,updated)
                 SELECT lower(coalesce(?,hex(randomblob(1)))||hex(randomblob(3))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)
                 ||'-8'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6))),
                 coalesce(p.fresh,d.source_id),i.fresh,d.type,d.kind,d.author_id,d.home_id,d.meta,d.created,d.updated
                 FROM ids i CROSS JOIN dimensions d ON d.target_id=i.old
                 LEFT JOIN ids p ON p.old=d.source_id WHERE d.type='garden' AND d.kind='membership'""", (prefix,))
-            require(db.execute('SELECT changes()').fetchone()[0] == 101023, 'Missing memberships')
+            require(db.execute('SELECT changes()').fetchone()[0] == 101022, 'Missing memberships')
             db.execute("""INSERT INTO file_content_heads(crux_id,format_version,root,revision)
                 SELECT i.fresh,h.format_version,h.root,h.revision FROM ids i
                 CROSS JOIN file_content_heads h ON h.crux_id=i.old""")
@@ -98,7 +111,7 @@ def grow(trial, copies):
 
 
 def rare(trial):
-    """Give a few late files synthetic extensions without changing any bytes."""
+    """Give a few files synthetic extensions and timestamps without changing any bytes."""
     home = trial / 'Home-v1'
     path = home / 'files.db'
     require(trial.name.startswith('Garden-Trial-') and not home.is_symlink()
@@ -126,6 +139,11 @@ def rare(trial):
             WHERE rowid IN (SELECT rowid FROM cruxes WHERE title LIKE 'Last light %.txt'
                             ORDER BY rowid DESC LIMIT 33)""")
         require(db.execute('SELECT changes()').fetchone()[0] == 33, 'Missing late titles')
+        # Put an older year inside the projection, far from the first
+        # page. A query for 2000 must prove an interior gap, too.
+        db.execute("""UPDATE cruxes SET meta=json_set(meta,'$.files.modified',930787200000)
+            WHERE title LIKE 'Last light %.c'""")
+        require(db.execute('SELECT changes()').fetchone()[0] == 33, 'Missing late dates')
         db.execute("UPDATE cruxes SET title='Shelter 2.h' WHERE title='Shelter 2.txt'")
         require(db.execute('SELECT changes()').fetchone()[0] >= 900, 'Missing distributed titles')
         db.execute("""UPDATE cruxes SET title='Range marker.h' WHERE rowid IN (
@@ -142,7 +160,7 @@ if __name__ == '__main__':
     mode.add_argument('--create-in', type=Path)
     mode.add_argument('--files', type=int, choices=[100000, 200000, 400000, 800000, 1000000, 1600000,
                                                        3200000, 6400000, 10000000])
-    mode.add_argument('--rare', action='store_true', help='Seed late display names after growing')
+    mode.add_argument('--rare', action='store_true', help='Seed rare display names and dates after growing')
     args = parser.parse_args()
     if args.create_in:
         print(create(args.trial.resolve(), args.create_in.resolve()))

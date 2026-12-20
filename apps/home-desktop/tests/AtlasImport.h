@@ -32,7 +32,7 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     const bool compound=QCoreApplication::arguments().contains("--atlas-compound-frames");
     const auto sample=[&](QString term,int expected, bool firstPage=false) {
         if (compound) term+=" type:file";
-        const auto reason=(compound || term.contains(" type:"))?"Title + type":term.startsWith("type:")?"Type":"Title";
+        const auto reason=term.startsWith("year:")?"Modified":(compound || term.contains(" type:"))?"Title + type":term.startsWith("type:")?"Type":"Title";
         double model=-1;
         const auto ms=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double elapsed) {
             const auto hits=map.property("hits");
@@ -52,6 +52,31 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         qInfo()<<"Atlas search"<<term<<"model ms"<<model<<"swap ms"<<ms;
         return ms;
     };
+    if (QCoreApplication::arguments().contains("--atlas-date-frames")) {
+        QElapsedTimer edit;
+        edit.start();
+        const auto first=sample("year:2026",14+101022*copies,true);
+        if (!first) return 126;
+        const auto elapsed=edit.nsecsElapsed()/1.e6;
+        const auto rest=frames.timeToSwap([]{},[&](double) {
+            const auto hits=map.property("hits");
+            return hits.property("query").toString()=="year:2026" &&
+                !hits.property("counting").toBool() && hits.property("total").toInt()==14+101022*copies;
+        });
+        if (!rest || !field->hasActiveFocus()) return 127;
+        qInfo()<<"Modified first page ms"<<first<<"exact swap ms"<<elapsed+rest;
+        const auto empty=frames.timeToSwap([&]{field->setProperty("text","year:1986");},[&](double) {
+            const auto hits=map.property("hits");
+            return hits.property("query").toString()=="year:1986" && hits.property("progress").isUndefined() &&
+                hits.property("total").isNumber() && hits.property("total").toInt()==0 &&
+                hits.property("items").property("length").toInt()==0 &&
+                map.property("matchReason").toString()=="Modified";
+        });
+        if (!empty || !field->hasActiveFocus()) return 128;
+        qInfo()<<"Modified confirmed empty ms"<<empty;
+        qInfo()<<"Search end active"<<window->isActive()<<"exposed"<<window->isExposed();
+        return frames.report("Modified search")?0:129;
+    }
     if (QCoreApplication::arguments().contains("--atlas-sparse-frames")) {
         // A progress reply must not look like a confirmed empty result.
         // On a large trial, replace the pending query before it emits a row.
@@ -523,7 +548,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (files<100000 || files%100000 || files>10000000) return 112;
         copies=files/100000;
     }
-    if (count!=13+101023*copies) return 112;
+    if (count!=14+101022*copies) return 112;
     auto visit=[&](QString title) {
         const auto rows=map.property("rows");
         for(int i=0;i<rows.property("length").toInt();++i) {
@@ -541,6 +566,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
     if(!visit("Library") || !visit("Expeditions")) return 113;
     if (QCoreApplication::arguments().contains("--atlas-search-frames") ||
         QCoreApplication::arguments().contains("--atlas-compound-frames") ||
+        QCoreApplication::arguments().contains("--atlas-date-frames") ||
         QCoreApplication::arguments().contains("--atlas-sparse-frames") ||
         QCoreApplication::arguments().contains("--atlas-filter-frames")) {
         if (QCoreApplication::arguments().contains("--atlas-search-delay")) spin(35000);

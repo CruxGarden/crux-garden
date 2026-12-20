@@ -72,7 +72,7 @@ async function run() {
     assert.equal(route.result.status, 'ready');
     assert.equal(route.result.role, 'home');
     const home = await bench('first', 1, () => map());
-    assert.equal(home.window.count, 13 + 101023 * copies);
+    assert.equal(home.window.count, 14 + 101022 * copies);
     if (firstRows) {
       // Use the same 4096-row title slices as the desktop owner. Deliberately
       // leave the final count outstanding while checking the other pane.
@@ -224,6 +224,68 @@ async function run() {
     assert.ok(newest);
     const newestPage = await map({ focus: newest.id });
     assert.ok(newestPage.window.ids.length);
+    if (process.argv.includes('--date-pages')) {
+      // The untouched scale corpus has one day of original timestamps
+      // and the folders use their live Crux dates. Check both ends in
+      // Atlas and Files without assuming that system destinations are files.
+      const common = 'year:2026';
+      const missing = 'year:1986';
+      const files = async (query, params = {}) =>
+        (
+          await owner.request({
+            op: 'read',
+            windowed: true,
+            revision: home.revision,
+            shelf: { id: wide.id, query, ...params },
+          })
+        ).shelf;
+      const first = async (query, secondPane) => {
+        let hits;
+        do {
+          ({ hits } = await map({ query, firstRows: true, secondPane }));
+        } while (hits.progress);
+        return hits;
+      };
+      const page = await bench('date-first', 1, () => first(common, false));
+      assert.equal(page.items.length, 24);
+      assert.deepEqual(page.matchFields, ['modified']);
+      assert.equal(page.counting, true);
+      const next = await map({ query: common, firstRows: true, offset: 24 });
+      assert.equal(next.hits.start, 24);
+      assert.equal(next.hits.counting, true);
+      const miss = await bench('date-miss', 1, () => first(missing, true));
+      assert.equal(miss.total, 0);
+      const exact = await bench('date-total', 1, async () => {
+        let hits;
+        do {
+          ({ hits } = await map({
+            query: common,
+            revision: home.revision,
+            countOnly: true,
+          }));
+        } while (hits.progress);
+        assert.equal(hits.total, home.window.count);
+        return first(common, false);
+      });
+      assert.equal(exact.total, home.window.count);
+      assert.deepEqual(exact.items, page.items);
+      assert.deepEqual(
+        (await map({ query: common, offset: 24 })).hits.items,
+        next.hits.items,
+      );
+      const offset = Math.floor((exact.total - 1) / 24) * 24;
+      const end = (await map({ query: common, offset })).hits;
+      assert.equal(end.start, offset);
+      const anchors = ['missing', end.items.at(-1).id];
+      const shelf = await bench('date-files', 1, () =>
+        files(common, { anchors }),
+      );
+      assert.equal(shelf.total, exact.total - 14);
+      assert.equal(shelf.ids.at(-1), anchors[1]);
+      assert.equal((await files(missing)).total, 0);
+      assert.deepEqual((await map({ query: common, anchors })).hits, end);
+      assert.deepEqual(await files(common, { anchors }), shelf);
+    }
     if (process.argv.includes('--type-pages')) {
       // The last item is both a deep page and a history anchor. A query
       // in the other pane cannot displace the authorized return target.
@@ -269,7 +331,7 @@ async function run() {
       }
     }
     if (process.argv.includes('--sparse-search')) {
-      // --rare changes display names on a separate scale copy. The last
+      // --rare changes names and dates on a separate scale copy. The last
       // tree holds the matching PDF and all 33 .c names, far from the start.
       const request = (query, secondPane = false) =>
         map({ query, firstRows: true, secondPane });
@@ -314,6 +376,8 @@ async function run() {
         ['heavy-miss', 'txt type:csv', 0],
         ['short', 'txt type:x', 0],
         ['late', 'Last light type:c', 33],
+        ['date-late', 'year:1999', 33],
+        ['date-gap', 'year:2000', 0],
         ['distributed', 'First light type:h', 0],
         ['partial', 'Range marker type:h', 2],
         ['common-hit', 'After rain type:txt', 4500 * copies - 1],
@@ -352,7 +416,7 @@ async function run() {
             maxMs: +worst.toFixed(2),
           }),
         );
-        if (label === 'late') {
+        if (label === 'late' || label === 'date-late') {
           const second = await map({ query, firstRows: true, offset: 24 });
           assert.equal(second.hits.total, 33);
           assert.equal(second.hits.items.length, 9);
@@ -633,6 +697,16 @@ async function appendTrial() {
       windowed: true,
     });
     assert.equal(found.result.hits.total, n);
+    // Check both the live import folder and the fixed file times, even
+    // after a partial commit, a reopen and a second tail extension.
+    const dates = await owner.navigate({
+      v: 1,
+      id: 14,
+      op: 'map',
+      query: 'before:9999-12-31',
+      windowed: true,
+    });
+    assert.equal(dates.result.hits.total, 14 + 101022 * copies + n + 1);
   };
   try {
     await open();

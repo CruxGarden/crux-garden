@@ -5,6 +5,7 @@ const {
   advanced,
   contentSearch,
   fileKind,
+  filters,
   indexedFilters,
   originals,
   suffix,
@@ -43,18 +44,32 @@ async function atlasPages(
   if (!cache) return;
   const { schema, saved } = cache;
   let count, originalsCount;
+  // One conservative envelope for all fixed timestamps. The sparse
+  // complement tracks the current update time for entries without one.
+  const liveDates = 'n.version=0 AND n.modified IS NULL';
+  async function extendCalendar(after) {
+    await run(
+      `INSERT INTO atlas_calendar
+      SELECT 1,min(modified),max(modified),count(*) FROM atlas_nodes NOT INDEXED
+      WHERE seq>? AND version=0 AND modified IS NOT NULL
+      ON CONFLICT(id) DO UPDATE SET
+        low=CASE WHEN low IS NULL OR excluded.low<low THEN excluded.low ELSE low END,
+        high=CASE WHEN high IS NULL OR excluded.high>high THEN excluded.high ELSE high END,
+        n=n+excluded.n`,
+      [after],
+    );
+  }
   if (!saved) {
-    // Keep only the original file role and modification timestamp alongside
-    // the names we already project. Note update times are mutable and must
-    // still come from the current Crux. Both flags are virtual SQLite columns.
+    // A fixed original time takes precedence over the mutable Crux date.
     await run(`CREATE TABLE ${schema}.atlas_nodes(
     seq INTEGER PRIMARY KEY, version INTEGER DEFAULT 0, modified REAL, garden INTEGER,
     file TEXT, title TEXT NOT NULL, id TEXT NOT NULL, parent TEXT, tags TEXT NOT NULL DEFAULT '[]',
-    note INTEGER AS (file IS 'note.txt'), original INTEGER AS (file IS 'original'))`);
+    fallback REAL, note INTEGER AS (file IS 'note.txt'), original INTEGER AS (file IS 'original'))`);
     await run(
-      `INSERT INTO atlas_nodes(id,parent,title,garden,file)
-    SELECT value->>'id',value->>'parentId',value->>'title',value->>'garden',NULL
-    FROM json_each(?)`,
+      `INSERT INTO atlas_nodes(id,parent,title,garden,file,fallback)
+    SELECT value->>'id',value->>'parentId',value->>'title',value->>'garden',NULL,
+      (SELECT unixepoch(updated,'subsec')*1000 FROM cruxes WHERE id=b.value->>'id')
+    FROM json_each(?) b`,
       [builtins],
     );
     await run(`CREATE INDEX ${schema}.atlas_parent ON atlas_nodes(parent)`);
@@ -70,10 +85,11 @@ async function atlasPages(
     // Keep 64-bit rowids as decimal strings across the JS boundary.
     const members = async (range, params) =>
       run(
-        `INSERT INTO atlas_nodes(id,parent,title,garden,file,tags,modified)
+        `INSERT INTO atlas_nodes(id,parent,title,garden,file,tags,modified,fallback)
     SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),
       CASE WHEN json_type(c.meta,'$.tags')='array' THEN json_extract(c.meta,'$.tags') ELSE '[]' END,
-      json_extract(c.meta,'$.files.modified')
+      json_extract(c.meta,'$.files.modified'),
+      CASE WHEN json_extract(c.meta,'$.files.modified') IS NULL THEN unixepoch(c.updated,'subsec')*1000 END
     FROM cruxes c NOT INDEXED CROSS JOIN dimensions d INDEXED BY idx_dimensions_target ON d.target_id=c.id
     WHERE c.author_id=? AND c.home_id=? AND c.deleted IS NULL
       AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
@@ -161,6 +177,14 @@ async function atlasPages(
     await run(
       `CREATE TABLE ${schema}.atlas_summary(id TEXT PRIMARY KEY,children INTEGER,descendants INTEGER)`,
     );
+    await run(
+      `CREATE TABLE ${schema}.atlas_calendar(id INTEGER PRIMARY KEY,low REAL,high REAL,n INTEGER)`,
+    );
+    await extendCalendar(0);
+    await run(
+      `CREATE INDEX ${schema}.atlas_live_dates ON atlas_nodes(seq,fallback) WHERE version=0 AND modified IS NULL`,
+    );
+    await checkpoint?.();
     // Propagate one count per branch, never one path per leaf.
     await run(`WITH RECURSIVE sizes(id,n,direct) AS (
     SELECT parent,count(*),1 FROM atlas_nodes WHERE parent IS NOT NULL GROUP BY parent
@@ -203,6 +227,15 @@ async function atlasPages(
     count = saved.nodes;
     originalsCount = saved.originals;
   }
+  // The exclusive owner is the only graph writer. Track its changes in
+  // the same transaction, including Note edits during frozen imports. A
+  // connection-local trigger cannot outlive this owner or break older
+  // clients. The persistent source guards still invalidate any external edit.
+  await run(`CREATE TEMP TRIGGER atlas_refresh_date AFTER UPDATE OF updated ON main.cruxes
+    WHEN NEW.updated IS NOT OLD.updated BEGIN
+      UPDATE atlas_nodes SET fallback=unixepoch(NEW.updated,'subsec')*1000
+      WHERE id=NEW.id AND version=0 AND modified IS NULL;
+    END`);
   let through = persistent
     ? (await db.get('SELECT seq FROM home_atlas_progress')).seq
     : Infinity;
@@ -543,6 +576,65 @@ async function atlasPages(
           );
     return { args, where, source, total };
   }
+  // Keep global calendar pages in projection order. Reading a page must
+  // not build a hit table for every file in a popular year. Built-ins are
+  // the initial contiguous run in atlas_nodes and are not Files entries.
+  async function calendarFilter(q, plan, quick) {
+    if (!plan.calendar) return;
+    const { low, high, n } = await db.get(
+      'SELECT low,high,n FROM atlas_calendar WHERE id=1',
+    );
+    const { lower, upper } = plan.calendar;
+    const numeric = Number.isFinite(low) && Number.isFinite(high);
+    const none =
+      !n || lower >= upper || (numeric && (upper <= low || lower > high));
+    const all = numeric && !none && lower <= low && upper > high;
+    // The same local midnight bounds apply to both projections. Never
+    // store a local calendar date or round a fractional millisecond.
+    const bounds = (field) =>
+      (Number.isFinite(upper) ? ` AND ${field}<?` : '') +
+      (Number.isFinite(lower) ? ` AND ${field}>=?` : '');
+    const args = [upper, lower].filter(Number.isFinite);
+    const standard = {
+      source: 'atlas_nodes n NOT INDEXED',
+      where: 'n.version=0' + bounds('coalesce(n.modified,n.fallback)'),
+      args,
+    };
+    // In a wholly covered interval only the mutable Crux dates need counting.
+    const live = {
+      source: 'atlas_nodes n INDEXED BY atlas_live_dates',
+      where: liveDates + bounds('n.fallback'),
+      args,
+    };
+    const tally = all || none ? live : standard;
+    const fixed = all ? n : 0;
+    const total = quick
+      ? totals.get(q)
+      : await matchCount(
+          q,
+          `SELECT ?+count(*) total FROM ${tally.source} WHERE ${tally.where}`,
+          [fixed, ...tally.args],
+        );
+    return { ...plan, ...(none ? live : standard), tally, fixed, total };
+  }
+  async function shelfFilter(q) {
+    const type = await originalFilter(q);
+    if (type || !advanced(q)) return type;
+    const plan = await calendarFilter(q, filters(q), false);
+    if (!plan) return;
+    const { n } = await db.get(
+      `SELECT count(*) n FROM atlas_nodes n WHERE n.seq<=? AND ${plan.where}`,
+      [builtins.length, ...plan.args],
+    );
+    return {
+      ...plan,
+      // Keep the history anchor as SQLite's seek bound. A competing
+      // seq > builtins.length can turn the last page into a full scan.
+      where: plan.where + ' AND +n.seq>?',
+      args: [...plan.args, builtins.length],
+      total: plan.total - n,
+    };
+  }
   // Qt asks for one step at a time after displaying a complete first
   // page. Keep only a cursor per pane. No timer or database work survives
   // a client that stops asking. Never trust a client-supplied partial total.
@@ -571,13 +663,15 @@ async function atlasPages(
     const plan = await indexedFilters(db, q);
     if (plan.titleFiles)
       return { ...plan, total: totals.get(q), indexedTitle: true };
+    return calendarFilter(q, plan, quick);
   }
   async function countStep(query, secondPane) {
     const q = query.trim().toLowerCase();
     const pane = secondPane === true;
     const filter = await windowFilter(q, true);
     if (!filter) return;
-    const { seq, source, where, args, total: known, indexedTitle } = filter;
+    const { seq, total: known, indexedTitle } = filter;
+    const { source, where, args } = filter.tally ?? filter;
     if (known !== undefined) {
       counting.delete(pane);
       return { query, total: known };
@@ -600,7 +694,8 @@ async function atlasPages(
     // A sparse query needs a bound on the sequence range as well as
     // the number of matches. No OFFSET scan of earlier matches.
     const prior = counting.get(pane);
-    const cursor = prior?.q === q ? prior : { q, done: 0, n: 0 };
+    const cursor =
+      prior?.q === q ? prior : { q, done: 0, n: filter.fixed ?? 0 };
     const limit = cursor.done ? 32768 : 8192;
     const end = persistent
       ? last
@@ -681,12 +776,13 @@ async function atlasPages(
     // The title index grows in sequence order. A page with one more
     // match is stable. Seek from the owner's previous page in this pane
     // without counting or scanning through all earlier matches.
+    // Dates can be sparse regardless of title indexing.
     // Only one-character extensions lack a suffix trigram. Repeatedly
     // restarting a multi-term FTS intersection for each range is slower
     // than seeking it once, especially when its posting lists never meet.
     const sparse =
       persistent &&
-      filter.extension?.length === 1 &&
+      (filter.calendar || filter.extension?.length === 1) &&
       !filter.rare &&
       last > searchRangeSize;
     if (
@@ -708,7 +804,10 @@ async function atlasPages(
         rows = cursor.rows;
         const target = Math.min(pageSize + 1, filter.total ?? Infinity);
         const began = performance.now();
-        const end = Math.min(through, cursor.done + 4 * searchRangeSize);
+        const end = Math.min(
+          filter.calendar ? last : through,
+          cursor.done + 4 * searchRangeSize,
+        );
         while (cursor.done < end && rows.length < target) {
           const stop = Math.min(cursor.done + searchRangeSize, end);
           rows.push(
@@ -982,8 +1081,9 @@ async function atlasPages(
     if (!persistent || !Number.isSafeInteger(boundary)) return false;
     const before = (await db.get('SELECT max(seq) n FROM atlas_nodes')).n;
     const inserted = await run(
-      `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified)
-      SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),json_extract(c.meta,'$.files.modified')
+      `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback)
+      SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),json_extract(c.meta,'$.files.modified'),
+      CASE WHEN json_extract(c.meta,'$.files.modified') IS NULL THEN unixepoch(c.updated,'subsec')*1000 END
       FROM cruxes c CROSS JOIN dimensions d ON d.target_id=c.id
       WHERE c.rowid>? AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
         AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
@@ -1005,6 +1105,7 @@ async function atlasPages(
       )
     )
       return false;
+    await extendCalendar(before);
     // Update descendant counts on old ancestors as well as new folders.
     await run(
       `WITH RECURSIVE sizes(id,n,direct) AS (
@@ -1104,8 +1205,9 @@ async function atlasPages(
     if (op === 'create') {
       parents.add(ids[0]);
       const inserted = await run(
-        `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified)
-         SELECT id,?,title,kind='garden',json_extract(meta,'$.files.file'),json_extract(meta,'$.files.modified')
+        `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback)
+         SELECT id,?,title,kind='garden',json_extract(meta,'$.files.file'),json_extract(meta,'$.files.modified'),
+         CASE WHEN json_extract(meta,'$.files.modified') IS NULL THEN unixepoch(updated,'subsec')*1000 END
          FROM cruxes WHERE id=?`,
         [ids[0], focus],
       );
@@ -1119,6 +1221,7 @@ async function atlasPages(
           'INSERT INTO atlas_names(rowid,title) SELECT seq,title FROM atlas_nodes WHERE id=?',
           [focus],
         );
+      await extendCalendar(created.seq - 1);
       last = Math.max(last, created.seq);
       originalsCount += created.original;
       count++;
@@ -1155,6 +1258,12 @@ async function atlasPages(
           SELECT 'delete',seq,title FROM atlas_nodes WHERE id IN (SELECT value FROM json_each(?))`,
           [affected.filter((r) => r.seq <= through).map((r) => r.id)],
         );
+        // After removal the extrema can be wider than necessary. That
+        // only sends more queries through the exact mixed-date path.
+        await run(
+          'UPDATE atlas_calendar SET n=n-(SELECT count(modified) FROM atlas_nodes WHERE version=0 AND id IN (SELECT value FROM json_each(?)))',
+          [ids],
+        );
         originalsCount -= affected.filter((r) => r.original).length;
         await run(
           'DELETE FROM atlas_tags WHERE seq IN (SELECT value FROM json_each(?))',
@@ -1187,7 +1296,7 @@ async function atlasPages(
   }
   return {
     indexSlice,
-    originalFilter,
+    shelfFilter,
     branch,
     folders,
     search,

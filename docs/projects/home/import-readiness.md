@@ -395,6 +395,38 @@ Three repeats at 1M after the other checks finished showed the PDF in 45–46 ms
 
 Neither short run recorded a swap gap above 16.67 ms across 113 and 185 intervals respectively. The 1M miss exceeded 100 ms despite the steady swap cadence. The device still needs testing with an active window and on modest hardware. A separate owner test puts two indistinguishable names far apart. The second pane must retain the earlier identity privately while the first pane changes query and then return both IDs in order.
 
+### Global modification dates
+
+December 20, 2026. On the M3 Pro, the owner now sends 24 results for a common year before counting them. It can rule out a year outside the range of original dates while still checking Notes, folders and older undated files. The [calendar decision](../../adr/0109-atlas-index.md#december-20--calendar-pages) explains the distinction. Files can return directly to a matching anchor without building a second list of every result.
+
+The [owner probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran with Node 22.19, `--jitless --first-rows --date-pages`, on disposable local copies. Each size used the previous owner from `6393ec5` and then the updated owner. Each built its index once. The table gives medians over three subsequent fresh processes in milliseconds. The filesystem could be warm. Some offscreen tests ran concurrently. Search caches began empty for these queries.
+
+| Files | Common year, first page before → after | Extra time to count after | Missing 1986 before → after | Files last-page return before → after | Peak owner MiB before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100K | 26.95 → 0.65 | 0.60 | 10.70 → 0.25 | 46.27 → 1.42 | 148 → 134 |
+| 1M | 294.04 → 0.67 | 2.48 | 99.38 → 1.35 | 575.64 → 1.23 | 154 → 135 |
+| 1.6M | 454.93 → 0.65 | 3.68 | 147.80 → 2.14 | 832.58 → 2.06 | 154 → 135 |
+
+The old first page included the full count. Count time above is owner work alone, excluding the second pane and client scheduling. Files used a known count, an invalid anchor followed by the last matching ID and default order. Peak memory is the highest process peak through that return. At 1.6M, median owner CPU for the common first page fell from 453.79 to 0.66 ms. Counting used another 3.68 ms of CPU. The missing year used 2.14 ms and the Files return 2.06 ms.
+
+**Limits of the sample.** The seed represents 100,000 imported files with timestamps only seconds apart. Extra trees repeat metadata with new IDs and shared bytes. The scale generator previously copied the Migrate app alongside each extra tree, putting results outside the Files root. It now adds 101,022 identities per extra tree. Regenerate earlier fixtures. This yields 1,010,234 identities at 1M and 1,616,366 at 1.6M.
+
+A separate [rare sample](../../../apps/home-desktop/tests/scale-atlas.py) puts 33 late entries in 1999 and leaves 2000 empty **inside** the range. On a second process, the 1999 first page took 6.07, 82.59 and 124.04 ms at 100K, 1M and 1.6M. Confirming the gap took 4.00, 90.82 and 128.70 ms. The longest individual 1.6M requests were 19.71 and 19.96 ms. Returning the 33 entries in Files took 115.01 ms at 1.6M. These searches still need work to meet 100 ms before paint. Test further with more varied dates, deep middle anchors, a foreground window and modest hardware.
+
+**Storage and ingestion.** The owner adds 128 KiB, 1.09 MiB and 1.72 MiB of occupied SQLite pages respectively, including the new column, single summary row and partial index. An experimental full timestamp index alone added 16.37 MiB at 1M. A separate 1,000-file append on a fresh 100K copy paused after 500 files, served ten concurrent reads, reopened, resumed and reopened again. Before and after, the two transfer segments together took 7.32 and 7.37 s wall time and 7.32 and 7.43 s CPU, with 241 and 228 MiB peak RSS. A single pair cannot establish a regression or improvement. The updated run checked date totals after each interruption and completion. It served those ten reads in 0.18–0.64 ms.
+
+**Installed Qt Release.** A single run per size on the locked Mac measured the field edit through a visible row and a frame swap with `--atlas-date-frames`. The window was exposed and inactive. The owner and Qt ran locally with AI Off and external IP traffic blocked. CPU below is the sum of parent and child **launch** CPU as a percentage of a single core. The search samples are too short for reliable CPU or sustained frame-rate estimates.
+
+| Files | Common first swap ms | Exact total swap ms from edit | Empty year swap ms | Peak combined MiB | Launch CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100K | 43.31 | 84.98 | 49.81 | 326 | 38.7% |
+| 1M | 43.47 | 102.16 | 67.78 | 332 | 51.1% |
+| 1.6M | 45.33 | 111.73 | 101.31 | 338 | 48.6% |
+
+The 1.6M empty-year result missed the 100 ms target at the display even though owner work took only a few milliseconds. Measure waits between progress replies separately. No interval exceeded 16.67 ms during these three short date trials. The separate 1M title-plus-type search had one 26.85 ms gap. Its initial page appeared in 53.92 ms and the total in 936.12 ms.
+
+**First build still matters.** In the bundled worker trial on 1M records, a replacement took 13.89 s, 8.66 CPU seconds and 175 MiB peak owner RSS. Home, Apps and Library answered 365 requests with a worst wait of 13.03 ms. Starting with no old projection took 11.72 s and 8.39 CPU seconds. Before the change the corresponding runs took 12.37 and 10.74 s with 7.62 and 7.38 CPU seconds. The earlier dataset had nine extra copies of the Migrate destination. These single samples indicate a cost worth investigating. After an interrupted rebuild the owner excluded the revoked identity. The installed 1M Qt trial showed the preparation notice after 443 ms and opened Atlas after 14.47 s. One CSV query exceeded 100 ms at 114.04 ms.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

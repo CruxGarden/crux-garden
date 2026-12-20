@@ -1697,6 +1697,35 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
   ]);
   const atlas = await atlasPages(db, scope, shell);
   const find = async (q) => (await atlas.search(q, 0)).items.map((r) => r.id);
+  const calendar = async (q, second = false, within) =>
+    atlas.searchWindow(q, 0, false, [], within, second, true);
+  const ids = (page) => page.items.map((row) => row.id);
+  assert.deepEqual(ids(await calendar('year:1986')), [photo, note]);
+  assert.deepEqual(ids(await calendar('year:1986', true, shell.filesRoot)), [
+    photo,
+    note,
+  ]);
+  assert.equal((await calendar('year:1986', true, randomUUID())).total, 0);
+  assert.deepEqual(ids(await calendar('after:1986-01-01 before:1987-01-01')), [
+    photo,
+    note,
+  ]);
+  assert.equal((await calendar('year:1986 year:1987')).total, 0);
+  assert.match((await calendar('before:1986-02-29')).hint, /date/);
+  // A live date can be outside the entire range of original timestamps.
+  await db.run('UPDATE cruxes SET updated=? WHERE id=?', [
+    new Date(1970, 7, 2).toISOString(),
+    note,
+  ]);
+  assert.ok(await atlas.update([{ op: 'edit', id: note }], note));
+  assert.deepEqual(ids(await calendar('year:1970', true)), [note]);
+  assert.deepEqual(ids(await calendar('year:1986')), [photo]);
+  await db.run('UPDATE cruxes SET updated=? WHERE id=?', [
+    new Date(boundary - 1).toISOString(),
+    note,
+  ]);
+  assert.ok(await atlas.update([{ op: 'edit', id: note }], note));
+  assert.equal((await calendar('year:1970', true)).total, 0);
   assert.deepEqual(await find('year:1986 type:jpg'), [photo]);
   assert.deepEqual(await find('year:1987 type:jpg'), [first]);
   assert.deepEqual(await find('type:.a_b'), [special]);
@@ -1727,6 +1756,30 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
     dayHits.items.map((r) => r.title),
     ['Sunrise.png', 'Sunset.png'],
   );
+  const query = 'after:2026-03-08 before:2026-03-09';
+  const list = require('./files-page.cjs').filesPage(
+    db,
+    scope,
+    shell,
+    {},
+    null,
+    atlas,
+  );
+  const expected = ids(dayHits);
+  assert.deepEqual(ids(await calendar(query)), expected);
+  assert.deepEqual((await list({ query })).shelf.ids, expected);
+  assert.deepEqual((await list({ query, sort: true })).shelf.ids, expected);
+  // A paged date search leaves a complete compound table intact.
+  await atlas.search('year:1986 type:jpg', 0);
+  await calendar('before:1987-01-01');
+  assert.equal((await db.get('SELECT count(*) n FROM temp.atlas_hits')).n, 1);
+  const full = 'before:9999-12-31';
+  const total = (await atlas.searchWindow(full, 0)).total;
+  assert.equal(total, atlas.count);
+  await db.setCruxTrashed(photo, true);
+  assert.ok(await atlas.update([{ op: 'trash', id: photo }], shell.filesRoot));
+  assert.equal((await atlas.searchWindow(full, 0)).total, total - 1);
+  assert.equal((await calendar('year:1986')).total, 0);
   assert.match((await atlas.search('after:2026-02-29', 0)).hint, /date/);
 });
 
@@ -5535,6 +5588,12 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   atlas = await open();
   assert.equal(await indexed(), partial);
   assert.equal(atlas.count, count + 2);
+  // A date read before the title worker catches up cannot advance it.
+  // This older original has no stored file timestamp.
+  const dated = () =>
+    atlas.searchWindow('year:1986', 0, false, [], undefined, false, true);
+  assert.equal((await dated()).total, 0);
+  assert.equal(await indexed(), partial);
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 2);
   assert.ok((await indexed()) > partial);
   await db.run('UPDATE cruxes SET title=? WHERE id=?', ['Lagoon.txt', photo]);
@@ -5543,12 +5602,34 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);
   assert.equal((await atlas.searchWindow('type:csv', 0)).total, 1);
   assert.equal((await atlas.searchWindow('Lagoon', 0)).items[0].id, photo);
+  // A reopened owner must refresh its local date projection atomically.
+  // Even without a membership change a frozen read must not reseal it.
+  const change = () =>
+    db.run("UPDATE cruxes SET updated='1986-05-20T12:00:00Z' WHERE id=?", [
+      photo,
+    ]);
+  const current = () =>
+    db.get('SELECT updated FROM cruxes WHERE id=?', [photo]);
+  const initial = await current();
+  await db.run(`CREATE TEMP TRIGGER fail_date AFTER UPDATE OF fallback ON main.atlas_nodes
+    BEGIN SELECT RAISE(ABORT,'interrupted date refresh'); END`);
+  await assert.rejects(change(), /interrupted date refresh/);
+  await db.run('DROP TRIGGER temp.fail_date');
+  assert.deepEqual(await current(), initial);
+  assert.equal((await dated()).total, 0);
+  await change();
+  assert.ok(
+    await atlas.update([{ op: 'edit', id: photo }], photo, { frozen: true }),
+  );
+  assert.equal((await dated()).items[0].id, photo);
+  assert.equal(await db.get('SELECT * FROM home_atlas_cache'), undefined);
   // Simulate a graph write followed by process exit before the index update.
   await db.setCruxTrashed(album, true);
   await db.close();
   db = await LocalGraphRuntime.open(file);
   atlas = await open();
   assert.equal(await atlas.visible(photo), false);
+  assert.equal((await dated()).total, 0);
   assert.equal((await atlas.searchWindow('type:file', 0)).total, 0);
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 0);
   await db.setCruxTrashed(album, false);

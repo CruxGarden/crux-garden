@@ -33,6 +33,8 @@ function filters(query) {
   const fields = new Set();
   let originals = false,
     titleFiles = false;
+  let lower = -Infinity,
+    upper = Infinity;
   let body;
   const split = query.match(/(?:^|\s)text:/);
   if (split) {
@@ -76,6 +78,8 @@ function filters(query) {
       // Keep the upper bound exclusive for fractional timestamps.
       conditions.push(`${modified}<? AND ${modified}>=?`);
       args.push(end.getTime(), begin);
+      lower = Math.max(lower, begin);
+      upper = Math.min(upper, end.getTime());
       fields.add('modified');
     } else if (/^(before|after):/.test(part)) {
       const date = part.slice(part.indexOf(':') + 1);
@@ -87,7 +91,10 @@ function filters(query) {
         return { hint: 'Use a date like 2026-12-18' };
       const op = part.startsWith('before:') ? '<' : '>=';
       conditions.push(`${modified} ${op} ?`);
-      args.push(midnight(date));
+      const bound = midnight(date);
+      args.push(bound);
+      if (op === '<') upper = Math.min(upper, bound);
+      else lower = Math.max(lower, bound);
       fields.add('modified');
     } else title.push(part);
   }
@@ -128,6 +135,10 @@ function filters(query) {
     (field) => fields.has(field),
   );
   return {
+    calendar:
+      fields.size === 1 && fields.has('modified')
+        ? { lower, upper }
+        : undefined,
     where: conditions.join(' AND '),
     args,
     body,
