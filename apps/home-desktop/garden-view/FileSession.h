@@ -21,6 +21,8 @@ class FileSession final : public QObject {
     }
     QProcess child;
     QUrl browserUrl;
+    QString expectedProfile;
+    bool requireProfile = false;
     bool launched = false;
     QByteArray buffer;
     QString directory;
@@ -47,6 +49,15 @@ public:
                     continue;
                 }
                 if (reply.object().contains("web")) {
+                    // Pin the first private owner for this process only. A
+                    // reconnect must pass its check before issuing a URL.
+                    const auto identity=reply.object()["profile"].toString();
+                    if ((requireProfile && identity.size()!=64) ||
+                        (!expectedProfile.isEmpty() && expectedProfile!=identity)) {
+                        child.kill();
+                        return;
+                    }
+                    expectedProfile=identity;
                     const QUrl url(reply.object()["web"].toString());
                     if (url.scheme()=="http" && url.host()=="127.0.0.1" && url.port()>0) {
                         browserUrl=url;
@@ -109,6 +120,11 @@ public:
         }
     }
 #ifdef HOME_GARDEN_TRIAL
+private:
+    int renames = 0;
+public:
+    int trialRenames() const { return renames; }
+    bool trialCommandPending() const { return pending; }
     // The pinned test stops only its own disposable service.
     bool stopTrialOwner() {
         if (directory!=QString::fromUtf8(HOME_GARDEN_TRIAL)+"/Home-v1" ||
@@ -143,8 +159,12 @@ public:
         return launch();
     }
     bool launch() {
-        if (child.state()!=QProcess::NotRunning || directory.isEmpty() ||
-            !QDir().mkpath(directory) || (!lock.isLocked() && !lock.tryLock(0))) return false;
+        if (child.state()!=QProcess::NotRunning || directory.isEmpty()) return false;
+        if (lock.isLocked()) {
+            // Replacing the directory can also replace the lock file.
+            qint64 pid = 0;
+            if (!lock.getLockInfo(&pid,nullptr,nullptr) || pid!=QCoreApplication::applicationPid()) return false;
+        } else if (!QDir().mkpath(directory) || !lock.tryLock(0)) return false;
         const auto bin=QCoreApplication::applicationDirPath();
 #ifdef HOME_SERVICE
 #if defined(Q_OS_MACOS)
@@ -176,6 +196,9 @@ public:
         if (!QFile::exists(node) || !QFile::exists(host)) return false;
         auto env=QProcessEnvironment::systemEnvironment();
         env.remove("NODE_OPTIONS"); env.remove("NODE_PATH");
+        // An inherited environment must never select a Home.
+        env.remove("CRUX_HOME_EXPECTED_PROFILE");
+        if (!expectedProfile.isEmpty()) env.insert("CRUX_HOME_EXPECTED_PROFILE",expectedProfile);
         child.setProcessEnvironment(env);
         // Home has one local owner. Launch policy limits
         // the profile preference. Command text never selects its own access.
@@ -184,6 +207,7 @@ public:
                              args.contains("--gyro-files-read-only") ? "search" : "drafts";
 #ifdef HOME_SERVICE
         const bool check=args.contains("--files-check") || args.contains("--home-files-check");
+        requireProfile=!check;
         QStringList launchArgs{"--jitless",host,directory,access,check ? QString("check") : QString("home")};
 #ifdef HOME_DROPBOX_APP_KEY
         if (!check) launchArgs.append(QStringLiteral(HOME_DROPBOX_APP_KEY));
@@ -220,6 +244,9 @@ public:
         request.insert("windowed",true);
         auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
         if (child.write(data)!=data.size()) return false;
+#ifdef HOME_GARDEN_TRIAL
+        if (op=="rename") ++renames;
+#endif
         if (background) {
             importing=true;
             if (op=="migrate") migrationRevision=request.value("revision").toString();

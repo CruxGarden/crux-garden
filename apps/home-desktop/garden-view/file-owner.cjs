@@ -80,6 +80,22 @@ function put(path, bytes, file) {
   };
 }
 const { blobStore, mark, streamLimit } = require('./object-store.cjs');
+// A private process restart must reopen the same installation and author.
+// This comparison is independent of the browser grant and device permissions.
+function profileKey(settings, plan) {
+  const { home, library, apps } = plan.ids;
+  const ids = [
+    settings['cruxgarden:local:authorId'],
+    settings['cruxgarden:local:homeId'],
+    home,
+    library,
+    apps,
+    plan.filesRoot,
+  ];
+  requireOk(ids.every((id) => typeof id === 'string' && id.length > 0));
+  return hash(JSON.stringify(ids));
+}
+
 async function openFiles(
   runtime,
   dir,
@@ -92,6 +108,7 @@ async function openFiles(
   providedDrive,
   driveConnection,
   building,
+  expectedProfile,
 ) {
   const currentDrive = () =>
     driveConnection ? driveConnection.client : providedDrive;
@@ -104,6 +121,8 @@ async function openFiles(
   const { LocalGraphRuntime, FileManifest } = require(runtime);
   const filename = path.join(dir, 'files.db'),
     marker = path.join(dir, 'files.version');
+  if (expectedProfile !== undefined)
+    requireOk(!demo && fs.existsSync(marker) && fs.existsSync(filename));
   if (!fs.existsSync(marker)) {
     requireOk(
       fs.readdirSync(dir).every((x) => x === 'owner.lock'),
@@ -122,6 +141,17 @@ async function openFiles(
     ? LocalGraphRuntime.open(filename)
     : LocalGraphRuntime.create(filename));
   try {
+    // Check before creating a local Garden, opening the blob store,
+    // resuming a transfer or starting any web or paired device listeners.
+    if (expectedProfile !== undefined) {
+      const saved = Object.fromEntries(
+        (await db.listSettings()).map((x) => [x.key, x.value]),
+      );
+      requireOk(
+        profileKey(saved, JSON.parse(saved['home:destinations:1'])) ===
+          expectedProfile,
+      );
+    }
     store = blobStore(runtime, dir, state);
     const homeId = (await db.enterLocalGarden()).id;
     const settings = Object.fromEntries(
@@ -154,6 +184,8 @@ async function openFiles(
     const shell = demo
       ? null
       : await installHome(db, scope, homeId, settings, seed?.[0]);
+    const profile = shell ? profileKey(settings, shell) : undefined;
+    requireOk(expectedProfile === undefined || expectedProfile === profile);
     const root = shell?.filesRoot ?? homeId;
     const ids =
       seed ?? (demo ? sample.map((r, i) => (i ? randomUUID() : root)) : [root]);
@@ -2094,6 +2126,7 @@ async function openFiles(
       },
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.
+      profile,
       pairingScope: Object.freeze({ ...scope }),
       openDuringBuild,
       currentRevision: () => revision,

@@ -203,6 +203,74 @@ test('only same-origin clients with a current grant can read or write', async (t
   );
 });
 
+test('the Qt pipe refuses a changed profile before reporting any browser URL or accepting a command', async (t) => {
+  const { spawnSync } = require('node:child_process');
+  const root = fs.mkdtempSync(join(tmpdir(), 'home-retry-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const pipe = (folder, pin) => {
+    const dir = join(root, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    const env = { ...process.env };
+    delete env.CRUX_HOME_EXPECTED_PROFILE;
+    if (pin !== undefined) env.CRUX_HOME_EXPECTED_PROFILE = pin;
+    const result = spawnSync(
+      process.execPath,
+      [join(runtime, 'home.cjs'), dir, 'off', 'home'],
+      {
+        env,
+        encoding: 'utf8',
+        timeout: 15000,
+        input: '{"navigation":{"v":1,"id":1,"op":"hello"}}\n{"op":"read"}\n',
+      },
+    );
+    assert.ifError(result.error);
+    if (result.status !== 0) {
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout.length, 0);
+      return null;
+    }
+    const packets = result.stdout.trim().split('\n').map(JSON.parse);
+    assert.ok(packets[0].web);
+    assert.ok(packets.some((x) => x.navigation?.event === 'ready'));
+    assert.ok(packets.some((x) => x.revision));
+    return packets[0].profile;
+  };
+  const pin = pipe('original');
+  assert.match(pin, /^[0-9a-f]{64}$/);
+  assert.equal(pipe('original', pin), pin);
+  const second = pipe('different');
+  assert.notEqual(second, pin);
+  assert.equal(pipe('different', pin), null);
+  assert.equal(pipe('different', second), second);
+  assert.equal(pipe('absent', pin), null);
+  assert.deepEqual(fs.readdirSync(join(root, 'absent')), []);
+  // Reject each change independently, even if the other IDs still match.
+  for (const [folder, expected] of [
+    ['original', pin],
+    ['different', second],
+  ]) {
+    const db = await require(runtime).LocalGraphRuntime.open(
+      join(root, folder, 'files.db'),
+    );
+    try {
+      const replacement = require('node:crypto').randomUUID();
+      if (folder === 'original') {
+        const plan = (await db.listSettings()).find(
+          (x) => x.key === 'home:destinations:1',
+        );
+        const catalog = JSON.parse(plan.value);
+        catalog.ids.apps = replacement;
+        await db.putSetting(plan.key, JSON.stringify(catalog));
+      } else {
+        await db.putSetting('cruxgarden:local:authorId', replacement);
+      }
+    } finally {
+      await db.close();
+    }
+    assert.equal(pipe(folder, expected), null);
+  }
+});
+
 test('desktop navigation follows browser edits and shares the Files undo stack', async (t) => {
   const { home, get, post } = await session(t);
   let serial = 0;

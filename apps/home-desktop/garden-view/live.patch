@@ -41,7 +41,7 @@
 +        if(role==="settings") { customizing=true; return }
 +        if(role==="migrate") {
 +            openFiles("")
-+            filesPane.item.openMigration()
++            filesPane.item?.openMigration()
 +            return
 +        }
 +        if(role==="files") {
@@ -53,7 +53,7 @@
 +        appIndex=index
 +        if(linked && apps[index].collection) {
 +            openFiles("")
-+            filesPane.item.openCollection(apps[index])
++            filesPane.item?.openCollection(apps[index])
 +        } else preview=index+4
 +    }
 +    function visitView(role,command="") {
@@ -356,7 +356,7 @@
 +    readonly property bool headerEnabled: !filesOpen && !mapOpen && preview<0 && !customizing && !menuOpen && !engaged && !quiet && homeLevel>.8 && panelReveal>.85
      property int activeTab: startTab
      property real highlightPosition: startTab
-@@ -921,17 +1011,171 @@
+@@ -921,17 +1011,172 @@
      readonly property real railHeight: 38
      readonly property real railWidth: 74
 -    Shortcut { sequence: "Left"; enabled: !win.menuOpen && (win.headerEnabled || win.customizing || win.preview>=0); onActivated: win.horizontal(-1) }
@@ -473,9 +473,10 @@
 +        const id=gardenNav.page.item?.id
 +        if (!id) return
 +        openFiles("")
-+        filesPane.item.openDestination(id)
++        filesPane.item?.openDestination(id)
 +    }
 +    function openFiles(request) {
++        if (linked && (gardenNav.error || !gardenNav.page.item)) return
 +        filesOpen=true
 +        filesPane.active=true
 +        if (filesPane.item) filesPane.item.openRequest(request)

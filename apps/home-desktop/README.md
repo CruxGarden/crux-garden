@@ -645,6 +645,14 @@ The same check starts from page two of sorted CSV results and uses Atlas to find
 
 For a real process exit, close the fixture before copying it. Build against a separate disposable 100K copy and run `--check-atlas-import --atlas-folder-cold --atlas-owner-exit --ai-off` offscreen. Repeat with `--reduce-motion`. This stops the trial’s own API process while browsing. Back then Return must reopen the same Home with AI Off, fresh panes and empty session history. The last-page file should still open and Back should still work. Retry does not replay any unconfirmed operation.
 
+To test [recovery across a profile change](../../docs/adr/0104-home-installation.md#retry-in-the-same-desktop-session), run this from the repository root with the closed, tagged 100K fixture, a current service kit and Qt on the path. The [driver](tests/atlas-retry.py) builds a temporary desktop executable and checks both motion settings offscreen with AI Off. On macOS use a writable build location where Qt plugins can load, and allow loopback traffic only.
+
+```sh
+python3 apps/home-desktop/tests/atlas-retry.py "$trial" "$out/kit/src"
+```
+
+The driver uses separate disposable copies. It suppresses the acknowledgement of a rename, stops that copy’s owner and substitutes a different Home while Qt holds the lock. Retry must discard the old Files and Atlas views, history and labels, reject the replacement and offer no browser link. After the original copy returns, Retry must show the revised title on the same file ID and send only one rename across the entire test.
+
 Swap reports include whether the window was active throughout the measured interval. Keep runs that lost focus separate from focused measurements. Offscreen checks exercise input and state only.
 
 Use `--atlas-filter-frames` in a separate run to alternate between all files and CSV matches. The scale monitor accepts the same option. Use `--atlas-search-frames` instead for broad and single title matches. See [populated filter timings](../../docs/projects/home/import-readiness.md#populated-filters-at-one-million-files). The test needs an exposed Qt window with frame swaps.

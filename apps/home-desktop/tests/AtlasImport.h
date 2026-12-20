@@ -3,6 +3,7 @@
 // display clock and service. Image capture is outside the measured intervals.
 #include "../garden-view/FileSession.h"
 #include <QPointer>
+#include <QSignalBlocker>
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -179,6 +180,28 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             while (!ready() && timeout.elapsed()<10000) spin(20);
             return ready();
         };
+        const auto args=QCoreApplication::arguments();
+        const bool replace=args.contains("--atlas-profile-change");
+        const bool interrupt=args.contains("--atlas-interrupted-edit");
+        const bool stop=args.contains("--atlas-owner-exit");
+        auto *session=engine.rootContext()->contextProperty("fileSession").value<QObject *>();
+        auto *navigation=engine.rootContext()->contextProperty("gardenNav").value<QObject *>();
+        auto *runtime=qobject_cast<FileSession *>(session);
+        if (!runtime || !navigation) return 212;
+        if (replace || interrupt) {
+            QFile marker(QString::fromUtf8(HOME_GARDEN_TRIAL)+"/.scale-atlas");
+            if (!stop || !args.contains("--ai-off") || !marker.open(QIODevice::ReadOnly) ||
+                marker.read(32)!="Expeditions 100K\n") return 212;
+        }
+        if (replace) {
+            // Create real history. A blank session after failure must not
+            // retain the old Library shelf or a route to it.
+            auto nav=engine.newQObject(navigation);
+            if (!until([&]{return !navigation->property("busy").toBool();})) return 225;
+            nav.property("header").callWithInstance(nav,{1});
+            if (!until([&]{return navigation->property("canBack").toBool() &&
+                view.property("headerEnabled").toBool() && navigation->property("count").toInt()>0;})) return 225;
+        }
         if (!until([&]{
                 if (!view.property("mapOpen").toBool()) view.property("openMap").callWithInstance(view);
                 return view.property("mapOpen").toBool();
@@ -212,15 +235,24 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         // Deliver the real failure signal on a second visit. The shell must
         // offer recovery without reopening a blank or stale Atlas overlay.
         if (!button->isEnabled() || !QMetaObject::invokeMethod(button,"click") || !until(focused)) return 211;
-        auto *session=engine.rootContext()->contextProperty("fileSession").value<QObject *>();
-        auto *navigation=engine.rootContext()->contextProperty("gardenNav").value<QObject *>();
-        const bool stop=QCoreApplication::arguments().contains("--atlas-owner-exit");
-        auto *runtime=qobject_cast<FileSession *>(session);
-        if (!runtime || !navigation) return 212;
+        const QString renamed="Specimen 9999 revised.txt";
+        if (interrupt) {
+            // Lose the acknowledgement after the child has committed. QML
+            // still has a pending rename when the real process exits.
+            const QSignalBlocker drop(runtime);
+            const int index=owner.property("items").property(shelf->property("currentIndex").toInt()).toInt();
+            if (owner.property("rows").property(index).property("id").toString()!=target) return 226;
+            auto change=engine.newObject();
+            change.setProperty("title",renamed);
+            owner.property("apply").callWithInstance(owner,{"rename",index,change,index});
+            if (!owner.property("busy").toBool() || !runtime->trialCommandPending() ||
+                !until([&]{return !runtime->trialCommandPending();})) return 227;
+        }
         if (stop) {
             if (!runtime->stopTrialOwner()) return 215;
         } else if (!QMetaObject::invokeMethod(session,"failed")) return 212;
         if (!owner.property("offline").toBool() || navigation->property("error").toString().isEmpty()) return 212;
+        if (interrupt && !owner.property("notice").toString().contains("before confirming")) return 228;
         key(Qt::Key_Back);
         spin(500);
         if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool() ||
@@ -232,10 +264,34 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         // Retry must dispose both stale views and obtain the new revision.
         const auto oldRevision=owner.property("revision").toString();
         QPointer<QObject> previousAtlas(atlas),previousFiles(manager);
+        if (replace) {
+            // The harness substitutes only closed scratch databases, leaving
+            // the Qt lock in place. No path override in the app.
+            qInfo()<<"Ready for replacement profile";
+            if (!until([]{return QFile::exists("replacement-ready");})) return 229;
+            bool issued=false;
+            const auto watch=QObject::connect(runtime,&FileSession::browserChanged,[&]{
+                if (runtime->browserAvailable()) issued=true;
+            });
+            key(Qt::Key_Return);
+            const bool refused=until([&]{return !previousAtlas && !previousFiles &&
+                !navigation->property("busy").toBool() && !navigation->property("error").toString().isEmpty();});
+            QObject::disconnect(watch);
+            if (!refused || issued || runtime->browserAvailable() || navigation->property("canBack").toBool() ||
+                navigation->property("canForward").toBool() || navigation->property("count").toInt() ||
+                !navigation->property("page").toMap().isEmpty() || !navigation->property("destinations").toMap().isEmpty() ||
+                !navigation->property("route").toString().isEmpty()) return 230;
+            view.property("openMap").callWithInstance(view);
+            view.property("openFiles").callWithInstance(view,{QString()});
+            if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool()) return 231;
+            qInfo()<<"Changed profile refused without sharing labels, history, previews or browser access";
+            if (!until([]{return QFile::exists("original-ready");})) return 232;
+        }
         key(Qt::Key_Return);
         if (!until([&]{return navigation->property("error").toString().isEmpty() &&
                 !navigation->property("busy").toBool() && view.property("headerEnabled").toBool();})) return 216;
-        if (previousAtlas || previousFiles) return 217;
+        if (previousAtlas || previousFiles || navigation->property("canBack").toBool() ||
+            navigation->property("canForward").toBool() || !runtime->browserAvailable()) return 217;
         view.property("openMap").callWithInstance(view);
         atlas=window->findChild<QObject *>("homeMap");
         if (!atlas || !until([&]{return atlas->property("available").toBool();})) return 218;
@@ -245,6 +301,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         map.property("switchView").callWithInstance(map,{0});
         query->setProperty("text","Specimen 9999");
         if (!until([&]{return map.property("detail").property("id").toString()==target;})) return 220;
+        if (interrupt && map.property("detail").property("title").toString()!=renamed) return 233;
         button=atlas->findChild<QQuickItem *>("showInFolder");
         if (!button || !button->isEnabled() || !QMetaObject::invokeMethod(button,"click")) return 221;
         files=window->findChild<QObject *>("homeFiles");
@@ -257,6 +314,10 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         key(Qt::Key_Back);
         if (!until([&]{return view.property("mapOpen").toBool() && !view.property("filesOpen").toBool() &&
                 map.property("detail").property("id").toString()==target;})) return 224;
+        if (interrupt) {
+            if (runtime->trialRenames()!=1) return 234;
+            qInfo()<<"Recovered committed rename after lost acknowledgement without replay";
+        }
         qInfo()<<"Retry reopened the owner with fresh Atlas, Files and AI Off";
         return 0;
     }

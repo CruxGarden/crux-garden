@@ -575,7 +575,6 @@ public:
         }
 #ifdef HOME_SERVICE
         if (busy()) return;
-        if (!session.reconnect()) return fail("Garden disconnected");
         // Drop stale page models and return snapshots before the handshake.
         // Keep the shortcut IDs pinned to this Home and the serial monotonic.
         emit resettingSession();
@@ -589,6 +588,7 @@ public:
         pendingOrigin={};
         dirty=false;
         endResetModel();
+        if (!session.reconnect()) return fail("Garden disconnected");
 #endif
         start();
     }

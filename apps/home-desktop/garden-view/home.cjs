@@ -225,6 +225,7 @@ async function startHome(
     access,
     changed = () => {},
     demo = false,
+    expectedProfile,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     building,
@@ -274,6 +275,7 @@ async function startHome(
       building?.(active);
       if (!active) scheduleIndex();
     },
+    expectedProfile,
   );
   // Device grants live outside SQLite. Serialize their changes independently
   // so revocation can overtake a slow inspection, search or import. The last
@@ -621,6 +623,7 @@ async function startHome(
   timer.unref?.();
   void checkChanges();
   return {
+    profile: owner.profile,
     url: origin + '/#' + key,
     request,
     concurrent: true,
@@ -690,10 +693,11 @@ if (require.main === module) {
           }
         : undefined,
     demo: process.argv[4] === 'check',
+    expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,
     changed: () => send({ changed: true }),
   })
     .then((home) => {
-      send({ web: home.url });
+      send({ web: home.url, profile: home.profile });
       return serve(home);
     })
     .catch(() => {
