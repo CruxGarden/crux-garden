@@ -326,8 +326,14 @@ The source and copy can share immutable bytes. Initial layout is captured
 with each new record so an interrupted copy cannot leave half a tree or
 lose layout between writes. Undo and Redo use the same transaction boundary.
 
-If the Files service stops during an action, quit the app and reopen it.
-Check the destination and Trash before repeating the action. The database
+If the Files service stops in desktop Home, keep the app open. Go back and
+choose **Retry**. If you were writing a Note, check the original first.
+In the folder where you want a copy, choose **Add → Recover note**.
+Review the text and choose **Save a copy** or confirm **Discard draft**.
+Recovery needs access to the original Note or folder. The draft stays in
+memory only until you quit. Quitting or restarting the app loses it.
+
+For other actions, check the destination and Trash before trying again. The database
 may have committed the entire group before Home got the reply. Home reads
 the saved state and never automatically resends the operation. A fresh
 session rejects requests from an earlier snapshot. A new Copy after
@@ -652,6 +658,8 @@ python3 apps/home-desktop/tests/atlas-retry.py "$trial" "$out/kit/src"
 ```
 
 The driver uses separate disposable copies. It suppresses the acknowledgement of a rename, stops that copy’s owner and substitutes a different Home while Qt holds the lock. Retry must discard the old Files and Atlas views, history and labels, reject the replacement and offer no browser link. After the original copy returns, Retry must show the revised title on the same file ID and send only one rename across the entire test.
+
+The [Note checks](tests/AtlasNotes.h) cover an open unsent draft, Save on a disconnected pipe, a committed edit with a lost reply and a competing edit through the local browser API. Each case rejects the substituted profile, then checks the original, editor, clipboard and write count before and after an explicit copy. The driver runs each case and the rename on independent fixtures with both motion settings.
 
 Swap reports include whether the window was active throughout the measured interval. Keep runs that lost focus separate from focused measurements. Offscreen checks exercise input and state only.
 

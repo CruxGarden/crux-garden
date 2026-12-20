@@ -925,6 +925,28 @@ async function openFiles(
     }
     let checked;
     async function request(msg, signal) {
+      // Draft text stays in Qt. Recheck the original identity on demand,
+      // including reachable ancestry, current scope and installation roles.
+      if (msg.op === 'checkDraft') {
+        let draftAllowed = false;
+        if (
+          shell &&
+          msg.windowed &&
+          !msg.browser &&
+          msg.revision === revision &&
+          typeof msg.id === 'string' &&
+          typeof msg.editing === 'boolean'
+        ) {
+          const record = await (await projection()).detail(msg.id);
+          if (record) {
+            const rights = shell.capabilities(record.id, record.garden);
+            draftAllowed = msg.editing
+              ? !!record.note && rights.modifiable
+              : rights.canCreate;
+          }
+        }
+        return { revision, draftAllowed };
+      }
       if (msg.op === 'checkedCopy') {
         try {
           requireOk(

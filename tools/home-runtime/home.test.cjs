@@ -203,6 +203,62 @@ test('only same-origin clients with a current grant can read or write', async (t
   );
 });
 
+test('only the local Files editor can check a draft against its live Note or folder', async (t) => {
+  const { home, post } = await session(t);
+  const { ids } = await home.navigate({ v: 1, id: 1, op: 'hello' });
+  const initial = await home.request({ op: 'read' });
+  const create = await home.request({
+    op: 'create',
+    id: initial.rows[0].id,
+    revision: initial.revision,
+    value: { title: 'Source', garden: false, description: 'A private note' },
+  });
+  const note = create.rows.find((x) => x.title === 'Source').id;
+  const check = (fields = {}) =>
+    home.request({
+      op: 'checkDraft',
+      id: note,
+      editing: true,
+      revision: create.revision,
+      windowed: true,
+      ...fields,
+    });
+  assert.deepEqual(await check(), {
+    revision: create.revision,
+    draftAllowed: true,
+  });
+  assert.equal(
+    (await check({ id: initial.rows[0].id, editing: false })).draftAllowed,
+    true,
+  );
+  for (const bad of [
+    { id: ids.apps, editing: false },
+    { id: ids.settings },
+    { id: 'missing' },
+    { editing: false },
+    { revision: initial.revision },
+    { browser: true },
+  ])
+    assert.equal((await check(bad)).draftAllowed, false);
+  assert.equal(
+    (await post({ op: 'checkDraft', id: note, revision: create.revision }))
+      .status,
+    400,
+  );
+  const trashed = await home.request({
+    op: 'trash',
+    id: note,
+    value: null,
+    expectedParent: initial.rows[0].id,
+    revision: create.revision,
+  });
+  assert.equal(trashed.error, undefined);
+  assert.equal(
+    (await check({ revision: trashed.revision })).draftAllowed,
+    false,
+  );
+});
+
 test('the Qt pipe refuses a changed profile before reporting any browser URL or accepting a command', async (t) => {
   const { spawnSync } = require('node:child_process');
   const root = fs.mkdtempSync(join(tmpdir(), 'home-retry-'));

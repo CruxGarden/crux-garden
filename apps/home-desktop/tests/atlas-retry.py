@@ -26,16 +26,18 @@ def exchange(first, second, spare):
     spare.rmdir()
 
 
-def check(exe, kit, trial, work, still):
+def check(exe, kit, trial, work, still, scenario):
     active = trial / 'Home-v1'
-    work = work / ('still' if still else 'motion')
+    work = work / (scenario + ('-still' if still else '-motion'))
     work.mkdir()
     other = work / 'other'
     other.mkdir()
     subprocess.run(['node', kit / 'runtime/home.cjs', other, 'off', 'home'],
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=30)
+    flag = '--atlas-interrupted-edit' if scenario == 'rename' else f'--atlas-note={scenario}'
+    expected = b'Recovered committed rename' if scenario == 'rename' else b'Recovered note by explicit copy only'
     command = [exe, '--check-atlas-import', '--atlas-folder-cold', '--atlas-owner-exit',
-               '--atlas-profile-change', '--atlas-interrupted-edit', '--ai-off', '--silent']
+               '--atlas-profile-change', flag, '--ai-off', '--silent']
     if still:
         command.append('--reduce-motion')
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
@@ -53,7 +55,9 @@ def check(exe, kit, trial, work, still):
                     time.sleep(0.05)
                 exchange(active, other, work / 'swap')
                 (work / marker).touch(exist_ok=False)
-            if app.wait(timeout=60) or b'Recovered committed rename' not in log.read_bytes():
+            status = app.wait(timeout=60)
+            result = log.read_bytes()
+            if status or expected not in result or b'TypeError:' in result or b'ReferenceError:' in result:
                 raise RuntimeError(f'Failed recovery, status {app.returncode}')
         finally:
             if app.poll() is None:
@@ -81,10 +85,14 @@ def main():
         subprocess.run(['cmake', '--install', build, '--prefix', dest], check=True)
         exe = dest / ('Crux Garden Home.app/Contents/MacOS/Crux Garden Home'
                       if sys.platform == 'darwin' else 'bin/crux-home')
-        check(exe, kit, pinned, base, False)
-        pinned.rename(base / 'used')
-        clone(args.trial.resolve(), base).rename(pinned)
-        check(exe, kit, pinned, base, True)
+        for scenario in ('rename', 'unsent', 'disconnected', 'committed', 'conflict'):
+            for still in (False, True):
+                if not pinned.exists():
+                    clone(args.trial.resolve(), base).rename(pinned)
+                check(exe, kit, pinned, base, still, scenario)
+                if (pinned / 'Home-v1/owner.lock').exists():
+                    raise RuntimeError('Trial still open after exit')
+                pinned.rename(base / f'used-{scenario}-{still}')
 
 
 if __name__ == '__main__':

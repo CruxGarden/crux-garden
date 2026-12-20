@@ -372,6 +372,19 @@ Item {
     // The owner may return a new revision and different row slots on a
     // rejected write. A retry still belongs to the original field and parent.
     property var draftTarget:null
+    property bool submittingNote:false
+    property int recoverySlot:-1
+    property bool confirmDiscard:false
+    readonly property var recoveryActions: !host.embedded || fixedClock || !fileSession || offline || trash || !revision ? [] :
+        Array.from({length:fileSession.draftCount},(_,i)=>fileSession.draftCount===1?"Recover note":"Recover note "+(i+1))
+    function keepInterruptedNote() {
+        if (!host.embedded || !draftTarget || (!submittingNote && (!sheet.visible || sheet.exit.running))) return false
+        const edit=dialog==="Edit note"
+        if (edit ? noteInput.text===draftTarget.original :
+            dialog!=="New note" || (!titleInput.text && !noteInput.text)) return false
+        return fileSession.keepDraft(recoverySlot,draftTarget.id,edit,
+                                     edit?draftTarget.title:titleInput.text,noteInput.text)
+    }
     function sourceField(name,row) {
         if (name==="Edit note") return row.description
         if (name==="Tags") return JSON.stringify(row.tags || [])
@@ -566,9 +579,12 @@ Item {
         if (offline) return
         pendingReveal=""
         const interrupted=(busy || importing) && revision!==""
-        busy=false; importOp=""; offline=true; pausing=false
+        const retained=keepInterruptedNote()
+        offline=true; busy=false; importOp=""; pausing=false
+        if (retained) sheet.close()
         canUndo=false; canRedo=false
-        notice=interrupted ? "Files stopped before confirming. Quit and reopen the app to check what was saved before trying again."
+        notice=retained ? "Draft kept until you quit. Go back, choose Retry, then open Files and choose Add → Recover note."
+              : interrupted ? "Files stopped before confirming. Quit and reopen the app to check what was saved before trying again."
               : revision ? "Files stopped. Quit and reopen the app to reconnect."
               : "Couldn’t open Files. Close any other preview and check the local service."
     }
@@ -598,6 +614,7 @@ Item {
         }
     }
     function back() {
+        if (offline && host.embedded) { host.dismissed(); return }
         if (folderVisit && !selecting && !searching && !favorites && !trash && paneShown) {
             if (busy || pendingReveal) return
             if (page ? location<=0 : host.cursor<=0) { backToAtlas(); return }
@@ -612,6 +629,7 @@ Item {
         else up()
     }
     function up() {
+        if (offline && host.embedded) { host.dismissed(); return }
         if (selecting) {finishSelection();return}
         if (collection && !find.text && host.embedded) {selected();host.dismissed();return}
         if (collection && find.text) {find.clear();return}
@@ -718,6 +736,22 @@ Item {
             }
             ui.importStatus=total ? "Verifying  "+done+" of "+total : "Reviewing files  "+done}
         function onResult(reply) {
+            if (ui.offline) return
+            if (ui.command==="checkDraft" && !reply.importResult) {
+                ui.busy=false
+                if (!sheet.opened || ui.dialog!=="New" || !ui.visible) return
+                if (!reply.recovery || reply.revision!==ui.revision) {
+                    sheet.close()
+                    ui.toast("Draft unavailable. Check access to the original note or folder.")
+                    return
+                }
+                ui.menu("New note",ui.folder)
+                ui.recoverySlot=reply.recovery.slot
+                titleInput.text=reply.recovery.title
+                noteInput.text=reply.recovery.text
+                ui.notice="Check for an earlier save first. A copy will go in “"+ui.rows[ui.folder].title+"”."
+                return
+            }
             if (reply.importResult) {
                 if (ui.busy) { ui.deferredImport=reply; return }
                 ui.importOp=""
@@ -858,6 +892,13 @@ Item {
             ui.gyroLimit=reply.gyroLimit
             const records=JSON.parse(JSON.stringify(reply.rows))
             if(!Lib.valid(records)) {ui.unavailable(); return}
+            if (ui.submittingNote && !reply.importResult) {
+                ui.submittingNote=false
+                if (!reply.error && ui.recoverySlot>=0 && ui.command==="create") {
+                    fileSession.forgetDraft(ui.recoverySlot)
+                    ui.recoverySlot=-1
+                }
+            }
             ui.revision=reply.revision
             ui.canUndo=reply.canUndo
             ui.canRedo=reply.canRedo
@@ -1001,10 +1042,11 @@ Item {
             if (!["Crux","Edit note"].includes(name) || trash || rows[i]?.file!=="note.txt" || rows[i].modifiable===false) return
             name="Edit note"
         }
+        recoverySlot=-1; confirmDiscard=false
         draftTarget=null
         if (["Edit note","Tags","Rename","New note","New folder"].includes(name)) {
             const row=rows[name==="New note" || name==="New folder" ? folder : i]
-            draftTarget={id:row.id,parent:rows[row.parent]?.id,original:sourceField(name,row)}
+            draftTarget={id:row.id,title:row.title,parent:rows[row.parent]?.id,original:sourceField(name,row)}
         }
         notice=""
         subject=i; dialog=name; picker=0
@@ -1017,7 +1059,7 @@ Item {
         else if(form.visible) Qt.callLater(()=>titleInput.forceActiveFocus())
     }
     function save() {
-        if (busy || !draftTarget) return
+        if (offline || busy || !draftTarget) return
         const target=rows.findIndex(row=>row.id===draftTarget.id)
         const row=rows[target]
         if (!row || Lib.hidden(rows,target) || rows[row.parent]?.id!==draftTarget.parent ||
@@ -1033,7 +1075,8 @@ Item {
             return
         }
         if (dialog==="Edit note" || dialog==="New note") {
-            if (noteInput.text.length>12000) return
+            if (noteInput.text.length>12000 || (dialog==="New note" && !title)) return
+            submittingNote=!fixedClock
             if (dialog==="Edit note") {
                 sheet.close()
                 apply("edit",target,noteInput.text,target)
@@ -1063,6 +1106,13 @@ Item {
     }
     function action(label) {
         const i=subject
+        if (dialog==="New" && recoveryActions.includes(label)) {
+            if (!sheet.opened || busy || importing) return
+            command="checkDraft"
+            busy=true
+            if (!fileSession.reviewDraft(recoveryActions.indexOf(label),revision)) unavailable()
+            return
+        }
         if(dialog==="Migrate"){
             for(const provider of ["drive","dropbox"]){
                 const check=cloudChecks[provider]
@@ -1125,7 +1175,7 @@ Item {
         if(dialog==="Migrate") return (watchedFolder ?
             ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
             ["Choose export folder","Choose split export","Check for changes"])
-        if(dialog==="New") return ["New note","New folder","Import files","Import folder"]
+        if(dialog==="New") return recoveryActions.concat(["New note","New folder","Import files","Import folder"])
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
@@ -1966,7 +2016,7 @@ Item {
                     C.ScrollView {
                         visible:ui.dialog==="New note" || ui.dialog==="Edit note";width:parent.width;height:125
                         C.TextArea {
-                            id:noteInput; objectName:"cruxNote"; wrapMode:TextEdit.Wrap; padding:12
+                            id:noteInput; objectName:"cruxNote"; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap; padding:12
                             font.family:ui.theme.family;font.pixelSize:16
                             placeholderText:"Write a note";color:ui.theme.ink;placeholderTextColor:ui.theme.secondary
                             background:Rectangle {radius:15;color:ui.theme.well}
@@ -1978,7 +2028,21 @@ Item {
                     }
                     Ink { visible:!!ui.notice; text:ui.notice; width:parent.width; wrapMode:Text.Wrap }
                     Ink { visible:noteInput.text.length>12000; text:"Limit notes to 12,000 characters" }
-                    Btn { text:["Rename","Tags","Edit note"].includes(ui.dialog)?"Save":"Create"; active:true;width:parent.width;onClicked:ui.save() }
+                    Btn {
+                        text:ui.recoverySlot>=0?"Save a copy":["Rename","Tags","Edit note"].includes(ui.dialog)?"Save":"Create"
+                        active:true; width:parent.width; enabled:!ui.offline && !ui.busy
+                        onClicked:ui.save()
+                    }
+                    Btn {
+                        visible:ui.recoverySlot>=0; quiet:true; width:parent.width
+                        text:ui.confirmDiscard?"Confirm discard":"Discard draft"
+                        onClicked:{
+                            if (!ui.confirmDiscard) { ui.confirmDiscard=true; return }
+                            fileSession.forgetDraft(ui.recoverySlot)
+                            ui.recoverySlot=-1
+                            sheet.close()
+                        }
+                    }
                 }
                 Column {
                     visible:ui.dialog==="Move" && ui.livePicker; width:parent.width
@@ -2563,7 +2627,7 @@ Item {
         }
     }
     Rectangle {
-        visible:(!review.visible && (!!ui.notice || (ui.busy && !ui.importing)))
+        visible:(!(sheet.visible && form.visible) && !review.visible && (!!ui.notice || (ui.busy && !ui.importing)))
         x:(parent.width-width)/2; y:parent.height-height-84
         width:Math.min(parent.width-30,message.implicitWidth+42); height:message.implicitHeight+30
         color:ui.theme.selected;radius:20

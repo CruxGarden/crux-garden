@@ -17,6 +17,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QTimer>
+#include "AtlasNotes.h"
 
 // Measure the complete field edit to first visible result swap, including
 // the QML debounce, owner round trip, ListView and frame scheduling.
@@ -193,6 +194,44 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             if (!stop || !args.contains("--ai-off") || !marker.open(QIODevice::ReadOnly) ||
                 marker.read(32)!="Expeditions 100K\n") return 212;
         }
+        const auto retry=[&](QObject *atlas,QObject *manager) {
+            QPointer<QObject> previousAtlas(atlas),previousFiles(manager);
+            if (replace) {
+                // The harness substitutes only closed scratch databases, leaving
+                // the Qt lock in place. No path override in the app.
+                qInfo()<<"Ready for replacement profile";
+                if (!until([]{return QFile::exists("replacement-ready");})) return 229;
+                bool issued=false;
+                const auto watch=QObject::connect(runtime,&FileSession::browserChanged,[&]{
+                    if (runtime->browserAvailable()) issued=true;
+                });
+                key(Qt::Key_Return);
+                const bool refused=until([&]{return !previousAtlas && !previousFiles &&
+                    !navigation->property("busy").toBool() && !navigation->property("error").toString().isEmpty();});
+                QObject::disconnect(watch);
+                if (!refused || issued || runtime->draftCount() || runtime->browserAvailable() || navigation->property("canBack").toBool() ||
+                    navigation->property("canForward").toBool() || navigation->property("count").toInt() ||
+                    !navigation->property("page").toMap().isEmpty() || !navigation->property("destinations").toMap().isEmpty() ||
+                    !navigation->property("route").toString().isEmpty()) return 230;
+                view.property("openMap").callWithInstance(view);
+                view.property("openFiles").callWithInstance(view,{QString()});
+                if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool()) return 231;
+                qInfo()<<"Changed profile refused without sharing labels, history, previews or browser access";
+                if (!until([]{return QFile::exists("original-ready");})) return 232;
+            }
+            key(Qt::Key_Return);
+            if (!until([&]{return navigation->property("error").toString().isEmpty() &&
+                    !navigation->property("busy").toBool() && view.property("headerEnabled").toBool();})) return 216;
+            if (previousAtlas || previousFiles || navigation->property("canBack").toBool() ||
+                navigation->property("canForward").toBool() || !runtime->browserAvailable()) return 217;
+            return 0;
+        };
+        for (const auto &arg:args) {
+            if (arg.startsWith("--atlas-note=")) {
+                if (!replace || !until([&]{return !navigation->property("busy").toBool();})) return 151;
+                return checkAtlasNotes(engine,window,*runtime,arg.section('=',1),until,retry);
+            }
+        }
         if (replace) {
             // Create real history. A blank session after failure must not
             // retain the old Library shelf or a route to it.
@@ -263,35 +302,7 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (!stop) return 0;
         // Retry must dispose both stale views and obtain the new revision.
         const auto oldRevision=owner.property("revision").toString();
-        QPointer<QObject> previousAtlas(atlas),previousFiles(manager);
-        if (replace) {
-            // The harness substitutes only closed scratch databases, leaving
-            // the Qt lock in place. No path override in the app.
-            qInfo()<<"Ready for replacement profile";
-            if (!until([]{return QFile::exists("replacement-ready");})) return 229;
-            bool issued=false;
-            const auto watch=QObject::connect(runtime,&FileSession::browserChanged,[&]{
-                if (runtime->browserAvailable()) issued=true;
-            });
-            key(Qt::Key_Return);
-            const bool refused=until([&]{return !previousAtlas && !previousFiles &&
-                !navigation->property("busy").toBool() && !navigation->property("error").toString().isEmpty();});
-            QObject::disconnect(watch);
-            if (!refused || issued || runtime->browserAvailable() || navigation->property("canBack").toBool() ||
-                navigation->property("canForward").toBool() || navigation->property("count").toInt() ||
-                !navigation->property("page").toMap().isEmpty() || !navigation->property("destinations").toMap().isEmpty() ||
-                !navigation->property("route").toString().isEmpty()) return 230;
-            view.property("openMap").callWithInstance(view);
-            view.property("openFiles").callWithInstance(view,{QString()});
-            if (view.property("mapOpen").toBool() || view.property("filesOpen").toBool()) return 231;
-            qInfo()<<"Changed profile refused without sharing labels, history, previews or browser access";
-            if (!until([]{return QFile::exists("original-ready");})) return 232;
-        }
-        key(Qt::Key_Return);
-        if (!until([&]{return navigation->property("error").toString().isEmpty() &&
-                !navigation->property("busy").toBool() && view.property("headerEnabled").toBool();})) return 216;
-        if (previousAtlas || previousFiles || navigation->property("canBack").toBool() ||
-            navigation->property("canForward").toBool() || !runtime->browserAvailable()) return 217;
+        if (int status=retry(atlas,manager)) return status;
         view.property("openMap").callWithInstance(view);
         atlas=window->findChild<QObject *>("homeMap");
         if (!atlas || !until([&]{return atlas->property("available").toBool();})) return 218;

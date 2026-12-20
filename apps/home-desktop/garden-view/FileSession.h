@@ -13,6 +13,15 @@ class FileSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool atlasBuilding READ atlasBuilding NOTIFY atlasBuildingChanged)
+    Q_PROPERTY(int draftCount READ draftCount NOTIFY draftsChanged)
+    // Interrupted editor text belongs to this desktop process only. Never
+    // include it in the validation request, the URL or navigation history.
+    struct NoteDraft {
+        QString source, title, text;
+        bool editing;
+    };
+    QList<NoteDraft> drafts;
+    int reviewing = -1;
     bool indexing = false;
     void setBuilding(bool active) {
         if (active == indexing) return;
@@ -102,11 +111,20 @@ public:
                         lastRevision = revision;
                         emit revisionChanged();
                     }
-                    emit result(reply.object().toVariantMap());
+                    auto response=reply.object().toVariantMap();
+                    if (reviewing>=0 && !reply.object().contains("importResult")) {
+                        if (reviewing<draftCount() && reply.object()["draftAllowed"].toBool()) {
+                            const auto &draft=drafts.at(reviewing);
+                            response.insert("recovery",QVariantMap{{"slot",reviewing},{"title",draft.title},{"text",draft.text}});
+                        }
+                        reviewing=-1;
+                    }
+                    emit result(response);
                 }
             }
         });
-        connect(this,&FileSession::failed,this,[this]{ setBuilding(false); });
+        connect(this,&FileSession::browserChanged,this,&FileSession::draftsChanged);
+        connect(this,&FileSession::failed,this,[this]{ reviewing=-1; setBuilding(false); });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
         connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
@@ -121,8 +139,9 @@ public:
     }
 #ifdef HOME_GARDEN_TRIAL
 private:
-    int renames = 0;
+    int renames = 0, noteWrites = 0;
 public:
+    int trialNoteWrites() const { return noteWrites; }
     int trialRenames() const { return renames; }
     bool trialCommandPending() const { return pending; }
     // The pinned test stops only its own disposable service.
@@ -133,6 +152,32 @@ public:
         return child.waitForFinished(5000);
     }
 #endif
+    int draftCount() const { return browserUrl.isEmpty() ? 0 : int(drafts.size()); }
+    Q_INVOKABLE bool keepDraft(int slot, QString source, bool editing, QString title, QString text) {
+        if (expectedProfile.isEmpty() || source.isEmpty()) return false;
+        if (slot>=0 && slot<drafts.size()) {
+            // A second failure while reviewing must retain the original
+            // identity for the next permission check.
+            drafts[slot].title=title;
+            drafts[slot].text=text;
+        } else {
+            drafts.append(NoteDraft{source,title,text,editing});
+        }
+        emit draftsChanged();
+        return true;
+    }
+    Q_INVOKABLE bool reviewDraft(int slot, QString revision) {
+        if (slot<0 || slot>=draftCount() || pending || importing || revision.isEmpty()) return false;
+        const auto &draft=drafts.at(slot);
+        if (!send({{"op","checkDraft"},{"id",draft.source},{"editing",draft.editing},{"revision",revision}})) return false;
+        reviewing=slot;
+        return true;
+    }
+    Q_INVOKABLE void forgetDraft(int slot) {
+        if (reviewing>=0 || slot<0 || slot>=draftCount()) return;
+        drafts.removeAt(slot);
+        emit draftsChanged();
+    }
     bool atlasBuilding() const { return indexing; }
     QUrl localUrl() const { return browserUrl; }
     bool browserAvailable() const {
@@ -246,6 +291,7 @@ public:
         if (child.write(data)!=data.size()) return false;
 #ifdef HOME_GARDEN_TRIAL
         if (op=="rename") ++renames;
+        if (op=="create" || op=="edit") ++noteWrites;
 #endif
         if (background) {
             importing=true;
@@ -267,6 +313,7 @@ signals:
     void navigationReply(QJsonObject packet);
     void revisionChanged();
     void browserChanged();
+    void draftsChanged();
     void atlasBuildingChanged();
     void changed();
     void failed();
