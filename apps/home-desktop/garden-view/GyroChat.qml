@@ -447,6 +447,7 @@ Item {
     }
     component Choice: C.Button {
         id: option
+        property string service:""
         height: 40
         Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) click() }
         Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) click() }
@@ -458,15 +459,15 @@ Item {
             resting:true; hovered:option.hovered; pressed:option.down
             keyboard:option.visualFocus; chosen:option.checked
         }
-        contentItem: Text {
-            text: option.text; textFormat: Text.PlainText
+        contentItem: ServiceLabel {
+            service: option.service; text: option.text
             font: option.font; color: chat.host.ink
-            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
         }
     }
     Choice {
         objectName:"gyroModel"
+        service:chat.active && !chat.busy ? chat.provider : ""
         width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.busy ? "Connecting…" :
               chat.active ? (chat.cloud ? chat.billing : chat.modelId) :
@@ -485,7 +486,7 @@ Item {
         x:276; width:144; text:"Find in Files"
         onClicked:chat.beginSearch("")
     }
-    component Note: Text {
+    component Note: ServiceLabel {
         width:parent.width
         color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
         textFormat:Text.PlainText; wrapMode:Text.Wrap
@@ -519,6 +520,7 @@ Item {
                 readonly property bool manage:chat.active && !chat.confirming && !chat.sharing
                 Note {
                     font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
+                    service:chat.cloud && !chat.sharing && !chat.confirming && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
                     text:chat.sharing ? "Share this conversation?" : chat.confirming ? "Delete this conversation?" :
                         chat.welcome ? "You’re using your ChatGPT plan" :
                         chat.cloud ? chat.providerName : chat.cloudAvailable && body.start ? "Connect AI" : "Local AI"
@@ -539,8 +541,8 @@ Item {
                 }
                 Row {
                     visible:body.start; spacing:8
-                    Choice { width:186; text:"Ollama"; enabled:!chat.busy; onClicked:chat.discover("ollama") }
-                    Choice { width:186; text:"LM Studio"; enabled:!chat.busy; onClicked:chat.discover("lmstudio") }
+                    Choice { width:186; service:"ollama"; text:"Ollama"; enabled:!chat.busy; onClicked:chat.discover("ollama") }
+                    Choice { width:186; service:"lmstudio"; text:"LM Studio"; enabled:!chat.busy; onClicked:chat.discover("lmstudio") }
                 }
                 Column {
                     width:parent.width; spacing:8; visible:body.start && chat.cloudAvailable
@@ -548,11 +550,11 @@ Item {
                     Row {
                         spacing:8
                         Choice {
-                            objectName:"gyroChatGPT"; width:186; text:"ChatGPT plan"
+                            objectName:"gyroChatGPT"; width:186; service:"chatgpt"; text:"ChatGPT plan"
                             enabled:!chat.busy; onClicked:chat.reviewCloud("chatgpt")
                         }
                         Choice {
-                            objectName:"gyroOpenAIKey"; width:186; text:"OpenAI API key"
+                            objectName:"gyroOpenAIKey"; width:186; service:"openai"; text:"OpenAI API key"
                             enabled:!chat.busy; onClicked:chat.reviewCloud("openai")
                         }
                     }
@@ -605,7 +607,7 @@ Item {
                     }
                     Choice {
                         objectName:"gyroContinueChatGPT"
-                        width:parent.width; text:"Continue with ChatGPT"
+                        width:parent.width; service:"chatgpt"; text:"Continue with ChatGPT"
                         onClicked:chat.connectCloud()
                     }
                 }

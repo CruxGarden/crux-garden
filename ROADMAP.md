@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Service icons.** [Native service labels](apps/home-desktop/garden-view/ServiceLabel.qml) pair local vector marks with text in Gyro and Migrate. This includes ChatGPT and OpenAI API access, Ollama, LM Studio, Google Drive, Dropbox, personal OneDrive and their sign-in controls. Google Photos and iCloud appear as examples for folder exports. The icons do not enable additional account connections.
+
 **December 20 · Connect Gyro to OpenAI.** [Private desktop setup](apps/home-desktop/README.md#connect-gyro-to-openai) offers **ChatGPT plan** with browser consent and **OpenAI API key** with separate billing. Ollama, LM Studio, AI Off and local-only mode remain available. Personal credentials last for this session. Reopening a conversation asks before sharing recent messages. Shared device, paired and web clients have no personal cloud access. The provider tests use simulated accounts. No live sign-in or charges.
 
 **December 20 · Paged import review.** [Organize with Gyro](apps/home-desktop/README.md#review-imported-files-with-gyro) in native Migrate → Transfer history now supports more than eight verified originals. Review eight at a time. Paging sends nothing to a model. Each suggestion needs consent for one filename, followed by a separate decision to add tags in Atlas. Skip and undo persist. A [2,049-file rehearsal](docs/projects/home/import-readiness.md#paged-gyro-review-on-an-isolated-home) measured 6.88 ms p95 for local review status. Automatic tagging and sorting remain open.

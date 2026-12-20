@@ -53,6 +53,18 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         for(int i=0;i<frames;i++) { QCoreApplication::processEvents(); QThread::msleep(10); }
         window->grabWindow().save(name);
     };
+    // A packaged build can still show text if its SVG image plugin is
+    // missing. Check the actual visible glyphs in the popup as well.
+    const auto serviceReady = [&](const QString &service) {
+        const auto ready = [&](auto &self, QQuickItem *item)->bool {
+            if (!item->isVisible()) return false;
+            if (item->objectName()=="serviceMark_"+service)
+                return item->property("status").toInt()==1 && item->property("paintedWidth").toReal()>0;
+            for (auto *child:item->childItems()) if (self(self,child)) return true;
+            return false;
+        };
+        return ready(ready,window->contentItem());
+    };
     const auto settled = [&](int tab) {
         return wait([&] {
             return view.property("shownTab").toInt()==tab &&
@@ -98,6 +110,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             auto *picker=window->findChild<QObject *>("gyroModelPicker");
             if (!button || !picker || !QMetaObject::invokeMethod(button,"click") ||
                 !wait([&]{return picker->property("opened").toBool();})) return 229;
+            if (!wait([&]{return serviceReady("ollama") && serviceReady("lmstudio")
+                && serviceReady("chatgpt") && serviceReady("openai");})) return 229;
             capture("ConnectAI.png",20);
             if (!invoke("reviewCloud",{"chatgpt"}) || !finished() ||
                 !chat->property("settingUp").toBool() || chat->property("active").toBool() ||
@@ -1120,6 +1134,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                   manager->property("dialogVisible").toBool() &&
                   manager->property("dialog").toString()=="Migrate";})) return 164;
     const auto migrationTitle=manager->property("dialog").toString();
+    if (!wait([&]{return serviceReady("photos") && serviceReady("apple");})) return 164;
     capture("Migrate.png");
     ui.property("closeDraft").callWithInstance(ui);
     if(!wait([&]{return !manager->property("dialogVisible").toBool();})) return 165;

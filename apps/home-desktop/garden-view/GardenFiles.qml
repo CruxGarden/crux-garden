@@ -1335,14 +1335,17 @@ Item {
     }
     function cloudActions(){
         if(oneDriveWaiting)return []
-        if(driveWaiting)return [driveLabel]
-        if(signingIn)return [signInLabel]
-        return (driveConnected?["Review Google Drive","Pending Drive exports"]:[])
-            .concat(cloudChecks.drive?[checkLabel("drive")]:[])
-            .concat(driveState?[driveLabel]:[])
-            .concat(dropboxConnected?["Review Dropbox","Pending exports"]:[])
-            .concat(cloudChecks.dropbox?[checkLabel("dropbox")]:[])
-            .concat(dropboxState?[signInLabel]:[])
+        if(driveWaiting)return [{label:driveLabel, service:"google"}]
+        if(signingIn)return [{label:signInLabel, service:"dropbox"}]
+        const items=[]
+        function account(provider,connected,state,label,review,exports){
+            if(connected)items.push({label:review,service:provider},{label:exports})
+            if(cloudChecks[provider])items.push({label:checkLabel(provider),check:provider})
+            if(state)items.push({label:label,service:connected?"":provider})
+        }
+        account("drive",driveConnected,driveState,driveLabel,"Review Google Drive","Pending Drive exports")
+        account("dropbox",dropboxConnected,dropboxState,signInLabel,"Review Dropbox","Pending exports")
+        return items
     }
     function actions(){
         if(dialog==="Migrate") return (watchedFolder ?
@@ -1437,12 +1440,16 @@ Item {
         color:ui.theme.ink; font.family:ui.theme.family; font.pixelSize:16
         verticalAlignment:Text.AlignVCenter; textFormat:Text.PlainText; elide:Text.ElideRight
     }
+    component SourceLabel: ServiceLabel {
+        color:ui.theme.ink; font.family:ui.theme.family; font.pixelSize:16
+    }
     component Btn:C.Button {
         id:b
         property bool active:false
         property bool quiet:false
         property string hint:""
         property string vector:""
+        property string service:""
         implicitWidth:Math.max(44,inner.implicitWidth+28); implicitHeight:44
         Accessible.name:hint||text
         C.ToolTip.text:hint; C.ToolTip.visible:hovered && !!hint; C.ToolTip.delay:620
@@ -1450,8 +1457,8 @@ Item {
             bright:false; mood:host.finishColors; pressed:b.down; chosen:b.active; hovered:b.hovered
             keyboard:b.visualFocus; resting:!b.quiet
         }
-        contentItem:Ink {
-            id:inner; text:b.text; horizontalAlignment:Text.AlignHCenter
+        contentItem:SourceLabel {
+            id:inner; text:b.text; service:b.service; horizontalAlignment:Text.AlignHCenter
             Image {
                 anchors.centerIn:parent; width:21; height:21; visible:!!b.vector
                 source:!b.vector?"":"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
@@ -1541,6 +1548,7 @@ Item {
             visible:!!account.stateName && !account.connected
             width:parent.width
             enabled:!account.owner.busy && !account.owner.offline && !account.owner.signingIn && !account.owner.driveWaiting
+            service:account.waiting?"":"microsoft"
             text:account.waiting?"Cancel sign-in":"Connect OneDrive"
             onClicked:account.owner.apply(account.waiting?"disconnectOneDrive":"connectOneDrive",0,null)
         }
@@ -2257,7 +2265,8 @@ Item {
                 id:body; width:parent.width; spacing:5
                 opacity:checksMotion.progress
                 transform:Translate { y:checksMotion.offset }
-                Ink {
+                SourceLabel {
+                    service:sheet.showingOneDrive?"onedrive":""
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle; height:42
                     text:sheet.showingOneDrive?"Personal OneDrive":sheet.showingChecks?"Source checks":ui.dialog==="Crux"?ui.rows[ui.subject].title:ui.dialog==="Move"?(ui.batchOp==="duplicate"?"Copy to ":"Move to ")+(ui.livePicker?(ui.directory?.title || "…"):ui.rows[ui.picker].title):ui.dialog
                 }
@@ -2285,7 +2294,7 @@ Item {
                             Column {
                                 id:reviewLabels
                                 x:16; y:14; width:parent.width-32; spacing:6
-                                Ink { width:parent.width; text:reviewCard.label }
+                                SourceLabel { width:parent.width; service:reviewCard.folder?"":reviewCard.modelData.provider; text:reviewCard.label }
                                 Ink {
                                     width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                                     text:"Last successful review   "+ui.reviewTime(reviewCard.modelData.success)
@@ -2320,10 +2329,16 @@ Item {
                         width:parent.width
                         text:ui.watchedFolder ? "Watching “"+ui.watchedFolder.name+"”" : ""
                     }
+                    Flow {
+                        visible:!ui.watchedFolder
+                        width:parent.width; spacing:18
+                        SourceLabel { service:"photos"; text:"Google Photos"; height:28 }
+                        SourceLabel { service:"apple"; text:"iCloud"; height:28 }
+                    }
                     Ink {
                         width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                         text:ui.watchedFolder ? ui.folderStatus() :
-                            "Unpack exports first. For a split export, put each part in its own folder under one parent."
+                            "Choose an unpacked export from these or other services. For split exports, put each part in its own folder under one parent."
                     }
                 }
                 Column {
@@ -2497,7 +2512,7 @@ Item {
                         visible:sheet.cloudOptions
                         width:parent.groupWidth; spacing:5
                         Btn {
-                            id:oneDriveSource; objectName:"oneDriveSource"
+                            id:oneDriveSource; objectName:"oneDriveSource"; service:"onedrive"
                             visible:!!ui.oneDriveState && !ui.signingIn && !ui.driveWaiting
                             width:parent.width; enabled:!ui.busy && !ui.offline
                             text:ui.oneDriveConnected?"OneDrive connected":"Personal OneDrive"
@@ -2506,10 +2521,10 @@ Item {
                         Repeater {
                             model:sheet.visible && sheet.cloudOptions?ui.cloudActions():[]
                             delegate:Btn {
-                                required property string modelData
-                                text:modelData; width:parent.width
-                                objectName:modelData===ui.checkLabel("drive")?"driveCheckButton":modelData===ui.checkLabel("dropbox")?"dropboxCheckButton":""
-                                quiet:modelData.startsWith("Disconnect ") || modelData.startsWith("Stop ")
+                                required property var modelData
+                                text:modelData.label; width:parent.width; service:modelData.service || ""
+                                objectName:modelData.check ? modelData.check+"CheckButton" : ""
+                                quiet:text.startsWith("Disconnect ") || text.startsWith("Stop ")
                                 enabled:!ui.busy
                                 onClicked:ui.action(modelData)
                             }
@@ -2580,7 +2595,9 @@ Item {
             id:reviewBody; width:review.availableWidth
             spacing:13
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
-            Ink {
+            SourceLabel {
+                service:!organizer.shown && !ui.copyCheck && !ui.activity && (ui.job?.cloud || ui.exportReport) ?
+                    (ui.reviewingOneDrive || ui.exportReport?.oneDrive ? "onedrive" : ui.reviewingDrive || ui.exportReport?.drive ? "drive" : "dropbox") : ""
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
                 text:organizer.shown?"Organize with Gyro":ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingOneDrive?"OneDrive · Crux Garden":ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
@@ -2765,7 +2782,9 @@ Item {
                 id:activityBody; visible:!!ui.activity && !organizer.shown
                 width:review.availableWidth; spacing:12
                 readonly property var entry:ui.activity?.receipt
-                Ink {
+                SourceLabel {
+                    service:ui.checkingCopies ? "" : activityBody.entry?.source==="Google Drive" ? "drive" :
+                        activityBody.entry?.source==="OneDrive" ? "onedrive" : activityBody.entry?.source==="Dropbox" ? "dropbox" : ""
                     width:parent.width; wrapMode:Text.Wrap
                     text:ui.checkingCopies ? ui.checkProgress :
                          ui.copyCheck ? activityBody.entry.source+" · "+ui.copyCheck.objects+
@@ -3133,6 +3152,7 @@ Item {
                     !!ui.driveState && (!ui.driveConnected || !!ui.notice) :
                     !!ui.dropboxState && (!ui.dropboxConnected || !!ui.notice))
                 enabled:!ui.busy
+                service:ui.reviewingDrive?"drive":"dropbox"
                 width:review.availableWidth; text:ui.reviewingDrive?ui.driveLabel:ui.signInLabel
                 onClicked:ui.reviewingDrive?ui.toggleDrive():ui.toggleDropbox()
             }
