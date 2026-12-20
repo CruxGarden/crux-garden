@@ -98,6 +98,32 @@ These are single runs on the M3 Pro. The read timings cover the local owner only
 
 On a separate closed copy of the packed 100,000-file fixture, the new runtime verified all 100,000 source paths and 7,096,744 bytes. The verification and navigation process took 68.03 s wall time, 64.95 s user CPU and 5.02 s system CPU, peaking at 188 MiB with JIT disabled and a 256 MiB old-space limit. The 100 branch pages measured 0.59 ms median and 0.73 ms p95 in the owner. This does not measure Qt frame times.
 
+### Resuming a 250,001-file transfer
+
+**December 20, 2026 · third full run.** The [narrower content query](#rechecking-existing-copies) cut resume time from **628.08 s to 268.49 s** on the same M3 Pro. Time from source generation through completed transfer fell from 37 min 20 s to **25 min 36 s**. That is 31% less elapsed time than the [member lookup alone](#checking-membership-during-a-wide-import) and 80% less than the original run. Through transfer, CPU fell from 2,317.09 s to 1,597.97 s and peak RSS from 248 to 245 MiB.
+
+Run the [full trial](../../../apps/home-desktop/README.md#check-a-wide-folder) at `19a5fef` with the same Node limits and network restrictions as the first two trials. Each row shows the interval between events. RSS is the highest process reading since launch. CPU sums user and system time across threads.
+
+| Stage | Elapsed | CPU | Peak RSS so far |
+|---|---:|---:|---:|
+| Generate sources | 21.649 s | 16.476 s | 65 MiB |
+| Start and review | 136.414 s | 176.709 s | 155 MiB |
+| First batch through pause | 1109.006 s | 1113.362 s | 243 MiB |
+| Close, reopen and check shelf | 0.040 s | 0.030 s | 244 MiB |
+| Resume setup | 0.990 s | 0.292 s | 244 MiB |
+| Recheck 250,000 entries | 267.423 s | 291.022 s | 245 MiB |
+| Final two files and shelf check | 0.079 s | 0.078 s | 245 MiB |
+| Disconnect source and verify originals | 160.244 s | 175.888 s | 245 MiB |
+| Check original navigation | 0.222 s | 0.213 s | 245 MiB |
+| Close, back up, restore and verify restored files | 176.130 s | 190.384 s | 245 MiB |
+| Check restored navigation and close | 0.033 s | 0.032 s | 245 MiB |
+
+**Navigation during the import.** The ten first-batch reads saw the pre-transfer empty shelf and took at most 0.21 ms. After reopening, the harness checked every progress percentage and read Atlas at each 10% interval, including 100%. Each of those ten reads saw 249,999 files. The first checkpoint also included their folder. The slowest read took 0.46 ms. Rechecking occupied 267.423 s of the 268.492 s resume. Earlier runs did not sample concurrent reads during replay. These are owner calls between operations, so they exclude input queueing, IPC and Qt rendering.
+
+**Recovery.** With the source directory disconnected, both the original and the same-volume restore returned all 250,001 files and 1,500,006 bytes through their individual manifests. Both found `250000.txt` by name and type. The two databases together occupied 529,874,944 bytes in each profile. The full test including both verifications took 31 min 12 s and 1,964.49 CPU seconds. The second verification interval includes the backup and restore. The harness has no separate timing for copying the databases. Only closed, generated profiles were removed.
+
+These three trials used fresh six-byte files, an orderly pause and the same machine. They establish the cost of many small identities on that setup. Large media, low-memory machines, sustained foreground frame rates and recovery from unexpected power loss still need separate measurements.
+
 ### Verifying restored files
 
 A stored object can survive even if the imported Crux has lost its link to that object. The [import trial](../../../apps/home-desktop/tests/atlas-import.cjs) still compares each generated source path and digest with its metadata. The [verification helper](../../../apps/home-desktop/tests/verify-original.cjs) also loads the current file content head, reads the `original` entry through the local API and checks its fingerprint, size and actual bytes. A direct lookup by the expected digest bypasses the very link that needs verification.

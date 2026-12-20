@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 20 · Reading content heads.** A [matched desktop pilot](docs/projects/home/import-readiness.md#rechecking-existing-copies) rechecked 999 files and their folder in 1.07 s, down from 2.45 s. Ten reads saw the correct paused shelf and all bytes matched after restore. The [local API](tools/home-runtime/read-head.patch) still checks for a changed revision and manifest on every read. Production-size timing is pending.
+**December 20 · Verified wide resume.** In the [250,001-file run](docs/projects/home/import-readiness.md#resuming-a-250001-file-transfer), resume fell from 10 min 28 s to 4 min 28 s. The complete transfer took 25 min 36 s at 245 MiB peak RSS. All 20 Atlas checks and both byte verifications passed. These are generated six-byte files on an M3 Pro.
+
+**December 20 · Reading content heads.** A [matched desktop pilot](docs/projects/home/import-readiness.md#rechecking-existing-copies) rechecked 999 files and their folder in 1.07 s, down from 2.45 s. Ten reads saw the correct paused shelf and all bytes matched after restore. The [local API](tools/home-runtime/read-head.patch) still checks for a changed revision and manifest on every read.
 
 **December 20 · Wide import comparison.** In two [desktop owner trials](docs/projects/home/import-readiness.md#checking-membership-during-a-wide-import) the 250,001-file run fell from 2 h 11 min to 37 min 20 s with the member index. Peak RSS stayed at 248 MiB. Ten concurrent reads passed per run. All bytes matched through each Crux before and after both restores. These were six-byte files, an orderly pause and a single APFS volume.
 
@@ -58,7 +60,9 @@
 
 **December 19 · Navigation during Atlas preparation.** The [exclusive owner](docs/adr/0109-atlas-index.md) can serve Home, Apps and Library between batches of 4,096 source rows. At [1.6M synthetic files](docs/projects/home/import-readiness.md#shell-navigation-during-an-atlas-rebuild), 270 private pipe requests completed during a rebuild. Median 22 ms, p95 69 ms, worst 1.05 s. Dependent operations still wait. Inactive Qt took 25.35 s for the branch and dropped to 6.21 swaps/s under load. Warm repeats reached 120 swaps/s. No focused or modest hardware claim.
 
-**Next.** Check for a running [wide transfer](apps/home-desktop/README.md#check-a-wide-folder) before starting another. Compare the new read path on 250,001 files with the 628 s resume at the previous checkpoint. Record the recheck interval, ten replay reads, CPU, peak RSS and both byte checks separately. Stay on [desktop Atlas and Files](ROADMAP.md#atlas-design-coverage) before Parity, Migrate and Gyro AI. Keep UUID sorting, exact counts, sustained foreground timing and physical input on the list. Keep persistent visits off pending consent and retention decisions. Daniel handles merges, releases and live accounts.
+**Next.** The three full transfer trials have finished and the disposable copies are gone. No duplicate run is needed. Stay on [desktop Atlas and Files](ROADMAP.md#atlas-design-coverage) before Parity, Migrate and Gyro AI. Keep UUID sorting, exact counts, sustained foreground timing and physical input on the list. Keep persistent visits off pending consent and retention decisions. Daniel handles merges, releases and live accounts.
+
+**December 20 · Full replay checkpoint.** The [third full trial](docs/projects/home/import-readiness.md#resuming-a-250001-file-transfer) at `19a5fef` saw 249,999 files throughout replay. The slowest of ten shelf reads in that phase took 0.46 ms within the owner. The complete check through restore took 31 min 12 s. The source was disconnected for both byte checks.
 
 **December 20 · Content read checkpoint.** The pinned API patch passed the stale root, revision, format, missing parent and ambiguous owner checks. The installed Qt navigation and transfer check passed offscreen in normal and reduced motion, AI Off with outbound IP blocked except loopback. Both 1,001-file pilots used the same bundled harness. An isolated packed 100K copy passed all source, byte and navigation checks at 188 MiB peak RSS. All 204 service, browser and owner cases, 31 desktop Python tests and root verification passed locally. The focused TV and mounted-installer checks remain separate.
 
