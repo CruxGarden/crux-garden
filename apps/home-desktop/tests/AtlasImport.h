@@ -33,7 +33,8 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         double model=-1;
         const auto ms=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double elapsed) {
             const auto hits=map.property("hits");
-            if (hits.property("query").toString()!=term) return false;
+            if (hits.property("query").toString()!=term ||
+                map.property("matchReason").toString()!=(term.startsWith("type:")?"Type":"Title")) return false;
             if (firstPage) {
                 if (!hits.property("counting").toBool() || hits.property("items").property("length").toInt()!=24 ||
                     !hits.property("total").isUndefined()) return false;
@@ -527,7 +528,8 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         if (!left || !right || left==right) return 167;
         auto matched=[](const QJSValue &pane,const QString &term,int total,int start) {
             const auto hits=pane.property("hits");
-            return hits.property("query").toString()==term && hits.property("total").toInt()==total &&
+            return pane.property("matchReason").toString()=="Title" &&
+                hits.property("query").toString()==term && hits.property("total").toInt()==total &&
                 hits.property("start").toInt()==start && hits.property("items").property("length").toInt()>0;
         };
         for (bool swap : {false,true}) {

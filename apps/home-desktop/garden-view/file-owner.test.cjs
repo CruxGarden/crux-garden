@@ -1186,6 +1186,7 @@ test('large map pages the visible graph by identity and searches beyond loaded b
   }
   assert.equal(new Set(all).size, 100);
   const search = map.search('ENTRY 98', 96);
+  assert.deepEqual(search.matchFields, ['title']);
   assert.equal(search.total, 100);
   assert.equal(search.items.length, 4);
   assert.equal(search.items[3].id, '99-98');
@@ -1508,6 +1509,10 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   assert.equal((await page('type:csv', 0, [album, csv[27]])).start, 24);
   assert.equal((await page('type:file', 0, [csv[100]])).start, 96);
   assert.equal((await page('type:csv', 0, [], album)).total, 50);
+  assert.deepEqual(
+    (await page('type:csv', 0, [], undefined, true)).matchFields,
+    ['type'],
+  );
   assert.equal((await page('type:csv', 0, [], hidden)).total, 0);
   const ids = async (table) =>
     (await db.all('SELECT seq FROM temp.' + table + ' ORDER BY pos')).map(
@@ -2225,6 +2230,7 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   // A new title can show a complete first page before the owner has
   // built all title trigrams. There is no invented count or false empty.
   const first = (await map({ query: 'Item', firstRows: true, offset: 0 })).hits;
+  assert.deepEqual(first.matchFields, ['title']);
   assert.equal(first.counting, true);
   assert.equal(first.total, undefined);
   assert.equal(first.items.length, 24);
@@ -2283,6 +2289,7 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   assert.equal((await turn(-24, true, 'Item 10')).start, 0);
   const complete = (await totalFor('Item')).hits;
   assert.equal(complete.total, 10029);
+  assert.equal(complete.matchFields, undefined);
   assert.equal(complete.items, undefined);
   assert.equal(
     (
@@ -2456,6 +2463,32 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   assert.deepEqual(await find('year:1986 type:note'), []);
   assert.match((await map({ query: 'year:198' })).hits.hint, /YYYY/);
   const scoped = (query, within) => map({ query, within }).then((r) => r.hits);
+  assert.deepEqual((await scoped('1986', b)).matchFields, ['title']);
+  assert.deepEqual((await scoped('year:1986', a)).matchFields, ['modified']);
+  assert.deepEqual((await scoped('#green', b)).matchFields, ['tag']);
+  assert.equal((await scoped('year:198', a)).matchFields, undefined);
+  const combined = await scoped(
+    'Summer TYPE:md year:1986 before:1987-01-01 TEXT:orchard',
+    a,
+  );
+  assert.deepEqual(
+    combined.items.map((row) => row.id),
+    summerIds,
+  );
+  assert.deepEqual(combined.matchFields, [
+    'title',
+    'modified',
+    'type',
+    'contents',
+  ]);
+  // The rest is literal content even when it looks like more filters.
+  const literal = await scoped('TEXT:spring year:1986 #green', b);
+  assert.equal(literal.total, 0);
+  assert.deepEqual(literal.matchFields, ['contents']);
+  assert.deepEqual(
+    (await scoped('#green type:note text:spring', b)).matchFields,
+    ['tag', 'type', 'contents'],
+  );
   assert.equal((await scoped('1986', a)).total, 0);
   assert.equal((await scoped('1986', b)).total, 1);
   assert.equal((await scoped('1986', root)).total, 1);

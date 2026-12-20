@@ -359,6 +359,8 @@ In desktop Atlas, type to preview results. **Enter** adds one search to the curr
 
 Use **All** to switch to **Here**, or choose the named location in the filter menu. **Here** searches inside the current container and its descendants. From a file it starts in the containing folder. Links to other places do not expand this scope. **All** means everywhere the current profile can access on this Home, including items outside the loaded graph. The rail groups results by match reason and location.
 
+Choose **Meta** on a result to see **Matched**. For example, `1986 type:png` shows **Title + type**. A file named `Summer.png` modified that year can match `year:1986 type:png` instead, with **Modified + type**. **Contents** means the phrase was found in the text, which can extend beyond the visible excerpt. Selecting something outside the current results clears the explanation.
+
 Use the filter button beside the search field. The same text can combine several filters. Use `#field-notes` by itself in Atlas to explore a tag as a graph.
 
 - `type:folder`, `type:note`, `type:file` or an extension such as `type:csv` narrows the results.

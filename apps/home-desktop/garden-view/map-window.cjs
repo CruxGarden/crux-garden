@@ -140,6 +140,7 @@ function indexMap({ nodes, edges }) {
       total,
       start,
       query: text,
+      ...(q ? { matchFields: [q.startsWith('#') ? 'tag' : 'title'] } : {}),
       ...(size > pageSize ? { base } : {}),
       items: items.map(({ node }) => {
         const path = [];

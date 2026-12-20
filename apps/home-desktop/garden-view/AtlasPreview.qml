@@ -4,6 +4,7 @@ import "Palettes.js" as Palette
 
 Rectangle {
     id: pane
+    objectName:"atlasMetaPanel"
     required property var host
     readonly property alias folderButton:showFolder
     readonly property var item: host.detail || ({})
@@ -70,7 +71,12 @@ Rectangle {
         games:"This app is still in development.",
         smartHome:"This app is still in development."
     })
+    // A preview can outlive a page turn or be selected on the graph.
+    // Only describe a match when this exact item is on the current page.
+    readonly property string matched: host.matchReason && item.id && item.id===host.previewId &&
+        host.results.some(row=>host.rowId(row)===item.id) ? host.matchReason : ""
     readonly property var metadata: [
+        ["Matched",matched],
         ["Size",sizeText(item.size)],
         ["Pixels",item.pixelWidth && item.pixelHeight ? item.pixelWidth+" × "+item.pixelHeight : ""],
         ["Album",item.album],

@@ -21,10 +21,14 @@ function fileKind(value) {
 function filters(query) {
   const conditions = ['n.version=0'],
     args = [];
+  // Every predicate must hold for every hit. Explain the whole page once,
+  // using only field names, without returning scan text or matched values.
+  const fields = new Set();
   let body;
   const split = query.match(/(?:^|\s)text:/);
   if (split) {
     body = query.slice(split.index + split[0].length).trim();
+    fields.add('contents');
     query = query.slice(0, split.index);
     if (!body) return { hint: 'Enter words after text:' };
   }
@@ -34,8 +38,10 @@ function filters(query) {
     if (part.startsWith('#')) {
       conditions.push('n.seq IN (SELECT seq FROM atlas_tags WHERE label=?)');
       args.push(part.slice(1));
+      fields.add('tag');
     } else if (part.startsWith('type:')) {
       const kind = fileKind(part.slice(5));
+      fields.add('type');
       const original = 'n.original=1';
       if (kind === 'folder') conditions.push('n.garden=1');
       else if (kind === 'note') conditions.push('n.note=1');
@@ -58,6 +64,7 @@ function filters(query) {
       // Keep the upper bound exclusive for fractional timestamps.
       conditions.push(`${modified}<? AND ${modified}>=?`);
       args.push(end.getTime(), begin);
+      fields.add('modified');
     } else if (/^(before|after):/.test(part)) {
       const date = part.slice(part.indexOf(':') + 1);
       if (
@@ -69,10 +76,12 @@ function filters(query) {
       const op = part.startsWith('before:') ? '<' : '>=';
       conditions.push(`${modified} ${op} ?`);
       args.push(midnight(date));
+      fields.add('modified');
     } else title.push(part);
   }
   if (title.length) {
     const phrase = title.join(' ');
+    fields.add('title');
     if (Array.from(phrase).length >= 3) {
       conditions.push(
         'n.seq IN (SELECT rowid FROM atlas_names WHERE atlas_names MATCH ?)',
@@ -88,7 +97,10 @@ function filters(query) {
       "(n.note=1 OR (n.original=1 AND json_extract(c.meta,'$.files.size')<=131072))",
     );
   if (conditions.length > 32) return { hint: 'Use fewer filters' };
-  return { where: conditions.join(' AND '), args, body };
+  const matchFields = ['title', 'modified', 'tag', 'type', 'contents'].filter(
+    (field) => fields.has(field),
+  );
+  return { where: conditions.join(' AND '), args, body, matchFields };
 }
 
 // Only select from fixed internal names. A second pane shares verified
@@ -106,7 +118,7 @@ function contentSearch(db, manifest) {
   const cacheLimit = 32 * 1024 * 1024;
   async function begin(query, scoped = false, secondPane = false) {
     const { results, candidates } = searchTables(secondPane);
-    const { where, args, body, hint } = filters(query);
+    const { where, args, body, hint, matchFields } = filters(query);
     if (hint) return { hint, total: 0 };
     // Restrict candidates before inspecting any content or reporting progress.
     const scope = scoped ? ' AND n.parent IN temp.atlas_folders' : '';
@@ -119,7 +131,7 @@ function contentSearch(db, manifest) {
           ' ORDER BY n.seq',
         args,
       );
-      return { total: result.changes };
+      return { total: result.changes, matchFields };
     }
     await db.run(
       'CREATE TEMP TABLE IF NOT EXISTS library_text(id TEXT PRIMARY KEY,root TEXT,body TEXT)',
@@ -146,6 +158,7 @@ function contentSearch(db, manifest) {
     );
     return {
       body,
+      matchFields,
       amount: changes,
       done: changes - remaining,
       last: 0,
@@ -219,7 +232,11 @@ function contentSearch(db, manifest) {
       `INSERT INTO temp.${results}(seq) SELECT seq FROM temp.${candidates} ORDER BY seq`,
     );
     await db.run(`DROP TABLE temp.${candidates}`);
-    return { total: changes, skipped: scan.skipped };
+    return {
+      total: changes,
+      skipped: scan.skipped,
+      matchFields: scan.matchFields,
+    };
   }
   return { begin, step };
 }

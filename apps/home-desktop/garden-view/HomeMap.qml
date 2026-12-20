@@ -169,19 +169,15 @@ GardenView {
         if (selectedPane) railFocus()
         if (showPreview) highlight(results[0])
     }
+    // Advanced searches belong to the owner. Small local maps only
+    // compare a title or a tag. A bare # opens the tag directory.
     readonly property string matchReason: {
-        if (!finding) return ""
-        const text=query.text.trim().toLowerCase()
-        if (text==="#") return "Tags"
-        const parts=text.split(/(?:^|\s)text:/)
-        const terms=parts[0].split(/\s+/).filter(Boolean)
-        const reasons=[]
-        if (terms.some(t=>!/^(#|type:|year:|after:|before:)/.test(t))) reasons.push("Title")
-        if (terms.some(t=>/^(year:|after:|before:)/.test(t))) reasons.push("modified")
-        if (terms.some(t=>t.startsWith("#"))) reasons.push("tag")
-        if (terms.some(t=>t.startsWith("type:"))) reasons.push("type")
-        if (parts.length>1) reasons.push("contents")
-        const label=reasons.join(" + ")
+        if (!finding || addressing || !enabled || awaitingRevision) return ""
+        const text=query.text.trim()
+        if (text==="#") return ""
+        if (!remoteSearch) return text.startsWith("#") ? "Tag" : "Title"
+        if (hits?.query!==query.text || (hits.within || "")!==within || !hits.matchFields) return ""
+        const label=hits.matchFields.join(" + ")
         return label.charAt(0).toUpperCase()+label.slice(1)
     }
     readonly property bool finding: !!query.text.trim()
@@ -998,7 +994,7 @@ GardenView {
             section.delegate:Caption {
                 required property string section
                 x:8; width:list.width-16; height:32
-                text:atlas.finding && section!=="Tags" ? atlas.matchReason+" · "+section : section
+                text:atlas.matchReason ? atlas.matchReason+" · "+section : section
                 color:atlas.mood.secondary; font.pixelSize:14
             }
             delegate:C.Button {
@@ -1007,6 +1003,7 @@ GardenView {
                 required property int index
                 width:list.width; height:39; horizontalPadding:10
                 text:modelData.title
+                Accessible.description:atlas.matchReason ? "Matched "+atlas.matchReason : ""
                 onClicked:{
                     if (!atlas.showPreview || modelData.label) { atlas.selectResult(modelData); return }
                     list.currentIndex=index

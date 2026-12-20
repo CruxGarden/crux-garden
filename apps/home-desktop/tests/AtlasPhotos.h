@@ -652,6 +652,22 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
             workspace.property("activeIndex").toInt()==0;});
         if (!mutate("undo",files.property("folder").toInt(),QJSValue::NullValue)) return 133;
         if (!clean) return 134;
+        window->resize(1600,920);
+        if (!until([&]{return workspace.property("divided").toBool();})) return 135;
+        auto *leftQuery=map.toQObject()->findChild<QQuickItem *>("mapSearch");
+        auto *rightQuery=sibling.toQObject()->findChild<QQuickItem *>("mapSearch");
+        auto *meta=sibling.toQObject()->findChild<QObject *>("atlasMetaPanel");
+        if (!leftQuery || !rightQuery || !meta) return 136;
+        leftQuery->setProperty("text","year:1986");
+        rightQuery->setProperty("text","1986 type:png");
+        if (!until([&]{return map.property("matchReason").toString()=="Modified" &&
+            meta->property("matched").toString()=="Title + type";})) return 137;
+        rightQuery->setProperty("text","year:198");
+        if (!meta->property("matched").toString().isEmpty() ||
+            !until([&]{return sibling.property("hits").property("hint").isString();}) ||
+            !sibling.property("matchReason").toString().isEmpty() ||
+            map.property("matchReason").toString()!="Modified") return 138;
+        qInfo()<<"Independent match fields and clearing Meta on a new query passed";
         qInfo()<<"Split, independent Back and Forward, Open, tabs, resize and hidden pane removal passed";
         return 0;
     }
@@ -1220,7 +1236,8 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     searchBox->forceActiveFocus(Qt::TabFocusReason);
     for (const QString &part:QStringList{"1","19","198","1986"}) searchBox->setProperty("text",part);
     if (!until([&]{return matched("1986",{},1);}) || countVisits()!=beforeSearch ||
-        map.property("matchReason").toString()!="Title") return 160;
+        map.property("matchReason").toString()!="Title" ||
+        map.property("hits").property("matchFields").property(0).toString()!="title") return 160;
     if (!click("atlasFilters") || !until([&]{return filters.property("showing").toBool();})) return 167;
     spin(450);
     capture("YearFilters");
@@ -1233,7 +1250,8 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         !until([&]{return matched("1986",camera,1);})) return 162;
     QTest::mouseMove(window,QPoint(window->width()-4,window->height()-4));
     filters.property("insert").callWithInstance(filters,{"type:png"});
-    if (!until([&]{return matched("1986 type:png",camera,1);}) || countVisits()!=beforeSearch) return 163;
+    if (!until([&]{return matched("1986 type:png",camera,1);}) || countVisits()!=beforeSearch ||
+        map.property("matchReason").toString()!="Title + type") return 163;
     key(Qt::Key_Return);
     if (!until([&]{return countVisits()==beforeSearch+1 && rail->hasActiveFocus();}) ||
         map.property("currentId").toString()!=photo) return 164;
@@ -1244,7 +1262,8 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
     spin(400);
     if (!click("atlasForward") || !until([&]{return matched("1986 type:png",camera,1) &&
         countVisits()==beforeSearch+1;})) return 166;
-    qInfo()<<"1986 title, modified year, Here, kind, submit, Back and Forward passed";
+    if (map.property("matchReason").toString()!="Title + type") return 166;
+    qInfo()<<"1986 title, modified year, Here, kind, match fields, submit, Back and Forward passed";
 
     // Addresses are local identities. Reject invalid syntax and stale context
     // without adding visits or retaining the previous preview.

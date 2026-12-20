@@ -596,6 +596,7 @@ async function atlasPages(
     const progress = title && (await ready(q));
     if (progress && !quick)
       return { query, start: 0, total: 0, items: [], progress };
+    const matchFields = [title ? 'title' : 'type'];
     const args = title ? titleArgs(q) : filter.args;
     const where = title ? 'atlas_names MATCH ?' : filter.where;
     const source = title ? 'atlas_names' : filter.source;
@@ -636,13 +637,14 @@ async function atlasPages(
           first: rows[0].seq,
           last: rows[pageSize - 1].seq,
         });
-        return { query, start, items, counting: true };
+        return { query, start, items, matchFields, counting: true };
       }
       if (progress) return { query, start: 0, total: 0, items: [], progress };
       pendingPages.delete(pane);
       return {
         query,
         start,
+        matchFields,
         total: rememberCount(q, start + items.length),
         items,
       };
@@ -655,7 +657,7 @@ async function atlasPages(
           args,
         )
       : filter.total;
-    if (!total) return { query, start: 0, total, items: [] };
+    if (!total) return { query, start: 0, total, items: [], matchFields };
     const start = await seek(offset, total, anchors, async (id) => {
       // A physical row only anchors this particular result if it still
       // matches the filter on this revision.
@@ -677,7 +679,7 @@ async function atlasPages(
     const tail = total - start - size;
     const reverse = tail < start;
     const items = await readPage(size, reverse ? tail : start, reverse);
-    return { query, start, total, items };
+    return { query, start, total, items, matchFields };
   }
   const searches = new Map();
   async function search(
@@ -775,7 +777,8 @@ async function atlasPages(
       start,
       total,
       items,
-      ...cursor.scan,
+      ...(cursor.scan ||
+        (q ? { matchFields: [q.startsWith('#') ? 'tag' : 'title'] } : {})),
       ...(size > pageSize ? { base } : {}),
     };
   }

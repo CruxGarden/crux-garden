@@ -211,6 +211,18 @@ The [desktop probe](../../../apps/home-desktop/tests/AtlasImport.h) sets a whole
 
 The Mac was locked. Qt reported the window exposed but inactive in both trials. In the initial pass Qt delivered 119.99 swaps/s with no gaps above 16.67 ms in 1,224 intervals. In a separate launch with a 35-second wait in the same branch, Qt delivered 6.36 swaps/s. Of 176 intervals, 173 exceeded 16.67 ms. A separate pass after the full motion and tag sequence also dropped to 6.38 swaps/s. Waiting alone reproduced the slowdown. At that cadence one frame already exceeds the search budget. This does not establish the cause of every slow search. Repeat with a focused window on an unlocked Mac and on target hardware before signing off.
 
+### Match explanations on a result page
+
+**December 19 · Qt Release, M3 Pro, 36 GiB.** On a disposable 100K fixture the [first visible result check](../../../apps/home-desktop/tests/AtlasImport.h) also required the correct field label in the model. Each search run alternated two terms 20 times each at 1920 × 1080. The two panes ran separately at 3200 × 1840. AI was off and outbound connections beyond localhost were blocked. Offscreen tests ran concurrently. The Mac was locked and the test window inactive.
+
+| Run | Median edit to visible result | Worst edit | Qt and child CPU, % of one core | Combined peak RSS | Swaps/s |
+| --- | --- | --- | --- | --- | --- |
+| All files then CSV | 43.40 and 45.24 ms | 81.78 ms | 11.6 and 0.3 | 325 MiB | 120.00 |
+| Broad then single title | 45.42 and 46.57 ms | 88.18 ms | 12.8 and 0.4 | 329 MiB | 120.02 |
+| Two 3D panes then 3D and 2D | Unmeasured | Unmeasured | 31.9 and 0.0 | 341 MiB | 119.97 and 119.99 |
+
+All 80 searches showed a result within 100 ms. One split-view interval exceeded 16.67 ms. The [2,000-photo check](../../../apps/home-desktop/tests/AtlasPhotos.h) verified different explanations in concurrent panes and cleared Meta on an invalid query. Its separate preview run took a median 24.07 ms to the first frame with a decoded image, peak 405 MiB, CPU 12.6% for Qt and 2.4% for children. Three of 391 preview intervals exceeded 16.67 ms. Repeat with focus on the target hardware before drawing conclusions about sustained performance.
+
 ### Populated filters at one million files
 
 December 19, M3 Pro, Qt Release at 1920 × 1080. The [scale monitor](../../../apps/home-desktop/tests/atlas-monitor.py) now accepts `--atlas-filter-frames`. On the pinned disposable million-record copy, alternate two global filters 20 times each. Start at the field edit, require the expected total and a matching first row inside the viewport, then wait for scene synchronization and the next frame swap. This includes debounce. The copy shares original bytes across trees.
