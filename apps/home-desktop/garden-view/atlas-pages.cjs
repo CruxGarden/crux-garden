@@ -1194,6 +1194,13 @@ async function atlasPages(
     return true;
   }
   async function patch(commands, focus) {
+    // An import page changes at most eight tag sets. Patch the affected
+    // index entries under one invalidation/seal, without a Library rebuild.
+    if (commands.length > 1 && commands.every((c) => c.op === 'syncTags')) {
+      for (const command of commands)
+        if (!(await patch([command], command.id))) return false;
+      return true;
+    }
     if (commands.length === 1) {
       const { op, id, value } = commands[0];
       if (

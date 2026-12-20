@@ -2575,7 +2575,7 @@ Item {
         }
         onAboutToShow:contentItem.contentY=0
         function back() {
-            if (organizer.confirmPage) organizer.showScope(false)
+            if (organizer.confirmPage) organizer.showScope("")
             else if (organizer.shown) organizer.leave()
             else if (ui.activity) close()
             else if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
@@ -2618,7 +2618,9 @@ Item {
                 property int currentPage:0
                 property int pageCount:1
                 property int requestedPage:0
-                property bool confirmPage:false
+                property string pageAction:""
+                readonly property bool confirmPage:pageAction!==""
+                readonly property bool removing:pageAction==="undoPage"
                 readonly property bool paged:pageCount>1
                 readonly property bool preview:!!result?.token
                 visible:shown && !!ui.activity
@@ -2628,7 +2630,7 @@ Item {
                     const target=pending
                     pending=0
                     shown=false
-                    confirmPage=false
+                    pageAction=""
                     result=null
                     currentPage=0
                     pageCount=1
@@ -2641,8 +2643,8 @@ Item {
                     reset()
                     Qt.callLater(review.focusReceipt)
                 }
-                function showScope(open) {
-                    confirmPage=open
+                function showScope(next) {
+                    pageAction=next
                     feedback=""
                     Qt.callLater(focusAction)
                 }
@@ -2667,11 +2669,12 @@ Item {
                     const fields={index:ui.activity.index,stamp:ui.activity.stamp,action:next,page:index,confirm:true}
                     if (next!=="status") {
                         fields.token=next==="previewPage" ? result?.batchToken :
+                            next==="undoPage" ? result?.undoPageToken :
                             next==="undo"?result?.undoToken:preview?result.token:result?.nextToken
                         if (!fields.token) return
                     }
                     shown=true
-                    confirmPage=false
+                    pageAction=""
                     requestedPage=index
                     action=next
                     result=null
@@ -2694,6 +2697,7 @@ Item {
                         pageCount=result.pages
                         if (action==="apply") feedback="Tags added to this file."
                         else if (action==="skip") feedback="File skipped."
+                        else if (action==="undoPage") feedback="Removed the listed tags. Your other tags are unchanged."
                         else if (action==="undo") feedback="Last tag addition undone."
                         else if (action==="preview" && !preview) feedback="No new tags suggested."
                     }
@@ -2762,12 +2766,14 @@ Item {
                 Btn {
                     id:singleReview; objectName:"singleImportReview"
                     visible:organizer.confirmPage; width:parent.width; quiet:true
-                    text:"Back to individual review"
-                    onClicked:organizer.showScope(false)
+                    text:organizer.removing?"Keep tags":"Back to individual review"
+                    onClicked:organizer.showScope("")
                 }
                 Ink {
                     visible:organizer.confirmPage; width:parent.width; wrapMode:Text.Wrap
-                    text:"Send only these filenames to your local model. Review each suggestion before adding tags."
+                    text:organizer.removing ?
+                        "Remove only these tags added by Gyro? Files you retagged are left alone." :
+                        "Send only these filenames to your local model. Review each suggestion before adding tags."
                 }
                 Rectangle {
                     visible:organizer.confirmPage; width:parent.width; height:scopeNames.implicitHeight+28
@@ -2775,20 +2781,23 @@ Item {
                     Column {
                         id:scopeNames; x:14; y:14; width:parent.width-28; spacing:8
                         Repeater {
-                            model:organizer.confirmPage ? organizer.result.filenames : []
+                            model:organizer.removing ? organizer.result?.undoItems ?? [] :
+                                organizer.confirmPage ? organizer.result?.filenames ?? [] : []
                             Ink {
-                                required property string modelData
+                                required property var modelData
                                 width:scopeNames.width; wrapMode:Text.WrapAnywhere
-                                text:modelData
+                                text:typeof modelData==="string" ? modelData :
+                                    modelData.title+"    "+modelData.labels.map(tag=>"#"+tag).join("   ")
                             }
                         }
                     }
                 }
                 Btn {
-                    objectName:"confirmImportPage"
+                    objectName:organizer.removing?"confirmUndoPage":"confirmImportPage"
                     visible:organizer.confirmPage; width:parent.width
-                    text:"Suggest tags for "+(organizer.result?.remaining ?? 0)+" files"
-                    onClicked:organizer.request("previewPage")
+                    text:organizer.removing ? "Undo on "+(organizer.result?.undoItems?.length ?? 0)+" files" :
+                        "Suggest tags for "+(organizer.result?.remaining ?? 0)+" files"
+                    onClicked:organizer.request(organizer.pageAction)
                 }
                 Btn {
                     id:suggest; objectName:"suggestImportTags"
@@ -2801,7 +2810,7 @@ Item {
                     visible:!organizer.confirmPage && !!organizer.result?.batchToken
                     width:parent.width; quiet:true
                     text:"Review "+(organizer.result?.remaining ?? 0)+" filenames together"
-                    onClicked:organizer.showScope(true)
+                    onClicked:organizer.showScope("previewPage")
                 }
                 Btn {
                     id:addLabels; objectName:"applyImportTags"
@@ -2830,6 +2839,13 @@ Item {
                     visible:!organizer.confirmPage && !organizer.preview && !!organizer.result?.canUndo
                     width:parent.width; text:"Undo last tag addition"
                     onClicked:organizer.request("undo")
+                }
+                Btn {
+                    objectName:"reviewUndoPage"
+                    visible:!organizer.confirmPage && !organizer.preview && !!organizer.result?.undoPageToken
+                    width:parent.width; quiet:true
+                    text:organizer.paged?"Review undo for this page":"Review undo for all files"
+                    onClicked:organizer.showScope("undoPage")
                 }
                 Btn {
                     visible:!organizer.confirmPage

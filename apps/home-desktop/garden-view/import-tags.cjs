@@ -62,7 +62,35 @@ async function inspect(
 
 // Store the decision and tag list in the SAME Crux metadata write. A lost
 // acknowledgement or restart cannot trigger another pass over this item.
-async function commit(db, batch, stamp, action, draft) {
+async function commit(db, batch, stamp, action, draft, allowed) {
+  if (action === 'undoPage') {
+    // One local API transaction. Never call a queued runtime method while
+    // inside execute. A failure on any member rolls the whole page back.
+    const items = batch.applied;
+    await db.execute(async ({ crux, fileContent }) => {
+      for (const item of items) {
+        check(allowed());
+        await fileContent.assertWorkspaceWritable(item.id);
+        const { meta } = await crux.findById(item.id);
+        check(
+          meta.importTags?.batch === stamp &&
+            meta.importTags.order === item.order &&
+            digest(meta.tags, meta.importTags.added) ===
+              digest(item.tags, item.added),
+        );
+        await crux.update(item.id, {
+          meta: {
+            ...meta,
+            tags: item.tags.filter((tag) => !item.added.includes(tag)),
+            importTags: { done: true },
+          },
+        });
+      }
+      check(allowed());
+    });
+    batch.applied = [];
+    return items.map(({ id }) => id);
+  }
   if (action === 'undo') {
     const item = batch.applied.pop();
     check(item);
@@ -70,7 +98,7 @@ async function commit(db, batch, stamp, action, draft) {
       tags: item.tags.filter((label) => !item.added.includes(label)),
       importTags: { done: true },
     });
-    return item.id;
+    return [item.id];
   }
   const item = batch.pending.shift();
   check(item);
@@ -89,9 +117,9 @@ async function commit(db, batch, stamp, action, draft) {
         after: digest(tags),
       },
     });
-    batch.applied.push({ ...item, order });
+    batch.applied.push({ ...item, tags, added: draft.labels, order });
   }
-  return item.id;
+  return [item.id];
 }
 
 // The native user sees the exact next filename before allowing inference.
@@ -102,7 +130,8 @@ function status({ pending, applied, revision, page, pages }, stamp) {
   // Page consent must never be interchangeable with a single-file choice.
   const batchToken = pending.length > 1 && randomUUID();
   const nextToken = next && randomUUID(),
-    undoToken = last && randomUUID();
+    undoToken = last && randomUUID(),
+    undoPageToken = applied.length > 1 && randomUUID();
   return {
     draft: {
       page,
@@ -115,6 +144,8 @@ function status({ pending, applied, revision, page, pages }, stamp) {
       nextVersion: next?.version,
       undoToken,
       undoId: last?.id,
+      undoPageToken,
+      undoScope: undoPageToken && digest(applied),
     },
     organization: {
       page,
@@ -126,6 +157,15 @@ function status({ pending, applied, revision, page, pages }, stamp) {
         ? { batchToken, filenames: pending.map((item) => item.title) }
         : {}),
       ...(last ? { undoToken, undoTitle: last.title } : {}),
+      ...(undoPageToken
+        ? {
+            undoPageToken,
+            undoItems: applied.map(({ title, added }) => ({
+              title,
+              labels: added,
+            })),
+          }
+        : {}),
       ...(next ? { nextToken, nextTitle: next.title } : {}),
     },
   };
@@ -139,6 +179,14 @@ function authorize(batch, prior, { stamp, token, action }) {
       batch.revision === prior.revision &&
       typeof token === 'string',
   );
+  if (action === 'undoPage') {
+    check(
+      token === prior.undoPageToken &&
+        batch.applied.length > 1 &&
+        digest(batch.applied) === prior.undoScope,
+    );
+    return;
+  }
   if (action === 'undo') {
     check(
       token === prior.undoToken && prior.undoId === batch.applied.at(-1)?.id,
@@ -235,6 +283,10 @@ async function organize(packet, { serial, owner, prior, propose, beginWrite }) {
     beginWrite();
     const revision = await owner.commit(batch, stamp, action, prior);
     batch.revision = revision;
+    // Apply changed the saved tags and version. Bind a new page undo to
+    // the committed originals rather than the pre-write preview.
+    if (action === 'apply' && !prior.rest?.length && batch.applied.length > 1)
+      return { ...status(await owner.inspect(packet), stamp), revision };
     const result = prior.rest?.length
       ? offer(batch, stamp, prior.rest)
       : status(batch, stamp);

@@ -737,3 +737,151 @@ test('unapproved proposals never replay after restart and edits retire outstandi
   assert.deepEqual(await s.tags(file), [manual]);
   assert.equal(s.streamChat.mock.callCount(), 5);
 });
+
+test('page undo discloses only unchanged Gyro additions and requires fresh page consent', async (t) => {
+  const { s, files, status, receipt } = await largeReview(t);
+  const targets = [];
+  for (const page of [0, 1, 1, 1]) {
+    const name = (await status(page)).nextTitle;
+    const item = files.find((f) => f.title === name);
+    targets.push(item);
+    await s.sync(item, [manual]);
+    const offer = await s.accept(receipt, 'preview', { page });
+    const shown = await s.accept(receipt, 'apply', {
+      page,
+      token: offer.token,
+    });
+    if (targets.length <= 2) assert.equal(shown.undoPageToken, undefined);
+    else assert.equal(shown.undoItems.length, targets.length - 1);
+  }
+  const [, edited, one, two] = targets;
+  const previous = await status(1);
+  assert.notEqual(previous.undoPageToken, previous.undoToken);
+  await s.reject(receipt, 'undoPage', { page: 1, token: previous.undoToken });
+  await s.reject(receipt, 'undo', {
+    page: 1,
+    token: (await status(1)).undoPageToken,
+  });
+  await s.reject(receipt, 'undoPage', {
+    page: 0,
+    token: (await status(1)).undoPageToken,
+  });
+  const before = await status(1);
+  await s.sync(edited, [manual, 'botany', 'mine']);
+  await s.reject(receipt, 'undoPage', { page: 1, token: before.undoPageToken });
+  const stale = await status(1);
+  s.setAccess('search');
+  await s.reject(receipt, 'undoPage', { page: 1, token: stale.undoPageToken });
+  s.setAccess('drafts');
+  await s.restart();
+  await s.choose();
+  await s.reject(receipt, 'undoPage', { page: 1, token: stale.undoPageToken });
+  const current = await status(1);
+  assert.deepEqual(
+    current.undoItems,
+    [one, two].map(({ title }) => ({ title, labels: ['botany'] })),
+  );
+  const undo = () =>
+    s.accept(receipt, 'undoPage', { page: 1, token: current.undoPageToken });
+  const done = await undo();
+  counts(done, 5, 0, false);
+  assert.equal(done.undoPageToken, undefined);
+  await s.reject(receipt, 'undoPage', {
+    page: 1,
+    token: current.undoPageToken,
+  });
+  for (const file of [one, two]) assert.deepEqual(await s.tags(file), [manual]);
+  assert.deepEqual((await s.tags(edited)).sort(), ['botany', 'mine', manual]);
+  assert.deepEqual(
+    (await s.search('botany')).sort(),
+    [targets[0].id, edited.id].sort(),
+  );
+  assert.equal(s.streamChat.mock.callCount(), 4);
+  assert.doesNotMatch(
+    JSON.stringify(await s.saveReceipt(receipt)),
+    /undoItems|botany|undoPageToken|Specimen/,
+  );
+  await s.restart();
+  await s.choose();
+  counts(await status(1), 5, 0, false);
+  counts(await status(0), 7, 1, true);
+});
+
+test('a failed second write rolls back every removal on the page', async (t) => {
+  const s = await session(t);
+  const files = await s.importFiles(['Pond.txt', 'Fern.txt']);
+  const receipt = await s.history();
+  await s.choose();
+  for (let i = 0; i < files.length; i++) {
+    const { token } = await s.accept(receipt, 'preview');
+    await s.accept(receipt, 'apply', { token });
+  }
+  const { DatabaseSync } = require('node:sqlite');
+  await s.restart((filename) => {
+    const db = new DatabaseSync(filename);
+    try {
+      db.exec(`CREATE TRIGGER refuse_undo BEFORE UPDATE OF meta ON cruxes
+        WHEN json_extract(OLD.meta,'$.importTags.order')=2
+        BEGIN SELECT RAISE(ABORT,'fixture rejects second removal'); END`);
+    } finally {
+      db.close();
+    }
+  });
+  await s.choose();
+  const { undoPageToken } = await s.accept(receipt, 'status');
+  assert.ok(undoPageToken);
+  await s.reject(receipt, 'undoPage', { token: undoPageToken });
+  for (const file of files) assert.deepEqual(await s.tags(file), ['botany']);
+  await s.restart((filename) => {
+    const db = new DatabaseSync(filename);
+    try {
+      db.exec('DROP TRIGGER refuse_undo');
+    } finally {
+      db.close();
+    }
+  });
+  await s.choose();
+  const status = await s.accept(receipt, 'status');
+  counts(status, 0, 2, true);
+  counts(
+    await s.accept(receipt, 'undoPage', { token: status.undoPageToken }),
+    0,
+    0,
+    false,
+  );
+  assert.deepEqual(await s.search('botany'), []);
+});
+
+test('a full page can be undone right after the last approval without requeueing any name', async (t) => {
+  const { s, receipt, status } = await largeReview(t);
+  const shown = await status(0);
+  let reply = await s.organize(receipt, 'previewPage', {
+    token: shown.batchToken,
+  });
+  for (const name of shown.filenames) {
+    assert.ifError(reply.error);
+    assert.equal(reply.organization.title, name);
+    assert.equal(reply.organization.undoPageToken, undefined);
+    reply = await s.organize(receipt, 'apply', {
+      token: reply.organization.token,
+    });
+  }
+  assert.ifError(reply.error);
+  const current = reply.organization;
+  counts(current, 0, 8, true);
+  assert.deepEqual(
+    current.undoItems.map((item) => item.title),
+    shown.filenames,
+  );
+  assert.equal((await s.search('botany')).length, 8);
+  const done = await s.accept(receipt, 'undoPage', {
+    token: current.undoPageToken,
+  });
+  counts(done, 0, 0, false);
+  assert.deepEqual(await s.search('botany'), []);
+  await s.restart();
+  await s.choose();
+  counts(await status(0), 0, 0, false);
+  counts(await status(1), 8, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 8);
+});

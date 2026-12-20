@@ -465,7 +465,12 @@ page you are viewing. Return to a page to continue reviewing it.
 3. Find the file by tag in Atlas. To undo an addition, reopen the transfer
    and check the last tagged filename. **Undo last tag addition** removes
    only that file’s unchanged additions. Later manual tag edits take priority.
-   Completed, skipped and undone decisions persist across restarts.
+4. When two or more files on the page qualify, choose **Review undo for
+   this page** (or **Review undo for all files** on a single page). Check
+   each filename and the exact tags to remove. **Keep tags** goes back.
+   Confirm the file count to remove all listed additions together. A failed
+   write leaves them all in place. Completed, skipped and undone decisions
+   persist across restarts.
 
 This first review is optional. It skips changed or inaccessible originals.
 If a review expires, reopen the transfer and check the displayed filename
@@ -480,8 +485,9 @@ For a disposable installed check, add `--review-import` to the
 two synthetic chat turns and one separate filename request. The test
 navigates the native transfer review, applies tags and undoes them.
 Use `--review-pages` to import nine files, navigate forward, back and
-preview eight names together, apply one, skip another and discard the
-rest. Then review Moonrise.png on page two, apply and undo with remote keys.
+preview eight names together, apply two, skip one and discard the rest.
+Use remote keys to keep both sets of tags, reopen the list and undo both.
+Then review Moonrise.png on page two, apply tags and undo that addition.
 
 ### Personal OneDrive on TV and desktop
 

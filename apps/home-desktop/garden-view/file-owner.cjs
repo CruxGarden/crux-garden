@@ -1008,17 +1008,22 @@ async function openFiles(
       },
       async commit(batch, stamp, action, draft) {
         requireOk(canOrganize() && batch.revision === revision);
-        const id = await require('./import-tags.cjs').commit(
+        const ids = await require('./import-tags.cjs').commit(
           db,
           batch,
           stamp,
           action,
           draft,
+          canOrganize,
         );
         if (action !== 'skip') {
           // A prior manual undo must not replace later additions silently.
           for (let i = undo.length - 1; i >= 0; i--)
-            if (undo[i].some((cmd) => cmd.op === 'syncTags' && cmd.id === id))
+            if (
+              undo[i].some(
+                (cmd) => cmd.op === 'syncTags' && ids.includes(cmd.id),
+              )
+            )
               undo.splice(i, 1);
           redo.length = 0;
         }
@@ -1027,7 +1032,10 @@ async function openFiles(
           if (
             indexed &&
             !(await indexed
-              .update([{ op: 'syncTags', id }], id)
+              .update(
+                ids.map((id) => ({ op: 'syncTags', id })),
+                ids[0],
+              )
               .catch(() => false))
           )
             indexed = undefined;

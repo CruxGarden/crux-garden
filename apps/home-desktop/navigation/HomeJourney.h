@@ -333,10 +333,26 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 if (!moveFocus("applyImportTags",Qt::Key_Down) || !select("skipImportTags") ||
                     !wait([&] {return control("importTagTitle") &&
                         control("importTagTitle")->property("text")=="Fern-3.png";}) ||
+                    !select("applyImportTags") || !wait([&] {return control("importTagTitle") &&
+                        control("importTagTitle")->property("text")=="Fern-4.png";}) ||
                     !moveFocus("applyImportTags",Qt::Key_Down) || !moveFocus("skipImportTags",Qt::Key_Down) ||
-                    !select("discardImportPreview") || !onPage("1 of 2") || !control("undoImportTags") ||
+                    !select("discardImportPreview") || !onPage("1 of 2") || !control("undoImportTags")) return 236;
+                const auto reviewUndo=[&] {
+                    return moveFocus("suggestImportTags",Qt::Key_Down) &&
+                        moveFocus("reviewImportPage",Qt::Key_Down) &&
+                        moveFocus("skipImportTags",Qt::Key_Down) &&
+                        moveFocus("undoImportTags",Qt::Key_Down) && select("reviewUndoPage") &&
+                        wait([&]{return control("confirmUndoPage") &&
+                            control("confirmUndoPage")->property("text")=="Undo on 2 files";});
+                };
+                if (!reviewUndo() || !select("singleImportReview") || !onPage("1 of 2") ||
+                    !reviewUndo()) return 236;
+                capture("UndoPage.png",25);
+                if (!moveFocus("singleImportReview",Qt::Key_Down) || !select("confirmUndoPage") ||
+                    !onPage("1 of 2") || control("reviewUndoPage") || control("undoImportTags") ||
                     !moveFocus("suggestImportTags") || !select("nextImportPage") || !onPage("2 of 2")) return 236;
                 qInfo() << "Page consent, local preview, individual apply, skip and discard passed";
+                qInfo() << "Kept tags, then confirmed atomic page undo with remote input";
             }
             if (control("nextImportTitle")->property("text")!="Moonrise.png") return 236;
             capture("Organize.png",25);
