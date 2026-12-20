@@ -352,6 +352,25 @@ Home accepts up to eight file references with simple names and a single supporte
 
 For an offline rehearsal, run `python3 /absolute/path/to/apps/home-desktop/tests/local-chat.py "/absolute/path/to/executable" --lmstudio --reply-files --screenshots` in an empty disposable directory with port 1234 free. The synthetic chat supplies one answer. The installed application saves and exports `Crux Garden.pdf` and `Crux Garden.pptx`. Never reuse an occupied model endpoint.
 
+### Test a TV remote
+
+For the G20S Pro Plus trial, plug the supplied 2.4 GHz receiver into the
+computer. Start with the air mouse off. Verify arrows move focus, OK opens
+the selection and Back returns to it in Atlas and Files. Check that the
+first press after idle only wakes Home. Then try pointer mode and clicks.
+Record which buttons the desktop or TV session intercepts before considering
+a device mapping. Avoid testing Power until the session is safe to shut down.
+
+With audio or video open, check Play/Pause and, where present, separate
+Play, Pause and Stop buttons. Stop should leave the reader open. Left and
+Right seek ten seconds on seekable files. Check Back restores the selection.
+
+Voice is unverified. On a Linux test desktop compare the audio input list
+before and after plugging in the receiver and while holding the mic button.
+Check the input meter locally and verify release stops capture before any
+Gyro integration. A voice key alone does not establish a usable microphone.
+Do not enable background listening.
+
 ### Opening media
 
 In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten seconds either way or go **Back** to the shelf. Playback stays inside Home. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
@@ -478,7 +497,7 @@ again. The latest 100 receipts are retained. Older receipts from before
 this feature, stopped transfers and web uploads have no review control.
 If Home cannot save its optional review index, the copy still completes.
 Saved receipt JSON omits the private file bindings.
-There is no automatic rule, file move or cloud model call.
+This review never moves files or calls a cloud model.
 
 For a disposable installed check, add `--review-import` to the
 [local chat fixture](#local-gyro-chat). It uses a generated Moonrise.png,
@@ -488,6 +507,27 @@ Use `--review-pages` to import nine files, navigate forward, back and
 preview eight names together, apply two, skip one and discard the rest.
 Use remote keys to keep both sets of tags, reopen the list and undo both.
 Then review Moonrise.png on page two, apply tags and undo that addition.
+
+### Suggest tags for future OneDrive imports
+
+Available only in builds with the experimental personal OneDrive source.
+The default is off. Connect a local model and allow **Search and drafts**
+in Files. Approve an import from the **Crux Garden** folder in OneDrive.
+
+1. In **Migrate → Transfer history**, open **Organize with Gyro** for
+   the verified copy. Choose **Suggest tags** and review the sample.
+2. Choose **Future OneDrive imports**. Check the account code, the folder
+   and the local model before choosing **Suggest on future imports**.
+3. After a new approved import, open **Organize with Gyro** for that copy.
+   An eligible page sends up to eight new filenames to that local model,
+   one at a time. Review each suggestion before adding tags.
+4. Choose **Stop tag suggestions** in Migrate to forget the rule, even
+   offline with AI Off. Existing tags remain editable.
+
+Only direct files count. The rule starts with the next transfer. It never
+schedules a download or sends file contents. After restart, reconnect the
+same source and model and verify the folder again. Cancelled or failed
+pages require a manual retry. Changes and conflicts stay under manual review.
 
 ### Personal OneDrive on TV and desktop
 

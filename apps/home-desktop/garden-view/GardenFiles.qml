@@ -517,6 +517,7 @@ Item {
         apply(driveWaiting || driveConnected ? "disconnectDrive":"connectDrive",0,null)
     }
     readonly property bool reviewingDrive:job?.cloud?.provider==="Google Drive"
+    property var oneDriveRule:null
     property string oneDriveState:""
     property bool oneDriveConnected:false
     property var oneDrivePrompt:null
@@ -663,7 +664,7 @@ Item {
         const interrupted=(busy || importing) && revision!==""
         const retained=keepInterruptedNote()
         if (host.expanded) host.showCrux(false)
-        oneDrivePrompt=null; oneDriveState=""; oneDriveConnected=false
+        oneDrivePrompt=null; oneDriveRule=null; oneDriveState=""; oneDriveConnected=false
         offline=true; busy=false; importOp=""; pausing=false
         if (retained) sheet.close()
         canUndo=false; canRedo=false
@@ -1038,6 +1039,7 @@ Item {
             ui.watchedFolder=reply.watch || null
             ui.driveConnected=!!reply.driveConnected
             ui.driveState=reply.driveState || ""
+            ui.oneDriveRule=reply.oneDriveRule ?? null
             ui.oneDriveState=reply.oneDriveState || ""
             ui.oneDriveConnected=!!reply.oneDriveConnected
             // Only the native read and connect replies carry the code. Other
@@ -1185,6 +1187,7 @@ Item {
                 return
             }
             if (["cloudCheck","discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive","connectOneDrive","disconnectOneDrive"].includes(ui.command)) return
+            if (ui.command==="forgetOneDriveRule") {ui.toast("OneDrive tag suggestions stopped. Your tags stay in Atlas.");return}
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
             // Tag changes advance the shelf revision. Keep the receipt in
             // place while refreshing Files after returning from Organize.
@@ -2504,6 +2507,19 @@ Item {
                                 onClicked:{sheet.close(); ui.showTransfer(0)}
                             }
                         }
+                        Ink {
+                            visible:!!ui.oneDriveRule && historyLinks.visible
+                            width:parent.width; wrapMode:Text.Wrap
+                            text:"OneDrive "+(ui.oneDriveRule?.account ?? "")+" · Crux Garden"
+                            color:ui.theme.secondary
+                        }
+                        Btn {
+                            objectName:"forgetOneDriveRule"
+                            visible:!!ui.oneDriveRule && historyLinks.visible
+                            enabled:!ui.busy && !ui.offline
+                            text:"Stop tag suggestions"; width:parent.width
+                            onClicked:ui.apply("forgetOneDriveRule",0,ui.oneDriveRule.revision)
+                        }
                         // Keep status above the fold when both accounts have actions.
                         Ink {
                             visible:sheet.cloudOptions && (!!ui.dropboxState || !!ui.driveState)
@@ -2621,8 +2637,9 @@ Item {
                 property string pageAction:""
                 readonly property bool confirmPage:pageAction!==""
                 readonly property bool removing:pageAction==="undoPage"
+                readonly property bool savingRule:pageAction==="saveRule"
                 readonly property bool paged:pageCount>1
-                readonly property bool preview:!!result?.token
+                readonly property bool preview:!confirmPage && !!result?.token
                 visible:shown && !!ui.activity
                 width:review.availableWidth; spacing:12
 
@@ -2663,12 +2680,17 @@ Item {
                     const bottom=button.mapToItem(reviewBody,0,button.height).y
                     review.contentItem.contentY=Math.max(0,bottom-review.contentItem.height)
                 }
+                function openPage(index) {
+                    request(ui.oneDriveRule && ui.activity?.receipt?.source==="OneDrive" ? "openPage" : "status",index)
+                }
                 function request(next,index=currentPage) {
                     if (pending || ui.busy || ui.offline || ui.activity?.organizable!==true) return
-                    if (index<0 || index>=pageCount || (next!=="status" && index!==currentPage)) return
+                    const opening=next==="status" || next==="openPage"
+                    if (index<0 || index>=pageCount || (!opening && index!==currentPage)) return
                     const fields={index:ui.activity.index,stamp:ui.activity.stamp,action:next,page:index,confirm:true}
-                    if (next!=="status") {
-                        fields.token=next==="previewPage" ? result?.batchToken :
+                    if (!opening) {
+                        fields.token=next==="saveRule" ? result?.ruleToken :
+                            next==="previewPage" ? result?.batchToken :
                             next==="undoPage" ? result?.undoPageToken :
                             next==="undo"?result?.undoToken:preview?result.token:result?.nextToken
                         if (!fields.token) return
@@ -2695,7 +2717,11 @@ Item {
                         result=packet.organization
                         currentPage=result.page
                         pageCount=result.pages
-                        if (action==="apply") feedback="Tags added to this file."
+                        if (result.savedRule) {
+                            ui.oneDriveRule=result.savedRule
+                            feedback="Saved for new OneDrive imports. Review this file separately."
+                        } else if (result.byRule) feedback="OneDrive suggestions · Review each file before adding tags."
+                        else if (action==="apply") feedback="Tags added to this file."
                         else if (action==="skip") feedback="File skipped."
                         else if (action==="undoPage") feedback="Removed the listed tags. Your other tags are unchanged."
                         else if (action==="undo") feedback="Last tag addition undone."
@@ -2710,7 +2736,7 @@ Item {
                         id:previousImportPage; objectName:"previousImportPage"
                         text:parent.width<290?"Prev":"Previous"; hint:"Previous page"
                         enabled:organizer.currentPage>0; quiet:!enabled
-                        onClicked:organizer.request("status",organizer.currentPage-1)
+                        onClicked:organizer.openPage(organizer.currentPage-1)
                     }
                     Ink {
                         objectName:"importPagePosition"
@@ -2723,7 +2749,7 @@ Item {
                         id:nextImportPage; objectName:"nextImportPage"
                         text:"Next"; hint:"Next page"; width:previousImportPage.width
                         enabled:organizer.currentPage+1<organizer.pageCount; quiet:!enabled
-                        onClicked:organizer.request("status",organizer.currentPage+1)
+                        onClicked:organizer.openPage(organizer.currentPage+1)
                     }
                 }
                 Ink {
@@ -2745,6 +2771,7 @@ Item {
                     width:parent.width; wrapMode:Text.Wrap; visible:!!text
                     text:organizer.pending ? (organizer.action==="preview"?"Suggesting tags for one file…":
                         organizer.action==="previewPage"?"Suggesting tags for the selected filenames…":
+                        organizer.action==="openPage"?"Checking for new OneDrive filenames…":
                         organizer.action==="status"?"Checking this batch…":"Updating this batch…") : organizer.feedback
                 }
                 Rectangle {
@@ -2766,17 +2793,34 @@ Item {
                 Btn {
                     id:singleReview; objectName:"singleImportReview"
                     visible:organizer.confirmPage; width:parent.width; quiet:true
-                    text:organizer.removing?"Keep tags":"Back to individual review"
+                    text:organizer.savingRule?"Back to this file":organizer.removing?"Keep tags":"Back to individual review"
                     onClicked:organizer.showScope("")
                 }
                 Ink {
                     visible:organizer.confirmPage; width:parent.width; wrapMode:Text.Wrap
-                    text:organizer.removing ?
+                    text:organizer.savingRule ?
+                        "When you open Organize with Gyro on future imports, send up to eight new filenames per page to this local model. You approve every tag change. Stop suggestions in Migrate at any time." :
+                        organizer.removing ?
                         "Remove only these tags added by Gyro? Files you retagged are left alone." :
                         "Send only these filenames to your local model. Review each suggestion before adding tags."
                 }
                 Rectangle {
-                    visible:organizer.confirmPage; width:parent.width; height:scopeNames.implicitHeight+28
+                    visible:organizer.savingRule; width:parent.width; height:ruleDetails.implicitHeight+28
+                    radius:ui.theme.radius; color:ui.theme.well
+                    Ink {
+                        id:ruleDetails; x:14; y:14; width:parent.width-28; wrapMode:Text.WrapAnywhere
+                        text:"OneDrive account "+(organizer.result?.ruleAccount ?? "")+"\nCrux Garden · Direct files only\n"+
+                            (organizer.result?.ruleProvider==="lmstudio"?"LM Studio":"Ollama")+" · "+(organizer.result?.ruleModel ?? "")
+                    }
+                }
+                Btn {
+                    objectName:"saveImportRule"
+                    visible:organizer.savingRule; width:parent.width
+                    text:"Suggest on future imports"
+                    onClicked:organizer.request("saveRule")
+                }
+                Rectangle {
+                    visible:organizer.confirmPage && !organizer.savingRule; width:parent.width; height:scopeNames.implicitHeight+28
                     radius:ui.theme.radius; color:ui.theme.well
                     Column {
                         id:scopeNames; x:14; y:14; width:parent.width-28; spacing:8
@@ -2794,7 +2838,7 @@ Item {
                 }
                 Btn {
                     objectName:organizer.removing?"confirmUndoPage":"confirmImportPage"
-                    visible:organizer.confirmPage; width:parent.width
+                    visible:organizer.confirmPage && !organizer.savingRule; width:parent.width
                     text:organizer.removing ? "Undo on "+(organizer.result?.undoItems?.length ?? 0)+" files" :
                         "Suggest tags for "+(organizer.result?.remaining ?? 0)+" files"
                     onClicked:organizer.request(organizer.pageAction)
@@ -2822,6 +2866,13 @@ Item {
                     id:skip; objectName:"skipImportTags"
                     visible:!organizer.confirmPage && (organizer.preview || !!organizer.result?.nextToken); width:parent.width; text:"Skip this file"
                     onClicked:organizer.request("skip")
+                }
+                Btn {
+                    objectName:"reviewImportRule"; service:"onedrive"
+                    visible:organizer.preview && !!organizer.result?.ruleToken
+                    width:parent.width; quiet:true
+                    text:"Future OneDrive imports"
+                    onClicked:organizer.showScope("saveRule")
                 }
                 Btn {
                     objectName:"discardImportPreview"
@@ -2870,12 +2921,17 @@ Item {
                         Qt.formatDateTime(new Date(activityBody.entry.time), "MMM d, yyyy   h:mm ap") :
                         "No transfers yet. Your latest 100 batches will appear here."
                 }
+                Ink {
+                    visible:organizeImport.visible && !!ui.oneDriveRule && activityBody.entry?.source==="OneDrive"
+                    width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    text:"Opening a new page can send up to eight filenames to your chosen local model for OneDrive "+(ui.oneDriveRule?.account ?? "")+"."
+                }
                 Btn {
                     id:organizeImport; objectName:"organizeImport"
                     visible:ui.activity?.organizable===true && !ui.copyCheck && !ui.checkingCopies
                     width:parent.width; enabled:!ui.busy && !ui.offline
                     text:"Organize with Gyro"
-                    onClicked:organizer.request("status",0)
+                    onClicked:organizer.openPage(0)
                 }
                 Btn {
                     id:checkCopies; objectName:"checkCopies"

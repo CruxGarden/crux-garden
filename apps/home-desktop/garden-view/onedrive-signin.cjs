@@ -226,6 +226,9 @@ async function connect({ request, now }, control, { token, expiry }) {
     }
   }
   return {
+    get sessionSignal() {
+      return signal;
+    },
     get closed() {
       return closed();
     },

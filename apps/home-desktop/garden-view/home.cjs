@@ -323,6 +323,10 @@ async function startHome(
   function request(msg, signal, rechecking) {
     const task = async () => {
       const reply = await owner.request(msg, signal, rechecking);
+      if (!msg.browser && reply.rows && owner.profile) {
+        const saved = owner.imports.rule.summary();
+        if (saved) reply.oneDriveRule = saved;
+      }
       // The short-lived code is only for the private native command pipe.
       // HTTP, paired clients, topic history and callbacks never receive it.
       if (

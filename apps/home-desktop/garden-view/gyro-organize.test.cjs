@@ -145,6 +145,7 @@ async function session(t, oneDriveSignIn) {
   }
   return {
     read,
+    nativePacket: (packet) => home.request(packet),
     request,
     restart,
     choose,
@@ -884,4 +885,255 @@ test('a full page can be undone right after the last approval without requeueing
   counts(await status(0), 0, 0, false);
   counts(await status(1), 8, 0, false);
   assert.equal(s.streamChat.mock.callCount(), 8);
+});
+
+async function ruleTrial(t) {
+  const { state, config } = fixture();
+  const s = await session(t, config);
+  async function connect() {
+    await s.request('connectOneDrive');
+    for (let i = 0; i < 100 && !(await s.read()).oneDriveConnected; i++)
+      await new Promise((r) => setTimeout(r, 2));
+    assert.equal((await s.read()).oneDriveConnected, true);
+  }
+  async function copy() {
+    const { migration: job } = await s.request('inspect', {
+      folder: 'onedrive',
+    });
+    await s.request('migrate', {
+      approve: job.cloud.review,
+      downloadBytes: job.bytes,
+      deferExports: job.cloud.blocked,
+      reviewNew: job.cloud.reviewNew,
+      keepLocal: true,
+    });
+    return s.history();
+  }
+  await connect();
+  const initial = await copy();
+  await s.choose();
+  const sample = await s.accept(initial, 'preview');
+  assert.ok(sample.ruleToken);
+  assert.notEqual(sample.ruleToken, sample.token);
+  assert.equal(sample.ruleModel, model);
+  assert.equal(sample.ruleProvider, provider);
+  assert.match(sample.ruleAccount, /^[A-F0-9]{8}$/);
+  const enable = async () => {
+    const shown = await s.organize(initial, 'saveRule', {
+      token: sample.ruleToken,
+    });
+    assert.ifError(shown.error);
+    const result = shown.organization;
+    assert.equal(result.title, 'Fern.txt');
+    assert.ok(result.savedRule);
+    assert.notEqual(result.token, sample.token);
+    return result;
+  };
+  return { s, state, connect, copy, initial, sample, enable };
+}
+
+test('OneDrive rule is a separate choice after a preview and never backfills old receipts', async (t) => {
+  const { s, initial, sample } = await ruleTrial(t);
+  await s.reject(initial, 'saveRule', { token: sample.token });
+  assert.equal((await s.read()).oneDriveRule, undefined);
+  await s.reject(initial, 'saveRule', { token: sample.ruleToken });
+  const second = await s.accept(initial, 'preview');
+  const response = await s.organize(initial, 'saveRule', {
+    token: second.ruleToken,
+  });
+  assert.ifError(response.error);
+  await s.reject(initial, 'saveRule', { token: second.ruleToken });
+  const old = await s.accept(initial, 'openPage');
+  counts(old, 1, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 2);
+});
+
+test('OneDrive rule waits for a later verified copy, a local model and foreground review, survives restart and never auto-applies', async (t) => {
+  const { s, state, connect, copy, initial, enable } = await ruleTrial(t);
+  const saved = await enable();
+  await s.accept(initial, 'skip', { token: saved.token });
+  const pref = (await s.read()).oneDriveRule;
+  assert.ok(pref?.revision);
+  await s.restart();
+  assert.deepEqual((await s.read()).oneDriveRule, pref);
+  await connect();
+  state.extra = Buffer.from('A second flower.');
+  const later = await copy();
+  const file = (await s.read()).rows.find((f) => f.title === 'Iris.txt');
+  assert.ok(file);
+  await s.reject(later, 'openPage');
+  await s.choose();
+  const requests = state.requests.length;
+  counts(await s.accept(later, 'status'), 1, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  const review = await s.organize(later, 'openPage');
+  assert.ifError(review.error);
+  assert.equal(review.organization.title, 'Iris.txt');
+  assert.equal(review.organization.byRule, true);
+  assert.deepEqual(await s.tags(file), []);
+  assert.equal(state.requests.length, requests);
+  assert.equal(s.streamChat.mock.callCount(), 2);
+  await s.accept(later, 'apply', { token: review.organization.token });
+  assert.deepEqual(await s.tags(file), ['botany']);
+  assert.doesNotMatch(
+    JSON.stringify(await s.saveReceipt(later)),
+    /test-user|rule|Iris|botany|ollama|folder-1|sourceId/i,
+  );
+  assert.equal((await copy()).receipt.verified, 0);
+  assert.equal(state.downloads, 2);
+});
+
+test('a replaced OneDrive folder and a different account never inherit rule access', async (t) => {
+  for (const key of ['folder', 'user']) {
+    const { s, state, connect, copy, enable } = await ruleTrial(t);
+    await enable();
+    await s.request('disconnectOneDrive');
+    state[key] += '-other';
+    await connect();
+    const other = await copy();
+    counts(await s.accept(other, 'openPage'), 1, 0, false);
+    assert.equal(s.streamChat.mock.callCount(), 1);
+  }
+});
+
+test('revocation aborts pending OneDrive suggestions, rejects late replies and works offline with AI off', async (t) => {
+  const { s, state, copy, enable } = await ruleTrial(t);
+  await enable();
+  const pref = (await s.read()).oneDriveRule;
+  state.extra = Buffer.from('New');
+  const later = await copy();
+  let entered;
+  const start = new Promise((resolve) => {
+    entered = resolve;
+  });
+  let finish;
+  s.streamChat.mock.mockImplementationOnce(
+    ({ signal }) =>
+      new Promise((resolve) => {
+        finish = () => resolve('["late"]');
+        entered(signal);
+      }),
+  );
+  const pending = s.organize(later, 'openPage');
+  const signal = await start;
+  await s.request('forgetOneDriveRule', pref.revision);
+  assert.ok(signal.aborted);
+  finish();
+  assert.ok((await pending).error);
+  await s.restart();
+  assert.equal((await s.read()).oneDriveRule, undefined);
+  assert.deepEqual(await s.search('late'), []);
+  const offline = await ruleTrial(t);
+  const { savedRule } = await offline.enable();
+  await offline.s.restart();
+  offline.s.setAccess('off');
+  const requests = offline.state.requests.length;
+  await offline.s.request('forgetOneDriveRule', savedRule.revision);
+  assert.equal((await offline.s.read()).oneDriveRule, undefined);
+  assert.equal(offline.state.requests.length, requests);
+});
+
+test('a rule cannot send changed versions, manually tagged originals or files under a different model connection', async (t) => {
+  const { s, state, copy, enable } = await ruleTrial(t);
+  await enable();
+  state.bytes = Buffer.from('Different edition.');
+  const changed = await copy();
+  counts(await s.accept(changed, 'openPage'), 1, 0, false);
+  state.extra = Buffer.from('New file');
+  const later = await copy();
+  const fresh = (await s.read()).rows.find((f) => f.title === 'Iris.txt');
+  assert.ok(fresh);
+  await s.chat({ op: 'models', provider: 'lmstudio' });
+  const result = await s.chat({ op: 'connect', provider: 'lmstudio', model });
+  assert.equal(result.connected, true);
+  counts(await s.accept(later, 'openPage'), 1, 0, false);
+  await s.choose();
+  await s.sync(fresh, [manual]);
+  counts(await s.accept(later, 'openPage'), 1, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  assert.deepEqual(await s.tags(fresh), [manual]);
+});
+
+test('a failed suggestion stays manual after restart and reconnection', async (t) => {
+  const { s, state, connect, copy, enable } = await ruleTrial(t);
+  await enable();
+  state.extra = Buffer.from('Manual recovery');
+  const later = await copy();
+  s.streamChat.mock.mockImplementationOnce(async () => {
+    throw Error('Model offline');
+  });
+  await s.reject(later, 'openPage');
+  counts(await s.accept(later, 'openPage'), 1, 0, false);
+  await s.restart();
+  await s.choose();
+  await connect();
+  await copy();
+  const run = async (action, extra = {}) =>
+    s.organize(later, action, { index: 1, ...extra });
+  const manualPage = await run('openPage');
+  assert.ifError(manualPage.error);
+  counts(manualPage.organization, 1, 0, false);
+  assert.equal(s.streamChat.mock.callCount(), 2);
+  const preview = await run('preview', {
+    token: manualPage.organization.nextToken,
+  });
+  assert.ifError(preview.error);
+  assert.equal(preview.organization.title, 'Iris.txt');
+  assert.equal(s.streamChat.mock.callCount(), 3);
+});
+
+test('an outstanding OneDrive offer is invalidated by revocation or disconnect', async (t) => {
+  for (const disconnect of [false, true]) {
+    const { s, state, copy, enable } = await ruleTrial(t);
+    const { savedRule } = await enable();
+    state.extra = Buffer.from('A new original');
+    const later = await copy();
+    const { organization } = await s.organize(later, 'openPage');
+    assert.ok(organization.byRule);
+    if (disconnect) await s.request('disconnectOneDrive');
+    else await s.request('forgetOneDriveRule', savedRule.revision);
+    await s.reject(later, 'apply', { token: organization.token });
+    assert.deepEqual(await s.search('botany'), []);
+    assert.equal(s.streamChat.mock.callCount(), 2);
+  }
+});
+
+test('browser calls and stale stop controls cannot read or revoke the private preference', async (t) => {
+  const { s, enable } = await ruleTrial(t);
+  const { savedRule } = await enable();
+  const { rows, revision } = await s.read();
+  const stop = {
+    op: 'forgetOneDriveRule',
+    windowed: true,
+    id: rows[0].id,
+    revision,
+    value: savedRule.revision,
+  };
+  const web = await s.nativePacket({
+    op: 'read',
+    windowed: true,
+    browser: true,
+  });
+  assert.equal(web.oneDriveRule, undefined);
+  assert.ok((await s.nativePacket({ ...stop, browser: true })).error);
+  assert.ok((await s.nativePacket({ ...stop, value: 'old' })).error);
+  assert.deepEqual((await s.read()).oneDriveRule, savedRule);
+});
+
+test('an interrupted automatic preview stays manual and an expired connection cannot apply a late result', async (t) => {
+  for (const expired of [true, false]) {
+    const { s, state, copy, enable } = await ruleTrial(t);
+    await enable();
+    state.extra = Buffer.from('Sky');
+    const later = await copy();
+    s.streamChat.mock.mockImplementationOnce(async () => {
+      if (expired) state.offset = 3600 * 1000;
+      else await s.chat({ op: 'cancel', target: 67 });
+      return '["late"]';
+    });
+    await s.reject(later, 'openPage', { id: 67 });
+    counts(await s.accept(later, 'openPage'), 1, 0, false);
+    assert.equal(s.streamChat.mock.callCount(), 2);
+    assert.deepEqual(await s.search('late'), []);
+  }
 });

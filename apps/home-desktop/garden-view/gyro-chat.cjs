@@ -400,18 +400,22 @@ function chatSession(
             serial,
             owner: imports,
             prior: priorDraft,
+            localModel: {
+              provider: selection.provider,
+              model: selection.model,
+            },
             beginWrite() {
               valid(job);
               job.committing = true;
             },
-            propose: async (title) => {
+            propose: async (title, guard) => {
               valid(job);
               return require('./gyro-tags.cjs').suggestTags(
                 {
                   title,
                   provider: selection.provider,
                   model: selection.model,
-                  signal,
+                  signal: guard ? AbortSignal.any([signal, guard]) : signal,
                 },
                 transport,
               );

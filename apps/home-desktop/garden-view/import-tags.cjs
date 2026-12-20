@@ -17,6 +17,9 @@ async function inspect(
 ) {
   const report = await history(db, scope, index, true, page);
   check(report.stamp === stamp && report.candidates.length);
+  const source =
+    report.origin?.provider === 'onedrive' ? report.origin.source : undefined;
+  let newOnly = !!source && report.receipt.conflicts === 0;
   const pending = [],
     applied = [];
   for (const { id, fingerprint } of report.candidates) {
@@ -41,8 +44,21 @@ async function inspect(
     );
     if (entry?.fingerprint !== files.sha256) continue;
     const item = { id, version, title: row.title, tags };
-    if (!importTags) pending.push(item);
-    else if (
+    if (!importTags) {
+      pending.push(item);
+      const incoming = files.incoming;
+      if (
+        !incoming ||
+        incoming.source !== source ||
+        incoming.previous ||
+        incoming.local !== id ||
+        incoming.parent !== row.parent ||
+        incoming.title !== row.title ||
+        incoming.representation !== 'original' ||
+        tags.length
+      )
+        newOnly = false;
+    } else if (
       importTags.batch === stamp &&
       importTags.after === digest(tags) &&
       Array.isArray(importTags.added) &&
@@ -57,7 +73,15 @@ async function inspect(
     }
   }
   applied.sort((a, b) => a.order - b.order);
-  return { pending, applied, page, pages: report.pages };
+  return {
+    pending,
+    applied,
+    page,
+    pages: report.pages,
+    job: report.job,
+    source,
+    newOnly,
+  };
 }
 
 // Store the decision and tag list in the SAME Crux metadata write. A lost
@@ -207,6 +231,7 @@ function authorize(batch, prior, { stamp, token, action }) {
   } else if (action === 'preview') check(token === prior.nextToken);
   else if (action === 'skip')
     check(token === prior.nextToken || token === prior.token);
+  else if (action === 'saveRule') check(token === prior.choice?.token);
   else check(action === 'apply' && token === prior.token);
   if (prior.rest?.length)
     check(
@@ -220,7 +245,7 @@ function authorize(batch, prior, { stamp, token, action }) {
 
 // Only the next decision leaves the owner. A remaining suggestion can be
 // shown only as the same queue advances through a confirmed Apply or Skip.
-function offer(batch, stamp, queue) {
+function offer(batch, stamp, queue, grant) {
   const [current, ...rest] = queue;
   const item = batch.pending[0];
   check(item && current.id === item.id && current.version === item.version);
@@ -234,6 +259,7 @@ function offer(batch, stamp, queue) {
       nextVersion: item.version,
       revision: batch.revision,
       labels: current.labels,
+      grant,
       rest,
     },
     organization: {
@@ -243,6 +269,7 @@ function offer(batch, stamp, queue) {
       applied: batch.applied.length,
       canUndo: false,
       title: item.title,
+      ...(grant ? { byRule: true } : {}),
       labels: current.labels,
       token,
     },
@@ -251,36 +278,83 @@ function offer(batch, stamp, queue) {
 
 // All owner reads/writes are serialized. Release the queue during inference
 // and repeat the checks before showing anything or accepting a decision.
-async function organize(packet, { serial, owner, prior, propose, beginWrite }) {
+async function organize(
+  packet,
+  { serial, owner, prior, propose, beginWrite, localModel },
+) {
+  const model = digest(localModel.provider, localModel.model);
+  const rule = owner.rule;
   const { action, stamp } = packet;
   check(packet.confirm === true && typeof stamp === 'string');
   if (action === 'status')
     return serial(async () => status(await owner.inspect(packet), stamp));
-  if (action === 'preview' || action === 'previewPage') {
-    const inspectApproved = () =>
+  if (
+    action === 'preview' ||
+    action === 'previewPage' ||
+    action === 'openPage'
+  ) {
+    let approved = prior,
+      grant;
+    const inspectApproved = (initial = false) =>
       serial(async () => {
         const batch = await owner.inspect(packet);
-        authorize(batch, prior, packet);
+        if (action === 'openPage') {
+          if (initial) {
+            grant = await rule.claim(batch, model);
+            if (!grant) return batch;
+            approved = {
+              revision: batch.revision,
+              scope: digest(batch.pending),
+            };
+          }
+          check(
+            rule.valid(batch, model, grant) &&
+              batch.revision === approved.revision &&
+              digest(batch.pending) === approved.scope,
+          );
+        } else authorize(batch, approved, packet);
         return batch;
       });
-    let batch = await inspectApproved();
+    let batch = await inspectApproved(true);
+    if (action === 'openPage' && !grant) return status(batch, stamp);
     const count = action === 'preview' ? 1 : batch.pending.length;
     const queue = [];
     for (let index = 0; index < count; index++) {
       const { id, version, title, tags } = batch.pending[index];
-      const labels = (await propose(title)).filter(
+      const labels = (await propose(title, grant?.pin.signal)).filter(
         (tag) => !tags.includes(tag),
       );
       queue.push({ id, version, labels });
       // Re-check before sending the next name, even on the same page.
       batch = await inspectApproved();
     }
-    return offer(batch, stamp, queue);
+    const result = offer(batch, stamp, queue, grant);
+    const choice = !grant && rule.sample(batch, model);
+    if (choice) {
+      result.draft.choice = choice;
+      Object.assign(result.organization, {
+        ruleAccount: choice.pin.account,
+        ruleModel: localModel.model,
+        ruleProvider: localModel.provider,
+        ruleToken: choice.token,
+      });
+    }
+    return result;
   }
   return serial(async () => {
     const batch = await owner.inspect(packet);
     authorize(batch, prior, packet);
+    if (prior.grant) check(rule.valid(batch, model, prior.grant));
     beginWrite();
+    if (action === 'saveRule') {
+      const savedRule = await rule.save(batch, model, prior.choice);
+      const result = offer(batch, stamp, [
+        { id: prior.nextId, version: prior.nextVersion, labels: prior.labels },
+        ...prior.rest,
+      ]);
+      result.organization.savedRule = savedRule;
+      return result;
+    }
     const revision = await owner.commit(batch, stamp, action, prior);
     batch.revision = revision;
     // Apply changed the saved tags and version. Bind a new page undo to
@@ -288,7 +362,7 @@ async function organize(packet, { serial, owner, prior, propose, beginWrite }) {
     if (action === 'apply' && !prior.rest?.length && batch.applied.length > 1)
       return { ...status(await owner.inspect(packet), stamp), revision };
     const result = prior.rest?.length
-      ? offer(batch, stamp, prior.rest)
+      ? offer(batch, stamp, prior.rest, prior.grant)
       : status(batch, stamp);
     return { ...result, revision };
   });

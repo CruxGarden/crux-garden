@@ -990,7 +990,15 @@ async function openFiles(
       !pending &&
       !staged &&
       visibleUntil === undefined;
+    const rule = require('./import-rule.cjs').importRule({
+      db,
+      scope,
+      settings,
+      connection: oneDriveConnection,
+      allowed: canOrganize,
+    });
     const imports = {
+      rule,
       async inspect(packet) {
         requireOk(canOrganize());
         const batch = await require('./import-tags.cjs').inspect(
@@ -1449,6 +1457,11 @@ async function openFiles(
             'Draft unavailable. Check access to the original note or folder.',
           );
         }
+        if (msg.op === 'forgetOneDriveRule') {
+          requireOk(profile && !msg.browser && msg.id === root);
+          await rule.forget(msg.value);
+          return answer(root);
+        }
         if (msg.op === 'cloudCheck') {
           const provider = msg.value?.provider;
           requireOk(
@@ -1484,6 +1497,7 @@ async function openFiles(
             );
             await target.begin();
           } else {
+            if (name === 'onedrive') rule.reset();
             checks[name]?.forget();
             target.disconnect();
           }
@@ -1600,6 +1614,7 @@ async function openFiles(
             if (service && scoped) dropModel();
             if (cloud) {
               try {
+                if (provider === 'onedrive') rule.reset();
                 checks[provider]?.interrupt();
                 staged = await migration.inspectCloud(
                   provider,
@@ -1705,6 +1720,8 @@ async function openFiles(
               );
             if (!job.count && !pending) {
               await migration.finishCloud(db, scope, dir, job);
+              if (job.cloud.provider === 'onedrive')
+                rule.verified(client, job.cloud.source);
               checkFor(job.cloud)?.reviewed(job.cloud, client);
               await migration.discardDraft(db, dir, job.job);
               staged = null;
@@ -1763,6 +1780,8 @@ async function openFiles(
           }
           focus = job.destination;
           if (finished) {
+            if (job.cloud?.provider === 'onedrive')
+              rule.verified(client, job.cloud.source);
             if (job.cloud) checkFor(job.cloud)?.reviewed(job.cloud, client);
             pending = staged = null;
           }
@@ -1775,6 +1794,7 @@ async function openFiles(
             'This level of Gyro access is unavailable.',
           );
           await db.putSetting(accessKey, msg.value);
+          if (msg.value !== 'drafts') rule.reset();
           preference = msg.value;
           focus = msg.id;
         } else if (msg.op === 'undo' || msg.op === 'redo') {
