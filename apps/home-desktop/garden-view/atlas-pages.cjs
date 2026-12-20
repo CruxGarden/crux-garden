@@ -63,13 +63,6 @@ async function atlasPages(
     FROM json_each(?) b`,
       [builtins],
     );
-    await run(`CREATE INDEX ${schema}.atlas_parent ON atlas_nodes(parent)`);
-    await run(
-      `CREATE INDEX ${schema}.atlas_suffix ON atlas_nodes(${suffix}) WHERE ${originals}`,
-    );
-    await run(
-      `CREATE INDEX ${schema}.atlas_original_seq ON atlas_nodes(seq) WHERE ${originals}`,
-    );
 
     // Walk by rowid in the same order as the bulk projection. Choose the
     // upper bound from source rows, even if an entire slice is inaccessible.
@@ -126,6 +119,10 @@ async function atlasPages(
       `CREATE UNIQUE INDEX ${schema}.atlas_identity ON atlas_nodes(id)`,
     );
     await checkpoint?.();
+    // Sort parent keys once after the last membership batch. Traversal
+    // needs this index even for branches about to be pruned.
+    await run(`CREATE INDEX ${schema}.atlas_parent ON atlas_nodes(parent)`);
+    await checkpoint?.();
     // Starting at Home excludes detached branches, cycles, and all descendants
     // of trashed or inaccessible parents before search or totals are built.
     // Force the parent lookup. SQLite can otherwise build an automatic index
@@ -140,6 +137,15 @@ async function atlasPages(
     EXCEPT SELECT id FROM reachable
   )`,
       [home, home],
+    );
+    await checkpoint?.();
+    // Only reachable originals need the two shelf indexes. Growth rows
+    // below are versions and cannot participate in either index.
+    await run(
+      `CREATE INDEX ${schema}.atlas_suffix ON atlas_nodes(${suffix}) WHERE ${originals}`,
+    );
+    await run(
+      `CREATE INDEX ${schema}.atlas_original_seq ON atlas_nodes(seq) WHERE ${originals}`,
     );
     await checkpoint?.();
     // Start with reachable notes and look up their Growth edges by source.

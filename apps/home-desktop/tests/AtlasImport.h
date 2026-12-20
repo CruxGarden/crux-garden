@@ -140,22 +140,24 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     const bool filters=QCoreApplication::arguments().contains("--atlas-filter-frames");
     QVector<double> wide,one;
     for (int i=0;i<20;++i) {
-        if (compound && i==0) {
+        if (!filters && i==0) {
             // On first use a slow exact total can obscure a responsive
             // first page. Measure both swaps for the same edit.
             QElapsedTimer edit;
             edit.start();
+            const auto query=compound ? QStringLiteral("First light type:file") : QStringLiteral("First light");
             const auto first=sample("First light",9000*copies,true);
             if (!first) return 231;
             const auto elapsed=edit.nsecsElapsed()/1.e6;
             const auto remaining=frames.timeToSwap([]{},[&](double) {
                 const auto hits=map.property("hits");
-                return hits.property("query").toString()=="First light type:file" &&
+                return hits.property("query").toString()==query &&
                     !hits.property("counting").toBool() && hits.property("total").toInt()==9000*copies;
             });
             if (!remaining) return 231;
             wide.append(elapsed+remaining);
-            qInfo()<<"Initial compound page ms"<<first<<"exact swap ms"<<wide.last();
+            qInfo()<<(compound?"Initial compound page ms":"Initial title page ms")
+                   <<first<<"exact swap ms"<<wide.last();
         } else {
             wide.append(filters ? sample("type:file",100000*copies) : sample("First light",9000*copies));
         }

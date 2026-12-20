@@ -573,7 +573,54 @@ For each row, use [atlas-rebuild.py](../../../apps/home-desktop/tests/atlas-rebu
 
 One run per condition with the packaged local owner and no Qt window. CPU and peak RSS cover the child process. These are diagnostic runs with concurrent shell reads and instrumentation. They do not measure physical import, guaranteed cold storage or focused frame times. Despite the branch wait, the shell answered 515 requests during the empty 1.6M build.
 
-Start by measuring alternatives to the second source traversal for each batch. Check sparse and negative rowids, 64-bit boundaries, entirely inaccessible stretches, deleted ancestors and cycles. Keep projection order, incremental cancellation, the exclusive owner and the final publication check. Test the write cost of maintaining each secondary index during insertion versus building it after pruning. A faster branch must still reject interrupted or stale membership.
+### Bulk membership indexes
+
+On December 20 the [Home owner](../../../apps/home-desktop/garden-view/atlas-pages.cjs) began building the parent index after inserting membership and the two original-file indexes after pruning. Only the private worker uses a smaller SQLite cache. A [complete projection](../../adr/0109-atlas-index.md#december-20--build-indexes-at-the-first-operation-that-needs-them) still requires all node indexes and a valid seal. Existing complete indexes need no migration.
+
+**Before → after.** One pair per condition on M3 Pro, starting with the `d4ae365` kit and then the rebuilt kit on separate copies of the same closed fixture. Run [atlas-rebuild.py](../../../apps/home-desktop/tests/atlas-rebuild.py) with `--empty` to remove the derived tables or without flags to replace an invalidated projection. The branch clock starts at the preparation signal and ends with the complete first branch. CPU and peak RSS cover the owner process, including its worker. Shell requests rotate through Home, Apps and Library with a 35 ms pause, so a shorter build generally admits fewer requests. Each tree reuses the same original bytes. These are synthetic navigation trials with no Qt process, AI off and outbound IP blocked except loopback.
+
+| Synthetic files | Start | Branch s | CPU s | Peak MiB | Shell requests | Shell p95 ms | Worst ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | empty | 1.04 → 0.99 | 0.86 → 0.85 | 144 → 128 | 27 → 26 | 4.15 → 2.25 | 4.82 → 3.92 |
+| 100K | stale | 1.19 → 1.15 | 0.90 → 0.85 | 143 → 130 | 31 → 30 | 4.12 → 3.82 | 4.15 → 3.86 |
+| 1M | empty | 11.68 → 9.90 | 8.24 → 7.05 | 191 → 143 | 307 → 260 | 1.63 → 1.59 | 17.38 → 8.12 |
+| 1M | stale | 13.11 → 11.58 | 8.39 → 7.31 | 191 → 148 | 345 → 305 | 1.58 → 1.65 | 17.89 → 10.55 |
+| 1.6M | empty | 19.64 → 17.20 | 13.46 → 11.67 | 167 → 148 | 517 → 453 | 1.64 → 1.68 | 13.73 → 13.61 |
+| 1.6M | stale | 22.04 → 19.84 | 13.68 → 12.04 | 172 → 150 | 580 → 522 | 1.63 → 1.66 | 17.10 → 16.67 |
+
+**Why retain source boundaries?** Separate 1M experiments using disposable kits took 11.62 s with the original implementation and 11.73 s with dense rowid ranges and a gap fallback. Deferring just parent writes took 10.33 s. Deferring just original-file indexes took 11.23 s. Deferring both took 10.11 s but raised peak memory from 190 to 232 MiB. With both deferred, a 4 MiB worker cache target took 9.81 s at 142 MiB and an 8 MiB target took 9.83 s at 184 MiB. The source bound query handles sparse, negative and adjacent 64-bit rowids directly. Skipping that query in dense batches gave no clear additional benefit. Storage caches were not flushed.
+
+**Interruption.** With `--interrupt` on fresh 100K and 1M copies, killing a partial build and revoking a file before restart excluded that identity. The replacement branch took 0.99 s and 10.07 s respectively. The [owner tests](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also exercise both signed endpoints, deleted stretches, zero visible rows, index loss, revocation and interruption during removal.
+
+**Installed Qt.** On separate copies with a stale full projection, the preparation notice appeared at 447, 444 and 452 ms for 100K, 1M and 1.6M. Atlas opened at 1.23, 11.91 and 20.69 s respectively. Combined peak memory including Qt was 341, 345 and 341 MiB. During subsequent filter changes on the inactive locked display, swaps averaged 119.7, 120.0 and 38.4 per second. The longest 1.6M gap was 209 ms. This misses the 60 fps target. Repeat on a focused display and on modest hardware. Keep branch construction, rendering and physical file transfer as separate budgets.
+
+### Files during a separate rebuild
+
+The earlier [1,154 ms first Files shelf](#files-title-and-type-timing) did not recur when the only added load was another Home preparing 1M entries. On December 20, nine fresh launches of installed Qt searched an indexed 1M continuous-date fixture. Each run used a new closed copy. Run alone, paired, paired, alone, alone, paired, then three times during import. For each paired run, start `atlas-rebuild.py --empty` on a separate ordinary 1M trial. Launch `--files-date-frames --atlas-trace-frames` after the other owner's preparation signal. In a scratch copy of the probe, print UTC milliseconds at the signal and at the branch reply. Check that the Qt sample falls inside that interval.
+
+For the import runs, use `--append-trial` on a fresh disposable 100K copy each time. In a scratch bundle print `Date.now()` immediately before and after the call to resume the transfer. Start Qt at the first timestamp and verify the sample finishes before the second. The other owner reviews 1,000 tiny local files, interrupts after 500 and checks the results across restarts. These are independent installations competing for host resources. Same-owner requests during transfer have separate [frozen read checks](../../../apps/home-desktop/tests/atlas-scale.cjs).
+
+| Load | First 96, range ms | First 96, median ms | Send to reply, median ms | Switch year, median ms | Empty day, median ms | Gaps over 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Files alone | 74–82 | 77 | 58 | 56 | 16 | 0 of 86 |
+| Separate 1M rebuild | 75–85 | 76 | 59 | 49 | 11 | 2 of 85 |
+| Separate import resuming | 75–83 | 79 | 61 | 49 | 15 | 0 of 84 |
+
+The first shelf is `year:1993`. It must be visible before the total. Change to `year:2002` during counting and retain focus and selection through the 27,745 exact matches. All nine runs passed. The longest paired gap was 18.16 ms. These short inactive-window trials shared the Mac's filesystem cache. Neither added load reproduced the previous outlier. Test concurrent large object reads and trace slow requests before changing query semantics.
+
+### Visible rows and exact totals
+
+The [Qt check](../../../apps/home-desktop/tests/AtlasImport.h) now separates the first visible page from the exact count on the very first title edit, just as it already did for title plus type. Run `--atlas-search-frames` and `--atlas-compound-frames` separately on indexed copies, with `--atlas-trace-frames`. On December 20 the inactive M3 Pro window showed the following elapsed milliseconds from the same edit. Each first page had 24 results and a visible matching delegate. Exact counts for “First light” were 9,000 per 100K tree. The compound edit added `type:file`.
+
+| Files | Title page | Title total | Compound page | Compound total |
+| --- | ---: | ---: | ---: | ---: |
+| 100K | 57 | 107 | 58 | 165 |
+| 1M | 61 | 177 | 65 | 563 |
+| 1.6M | 64 | 222 | 58 | 816 |
+
+Each run also verified Down during counting, preserved focus, moved through pending pages and replaced the query. The broad summary includes the exact total. Use the separate first-page measurement for perceived response.
+
+In a separate pair on a fresh process with 1.6M indexed files, `--atlas-filter-frames` averaged 120 swaps/s with no gaps above 16.67 ms in 1,197 samples. Waiting 35 seconds first with `--atlas-search-delay` yielded 6.67 swaps/s and 171 gaps in 180 samples. Both windows were inactive on a locked display. A large gap can occur with an already built index. Verify sustained motion in a focused window before drawing conclusions about the graphics budget.
 
 ### Scoped search costs
 

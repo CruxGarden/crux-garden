@@ -10,6 +10,14 @@ const tables = [
   'atlas_calendar',
   'atlas_nodes',
 ];
+const nodeIndexes = [
+  'atlas_parent',
+  'atlas_identity',
+  'atlas_original_seq',
+  'atlas_suffix',
+  'atlas_live_dates',
+  'atlas_fixed_dates',
+];
 const guards = new Map();
 for (const table of ['cruxes', 'dimensions'])
   for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
@@ -60,8 +68,7 @@ async function prepareCache(
       "SELECT 1 FROM sqlite_schema WHERE name='home_atlas_progress'",
     )) &&
     definitions.has('atlas_progress_step') &&
-    definitions.has('atlas_live_dates') &&
-    definitions.has('atlas_fixed_dates') &&
+    nodeIndexes.every((name) => definitions.has(name)) &&
     tables.every((name) => definitions.has(name)) &&
     (await db.get(
       'SELECT nodes,originals FROM home_atlas_cache WHERE id=1 AND owner=?',
@@ -87,14 +94,7 @@ async function prepareCache(
         const indexes = await db.all(
           "SELECT name FROM main.sqlite_schema WHERE type='index' AND tbl_name='atlas_nodes'",
         );
-        for (const name of [
-          'atlas_parent',
-          'atlas_identity',
-          'atlas_original_seq',
-          'atlas_suffix',
-          'atlas_live_dates',
-          'atlas_fixed_dates',
-        ]) {
+        for (const name of nodeIndexes) {
           if (!indexes.some((index) => index.name === name)) continue;
           await db.run('DROP INDEX main.' + name);
           await checkpoint();

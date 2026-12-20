@@ -11,6 +11,9 @@ async function build() {
   try {
     if (file.pragma('journal_mode', { simple: true }) !== 'wal')
       throw Error('Expected the Home owner to have opened WAL');
+    // Bound the page cache and bulk index sorter on this private connection
+    // without shrinking the interactive owner's cache.
+    file.pragma('cache_size=-4096');
     // The original connection may still point at a moved installation.
     // Never prepare tables in a different Home now occupying that path.
     const setting = file

@@ -5830,6 +5830,85 @@ test('source reviews limit persisted diagnostics and reject stale or malformed p
   await finish(false);
   assert.equal(reviews.summary(current)[0].unsaved, true);
 });
+test('persistent Atlas preserves row order over sparse signed rowids and invisible batches', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const { atlasPages } = require('./atlas-pages.cjs');
+  const { installHome } = require('./home-graph.cjs');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'bounds.db'),
+  );
+  t.after(() => db.close());
+  const home = (await db.enterLocalGarden()).id;
+  const settings = Object.fromEntries(
+    (await db.listSettings()).map((r) => [r.key, r.value]),
+  );
+  const scope = {
+    authorId: settings['cruxgarden:local:authorId'],
+    homeId: home,
+  };
+  const shell = await installHome(db, scope, home, settings);
+  const rows = [];
+  const add = (key, deleted = false) =>
+    rows.push([
+      String(key),
+      randomUUID(),
+      randomUUID(),
+      deleted ? 'removed' : null,
+    ]);
+  const min = -(1n << 63n),
+    max = -min - 1n;
+  // Two invisible ranges include the first boundary and a gap wider than a
+  // JS safe integer. Membership must not stop when a batch inserts zero rows.
+  for (let i = 0; i < 2048; ++i) add(min + BigInt(i), true);
+  add(min + 2048n);
+  add(min + 2049n);
+  for (let i = 0; i < 1700; ++i)
+    add(-9007199254740993n + BigInt(i) * 100000000n, i % 13 === 0);
+  add(-1n);
+  add(0n);
+  add(9007199254740992n);
+  add(9007199254740993n);
+  for (let i = 1024; i >= 0; --i) add(max - BigInt(i));
+  // Deliberately insert out of source order.
+  const input = [...rows].reverse();
+  await db.run(
+    `INSERT INTO cruxes(rowid,id,slug,title,kind,author_id,home_id,meta,created,updated,deleted)
+     SELECT CAST(j.value->>0 AS INTEGER),j.value->>1,j.value->>1,'Sample.txt','page',
+       c.author_id,c.home_id,'{"files":{"file":"original"}}',c.created,c.updated,j.value->>3
+     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
+    [input, shell.filesRoot],
+  );
+  await db.run(
+    `INSERT INTO dimensions(id,source_id,target_id,type,kind,author_id,home_id,created,updated)
+     SELECT j.value->>2,c.id,j.value->>1,'garden','membership',c.author_id,c.home_id,c.created,c.updated
+     FROM json_each(?) j CROSS JOIN cruxes c ON c.id=?`,
+    [input, shell.filesRoot],
+  );
+  const expected = rows.filter((r) => !r[3]).map((r) => r[1]);
+  let checkpoints = 0;
+  const atlas = await atlasPages(
+    db,
+    scope,
+    shell,
+    undefined,
+    true,
+    true,
+    false,
+    async () => {
+      assert.ok(++checkpoints < 100, 'single-row batches or a stalled cursor');
+    },
+  );
+  const projected = await db.all(
+    'SELECT id FROM atlas_nodes WHERE original=1 ORDER BY seq',
+  );
+  assert.deepEqual(
+    projected.map((r) => r.id),
+    expected,
+  );
+  assert.equal(await atlas.visible(rows[0][1]), false);
+  assert.equal(await atlas.visible(expected.at(-1)), true);
+});
+
 test('a large Atlas resumes title indexing and never reuses an invalid snapshot', async (t) => {
   const { atlasPages } = require('./atlas-pages.cjs');
   const { installHome } = require('./home-graph.cjs');
@@ -5871,7 +5950,9 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
       assert.ok(
         await db.get('SELECT 1 FROM atlas_nodes WHERE id=?', [removed]),
       );
-      throw Error('interrupted before seal');
+      // Leave a real index to retire on the interrupted restart below.
+      if (await db.get("SELECT 1 FROM sqlite_schema WHERE name='atlas_parent'"))
+        throw Error('interrupted before seal');
     }),
     /interrupted before seal/,
   );
@@ -5938,14 +6019,25 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   let atlas = await open();
   assert.equal(await atlas.visible(revoked), false);
   assert.equal(await atlas.visible(removed), false);
-  // An older or interrupted projection cannot serve the new block seeks.
-  await db.run('DROP INDEX main.atlas_fixed_dates');
-  assert.equal(
-    await atlasPages(db, scope, shell, undefined, true, true, true),
-    undefined,
-  );
-  atlas = await open();
-  assert.equal(await atlas.visible(revoked), false);
+  // Even a matching seal is insufficient if a bulk index went missing.
+  for (const name of [
+    'atlas_parent',
+    'atlas_identity',
+    'atlas_suffix',
+    'atlas_original_seq',
+    'atlas_live_dates',
+    'atlas_fixed_dates',
+  ]) {
+    await db.run('DROP INDEX main.' + name);
+    assert.equal(
+      await atlasPages(db, scope, shell, undefined, true, true, true),
+      undefined,
+      name,
+    );
+    atlas = await open();
+    assert.equal(await atlas.visible(revoked), false);
+    assert.equal(await atlas.visible(removed), false);
+  }
   const count = atlas.count;
   assert.equal(await atlas.indexSlice(), false);
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);
