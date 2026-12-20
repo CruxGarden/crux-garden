@@ -95,17 +95,29 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
         if (result.property("items").property(0).property("title").toString()!="After rain 9.pdf" ||
             !field->hasActiveFocus()) return 121;
         for (const auto &term:{QStringLiteral("After rain type:zip"),QStringLiteral("First light type:csv"),
-                              QStringLiteral("txt type:csv"),QStringLiteral("txt type:x")}) {
+                              QStringLiteral("txt type:csv"),QStringLiteral("txt type:x"),QStringLiteral("year:2000"),
+                              QStringLiteral("year:2020")}) {
             const auto empty=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double) {
                 const auto hits=map.property("hits");
                 return hits.property("query").toString()==term && hits.property("progress").isUndefined() &&
                     hits.property("total").isNumber() && hits.property("total").toInt()==0 &&
                     hits.property("items").property("length").toInt()==0 &&
-                    map.property("matchReason").toString()=="Title + type";
+                    map.property("matchReason").toString()==(term.startsWith("year:")?"Modified":"Title + type");
             });
             if (!empty) return 122;
             qInfo()<<"Atlas confirmed empty"<<term<<"swap ms"<<empty;
             spin(100);
+        }
+        for (const auto &term:{QStringLiteral("year:1999"),QStringLiteral("year:2008"),QStringLiteral("year:2014")}) {
+            const int total=term=="year:1999"?33:term=="year:2008"?1210:900*copies;
+            if (!sample(term,total,true)) return 130;
+            const auto rest=frames.timeToSwap([]{},[&](double) {
+                const auto hits=map.property("hits");
+                return hits.property("query").toString()==term && !hits.property("counting").toBool() &&
+                    hits.property("total").toInt()==total;
+            });
+            if (!rest || !field->hasActiveFocus()) return 131;
+            qInfo()<<"Modified sparse"<<term<<"additional count ms"<<rest;
         }
         QElapsedTimer started;
         started.start();

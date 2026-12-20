@@ -1,5 +1,10 @@
 // The single SQLite owner keeps large projections across launches. Small
 // libraries use the same queries with connection-local TEMP tables.
+const {
+  extendCalendar,
+  removeDates,
+  datePages,
+} = require('./atlas-calendar.cjs');
 const { prepareCache } = require('./atlas-cache.cjs');
 const {
   advanced,
@@ -44,21 +49,6 @@ async function atlasPages(
   if (!cache) return;
   const { schema, saved } = cache;
   let count, originalsCount;
-  // One conservative envelope for all fixed timestamps. The sparse
-  // complement tracks the current update time for entries without one.
-  const liveDates = 'n.version=0 AND n.modified IS NULL';
-  async function extendCalendar(after) {
-    await run(
-      `INSERT INTO atlas_calendar
-      SELECT 1,min(modified),max(modified),count(*) FROM atlas_nodes NOT INDEXED
-      WHERE seq>? AND version=0 AND modified IS NOT NULL
-      ON CONFLICT(id) DO UPDATE SET
-        low=CASE WHEN low IS NULL OR excluded.low<low THEN excluded.low ELSE low END,
-        high=CASE WHEN high IS NULL OR excluded.high>high THEN excluded.high ELSE high END,
-        n=n+excluded.n`,
-      [after],
-    );
-  }
   if (!saved) {
     // A fixed original time takes precedence over the mutable Crux date.
     await run(`CREATE TABLE ${schema}.atlas_nodes(
@@ -178,9 +168,9 @@ async function atlasPages(
       `CREATE TABLE ${schema}.atlas_summary(id TEXT PRIMARY KEY,children INTEGER,descendants INTEGER)`,
     );
     await run(
-      `CREATE TABLE ${schema}.atlas_calendar(id INTEGER PRIMARY KEY,low REAL,high REAL,n INTEGER)`,
+      `CREATE TABLE ${schema}.atlas_calendar(id INTEGER PRIMARY KEY,low REAL,high REAL,n INTEGER,low2 REAL,high2 REAL,n2 INTEGER)`,
     );
-    await extendCalendar(0);
+    await extendCalendar(db, 0, checkpoint);
     await run(
       `CREATE INDEX ${schema}.atlas_live_dates ON atlas_nodes(seq,fallback) WHERE version=0 AND modified IS NULL`,
     );
@@ -576,64 +566,50 @@ async function atlasPages(
           );
     return { args, where, source, total };
   }
-  // Keep global calendar pages in projection order. Reading a page must
-  // not build a hit table for every file in a popular year. Built-ins are
-  // the initial contiguous run in atlas_nodes and are not Files entries.
-  async function calendarFilter(q, plan, quick) {
+  const calendars = new Map();
+  async function calendarFilter(plan) {
     if (!plan.calendar) return;
-    const { low, high, n } = await db.get(
-      'SELECT low,high,n FROM atlas_calendar WHERE id=1',
-    );
     const { lower, upper } = plan.calendar;
-    const numeric = Number.isFinite(low) && Number.isFinite(high);
-    const none =
-      !n || lower >= upper || (numeric && (upper <= low || lower > high));
-    const all = numeric && !none && lower <= low && upper > high;
-    // The same local midnight bounds apply to both projections. Never
-    // store a local calendar date or round a fractional millisecond.
-    const bounds = (field) =>
-      (Number.isFinite(upper) ? ` AND ${field}<?` : '') +
-      (Number.isFinite(lower) ? ` AND ${field}>=?` : '');
-    const args = [upper, lower].filter(Number.isFinite);
-    const standard = {
-      source: 'atlas_nodes n NOT INDEXED',
-      where: 'n.version=0' + bounds('coalesce(n.modified,n.fallback)'),
-      args,
-    };
-    // In a wholly covered interval only the mutable Crux dates need counting.
-    const live = {
-      source: 'atlas_nodes n INDEXED BY atlas_live_dates',
-      where: liveDates + bounds('n.fallback'),
-      args,
-    };
-    const tally = all || none ? live : standard;
-    const fixed = all ? n : 0;
-    const total = quick
-      ? totals.get(q)
-      : await matchCount(
-          q,
-          `SELECT ?+count(*) total FROM ${tally.source} WHERE ${tally.where}`,
-          [fixed, ...tally.args],
-        );
-    return { ...plan, ...(none ? live : standard), tally, fixed, total };
+    const key = [lower, upper].join(':');
+    let dates = calendars.get(key);
+    if (dates) calendars.delete(key);
+    else dates = await datePages(db, plan.calendar);
+    // A small LRU shared by the panes. Never retain a list of matching IDs.
+    if (calendars.size >= 8) calendars.delete(calendars.keys().next().value);
+    calendars.set(key, dates);
+    return { dates, matchFields: plan.matchFields };
   }
   async function shelfFilter(q) {
     const type = await originalFilter(q);
     if (type || !advanced(q)) return type;
-    const plan = await calendarFilter(q, filters(q), false);
-    if (!plan) return;
-    const { n } = await db.get(
-      `SELECT count(*) n FROM atlas_nodes n WHERE n.seq<=? AND ${plan.where}`,
-      [builtins.length, ...plan.args],
-    );
-    return {
-      ...plan,
-      // Keep the history anchor as SQLite's seek bound. A competing
-      // seq > builtins.length can turn the last page into a full scan.
-      where: plan.where + ' AND +n.seq>?',
-      args: [...plan.args, builtins.length],
-      total: plan.total - n,
-    };
+    const filter = await calendarFilter(filters(q));
+    if (filter) return filter.dates.files(builtins.length);
+  }
+  async function dateWindow(query, filter, pane, offset, anchors, quick) {
+    const { dates, matchFields } = filter;
+    const q = query.trim().toLowerCase();
+    const pending = quick && !totals.has(q);
+    const target = pending ? (offset || 0) + pageSize + 1 : Infinity;
+    const { total, progress } = await dates.scan(target, pending);
+    if (progress)
+      return { query, start: offset || 0, total: 0, items: [], progress };
+    const start = await seek(offset, total, anchors, dates.rank);
+    const page = await dates.page(start, pageSize);
+    const items = page.length
+      ? await db.all(
+          `SELECT a.id,a.title,coalesce(g.title||' › ','')||coalesce(p.title,'Home') AS "group"
+       FROM json_each(?) h CROSS JOIN atlas_nodes a ON a.seq=h.value
+       LEFT JOIN atlas_nodes p ON p.id=a.parent LEFT JOIN atlas_nodes g ON g.id=p.parent
+       ORDER BY a.seq`,
+          [page.map((row) => row.seq)],
+        )
+      : [];
+    if (total >= target) {
+      pendingPages.set(pane, { q, start });
+      return { query, start, items, matchFields, counting: true };
+    }
+    pendingPages.delete(pane);
+    return { query, start, items, matchFields, total: rememberCount(q, total) };
   }
   // Qt asks for one step at a time after displaying a complete first
   // page. Keep only a cursor per pane. No timer or database work survives
@@ -663,7 +639,7 @@ async function atlasPages(
     const plan = await indexedFilters(db, q);
     if (plan.titleFiles)
       return { ...plan, total: totals.get(q), indexedTitle: true };
-    return calendarFilter(q, plan, quick);
+    return calendarFilter(plan);
   }
   async function countStep(query, secondPane) {
     const q = query.trim().toLowerCase();
@@ -671,7 +647,14 @@ async function atlasPages(
     const filter = await windowFilter(q, true);
     if (!filter) return;
     const { seq, total: known, indexedTitle } = filter;
-    const { source, where, args } = filter.tally ?? filter;
+    const { source, where, args } = filter;
+    if (filter.dates) {
+      counting.delete(pane);
+      const { total, progress } = await filter.dates.scan(Infinity, true);
+      return progress
+        ? { query, progress }
+        : { query, total: rememberCount(q, total) };
+    }
     if (known !== undefined) {
       counting.delete(pane);
       return { query, total: known };
@@ -694,8 +677,7 @@ async function atlasPages(
     // A sparse query needs a bound on the sequence range as well as
     // the number of matches. No OFFSET scan of earlier matches.
     const prior = counting.get(pane);
-    const cursor =
-      prior?.q === q ? prior : { q, done: 0, n: filter.fixed ?? 0 };
+    const cursor = prior?.q === q ? prior : { q, done: 0, n: 0 };
     const limit = cursor.done ? 32768 : 8192;
     const end = persistent
       ? last
@@ -748,6 +730,8 @@ async function atlasPages(
       within === undefined ? await windowFilter(q, quick) : undefined;
     if (!filter)
       return search(query, offset, topic, anchors, within, secondPane);
+    if (filter.dates)
+      return dateWindow(query, filter, pane, offset, anchors, quick);
     const { indexedTitle, matchFields, seq, source, where, args } = filter;
     const progress = indexedTitle && (await ready(q));
     if (progress && !quick)
@@ -776,13 +760,12 @@ async function atlasPages(
     // The title index grows in sequence order. A page with one more
     // match is stable. Seek from the owner's previous page in this pane
     // without counting or scanning through all earlier matches.
-    // Dates can be sparse regardless of title indexing.
     // Only one-character extensions lack a suffix trigram. Repeatedly
     // restarting a multi-term FTS intersection for each range is slower
     // than seeking it once, especially when its posting lists never meet.
     const sparse =
       persistent &&
-      (filter.calendar || filter.extension?.length === 1) &&
+      filter.extension?.length === 1 &&
       !filter.rare &&
       last > searchRangeSize;
     if (
@@ -804,10 +787,7 @@ async function atlasPages(
         rows = cursor.rows;
         const target = Math.min(pageSize + 1, filter.total ?? Infinity);
         const began = performance.now();
-        const end = Math.min(
-          filter.calendar ? last : through,
-          cursor.done + 4 * searchRangeSize,
-        );
+        const end = Math.min(through, cursor.done + 4 * searchRangeSize);
         while (cursor.done < end && rows.length < target) {
           const stop = Math.min(cursor.done + searchRangeSize, end);
           rows.push(
@@ -1050,6 +1030,7 @@ async function atlasPages(
     folderRoot = undefined;
     searches.clear();
     totals.clear();
+    calendars.clear();
     counting.clear();
     pendingPages.clear();
     locating.clear();
@@ -1105,7 +1086,7 @@ async function atlasPages(
       )
     )
       return false;
-    await extendCalendar(before);
+    await extendCalendar(db, before);
     // Update descendant counts on old ancestors as well as new folders.
     await run(
       `WITH RECURSIVE sizes(id,n,direct) AS (
@@ -1221,7 +1202,7 @@ async function atlasPages(
           'INSERT INTO atlas_names(rowid,title) SELECT seq,title FROM atlas_nodes WHERE id=?',
           [focus],
         );
-      await extendCalendar(created.seq - 1);
+      await extendCalendar(db, created.seq - 1);
       last = Math.max(last, created.seq);
       originalsCount += created.original;
       count++;
@@ -1258,12 +1239,6 @@ async function atlasPages(
           SELECT 'delete',seq,title FROM atlas_nodes WHERE id IN (SELECT value FROM json_each(?))`,
           [affected.filter((r) => r.seq <= through).map((r) => r.id)],
         );
-        // After removal the extrema can be wider than necessary. That
-        // only sends more queries through the exact mixed-date path.
-        await run(
-          'UPDATE atlas_calendar SET n=n-(SELECT count(modified) FROM atlas_nodes WHERE version=0 AND id IN (SELECT value FROM json_each(?)))',
-          [ids],
-        );
         originalsCount -= affected.filter((r) => r.original).length;
         await run(
           'DELETE FROM atlas_tags WHERE seq IN (SELECT value FROM json_each(?))',
@@ -1273,6 +1248,7 @@ async function atlasPages(
           'DELETE FROM atlas_nodes WHERE id IN (SELECT value FROM json_each(?))',
           [ids],
         );
+        await removeDates(db, affected);
         count -= ids.length;
       }
     }

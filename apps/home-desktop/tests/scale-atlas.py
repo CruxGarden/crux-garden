@@ -146,6 +146,16 @@ def rare(trial):
         require(db.execute('SELECT changes()').fetchone()[0] == 33, 'Missing late dates')
         db.execute("UPDATE cruxes SET title='Shelter 2.h' WHERE title='Shelter 2.txt'")
         require(db.execute('SELECT changes()').fetchone()[0] >= 900, 'Missing distributed titles')
+        # Two separated clusters straddle a page. A different year is
+        # deliberately scattered through nearly every sequence block.
+        db.execute("""UPDATE cruxes SET meta=json_set(meta,'$.files.modified',1402704000000)
+            WHERE title='Shelter 2.h'""")
+        end = db.execute('SELECT max(rowid) FROM cruxes').fetchone()[0]
+        for start in (end // 3, 2 * end // 3):
+            db.execute("""UPDATE cruxes SET meta=json_set(meta,'$.files.modified',1213401600000)
+                WHERE rowid IN (SELECT rowid FROM cruxes WHERE rowid>? AND title LIKE '%.txt'
+                                ORDER BY rowid LIMIT 605)""", (start,))
+            require(db.execute('SELECT changes()').fetchone()[0] == 605, 'Missing interior dates')
         db.execute("""UPDATE cruxes SET title='Range marker.h' WHERE rowid IN (
             SELECT min(rowid) FROM cruxes WHERE title='Shelter 2.h'
             UNION ALL SELECT max(rowid) FROM cruxes WHERE title='Shelter 2.h'

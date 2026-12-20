@@ -378,6 +378,9 @@ async function run() {
         ['late', 'Last light type:c', 33],
         ['date-late', 'year:1999', 33],
         ['date-gap', 'year:2000', 0],
+        ['date-clusters', 'year:2008', 1210],
+        ['date-scattered', 'year:2014', 900 * copies],
+        ['date-mixed-gap', 'year:2020', 0],
         ['distributed', 'First light type:h', 0],
         ['partial', 'Range marker type:h', 2],
         ['common-hit', 'After rain type:txt', 4500 * copies - 1],
@@ -449,6 +452,33 @@ async function run() {
           files.ids.slice(0, 24),
           hits.items.map((r) => r.id),
         );
+        if (label === 'date-clusters' || label === 'date-scattered') {
+          // The middle Atlas and Files pages have different sizes. Verify
+          // the anchor resolves to the same identities in the other pane.
+          const offset = Math.floor(total / 48) * 24;
+          const start = Math.floor(offset / 96) * 96;
+          const middle = await bench('middle-' + label, 1, () =>
+            map({ query, offset, secondPane: true }),
+          );
+          assert.equal(middle.hits.start, offset);
+          const anchor = middle.hits.items[7].id;
+          const anchors = [leaf.id, anchor];
+          const returned = await bench('return-' + label, 1, () =>
+            map({ query, anchors }),
+          );
+          assert.deepEqual(returned.hits, middle.hits);
+          const { shelf } = await owner.request({
+            op: 'read',
+            windowed: true,
+            revision: home.revision,
+            shelf: { id: wide.id, query, anchors },
+          });
+          assert.equal(shelf.start, start);
+          assert.deepEqual(
+            shelf.ids.slice(offset - start, offset - start + 24),
+            middle.hits.items.map((r) => r.id),
+          );
+        }
         if (label === 'rare') {
           const target = hits.items[0].id;
           assert.deepEqual(

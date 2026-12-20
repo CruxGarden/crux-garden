@@ -427,6 +427,44 @@ The 1.6M empty-year result missed the 100 ms target at the display even though o
 
 **First build still matters.** In the bundled worker trial on 1M records, a replacement took 13.89 s, 8.66 CPU seconds and 175 MiB peak owner RSS. Home, Apps and Library answered 365 requests with a worst wait of 13.03 ms. Starting with no old projection took 11.72 s and 8.39 CPU seconds. Before the change the corresponding runs took 12.37 and 10.74 s with 7.62 and 7.38 CPU seconds. The earlier dataset had nine extra copies of the Migrate destination. These single samples indicate a cost worth investigating. After an interrupted rebuild the owner excluded the revoked identity. The installed 1M Qt trial showed the preparation notice after 443 ms and opened Atlas after 14.47 s. One CSV query exceeded 100 ms at 114.04 ms.
 
+### Mixed archive dates
+
+December 20, 2026. A date query can now skip parts of the archive that cannot contain a match. [Atlas and Files](../../adr/0109-atlas-index.md#december-20--calendar-pages) share the counts. Back checks the requested ID again, and each view can return to its own page size. The Qt client waits for typing to settle once and resumes incomplete searches on the next event loop turn.
+
+The [disposable archive](../../../apps/home-desktop/tests/scale-atlas.py) has 1.6M synthetic files and 1,616,366 projected identities. It includes 33 late entries from 1999, two separated clusters from 2008 and 14,400 entries from 2014 scattered among 2026 files. Both 2000 and 2020 are empty. The latter falls inside nearly every block's date range. Dates reflect file modification, independent of titles and capture dates.
+
+**Owner measurements.** The same [probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran on separate indexed copies using the previous owner at `5daf3ef` and the new owner. The table gives medians over three fresh Node 22.19 processes each, alternating the order on the M3 Pro. Local files could be cached. The first page includes any progress requests and a Home route between them. Exact counts and returns are subsequent calls. Times are milliseconds.
+
+| Request | Elapsed before → after | CPU before → after |
+| --- | ---: | ---: |
+| 1999 first 24 | 114.77 → 6.06 | 114.77 → 6.36 |
+| 2000 confirmed empty | 117.68 → 4.86 | 117.68 → 4.86 |
+| 1999 in Files after Atlas | 99.69 → 1.54 | 99.70 → 1.54 |
+| 2008 first 24 | 38.08 → 2.44 | 38.09 → 2.44 |
+| 2008 Back to middle ID | 94.11 → 0.73 | 94.11 → 0.73 |
+| 2014 first 24 | 0.60 → 0.65 | 0.56 → 0.66 |
+| 2014 exact result after first page | 95.48 → 3.47 | 95.48 → 3.48 |
+| 2014 Back to middle ID | 90.93 → 0.70 | 90.94 → 0.70 |
+| 2020 confirmed empty | 112.19 → 5.05 | 112.55 → 5.06 |
+
+**Why two intervals?** A single minimum and maximum per block cut the 2000 miss to 4.63 ms. That approach still needed 94.72 ms for 2020 because 371 of 395 blocks spanned that year. The first installed 1M check took 779 ms to confirm this miss, then 128 ms on a repeat. The 1.6M checks took 174 and 158 ms. Different runs can have very different cache conditions. The final owner divides each block spanning over 366 days into at most two groups and stores actual extrema and counts for each. On this sample the 2020 miss requires an exact scan of just one block. This advantage depends on the distribution. Test continuously distributed dates and several generations interleaved in every block next.
+
+**Storage and import.** On the ordinary fixture SQLite `dbstat` measured 4, 12 and 20 KiB for 25, 247 and 395 summaries at 100K, 1M and 1.6M. The mixed 1.6M sample needed 24 KiB, up from a single 4 KiB page in `5daf3ef`. This is just the summary table. The earlier date projection and live index remain. Existing installations rebuild the disposable cache once.
+
+Each owner appended 1,000 real text files to a separate 100K copy, interrupted after 500, verified dates, reopened, resumed and verified again. The two transfer segments took 7.26 → 7.33 s elapsed and 7.31 → 7.42 s CPU, with 236 → 210 MiB peak RSS. Both served ten concurrent reads. One pair cannot resolve small differences.
+
+**Bundled worker.** On the ordinary 1M sample, replacing a stale projection took 12.72 → 13.29 s elapsed, 7.91 → 8.41 s CPU, and 175 → 175 MiB peak RSS. The updated worker served 350 Home, Apps and Library requests, worst 9.88 ms. With no previous index the branch took 11.14 → 11.27 s elapsed, 7.77 → 8.19 s CPU. Recovery after interruption at 100K and 1M excluded the revoked identity.
+
+**Installed Qt Release.** The six timing columns measure one field edit through a frame swap in milliseconds. Populated years require a page of 24 matches and a visible first row. Empty years require a confirmed empty result. The 1986 case uses the ordinary fixture. All others use the mixed fixture. The M3 Pro window was exposed and inactive with the screen locked, AI Off and outbound IP blocked except loopback. The last columns report the combined Qt and child peak RSS and search CPU as a percentage of one core across the whole sparse trial.
+
+| Files | 1999 late | 2008 clusters | 2014 scattered | 1986 empty | 2000 empty | 2020 empty | Peak MiB | CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | 48.02 | 58.50 | 49.64 | 49.99 | 48.69 | 55.77 | 329 | 14.6% |
+| 1M | 57.12 | 58.78 | 50.82 | 41.38 | 55.41 | 73.08 | 335 | 17.9% |
+| 1.6M | 47.98 | 50.65 | 42.57 | 50.19 | 64.55 | 57.37 | 338 | 22.6% |
+
+At 1.6M the mixed run averaged 120 swaps per second, with no interval over 16.67 ms across 200 intervals. The ordinary 2026 first page took 47.22 ms. The 2014 count needed another 48.32 ms after the first page. Short inactive runs do not establish performance on a focused display or modest hardware. Cache conditions were uncontrolled. In a separate regression run before the final change to the summaries, a 1M combined title and type query showed rows in 58.67 ms and the exact count in 673.42 ms. Four of 392 frame intervals exceeded 16.67 ms in the 2,000-photo Meta preview run.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

@@ -40,7 +40,7 @@ async function prepareCache(
   ])
     await db.run('DROP TABLE IF EXISTS temp.' + table);
   if (!persistent) return { schema };
-  const key = JSON.stringify([3, scope.authorId, scope.homeId, builtins]);
+  const key = JSON.stringify([5, scope.authorId, scope.homeId, builtins]);
   await db.run(
     'CREATE TABLE IF NOT EXISTS home_atlas_cache(id INTEGER PRIMARY KEY, owner TEXT, nodes INTEGER, originals INTEGER)',
   );

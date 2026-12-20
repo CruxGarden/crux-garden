@@ -206,7 +206,14 @@ GardenView {
         if (within) data.within=within
         request(data)
     }
-    Timer { id:lookup; interval:atlas.hits?.progress ? 12 : 35; onTriggered:atlas.searchPage(atlas.lookupOffset) }
+    // Debounce edits once. Continue an unfinished read on the next event
+    // loop turn without waiting for another animation tick per slice.
+    function continueLookup() {
+        if (!hits?.progress || hits.query!==query.text || (hits.within || "")!==within ||
+                loading || mapSerial || lookup.running) return
+        searchPage(lookupOffset)
+    }
+    Timer { id:lookup; interval:35; onTriggered:atlas.searchPage(atlas.lookupOffset) }
     function selectResult(item) {
         if (!item || !available) return
         if (item.label) {
@@ -747,7 +754,7 @@ GardenView {
                     if(data.hits.base!==undefined) atlas.projectTopic(data.hits)
                     else {
                         atlas.hits=data.hits
-                        if (data.hits.progress) lookup.restart()
+                        if (data.hits.progress) Qt.callLater(atlas.continueLookup)
                         else if (data.hits.skipped) atlas.feedback=data.hits.skipped+" unreadable or non-text items skipped"
                     }
                     list.positionViewAtBeginning()

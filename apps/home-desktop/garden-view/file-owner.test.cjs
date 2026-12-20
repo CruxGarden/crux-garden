@@ -1647,6 +1647,88 @@ test('Atlas type pages agree with Files without replacing either pane’s result
   assert.equal((await page('type:file', 0, [], undefined, true)).total, 111);
 });
 
+test('calendar pages and Files anchors agree with an ordered scan across gaps, growth and removals', async (t) => {
+  const {
+    datePages,
+    extendCalendar,
+    removeDates,
+  } = require('./atlas-calendar.cjs');
+  const db = await require(api).LocalGraphRuntime.create(
+    join(temp(t), 'intervals.db'),
+  );
+  t.after(() => db.close());
+  await db.run(
+    'CREATE TEMP TABLE atlas_nodes(seq INTEGER PRIMARY KEY, id TEXT UNIQUE,parent TEXT,modified REAL,fallback REAL,version INTEGER)',
+  );
+  await db.run(
+    'CREATE INDEX temp.atlas_live_dates ON atlas_nodes(seq,fallback) WHERE version=0 AND modified IS NULL',
+  );
+  await db.run(
+    'CREATE TEMP TABLE atlas_calendar(id INTEGER PRIMARY KEY,low REAL,high REAL,n INTEGER,low2 REAL,high2 REAL,n2 INTEGER)',
+  );
+  // A prefix of three system entries, mixed fixed and live dates, versions,
+  // and a gap longer than a single owner request.
+  async function add(first, length) {
+    await db.run(
+      `WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<?)
+      INSERT INTO atlas_nodes SELECT i+?, 'r'||(i+?), NULL,
+        CASE WHEN i>3 AND i%5<>0 THEN (i%17)+0.25+(i%2)*100000000000 END, i%13, i%19=0 FROM ids`,
+      [length, first, first],
+    );
+  }
+  await add(0, 4101);
+  await extendCalendar(db, 0);
+  await add(4101, 7);
+  await add(600000, 109);
+  await extendCalendar(db, 4101);
+  async function check(lower, upper) {
+    const expected = (
+      await db.all(
+        `SELECT seq FROM atlas_nodes WHERE version=0
+      AND coalesce(modified,fallback)>=? AND coalesce(modified,fallback)<? ORDER BY seq`,
+        [lower, upper],
+      )
+    ).map((row) => row.seq);
+    const dates = await datePages(db, { lower, upper });
+    const first = await dates.scan(25, true);
+    if (expected.length === 0) assert.ok(first.progress);
+    else assert.ok(first.total >= 25);
+    let result;
+    do {
+      result = await dates.scan(Infinity, true);
+    } while (result.progress);
+    assert.equal(result.total, expected.length);
+    const shelf = await dates.files(3);
+    const files = expected.filter((seq) => seq > 3);
+    assert.equal(shelf.total, files.length);
+    assert.equal(await shelf.dates.rank('r1'), undefined);
+    for (const [source, ids, limit] of [
+      [dates, expected, 24],
+      [shelf.dates, files, 96],
+    ]) {
+      for (let i = 0; i < ids.length; i += limit) {
+        const page = await source.page(i, limit);
+        assert.deepEqual(
+          page.map((row) => row.seq),
+          ids.slice(i, i + limit),
+        );
+        assert.equal((await source.rank(page[0].id)).pos, i);
+      }
+    }
+  }
+  await check(0, 2.25);
+  await check(22, 23);
+  await check(1e11, 1e11 + 20);
+  await check(1e11 + 3.25, 1e11 + 7.25);
+  const removed = await db.all(
+    'SELECT seq FROM atlas_nodes WHERE seq IN (17,4102,600007)',
+  );
+  await db.run('DELETE FROM atlas_nodes WHERE seq IN (17,4102,600007)');
+  await removeDates(db, removed);
+  await check(0, 20);
+  await check(0, 1e11 + 20);
+});
+
 test('Atlas uses local calendar boundaries, original times and fresh note dates after edits', async (t) => {
   const { randomUUID } = require('node:crypto');
   const { atlasPages } = require('./atlas-pages.cjs');

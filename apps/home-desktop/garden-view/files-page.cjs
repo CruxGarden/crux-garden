@@ -223,6 +223,14 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
          CROSS JOIN atlas_nodes n ON n.seq=h.seq WHERE h.pos>? ORDER BY h.pos LIMIT ?`,
         [start, limit],
       );
+    } else if (direct && shelfFilter?.dates) {
+      for (const anchor of anchors) {
+        const match = await shelfFilter.dates.rank(anchor);
+        if (!match) continue;
+        start = Math.floor(match.pos / limit) * limit;
+        break;
+      }
+      page = await shelfFilter.dates.page(start, limit);
     } else if (direct) {
       const system = shell.builtins.has(folder);
       const source = shelfFilter?.source ?? 'atlas_nodes';
