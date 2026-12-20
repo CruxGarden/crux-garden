@@ -12,11 +12,18 @@ def measure(build, trial, count, after_startup, *, mode=None, trace_frames=False
     prefix = Path(build)
     cache = (prefix / 'CMakeCache.txt').read_text().splitlines()
     pinned = next(line.split('=', 1)[1] for line in cache if line.startswith('HOME_GARDEN_TRIAL:PATH='))
-    if not pinned or Path(pinned).resolve() != trial or not (trial / '.scale-atlas').is_file():
+    photos = mode == '--atlas-preview-frames'
+    marker = trial / ('.atlas-photos' if photos else '.scale-atlas')
+    if not pinned or Path(pinned).resolve() != trial or not marker.is_file():
         raise ValueError('The Qt build must be pinned to this scratch database')
     exe = prefix / 'installed/Crux Garden Home.app/Contents/MacOS/Crux Garden Home'
-    command = [str(exe), '--check-atlas-import', f'--atlas-files={count}', '--atlas-tags',
-               '--ai-off', '--midnight', '--calm', '--silent']
+    if photos and (count != 2000 or marker.read_text() != 'Camera 2000\n' or after_startup):
+        raise ValueError('Expected the 2,000-photo Camera trial')
+    if (trial / 'Home-v1/owner.lock').exists():
+        raise ValueError('Close the trial first')
+    check = ['--check-atlas-photos'] if photos else [
+        '--check-atlas-import', f'--atlas-files={count}', '--atlas-tags']
+    command = [str(exe), *check, '--ai-off', '--midnight', '--calm', '--silent']
     if after_startup:
         command.append('--atlas-after-startup')
     if trace_frames:
@@ -25,6 +32,10 @@ def measure(build, trial, count, after_startup, *, mode=None, trace_frames=False
         command.append('--atlas-search-delay')
     if mode:
         command.append(mode)
+    # A restricted host can deny ps. Check before opening a window or
+    # truncating the previous sample files.
+    inspect = ['ps', '-axo', 'pid=,ppid=,time=,rss=']
+    subprocess.run(inspect, check=True, stdout=subprocess.DEVNULL)
     with open(f'{count}-qt.log', 'wb') as log, open(f'{count}-stats.csv', 'w') as stats:
         rows = csv.writer(stats)
         rows.writerow(['seconds', 'qt_cpu_s', 'children_cpu_s', 'qt_rss', 'children_rss', 'log_bytes'])
@@ -35,8 +46,7 @@ def measure(build, trial, count, after_startup, *, mode=None, trace_frames=False
             rss = [0, 0]
             # ps reports cumulative CPU seconds on macOS. The API is a direct
             # child. Store log byte offsets to locate the frame test intervals.
-            sample = subprocess.check_output(
-                ['ps', '-axo', 'pid=,ppid=,time=,rss='], text=True)
+            sample = subprocess.check_output(inspect, text=True)
             for line in sample.splitlines():
                 pid, parent, elapsed, kib = line.split()
                 if proc.pid not in (int(pid), int(parent)):
@@ -83,12 +93,13 @@ def report(count):
         print('Approximate launch to Atlas seconds', round(first[0], 2))
     # Qt can quit before the next ps sample. In that case use the last
     # sample inside the measured interval, never a later run or a zero.
-    filter_end = sample(b'Search end active')
-    if filter_end is None and b'Search end active' in log:
-        filter_end = data[-1]
+    def last_sample(marker):
+        return (sample(marker) or data[-1]) if marker in log else None
+
     for phase, start, end in [
         ('Launch', [0, 0, 0], first),
-        ('Search', sample(b'Search start active'), filter_end),
+        ('Search', sample(b'Search start active'), last_sample(b'Search end active')),
+        ('Meta', sample(b'Meta preview start active'), last_sample(b'Meta preview end')),
         ('Split', sample(b'Split Atlas pixels'), sample(b'Split 3D and 2D FPS')),
         ('Branches', sample(b'"Expeditions"'), sample(b'Branch changes FPS')),
         ('Motion', sample(b'Branch changes FPS'), sample(b'2D FPS')),
@@ -110,7 +121,7 @@ if __name__ == '__main__':
     parser.add_argument('--atlas-trace-frames', action='store_true')
     parser.add_argument('--atlas-search-delay', action='store_true')
     tests = parser.add_mutually_exclusive_group()
-    for option in ('--atlas-filter-frames', '--atlas-search-frames', '--atlas-panes'):
+    for option in ('--atlas-preview-frames', '--atlas-filter-frames', '--atlas-search-frames', '--atlas-panes'):
         tests.add_argument(option, action='store_const', const=option, dest='mode')
     args = parser.parse_args()
     if args.atlas_search_delay and args.mode not in ('--atlas-filter-frames', '--atlas-search-frames'):

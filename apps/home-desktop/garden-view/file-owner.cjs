@@ -10,6 +10,7 @@ const { advanced, contentSearch } = require('./library-search.cjs');
 const { editContext } = require('./edit-context.cjs');
 const { filesPage, shelfSize } = require('./files-page.cjs');
 const { atlasCollections } = require('./atlas-collections.cjs');
+const { imagePreview, maxPreviewBytes } = require('./atlas-image.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
@@ -1151,7 +1152,7 @@ async function openFiles(
           );
           const info = JSON.parse(row?.meta || '{}').files;
           requireOk(info?.file);
-          if (info.file === 'original' && info.size > 128 * 1024)
+          if (info.file === 'original' && info.size > maxPreviewBytes)
             return { revision, focus: msg.id, contentOnly: true, text: null };
           const expected = await db.fileContentHead(msg.id);
           const saved = await db.readFileContent(
@@ -1234,7 +1235,7 @@ async function openFiles(
       return { ...result, ...page, commandFocus: result.focus };
     }
     function previewText(bytes) {
-      if (bytes.length > 128 * 1024 || bytes.includes(0)) return null;
+      if (bytes.length > maxPreviewBytes || bytes.includes(0)) return null;
       try {
         return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       } catch {
@@ -1384,7 +1385,7 @@ async function openFiles(
             r = rows[i];
           requireOk(r?.file && !hidden(i));
           const text =
-            r.size <= 128 * 1024 ? previewText(await content(r.id)) : null;
+            r.size <= maxPreviewBytes ? previewText(await content(r.id)) : null;
           if (msg.contentOnly)
             return { revision, focus: r.id, contentOnly: true, text };
           return { ...answer(r.id), text };
@@ -1879,7 +1880,7 @@ async function openFiles(
           (original &&
             Number.isSafeInteger(detail.size) &&
             detail.size >= 0 &&
-            detail.size <= 128 * 1024)
+            detail.size <= maxPreviewBytes)
         ) {
           try {
             const expected = await db.fileContentHead(cruxId);
@@ -1889,15 +1890,9 @@ async function openFiles(
             );
             const bytes = Buffer.from(saved.bytes);
             detail.size = bytes.length;
-            const format = bytes.subarray(0, 8).toString('hex');
-            if (
-              original &&
-              bytes.length <= 128 * 1024 &&
-              (format === '89504e470d0a1a0a' || format.startsWith('ffd8ff'))
-            ) {
-              const mime = format.startsWith('ff') ? 'jpeg' : 'png';
-              detail.image =
-                'data:image/' + mime + ';base64,' + bytes.toString('base64');
+            const image = original && imagePreview(bytes);
+            if (image) {
+              Object.assign(detail, image);
             } else {
               const text = previewText(bytes);
               if (text !== null) {

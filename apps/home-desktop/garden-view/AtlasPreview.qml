@@ -72,6 +72,7 @@ Rectangle {
     })
     readonly property var metadata: [
         ["Size",sizeText(item.size)],
+        ["Pixels",item.pixelWidth && item.pixelHeight ? item.pixelWidth+" × "+item.pixelHeight : ""],
         ["Album",item.album],
         ["Export part",item.part?String(item.part):""],
         ["Captured",dateText(item.captured)],
@@ -185,6 +186,7 @@ Rectangle {
             }
             Image {
                 width:parent.width; height:Math.min(240,view.height*.53)
+                objectName:"atlasThumbnail"
                 visible:status===Image.Ready
                 source:pane.item.image||""; asynchronous:true; cache:false
                 sourceSize:Qt.size(960,540); fillMode:Image.PreserveAspectFit; autoTransform:true

@@ -1242,6 +1242,144 @@ test('Atlas inspects one reachable item without opening, mutating or disclosing 
   }
 });
 
+test('Atlas offers bounded image previews and keeps metadata when an image is unsafe or incomplete', async (t) => {
+  const { crc32, deflateSync } = require('node:zlib');
+  const { pathToFileURL } = require('node:url');
+  const { home, get } = await session(t);
+  const initial = await get();
+  const id = initial.items[0].id;
+  const dir = fs.mkdtempSync(join(tmpdir(), 'atlas-images-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  // A synthetic 16 by 12 gray frame. No external codec needed by the tests.
+  const jpeg = Buffer.from(
+    '/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYxLjMuMTAwAP/bAEMACAQEBAQEBQUFBQUFBgYGBgYGBgYGBgYGBgcHBwgICAcHBwYGBwcICAgICQkJCAgICAkJCgoKDAwLCw4ODhERFP/EAEoAAQAAAAAAAAAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAAAAAAAQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAMABADASIAAhEAAxEA/9oADAMBAAIRAxEAPwAAD//Z',
+    'base64',
+  );
+  const progressive = Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wgALCAADAAQBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAABP/aAAgBAQAAAAEn/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFhAAAwAAAAAAAAAAAAAAAAAAAAER/9oACAEBAAE/IYj/2gAIAQEAAAAQf//EABcQAAMBAAAAAAAAAAAAAAAAAAABETH/2gAIAQEAAT8QUsP/2Q==',
+    'base64',
+  );
+  function chunk(name, payload) {
+    const bytes = Buffer.alloc(12 + payload.length);
+    bytes.writeUInt32BE(payload.length);
+    bytes.write(name, 4);
+    payload.copy(bytes, 8);
+    bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
+    return bytes;
+  }
+  // Valid flat images have tiny files even at millions of pixels.
+  function flat(width, height) {
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width);
+    header.writeUInt32BE(height, 4);
+    header[8] = 1;
+    const pixels = Buffer.alloc((1 + Math.ceil(width / 8)) * height);
+    return Buffer.concat([
+      png.subarray(0, 8),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(pixels)),
+      png.subarray(-12),
+    ]);
+  }
+  const frame = jpeg.indexOf(Buffer.from([0xff, 0xc0]));
+  function jpegSize(width, height) {
+    const bytes = Buffer.from(jpeg);
+    bytes.writeUInt16BE(height, frame + 5);
+    bytes.writeUInt16BE(width, frame + 7);
+    return bytes;
+  }
+  const brokenCrc = Buffer.from(png);
+  brokenCrc[47] ^= 1;
+  const brokenLength = Buffer.from(jpeg);
+  brokenLength.writeUInt16BE(65535, 4);
+  const samples = [
+    ['small.png', png, 'png', 1, 1],
+    ['gray.jpg', jpeg, 'jpeg', 16, 12],
+    ['progressive.jpg', progressive, 'jpeg', 4, 3],
+    ['edge.png', flat(4096, 1), 'png', 4096, 1],
+    ['limit.png', flat(2048, 2048), 'png', 2048, 2048],
+    [
+      'animated.png',
+      Buffer.concat([
+        png.subarray(0, 33),
+        chunk('acTL', Buffer.alloc(8)),
+        png.subarray(33),
+      ]),
+    ],
+    ['tall.png', flat(1, 4097)],
+    ['many.png', flat(2048, 2049)],
+    ['zero.png', flat(0, 1)],
+    ['crc.png', brokenCrc],
+    ['header.png', png.subarray(0, 8)],
+    ['partial.png', png.subarray(0, -12)],
+    ['wide.jpg', jpegSize(4097, 1)],
+    ['many.jpg', jpegSize(4096, 4096)],
+    ['zero.jpg', jpegSize(16, 0)],
+    ['broken.jpg', brokenLength],
+    ['partial.jpg', jpeg.subarray(0, -2)],
+    ['header.jpg', jpeg.subarray(0, 3)],
+    ['extra.jpg', Buffer.concat([jpeg, jpeg])],
+    [
+      'duplicate.jpg',
+      Buffer.concat([jpeg.subarray(0, frame + 19), jpeg.subarray(frame)]),
+    ],
+  ];
+  const urls = samples.map(([title, bytes]) => {
+    const file = join(dir, title);
+    fs.writeFileSync(file, bytes);
+    return pathToFileURL(file).href;
+  });
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    revision: initial.revision,
+    value: { folder: false, urls },
+  });
+  const result = await home.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+  });
+  assert.ifError(result.error);
+  let serial = 0;
+  for (const [title, bytes, mime, width, height] of samples) {
+    const row = result.rows.find((r) => r.title === title);
+    assert.ok(row, title);
+    const {
+      result: { detail },
+    } = await home.navigate({
+      v: 1,
+      id: ++serial,
+      op: 'atlasPreview',
+      cruxId: row.id,
+      revision: result.revision,
+    });
+    assert.equal(detail.title, title);
+    assert.equal(detail.size, bytes.length);
+    assert.equal(detail.text, undefined);
+    assert.equal(detail.unreadable, undefined);
+    assert.equal(JSON.stringify(detail).includes(dir), false);
+    if (mime) {
+      assert.equal(
+        detail.image,
+        'data:image/' + mime + ';base64,' + bytes.toString('base64'),
+      );
+      assert.equal(detail.pixelWidth, width);
+      assert.equal(detail.pixelHeight, height);
+    } else {
+      assert.equal(detail.image, undefined, title);
+      if (title === 'many.png') {
+        assert.equal(detail.pixelWidth, 2048);
+        assert.equal(detail.pixelHeight, 2049);
+      }
+    }
+  }
+});
+
 test('Home routes address real imported media only, regardless of personal titles', async (t) => {
   const { home } = await session(t);
   const { ids, apps } = await home.navigate({ id: 1, v: 1, op: 'hello' });

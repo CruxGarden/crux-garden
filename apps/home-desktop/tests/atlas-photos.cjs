@@ -117,6 +117,7 @@ async function seed() {
   } finally {
     await db.close();
   }
+  fs.writeFileSync(join(trial, '.atlas-photos'), 'Camera 2000\n');
   console.log(trial);
 }
 seed().catch((error) => {

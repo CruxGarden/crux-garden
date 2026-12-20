@@ -5,8 +5,6 @@
 #include <QPointer>
 #include <QSignalBlocker>
 #include <algorithm>
-#include <atomic>
-#include <memory>
 #include <cmath>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -32,46 +30,21 @@ inline int checkAtlasSearchFrames(QQuickWindow *window, QJSValue map, int copies
     // Observe a real delegate on the GUI thread. Wait for the next
     // scene synchronization and swap, not a frame already in flight.
     const auto sample=[&](const QString &term,int expected, bool firstPage=false) {
-        QEventLoop loop;
         double model=-1;
-        struct Probe {
-            std::atomic<int> stage{0};
-            std::atomic<qint64> swap{0};
-            QElapsedTimer time;
-        };
-        const auto probe=std::make_shared<Probe>();
-        QObject::connect(window,&QQuickWindow::afterAnimating,&loop,[&] {
-            if (probe->stage.load()!=0) return;
+        const auto ms=frames.timeToSwap([&]{field->setProperty("text",term);},[&](double elapsed) {
             const auto hits=map.property("hits");
-            if (hits.property("query").toString()!=term) return;
+            if (hits.property("query").toString()!=term) return false;
             if (firstPage) {
                 if (!hits.property("counting").toBool() || hits.property("items").property("length").toInt()!=24 ||
-                    !hits.property("total").isUndefined()) return;
-            } else if (hits.property("total").toInt()!=expected) return;
-            if (model<0) model=probe->time.nsecsElapsed()/1.e6;
+                    !hits.property("total").isUndefined()) return false;
+            } else if (hits.property("total").toInt()!=expected) return false;
+            if (model<0) model=elapsed;
             auto *row=rail->property("currentItem").value<QQuickItem *>();
             if (!row || !row->isVisible() || rail->opacity()<=0 ||
-                row->property("text").toString()!=hits.property("items").property(0).property("title").toString()) return;
+                row->property("text").toString()!=hits.property("items").property(0).property("title").toString()) return false;
             const auto y=row->mapToItem(rail,QPointF()).y();
-            if (y>=0 && y<rail->height()) probe->stage=1;
+            return y>=0 && y<rail->height();
         });
-        QObject::connect(window,&QQuickWindow::afterSynchronizing,&loop,[probe] {
-            if (probe->stage.load()==1) probe->stage=2;
-        },Qt::DirectConnection);
-        QObject::connect(window,&QQuickWindow::frameSwapped,&loop,[probe] {
-            if (probe->stage.load()==2) {
-                probe->swap=probe->time.nsecsElapsed();
-                probe->stage=3;
-            }
-        },Qt::DirectConnection);
-        QObject::connect(window,&QQuickWindow::frameSwapped,&loop,[&] {
-            if (probe->stage.load()==3) loop.quit();
-        },Qt::QueuedConnection);
-        QTimer::singleShot(5000,&loop,&QEventLoop::quit);
-        probe->time.start();
-        field->setProperty("text",term);
-        loop.exec();
-        const auto ms=probe->swap.load()/1.e6;
         qInfo()<<"Atlas search"<<term<<"model ms"<<model<<"swap ms"<<ms;
         return ms;
     };

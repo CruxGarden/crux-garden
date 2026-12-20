@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QUuid>
 #include <QSet>
+#include <QSignalSpy>
 #include <QtTest/QTest>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -725,6 +726,57 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         return 0;
     };
     if (QCoreApplication::arguments().contains("--atlas-history")) return historyPrivacy();
+    auto *thumbnail=atlas->findChild<QQuickItem *>("atlasThumbnail");
+    if (!thumbnail) return 230;
+    const auto painted=[&]{
+        return thumbnail->isVisible() && thumbnail->property("paintedWidth").toReal()>0;
+    };
+    if (QCoreApplication::arguments().contains("--atlas-preview-frames")) {
+        if (QCoreApplication::arguments().contains("--atlas-grabs")) return 231;
+        qInfo()<<"Meta preview start active"<<window->isActive()<<"pixels"<<window->size()*window->devicePixelRatio();
+        AtlasFrames frames(window);
+        QVector<double> times;
+        for (int i=0;i<20;++i) {
+            QString expected;
+            const auto ms=frames.timeToSwap([&] {
+                key(Qt::Key_Down);
+                expected=map.property("previewId").toString();
+            },[&](double) {
+                if (expected.isEmpty() || map.property("detail").property("id").toString()!=expected ||
+                    !painted()) return false;
+                auto rect=thumbnail->mapRectToScene(thumbnail->boundingRect());
+                for (auto *parent=thumbnail->parentItem();parent;parent=parent->parentItem()) {
+                    if (parent->opacity()<=0) return false;
+                    if (parent->clip()) rect=rect.intersected(parent->mapRectToScene(parent->boundingRect()));
+                }
+                return rect.intersects(window->contentItem()->boundingRect());
+            });
+            if (!ms || seen.contains(expected) || map.property("currentId").toString()!=camera ||
+                map.property("backTrail").property("length").toInt()!=0) return 232;
+            seen.insert(expected);
+            times.append(ms);
+            spin(200);
+        }
+        std::sort(times.begin(),times.end());
+        qInfo()<<"Meta preview end key to swap ms median"<<(times[9]+times[10])/2
+               <<"p95"<<times[18]<<"max"<<times.last()<<"over 100 ms"
+               <<std::count_if(times.begin(),times.end(),[](double ms){return ms>100;});
+        if (!frames.report("Meta preview")) return 233;
+        if (!map.property("immediate").toBool()) {
+            // Each dispatched request sets a serial and clears it on reply
+            // or supersession. A burst needs at most the first and last.
+            QSignalSpy changes(atlas,SIGNAL(inspectionChanged()));
+            if (!changes.isValid()) return 230;
+            for (int i=0;i<8;++i) { key(Qt::Key_Down); spin(10); }
+            const auto target=map.property("previewId").toString();
+            if (target.isEmpty() || seen.contains(target) || !until([&]{
+                return map.property("detail").property("id").toString()==target && painted();
+            })) return 232;
+            qInfo()<<"Meta burst of eight issued"<<changes.size()/2<<"requests";
+            if (changes.size()<2 || changes.size()>4) return 233;
+        }
+        return 0;
+    }
     for (int i=0;i<20;i++) {
         key(Qt::Key_Down);
         const auto expected=map.property("previewId").toString();
@@ -750,12 +802,14 @@ inline int checkAtlasPhotos(QQmlApplicationEngine &engine,QQuickWindow *window) 
         if (i==1 && !deliver(earlier)) return 196;
         const auto detail=map.property("detail");
         if (detail.property("id").toString()!=expected ||
+            detail.property("pixelWidth").toInt()!=96 || detail.property("pixelHeight").toInt()!=64 ||
             !detail.property("image").toString().startsWith("data:image/png;base64,") ||
             map.property("currentId").toString()!=camera || nav.property("route").toString()!=route ||
             map.property("backTrail").property("length").toInt()!=0) return 197;
     }
     qInfo()<<"Inspected"<<seen.size()<<"photos with no new visits";
     spin(400);
+    if (!until(painted)) return 230;
     capture("Twenty");
     // Only the deliberate Open adds a shell visit. A single Back must
     // recover the active preview, with Forward available in Atlas itself.

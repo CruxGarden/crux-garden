@@ -1,5 +1,8 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
+#include <QEventLoop>
+#include <QTimer>
 #include <memory>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -32,6 +35,39 @@ public:
             QMutexLocker guard(&samples->mutex);
             samples->swaps.push_back(samples->clock.nsecsElapsed()/1.e6);
         },Qt::DirectConnection);
+    }
+    // The GUI observes the requested content after animation. Count the
+    // next synchronized swap, excluding a frame already in flight.
+    template<class Trigger, class Ready>
+    double timeToSwap(Trigger trigger, Ready ready) {
+        QEventLoop loop;
+        struct Probe {
+            std::atomic<int> stage{0};
+            std::atomic<qint64> swap{0};
+            QElapsedTimer time;
+        };
+        const auto probe=std::make_shared<Probe>();
+        QObject::connect(window,&QQuickWindow::afterAnimating,&loop,[&] {
+            if (!probe->stage.load() && ready(probe->time.nsecsElapsed()/1.e6))
+                probe->stage=1;
+        });
+        QObject::connect(window,&QQuickWindow::afterSynchronizing,&loop,[probe] {
+            if (probe->stage.load()==1) probe->stage=2;
+        },Qt::DirectConnection);
+        QObject::connect(window,&QQuickWindow::frameSwapped,&loop,[probe] {
+            if (probe->stage.load()==2) {
+                probe->swap=probe->time.nsecsElapsed();
+                probe->stage=3;
+            }
+        },Qt::DirectConnection);
+        QObject::connect(window,&QQuickWindow::frameSwapped,&loop,[&] {
+            if (probe->stage.load()==3) loop.quit();
+        },Qt::QueuedConnection);
+        QTimer::singleShot(5000,&loop,&QEventLoop::quit);
+        probe->time.start();
+        trigger();
+        loop.exec();
+        return probe->swap.load()/1.e6;
     }
     void reset() {
         activeThroughout=window->isActive();

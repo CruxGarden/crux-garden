@@ -167,6 +167,21 @@ The new path serves three built-in destinations between batches. Atlas, Files an
 
 **Sparse start to a wide Library.** In a 100K fixture, put the files directly under Library except for a run of 1,024 IDs starting after the first two. Keep those in Expeditions. Before widening the ID range, four cards took 162.09 ms with no projection and 68.84 ms indexed. [Widening once](../../adr/0109-atlas-index.md#short-reads-during-navigation) reduced those observations to 6.57 and 2.01 ms. The first twelve IDs matched across cold and warm reads. A much sparser first range can still require the parent lookup.
 
+### Time to an Atlas photo preview
+
+**December 19 · Qt Release, Apple M3 Pro with 36 GiB, 1920 × 1080.** The Mac was locked and the window inactive throughout both runs. Use the [photo fixture instructions](../../../apps/home-desktop/README.md#return-to-a-photo-from-atlas) with a fresh copy of the 2,000 generated 96 × 64 PNGs. Both builds used the same image checks. Only the wait before requesting a preview changed.
+
+The [Qt trial](../../../apps/home-desktop/tests/AtlasPhotos.h) steps through 20 distinct neighbors, waiting 200 ms between measurements. It checks the returned identity, a visible decoded image with nonzero painted width, nonzero parent opacity and intersection with the clipped viewport. The [timer](../../../apps/home-desktop/tests/AtlasFrames.h) stops on the first following synchronized frame swap. No screenshots run during timing. The [monitor](../../../apps/home-desktop/tests/atlas-monitor.py) samples the two processes about every 200 ms. RSS is the simultaneous peak for the run. CPU is the average during those steps as a percentage of one core.
+
+| Wait policy | Median key to swap | p95 | Worst | Qt CPU | Owner CPU | Peak RSS | Swaps/s | Gaps over 16.67 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 65 ms on every step | 90.24 ms | 91.89 ms | 99.72 ms | 15.7% | 2.3% | 398 MiB | 92.37 | 2 of 539 |
+| Next tick for an isolated step | 24.56 ms | 32.37 ms | 33.35 ms | 15.5% | 3.2% | 401 MiB | 85.92 | 1 of 391 |
+
+After the change, median frame spacing was 12.68 ms, p95 was 14.65 ms and the longest gap was 25.09 ms. Input latency improved while average swap rate fell. A separate burst of eight Down presses 10 ms apart reached the final selection with two requests. The old policy made one. A repeat with the new policy reached 24.88 ms median, 31.60 ms p95 and 32.43 ms worst with two gaps over 16.67 ms in 393 intervals. These small images exercise navigation and scheduling. Repeat on focused, modest hardware with larger files before drawing conclusions about scrolling through a personal photo library.
+
+The same swap probe still exercised global filters and title queries over 100,000 imported files. During a concurrent offscreen photo test, p95 was 48.09 ms for all files, 49.52 ms for CSV, 49.41 ms for broad titles and 48.31 ms for single titles. One broad result took 100.38 ms. In a second run after changing the preview wait, all 80 samples took less than 100 ms. The respective p95 measurements were 47.90, 49.36, 48.57 and 49.20 ms. Combined peak RSS was 327 MiB for filters and 328 MiB for title queries. All four inactive runs averaged 120 swaps/s with no gaps over 16.67 ms.
+
 ### Files graph labels
 
 On December 19 the [2,000-photo check](../../../apps/home-desktop/README.md#return-to-a-photo-from-atlas) exposed a problem that the larger, paged library missed. Camera showed 80 pearls beside the Files grid. As each pearl moved, the previous QML binding repeatedly recalculated collisions for all the labels. Qt now groups those requests with `Qt.callLater` and places the labels after updating the delegates. The graph density, label rules and visual effects stayed the same.

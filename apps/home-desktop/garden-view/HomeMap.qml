@@ -472,11 +472,17 @@ GardenView {
         detail=null
         previewFailed=false
         inspectDelay.stop()
-        if (previewKey) inspectDelay.restart()
+        if (previewKey) {
+            // Start an isolated step on the next tick. While scrubbing,
+            // wait for the last selection instead of decoding every row.
+            inspectDelay.interval=immediate || !recentStep.running ? 0 : recentStep.interval
+            inspectDelay.start()
+            recentStep.restart()
+        }
     }
+    Timer { id:recentStep; interval:65 }
     Timer {
         id:inspectDelay
-        interval:atlas.immediate ? 0 : 65
         onTriggered:if (atlas.previewId) {
             atlas.inspection=atlas.navigation.inspectCrux(atlas.previewId,atlas.revision,atlas.paneIndex)
             if (!atlas.inspection) atlas.previewFailed=true
