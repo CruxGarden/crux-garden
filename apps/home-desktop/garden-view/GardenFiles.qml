@@ -449,7 +449,10 @@ Item {
     property var deferredImport:null
     property bool busy:false
     onVisibleChanged: {
-        if (!visible) waitingForMigration=false
+        if (!visible) {
+            waitingForMigration=false
+            if (organizer.shown) organizer.reset()
+        }
         else if (job && !importing && !busy) review.open()
     }
     onBusyChanged: if (!busy && waitingForMigration) Qt.callLater(function() {
@@ -811,7 +814,8 @@ Item {
     property bool externalChange:false
     readonly property bool canRefresh:externalChange && !importing && !busy && !offline && !selecting &&
         (!sheet.visible || dialog==="Migrate") &&
-        ((!job && !review.visible) || (!!job?.cloud && (signingIn || driveWaiting || reviewingOneDrive)))
+        ((!job && (!review.visible || review.refreshReceipt)) ||
+            (!!job?.cloud && (signingIn || driveWaiting || reviewingOneDrive)))
     onCanRefreshChanged: if (canRefresh) Qt.callLater(function(){
         if (!ui.canRefresh) return
         ui.externalChange=false
@@ -828,8 +832,16 @@ Item {
                 ui.toast("Files changed. Choose Recover note to check access again.")
             }
         }
-        function onFailed(){ui.tagging=0; if(fileMode && !fixedClock) ui.unavailable()}
+        function onFailed(){
+            ui.tagging=0
+            if (organizer.shown) review.close()
+            if(fileMode && !fixedClock) ui.unavailable()
+        }
         function onChatReply(packet) {
+            if (organizer.pending && packet.id===organizer.pending) {
+                if (packet.done) organizer.receive(packet)
+                return
+            }
             if (!ui.tagging || ui.tagging!==packet.id || !packet.done) return
             ui.tagging=0
             if (ui.dialog!=="Tags" || !sheet.visible || !ui.draftTarget) return
@@ -971,6 +983,7 @@ Item {
                     ui.copyCheck=null
                     ui.activity=reply
                     review.contentItem.contentY=0
+                    if (review.opened) Qt.callLater(review.focusReceipt)
                     if (!review.visible) review.open()
                 }
                 return
@@ -1169,6 +1182,12 @@ Item {
             }
             if (["cloudCheck","discardGyro","connectDropbox","disconnectDropbox","connectDrive","disconnectDrive","connectOneDrive","disconnectOneDrive"].includes(ui.command)) return
             if (ui.command==="gyroAccess") {ui.toast("Gyro access saved");return}
+            // Tag changes advance the shelf revision. Keep the receipt in
+            // place while refreshing Files after returning from Organize.
+            if (ui.command==="read" && review.refreshReceipt) {
+                Qt.callLater(review.focusReceipt)
+                return
+            }
             review.close()
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
             if (ui.command==="unwatch") {ui.toast("Stopped watching. Your files stay in Library.");return}
@@ -1566,7 +1585,7 @@ Item {
         }
         collect(body)
         event.accepted=true
-        if (!actions.length || busy) return
+        if (!actions.length || (busy && !checkingCopies)) return
         const index=actions.findIndex(item=>item.activeFocus)
         if (select && index>=0) {
             if (!event.isAutoRepeat) actions[index].click()
@@ -2193,12 +2212,13 @@ Item {
         }
         onOpened: {
             if (showingOneDrive) oneDrivePage.focusAction()
-            else if (oneDriveSource.visible) focusSource()
+            else if (ui.dialog==="Migrate") focusSource()
         }
         function focusSource() {
-            if (!opened || !oneDriveSource.visible) return
-            oneDriveSource.forceActiveFocus(Qt.TabFocusReason)
-            const y=oneDriveSource.mapToItem(body,0,oneDriveSource.height).y
+            const target=oneDriveSource.visible ? oneDriveSource : transferHistory
+            if (!opened || !target.visible) return
+            target.forceActiveFocus(Qt.TabFocusReason)
+            const y=target.mapToItem(body,0,target.height).y
             optionsView.contentY=Math.max(0,y-optionsView.height)
         }
         onShowingOneDriveChanged:{
@@ -2228,7 +2248,7 @@ Item {
         contentItem:Flickable {
             id:optionsView
             Keys.onPressed:event=>{
-                if (ui.dialog==="Migrate" && (ui.oneDriveState || sheet.showingOneDrive))
+                if (ui.dialog==="Migrate")
                     ui.migrationKey(event,body,optionsView,()=>sheet.back())
             }
             clip:true; contentHeight:body.implicitHeight; boundsBehavior:Flickable.StopAtBounds
@@ -2458,7 +2478,7 @@ Item {
                                 onClicked:sheet.showingChecks=true
                             }
                             Btn {
-                                objectName:"transferHistory"
+                                id:transferHistory; objectName:"transferHistory"
                                 text:"Transfer history"; width:historyLinks.slot; quiet:true
                                 enabled:!ui.busy
                                 onClicked:{sheet.close(); ui.showTransfer(0)}
@@ -2511,6 +2531,15 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
+        readonly property bool refreshReceipt:opened && ui.activity?.organizable===true && !organizer.shown && !ui.copyCheck
+        onAboutToHide:organizer.reset()
+        function focusReceipt() {
+            if (!opened || !ui.activity || organizer.shown || ui.busy) return
+            const button=organizeImport.visible ? organizeImport : checkCopies.visible ? checkCopies : dismissMigration
+            button.forceActiveFocus(Qt.TabFocusReason)
+            const bottom=button.mapToItem(reviewBody,0,button.height).y
+            contentItem.contentY=Math.max(0,bottom-contentItem.height)
+        }
         onClosed:{
             ui.exportReport=null
             ui.copyDetail=null
@@ -2526,12 +2555,15 @@ Item {
         }
         onAboutToShow:contentItem.contentY=0
         function back() {
-            if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
+            if (organizer.shown) organizer.leave()
+            else if (ui.activity) close()
+            else if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
             else if (ui.exportReport) close()
             else ui.apply("cancel",ui.folder,null)
         }
         onOpened:{
-            if (reviewAccount.visible) reviewAccount.focusAction()
+            if (ui.activity) focusReceipt()
+            else if (reviewAccount.visible) reviewAccount.focusAction()
             else if (ui.reviewingOneDrive || ui.exportReport?.oneDrive) dismissMigration.forceActiveFocus(Qt.TabFocusReason)
         }
         padding:22;anchors.centerIn:parent;closePolicy:C.Popup.NoAutoClose
@@ -2540,7 +2572,7 @@ Item {
         contentItem:Flickable {
           contentHeight:reviewBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
           Keys.onPressed:event=>{
-              if (ui.reviewingOneDrive || ui.exportReport?.oneDrive)
+              if (ui.activity || ui.reviewingOneDrive || ui.exportReport?.oneDrive)
                   ui.migrationKey(event,reviewBody,review.contentItem,()=>review.back())
           }
           C.ScrollBar.vertical:C.ScrollBar {}
@@ -2550,11 +2582,142 @@ Item {
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             Ink {
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
-                text:ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingOneDrive?"OneDrive · Crux Garden":ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
+                text:organizer.shown?"Organize with Gyro":ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingOneDrive?"OneDrive · Crux Garden":ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
                      ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
             }
             Column {
-                id:activityBody; visible:!!ui.activity
+                id:organizer
+                property bool shown:false
+                property int pending:0
+                property string action:""
+                property string feedback:""
+                property var result:null
+                readonly property bool preview:!!result?.token
+                visible:shown && !!ui.activity
+                width:review.availableWidth; spacing:12
+
+                function reset() {
+                    const target=pending
+                    pending=0
+                    shown=false
+                    result=null
+                    action=""
+                    feedback=""
+                    if (target) fileSession.chat({id:0,op:"cancel",target:target})
+                }
+                function leave() {
+                    reset()
+                    Qt.callLater(review.focusReceipt)
+                }
+                function focusAction() {
+                    if (!shown || !review.opened) return
+                    const button=suggest.visible ? suggest : addLabels.visible ? addLabels :
+                        skip.visible ? skip : organizeBack
+                    button.forceActiveFocus(Qt.TabFocusReason)
+                    const bottom=button.mapToItem(reviewBody,0,button.height).y
+                    review.contentItem.contentY=Math.max(0,bottom-review.contentItem.height)
+                }
+                function request(next) {
+                    if (pending || ui.busy || ui.offline || ui.activity?.organizable!==true) return
+                    const fields={index:ui.activity.index,stamp:ui.activity.stamp,action:next,confirm:true}
+                    if (next!=="status") {
+                        fields.token=next==="undo"?result?.undoToken:preview?result.token:result?.nextToken
+                        if (!fields.token) return
+                    }
+                    shown=true
+                    action=next
+                    result=null
+                    feedback=""
+                    pending=fileSession.organizeImport(fields)
+                    if (!pending) feedback="Choose a local model in Gyro, then reopen this transfer."
+                    Qt.callLater(focusAction)
+                }
+                function receive(packet) {
+                    pending=0
+                    if (!shown || !review.visible || !ui.activity) return
+                    if (packet.error || !packet.organization) {
+                        feedback=packet.error || "Couldn’t check this batch. Reopen Transfer history."
+                    } else {
+                        result=packet.organization
+                        if (action==="apply") feedback="Tags added to this file."
+                        else if (action==="skip") feedback="File skipped."
+                        else if (action==="undo") feedback="Last tag addition undone."
+                        else if (action==="preview" && !preview) feedback="No new tags suggested."
+                    }
+                    Qt.callLater(focusAction)
+                }
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap
+                    visible:!organizer.preview && !organizer.pending && !!organizer.result?.remaining
+                    text:"Choose Suggest tags to send only this filename to your local model. You approve each change."
+                }
+                Ink {
+                    objectName:"nextImportTitle"; visible:!!text; width:parent.width
+                    wrapMode:Text.WrapAnywhere; text:organizer.result?.nextTitle ?? ""
+                }
+                Ink {
+                    visible:!!organizer.result; width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
+                    text:organizer.result ? (organizer.result.remaining ? organizer.result.remaining+" left to review" :
+                        "No files left to review") + " · "+organizer.result.applied+" tagged" : ""
+                }
+                Ink {
+                    width:parent.width; wrapMode:Text.Wrap; visible:!!text
+                    text:organizer.pending ? (organizer.action==="preview"?"Suggesting tags for one file…":
+                        organizer.action==="status"?"Checking this batch…":"Updating this batch…") : organizer.feedback
+                }
+                Rectangle {
+                    visible:organizer.preview; width:parent.width; height:suggestions.implicitHeight+28
+                    radius:ui.theme.radius; color:ui.theme.well
+                    Column {
+                        id:suggestions; x:14; y:14; width:parent.width-28; spacing:8
+                        Ink {
+                            objectName:"importTagTitle"; width:parent.width; wrapMode:Text.WrapAnywhere
+                            text:organizer.result?.title ?? ""
+                        }
+                        Ink {
+                            objectName:"importTagLabels"; width:parent.width; wrapMode:Text.Wrap
+                            text:organizer.result?.labels?.length ?
+                                organizer.result.labels.map(tag=>"#"+tag).join("   ") : "No new tags suggested."
+                        }
+                    }
+                }
+                Btn {
+                    id:suggest; objectName:"suggestImportTags"
+                    visible:!organizer.preview && !!organizer.result?.remaining
+                    width:parent.width; text:"Suggest tags"
+                    onClicked:organizer.request("preview")
+                }
+                Btn {
+                    id:addLabels; objectName:"applyImportTags"
+                    visible:organizer.preview && !!organizer.result?.labels?.length
+                    width:parent.width; text:"Add tags to this file"
+                    onClicked:organizer.request("apply")
+                }
+                Btn {
+                    id:skip; objectName:"skipImportTags"
+                    visible:organizer.preview || !!organizer.result?.nextToken; width:parent.width; text:"Skip this file"
+                    onClicked:organizer.request("skip")
+                }
+                Ink {
+                    visible:!!organizer.result?.canUndo; width:parent.width
+                    color:ui.theme.secondary; wrapMode:Text.WrapAnywhere
+                    text:"Last tagged file    "+(organizer.result?.undoTitle ?? "")
+                }
+                Btn {
+                    objectName:"undoImportTags"
+                    visible:!organizer.preview && !!organizer.result?.canUndo
+                    width:parent.width; text:"Undo last tag addition"
+                    onClicked:organizer.request("undo")
+                }
+                Btn {
+                    id:organizeBack; objectName:organizer.pending?"cancelOrganize":"organizeBack"
+                    width:parent.width; quiet:true
+                    text:organizer.pending?"Cancel":"Back to transfer"
+                    onClicked:organizer.leave()
+                }
+            }
+            Column {
+                id:activityBody; visible:!!ui.activity && !organizer.shown
                 width:review.availableWidth; spacing:12
                 readonly property var entry:ui.activity?.receipt
                 Ink {
@@ -2567,7 +2730,14 @@ Item {
                         "No transfers yet. Your latest 100 batches will appear here."
                 }
                 Btn {
-                    objectName:"checkCopies"
+                    id:organizeImport; objectName:"organizeImport"
+                    visible:ui.activity?.organizable===true && !ui.copyCheck && !ui.checkingCopies
+                    width:parent.width; enabled:!ui.busy && !ui.offline
+                    text:"Organize with Gyro"
+                    onClicked:organizer.request("status")
+                }
+                Btn {
+                    id:checkCopies; objectName:"checkCopies"
                     visible:!!ui.activity?.checkable
                     enabled:!ui.offline && (!ui.busy || (ui.checkingCopies && !ui.pausing))
                     width:parent.width
@@ -2967,7 +3137,7 @@ Item {
                 enabled:!ui.offline && !ui.busy
                 width:review.availableWidth
                 id:dismissMigration; objectName:"dismissMigration"
-                visible:!ui.reviewingOneDrive || !ui.oneDriveWaiting
+                visible:!organizer.shown && (!ui.reviewingOneDrive || !ui.oneDriveWaiting)
                 text:reviewBody.done?"Done":ui.oversized?"Cancel batch":ui.job?.started?"Keep completed copies":"Cancel"
                 onClicked:(ui.activity || ui.exportReport) ? review.close() : ui.apply("cancel",ui.folder,null)
             }

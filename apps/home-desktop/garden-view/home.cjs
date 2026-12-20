@@ -301,6 +301,7 @@ async function startHome(
     localInference,
     owner.tagSource,
     owner.gyroFiles,
+    owner.imports,
   );
   const grants = serialQueue();
   function betweenItems(task) {
@@ -685,7 +686,11 @@ async function startHome(
         });
       return run(() => owner.navigate(packet));
     },
-    chat: chat.handle,
+    async chat(packet, emit) {
+      const result = await chat.handle(packet, emit);
+      if (result.organization && result.revision) changed();
+      return result;
+    },
     gyro: (...args) => run(() => owner.gyro(...args)),
     async close() {
       closedIndex = true;

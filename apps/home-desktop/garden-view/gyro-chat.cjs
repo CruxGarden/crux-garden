@@ -94,10 +94,18 @@ function conversationStore(db, profile) {
 
 // The model only produces plain text. Strings here never become commands.
 // Tests inject a local transport at service construction, never via IPC.
-function chatSession(store, allowed, run, transport = local, tagSource, files) {
+function chatSession(
+  store,
+  allowed,
+  run,
+  transport = local,
+  tagSource,
+  files,
+  imports,
+) {
   // Only Qt receives these choices. Model output, prompts, saved history
   // and network clients cannot mint or execute a file action.
-  let offer;
+  let offer, tagDraft;
   let active,
     closed = false,
     selection;
@@ -130,6 +138,8 @@ function chatSession(store, allowed, run, transport = local, tagSource, files) {
         );
       }
     };
+    const priorDraft = tagDraft;
+    tagDraft = undefined;
     const prior = offer;
     offer = undefined;
     valid(job);
@@ -210,6 +220,41 @@ function chatSession(store, allowed, run, transport = local, tagSource, files) {
       valid(job);
       selection.model = model;
       return { ...history, connected: true };
+    }
+    if (op === 'organizeImport') {
+      check(selection?.model && imports, 'Choose a local model in Gyro first.');
+      try {
+        const { draft, ...result } =
+          await require('./import-tags.cjs').organize(packet, {
+            serial,
+            owner: imports,
+            prior: priorDraft,
+            beginWrite() {
+              valid(job);
+              job.committing = true;
+            },
+            propose: async (title) => {
+              valid(job);
+              return require('./gyro-tags.cjs').suggestTags(
+                {
+                  title,
+                  provider: selection.provider,
+                  model: selection.model,
+                  signal,
+                },
+                transport,
+              );
+            },
+          });
+        if (!job.committing) valid(job);
+        tagDraft = draft;
+        return result;
+      } catch {
+        if (!job.committing) valid(job);
+        throw new Notice(
+          'Could not finish this review. Check Gyro access, the local model and transfer history.',
+        );
+      }
     }
     if (op === 'suggestTags') {
       check(selection?.model, 'Choose a local model in Gyro first.');
@@ -318,8 +363,10 @@ function chatSession(store, allowed, run, transport = local, tagSource, files) {
   }
   function handle(packet, emit = () => {}) {
     if (packet?.op === 'cancel' || packet?.op === 'off') {
-      if (packet.op === 'off' || !active || active.id === packet.target)
+      if (packet.op === 'off' || !active || active.id === packet.target) {
         offer = undefined;
+        tagDraft = undefined;
+      }
       if (packet.op === 'off') selection = undefined;
       if (packet.op === 'off' || active?.id === packet.target) stop();
       return Promise.resolve(

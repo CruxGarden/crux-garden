@@ -413,6 +413,38 @@ Use the filter button beside the search field. The same text can combine several
 
 Content search covers notes and readable UTF-8 originals up to 128 KiB. The first scan reads verified content in short batches. Narrow the search first for faster results. A session cache holds up to 32 MiB of derived text and checks each current content root on reuse. Clearing the field stops requesting new batches. Files can select a page of siblings and move or copy them to a folder outside the page. In large libraries Back and Forward use the focused file ID to return to the right page in the current sort and filter. The previous offset is a fallback when the file and its recorded neighbors are gone.
 
+### Review imported files with Gyro
+
+In a configured Home, connect a trusted local model in Gyro and allow
+draft suggestions in Files. Import **one to eight files** in the native app.
+After the copy finishes, open **Migrate → Transfer history**, choose the
+verified batch, then **Organize with Gyro**. This works with local imports
+and reviewed cloud copies. AI Off still allows the import.
+
+1. Check the displayed filename. **Skip this file** records a decision
+   without contacting the model. **Suggest tags** sends the filename to
+   the selected local server. The server sees no folder path, file bytes,
+   existing labels or previous conversation.
+2. Review up to five new tags. Choose **Add tags to this file** or **Skip
+   this file**. Each file needs a separate approval. Existing labels stay
+   in place. Use the normal tag editor for corrections.
+3. Find the file by tag in Atlas. To undo an addition, reopen the transfer
+   and check the last tagged filename. **Undo last tag addition** removes
+   only that file’s unchanged additions. Later manual tag edits take priority.
+   Completed, skipped and undone decisions persist across restarts.
+
+This first review is optional. It skips changed or inaccessible originals.
+If a review expires, reopen the transfer and check the displayed filename
+again. The latest 100 receipts are retained. Older receipts from before
+this feature, stopped transfers, web uploads and larger batches have no
+review control. Saved receipt JSON omits the private file bindings.
+There is no automatic rule, file move or cloud model call.
+
+For a disposable installed check, add `--review-import` to the
+[local chat fixture](#local-gyro-chat). It uses a generated Moonrise.png,
+two synthetic chat turns and one separate filename request. The test
+navigates the native transfer review, applies tags and undoes them.
+
 ### Personal OneDrive on TV and desktop
 
 This experimental source is hidden by default. A build with the Home service

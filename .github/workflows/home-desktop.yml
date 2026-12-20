@@ -133,7 +133,7 @@ jobs:
             # The hosted Mac has no hardware GL. Use the same software path
             # for chat interactions as the navigation test below.
             QT_QUICK_BACKEND=software \
-              python3 -B apps/home-desktop/tests/local-chat.py "$app/Contents/MacOS/Crux Garden Home" --lmstudio
+              python3 -B apps/home-desktop/tests/local-chat.py "$app/Contents/MacOS/Crux Garden Home" --lmstudio --review-import
           fi
           QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --ai-off --silent
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"

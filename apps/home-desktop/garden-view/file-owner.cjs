@@ -748,7 +748,16 @@ async function openFiles(
           }),
         ),
       ];
-      await db.mergeCruxMeta(id, { tags });
+      // Manual edits take ownership, even if the same labels are later
+      // restored. Never let a delayed Gyro undo remove a manual addition.
+      const decision = await db.get(
+        "SELECT json_type(meta,'$.importTags') AS kind FROM cruxes WHERE id=?",
+        [id],
+      );
+      await db.mergeCruxMeta(id, {
+        tags,
+        ...(decision?.kind ? { importTags: { done: true } } : {}),
+      });
       return { op: 'syncTags', id, value: { labels: previous || [] } };
     }
     async function commit(
@@ -975,6 +984,59 @@ async function openFiles(
       }
       return { ...job.issues[index], index, total: job.issues.length };
     }
+    const canOrganize = () =>
+      !!profile &&
+      access() === 'drafts' &&
+      !pending &&
+      !staged &&
+      visibleUntil === undefined;
+    const imports = {
+      async inspect(packet) {
+        requireOk(canOrganize());
+        const batch = await require('./import-tags.cjs').inspect(
+          {
+            db,
+            scope,
+            root,
+            store,
+            atlas: await projection(),
+          },
+          packet,
+        );
+        requireOk(canOrganize());
+        return { ...batch, revision };
+      },
+      async commit(batch, stamp, action, draft) {
+        requireOk(canOrganize() && batch.revision === revision);
+        const id = await require('./import-tags.cjs').commit(
+          db,
+          batch,
+          stamp,
+          action,
+          draft,
+        );
+        if (action !== 'skip') {
+          // A prior manual undo must not replace later additions silently.
+          for (let i = undo.length - 1; i >= 0; i--)
+            if (undo[i].some((cmd) => cmd.op === 'syncTags' && cmd.id === id))
+              undo.splice(i, 1);
+          redo.length = 0;
+        }
+        if (paged) {
+          memoryMap = listFiles = undefined;
+          if (
+            indexed &&
+            !(await indexed
+              .update([{ op: 'syncTags', id }], id)
+              .catch(() => false))
+          )
+            indexed = undefined;
+          dropModel();
+          revision = randomUUID();
+        } else await refresh();
+        return revision;
+      },
+    };
     let checked;
     // Check the original even if a recovered copy is destined elsewhere.
     async function draftAllowed(msg, source) {
@@ -1038,12 +1100,20 @@ async function openFiles(
         const save = msg.op === 'saveReceipt';
         if (!msg.browser && msg.id === root && msg.revision === revision) {
           try {
-            const { origin, ...report } = await migration.history(
-              db,
-              scope,
-              msg.value?.index,
-            );
-            if (!save && !checking) return { revision, ...report };
+            const {
+              origin,
+              candidates,
+              job: receiptJob,
+              ...report
+            } = await migration.history(db, scope, msg.value?.index, true);
+            if (!save && !checking)
+              return {
+                revision,
+                ...report,
+                ...(candidates?.length && canOrganize()
+                  ? { organizable: true }
+                  : {}),
+              };
             if (!report.receipt || msg.value.stamp !== report.stamp)
               return {
                 revision,
@@ -2361,6 +2431,7 @@ async function openFiles(
           };
         },
       },
+      imports,
       async tagSource(id, expected) {
         requireOk(
           access() === 'drafts' &&

@@ -30,11 +30,22 @@ class Fixture(BaseHTTPRequestHandler):
         previous = self.server.turns
         question = 'Where?' if previous else 'Which flower?'
         expected = previous + [{'role': 'user', 'content': question}]
-        if (packet.get('model') != MODEL or packet.get('stream') is not True or
-                packet.get('messages', [])[1:] != expected):
+        if packet.get('model') != MODEL or packet.get('stream') is not True:
             return self.send_error(400)
-        fragments = ['By the ', 'pond.'] if previous else ['A blue ', 'iris.']
-        self.server.turns = expected + [{'role': 'assistant', 'content': ''.join(fragments)}]
+        messages = packet.get('messages', [])[1:]
+        if self.server.review and len(previous) == 4 and not self.server.suggestions:
+            # Only one explicit filename request is permitted. No chat turns,
+            # source paths, photo bytes or existing tags belong here.
+            if (len(messages) != 1 or messages[0].get('role') != 'user' or
+                    json.loads(messages[0]['content']) != {'filename': 'Moonrise.png', 'tags': []}):
+                return self.send_error(400)
+            self.server.suggestions += 1
+            fragments = ['["moon",', '"night"]']
+        else:
+            if messages != expected:
+                return self.send_error(400)
+            fragments = ['By the ', 'pond.'] if previous else ['A blue ', 'iris.']
+            self.server.turns = expected + [{'role': 'assistant', 'content': ''.join(fragments)}]
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
@@ -51,8 +62,11 @@ if __name__ == '__main__':
     parser.add_argument('--reduce-motion', action='store_true')
     parser.add_argument('--lmstudio', action='store_true')
     parser.add_argument('--screenshots', action='store_true')
+    parser.add_argument('--review-import', action='store_true')
     args = parser.parse_args()
     command = [args.executable, '--check-home-navigation', '--check-local-chat', '--silent']
+    if args.review_import:
+        command.append('--check-import-tags')
     if args.lmstudio:
         command.append('--check-lmstudio')
     if args.reduce_motion:
@@ -65,10 +79,14 @@ if __name__ == '__main__':
         server.lmstudio = args.lmstudio
         server.discovery = '/v1/models' if args.lmstudio else '/api/tags'
         server.turns = []
+        server.suggestions = 0
+        server.review = args.review_import
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             subprocess.run(command, check=True, timeout=90)
             if len(server.turns) != 4:
-                raise RuntimeError('Expected exactly two model requests')
+                raise RuntimeError('Expected exactly two chat turns')
+            if server.suggestions != int(args.review_import):
+                raise RuntimeError('Unexpected number of filename requests')
         finally:
             server.shutdown()

@@ -126,14 +126,17 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         input->setProperty("text","Could you open my note called Orchid?");
         if (!panel || !call("submitTurn") || !wait([&]{return panel->property("opened").toBool();}) ||
             chat->property("busy").toBool() || local.property("matches").property("length").toInt()!=0) return 227;
-        auto press=[&](const QString &name){
+        auto control=[&](const QString &name){
             auto find=[&](auto &self,QQuickItem *node)->QQuickItem *{
                 if (node->objectName()==name && node->isVisible() && node->isEnabled()) return node;
                 for (auto *child:node->childItems())
                     if (auto *target=self(self,child)) return target;
                 return nullptr;
             };
-            auto *button=find(find,window->contentItem());
+            return find(find,window->contentItem());
+        };
+        auto press=[&](const QString &name){
+            auto *button=control(name);
             return button && QMetaObject::invokeMethod(button,"click");
         };
         if (!press("gyroFileConfirm") || !finished() ||
@@ -182,6 +185,40 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             window->property("focusReply")!=followUp) return 235;
         qInfo() << "Gyro opened an imported photo, disposed the temporary copy and kept the original";
         qInfo() << "Local Gyro chat, saved history and follow-up passed";
+        if (synthetic && options.contains("--check-import-tags")) {
+            const auto select=[&](const QString &name) {
+                if (!wait([&] {return control(name) && control(name)->hasActiveFocus();})) {
+                    qWarning() << "Expected remote focus on" << name << "found"
+                               << (window->activeFocusItem()?window->activeFocusItem()->objectName():"none");
+                    return false;
+                }
+                for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+                    QKeyEvent key(type,Qt::Key_Select,Qt::NoModifier);
+                    QCoreApplication::sendEvent(window,&key);
+                }
+                return true;
+            };
+            if (!call("leave") || !call("visitView",{"migrate"}) ||
+                !select("transferHistory") || !select("organizeImport") ||
+                !wait([&] {return control("nextImportTitle");}) ||
+                control("nextImportTitle")->property("text")!="Moonrise.png") return 236;
+            capture("Organize.png",25);
+            if (!select("suggestImportTags") || !wait([&] {return control("importTagLabels");}) ||
+                !control("importTagTitle") || control("importTagTitle")->property("text")!="Moonrise.png" ||
+                !control("importTagLabels")->property("text").toString().contains("#moon")) return 237;
+            capture("TagReview.png",25);
+            if (!select("applyImportTags") || !wait([&] {return control("undoImportTags");})) return 238;
+            capture("TagApplied.png",25);
+            if (!wait([&]{return control("organizeBack") && control("organizeBack")->hasActiveFocus();})) return 239;
+            for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+                QKeyEvent key(type,Qt::Key_Up,Qt::NoModifier);
+                QCoreApplication::sendEvent(window,&key);
+            }
+            if (!select("undoImportTags") || !wait([&]{return control("organizeBack");}) ||
+                control("undoImportTags") || control("suggestImportTags") || !select("organizeBack") ||
+                !wait([&]{return control("organizeImport");})) return 239;
+            qInfo() << "Verified import, filename consent, proposed tags, apply and undo passed";
+        }
         return 0;
     }
     auto *trail=window->findChild<QQuickItem *>("gardenTrail");

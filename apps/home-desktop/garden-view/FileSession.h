@@ -368,11 +368,19 @@ public:
         return child.write(bytes)==bytes.size();
     }
     bool localModel() const { return modelConnected; }
+    Q_INVOKABLE int organizeImport(QVariantMap fields) {
+        fields.insert("op","organizeImport");
+        return tagRequest(fields);
+    }
     Q_INVOKABLE int suggestTags(QString id,QString revision) {
+        return tagRequest({{"op","suggestTags"},{"cruxId",id},{"revision",revision}});
+    }
+    int tagRequest(QVariantMap fields) {
         if (!modelConnected) return 0;
         if (tagSerial==std::numeric_limits<int>::min()) tagSerial=0;
         --tagSerial;
-        return chat({{"id",tagSerial},{"op","suggestTags"},{"cruxId",id},{"revision",revision}}) ? tagSerial : 0;
+        fields.insert("id",tagSerial);
+        return chat(fields) ? tagSerial : 0;
     }
     Q_INVOKABLE void releaseChatMedia() { chatReadId=0; chatReader.slot.reset(); }
     Q_INVOKABLE bool chat(QVariantMap packet) {
