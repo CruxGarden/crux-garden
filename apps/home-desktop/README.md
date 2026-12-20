@@ -524,6 +524,11 @@ After the copy finishes, open **Migrate → Transfer history**, choose the
 verified batch, then **Organize with Gyro**. This works with local imports
 and reviewed cloud copies. AI Off still allows the import.
 
+If you stopped a local import, choose **Organize verified copies** in its
+receipt. This also works for downloaded exports after you unplug the drive.
+Only files Home verified before closing the transfer are eligible. Stopping
+a transfer never sends filenames to a model.
+
 Larger transfers have pages of up to eight files. **Previous** and **Next**
 change pages without contacting the model. Counts and undo apply to the
 page you are viewing. Return to a page to continue reviewing it.
@@ -552,8 +557,10 @@ page you are viewing. Return to a page to continue reviewing it.
 
 This first review is optional. It skips changed or inaccessible originals.
 If a review expires, reopen the transfer and check the displayed filename
-again. The latest 100 receipts are retained. Older receipts from before
-this feature, stopped transfers and web uploads have no review control.
+again. Leaving the review discards unused approvals. Lowering Files access
+cancels pending model requests. The latest 100 receipts are retained.
+Older receipts without an index, uncertain transfers, stopped provider
+downloads and web uploads have no review control.
 If Home cannot save its optional review index, the copy still completes.
 Saved receipt JSON omits the private file bindings.
 This review never moves files or calls a cloud model.
@@ -566,6 +573,9 @@ Use `--review-pages` to import nine files, navigate forward, back and
 preview eight names together, apply two, skip one and discard the rest.
 Use remote keys to keep both sets of tags, reopen the list and undo both.
 Then review Moonrise.png on page two, apply tags and undo that addition.
+Add `--review-stopped` to either check to remove a final source file after
+review, stop the import, remove the source folder and repeat the journey
+using only the verified copies.
 
 ### Suggest tags for future OneDrive imports
 

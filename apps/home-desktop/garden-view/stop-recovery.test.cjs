@@ -20,7 +20,7 @@ async function interrupted(t, bytes) {
   fs.writeFileSync(join(source, 'a.txt'), 'first');
   fs.writeFileSync(join(source, 'b.bin'), bytes);
   fs.writeFileSync(join(source, 'c.txt'), 'last');
-  const open = () => openFiles(api, dir, undefined, undefined, false);
+  const open = () => openFiles(api, dir, undefined, () => 'drafts', false);
   let owner = await open();
   t.after(async () => {
     await owner.close();
@@ -37,9 +37,10 @@ async function interrupted(t, bytes) {
     });
     if (blocked) assert.ok(result.error);
     else assert.ifError(result.error);
-    if (op !== 'transferHistory') state = result;
+    if (op !== 'transferHistory' && op !== 'saveReceipt') state = result;
     return result;
   }
+  await send('gyroAccess', 'drafts');
   await send('inspect', {
     folder: 'drive-export',
     urls: [pathToFileURL(source).href],
@@ -73,10 +74,27 @@ async function interrupted(t, bytes) {
         ids,
       );
       assert.equal(done.migration, null);
-      const { receipt, total } = await send('transferHistory', { index: 0 });
+      const { receipt, total, stamp, organizable } = await send(
+        'transferHistory',
+        { index: 0 },
+      );
       assert.equal(total, 1);
       assert.equal(receipt.stopped, true);
       assert.equal(receipt.source, 'Google Drive export');
+      assert.equal(organizable, receipt.unconfirmed ? undefined : true);
+      const path = join(base, 'summary.json');
+      await send('saveReceipt', {
+        index: 0,
+        stamp,
+        url: pathToFileURL(path).href,
+      });
+      const json = fs.readFileSync(path, 'utf8');
+      assert.deepEqual(JSON.parse(json), { version: 1, receipt });
+      assert.doesNotMatch(
+        json,
+        /candidate|verifiedPrefix|fingerprint|origin|job|a\.txt|b\.bin|c\.txt|[\da-f]{64}/i,
+      );
+      for (const id of ids) assert(!json.includes(id));
       return receipt;
     },
   };
@@ -194,6 +212,8 @@ test('a checked paged inventory resumes counting at the first outstanding ID onl
   const stop = () => migration.stop({ db, scope, job, dir });
   await stop();
   assert.deepEqual(ids, ['b']);
+  assert.equal(receipt.candidates, undefined);
+  assert.equal(receipt.candidatePages, undefined);
   assert.deepEqual(
     [
       receipt.verified,

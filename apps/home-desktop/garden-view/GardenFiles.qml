@@ -3405,8 +3405,11 @@ Item {
                 visible:shown && !!ui.activity
                 width:review.availableWidth; spacing:12
 
+                // A completed preview still owns one-use decisions in the service.
+                property int lastReview:0
                 function reset() {
-                    const target=pending
+                    const target=lastReview
+                    lastReview=0
                     pending=0
                     shown=false
                     pageAction=""
@@ -3464,6 +3467,7 @@ Item {
                     result=null
                     feedback=""
                     pending=fileSession.organizeImport(fields)
+                    if (pending) lastReview=pending
                     if (!pending) feedback="Choose a local model in Gyro, then reopen this transfer."
                     Qt.callLater(focusAction)
                 }
@@ -3695,7 +3699,7 @@ Item {
                     id:organizeImport; objectName:"organizeImport"
                     visible:ui.activity?.organizable===true && !ui.copyCheck && !ui.checkingCopies
                     width:parent.width; enabled:!ui.busy && !ui.offline
-                    text:"Organize with Gyro"
+                    text:activityBody.entry?.stopped?"Organize verified copies":"Organize with Gyro"
                     onClicked:organizer.openPage(0)
                 }
                 Btn {

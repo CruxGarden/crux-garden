@@ -1085,7 +1085,13 @@ async function openFiles(
       connection: oneDriveConnection,
       allowed: canOrganize,
     });
+    // The model can be waiting for discovery outside the writer queue. A
+    // permission change must stop it before it can send any filename or tags.
+    let tagAccess = new AbortController();
     const imports = {
+      get tagSignal() {
+        return tagAccess.signal;
+      },
       rule,
       async inspect(packet) {
         requireOk(canOrganize());
@@ -1968,8 +1974,12 @@ async function openFiles(
               levels.indexOf(msg.value) <= allowedLevel(),
             'This level of Gyro access is unavailable.',
           );
+          if (msg.value !== 'drafts') {
+            tagAccess.abort();
+            tagAccess = new AbortController();
+            rule.reset();
+          }
           await db.putSetting(accessKey, msg.value);
-          if (msg.value !== 'drafts') rule.reset();
           preference = msg.value;
           focus = msg.id;
         } else if (msg.op === 'undo' || msg.op === 'redo') {
@@ -2978,6 +2988,8 @@ async function openFiles(
       navigate,
       gyro,
       close: async () => {
+        tagAccess.abort();
+        rule.reset();
         try {
           try {
             checks.drive.forget();

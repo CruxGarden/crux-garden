@@ -145,6 +145,7 @@ async function session(t, oneDriveSignIn) {
   }
   return {
     read,
+    source,
     nativePacket: (packet) => home.request(packet),
     request,
     restart,
@@ -172,6 +173,78 @@ function counts(result, remaining, applied, canUndo) {
     [remaining, applied, canUndo],
   );
 }
+
+test('a stopped export offers only the verified copies for local tag review across restart', async (t) => {
+  const s = await session(t);
+  const kept = Array.from({ length: 9 }, (_, i) => 'Fern-' + i + '.txt');
+  const absent = 'Zenith-unverified.txt';
+  for (const name of [...kept, absent])
+    fs.writeFileSync(join(s.source, name), contents);
+  const review = await s.request('inspect', {
+    folder: 'drive-export',
+    urls: [pathToFileURL(s.source).href],
+  });
+  fs.unlinkSync(join(s.source, absent));
+  const failed = await s.nativePacket({
+    op: 'migrate',
+    id: review.rows[0].id,
+    windowed: true,
+    revision: review.revision,
+  });
+  assert.ok(failed.error);
+  assert.equal(failed.migration.verified, 9);
+  fs.renameSync(s.source, s.source + '-away');
+  await s.restart();
+  await s.request('cancel');
+  await s.restart();
+  const receipt = await s.history();
+  assert.equal(receipt.receipt.stopped, true);
+  assert.equal(receipt.receipt.remaining, 1);
+  assert.equal(receipt.organizable, true);
+  assert.doesNotMatch(
+    JSON.stringify(receipt),
+    /Fern-|Zenith|verifiedPrefix|candidates/,
+  );
+  await s.choose();
+  const first = await s.accept(receipt, 'status');
+  assert.deepEqual(first.filenames, kept.slice(0, 8));
+  const last = await s.accept(receipt, 'status', { page: 1 });
+  assert.equal(last.nextTitle, kept[8]);
+  assert.equal(last.batchToken, undefined);
+  await s.reject(receipt, 'preview', { token: first.nextToken, page: 1 });
+  await s.reject(receipt, 'status', { page: 2 });
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  const draft = await s.accept(receipt, 'preview', { page: 1 });
+  assert.equal(s.streamChat.mock.callCount(), 1);
+  const [{ messages }] = s.streamChat.mock.calls[0].arguments;
+  assert.deepEqual(JSON.parse(messages[1].content), {
+    filename: kept[8],
+    tags: [],
+  });
+  const saved = await s.accept(receipt, 'apply', {
+    page: 1,
+    token: draft.token,
+  });
+  counts(saved, 0, 1, true);
+  const file = (await s.read()).rows.find((row) => row.title === kept[8]);
+  assert.deepEqual(await s.search('botany'), [file.id]);
+  await s.restart();
+  await s.choose();
+  const again = await s.accept(receipt, 'status', { page: 1 });
+  counts(again, 0, 1, true);
+  counts(
+    await s.accept(receipt, 'undo', { page: 1, token: again.undoToken }),
+    0,
+    0,
+    false,
+  );
+  assert.deepEqual(await s.tags(file), []);
+  assert.deepEqual(await s.search('botany'), []);
+  const current = await s.history();
+  assert.equal(current.stamp, receipt.stamp);
+  assert.deepEqual(current.receipt, receipt.receipt);
+  assert.equal(s.streamChat.mock.callCount(), 1);
+});
 
 test('verified filenames alone reach Gyro, and applying, skipping and undoing survive restart', async (t) => {
   const s = await session(t);

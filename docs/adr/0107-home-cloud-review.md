@@ -244,6 +244,12 @@ requires neither the original drive nor an account. It never creates a
 replacement, advances a cursor or starts watching. A failed local source
 check can show the relative filename on the native retry screen only.
 
+A confirmed stopped local receipt may retain the private [Gyro review
+index](0104-home-installation.md#local-gyro-and-the-files-reader) for the
+verified copies. Receipt export omits the index, file bindings and private
+count marker. Closing a transfer grants no permission to read filenames
+with a model or to act on the remaining files.
+
 The [SQLite transaction](../../tools/home-runtime/dropbox-page.patch)
 retires the active job together with its summary and either the provider
 cursor and outcomes or the exact-export marker, as applicable. A write

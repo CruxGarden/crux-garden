@@ -1101,8 +1101,15 @@ function receipt(scope, job, stopped = false, candidates) {
   // Optional owner-only bindings are never part of exported receipts.
   const compact = JSON.stringify(report);
   const reviewed =
-    !stopped && !job.uploaded && verified && candidates
-      ? JSON.stringify({ ...report, ...candidates })
+    !job.uploaded &&
+    verified &&
+    candidates &&
+    (!stopped || (!job.cloud && !job.unconfirmed))
+      ? JSON.stringify({
+          ...report,
+          ...candidates,
+          ...(stopped ? { verifiedPrefix: verified } : {}),
+        })
       : compact;
   return {
     owner: activityOwner(scope),
@@ -1132,9 +1139,8 @@ async function history(db, scope, index, includeCandidates = false, page = 0) {
     'SELECT job,report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
     [owner, index],
   );
-  const { origin, candidates, candidatePages, ...receipt } = JSON.parse(
-    row.report,
-  );
+  const { origin, candidates, candidatePages, verifiedPrefix, ...receipt } =
+    JSON.parse(row.report);
   return {
     total,
     index,
@@ -1153,6 +1159,7 @@ async function history(db, scope, index, includeCandidates = false, page = 0) {
             candidates,
             candidatePages,
             page,
+            verifiedPrefix,
           ),
           pages: candidatePages ?? 1,
         }
@@ -1264,42 +1271,77 @@ function countVerified(counts, file) {
     counts.conflictsCopied = (counts.conflictsCopied ?? 0) + 1;
 }
 
-// Only the first uncheckpointed ID could have been created before a crash.
-// Pages can end early at folder boundaries. Walk the authenticated inventory
-// to that position without reading any previously checkpointed original.
-async function outstanding(job, dir, service) {
+// Rebuild the private review only from the checkpointed part of the
+// inventory. A folder advances the entry offset but is never a candidate.
+// Only the first outstanding ID could have committed without acknowledgement.
+async function outstanding(job, dir, service, review) {
   let offset = job.completed;
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > total(job))
     throw Error('Invalid migration checkpoint.');
-  if (offset === total(job)) return;
-  const stage = job.entries ? undefined : staging(dir, job);
+  if (offset === total(job) && !review) return {};
+  const stage = job.entries ? undefined : staging(dir, job, false);
+  let count = 0,
+    bytes = 0,
+    entry;
   for (const page of pages(job, stage)) {
-    if (offset < page.length) return page[offset];
+    if (review) {
+      for (let i = 0; i < Math.min(offset, page.length); ++i) {
+        const { id, title, parent, file } = page[i];
+        if (!file) continue;
+        count++;
+        bytes += file.size;
+        const write = review.add(id, title, parent, file.sha256);
+        if (write) await write;
+      }
+    }
+    if (offset < page.length) {
+      entry = page[offset];
+      break;
+    }
     offset -= page.length;
     await new Promise((resolve) => setImmediate(resolve));
     if (service) await service();
   }
-  throw Error('Incomplete migration inventory.');
+  if (!entry && (offset || job.completed !== total(job)))
+    throw Error('Incomplete migration inventory.');
+  const matches =
+    count === (job.verified ?? 0) && bytes === (job.verifiedBytes ?? 0);
+  return { entry, review: matches ? review : undefined };
 }
 
-// Stopping records historical verifications, never the current health of
-// the whole batch. A missing source or account must not prevent stopping.
-// Do not mutate the checkpoint if the receipt transaction fails and retries.
+// Preserve historical evidence even if the optional index fails. Stop
+// never requires the source drive, a model, or a live provider session.
 async function stop({ db, scope, job, dir, store, service }) {
   const stopped = { ...job };
+  let candidates;
   if (!job.cloud || (job.cloud.ready && !job.cloud.sizeReview)) {
     try {
-      const entry = await outstanding(job, dir, service);
+      const local =
+        !job.cloud && reviewPages.collector(db, activityOwner(scope), job);
+      const { entry, review } = await outstanding(
+        job,
+        dir,
+        service,
+        local || undefined,
+      );
       if (entry?.file && (await priorEntry(db, scope, job, entry))) {
         await verifyStored(db, store, entry, service);
         countVerified(stopped, entry.file);
+        await review?.add(
+          entry.id,
+          entry.title,
+          entry.parent,
+          entry.file.sha256,
+        );
       }
+      if (review && stopped.verified)
+        candidates = await review.finish(stopped.verified);
     } catch {
       // Keep cancellation possible if the inventory or copy is damaged.
-      stopped.unconfirmed = true;
+      if (job.completed !== total(job)) stopped.unconfirmed = true;
     }
   }
-  await settle(db, scope, stopped, true);
+  await settle(db, scope, stopped, true, candidates);
 }
 
 async function transfer({

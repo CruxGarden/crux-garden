@@ -25,11 +25,13 @@ function collector(db, owner, job) {
         const entries = JSON.stringify(batch.slice(i, i + pageSize));
         pages.push([page, entries, digest(owner, job.job, page, entries)]);
       }
-      // One bounded SQLite write, including during replay. The transfer
-      // checkpoint reserves the same IDs and verifies each file again.
+      // Resume and Stop reconstruct the same pages. Repair stale entries
+      // without rewriting the entire verified prefix into the journal.
       await db.run(
-        `INSERT OR REPLACE INTO files_import_review_pages(owner,job,page,entries,seal)
-        SELECT ?,?,value->>0,value->>1,value->>2 FROM json_each(?)`,
+        `INSERT INTO files_import_review_pages(owner,job,page,entries,seal)
+        SELECT ?,?,value->>0,value->>1,value->>2 FROM json_each(?) WHERE true
+        ON CONFLICT(owner,job,page) DO UPDATE SET entries=excluded.entries,seal=excluded.seal
+        WHERE entries<>excluded.entries OR seal<>excluded.seal`,
         [owner, job.job, JSON.stringify(pages)],
       );
       written += batch.length;
@@ -46,12 +48,20 @@ function collector(db, owner, job) {
       batch.push([id, digest(title, parent, sha256)]);
       if (batch.length === writeSize) return flush();
     },
-    async finish() {
+    async finish(count = job.count) {
+      // Stop may retain only a few files from a much larger inventory.
+      // Choose inline or paged storage from the verified count.
+      if (
+        unavailable ||
+        count < 1 ||
+        count > job.count ||
+        written + batch.length !== count
+      )
+        return;
+      if (count <= pageSize) return { candidates: batch };
       await flush();
-      if (unavailable || written + batch.length !== job.count) return;
-      return large
-        ? { candidatePages: Math.ceil(written / pageSize) }
-        : { candidates: batch };
+      if (unavailable || written !== count) return;
+      return { candidatePages: Math.ceil(written / pageSize) };
     },
   };
 }
@@ -76,11 +86,26 @@ function decode(pairs, count) {
   return result;
 }
 
-async function readPage(db, owner, job, receipt, inline, pages, page) {
+async function readPage(
+  db,
+  owner,
+  job,
+  receipt,
+  inline,
+  pages,
+  page,
+  verifiedPrefix,
+) {
   const count = receipt.verified;
   if (
-    receipt.stopped !== false ||
-    receipt.remaining !== 0 ||
+    !(
+      (receipt.stopped === false && receipt.remaining === 0) ||
+      (receipt.stopped === true &&
+        !receipt.unconfirmed &&
+        verifiedPrefix === count &&
+        Number.isSafeInteger(receipt.remaining) &&
+        receipt.remaining >= 0)
+    ) ||
     receipt.source === 'Web import' ||
     !Number.isSafeInteger(count) ||
     count < 1 ||

@@ -60,18 +60,17 @@ function chatSession(
     closed = false,
     selection;
   function valid(job) {
-    check(
-      !closed && !job.controller.signal.aborted && active === job,
-      'Stopped.',
-    );
+    check(!closed && !job.signal.aborted && active === job, 'Stopped.');
     check(allowed(), 'AI is off for this session.');
   }
   function stop() {
-    if (active && !active.committing) active.controller.abort();
+    if (!active) return;
+    if (!active.committing) active.controller.abort();
+    else active.dismissed = true;
   }
   async function execute(packet, emit, job) {
     const { op, provider, model, topicId, revision } = packet;
-    const signal = job.controller.signal;
+    const signal = job.signal;
     const serial = (task) =>
       run(() => {
         valid(job);
@@ -98,7 +97,8 @@ function chatSession(
     if (selection) selection.trash = undefined;
     const reviewed = setup;
     setup = undefined;
-    const priorDraft = tagDraft;
+    const priorDraft =
+      tagDraft && !tagDraft.signal.aborted ? tagDraft.draft : undefined;
     tagDraft = undefined;
     const prior = offer;
     offer = undefined;
@@ -648,8 +648,12 @@ function chatSession(
               );
             },
           });
-        if (!job.committing) valid(job);
-        tagDraft = draft;
+        // A confirmed write can finish after Back or disconnect. Refresh Files
+        // without returning or rearming any choices from the dismissed review.
+        if (job.committing && (job.dismissed || signal.aborted || closed))
+          return { stopped: true, fileChanged: true };
+        valid(job);
+        tagDraft = { id: job.id, signal, draft };
         return result;
       } catch {
         if (!job.committing) valid(job);
@@ -866,7 +870,8 @@ function chatSession(
       if (packet.op === 'off' || !active || active.id === packet.target) {
         setup = undefined;
         offer = undefined;
-        tagDraft = undefined;
+        if (packet.op === 'off' || tagDraft?.id === packet.target)
+          tagDraft = undefined;
         proposed = undefined;
         if (
           device &&
@@ -896,7 +901,14 @@ function chatSession(
     }
     if (active)
       return Promise.resolve({ error: 'Wait for the current request.' });
-    const job = { id: packet?.id, controller: new AbortController() };
+    const controller = new AbortController();
+    const tagging =
+      packet?.op === 'organizeImport' || packet?.op === 'suggestTags';
+    const signal =
+      tagging && imports
+        ? AbortSignal.any([controller.signal, imports.tagSignal])
+        : controller.signal;
+    const job = { id: packet?.id, controller, signal };
     active = job;
     job.done = execute(packet, emit, job)
       .catch((e) => ({
@@ -927,6 +939,7 @@ function chatSession(
     async close() {
       closed = true;
       setup = undefined;
+      tagDraft = undefined;
       stop();
       await releaseEngine();
       selection = undefined;

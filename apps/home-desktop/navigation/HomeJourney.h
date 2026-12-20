@@ -475,7 +475,15 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             }
         }
         originals.append(QUrl::fromLocalFile(imagePath).toString());
-        for (const auto &op:{QStringLiteral("inspect"),QStringLiteral("migrate")}) {
+        const bool stopReview=synthetic && options.contains("--check-stopped-import");
+        const auto absent=photos.filePath("Zenith-unverified.png");
+        QStringList operations{"inspect","migrate"};
+        if (stopReview) {
+            if (!image.save(absent)) return 231;
+            originals.append(QUrl::fromLocalFile(absent).toString());
+            operations.append("cancel");
+        }
+        for (const auto &op:operations) {
             const auto revision=reply["revision"];
             reply.clear();
             const auto listening=QObject::connect(&files,&FileSession::result,window,
@@ -484,8 +492,17 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 {"value",QVariantMap{{"urls",originals},{"folder",false}}}}) &&
                 wait([&]{return !reply.isEmpty();});
             QObject::disconnect(listening);
-            if (!completed || reply.contains("error")) return 232;
+            if (!completed) return 232;
+            if (stopReview && op=="migrate") {
+                const auto paused=reply["migration"].toMap();
+                if (!reply.contains("error") || paused["verified"].toInt()!=originals.size()-1 ||
+                    paused["sourceHint"].toString()!="Zenith-unverified.png") return 232;
+                continue;
+            }
+            if (reply.contains("error")) return 232;
+            if (stopReview && op=="inspect" && !QFile::remove(absent)) return 232;
         }
+        if (stopReview && !photos.remove()) return 232;
         input->setProperty("text","Please open my photo Moonrise");
         if (!call("submitTurn") || !wait([&]{return panel->property("opened").toBool();}) ||
             !press("gyroFileConfirm") || !finished() || !press("gyroFileOpen0") || !finished()) return 233;
@@ -499,9 +516,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             return 234;
         }
         if (!press("mediaBack") || !wait([&]{return !chat->property("choosing").toBool();}) ||
-            QFile::exists(temp.toLocalFile()) || !QFile::exists(imagePath) ||
+            QFile::exists(temp.toLocalFile()) || QFile::exists(imagePath)==stopReview ||
             window->property("focusReply")!=followUp) return 235;
-        qInfo() << "Gyro opened an imported photo, disposed the temporary copy and kept the original";
+        if (stopReview) qInfo() << "Gyro opened a verified photo offline after Stop and cleared the temporary copy";
+        else qInfo() << "Gyro opened an imported photo, disposed the temporary copy and kept the original";
         qInfo() << "Local Gyro chat, saved history and follow-up passed";
         if (synthetic && options.contains("--check-import-tags")) {
             if (reviewPages) {
@@ -539,7 +557,13 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 }
                 return true;
             };
+            // A configured device starts on Personal OneDrive. Reach history
+            // using the remote without initiating provider authorization.
             if (!call("leave") || !call("visitView",{"migrate"}) ||
+                !wait([&]{return control("transferHistory") &&
+                    (control("transferHistory")->hasActiveFocus() ||
+                     (control("oneDriveSource") && control("oneDriveSource")->hasActiveFocus()));}) ||
+                (control("oneDriveSource") && !moveFocus("oneDriveSource")) ||
                 !select("transferHistory") || !select("organizeImport") ||
                 !wait([&] {return control("nextImportTitle");})) return 236;
             if (reviewPages) {

@@ -168,7 +168,7 @@ test('replay rebuilds bindings from bytes and refuses a damaged checkpointed cop
   assert.equal(rows.size, job.length);
 });
 
-test('stopped, empty and web batches leave no binding or partial prefix', async (t) => {
+test('unindexed stopped, empty and web batches leave no binding or partial prefix', async (t) => {
   for (const [count, mode] of [
     [9, 'upload'],
     [1, 'upload'],
@@ -200,6 +200,211 @@ test('stopped, empty and web batches leave no binding or partial prefix', async 
     verifiedBytes: 0,
   });
   assert.deepEqual((await history(true)).candidates, []);
+});
+
+async function paused(t, count, verified, mode = true) {
+  const f = await fixture(t, count, mode);
+  const abort = new AbortController();
+  assert.equal(
+    await f.transfer({
+      signal: abort.signal,
+      progress: () => {
+        if (f.job.verified === verified) abort.abort();
+      },
+    }),
+    false,
+  );
+  const job = f.resume();
+  assert.equal(job.verified, verified);
+  assert.deepEqual(await f.history(), { total: 0 });
+  fs.renameSync(job.root, job.root + '-offline');
+  return {
+    ...f,
+    job,
+    stop: () => migration.stop({ db: f.db, scope, job, dir: f.dir }),
+  };
+}
+
+async function privatePrefix(f, bindings) {
+  const report = f.report();
+  assert.equal(report.stopped, true);
+  assert.equal(report.verified, bindings.length);
+  assert.equal(report.verifiedPrefix, bindings.length);
+  assert.equal(report.remaining, f.job.count - bindings.length);
+  assert.doesNotMatch(JSON.stringify(report), /private-|same contents/);
+  const visible = await f.history();
+  const publicText = JSON.stringify(visible);
+  assert.doesNotMatch(
+    publicText,
+    /private-|candidate|verifiedPrefix|fingerprint|same contents|job/,
+  );
+  const pages = Math.ceil(bindings.length / 8);
+  for (let i = 0; i < pages; i++) {
+    const owner = await f.history(true, i);
+    assert.deepEqual(owner.receipt, visible.receipt);
+    assert.equal(owner.job, f.job.job);
+    assert.equal(owner.pages, pages);
+    assert.deepEqual(owner.candidates, bindings.slice(i * 8, i * 8 + 8));
+  }
+  assert.deepEqual((await f.history(true, pages)).candidates, []);
+  for (const { id, fingerprint } of bindings) {
+    assert.ok(!publicText.includes(id));
+    assert.ok(!publicText.includes(fingerprint));
+  }
+}
+
+test('Stop publishes only the verified prefix across inline and SQLite page boundaries', async (t) => {
+  for (const count of [1, 8, 9, 127, 128, 129]) {
+    const f = await paused(t, 135, count);
+    const original = structuredClone(f.job);
+    const reads = t.mock.method(f.db, 'readFileContent');
+    await f.stop();
+    assert.equal(reads.mock.callCount(), 0);
+    assert.deepEqual(f.job, original);
+    assert.equal(
+      f.report().candidatePages,
+      count <= 8 ? undefined : Math.ceil(count / 8),
+    );
+    await privatePrefix(f, expected(f.job).slice(0, count));
+  }
+});
+
+test('Stop after a failed final receipt binds every checkpointed file without a second readback', async (t) => {
+  const f = await fixture(t, 9);
+  const commit = t.mock.method(f.db, 'commitTransfer', () => {
+    throw Error('interrupted before receipt');
+  });
+  await assert.rejects(f.transfer(), /interrupted before receipt/);
+  commit.mock.restore();
+  const job = f.resume();
+  assert.equal(job.completed, job.length);
+  fs.renameSync(job.root, job.root + '-offline');
+  const reads = t.mock.method(f.db, 'readFileContent');
+  await migration.stop({ dir: f.dir, job, db: f.db, scope });
+  assert.equal(reads.mock.callCount(), 0);
+  await privatePrefix(f, expected(job));
+});
+
+test('stopping midway through a second inventory page keeps the verified prefix private', async (t) => {
+  const f = await paused(t, 270, 257);
+  assert.equal(f.job.entries, undefined);
+  const actual = [...f.rows]
+    .filter(([, row]) => row.kind === 'page')
+    .map(([id, row]) => ({
+      id,
+      fingerprint: digest(
+        row.title,
+        row.parent,
+        JSON.parse(row.meta).files.sha256,
+      ),
+    }));
+  await f.stop();
+  await privatePrefix(f, actual);
+  f.sql.exec(
+    "UPDATE files_import_review_pages SET seal='invalid' WHERE page=0",
+  );
+  assert.deepEqual((await f.history(true)).candidates, []);
+  assert.deepEqual((await f.history(true, 32)).candidates, actual.slice(-1));
+});
+
+test('the verified ninth original recovered after a lost acknowledgement moves the stopped review onto two pages', async (t) => {
+  const f = await fixture(t, 12);
+  const put = f.db.putSetting;
+  f.db.putSetting = (key, value) => {
+    if (JSON.parse(value).verified === 9) throw Error('lost acknowledgement');
+    put(key, value);
+  };
+  await assert.rejects(f.transfer(), /lost acknowledgement/);
+  const job = f.resume();
+  assert.equal(job.verified, 8);
+  fs.renameSync(job.root, job.root + '-offline');
+  const reads = t.mock.method(f.db, 'readFileContent');
+  await migration.stop({ dir: f.dir, job, db: f.db, scope });
+  const bindings = expected(job).slice(0, 9);
+  assert.deepEqual(
+    reads.mock.calls.map((c) => c.arguments[0].cruxId),
+    [bindings[8].id],
+  );
+  assert.equal(job.verified, 8);
+  assert.equal(f.report().candidatePages, 2);
+  await privatePrefix(f, bindings);
+});
+
+test('Stop never authorizes an empty, unconfirmed, mismatched, uploaded or provider prefix', async (t) => {
+  const empty = await paused(t, 3, 0);
+  await empty.stop();
+  assert.equal(empty.report().verified, 0);
+  assert.deepEqual((await empty.history(true)).candidates, []);
+  for (const change of [
+    { unconfirmed: true },
+    { verified: 1 },
+    { verifiedBytes: 1 },
+    { cloud: { provider: 'onedrive', source: 'a'.repeat(64), ready: true } },
+  ]) {
+    const f = await paused(t, 5, 2);
+    Object.assign(f.job, change);
+    await f.stop();
+    assert.equal(f.report().stopped, true);
+    assert.equal(f.report().candidates, undefined);
+    assert.deepEqual((await f.history(true)).candidates, []);
+  }
+  const upload = await paused(t, 3, 1, 'upload');
+  await upload.stop();
+  assert.equal(upload.report().verified, 1);
+  assert.deepEqual((await upload.history(true)).candidates, []);
+});
+
+test('a stopped receipt needs an exact private prefix marker even if its bindings are intact', async (t) => {
+  const f = await paused(t, 4, 2);
+  await f.stop();
+  const report = f.report();
+  assert.equal(report.candidates.length, 2);
+  for (const patch of [
+    { verifiedPrefix: undefined },
+    { verifiedPrefix: 1 },
+    { verifiedPrefix: '2' },
+    { remaining: -1 },
+    { unconfirmed: true },
+  ]) {
+    f.sql
+      .prepare('UPDATE files_transfer_receipts SET report=?')
+      .run(JSON.stringify({ ...report, ...patch }));
+    assert.deepEqual((await f.history(true)).candidates, []);
+    assert.doesNotMatch(
+      JSON.stringify(await f.history()),
+      /verifiedPrefix|candidate/,
+    );
+  }
+});
+
+test('Stop writes only the final partial page and repairs damaged staging without rewriting intact pages', async (t) => {
+  const f = await paused(t, 135, 129);
+  const changes = () => f.sql.prepare('SELECT total_changes() n').get().n;
+  f.sql.exec("UPDATE files_import_review_pages SET entries='[]' WHERE page=3");
+  const before = changes();
+  await f.stop();
+  // One repaired page, one new page and one receipt.
+  assert.equal(changes() - before, 3);
+  await privatePrefix(f, expected(f.job).slice(0, 129));
+});
+
+test('a failed stopped index does not expose an earlier staged page or prevent the receipt', async (t) => {
+  const f = await paused(t, 135, 129);
+  assert.equal(
+    f.sql.prepare('SELECT count(*) n FROM files_import_review_pages').get().n,
+    16,
+  );
+  const run = f.db.run;
+  f.db.run = (sql, args) => {
+    if (sql.includes('INTO files_import_review_pages'))
+      throw Error('index unavailable');
+    return run(sql, args);
+  };
+  await f.stop();
+  assert.equal(f.report().verified, 129);
+  assert.equal(f.report().verifiedPrefix, undefined);
+  assert.equal(f.report().candidatePages, undefined);
+  assert.deepEqual((await f.history(true)).candidates, []);
 });
 
 test('cloud commit keeps its source private and omits bindings if the report would overflow', async (t) => {
@@ -258,7 +463,7 @@ test('paged review publishes only after verification, replay replaces staging an
   const flushSizes = [];
   const run = db.run;
   db.run = (statement, args) => {
-    if (statement.includes('INSERT OR REPLACE INTO files_import_review_pages'))
+    if (statement.includes('INTO files_import_review_pages'))
       flushSizes.push(JSON.parse(args[2]).length);
     return run(statement, args);
   };
