@@ -1,6 +1,15 @@
 // Summarize fixed dates in projection order. Never store a local year:
 // the same file can belong to a different day after a time zone change.
 const span = 4096;
+// Keep the block expression identical in the index and correlated count.
+// Within one block SQLite can seek to both timestamp bounds without
+// fetching the file names, metadata and IDs from thousands of other rows.
+const partition = (seq) => `((${seq}-1)/${span})`;
+async function indexFixedDates(db, schema) {
+  await db.run(`CREATE INDEX ${schema}.atlas_fixed_dates
+    ON atlas_nodes(${partition('seq')},modified)
+    WHERE version=0 AND modified IS NOT NULL`);
+}
 const block = (seq) => 1 + span * Math.floor((seq - 1) / span);
 const end = async (db) =>
   (await db.get('SELECT coalesce(max(seq),0) n FROM atlas_nodes')).n;
@@ -63,8 +72,6 @@ async function datePages(db, { lower, upper }) {
   // Only originals with a fixed date can be summarized. The sparse
   // complement includes mutable Notes and system destinations. Files skips
   // the initial run of system destinations. They never have fixed dates.
-  // Compare the bounds first in mixed blocks. Either comparison
-  // rejects NULL and leaves live dates to the partial index.
   const between = `n.seq BETWEEN b.id AND b.id+${span - 1}`;
   // A partial overlap in either group yields NULL, so count this
   // block exactly once. The two groups never duplicate a position.
@@ -73,8 +80,9 @@ async function datePages(db, { lower, upper }) {
       WHEN 1${bounds(low, high)} THEN ${n} END`;
   const sql = `SELECT b.id,
     coalesce(${subtotal('b.low', 'b.high', 'b.n')} + ${subtotal('b.low2', 'b.high2', 'b.n2')},
-      (SELECT count(*) FROM atlas_nodes n NOT INDEXED
-       WHERE ${between}${bounds('n.modified')} AND n.version=0))
+      (SELECT count(*) FROM atlas_nodes n INDEXED BY atlas_fixed_dates
+       WHERE ${partition('n.seq')}=${partition('b.id')}
+       AND n.version=0 AND n.modified IS NOT NULL${bounds('n.modified')}))
     + (SELECT count(*) FROM atlas_nodes n INDEXED BY atlas_live_dates
            WHERE ${between} AND n.version=0 AND n.modified IS NULL${bounds('n.fallback')}) AS hits
     FROM atlas_calendar b WHERE b.id>? AND b.id<=? ORDER BY b.id`;
@@ -183,4 +191,4 @@ async function datePages(db, { lower, upper }) {
   }
   return { scan, rank, page, files };
 }
-module.exports = { extendCalendar, removeDates, datePages };
+module.exports = { indexFixedDates, extendCalendar, removeDates, datePages };

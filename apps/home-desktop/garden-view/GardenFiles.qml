@@ -55,7 +55,10 @@ Item {
         countingFilter=""
         scan=null
         returning=null
-        if (!host.navigator && !fixedClock && !draftToken) refreshPage.restart()
+        if (!host.navigator && !fixedClock && !draftToken) {
+            refreshPage.restart()
+            Qt.callLater(refreshPage.submitFilter)
+        }
     }
     // A pending shelf refresh must not advance the revision of a reviewed
     // copy. Only a fresh access check may authorize a newer revision.
@@ -66,6 +69,12 @@ Item {
     }
     Timer {
         id:refreshPage; interval:filters.filtering?35:150
+        // Coalesce filter changes on the next event turn, after navigation
+        // has had a chance to cancel the timer. Preserve the text debounce
+        // and the timed retry when another command owns the reply slot.
+        function submitFilter() {
+            if (refreshPage.running && filters.filtering && !ui.busy) refreshPage.refresh()
+        }
         onTriggered: refresh()
         function refresh() {
             if ((!ui.page && !filters.filtering && !ui.scan) || ui.offline || (ui.job && !ui.importing) || !ui.visible || ui.draftToken) return

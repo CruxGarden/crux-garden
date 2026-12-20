@@ -514,6 +514,27 @@ CPU is Qt and its children over the sampled lifetime, including startup, with on
 
 On the 1M combined title and type trial the initial page reached a swap at 62 ms and the exact count at 538 ms. On the 1.6M sparse trial, the first PDF appeared in 70 ms but confirming no match for `First light type:csv` took 163 ms. The ordinary 2026 query showed a page in 49 ms and the total at 98 ms. Empty 2000 and 2020 queries took 58 and 71 ms. Keep the slow cases in future comparisons.
 
+### Files shelf timing
+
+December 20, 2026. On the same [continuous date distribution](#files-before-atlas) we measured the time from a structured filter edit to a swapped frame showing the correct shelf, including its first delegate. Each pair compares the timing probe on `ed18ed3` with the new code. One run per condition on an inactive, locked M3 Pro, with an installed Release Qt build. Each run starts a new process on a separate closed, indexed copy. Warm runs read the database sequentially before launch. Fresh runs skip that step but can still hit the filesystem cache. See the [reproduction steps](../../../apps/home-desktop/README.md#scaling-atlas-navigation).
+
+| Files | Pages | First 1993 ms | Switch to 2002 ms | Exact total ms | Empty May 3 ms | New peak MiB | New CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100K | Fresh | 108 → 57 | 79 → 40 | 141 → 72 | 58 → 8 | 328 | 46% |
+| 100K | Warm | 81 → 29 | 72 → 20 | 96 → 45 | 51 → 10 | 322 | 44% |
+| 1M | Fresh | 142 → 77 | 96 → 47 | 712 → 103 | 136 → 10 | 326 | 44% |
+| 1M | Warm | 78 → 32 | 80 → 23 | 180 → 47 | 143 → 16 | 320 | 45% |
+| 1.6M | Fresh | 142 → 89 | 112 → 56 | 1,085 → 123 | 187 → 16 | 329 | 45% |
+| 1.6M | Warm | 85 → 23 | 71 → 26 | 221 → 66 | 185 → 17 | 332 | 44% |
+
+The switch interrupted the first count. Exact time starts with the same edit as the switch. The totals were 2,764, 27,745 and 44,365 respectively. The selected third tile and keyboard focus survived. Peak RSS and mean CPU cover Qt and its children during sampling, including startup. One fully occupied core is 100%.
+
+On the fresh 1.6M run Qt sent the first request at 1.9 ms, received the page by 68.7 ms, observed the matching model at 87.1 ms and swapped at 88.5 ms. Structured filters now dispatch on the next event turn. Ordinary text keeps its debounce. Two original swaps per run exceeded 16.67 ms. The initial 72 graph steps for 41–42 hubs alone took 12–14 ms in JavaScript. Qt now runs those steps in C++ and keeps the same live animation and drag solver. The new six short samples saw zero intervals above 16.67 ms out of 128, worst 16.02 ms. The improved count also shortens the sample. Repeat with focus, sustained interaction and modest hardware before drawing conclusions about 60 fps.
+
+**Owner cost.** The [block index](../../adr/0109-atlas-index.md#continuous-dates-in-projection-order) adds 1.74, 18.17 and 29.40 MiB respectively, about 1.1% at 1.6M. SQLite used a covering seek on the block and both bounds. In the separate warm 1.6M owner probe the first 96 matches took 4.71 ms versus 4.77 ms previously. Finishing the replacement count fell from 109.35 to 3.28 ms, and proving an empty day fell from 116.34 to 4.79 ms (115.42 to 5.12 ms CPU). The probe also checked order, the final anchor, both panes and stale revisions.
+
+An unbuilt projection remains a different case. At 1.6M the owner opened in 111 ms and served Home in 2.5 ms, but preparing the first Files page took 16.14 s including construction, 12.30 s CPU and 176 MiB peak. A separate 1M stale rebuild under concurrent tests took 14.93 s to serve the branch, with 388 shell calls, p95 3.10 ms, worst 11.52 ms and peak owner RSS 191 MiB. Keep initial construction, broad compound searches and large sorts on the desktop list.
+
 ### Scoped search costs
 
 December 19 baseline before the [date changes](#search-after-timestamp-projection), M3 Pro, 100K files. The [local API probe](../../../apps/home-desktop/tests/atlas-scale.cjs) ran under Node 22 with `--jitless` against a disposable copy of the same library. [Repeat with `--scope-search`](../../../apps/home-desktop/README.md#scaling-atlas-navigation). **Here** covered Research library 2026 with 10,000 files. Each row has ten calls on a warm projection, with an unrelated lookup between calls to evict the last result. At this sample count the nearest-rank p95 is the maximum. Times exclude the reset, desktop debounce and paint.

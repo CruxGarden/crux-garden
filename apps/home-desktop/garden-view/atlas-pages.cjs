@@ -1,6 +1,7 @@
 // The single SQLite owner keeps large projections across launches. Small
 // libraries use the same queries with connection-local TEMP tables.
 const {
+  indexFixedDates,
   extendCalendar,
   removeDates,
   datePages,
@@ -171,6 +172,8 @@ async function atlasPages(
       `CREATE TABLE ${schema}.atlas_calendar(id INTEGER PRIMARY KEY,low REAL,high REAL,n INTEGER,low2 REAL,high2 REAL,n2 INTEGER)`,
     );
     await extendCalendar(db, 0, checkpoint);
+    await checkpoint?.();
+    await indexFixedDates(db, schema);
     await run(
       `CREATE INDEX ${schema}.atlas_live_dates ON atlas_nodes(seq,fallback) WHERE version=0 AND modified IS NULL`,
     );

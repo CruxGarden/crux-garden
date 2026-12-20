@@ -29,6 +29,7 @@
 #ifdef HOME_GARDEN_VIEW
 #include "garden-view/View.h"
 #include "garden-view/PearlField.h"
+#include "garden-view/GraphWarmup.h"
 #endif
 #ifdef HOME_NAVIGATION
 #include "navigation/GardenNavigation.h"
@@ -86,6 +87,7 @@ int main(int argc, char **argv) {
         qputenv("QSG_DISTANCEFIELD_ANTIALIASING", "gray");
     QGuiApplication app(argc, argv);
 #ifdef HOME_GARDEN_VIEW
+    qmlRegisterType<GraphWarmup>("Crux.Map",1,0,"GraphWarmup");
     qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
 #endif
 #ifdef HOME_GARDEN_TRIAL

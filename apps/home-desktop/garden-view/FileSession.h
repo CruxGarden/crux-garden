@@ -128,6 +128,9 @@ public:
                         }
                         reviewing=-1;
                     }
+#ifdef HOME_GARDEN_TRIAL
+                    if (response.contains("shelf")) emit shelfReceived();
+#endif
                     emit result(response);
                 }
             }
@@ -320,6 +323,7 @@ public:
         auto data=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact)+'\n';
         if (child.write(data)!=data.size()) return false;
 #ifdef HOME_GARDEN_TRIAL
+        if (op=="read" && request.contains("shelf")) emit shelfSent();
         if (op=="rename") ++renames;
         if (op=="create" || op=="edit") ++noteWrites;
 #endif
@@ -340,6 +344,10 @@ public:
         return child.write(data)==data.size();
     }
 signals:
+#ifdef HOME_GARDEN_TRIAL
+    void shelfSent();
+    void shelfReceived();
+#endif
     void navigationReply(QJsonObject packet);
     void shelfCounted(QVariantMap reply);
     void revisionChanged();

@@ -2,6 +2,7 @@
 // Compiled only for an explicitly pinned, isolated trial. Exercise the real
 // display clock and service. Image capture is outside the measured intervals.
 #include "../garden-view/FileSession.h"
+#include "../garden-view/GraphWarmup.h"
 #include <QPointer>
 #include <QSignalBlocker>
 #include <algorithm>
@@ -438,6 +439,34 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
         auto current=[&] {return files.property("host").property("currentId").toString();};
         auto ready=[&] {return !files.property("busy").toBool() && files.property("scan").isNull();};
         if (filesDates) {
+            // Compare the native warmup to the interactive JS solver outside
+            // frame timing. Use non-contiguous identities and cross-links.
+            QFile script(":/Map.js");
+            if (!script.open(QIODevice::ReadOnly)) return 195;
+            auto check=engine.evaluate("(function(native){"+QString::fromUtf8(script.readAll())+R"JS(
+                const ids=Array.from({length:42},(_,i)=>3*i)
+                const links=ids.slice(1).map((to,i)=>({from:ids[Math.floor(i/3)],to}))
+                links.push({from:3,to:9,link:true})
+                for(const dim of [2,3]) for(const steps of [55,72,120]){
+                    const js=simulation(ids,links,dim), fast=simulation(ids,links,dim)
+                    if (!native.settle(fast,steps)) return false
+                    settle(js,steps)
+                    for(const id of ids) for(const k of ['x','y','z','vx','vy','vz'])
+                        if (!(Math.abs(js.points[id][k]-fast.points[id][k])<1e-6)) return false
+                    if (Math.abs(js.alpha-fast.alpha)>1e-12) return false
+                }
+                return true
+            }) )JS");
+            auto *warmup=window->findChild<GraphWarmup *>();
+            if (!check.isCallable() || !warmup) {
+                qWarning()<<"Warmup check unavailable"<<check.toString()<<warmup;
+                return 195;
+            }
+            const auto same=check.call({engine.newQObject(warmup)});
+            if (!same.isBool() || !same.toBool()) {
+                qWarning()<<"Graph warmup differs from JS"<<same.toString();
+                return 195;
+            }
             // Start from Files, without warming the calendar in Atlas.
             // Replace an in-flight search and verify the final count never
             // replaces the delegates or moves the user's selected row.
@@ -446,8 +475,37 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             spin(400);
             search->forceActiveFocus(Qt::TabFocusReason);
             AtlasFrames frames(window);
+            auto *runtime=qobject_cast<FileSession *>(engine.rootContext()->contextProperty("fileSession").value<QObject *>());
+            if (!runtime) return 190;
+            bool started=false;
+            QObject observer;
+            QObject::connect(runtime,&FileSession::shelfCounted,&observer,[&](const QVariantMap &){started=true;});
+            // Measure through the presentation boundary. The final response
+            // includes the IPC and decoding time of any progress requests.
+            QElapsedTimer elapsed;
+            double sent=-1,received=-1,model=-1;
+            QObject::connect(runtime,&FileSession::shelfSent,&observer,[&]{
+                if (sent<0) sent=elapsed.nsecsElapsed()/1.e6;
+            });
+            QObject::connect(runtime,&FileSession::shelfReceived,&observer,[&]{
+                received=elapsed.nsecsElapsed()/1.e6;
+            });
+            const auto edit=[&](QString query,auto ready) {
+                sent=received=model=-1;
+                const auto swapped=frames.timeToSwap([&]{
+                    elapsed.start();
+                    field->setProperty("text",query);
+                },[&](double ms){
+                    if (!ready()) return false;
+                    model=ms;
+                    return true;
+                });
+                qInfo()<<"Files shelf"<<query<<"sent ms"<<sent<<"received ms"<<received
+                       <<"model ms"<<model<<"swap ms"<<swapped;
+                return sent>=0 && received>=sent && model>=received && swapped>=model ? swapped : 0.;
+            };
             const auto first=[&](QString query,QString previous) {
-                return frames.timeToSwap([&]{field->setProperty("text",query);},[&](double) {
+                return edit(query,[&] {
                     const auto page=files.property("page");
                     const auto id=page.property("ids").property(0).toString();
                     auto *tile=shelf->property("currentItem").value<QQuickItem *>();
@@ -458,11 +516,6 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
                         engine.newQObject(tile).property("item").property("id").toString()==id;
                 });
             };
-            auto *runtime=qobject_cast<FileSession *>(engine.rootContext()->contextProperty("fileSession").value<QObject *>());
-            if (!runtime) return 190;
-            bool started=false;
-            QObject observer;
-            QObject::connect(runtime,&FileSession::shelfCounted,&observer,[&](const QVariantMap &){started=true;});
             const auto initial=first("year:1993",{});
             const auto prior=files.property("page").property("ids").property(0).toString();
             if (!initial || !search->hasActiveFocus() || !until([&]{return started;})) return 191;
@@ -480,8 +533,8 @@ inline int checkAtlasImport(QQmlApplicationEngine &engine, QQuickWindow *window)
             if (!settled || !selected || !search->hasActiveFocus() ||
                 selected!=shelf->property("currentItem").value<QQuickItem *>() ||
                 shelf->property("currentIndex").toInt()!=2) return 193;
-            const auto empty=frames.timeToSwap([&]{field->setProperty("text","after:2002-05-03 before:2002-05-04");},
-                [&](double){return ready() && files.property("pageTotal").toInt()==0 &&
+            const auto empty=edit("after:2002-05-03 before:2002-05-04",
+                [&]{return ready() && files.property("pageTotal").toInt()==0 &&
                     files.property("page").property("ids").property("length").toInt()==0;});
             qInfo()<<"Files date confirmed empty ms"<<empty;
             return empty && search->hasActiveFocus() && frames.report("Files date") ? 0 : 194;

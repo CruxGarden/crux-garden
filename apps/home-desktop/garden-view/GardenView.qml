@@ -144,6 +144,7 @@ Rectangle {
         mapIds.map(i=>[i,rows[i]?.id]), edges.map(e=>[e.from,e.to,e.link])
     ])
     property string built: ""
+    GraphWarmup { id: warmup }
     function updateGeometry() {
         if (built===geometry && layout) return
         if (built!==geometry) {
@@ -152,12 +153,12 @@ Rectangle {
             plane=space=null
         }
         const seed=flat && space ? Graph.project(space,yaw,pitch) : null
-        const next=cluster ? Graph.clustered(cluster,dimensions,seed) :
+        const next=cluster ? Graph.clustered(cluster,dimensions,seed,warmup) :
                            Graph.simulation(mapIds,edges,dimensions,seed)
         // Start beyond the tightly packed initial spiral. Let the rest
         // converge in real time, except in fixed captures and reduced motion.
         const warm=cluster ? 0 : immediate || paused ? 120 : 55
-        for (let n=0;n<warm;n++) Graph.stepForce(next)
+        if (warm) Graph.settle(next,warm,warmup)
         if (!flat && !oriented && mapIds.length>1) {
             const start=Graph.opening(next.core || next,(width-gutter)/Math.max(1,height-150))
             yaw=start.yaw
@@ -1022,7 +1023,7 @@ Rectangle {
         ListView {
             id:browser
             x:12; y:153; width:parent.width-24; height:parent.height-y-59
-            clip:true; model:win.tree.list
+            clip:true; model:fileMode ? null : win.tree.list
             boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
             Label { visible:!browser.count; x:15; y:10; text:"No matching Cruxes" }

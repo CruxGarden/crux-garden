@@ -261,10 +261,15 @@ function topology(rows,edges,limit) {
     return {ids,edges,children,hubs,topic:!!rows[0]?.topic,hubEdges:edges.filter(e=>hubSet.has(e.from)&&hubSet.has(e.to))}
 }
 
-function clustered(graph,dimensions,seed) {
+function settle(sim,steps,warmup) {
+    if (steps && warmup && warmup.settle(sim,steps)) return
+    for (let n=0;n<steps;n++) stepForce(sim)
+}
+
+function clustered(graph,dimensions,seed,warmup) {
     const core=simulation(graph.hubs,graph.hubEdges,dimensions,seed)
     core.large=true
-    for(let n=0;n<72;n++) stepForce(core)
+    settle(core,72,warmup)
     const points=core.points.slice(), nodes=core.nodes.slice(), leaves=[]
     for (const id of graph.hubs) {
         const parent=points[id]

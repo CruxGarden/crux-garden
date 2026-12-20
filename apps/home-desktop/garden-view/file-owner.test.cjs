@@ -1895,6 +1895,7 @@ test('Atlas type pages agree with Files without replacing either pane’s result
 test('calendar pages and Files anchors agree with an ordered scan across gaps, growth and removals', async (t) => {
   const {
     datePages,
+    indexFixedDates,
     extendCalendar,
     removeDates,
   } = require('./atlas-calendar.cjs');
@@ -1922,6 +1923,7 @@ test('calendar pages and Files anchors agree with an ordered scan across gaps, g
     );
   }
   await add(0, 4101);
+  await indexFixedDates(db, 'temp');
   await extendCalendar(db, 0);
   await add(4101, 7);
   await add(600000, 109);
@@ -5914,6 +5916,14 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   let atlas = await open();
   assert.equal(await atlas.visible(revoked), false);
   assert.equal(await atlas.visible(removed), false);
+  // An older or interrupted projection cannot serve the new block seeks.
+  await db.run('DROP INDEX main.atlas_fixed_dates');
+  assert.equal(
+    await atlasPages(db, scope, shell, undefined, true, true, true),
+    undefined,
+  );
+  atlas = await open();
+  assert.equal(await atlas.visible(revoked), false);
   const count = atlas.count;
   assert.equal(await atlas.indexSlice(), false);
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);

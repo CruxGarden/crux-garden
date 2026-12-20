@@ -40,7 +40,7 @@ async function prepareCache(
   ])
     await db.run('DROP TABLE IF EXISTS temp.' + table);
   if (!persistent) return { schema };
-  const key = JSON.stringify([5, scope.authorId, scope.homeId, builtins]);
+  const key = JSON.stringify([6, scope.authorId, scope.homeId, builtins]);
   await db.run(
     'CREATE TABLE IF NOT EXISTS home_atlas_cache(id INTEGER PRIMARY KEY, owner TEXT, nodes INTEGER, originals INTEGER)',
   );
@@ -61,6 +61,7 @@ async function prepareCache(
     )) &&
     definitions.has('atlas_progress_step') &&
     definitions.has('atlas_live_dates') &&
+    definitions.has('atlas_fixed_dates') &&
     tables.every((name) => definitions.has(name)) &&
     (await db.get(
       'SELECT nodes,originals FROM home_atlas_cache WHERE id=1 AND owner=?',
@@ -92,6 +93,7 @@ async function prepareCache(
           'atlas_original_seq',
           'atlas_suffix',
           'atlas_live_dates',
+          'atlas_fixed_dates',
         ]) {
           if (!indexes.some((index) => index.name === name)) continue;
           await db.run('DROP INDEX main.' + name);
