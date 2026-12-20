@@ -419,17 +419,28 @@ Check the input meter locally and verify release stops capture before any
 Gyro integration. A voice key alone does not establish a usable microphone.
 Do not enable background listening.
 
+### Reading imported documents
+
+After Migrate copies an original, select it in **Files** and choose **Open**. Reading works offline with AI off. **Back** returns to the selection. No edits are made to the original. If the preview is incomplete or unavailable, choose **Export copy** to use another reader.
+
+- **PDF on macOS and Fedora.** Read one page at a time with **Previous** and **Next**. Choose **Fit width** to enlarge and scroll, then **Fit page** to see the whole page. Encrypted files, extreme page shapes and files over 32 MiB are unsupported. Windows PDF viewing is pending.
+- **Word, Excel and PowerPoint** (.docx, .xlsx, .pptx) and **OpenDocument** (.odt, .ods, .odp). The preview extracts readable text and saved cell values. Layout, images, charts and recalculation are outside its scope. Old .doc, .xls and .ppt files need another reader. The limit is 8 MiB per package with additional limits on expanded content. Long previews are marked as shortened.
+- **Plain text, Markdown, CSV and source code.** Read UTF-8 files up to 128 KiB as plain text.
+
+For a cloud-native document, first export a supported file such as PDF or DOCX. A shortcut alone contains no document to preview.
+
 ### Opening media
 
 In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten seconds either way or go **Back** to the shelf. Playback stays inside Home. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
 
 | Original | Preview limits |
 | --- | --- |
-| JPEG and PNG | 16 MiB, 20 million pixels, at most 8,192 pixels per side |
+| JPEG, PNG and still WebP (WebP checked on macOS and packaged for Fedora) | 16 MiB, 20 million pixels, at most 8,192 pixels per side |
+| Still HEIC and HEIF on macOS | 16 MiB, 50 million pixels, at most 8,192 pixels per side |
 | MP3, AAC, M4A, FLAC, WAV and Opus | 128 MiB |
 | MP4, MOV, WebM and MKV | 128 MiB |
 
-The installed Qt backend, codec and file headers determine what opens. The native Mac backend rejected the test MKV and WebM files. Use **Export copy** for an external player when the source is too large or unsupported. Large movie playback, subtitles, PDF reading and playback position across sessions remain open. See [the generated media check](tests/tst_homemedia.qml).
+The installed Qt backend, codec and file headers determine what opens. The native Mac backend rejected the test MKV and WebM files. Use **Export copy** for an external player when the source is too large or unsupported. Large movie playback, subtitles and playback position across sessions remain open. See [the generated media check](tests/tst_homemedia.qml).
 
 ### Gyro in Files
 
@@ -823,8 +834,8 @@ web uploads and recursive copies. Empty
 folders, links, attributes, resource forks and permissions are outside this
 preview. Folder import skips dot-prefixed entries before descending into them.
 A skipped folder counts once. Individual files can be selected explicitly. Use a local
-filesystem supporting hard links. Export refuses to overwrite. Open displays
-UTF-8 text up to 128 KiB as plain text. Other imports show metadata. No project
+filesystem supporting hard links. Export refuses to overwrite. Open supports
+[documents](#reading-imported-documents) and [media](#opening-media). Other imports retain their metadata. No project
 execution, automatic editor integration, live folder watching, account sync or device transfer.
 Notes are limited to 12,000 characters.
 

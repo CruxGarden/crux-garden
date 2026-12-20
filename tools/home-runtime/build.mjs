@@ -111,6 +111,7 @@ const service = await build({
   entryPoints: [
     'apps/home-desktop/garden-view/home.cjs',
     'apps/home-desktop/garden-view/atlas-worker.cjs',
+    'apps/home-desktop/garden-view/office-worker.cjs',
   ],
   outdir: out,
   outExtension: { '.js': '.cjs' },

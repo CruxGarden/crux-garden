@@ -137,7 +137,7 @@ jobs:
             QT_QUICK_BACKEND=software \
               python3 -B apps/home-desktop/tests/local-chat.py "$app/Contents/MacOS/Crux Garden Home" --lmstudio --review-pages
           fi
-          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --ai-off --silent
+          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
           grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt

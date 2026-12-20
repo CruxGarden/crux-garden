@@ -21,7 +21,7 @@ check() {
   crux-home --check-scene
   crux-home --check-home-service
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-demo
-  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-home-navigation
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-home-navigation --check-document-reader
   test -s /usr/lib/crux-home/licenses/LGPL-3.0.txt
   grep -qx retained "$HOME/.config/home-test/marker"
   timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" crux-home --smoke-test

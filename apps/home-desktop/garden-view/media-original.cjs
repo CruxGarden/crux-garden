@@ -8,30 +8,157 @@ const { imageHeader, maxPreviewBytes } = require('./atlas-image.cjs');
 
 function mediaKind(title) {
   const ext = extname(title).toLowerCase();
-  if (['.jpg', '.jpeg', '.png'].includes(ext)) return 'image';
+  if (['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) return 'image';
+  if (process.platform === 'darwin' && ['.heic', '.heif'].includes(ext))
+    return 'image';
+  if (ext === '.pdf') return 'pdf';
   if (['.mp3', '.aac', '.m4a', '.wav', '.flac', '.opus'].includes(ext))
     return 'audio';
   if (['.mp4', '.mov', '.webm', '.mkv'].includes(ext)) return 'video';
 }
 
-// Decline mislabeled playlists, documents and unbounded image surfaces before
-// Qt opens anything. Codec support and decode failures still belong to Qt.
-function accepts(title, prefix) {
+// Still WebP only. Follow chunk boundaries rather than looking for magic
+// inside compressed pixels. Read at most six chunk headers, including any
+// after the preview prefix, directly from the verified temporary copy.
+function webpHeader(prefix, total, fd) {
+  if (
+    prefix.length < 12 ||
+    prefix.toString('latin1', 0, 4) !== 'RIFF' ||
+    prefix.readUInt32LE(4) + 8 !== total ||
+    prefix.toString('latin1', 8, 12) !== 'WEBP'
+  )
+    return;
+  function read(at, count) {
+    if (at + count <= prefix.length) return prefix.subarray(at, at + count);
+    if (fd === undefined) return;
+    const data = Buffer.allocUnsafe(count);
+    if (fs.readSync(fd, data, 0, count, at) === count) return data;
+  }
+  let flags = 0,
+    width,
+    height,
+    frame,
+    alpha = false;
+  for (let at = 12, chunks = 0; at < total; ) {
+    if (++chunks > 6 || at + 8 > total) return;
+    const header = read(at, 8);
+    if (!header) return;
+    const type = header.toString('latin1', 0, 4);
+    const length = header.readUInt32LE(4);
+    const end = at + 8 + length;
+    if (
+      !length ||
+      end > total ||
+      (length % 2 && (end === total || read(end, 1)?.[0] !== 0))
+    )
+      return;
+    const data = read(at + 8, Math.min(length, 10));
+    if (!data) return;
+    if (type === 'VP8X') {
+      if (at !== 12 || length !== 10) return;
+      flags = data.readUInt32LE();
+      if (flags & ~0x3c) return; // animation or reserved bits
+      width = data.readUIntLE(4, 3) + 1;
+      height = data.readUIntLE(7, 3) + 1;
+    } else if (type === 'ICCP' || type === 'EXIF' || type === 'XMP ') {
+      const bit = type === 'ICCP' ? 32 : type === 'EXIF' ? 8 : 4;
+      if (!(flags & bit) || (type === 'ICCP' ? frame || alpha : !frame)) return;
+      flags &= ~bit;
+    } else if (type === 'ALPH') {
+      if (alpha || frame || !(flags & 16) || length < 2 || data[0] & 0xe2)
+        return;
+      if (!(data[0] & 1) && length !== 1 + width * height) return;
+      alpha = true;
+    } else if (type === 'VP8L') {
+      if (frame || alpha || length <= 5 || data[0] !== 0x2f) return;
+      const bits = data.readUInt32LE(1);
+      if (bits >>> 29) return;
+      frame = {
+        pixelWidth: (bits & 0x3fff) + 1,
+        pixelHeight: ((bits >>> 14) & 0x3fff) + 1,
+      };
+    } else if (type === 'VP8 ') {
+      if (frame || alpha !== !!(flags & 16) || length <= 10) return;
+      const tag = data.readUIntLE(0, 3);
+      // Visible key frame, supported profile and a bounded first partition.
+      if (
+        (tag & 0x19) !== 0x10 ||
+        !(tag >>> 5) ||
+        tag >>> 5 > length - 10 ||
+        data.readUIntBE(3, 3) !== 0x9d012a
+      )
+        return;
+      frame = {
+        pixelWidth: data.readUInt16LE(6),
+        pixelHeight: data.readUInt16LE(8),
+      };
+    } else return;
+    at = end + (length % 2);
+  }
+  if (!frame || flags & ~16) return;
+  if (width && (frame.pixelWidth !== width || frame.pixelHeight !== height))
+    return;
+  return frame;
+}
+
+// A generic HEIF structural brand alone can also describe AVIF. Require
+// HEVC still-image branding. ImageIO must check the actual image before decode.
+function heifHeader(prefix, total) {
+  if (prefix.length < 16 || prefix.toString('latin1', 4, 8) !== 'ftyp')
+    return false;
+  const length = prefix.readUInt32BE();
+  if (
+    length < 16 ||
+    length % 4 ||
+    length > 1024 ||
+    length > prefix.length ||
+    length + 8 > total
+  )
+    return false;
+  let still = false;
+  for (let at = 8; at < length; at += 4) {
+    if (at === 12) continue; // minor version
+    const brand = prefix.toString('latin1', at, at + 4);
+    if (brand === 'heic' || brand === 'heix') still = true;
+    else if (at === 8 && brand !== 'mif1' && brand !== 'mif2') return false;
+    else if (
+      ['msf1', 'hevc', 'hevx', 'hevm', 'hevs', 'avif', 'avis'].includes(brand)
+    )
+      return false;
+  }
+  return still;
+}
+
+// Codec support and full document validation belong to the native reader.
+function accepts(title, prefix, total = prefix.length, fd) {
   const ext = extname(title).toLowerCase();
   const at = (start, text) =>
     prefix.toString('latin1', start, start + text.length) === text;
   switch (ext) {
     case '.jpg':
     case '.jpeg':
-    case '.png': {
-      const size = imageHeader(prefix, ext === '.png' ? 'png' : 'jpeg');
+    case '.png':
+    case '.webp': {
+      const size =
+        ext === '.webp'
+          ? webpHeader(prefix, total, fd)
+          : imageHeader(prefix, ext === '.png' ? 'png' : 'jpeg');
       return (
         !!size &&
+        size.pixelWidth > 0 &&
+        size.pixelHeight > 0 &&
         size.pixelWidth <= 8192 &&
         size.pixelHeight <= 8192 &&
         size.pixelWidth * size.pixelHeight <= 20000000
       );
     }
+    case '.pdf':
+      return /^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(
+        prefix.toString('latin1', 0, 9),
+      );
+    case '.heic':
+    case '.heif':
+      return heifHeader(prefix, total);
     case '.wav':
       return at(0, 'RIFF') && at(8, 'WAVE');
     case '.flac':
@@ -67,7 +194,7 @@ function accepts(title, prefix) {
 
 async function stageOriginal(slot, title, entry, store, save) {
   const kind = mediaKind(title);
-  const limit = kind === 'image' ? 16 : 128;
+  const limit = kind === 'image' ? 16 : kind === 'pdf' ? 32 : 128;
   if (
     !kind ||
     !Number.isSafeInteger(entry.size) ||
@@ -103,7 +230,7 @@ async function stageOriginal(slot, title, entry, store, save) {
     try {
       const prefix = Buffer.allocUnsafe(maxPreviewBytes);
       const read = fs.readSync(fd, prefix);
-      if (!accepts(title, prefix.subarray(0, read)))
+      if (!accepts(title, prefix.subarray(0, read), entry.size, fd))
         throw Error('Unsupported media');
     } finally {
       fs.closeSync(fd);

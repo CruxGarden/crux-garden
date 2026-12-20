@@ -18,6 +18,7 @@ const {
   imageHeader,
   maxPreviewBytes,
 } = require('./atlas-image.cjs');
+const { officeKind } = require('./office-preview.cjs');
 const { mediaKind, stageOriginal } = require('./media-original.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
@@ -25,6 +26,34 @@ const sample = require('./sample.json');
 const migration = require('./migrate.cjs');
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// Feed a bounded document to a disposable parser, never to the browser,
+// a paired device or a model. Only the private Open action reaches this.
+async function readOffice(title, bytes) {
+  const worker = new Worker(path.join(__dirname, 'office-worker.cjs'), {
+    workerData: { title, bytes },
+    resourceLimits: {
+      maxOldGenerationSizeMb: 96,
+      maxYoungGenerationSizeMb: 12,
+    },
+  });
+  try {
+    return await new Promise((resolve) => {
+      const timer = setTimeout(() => finish(null), 8000);
+      function finish(value) {
+        clearTimeout(timer);
+        resolve(
+          typeof value === 'string' && value.length <= 60000 ? value : null,
+        );
+      }
+      worker.once('message', finish);
+      worker.once('error', () => finish(null));
+      worker.once('exit', () => finish(null));
+    });
+  } finally {
+    await worker.terminate();
+  }
+}
 
 function requireOk(
   value,
@@ -1374,6 +1403,33 @@ async function openFiles(
               contentOnly: true,
               mediaKind: kind,
             };
+          }
+          if (
+            info.file === 'original' &&
+            officeKind(row.title) &&
+            !msg.browser
+          ) {
+            requireOk(await atlas.visibleOriginal(msg.id));
+            const expected = await db.fileContentHead(msg.id);
+            const { entry } = await db.lookupFileContent(
+              { cruxId: msg.id, path: 'original', expected },
+              store.preview,
+            );
+            requireOk(
+              entry.size === info.size && entry.size <= 8 * 1024 * 1024,
+            );
+            const bytes = await store.read(entry.fingerprint);
+            requireOk(bytes && bytes.length === entry.size);
+            const text = await readOffice(row.title, bytes);
+            const current = await db.fileContentHead(msg.id);
+            requireOk(
+              text &&
+                expected.root === current.root &&
+                expected.revision === current.revision &&
+                (await atlas.visibleOriginal(msg.id)) &&
+                msg.revision === revision,
+            );
+            return { revision, focus: msg.id, contentOnly: true, text };
           }
           if (info.file === 'original' && info.size > maxPreviewBytes)
             return { revision, focus: msg.id, contentOnly: true, text: null };

@@ -1232,9 +1232,22 @@ Rectangle {
                 id:mediaReader
                 anchors.fill:parent
                 active:win.expanded && !!files.previewMedia
-                sourceComponent:HomeMedia {
-                    host:win
-                    media:files.previewMedia
+                focus:true
+                sourceComponent:files.previewMedia?.document ? pageReader : playback
+            }
+            Component {
+                id:pageReader
+                HomeDocument {
+                    session:fileSession; media:files.previewMedia
+                    title:win.rows[win.current]?.title ?? ""
+                    mood:win.mood; finishColors:win.finishColors
+                    onBackRequested:win.showCrux(false)
+                }
+            }
+            Component {
+                id:playback
+                HomeMedia {
+                    host:win; media:files.previewMedia
                     onBackRequested:win.showCrux(false)
                 }
             }
@@ -1247,7 +1260,7 @@ Rectangle {
                 background:Panel {}
                 Column {
                     width:noteReader.availableWidth;spacing:16
-                    Label { width:parent.width; text:win.rows[win.current].title; font.pixelSize:win.mood.type.titleSize; wrapMode:Text.Wrap }
+                    Label { width:parent.width; text:win.rows[win.current].title; textFormat:Text.PlainText; font.pixelSize:win.mood.type.titleSize; wrapMode:Text.Wrap }
                     C.TextArea {
                         width:parent.width;readOnly:true;selectByMouse:true
                         color:win.mood.ink; font.family:win.mood.family; font.pixelSize:18

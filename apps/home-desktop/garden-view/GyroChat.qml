@@ -1021,7 +1021,18 @@ Item {
             }
             Loader {
                 anchors.fill:parent; active:!!chat.reader
-                sourceComponent:chat.reader?.media ? movie : document
+                focus:true
+                sourceComponent:chat.reader?.media?.document ? pageReader : chat.reader?.media ? movie : document
+            }
+        }
+        Component {
+            id:pageReader
+            HomeDocument {
+                session:fileSession; media:chat.reader?.media ?? null
+                title:chat.reader?.title ?? ""
+                mood:({ink:chat.host.ink,secondary:chat.host.mint,family:outfitFamily,type:chat.host.sky})
+                finishColors:chat.host.finishColors
+                onBackRequested:search.close()
             }
         }
         Component {

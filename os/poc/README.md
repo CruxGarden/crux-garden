@@ -30,6 +30,10 @@ Both values are published in the source archive and compiled into Home. Never su
 
 Run `os/poc/check` for the offline input checks. The installed service probe checks availability in an empty profile without contacting providers. A real owner must still verify sign-in, permitted scope, download, revocation and recovery.
 
+## Qualify the document reader
+
+Fedora Home uses the system poppler-utils package for PDF and the Qt image formats plugin for WebP. Run the installed gyro executable with `--check-home-navigation --check-document-reader --ai-off --silent` in an isolated test session on each target architecture. The check imports a generated two-page PDF, removes the source, changes pages and scale, then returns to Files. Repeat with the remote and an offline test folder containing [common documents](../../apps/home-desktop/README.md#reading-imported-documents) and photos. Check the selection after Back, rejection of unreadable samples and export of the unchanged original. Use an ordinary session without extra privileges. Test x86_64 natively because the translated Rosetta process exceeded the PDF worker address-space limit.
+
 ## Qualify USB imports
 
 The [USB helper](usb.py) runs as the unprivileged TV user. The [image dependencies](Containerfile.deps) include UDisks2, PolicyKit and the Python D-Bus bindings. Run `os/poc/check` for synthetic tests without a drive. The remaining checks belong in an isolated installed system once an image is authorized.
@@ -60,7 +64,7 @@ Transfer only `Home-sources.tar.gz` to the VM. Start a root Bash shell in its di
 set -euo pipefail
 dnf install -y podman skopeo lorax
 dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
-  qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
+  qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
   woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
 w=$(mktemp -d /var/tmp/crux.XXXXXX)
 tar xzf Home-sources.tar.gz -C "$w"

@@ -15,6 +15,11 @@
 #include <QStandardPaths>
 #include <QJsonObject>
 #include "GyroPdf.h"
+#include "DocumentPage.h"
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
+#include <QUuid>
 #include "ExportVolumes.h"
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
@@ -41,21 +46,33 @@ class FileSession final : public QObject {
     // Separate slots let a cancelled chat preview retire without affecting
     // Files. The owner only receives a generated subdirectory name.
     struct Reader {
-        std::unique_ptr<QTemporaryDir> slot;
+        std::shared_ptr<QTemporaryDir> slot;
+        QString document;
+        bool rendering=false;
+        void clear() { document.clear(); slot.reset(); rendering=false; }
         QString suffix;
         void prepare(QVariantMap &request) {
             static const QStringList suffixes={"jpeg","jpg","png","wav","aac","m4a","mp3","flac",
-                                               "opus","mp4","mov","mkv","webm"};
-            slot.reset();
+                                               "opus","mp4","mov","mkv","webm","webp","pdf","heic","heif"};
+            clear();
             suffix=request.take("mediaSuffix").toString().toLower();
             if (!suffixes.contains(suffix)) return;
-            slot=std::make_unique<QTemporaryDir>(QDir::temp().filePath("crux-reader-XXXXXX"));
+            slot=std::make_shared<QTemporaryDir>(QDir::temp().filePath("crux-reader-XXXXXX"));
             request.insert("mediaSlot",slot->isValid() ? QFileInfo(slot->path()).fileName() : QString());
         }
         void receive(QVariantMap &response) {
             response.remove("media");
             const auto kind=response.take("mediaKind").toString();
             if (kind.isEmpty()) { slot.reset(); return; }
+            bool still=false;
+#ifdef Q_OS_MACOS
+            still=kind=="image" && (suffix=="heic" || suffix=="heif" || suffix=="webp");
+#endif
+            if (slot && slot->isValid() && (still || (kind=="pdf" && suffix=="pdf"))) {
+                document=QUuid::createUuid().toString(QUuid::WithoutBraces);
+                response.insert("media",QVariantMap{{"kind",still?"still":"pdf"},{"document",document}});
+                return;
+            }
             if (slot && slot->isValid() && (kind=="image" || kind=="audio" || kind=="video")) {
                 // AVFoundation needs a container suffix. Never use a user
                 // title, remote URL or model string as a path.
@@ -71,6 +88,14 @@ class FileSession final : public QObject {
         }
     };
     Reader filesReader,chatReader;
+    QThreadPool pageWorkers;
+    Reader *activeDocument(const QString &token) {
+        if (!token.isEmpty()) {
+            for (auto *reader:{&filesReader,&chatReader})
+                if (reader->slot && reader->document==token) return reader;
+        }
+        return nullptr;
+    }
     int chatReadId=0;
     QProcess child;
     QUrl browserUrl;
@@ -141,6 +166,7 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+        pageWorkers.setMaxThreadCount(1);
         lock.setStaleLockTime(0);
         connect(&child,&QProcess::readyReadStandardOutput,this,[this]{
             buffer += child.readAllStandardOutput();
@@ -515,7 +541,30 @@ public:
         fields.insert("id",tagSerial);
         return chat(fields) ? tagSerial : 0;
     }
-    Q_INVOKABLE void releaseChatMedia() { chatReadId=0; chatReader.slot.reset(); }
+    // QML can select a page in the current slot, never supply a file name.
+    // Only one page is decoded at a time. Ignore replies after Back or reopen.
+    Q_INVOKABLE bool documentPage(const QString &token,int page,int width) {
+        auto *reader=activeDocument(token);
+        if (!reader || reader->rendering || page<1 || page>100000 || width<600 || width>2400) return false;
+        reader->rendering=true;
+        auto *result=new QFutureWatcher<QVariantMap>(this);
+        QPromise<QVariantMap> job;
+        connect(result,&QFutureWatcher<QVariantMap>::finished,this,[this,result,token,page]{
+            result->deleteLater();
+            if (auto *active=activeDocument(token)) {
+                active->rendering=false;
+                emit documentReady(token,page,result->result());
+            }
+        });
+        job.start();
+        result->setFuture(job.future());
+        pageWorkers.start([slot=reader->slot,suffix=reader->suffix,page,width,job=std::move(job)]() mutable {
+            job.addResult(DocumentPage::load(slot->filePath("original"),suffix,page,width));
+            job.finish();
+        });
+        return true;
+    }
+    Q_INVOKABLE void releaseChatMedia() { chatReadId=0; chatReader.clear(); }
     Q_INVOKABLE QString replyPdf(const QString &name,const QString &text) {
         return GyroPdf::render(name,text);
     }
@@ -549,7 +598,7 @@ public:
         const auto bytes=QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size() ? shelfSerial : 0;
     }
-    Q_INVOKABLE void releaseMedia() { filesReader.slot.reset(); }
+    Q_INVOKABLE void releaseMedia() { filesReader.clear(); }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
@@ -600,6 +649,7 @@ public:
         return child.write(data)==data.size();
     }
 signals:
+    void documentReady(QString token,int page,QVariantMap result);
     void usbChanged();
 #ifdef HOME_GARDEN_TRIAL
     void shelfSent();

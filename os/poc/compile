@@ -12,7 +12,7 @@ cmake --install out --prefix "$PWD/payload/usr"
 if [[ -f runtime/home.cjs ]]; then
   "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-service
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation 2>&1 | tee out/navigation.log
+    "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation --check-document-reader 2>&1 | tee out/navigation.log
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation --check-local-setup --ai-local-only 2>&1 | tee -a out/navigation.log
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \

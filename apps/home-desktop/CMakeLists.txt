@@ -135,7 +135,7 @@ if(HOME_GARDEN_VIEW)
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
     FILES "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
-          "${view}/GyroChat.qml" "${view}/HomeMedia.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
+          "${view}/GyroChat.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
 endif()
@@ -169,7 +169,7 @@ set(runtime bin)
 if(APPLE)
   enable_language(OBJCXX)
   target_sources(crux-home PRIVATE ../gyro/native/motion.mm)
-  target_link_libraries(crux-home PRIVATE "-framework AppKit")
+  target_link_libraries(crux-home PRIVATE "-framework AppKit" "-framework CoreFoundation" "-framework CoreGraphics" "-framework ImageIO")
   set_target_properties(crux-home PROPERTIES OUTPUT_NAME "Crux Garden Home"
     MACOSX_BUNDLE_GUI_IDENTIFIER garden.crux.Home
     MACOSX_BUNDLE_BUNDLE_NAME "Crux Garden Home"
@@ -236,7 +236,7 @@ if(UNIX AND NOT APPLE AND NOT HOME_DEVICE)
   set(CPACK_PACKAGE_VENDOR "Crux Garden")
   set(CPACK_RPM_PACKAGE_LICENSE "MIT AND OFL-1.1")
   set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Crux Garden Home interactive Qt preview")
-  set(CPACK_RPM_PACKAGE_REQUIRES "nodejs22, qt6-qtdeclarative >= 6.8, qt6-qtwayland, qt6-qtsvg, qt6-qtmultimedia")
+  set(CPACK_RPM_PACKAGE_REQUIRES "nodejs22, qt6-qtdeclarative >= 6.8, qt6-qtwayland, qt6-qtsvg, qt6-qtmultimedia, qt6-qtimageformats, poppler-utils")
   set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
   set(CPACK_RPM_PACKAGE_RELOCATABLE OFF)
   include(CPack)
