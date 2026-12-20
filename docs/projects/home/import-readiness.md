@@ -48,27 +48,35 @@ On two separate closed copies of the tagged 100K trial, the owner copied 1,000 n
 
 ### Checking membership during a wide import
 
-**December 20, 2026 · complete baseline.** On revision `425d086`, Home imported **250,001 distinct six-byte files** under one folder. The first 250,000 entries were the folder and 249,999 files. We requested a pause there, closed the owner, reopened it and checked that the first batch was visible. Resume rechecked the first batch before copying the final two files. Atlas then counted all 250,001 and found the final filename. Ten in-process reads during the first batch saw the pre-transfer empty shelf, taking at most 0.26 ms each. This measures a request between writes, excluding queue time, IPC and display.
+**December 20, 2026 · two complete transfers.** Home imported **250,001 distinct six-byte files** under one folder in each trial. Elapsed time through transfer fell from **2 h 10 min 50 s to 37 min 20 s**. The largest change was in the first batch. With the member lookup, each group of 5,000 entries took less than 30 seconds, even at the end of the folder.
 
-On an M3 Pro with APFS, Node 22.19 ran the owner with `--jitless --max-old-space-size=256` and outbound IP blocked except loopback. The [reproduction steps](../../../apps/home-desktop/README.md#check-a-wide-folder) include a 1,001-file pilot. The baseline used the earlier digest verifier after copying. The stronger reader check ran separately.
+The first 250,000 entries included the folder and 249,999 files. We requested a pause there, closed the owner, reopened it and checked that the first batch was visible. Resume rechecked the first batch before copying the final two files. Atlas counted all 250,001 files and found the final filename. Ten in-process reads in each first batch saw the pre-transfer empty shelf. They measure service between writes, excluding queue time, IPC and display.
 
-| Stage | Baseline |
-|---|---:|
-| Generate sources | 20.38 s |
-| Start and review | 130.07 s |
-| First batch through pause and shelf check | 7,070.87 s |
-| Close, reopen and check shelf | 0.034 s |
-| Resume through final shelf check | 628.36 s |
-| Elapsed through transfer, including generation | 7,849.72 s |
-| User + system CPU through transfer | 7,913.02 s |
-| Peak owner RSS through transfer | 248 MiB |
-| First, median and last 5,000 entries | 29.62, 143.81 and 252.25 s |
+On an M3 Pro with APFS, Node 22.19 ran the desktop owner with `--jitless --max-old-space-size=256` and outbound IP blocked except loopback. The [reproduction steps](../../../apps/home-desktop/README.md#check-a-wide-folder) include a 1,001-file pilot. Each column represents one run with fresh sources. The baseline ran first.
 
-The two databases together occupied 529,813,504 bytes after close for 1,500,006 original bytes. Tiny files emphasize the cost per identity. We copied the closed profile to a backup and restored that backup separately on the same volume. Post-transfer checks are excluded from the table. Both profiles passed the [content check](#verifying-restored-files) on fresh clones. This was an orderly checkpoint and restart, without a power cut, hardware failure or independent backup device.
+| Stage | Baseline at `425d086` | Member lookup from `614dfa5` |
+|---|---:|---:|
+| Generate sources | 20.38 s | 20.06 s |
+| Start and review | 130.07 s | 134.73 s |
+| First batch through pause and shelf check | 7,070.87 s | 1,457.26 s |
+| Close, reopen and check shelf | 0.034 s | 0.038 s |
+| Resume through final shelf check | 628.36 s | 628.08 s |
+| Elapsed through transfer, including generation | 7,849.72 s | 2,240.16 s |
+| User + system CPU through transfer | 7,913.02 s | 2,317.09 s |
+| Peak owner RSS through transfer | 248 MiB | 248 MiB |
+| First, median and last 5,000 entries | 29.62, 143.81 and 252.25 s | 28.39, 29.12 and 29.56 s |
+| Slowest concurrent shelf read | 0.26 ms | 0.22 ms |
+| Closed graph and object databases combined | 529,813,504 bytes | 529,694,720 bytes |
+
+**Recovery.** For each run, we backed up the closed profile, restored the backup separately on the same volume and verified all 250,001 originals through their content heads in both profiles. The earlier harness performed the [content check](#verifying-restored-files) separately on clones. The [current harness](../../../apps/home-desktop/tests/atlas-wide.cjs) disconnected the source path after copying, then checked both profiles in the same process. It finished in 55 min 52 s including verification and restore. The comparison table ends at the transfer’s `complete` event because the later verification steps differ.
+
+**Limits.** These tiny files stress work per identity. Their combined content was only 1,500,006 bytes. This test cannot predict throughput for large videos, and an orderly pause on a single disk does not establish recovery after a power failure or drive loss. Resume still took about 10 min 28 s in both runs. Keep all prior-file integrity checks when investigating that cost.
 
 The [local API](../../adr/0105-home-storage.md#membership-checks-in-wide-folders) checks whether a membership already exists even when creating a new file. On the pinned SQLite build we captured the bound SQL from the real add, repeated add and remove operations. `EXPLAIN QUERY PLAN` chose `idx_dimensions_source_type` for the specific pair. If the folder already has N files, all N are candidates for a missing member. Across 250,001 distinct files that plan would consider 31,250,125,000 earlier siblings.
 
-With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. A separately built runtime passed the plan check and 203 service, browser and owner tests. Compare fresh transfers before attributing any improvement to this change.
+With the [target lookup](../../../tools/home-runtime/membership-target.patch) applied to a separate verified API source copy, both the read and the soft delete used `idx_dimensions_target`. A new file has no previous incoming memberships. The [test](../../../apps/home-desktop/garden-view/file-owner.test.cjs) also checks duplicate add, wrong parent, remove, re-add after soft deletion and a same-name sibling. No index was added. A separately built runtime passed the plan check and 203 service, browser and owner tests. The first batch was 4.85 times as fast in these fresh trials. The unchanged resume time points to separate work in the read path.
+
+**Where resume spent time.** In a separate 1,001-file pilot, we timed the owner’s top-level calls during replay of 1,000 checkpointed entries, ending when rechecking reached 100%. This included one folder and 999 files. Out of 2,516 ms, 925 ms went to `fileContentHead`, 1,023 ms to `readFileContent`, 384 ms to `gardenParents` and 78 ms to the item queries. Together the two content calls took about 77% of the sample. Check whether they repeat work inside the local API before changing the read path. Preserve identity, membership, content head and byte validation even if those calls can be combined.
 
 ### Verifying restored files
 

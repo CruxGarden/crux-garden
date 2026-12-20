@@ -681,12 +681,17 @@ test(
       [Symbol.asyncIterator]();
     const write = (msg) => child.stdin.write(JSON.stringify(msg) + '\n');
     let revision, id;
+    const rechecks = [];
     async function request(op, value, progress) {
       write({ op, id, revision, value });
       for (;;) {
         const line = await lines.next();
         assert.equal(line.done, false);
         const reply = JSON.parse(line.value);
+        if ('rechecking' in reply) {
+          rechecks.push(reply.rechecking);
+          continue;
+        }
         if ('done' in reply) {
           progress?.(reply.done);
           continue;
@@ -707,10 +712,13 @@ test(
     const count = partial.migration.completed;
     assert.ok(count >= 1 && count < paths.length);
     assert.equal(partial.rows.length, first.rows.length + count);
+    assert.deepEqual(rechecks, []);
     const final = await request('migrate', null, () =>
       write({ op: 'pause', revision: firstRevision }),
     );
     assert.equal(final.migration, null);
+    assert.equal(rechecks[0], 0);
+    assert.equal(rechecks.at(-1), 100);
     assert.equal(final.rows.length, first.rows.length + paths.length);
     assert.deepEqual(final.rows.slice(0, partial.rows.length), partial.rows);
     const fresh = await request('read');

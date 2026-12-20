@@ -1823,11 +1823,17 @@ test(
       [Symbol.asyncIterator]();
     const send = (msg) =>
       child.stdin.write(JSON.stringify({ ...msg, windowed: true }) + '\n');
-    async function read() {
+    const replay = [];
+    async function read(untilProgress = false) {
       for (;;) {
         const line = await replies.next();
         assert.ok(!line.done);
         const packet = JSON.parse(line.value);
+        if ('rechecking' in packet) {
+          replay.push(packet.rechecking);
+          continue;
+        }
+        if (untilProgress && packet.total && packet.done >= 16) return packet;
         if (!('done' in packet || 'web' in packet)) return packet;
       }
     }
@@ -1852,6 +1858,9 @@ test(
     send({ op: 'read', revision });
     assert.equal((await read()).navigation.result.revision, revision);
     assert.equal((await read()).revision, revision);
+    // Pause only after enough entries exist to see the intermediate checks.
+    assert.ok((await read(true)).done >= 16);
+    assert.deepEqual(replay, []);
     send({ op: 'pause', revision });
     const paused = await read();
     assert.equal(paused.importResult, 'migrate');
@@ -1860,6 +1869,12 @@ test(
     const copied = await read();
     assert.ifError(copied.error);
     assert.equal(copied.migration, null);
+    assert.equal(replay[0], 0);
+    assert.equal(replay.at(-1), 100);
+    assert.ok(replay.length > 2 && replay.length <= 101);
+    assert.ok(
+      replay.every((n, i) => Number.isInteger(n) && (!i || n > replay[i - 1])),
+    );
     send({
       op: 'transferHistory',
       id,

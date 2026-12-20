@@ -983,7 +983,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     if(!openWatch() || !wait(readyDialog)) return 188;
     capture("MigrateActivity.png",25);
     const auto receipt=[&]{return ui.property("activity").property("receipt");};
-    if(!click(manager->findChild<QQuickItem *>("transferHistory"))) return 189;
+    if(!receiptClick("transferHistory")) return 189;
     if(!wait([&]{return readyDialog() && receipt().property("verifiedBytes").toInt()==11 &&
                         receipt().property("verified").toInt()==1;})) return 190;
     capture("MigrateReceipt.png",30);
@@ -1023,6 +1023,39 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("MigrateCopyLocation.png",25);
     observed.insert("checked-copy",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
+    if (QCoreApplication::arguments().contains("--check-transfer-resume")) {
+        // Use a new local source. Pause during copy, then again during replay.
+        // The second pause must preserve the same durable checkpoint.
+        QTemporaryDir resumeSource;
+        if (!resumeSource.isValid()) return 234;
+        for (int i=0;i<256;++i) {
+            QFile f(resumeSource.filePath(QString::number(i)+".txt"));
+            if (!f.open(QIODevice::WriteOnly) || f.write("sample")!=6) return 235;
+        }
+        ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(resumeSource.path()).toString(),"incoming"});
+        const auto paused=[&]{return readyDialog() && !ui.property("importing").toBool() && ui.property("job").isObject();};
+        if (!wait(paused) || ui.property("job").property("count").toInt()!=256) return 236;
+        QObject observer;
+        QObject::connect(&files,&FileSession::progress,&observer,[&](int done,int total){
+            if (total && done==128) ui.property("pauseMigration").callWithInstance(ui);
+        });
+        ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
+        if (!wait(paused)) return 237;
+        const auto checkpoint=ui.property("job").property("completed").toInt();
+        if (checkpoint<128 || checkpoint>=256) return 238;
+        bool visible=false;
+        QObject::connect(&files,&FileSession::rechecking,&observer,[&](int percent){
+            if (visible || percent<20 || percent>=100) return;
+            visible=manager->property("importing").toBool() &&
+                manager->property("importStatus").toString()==QString("Rechecking copies  %1%").arg(percent);
+            if (visible) ui.property("pauseMigration").callWithInstance(ui);
+        });
+        ui.property("apply").callWithInstance(ui,{"migrate",0,QJSValue::NullValue});
+        if (!wait(paused) || !visible ||
+            ui.property("job").property("completed").toInt()!=checkpoint) return 239;
+        if (!finishCopy()) return 240;
+        observed.insert("resume-check",true);
+    }
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

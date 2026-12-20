@@ -124,7 +124,7 @@ jobs:
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/Crux Garden Home" --check-scene
           QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-demo
-          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation
+          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --ai-off --silent
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
           (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
           grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt

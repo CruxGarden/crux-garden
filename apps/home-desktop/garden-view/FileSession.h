@@ -102,6 +102,10 @@ public:
                     continue;
                 }
                 if (reply.object().contains("changed")) { emit changed(); continue; }
+                if (reply.object().contains("rechecking")) {
+                    emit rechecking(reply.object()["rechecking"].toInt());
+                    continue;
+                }
                 if (reply.object().contains("done")) {
                     emit progress(reply.object()["done"].toInt(),reply.object()["total"].toInt());
                     continue;
@@ -357,5 +361,6 @@ signals:
     void changed();
     void failed();
     void progress(int done, int total);
+    void rechecking(int percent);
     void result(QVariantMap reply);
 };

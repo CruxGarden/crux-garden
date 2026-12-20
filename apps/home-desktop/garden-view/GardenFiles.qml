@@ -795,6 +795,9 @@ Item {
             }
         }
         function onFailed(){if(fileMode && !fixedClock) ui.unavailable()}
+        function onRechecking(percent){
+            if (ui.importOp==="migrate") ui.importStatus="Rechecking copies  "+percent+"%"
+        }
         function onProgress(done,total){
             if(ui.checkingCopies){
                 ui.checkProgress=total ? "Checking "+done+" of "+total : "Checking local copies…"

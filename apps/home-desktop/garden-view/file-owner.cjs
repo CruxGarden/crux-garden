@@ -973,7 +973,7 @@ async function openFiles(
         ? !!record.note && rights.modifiable
         : rights.canCreate;
     }
-    async function request(msg, signal) {
+    async function request(msg, signal, rechecking) {
       // The review request carries identity only. Text stays in Qt.
       if (msg.op === 'checkDraft') {
         return { revision, draftAllowed: await draftAllowed(msg, msg) };
@@ -1151,7 +1151,7 @@ async function openFiles(
       }
       // Desktop reads and edits stay scoped even when a browser has also
       // requested a complete snapshot from this owner.
-      if (!msg.windowed) return edit(msg, signal);
+      if (!msg.windowed) return edit(msg, signal, rechecking);
       // Separate from the foreground command slot. A stale request may
       // neither rebuild the index nor return a count for another revision.
       if (
@@ -1221,7 +1221,9 @@ async function openFiles(
       let result;
       try {
         result =
-          paged && msg.op === 'read' ? answer(root) : await edit(msg, signal);
+          paged && msg.op === 'read'
+            ? answer(root)
+            : await edit(msg, signal, rechecking);
       } finally {
         if (paged) dropModel();
       }
@@ -1290,7 +1292,7 @@ async function openFiles(
         return null;
       }
     }
-    async function edit(msg, signal) {
+    async function edit(msg, signal, rechecking) {
       const scoped = msg.windowed && paged;
       if (!rowIds && !scoped) await refresh(true);
       if (msg.op === 'read') return answer(root);
@@ -1618,6 +1620,7 @@ async function openFiles(
               store,
               put,
               progress,
+              rechecking,
               signal,
               service,
             });
@@ -2381,7 +2384,9 @@ async function serve(owner) {
       if (msg.op === 'migrate' || msg.op === 'checkCopies')
         transfer = { revision: msg.revision, control: new AbortController() };
       response = owner
-        .request(msg, transfer?.control.signal)
+        .request(msg, transfer?.control.signal, (rechecking) =>
+          process.stdout.write(JSON.stringify({ rechecking }) + '\n'),
+        )
         .then((reply) => {
           if (importing && msg.background) reply.importResult = msg.op;
           importing = false;

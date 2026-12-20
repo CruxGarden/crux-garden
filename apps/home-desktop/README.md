@@ -683,6 +683,10 @@ FILES_API="$out/kit/src/runtime" node --jitless --max-old-space-size=256 "$trial
 
 Require exit code zero and a final `restored` event. The JSON lines report elapsed and CPU milliseconds and peak process RSS in MiB. Use `complete` for time through transfer. Later events include verification and backup. This [same-volume restore](../../docs/projects/home/import-readiness.md#checking-membership-during-a-wide-import) tests recovery with a closed profile. Keep the test directory and sibling bundle separate from real data and remove them after inspection.
 
+When you resume a paused transfer, **Rechecking copies** shows the percentage of previously saved entries that Home has checked again. A large folder can take [several minutes](../../docs/projects/home/import-readiness.md#checking-membership-during-a-wide-import). Reaching 100% finishes the recheck. Home then continues copying any remaining files. You can pause during either step.
+
+To test the status in an installed desktop build with the Home service, use `--check-home-navigation --check-transfer-resume --ai-off --silent`. Repeat with `--reduce-motion`. The [Qt check](navigation/HomeJourney.h) uses a temporary profile and a generated 256-file folder. It pauses during copy, pauses again as the status changes, checks that the saved position stayed the same, and then finishes. Expect `"resume-check":true` and exit status zero.
+
 ### Atlas with 100,000 files
 
 Use an isolated directory on a drive with several GiB free. From the repository root with the kit above, run the [real import trial](tests/atlas-import.cjs). It generates small text, Markdown and CSV files, including repeated content. It stops after 1,000 entries, closes the owner, resumes, then [checks the paths and reads each original through its Crux](../../docs/projects/home/import-readiness.md#verifying-restored-files) after another restart. Keep the generated sources with the profile for this check. The optional last step labels four sample Cruxes and checks that the topics survive reopening.

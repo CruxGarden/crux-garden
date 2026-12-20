@@ -958,6 +958,7 @@ async function transfer({
   store,
   put,
   progress,
+  rechecking,
   signal,
   service,
   watch,
@@ -1018,6 +1019,10 @@ async function transfer({
     conflictsCopied = 0;
   // Checkpointed copies still need to exist and verify. Only the first
   // outstanding ID can have committed just before a process interruption.
+  // Reopening a large job can spend minutes reading prior copies. Keep
+  // these updates distinct from durable checkpoints and limit pipe traffic.
+  let percent = 0;
+  if (through) rechecking?.(0);
   let index = -1;
   for (const page of pages(job, stage)) {
     for (const [position, entry] of page.entries()) {
@@ -1178,7 +1183,14 @@ async function transfer({
         if (file.exportMime) converted++;
         if (file.change?.local.edited) conflictsCopied++;
       }
-      if (index < through) continue;
+      if (index < through) {
+        const next = Math.floor(((index + 1) * 100) / through);
+        if (next > percent) {
+          percent = next;
+          rechecking?.(percent);
+        }
+        continue;
+      }
 
       const checkpoint = {
         completed: index + 1,

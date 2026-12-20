@@ -298,9 +298,9 @@ async function startHome(
       });
     });
   }
-  function request(msg, signal) {
+  function request(msg, signal, rechecking) {
     const task = async () => {
-      const reply = await owner.request(msg, signal);
+      const reply = await owner.request(msg, signal, rechecking);
       scheduleIndex();
       return reply;
     };
