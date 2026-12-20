@@ -17,6 +17,7 @@ Item {
     property bool confirming: false
     readonly property bool cloudAvailable: !disabledByHost && !!fileSession?.cloudAvailable
     readonly property bool deviceCloud: cloudAvailable && !!fileSession?.deviceCloud
+    readonly property bool deviceLocal: !disabledByHost && !!fileSession?.deviceLocal
     readonly property bool cloud: provider==="chatgpt" || provider==="openai"
     readonly property bool deviceSession: deviceCloud && cloud
     readonly property bool inGyro: !!host.engaged
@@ -60,7 +61,7 @@ Item {
     property string answer: ""
     property var savedTurns: []
     readonly property string providerName: provider==="chatgpt" ? "ChatGPT" : provider==="openai" ? "OpenAI API" :
-        provider==="ollama" ? "Ollama" : "LM Studio"
+        provider==="managed" ? "On this device" : provider==="ollama" ? "Ollama" : "LM Studio"
 
     function request(packet) {
         if (busy || !host.linked || disabledByHost || (cloud && !cloudAvailable)) return false
@@ -74,6 +75,69 @@ Item {
         pending=packet.id
         if (deviceSession) deviceIdle.restart()
         return true
+    }
+    // Setup reads the device inventory. Only a model button can authorize
+    // a download, and a late reply cannot select a model after dismissal.
+    property bool settingUpLocal:false
+    property var localInventory:null
+    property var preparing:null
+    property var localProgress:null
+    function localSize(bytes) {
+        if (!Number.isFinite(bytes) || bytes<0) return "Unknown"
+        if (bytes>=1e9) return (bytes/1e9).toFixed(2)+" GB"
+        if (bytes>=1e6) return (bytes/1e6).toFixed(1)+" MB"
+        if (bytes>=1e3) return (bytes/1e3).toFixed(1)+" KB"
+        return bytes+" bytes"
+    }
+    function clearLocalSetup() {
+        settingUpLocal=false
+        localInventory=null
+        preparing=null
+        localProgress=null
+    }
+    function setupLocal() {
+        if (!deviceLocal || !inGyro || !sheet.visible || busy || active || cloud) return
+        choices=[]
+        modelNames=[]
+        provider=""
+        settingUpLocal=true
+        localInventory=null
+        localProgress=null
+        preparing=null
+        request({op:"localSetup"})
+        picker.contentY=0
+        Qt.callLater(picker.focusSetup)
+    }
+    function prepareLocal(index) {
+        if (!deviceLocal || !settingUpLocal || !inGyro || !sheet.visible || busy) return
+        const item=localInventory?.models[index]
+        if (!item?.id || !(item.installed || item.canInstall)) return
+        preparing=item
+        localProgress=null
+        if (!request({op:"prepareLocal",model:item.id,confirm:true,download:!item.installed}))
+            preparing=null
+        picker.contentY=0
+        Qt.callLater(picker.focusSetup)
+    }
+    function localReply(packet,previous) {
+        if (!settingUpLocal || !deviceLocal || !inGyro || !sheet.visible || sheet.exit.running) return
+        if (packet.error) warning=packet.error
+        else if (previous==="localSetup") {
+            if (packet.setup?.models?.length) localInventory=packet.setup
+            else warning="No models are available for this device."
+        } else if (preparing && packet.models?.length===1 && packet.models[0]===preparing.id) {
+            provider="managed"
+            choices=packet.models
+            modelNames=packet.names || [preparing.name]
+            clearLocalSetup()
+            choose(choices[0])
+            return
+        } else warning="Couldn’t verify the selected model. Check setup and try again."
+        preparing=null
+        localProgress=null
+        if (warning) localInventory=null
+        picker.contentY=0
+        Qt.callLater(picker.focusSetup)
     }
     function reviewCloud(name) {
         if (!cloudAvailable || busy || active || !["chatgpt","openai"].includes(name)) return
@@ -272,6 +336,7 @@ Item {
     function reset() {
         const wasConnected=!!modelId
         clearOutputs()
+        clearLocalSetup()
         requestedFiles=false
         search.close()
         review.close()
@@ -306,6 +371,10 @@ Item {
             return
         }
         if (packet.id!==pending || !busy) return
+        if (operation==="prepareLocal" && packet.progress && !packet.done) {
+            localProgress=packet.progress
+            return
+        }
         if (packet.delta!==undefined) {
             answer+=packet.delta
             if (!paint.running) paint.start()
@@ -318,6 +387,10 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
+        if (previous==="localSetup" || previous==="prepareLocal") {
+            localReply(packet,previous)
+            return
+        }
         if (["proposeAction","assistAction","chooseAction","confirmAction"].includes(previous)) {
             if (!host.engaged || !active ||
                     (previous==="assistAction" && (!review.planning || !review.visible)) ||
@@ -434,7 +507,7 @@ Item {
         target: fileSession
         function onChatReply(packet) { chat.receive(packet) }
         function onFailed() {
-            if (chat.active || chat.busy || chat.cloud || chat.modelId) {
+            if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
                 chat.reset()
                 chat.warning="Home disconnected. Reconnect and choose a model."
             }
@@ -938,11 +1011,11 @@ Item {
     }
     Choice {
         objectName:"gyroModel"
-        service:chat.active && !chat.busy ? chat.provider : ""
+        service:chat.active && !chat.busy && chat.provider!=="managed" ? chat.provider : ""
         width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.busy ? "Connecting…" :
               chat.createNext ? "Files on · API billing" :
-              chat.active ? (chat.cloud ? chat.billing : chat.modelId) :
+              chat.active ? (chat.cloud ? chat.billing : chat.modelName) :
               chat.disabledByHost ? "AI off" : chat.cloudAvailable ? "Connect AI" : "Connect local AI"
         enabled: !chat.disabledByHost && (!chat.busy || chat.streaming)
         onClicked: {
@@ -971,11 +1044,13 @@ Item {
         id: sheet
         objectName: "gyroModelPicker"
         x:(chat.width-width)/2; y:chat.height+10
-        width:420; height:Math.min(body.implicitHeight+40,Math.max(260,chat.parent.height-chat.y-y-12)); padding:20
+        width:Math.min(420,chat.parent.width-24)
+        height:Math.min(body.implicitHeight+40,Math.max(160,chat.parent.height-chat.y-y-12)); padding:20
         modal:true; focus:true
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
         onAboutToShow:picker.contentY=0
+        onOpened:if (localSetup.visible) localSetup.forceActiveFocus(Qt.TabFocusReason)
         onAboutToHide: {
             apiKey.text=""
             chat.sharing=null
@@ -983,25 +1058,76 @@ Item {
             chat.reviewingFiles=false
             chat.clearExport()
             if (chat.operation==="draftReply" || chat.operation==="saveFile") chat.cancel()
-            if (chat.settingUp) chat.releaseModel()
+            if (chat.settingUp || chat.settingUpLocal) chat.releaseModel()
             else if (chat.operation==="models") chat.cancel()
         }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
         contentItem:Flickable {
             id:picker
+            function showControl(button) {
+                const top=button.mapToItem(body,0,0).y
+                contentY=Math.max(0,Math.min(top,Math.max(contentY,top+button.height-height)))
+            }
+            function focusSetup() {
+                if (!chat.settingUpLocal || !sheet.visible) return
+                const button=chat.busy ? cancelConnection : localBack
+                button.forceActiveFocus(Qt.TabFocusReason)
+                contentY=0
+            }
+            function leaveSetup() {
+                if (chat.busy) { sheet.close(); return }
+                chat.clearLocalSetup()
+                chat.warning=""
+                contentY=0
+                localSetup.forceActiveFocus(Qt.TabFocusReason)
+            }
+            Keys.onPressed:event=>{
+                if (chat.settingUpLocal && [Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
+                    event.accepted=true
+                    if (!event.isAutoRepeat) leaveSetup()
+                    return
+                }
+                if (!chat.deviceLocal || (!chat.settingUpLocal && (!body.start || chat.choices.length))) return
+                const step=event.key===Qt.Key_Up ? -1 : event.key===Qt.Key_Down ? 1 : 0
+                if (!step) return
+                event.accepted=true
+                let controls=[]
+                if (chat.settingUpLocal) {
+                    controls.push(localBack)
+                    for (let i=0;i<localModels.count;i++) {
+                        const option=localModels.itemAt(i)
+                        controls.push(option?.button)
+                    }
+                    controls.push(localRetry)
+                } else controls=[localSetup,ollama,lmStudio,openAI]
+                controls.push(cancelConnection)
+                controls=controls.filter(button=>button?.visible && button.enabled)
+                const index=controls.findIndex(button=>button.activeFocus)
+                const next=controls[index+step]
+                // Keep all consent text and disabled models readable on a short screen.
+                const limit=Math.max(0,contentHeight-height)
+                const destination=next ? next.mapToItem(body,0,0).y : step>0 ? contentHeight : 0
+                if (step>0 && destination>contentY+height || step<0 && destination<contentY-height*0.7)
+                    contentY=Math.max(0,Math.min(limit,contentY+step*height*0.7))
+                else if (next) {
+                    next.forceActiveFocus(Qt.TabFocusReason)
+                    showControl(next)
+                } else contentY=step>0 ? limit : 0
+            }
             contentHeight:body.implicitHeight; clip:true; boundsBehavior:Flickable.StopAtBounds
             C.ScrollBar.vertical:C.ScrollBar {}
             Column {
                 id:body
                 width:parent.width; spacing:12
-                readonly property bool start:!chat.active && !chat.settingUp
+                readonly property bool start:!chat.active && !chat.settingUp && !chat.settingUpLocal
                 readonly property bool review:chat.settingUp && !chat.busy && !chat.choices.length
                 readonly property bool exporting:!!chat.exportExtension
                 readonly property bool manage:chat.active && !chat.confirming && !chat.sharing && !chat.reviewingFiles && !exporting
                 Note {
                     font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
                     service:chat.cloud && !body.exporting && !chat.sharing && !chat.confirming && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
-                    text:body.exporting ? (chat.exportedName ? "Saved to Library" :
+                    text:chat.settingUpLocal ? "Set up local AI" :
+                        body.exporting ? (chat.exportedName ? "Saved to Library" :
                         chat.exportExtension===".pdf" ? "Save as PDF" : "Save as PowerPoint") :
                         chat.reviewingFiles ? "Files from this answer" :
                         chat.sharing ? (chat.deviceSession ? "Send to OpenAI?" : "Share this conversation?") :
@@ -1012,7 +1138,7 @@ Item {
                 Note { visible:!!text; text:chat.warning; color:chat.host.ink }
                 Note {
                     visible:!!text
-                    text:body.exporting ? "" : chat.reviewingFiles ? (chat.generatedFiles.length ?
+                    text:body.exporting || chat.settingUpLocal ? "" : chat.reviewingFiles ? (chat.generatedFiles.length ?
                         "Choose files to download to Library. Each file can be up to 128 MiB. Review them before sending another message or changing conversations." : "") :
                         chat.sharing && chat.deviceSession ? "“"+chat.sharing.text+"”\n\n"+
                         (chat.sharing.id ? "Include recent messages from “"+chat.sharing.name+"” or send just this message as a new conversation. " : "")+
@@ -1021,17 +1147,93 @@ Item {
                         "” directly to OpenAI? This choice lasts for this conversation and session." :
                         chat.confirming ? chat.host.topic.name : body.manage ?
                         (chat.cloud ? chat.billing+" · "+chat.account+"\n"+chat.modelName :
-                         chat.providerName+" · "+chat.modelId)+"\nConversations are saved in this Home." :
+                         chat.providerName+" · "+chat.modelName)+"\nConversations are saved in this Home." :
                         body.start ? "Local models on this computer" :
                         chat.welcome ? "Eligible messages use your ChatGPT plan or credits. Manage usage in ChatGPT settings." :
                         chat.busy ? (chat.operation==="accounts" ? "Checking saved registrations…" :
                             chat.operation==="models" && chat.provider==="chatgpt" ? "Finish signing in through your browser." : "Connecting…") :
                         chat.choices.length ? chat.account+" · Choose a model for this session." : ""
                 }
+                Choice {
+                    id:localSetup; objectName:"gyroLocalSetup"
+                    visible:body.start && chat.deviceLocal
+                    width:parent.width; enabled:!chat.busy
+                    text:"Set up local AI"
+                    onClicked:chat.setupLocal()
+                }
+                Column {
+                    visible:chat.settingUpLocal
+                    width:parent.width; spacing:12
+                    Choice {
+                        id:localBack; objectName:"gyroLocalBack"
+                        width:parent.width; visible:!chat.busy; text:"Back"
+                        onActiveFocusChanged:if (activeFocus) picker.contentY=0
+                        onClicked:picker.leaveSetup()
+                    }
+                    Note {
+                        visible:!!chat.localInventory && !chat.busy
+                        text:chat.localInventory ? chat.localSize(chat.localInventory.freeBytes)+" free storage  ·  "+
+                            chat.localSize(chat.localInventory.ramBytes)+" RAM" : ""
+                    }
+                    Note {
+                        visible:!!chat.localInventory && !chat.busy
+                        text:"Download a model from Hugging Face or use one already installed. Gyro runs it on this device and works offline. Your messages stay here."
+                    }
+                    Repeater {
+                        id:localModels
+                        model:chat.busy ? [] : chat.localInventory?.models || []
+                        delegate:Column {
+                            id:localOption
+                            required property var modelData
+                            required property int index
+                            property alias button:prepare
+                            readonly property string hint:modelData.id==="qwen2.5-0.5b" ? "  ·  Faster" :
+                                modelData.id==="qwen2.5-1.5b" ? "  ·  More capable" : ""
+                            width:parent.width; spacing:6
+                            Note {
+                                color:chat.host.ink
+                                id:localLabel
+                                text:localOption.modelData.name+"  ·  "+chat.localSize(localOption.modelData.bytes)+localOption.hint
+                            }
+                            Choice {
+                                id:prepare; objectName:"gyroPrepareLocal"+localOption.index
+                                width:parent.width
+                                enabled:!!localOption.modelData.installed || !!localOption.modelData.canInstall
+                                text:localOption.modelData.installed ? "Use installed model" :
+                                     enabled ? "Download and use" : "Unavailable on this device"
+                                Accessible.name:text+" "+localLabel.text
+                                onActiveFocusChanged:if (activeFocus) picker.showControl(prepare)
+                                onClicked:chat.prepareLocal(localOption.index)
+                            }
+                        }
+                    }
+                    Choice {
+                        id:localRetry; objectName:"gyroLocalRetry"
+                        visible:!chat.busy && (!chat.localInventory ||
+                            chat.localInventory.models.some(item=>!item.installed && !item.canInstall))
+                        width:parent.width; text:chat.localInventory ? "Check again" : "Retry"
+                        onActiveFocusChanged:if (activeFocus) picker.showControl(localRetry)
+                        onClicked:chat.setupLocal()
+                    }
+                    Note {
+                        visible:chat.busy
+                        text:chat.preparing?.name || "Checking installed models and storage…"
+                        color:chat.host.ink
+                    }
+                    Note {
+                        objectName:"gyroLocalProgress"
+                        visible:chat.busy && !!chat.preparing
+                        readonly property var progress:chat.localProgress
+                        text:progress?.stage==="start" ? "Starting the model…" :
+                            progress?.stage==="verify" ? "Verifying the model…" :
+                            progress?.stage==="download" ? "Downloading  "+chat.localSize(progress.bytes)+
+                                " of "+chat.localSize(progress.total) : "Preparing the model…"
+                    }
+                }
                 Row {
-                    visible:body.start; spacing:8
-                    Choice { width:186; service:"ollama"; text:"Ollama"; enabled:!chat.busy; onClicked:chat.discover("ollama") }
-                    Choice { width:186; service:"lmstudio"; text:"LM Studio"; enabled:!chat.busy; onClicked:chat.discover("lmstudio") }
+                    visible:body.start; spacing:8; width:parent.width
+                    Choice { id:ollama; width:(parent.width-parent.spacing)/2; service:"ollama"; text:"Ollama"; enabled:!chat.busy; onClicked:chat.discover("ollama") }
+                    Choice { id:lmStudio; width:(parent.width-parent.spacing)/2; service:"lmstudio"; text:"LM Studio"; enabled:!chat.busy; onClicked:chat.discover("lmstudio") }
                 }
                 Column {
                     width:parent.width; spacing:8; visible:body.start && chat.cloudAvailable
@@ -1044,7 +1246,7 @@ Item {
                             enabled:!chat.busy; onClicked:chat.reviewCloud("chatgpt")
                         }
                         Choice {
-                            objectName:"gyroOpenAIKey"; width:chat.deviceCloud ? body.width : 186; service:"openai"
+                            id:openAI; objectName:"gyroOpenAIKey"; width:chat.deviceCloud ? body.width : 186; service:"openai"
                             text:chat.deviceCloud ? "Use OpenAI project key" : "OpenAI API key"
                             enabled:!chat.busy; onClicked:chat.reviewCloud("openai")
                         }
@@ -1121,7 +1323,7 @@ Item {
                 }
                 ListView {
                     width:parent.width; height:Math.min(180,contentHeight); clip:true; spacing:5
-                    visible:!chat.active && !chat.welcome && !chat.busy && chat.choices.length>0
+                    visible:!chat.active && !chat.welcome && !chat.busy && !chat.settingUpLocal && chat.choices.length>0
                     model:chat.choices
                     C.ScrollBar.vertical:C.ScrollBar {}
                     delegate:Choice {
@@ -1313,7 +1515,9 @@ Item {
                     }
                 }
                 Choice {
-                    objectName:"gyroCancelConnection"; width:parent.width
+                    id:cancelConnection; objectName:"gyroCancelConnection"; width:parent.width
+                    visible:!chat.settingUpLocal || chat.busy
+                    onActiveFocusChanged:if (activeFocus && (chat.settingUpLocal || chat.deviceLocal && body.start)) picker.showControl(cancelConnection)
                     text:chat.busy || chat.confirming || chat.sharing || chat.settingUp || (body.exporting && !chat.exportedName) ||
                         (chat.reviewingFiles && chat.generatedFiles.length) ? "Cancel" : "Close"
                     onClicked:sheet.close()

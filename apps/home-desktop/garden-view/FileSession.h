@@ -135,6 +135,7 @@ class FileSession final : public QObject {
         proc->closeWriteChannel();
     }
     Q_PROPERTY(bool cloudAvailable READ cloudAvailable CONSTANT)
+    Q_PROPERTY(bool deviceLocal READ deviceLocal CONSTANT)
     Q_PROPERTY(bool deviceCloud READ deviceCloud CONSTANT)
     Q_PROPERTY(bool cloudModel READ cloudModel NOTIFY modelChanged)
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
@@ -482,6 +483,15 @@ public:
         return false;
 #endif
     }
+    bool deviceLocal() const {
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE)
+        const auto args=QCoreApplication::arguments();
+        return !args.contains("--ai-off") && !args.contains("--files-check") &&
+               !args.contains("--home-files-check");
+#else
+        return false;
+#endif
+    }
     bool deviceCloud() const {
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE)
         return cloudAvailable();
@@ -512,6 +522,7 @@ public:
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
         const QString op=packet.value("op").toString();
+        if ((op=="localSetup" || op=="prepareLocal") && !deviceLocal()) return false;
         if (deviceCloud() && (op=="accounts" || packet.value("provider")=="chatgpt" ||
                               packet.contains("registrationId") || packet.value("createFiles").toBool())) return false;
         if (op=="connect" || op=="off" || op=="models") {

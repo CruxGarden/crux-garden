@@ -3308,7 +3308,7 @@ Item {
                     Ink {
                         id:ruleDetails; x:14; y:14; width:parent.width-28; wrapMode:Text.WrapAnywhere
                         text:"OneDrive account "+(organizer.result?.ruleAccount ?? "")+"\nCrux Garden · Direct files only\n"+
-                            (organizer.result?.ruleProvider==="lmstudio"?"LM Studio":"Ollama")+" · "+(organizer.result?.ruleModel ?? "")
+                            (organizer.result?.ruleProvider==="managed"?"On this device":organizer.result?.ruleProvider==="lmstudio"?"LM Studio":"Ollama")+" · "+(organizer.result?.ruleModel ?? "")
                     }
                 }
                 Btn {

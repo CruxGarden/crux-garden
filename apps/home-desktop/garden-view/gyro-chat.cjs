@@ -105,15 +105,25 @@ function chatSession(
   store,
   allowed,
   run,
-  transport = local,
+  external = local,
   tagSource,
   files,
   imports,
   cloud,
+  managed,
 ) {
   // Only Qt receives these choices. Model output, prompts, saved history
   // and network clients cannot mint or execute a file action.
-  let offer, tagDraft, noteDraft, proposed;
+  let offer, tagDraft, noteDraft, proposed, setup;
+  // Only one session may hold the engine. Starting a server and downloading
+  // weights are both outside the SQLite queue, just like streamed inference.
+  async function releaseEngine() {
+    const engine = selection?.engine;
+    if (engine) {
+      selection = undefined;
+      await engine.close();
+    }
+  }
   const device = cloud?.device === true;
   let deviceDeadline = 0;
   const extendDevice = () => {
@@ -140,6 +150,7 @@ function chatSession(
         valid(job);
         return task();
       });
+    const transport = selection?.engine ?? external;
     const inference = async (task) => {
       try {
         return await task();
@@ -147,11 +158,17 @@ function chatSession(
         valid(job);
         // Only the local transport's sanitized messages may cross the pipe.
         throw new Notice(
-          transport === local ? e.message : 'Local model unavailable.',
+          transport === local
+            ? e.message
+            : selection?.engine
+              ? 'Local AI could not reply. Disconnect and try setup again.'
+              : 'Local model unavailable.',
         );
       }
     };
     noteDraft = undefined;
+    const reviewed = setup;
+    setup = undefined;
     const priorDraft = tagDraft;
     tagDraft = undefined;
     const prior = offer;
@@ -246,7 +263,7 @@ function chatSession(
         check(
           packet.confirm === true &&
             !selected.cloud &&
-            ['ollama', 'lmstudio'].includes(selected.provider) &&
+            ['ollama', 'lmstudio', 'managed'].includes(selected.provider) &&
             packet.provider === selected.provider &&
             packet.model === selected.model,
           'Choose a local model and confirm this request.',
@@ -532,8 +549,75 @@ function chatSession(
       );
       return { accounts: await serial(() => store.accounts.list()) };
     }
+    if (op === 'localSetup' || op === 'prepareLocal') {
+      check(
+        managed && !selection?.cloud && !selection?.model,
+        'Disconnect before setting up local AI on this device.',
+      );
+      await releaseEngine();
+      selection = undefined;
+      valid(job);
+      if (op === 'localSetup') {
+        const info = await managed.weights.inspect();
+        valid(job);
+        setup = { models: info.models, until: performance.now() + 300000 };
+        return { setup: info };
+      }
+      const option = reviewed?.models.find((item) => item.id === model);
+      check(
+        option &&
+          performance.now() < reviewed.until &&
+          packet.confirm === true &&
+          packet.download === !option.installed &&
+          (option.installed || option.canInstall) &&
+          Object.keys(packet).every((key) =>
+            ['id', 'op', 'model', 'confirm', 'provider', 'download'].includes(
+              key,
+            ),
+          ) &&
+          (provider === undefined || provider === 'managed'),
+        'Review the model and available space again.',
+      );
+      check(
+        managed.available(),
+        'The local AI engine is missing. Update Crux Garden OS and try again.',
+      );
+      const engine = managed.createEngine();
+      const onProgress = (progress) => {
+        valid(job);
+        emit({ progress });
+      };
+      try {
+        const path = await managed.weights.prepare({
+          model,
+          download: packet.download,
+          signal,
+          onProgress,
+        });
+        valid(job);
+        onProgress({
+          stage: 'start',
+          bytes: option.bytes,
+          total: option.bytes,
+        });
+        await engine.start({ path, model, signal });
+        valid(job);
+        selection = { provider: 'managed', models: [model], engine };
+        return { models: [model], names: [option.name] };
+      } catch (error) {
+        await engine.close();
+        valid(job);
+        if (error instanceof require('./gyro-weights.cjs').WeightError)
+          throw new Notice(error.message);
+        throw new Notice(
+          'Local AI could not start. Check available storage and memory, then try again.',
+        );
+      }
+    }
     if (op === 'models') {
       check(!selection?.cloud, 'Disconnect before changing providers.');
+      await releaseEngine();
+      valid(job);
       selection = undefined;
       if (provider === 'chatgpt' || provider === 'openai') {
         if (device)
@@ -823,6 +907,7 @@ function chatSession(
   function handle(packet, emit = () => {}) {
     if (packet?.op === 'cancel' || packet?.op === 'off') {
       if (packet.op === 'off' || !active || active.id === packet.target) {
+        setup = undefined;
         offer = undefined;
         tagDraft = undefined;
         proposed = undefined;
@@ -837,6 +922,7 @@ function chatSession(
         else noteDraft = undefined;
       }
       const leaving = packet.op === 'off' ? selection?.cloud : undefined;
+      const released = packet.op === 'off' ? releaseEngine() : undefined;
       if (packet.op === 'off') selection = undefined;
       if (packet.op === 'off' || active?.id === packet.target) stop();
       if (leaving)
@@ -845,7 +931,7 @@ function chatSession(
           connected: false,
           ...(warning && { warning }),
         }));
-      return Promise.resolve(
+      return Promise.resolve(released).then(() =>
         packet.op === 'off'
           ? { stopped: true, connected: false }
           : { stopped: true },
@@ -883,8 +969,10 @@ function chatSession(
     },
     async close() {
       closed = true;
-      selection = undefined;
+      setup = undefined;
       stop();
+      await releaseEngine();
+      selection = undefined;
       await active?.done;
     },
   };

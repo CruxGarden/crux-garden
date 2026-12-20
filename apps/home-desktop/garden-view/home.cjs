@@ -230,6 +230,7 @@ async function startHome(
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
+    managedLocal,
     personalOpenAI,
     building,
     dropboxClient,
@@ -314,6 +315,7 @@ async function startHome(
     owner.gyroFiles,
     owner.imports,
     !demo && owner.profile && personalOpenAI,
+    !demo && owner.profile && managedLocal,
   );
   const grants = serialQueue();
   function betweenItems(task) {
@@ -787,6 +789,19 @@ if (require.main === module) {
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
+    // Independent of optional cloud registrations and billing policy.
+    managedLocal:
+      device && process.argv[4] === 'home' && process.argv[3] !== 'off'
+        ? {
+            weights: require('./gyro-weights.cjs').createWeights(
+              process.argv[2],
+            ),
+            createEngine: require('./gyro-engine.cjs').createEngine,
+            available: () =>
+              process.platform === 'linux' &&
+              require('node:fs').existsSync('/usr/bin/llama-server'),
+          }
+        : undefined,
     personalOpenAI:
       process.argv[4] === 'home' &&
       process.argv[3] !== 'off' &&

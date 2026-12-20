@@ -21,7 +21,7 @@ async function suggestTags(
 ) {
   signal?.throwIfAborted();
   if (
-    !['ollama', 'lmstudio'].includes(provider) ||
+    !['ollama', 'lmstudio', 'managed'].includes(provider) ||
     typeof model !== 'string' ||
     !model.trim()
   )

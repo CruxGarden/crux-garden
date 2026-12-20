@@ -75,6 +75,42 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+    // This check only reads local capacity and the fixed model catalogue.
+    // Never click a download or contact an already running model server.
+    if (QCoreApplication::arguments().contains("--check-local-setup")) {
+        auto *chat=window->findChild<QObject *>("gyroChat");
+        auto *picker=window->findChild<QObject *>("gyroModelPicker");
+        auto click=[&](const QString &name) {
+            auto find=[&](auto &self,QQuickItem *item)->QQuickItem *{
+                if (!item->isVisible() || !item->isEnabled()) return nullptr;
+                if (item->objectName()==name) return item;
+                for (auto *child:item->childItems()) if (auto *found=self(self,child)) return found;
+                return nullptr;
+            };
+            QQuickItem *button=nullptr;
+            return wait([&]{return (button=find(find,window->contentItem()))!=nullptr;}) &&
+                   QMetaObject::invokeMethod(button,"click");
+        };
+        if (!chat || !picker || !call("enter") || !call("changeView",{true})) return 231;
+        if (!files.deviceLocal()) {
+            if (chat->property("deviceLocal").toBool() ||
+                files.chat({{"id",1},{"op","localSetup"}})) return 232;
+            return 0;
+        }
+        if (!click("gyroModel") || !wait([&]{return picker->property("opened").toBool();})) return 233;
+        capture("DeviceAI.png",20);
+        if (!click("gyroLocalSetup") || !wait([&]{return !chat->property("busy").toBool();})) return 234;
+        const auto info=engine.newQObject(chat).property("localInventory").toVariant().toMap();
+        if (info.value("models").toList().size()!=2 || info.value("ramBytes").toDouble()<=0 ||
+            chat->property("active").toBool() || !chat->property("warning").toString().isEmpty()) {
+            qWarning() << "Local setup failed" << chat->property("warning").toString();
+            return 235;
+        }
+        capture("LocalSetup.png",20);
+        if (!click("gyroLocalBack") || chat->property("settingUpLocal").toBool() ||
+            files.localModel() || files.cloudModel()) return 236;
+        return 0;
+    }
     if (QCoreApplication::arguments().contains("--check-local-chat")) {
         // tests/local-chat.py starts the loopback fixture first. A real model
         // requires an explicit matching local ID and synthetic prompts. This check

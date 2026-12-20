@@ -315,7 +315,7 @@ Columns lasts for the browsing session. Choosing Grid, List or Gallery again set
 
 ### Local Gyro chat
 
-On a fresh Crux Garden OS installation, [prepare the device first](#prepare-local-ai-on-a-fresh-fedora-device).
+On a fresh Crux Garden OS installation, [set up local AI in Gyro](#prepare-local-ai-on-a-fresh-fedora-device). If you already use an external local server on this computer, follow these steps instead.
 
 1. Run a trusted local server with a model installed on this computer. Home connects to Ollama on `127.0.0.1:11434` or an LM Studio compatible server on `127.0.0.1:1234`. It does not install a model or start the server. For offline use, check that the server itself runs the model locally.
 2. Open Gyro, choose **Connect AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
@@ -331,31 +331,16 @@ To check a development install with **synthetic replies**, run `python3 apps/hom
 
 #### Prepare local AI on a fresh Fedora device
 
-This [hardware trial](../../ROADMAP.md#first-hardware-journey) needs an installed device build with the Home service, a keyboard and an administrator account. The [Try Crux Garden runner](../../os/poc/README.md#arm64-and-try-crux-garden) loses changes at shutdown. A cold reboot with real models still needs verification.
+In the upcoming OS preview, use the remote to open **Gyro → Connect AI → Set up local AI**. No terminal, server installation or account is required. This device feature is under test. The published installer does not include it yet.
 
-Skip this procedure with **AI Off**. `--ai-local-only` excludes [device project keys](#connect-gyro-to-openai). Personal ChatGPT sign-in is desktop only.
+1. Check storage and choose **Qwen2.5 0.5B Instruct** (491 MB) for a smaller download or **Qwen2.5 1.5B Instruct** (1.12 GB) for the larger model. Home reserves another 256 MiB of free space.
+2. Choose **Download and use**. Home retrieves the selected model from Hugging Face, checks the file and starts it locally. Use **Back** to cancel setup. If the connection drops, retry the download. Home discards incomplete files.
+3. Ask Gyro a question. A local conversation stays on this device. Anyone using this Home profile can see its history. Disconnect to stop the model.
+4. On the next visit choose **Use installed model** and open **History**. Home checks the saved bytes again and can run offline. If verification fails, review the download again.
 
-1. Home ships without an inference server or model. Press **Ctrl+Alt+F2** and sign in at the [owner console](../../os/poc/INSTALL.md#explore-home). Follow the owner-approved offline package instructions to install the server and load a local chat model for this machine. Avoid unreviewed install scripts.
-2. Start the approved server as an unprivileged service that survives console logout. For example, if the owner provisioned an Ollama system service, run `sudo systemctl start ollama.service`. Keep it bound to **127.0.0.1** on this device. Both providers must support streaming at `/v1/chat/completions`.
-3. Check discovery for just the chosen server. The following reads the [model list](garden-view/gyro-inference.cjs) without sending a prompt. For LM Studio replace `11434 /api/tags models` with `1234 /v1/models data`.
+**AI Off** disables setup. **Local only** allows an explicit model download and keeps inference local. Cloud models require a separate decision. Ollama and LM Studio remain optional for owners who already use them.
 
-   ```sh
-   python3 -I - 11434 /api/tags models <<'PY'
-   import http.client, json, sys
-   port, path, field = sys.argv[1:]
-   client = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
-   client.request("GET", path, headers={"Accept": "application/json"})
-   response = client.getresponse()
-   print("HTTP", response.status)
-   if response.status == 200:
-       print("Listed models", len(json.loads(response.read(1048577))[field]))
-   PY
-   ```
-
-4. Expect HTTP 200 and at least one model. For a refused connection, check the service and port. Log out, press **Ctrl+Alt+F1**, then choose the server and model in Gyro. If the picker is empty, check that the service can read the local model and that it runs offline.
-5. With permission, use two named test conversations with different messages. After a normal shutdown and restart, start the service again if needed, repeat discovery, then reconnect in Gyro. Open **History** and check each transcript before continuing one.
-
-Seeing examples while disconnected is expected. If chats are missing after reconnecting, check that the original TV session (`greetd`) has access to its storage. Preserve the profile. Starting Home as the console administrator opens a different profile.
+For maintainers, the [OS recipe](../../os/poc/Containerfile.deps) installs [Fedora’s llama-cpp package](https://packages.fedoraproject.org/pkgs/llama-cpp/llama-cpp/fedora-44.html). The [model catalogue](garden-view/gyro-weights.cjs) pins the [smaller](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) and [larger](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) Q4_K_M files by revision, length and SHA-256. Test actual download, inference and a cold reboot on both target architectures before making availability claims.
 
 ### Manage Files through Gyro
 
@@ -374,7 +359,7 @@ To work with **two to six files together**, use exact double-quoted names and co
 
 After saving, Gyro shows how many items Atlas verified. If the change was saved but could not be verified, inspect Files before trying again. Repeating a copy could create another set.
 
-With Ollama or LM Studio connected, open the model menu and choose **Plan a change**. Try “Could you put Iris inside Pond for me?” Only the instructions and this request go to your local model. Home checks the names and action, then asks you to review the exact change. You can move, copy, rename, tag, remove a tag, change favorites or create a folder or Note. Use direct commands for replacing text, Trash and restore.
+With a local model connected, open the model menu and choose **Plan a change**. Try “Could you put Iris inside Pond for me?” Only the instructions and this request go to your local model. Home checks the names and action, then asks you to review the exact change. You can move, copy, rename, tag, remove a tag, change favorites or create a folder or Note. Use direct commands for replacing text, Trash and restore.
 
 For the last change made through Gyro, type “Undo” or choose **Undo Gyro change**. Check the reversal and confirm. Switching connections, restarting or changing Files can retire this option. Check **Undo** and **Redo** in Files for other edits.
 

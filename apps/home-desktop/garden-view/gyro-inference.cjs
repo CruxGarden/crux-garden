@@ -141,7 +141,7 @@ async function* events(response) {
   }
 }
 
-async function streamChat({ provider, model, messages, signal, onText }) {
+function chatBody(model, messages) {
   if (
     !localId(model) ||
     !Array.isArray(messages) ||
@@ -161,7 +161,50 @@ async function streamChat({ provider, model, messages, signal, onText }) {
   });
   if (Buffer.byteLength(body) > 256 * 1024)
     throw new LocalError('This conversation is too long. Start a new one.');
+  return body;
+}
 
+async function readChat(response, stop, onText) {
+  let answer = '',
+    remaining = 32768;
+  for await (const data of events(response)) {
+    stop.throwIfAborted();
+    if (data === '[DONE]') {
+      if (!answer.trim()) throw invalid();
+      return answer;
+    }
+    const packet = JSON.parse(data);
+    if (packet?.error || !Array.isArray(packet?.choices)) throw invalid();
+    if (!packet.choices.length && packet.usage) continue;
+    const choice = packet.choices[0];
+    if (
+      packet.choices.length !== 1 ||
+      !choice?.delta ||
+      typeof choice.delta !== 'object' ||
+      Array.isArray(choice.delta) ||
+      (choice.index != null && choice.index !== 0) ||
+      (choice.delta.role != null && choice.delta.role !== 'assistant') ||
+      (choice.finish_reason != null && choice.finish_reason !== 'stop') ||
+      choice.delta.tool_calls ||
+      choice.delta.function_call
+    )
+      throw invalid();
+    const text = choice.delta.content;
+    if (text == null || text === '') continue;
+    if (typeof text !== 'string') throw invalid();
+    remaining -= Buffer.byteLength(text);
+    if (remaining < 0)
+      throw new LocalError(
+        'The local reply was too long. Ask for a shorter answer.',
+      );
+    answer += text;
+    onText?.(text);
+  }
+  throw invalid();
+}
+
+async function streamChat({ provider, model, messages, signal, onText }) {
+  const body = chatBody(model, messages);
   // A saved choice may have disappeared or now point at a remote model.
   const ids = await discoverModels({ provider, signal });
   if (!ids.includes(model))
@@ -174,45 +217,8 @@ async function streamChat({ provider, model, messages, signal, onText }) {
     signal,
     '/v1/chat/completions',
     body,
-    async (response, stop) => {
-      let answer = '',
-        remaining = 32768;
-      for await (const data of events(response)) {
-        stop.throwIfAborted();
-        if (data === '[DONE]') {
-          if (!answer.trim()) throw invalid();
-          return answer;
-        }
-        const packet = JSON.parse(data);
-        if (packet?.error || !Array.isArray(packet?.choices)) throw invalid();
-        if (!packet.choices.length && packet.usage) continue;
-        const choice = packet.choices[0];
-        if (
-          packet.choices.length !== 1 ||
-          !choice?.delta ||
-          typeof choice.delta !== 'object' ||
-          Array.isArray(choice.delta) ||
-          (choice.index != null && choice.index !== 0) ||
-          (choice.delta.role != null && choice.delta.role !== 'assistant') ||
-          (choice.finish_reason != null && choice.finish_reason !== 'stop') ||
-          choice.delta.tool_calls ||
-          choice.delta.function_call
-        )
-          throw invalid();
-        const text = choice.delta.content;
-        if (text == null || text === '') continue;
-        if (typeof text !== 'string') throw invalid();
-        remaining -= Buffer.byteLength(text);
-        if (remaining < 0)
-          throw new LocalError(
-            'The local reply was too long. Ask for a shorter answer.',
-          );
-        answer += text;
-        onText?.(text);
-      }
-      throw invalid();
-    },
+    (response, stop) => readChat(response, stop, onText),
   );
 }
 
-module.exports = { discoverModels, streamChat };
+module.exports = { discoverModels, streamChat, chatBody, readChat };
