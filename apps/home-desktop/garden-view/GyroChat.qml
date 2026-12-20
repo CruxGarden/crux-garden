@@ -15,7 +15,22 @@ Item {
     property int pending: 0
     property string operation: ""
     property bool confirming: false
-    readonly property bool active: !!modelId && !!fileSession?.localModel && host.linked
+    readonly property bool cloudAvailable: !disabledByHost && !!fileSession?.cloudAvailable
+    readonly property bool cloud: provider==="chatgpt" || provider==="openai"
+    readonly property bool active: !!modelId && host.linked && !disabledByHost &&
+        (cloud ? cloudAvailable && !!fileSession?.cloudModel : !!fileSession?.localModel)
+    property string account:""
+    property var accounts:[]
+    property int registration:0
+    property int disconnectId:0
+    property var modelNames:[]
+    property var sharedTopics:({})
+    property var sharing:null
+    property bool welcome:false
+    readonly property bool settingUp:cloud && !active
+    readonly property string modelName:modelNames[choices.indexOf(modelId)] || modelId
+    readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
+    onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
     readonly property bool choosing: sheet.visible || search.visible
     readonly property bool streaming: busy && operation==="send"
@@ -23,10 +38,11 @@ Item {
     property string question: ""
     property string answer: ""
     property var savedTurns: []
-    readonly property string providerName: provider==="ollama" ? "Ollama" : "LM Studio"
+    readonly property string providerName: provider==="chatgpt" ? "ChatGPT" : provider==="openai" ? "OpenAI API" :
+        provider==="ollama" ? "Ollama" : "LM Studio"
 
     function request(packet) {
-        if (busy || !host.linked || disabledByHost) return false
+        if (busy || !host.linked || disabledByHost || (cloud && !cloudAvailable)) return false
         warning=""
         packet.id=++serial
         if (!fileSession.chat(packet)) {
@@ -37,18 +53,47 @@ Item {
         pending=packet.id
         return true
     }
-    function discover(name) {
-        if (busy) return
+    function reviewCloud(name) {
+        if (!cloudAvailable || busy || active || !["chatgpt","openai"].includes(name)) return
         choices=[]
+        modelNames=[]
+        warning=""
+        provider=name
+        if (name==="openai") apiKey.forceActiveFocus(Qt.TabFocusReason)
+        else request({op:"accounts"})
+    }
+    function selectAccount(index) {
+        if (!busy && accounts[index]) registration=index
+    }
+    function connectCloud(another=false) {
+        if (!settingUp || !cloudAvailable || busy || !sheet.visible) return
+        const packet={op:"models",provider:provider,confirm:true}
+        if (provider==="openai") {
+            packet.apiKey=apiKey.text.trim()
+            apiKey.text=""
+            if (!packet.apiKey) return
+        } else if (another) packet.another=true
+        else if (accounts[registration]) packet.registrationId=accounts[registration].id
+        account=""
+        choices=[]
+        modelNames=[]
+        welcome=false
+        request(packet)
+    }
+    function acknowledgePlan() { welcome=false }
+    function discover(name) {
+        if (busy || cloud || !["ollama","lmstudio"].includes(name)) return
+        choices=[]
+        modelNames=[]
         provider=name
         request({op:"models",provider:name})
     }
     function choose(name) {
-        if (busy || !choices.includes(name)) return
+        if (busy || welcome || !choices.includes(name)) return
         if (!request({op:"connect",provider:provider,model:name})) return
         modelId=name
         host.resetChat(false)
-        sheet.close()
+        if (!cloud) sheet.close()
     }
     function openTopic(item) {
         if (!busy && item.id) request({op:"history",topicId:item.id})
@@ -57,10 +102,36 @@ Item {
         if (!busy) request({op:"rename",name:title,topicId:item.id,revision:item.revision})
     }
     function send(item,text) {
-        if (!active || busy) return
+        if (!active || busy || sharing) return
+        if (cloud && item.id && sharedTopics[item.id]!==item.revision) {
+            sharing={id:item.id,revision:item.revision,name:item.name,text:text}
+            warning=""
+            sheet.open()
+            return
+        }
+        sendMessage(item,text)
+    }
+    function confirmTopic(asNew) {
+        const draft=sharing
+        if (!draft || !active || !cloud || busy) return
+        if (host.topic.id!==draft.id || host.topic.revision!==draft.revision) {
+            sheet.close()
+            return
+        }
+        sharing=null
+        sheet.close()
+        if (asNew) host.startCloudTopic()
+        sendMessage(host.topic,draft.text,!asNew)
+    }
+    function sendMessage(item,text,share=false) {
         const title=item.name==="New conversation" ? text.slice(0,48).replace(/[\r\n\t]/g," ") : item.name
-        if (!request({op:"send",provider:provider,model:modelId,topicId:item.id || "",
-                      name:title,revision:item.revision,prompt:text})) return
+        const packet={op:"send",provider:provider,model:modelId,topicId:item.id || "",
+                      name:title,revision:item.revision,prompt:text}
+        if (cloud) {
+            packet.confirm=true
+            if (share) packet.shareHistory=true
+        }
+        if (!request(packet)) return
         question=text
         answer=""
         savedTurns=item.turns
@@ -74,12 +145,18 @@ Item {
     function cancel() {
         if (busy) fileSession.chat({id:++serial,op:"cancel",target:pending})
     }
-    function disconnectModel() {
-        fileSession.chat({id:++serial,op:"off"})
+    function releaseModel() {
+        if (busy) cancel()
+        disconnectId=++serial
+        fileSession.chat({id:disconnectId,op:"off"})
         reset()
+    }
+    function disconnectModel() {
+        releaseModel()
         sheet.close()
     }
     function reset() {
+        const wasConnected=!!modelId
         search.close()
         paint.stop()
         pending=0
@@ -87,14 +164,30 @@ Item {
         question=""
         answer=""
         savedTurns=[]
+        apiKey.text=""
+        account=""
+        accounts=[]
+        registration=0
+        modelNames=[]
+        sharedTopics=({})
+        sharing=null
+        welcome=false
         modelId=""
         choices=[]
         provider=""
         confirming=false
         warning=""
-        host.resetChat(true)
+        if (wasConnected) host.resetChat(true)
     }
     function receive(packet) {
+        if (disconnectId && packet.id===disconnectId) {
+            disconnectId=0
+            if (packet.warning) {
+                warning=packet.warning
+                if (host.engaged) sheet.open()
+            }
+            return
+        }
         if (packet.id!==pending || !busy) return
         if (packet.delta!==undefined) {
             answer+=packet.delta
@@ -108,15 +201,28 @@ Item {
         operation=""
         if (previous==="findFiles" || previous==="openFile") { filesReply(packet); return }
         if (packet.error) {
-            if (previous==="connect") reset()
+            if (previous==="connect") {
+                if (cloud) releaseModel()
+                else reset()
+            }
             if (previous==="send") host.showPartial(savedTurns)
             warning=packet.error
             if (warning!=="Stopped." && host.engaged) sheet.open()
+        } else if (previous==="accounts") {
+            accounts=packet.accounts || []
+            registration=0
         } else if (previous==="models") {
             choices=packet.models
-            if (!choices.length) warning="No installed models found. Load a model in "+providerName+" and retry."
+            modelNames=packet.names || []
+            account=packet.account || ""
+            welcome=provider==="chatgpt" && !!packet.firstUse
+            if (!choices.length) warning=cloud ? "No models are available for this account." :
+                "No installed models found. Load a model in "+providerName+" and retry."
         } else {
+            if (cloud && previous==="send" && packet.topic?.id)
+                sharedTopics[packet.topic.id]=packet.topic.revision
             host.acceptChat(packet,previous)
+            if (cloud && previous==="connect" && packet.topic?.id) host.startCloudTopic()
             sheet.close()
         }
         question=""
@@ -127,9 +233,9 @@ Item {
         target: fileSession
         function onChatReply(packet) { chat.receive(packet) }
         function onFailed() {
-            if (chat.active || chat.busy) {
+            if (chat.active || chat.busy || chat.cloud || chat.modelId) {
                 chat.reset()
-                chat.warning="Home disconnected. Reconnect and choose a local model."
+                chat.warning="Home disconnected. Reconnect and choose a model."
             }
         }
     }
@@ -198,7 +304,12 @@ Item {
     }
     Connections {
         target: chat.host
-        function onEngagedChanged() { if (!chat.host.engaged) search.close() }
+        function onEngagedChanged() {
+            if (!chat.host.engaged) {
+                search.close()
+                sheet.close()
+            }
+        }
     }
     C.Popup {
         id:search
@@ -358,7 +469,8 @@ Item {
         objectName:"gyroModel"
         width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.busy ? "Connecting…" :
-              chat.active ? chat.modelId : chat.disabledByHost ? "AI off" : "Connect local AI"
+              chat.active ? (chat.cloud ? chat.billing : chat.modelId) :
+              chat.disabledByHost ? "AI off" : chat.cloudAvailable ? "Connect AI" : "Connect local AI"
         enabled: !chat.disabledByHost && (!chat.busy || chat.streaming)
         onClicked: {
             if (chat.streaming) { chat.cancel(); return }
@@ -373,67 +485,195 @@ Item {
         x:276; width:144; text:"Find in Files"
         onClicked:chat.beginSearch("")
     }
+    component Note: Text {
+        width:parent.width
+        color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+        textFormat:Text.PlainText; wrapMode:Text.Wrap
+    }
     C.Popup {
         id: sheet
         objectName: "gyroModelPicker"
         x:(chat.width-width)/2; y:chat.height+10
-        width:420; height:body.implicitHeight+40; padding:20
+        width:420; height:Math.min(body.implicitHeight+40,Math.max(260,chat.parent.height-chat.y-y-12)); padding:20
         modal:true; focus:true
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
-        onClosed: {
+        onAboutToShow:picker.contentY=0
+        onAboutToHide: {
+            apiKey.text=""
+            chat.sharing=null
             chat.confirming=false
-            if (chat.operation==="models") chat.cancel()
+            if (chat.settingUp) chat.releaseModel()
+            else if (chat.operation==="models") chat.cancel()
         }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
-        contentItem:Column {
-            id:body
-            spacing:12
-            Text {
-                width:parent.width; font.family:outfitFamily
-                font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
-                text:chat.confirming ? "Delete this conversation?" : "Local AI"
-            }
-            Text {
-                width:parent.width; wrapMode:Text.Wrap; textFormat:Text.PlainText
-                color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                text:chat.warning || (chat.confirming ? chat.host.topic.name : chat.active ?
-                    chat.providerName+" · "+chat.modelId+"\nConversations are saved in this Home." :
-                    "Choose a server running on this computer. Messages go to the selected model. Use a trusted offline server for private chats.")
-            }
-            Row {
-                visible:!chat.active; spacing:8
-                Choice { width:186; text:"Ollama"; enabled:!chat.busy; onClicked:chat.discover("ollama") }
-                Choice { width:186; text:"LM Studio"; enabled:!chat.busy; onClicked:chat.discover("lmstudio") }
-            }
-            ListView {
-                width:parent.width; height:Math.min(180,contentHeight); clip:true; spacing:5
-                visible:!chat.active && chat.choices.length>0
-                model:chat.choices
-                C.ScrollBar.vertical:C.ScrollBar {}
-                delegate:Choice {
-                    required property string modelData
-                    width:ListView.view.width-12
-                    text:modelData; onClicked:chat.choose(modelData)
+        contentItem:Flickable {
+            id:picker
+            contentHeight:body.implicitHeight; clip:true; boundsBehavior:Flickable.StopAtBounds
+            C.ScrollBar.vertical:C.ScrollBar {}
+            Column {
+                id:body
+                width:parent.width; spacing:12
+                readonly property bool start:!chat.active && !chat.settingUp
+                readonly property bool review:chat.settingUp && !chat.busy && !chat.choices.length
+                readonly property bool manage:chat.active && !chat.confirming && !chat.sharing
+                Note {
+                    font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
+                    text:chat.sharing ? "Share this conversation?" : chat.confirming ? "Delete this conversation?" :
+                        chat.welcome ? "You’re using your ChatGPT plan" :
+                        chat.cloud ? chat.providerName : chat.cloudAvailable && body.start ? "Connect AI" : "Local AI"
                 }
-            }
-            Choice {
-                width:parent.width; visible:chat.active && !chat.confirming
-                text:"Disconnect model"
-                onClicked:chat.disconnectModel()
-            }
-            Choice {
-                width:parent.width; visible:chat.active && !!chat.host.topic?.id
-                text:chat.confirming ? "Delete from this Home" : "Delete conversation…"
-                onClicked: {
-                    if (!chat.confirming) { chat.confirming=true; chat.warning=""; return }
-                    const t=chat.host.topic
-                    chat.request({op:"delete",topicId:t.id,revision:t.revision})
+                Note { visible:!!text; text:chat.warning; color:chat.host.ink }
+                Note {
+                    visible:!!text
+                    text:chat.sharing ? "Send your message and recent messages from “"+chat.sharing.name+
+                        "” directly to OpenAI? This choice lasts for this conversation and session." :
+                        chat.confirming ? chat.host.topic.name : body.manage ?
+                        (chat.cloud ? chat.billing+" · "+chat.account+"\n"+chat.modelName :
+                         chat.providerName+" · "+chat.modelId)+"\nConversations are saved in this Home." :
+                        body.start ? "Local models on this computer" :
+                        chat.welcome ? "Eligible messages use your ChatGPT plan or credits. Manage usage in ChatGPT settings." :
+                        chat.busy ? (chat.operation==="accounts" ? "Checking saved registrations…" :
+                            chat.operation==="models" && chat.provider==="chatgpt" ? "Finish signing in through your browser." : "Connecting…") :
+                        chat.choices.length ? chat.account+" · Choose a model for this session." : ""
                 }
-            }
-            Choice {
-                width:parent.width; text:chat.busy || chat.confirming ? "Cancel" : "Close"
-                onClicked:sheet.close()
+                Row {
+                    visible:body.start; spacing:8
+                    Choice { width:186; text:"Ollama"; enabled:!chat.busy; onClicked:chat.discover("ollama") }
+                    Choice { width:186; text:"LM Studio"; enabled:!chat.busy; onClicked:chat.discover("lmstudio") }
+                }
+                Column {
+                    width:parent.width; spacing:8; visible:body.start && chat.cloudAvailable
+                    Note { text:"Personal accounts · Private computers only" }
+                    Row {
+                        spacing:8
+                        Choice {
+                            objectName:"gyroChatGPT"; width:186; text:"ChatGPT plan"
+                            enabled:!chat.busy; onClicked:chat.reviewCloud("chatgpt")
+                        }
+                        Choice {
+                            objectName:"gyroOpenAIKey"; width:186; text:"OpenAI API key"
+                            enabled:!chat.busy; onClicked:chat.reviewCloud("openai")
+                        }
+                    }
+                }
+                Note {
+                    visible:body.review && !chat.welcome
+                    text:"Your messages and recent conversation go directly to OpenAI. Files stay here. Home saves chats on this computer. Use a private profile."
+                }
+                Note {
+                    visible:body.review && !chat.welcome
+                    text:chat.provider==="chatgpt" ?
+                        "Your plan or credits cover eligible requests. Home remembers your registration and verified email. Sign in each session. Your ChatGPT history stays separate." :
+                        "OpenAI bills API usage separately from ChatGPT. Your key is used only for this session."
+                }
+                C.TextField {
+                    id:apiKey; objectName:"gyroAPIKey"
+                    visible:body.review && chat.provider==="openai"
+                    width:parent.width; height:42; leftPadding:16; rightPadding:16
+                    placeholderText:"OpenAI API key"; placeholderTextColor:chat.host.mint
+                    font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    color:chat.host.ink; echoMode:TextInput.Password; passwordMaskDelay:0
+                    inputMethodHints:Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
+                    background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
+                    onAccepted:chat.connectCloud()
+                }
+                Choice {
+                    objectName:"gyroSubmitAPIKey"
+                    visible:apiKey.visible; enabled:!!apiKey.text.trim()
+                    width:parent.width; text:"Use key for this session"
+                    onClicked:chat.connectCloud()
+                }
+                Column {
+                    visible:body.review && chat.provider==="chatgpt" && !chat.welcome
+                    width:parent.width; spacing:8
+                    Note {
+                        visible:chat.accounts.length>0
+                        text:"Saved registrations · Sign in again to use one"
+                    }
+                    Repeater {
+                        model:chat.accounts
+                        delegate:Choice {
+                            required property var modelData
+                            required property int index
+                            objectName:"gyroRegistration"+index
+                            width:parent.width
+                            checked:chat.registration===index
+                            text:(checked?"✓  ":"")+modelData.label
+                            onClicked:chat.selectAccount(index)
+                        }
+                    }
+                    Choice {
+                        objectName:"gyroContinueChatGPT"
+                        width:parent.width; text:"Continue with ChatGPT"
+                        onClicked:chat.connectCloud()
+                    }
+                }
+                Choice {
+                    objectName:"gyroAnotherAccount"
+                    visible:body.review && chat.provider==="chatgpt" && !!chat.accounts.length
+                    width:parent.width; text:"Use another account"
+                    onClicked:chat.connectCloud(true)
+                }
+                Choice {
+                    objectName:"gyroAcknowledgePlan"
+                    visible:chat.welcome; width:parent.width; text:"Got it"
+                    onClicked:chat.acknowledgePlan()
+                }
+                ListView {
+                    width:parent.width; height:Math.min(180,contentHeight); clip:true; spacing:5
+                    visible:!chat.active && !chat.welcome && !chat.busy && chat.choices.length>0
+                    model:chat.choices
+                    C.ScrollBar.vertical:C.ScrollBar {}
+                    delegate:Choice {
+                        required property string modelData
+                        required property int index
+                        objectName:"gyroModelChoice"+index
+                        width:ListView.view.width-12
+                        text:chat.modelNames[index] || modelData
+                        onClicked:chat.choose(modelData)
+                    }
+                }
+                Choice {
+                    objectName:"gyroSendNew"; visible:!!chat.sharing
+                    width:parent.width; text:"Send as new conversation"
+                    onClicked:chat.confirmTopic(true)
+                }
+                Choice {
+                    objectName:"gyroShareTopic"; visible:!!chat.sharing
+                    width:parent.width; text:"Share recent messages and send"
+                    onClicked:chat.confirmTopic(false)
+                }
+                Choice {
+                    objectName:"gyroManageUsage"
+                    visible:chat.provider==="chatgpt" && (body.manage || chat.welcome)
+                    width:parent.width; text:"Manage usage"
+                    onClicked:Qt.openUrlExternally("https://chatgpt.com/settings/usage")
+                }
+                Note {
+                    visible:body.manage && chat.provider==="chatgpt"
+                    text:"Disconnect ends this session here. You can also remove access in ChatGPT settings."
+                }
+                Choice {
+                    objectName:"gyroDisconnect"
+                    width:parent.width; visible:body.manage
+                    text:chat.cloud?"Disconnect account":"Disconnect model"
+                    onClicked:chat.disconnectModel()
+                }
+                Choice {
+                    width:parent.width; visible:chat.active && !!chat.host.topic?.id && !chat.sharing
+                    text:chat.confirming ? "Delete from this Home" : "Delete conversation…"
+                    onClicked: {
+                        if (!chat.confirming) { chat.confirming=true; chat.warning=""; return }
+                        const t=chat.host.topic
+                        chat.request({op:"delete",topicId:t.id,revision:t.revision})
+                    }
+                }
+                Choice {
+                    objectName:"gyroCancelConnection"; width:parent.width
+                    text:chat.busy || chat.confirming || chat.sharing || chat.settingUp ? "Cancel" : "Close"
+                    onClicked:sheet.close()
+                }
             }
         }
     }

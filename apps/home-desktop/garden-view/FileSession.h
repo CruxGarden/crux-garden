@@ -77,12 +77,16 @@ class FileSession final : public QObject {
     bool pending = false, importing = false;
     QString migrationRevision, lastRevision;
     int shelfSerial = 0, tagSerial = 0;
-    bool modelConnected = false;
-    void setModelConnected(bool value) {
-        if (modelConnected==value) return;
+    bool modelConnected = false, onlineModel = false;
+    int authorizing = 0, connectionRequest = 0;
+    void setModelConnected(bool value, bool online=false) {
+        if (modelConnected==value && onlineModel==online) return;
         modelConnected=value;
+        onlineModel=online;
         emit modelChanged();
     }
+    Q_PROPERTY(bool cloudAvailable READ cloudAvailable CONSTANT)
+    Q_PROPERTY(bool cloudModel READ cloudModel NOTIFY modelChanged)
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
@@ -95,7 +99,17 @@ public:
                 buffer.remove(0,end+1);
                 if (reply.object().contains("chat")) {
                     const auto packet=reply.object()["chat"].toObject();
-                    if (packet.contains("connected")) setModelConnected(packet["connected"].toBool());
+                    if (packet.contains("authorizeOpenAI")) {
+                        if (!authorizing || packet["id"].toInt()!=authorizing || !cloudAvailable()) continue;
+                        const QUrl url(packet["authorizeOpenAI"].toString(),QUrl::StrictMode);
+                        if (!url.isValid() || url.scheme()!="https" || url.authority()!="auth.openai.com" ||
+                            url.path()!="/api/accounts/authorize" || url.hasFragment() || !QDesktopServices::openUrl(url)) {
+                            chat({{"op","cancel"},{"id",0},{"target",authorizing}});
+                        }
+                        continue;
+                    }
+                    if (packet["done"].toBool() && packet["id"].toInt()==authorizing) authorizing=0;
+                    if (packet.contains("connected") && packet["id"].toInt()==connectionRequest) setModelConnected(packet["connected"].toBool(),packet["cloud"].toBool());
                     auto result=packet.toVariantMap();
                     if (packet.contains("reader")) {
                         if (chatReadId!=packet["id"].toInt() || !chatReadId) continue;
@@ -317,6 +331,7 @@ public:
         if (!QFile::exists(node) || !QFile::exists(host)) return false;
         auto env=QProcessEnvironment::systemEnvironment();
         env.remove("NODE_OPTIONS"); env.remove("NODE_PATH");
+        env.remove("NODE_DEBUG"); env.remove("NODE_TLS_REJECT_UNAUTHORIZED");
         // An inherited environment must never select a Home.
         env.remove("CRUX_HOME_EXPECTED_PROFILE");
         if (!expectedProfile.isEmpty()) env.insert("CRUX_HOME_EXPECTED_PROFILE",expectedProfile);
@@ -352,6 +367,10 @@ public:
             launchArgs.append(QStringLiteral(HOME_ONEDRIVE_CLIENT_ID));
         }
 #endif
+        if (cloudAvailable()) {
+            while (launchArgs.size()<8) launchArgs.append(QString());
+            launchArgs.append(QStringLiteral("personal-openai"));
+        }
         child.start(node,launchArgs);
 #else
         child.start(node,{host,runtime,directory,access});
@@ -367,7 +386,17 @@ public:
                              .toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size();
     }
-    bool localModel() const { return modelConnected; }
+    bool cloudAvailable() const {
+#if defined(HOME_SERVICE) && !defined(HOME_DEVICE)
+        const auto args=QCoreApplication::arguments();
+        return !args.contains("--ai-off") && !args.contains("--ai-local-only") &&
+               !args.contains("--files-check") && !args.contains("--home-files-check");
+#else
+        return false;
+#endif
+    }
+    bool cloudModel() const { return modelConnected && onlineModel; }
+    bool localModel() const { return modelConnected && !onlineModel; }
     Q_INVOKABLE int organizeImport(QVariantMap fields) {
         fields.insert("op","organizeImport");
         return tagRequest(fields);
@@ -376,7 +405,7 @@ public:
         return tagRequest({{"op","suggestTags"},{"cruxId",id},{"revision",revision}});
     }
     int tagRequest(QVariantMap fields) {
-        if (!modelConnected) return 0;
+        if (!localModel()) return 0;
         if (tagSerial==std::numeric_limits<int>::min()) tagSerial=0;
         --tagSerial;
         fields.insert("id",tagSerial);
@@ -385,6 +414,14 @@ public:
     Q_INVOKABLE void releaseChatMedia() { chatReadId=0; chatReader.slot.reset(); }
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
+        const QString op=packet.value("op").toString();
+        if (op=="connect" || op=="off" || op=="models") {
+            connectionRequest=packet.value("id").toInt();
+            if (op=="off" || op=="models") setModelConnected(false);
+        }
+        if (op=="models" && packet.value("provider")=="chatgpt" && cloudAvailable() &&
+            packet.value("confirm").toBool()) authorizing=packet.value("id").toInt();
+        if (op=="off" || (op=="cancel" && packet.value("target").toInt()==authorizing)) authorizing=0;
         packet.remove("mediaSlot");
         if (packet.value("op")=="openFile") {
             chatReadId=packet.value("id").toInt();

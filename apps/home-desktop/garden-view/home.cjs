@@ -230,6 +230,7 @@ async function startHome(
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
+    personalOpenAI,
     building,
     dropboxClient,
     dropboxSignIn,
@@ -302,6 +303,7 @@ async function startHome(
     owner.tagSource,
     owner.gyroFiles,
     owner.imports,
+    !demo && owner.profile && personalOpenAI,
   );
   const grants = serialQueue();
   function betweenItems(task) {
@@ -725,6 +727,10 @@ if (require.main === module) {
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
+    personalOpenAI:
+      process.argv[4] === 'home' &&
+      process.argv[8] === 'personal-openai' &&
+      process.argv[3] !== 'off',
     oneDriveSignIn:
       process.argv[7] && process.argv[4] === 'home'
         ? { clientId: process.argv[7] }

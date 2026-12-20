@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto');
 const local = require('./gyro-inference.cjs');
 
+const personal = require('./openai-session.cjs');
 class Notice extends Error {}
 function check(condition, message = 'This conversation is unavailable.') {
   if (!condition) throw new Notice(message);
@@ -89,7 +90,13 @@ function conversationStore(db, profile) {
     );
     return history();
   }
-  return { read, history, save, remove };
+  return {
+    read,
+    history,
+    save,
+    remove,
+    accounts: personal.accountStore(db, profile),
+  };
 }
 
 // The model only produces plain text. Strings here never become commands.
@@ -102,6 +109,7 @@ function chatSession(
   tagSource,
   files,
   imports,
+  cloud,
 ) {
   // Only Qt receives these choices. Model output, prompts, saved history
   // and network clients cannot mint or execute a file action.
@@ -197,8 +205,43 @@ function chatSession(
       );
       return { reader: result };
     }
+    if (op === 'accounts') {
+      check(cloud, 'Online AI is unavailable on this Home.');
+      return { accounts: await serial(() => store.accounts.list()) };
+    }
     if (op === 'models') {
+      check(!selection?.cloud, 'Disconnect before changing providers.');
       selection = undefined;
+      if (provider === 'chatgpt' || provider === 'openai') {
+        check(
+          cloud && packet.confirm === true,
+          'Confirm a personal OpenAI connection on a private desktop.',
+        );
+        try {
+          const session = await personal.discover(packet, {
+            store: store.accounts,
+            signal,
+            serial,
+            emit,
+            valid: () => valid(job),
+            client: cloud.client,
+          });
+          if (signal.aborted || !allowed() || closed) {
+            await session.disconnect();
+            valid(job);
+          }
+          selection = {
+            provider,
+            cloud: session,
+            models: session.display.models,
+            shared: new Map(),
+          };
+          return session.display;
+        } catch (error) {
+          valid(job);
+          throw error;
+        }
+      }
       check(
         provider === 'ollama' || provider === 'lmstudio',
         'Choose a local server.',
@@ -219,10 +262,17 @@ function chatSession(
       const history = await serial(() => store.history());
       valid(job);
       selection.model = model;
-      return { ...history, connected: true };
+      return {
+        ...history,
+        connected: true,
+        ...(selection.cloud && { cloud: true }),
+      };
     }
     if (op === 'organizeImport') {
-      check(selection?.model && imports, 'Choose a local model in Gyro first.');
+      check(
+        selection?.model && !selection.cloud && imports,
+        'Choose a local model in Gyro first.',
+      );
       try {
         const { draft, ...result } =
           await require('./import-tags.cjs').organize(packet, {
@@ -257,7 +307,10 @@ function chatSession(
       }
     }
     if (op === 'suggestTags') {
-      check(selection?.model, 'Choose a local model in Gyro first.');
+      check(
+        selection?.model && !selection.cloud,
+        'Choose a local model in Gyro first.',
+      );
       const inspect = () => serial(() => tagSource(packet.cruxId, revision));
       const source = await inspect();
       valid(job);
@@ -306,6 +359,16 @@ function chatSession(
         selection.model === model,
       'Choose an installed model.',
     );
+    const selected = selection;
+    if (selected.cloud) {
+      check(packet.confirm === true, 'Confirm sending this message to OpenAI.');
+      if (topicId)
+        check(
+          packet.shareHistory === true ||
+            selected.shared.get(topicId) === revision,
+          'Approve sharing recent messages or start a new conversation.',
+        );
+    }
     const prompt = packet.prompt;
     check(
       typeof prompt === 'string' && prompt.trim() && prompt.length <= 2000,
@@ -338,27 +401,40 @@ function chatSession(
       { role: 'user', content: prompt },
     ];
     valid(job);
-    const answer = await inference(() =>
-      transport.streamChat({
-        provider,
-        model,
-        messages,
-        signal,
-        onText(delta) {
-          valid(job);
-          emit({ delta });
-        },
-      }),
-    );
+    const turn = {
+      provider,
+      model,
+      messages,
+      signal,
+      onText(delta) {
+        valid(job);
+        emit({ delta });
+      },
+    };
+    let answer;
+    try {
+      answer = selected.cloud
+        ? await selected.cloud.stream({ ...turn, checkTurn: () => valid(job) })
+        : await inference(() => transport.streamChat(turn));
+    } catch (error) {
+      valid(job);
+      throw error;
+    }
     valid(job);
     check(
       typeof answer === 'string' &&
         answer.trim() &&
         Buffer.byteLength(answer) <= 32768,
     );
-    return serial(() => {
+    return serial(async () => {
       job.committing = true;
-      return store.save({ ...topic, turns: [...topic.turns, prompt, answer] });
+      const result = await store.save({
+        ...topic,
+        turns: [...topic.turns, prompt, answer],
+      });
+      if (selected.cloud)
+        selected.shared.set(result.topic.id, result.topic.revision);
+      return result;
     });
   }
   function handle(packet, emit = () => {}) {
@@ -367,8 +443,15 @@ function chatSession(
         offer = undefined;
         tagDraft = undefined;
       }
+      const leaving = packet.op === 'off' ? selection?.cloud : undefined;
       if (packet.op === 'off') selection = undefined;
       if (packet.op === 'off' || active?.id === packet.target) stop();
+      if (leaving)
+        return leaving.disconnect().then((warning) => ({
+          stopped: true,
+          connected: false,
+          ...(warning && { warning }),
+        }));
       return Promise.resolve(
         packet.op === 'off'
           ? { stopped: true, connected: false }
@@ -382,7 +465,7 @@ function chatSession(
     job.done = execute(packet, emit, job)
       .catch((e) => ({
         error:
-          e instanceof Notice
+          e instanceof Notice || e instanceof personal.PersonalError
             ? e.message
             : 'Could not complete the local conversation.',
       }))
@@ -395,6 +478,7 @@ function chatSession(
     handle,
     async close() {
       closed = true;
+      selection = undefined;
       stop();
       await active?.done;
     },

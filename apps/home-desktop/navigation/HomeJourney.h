@@ -85,6 +85,26 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             explicitModel.first().mid(prefix.size());
         const auto provider=options.contains("--check-lmstudio") ?
             QStringLiteral("lmstudio") : QStringLiteral("ollama");
+        // Inspect the account disclosure and back out before any network
+        // operation. Neither supported path should arm itself on entry.
+        const bool personal=chat->property("cloudAvailable").toBool();
+#ifdef HOME_DEVICE
+        if (personal) return 229;
+#else
+        if (personal==options.contains("--ai-local-only")) return 229;
+#endif
+        if (personal && synthetic) {
+            auto *button=window->findChild<QObject *>("gyroModel");
+            auto *picker=window->findChild<QObject *>("gyroModelPicker");
+            if (!button || !picker || !QMetaObject::invokeMethod(button,"click") ||
+                !wait([&]{return picker->property("opened").toBool();})) return 229;
+            capture("ConnectAI.png",20);
+            if (!invoke("reviewCloud",{"chatgpt"}) || !finished() ||
+                !chat->property("settingUp").toBool() || chat->property("active").toBool() ||
+                !local.property("accounts").toVariant().toList().isEmpty()) return 229;
+            capture("ChatGPTPlan.png",20);
+            if (!invoke("disconnectModel") || !wait([&]{return !chat->property("choosing").toBool();})) return 229;
+        }
         auto connectModel=[&] {
             auto *button=window->findChild<QObject *>("gyroModel");
             auto *picker=window->findChild<QObject *>("gyroModelPicker");
