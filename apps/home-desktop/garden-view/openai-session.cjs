@@ -4,10 +4,18 @@ const { randomUUID } = require('node:crypto');
 const { signIn, refresh, revoke, SignInError } = require('./openai-signin.cjs');
 const {
   discoverModels,
+  downloadFile,
   streamChat,
   CloudError,
 } = require('./openai-responses.cjs');
-const openAI = { signIn, refresh, revoke, discoverModels, streamChat };
+const openAI = {
+  signIn,
+  refresh,
+  revoke,
+  discoverModels,
+  downloadFile,
+  streamChat,
+};
 
 function accountStore(db, profile) {
   async function prepare() {
@@ -171,7 +179,20 @@ async function discover(
         ...identity,
       },
       disconnect,
-      async stream({ signal, model, messages, onText, checkTurn }) {
+      async download({ containerId, fileId }, signal, write) {
+        if (suspended || released || provider !== 'openai')
+          throw new PersonalError('Check your OpenAI API connection.');
+        await client.downloadFile({
+          credential,
+          containerId,
+          fileId,
+          signal,
+          write,
+        });
+      },
+      async stream({ signal, model, messages, onText, onFiles, checkTurn }) {
+        if (onFiles && provider !== 'openai')
+          throw new PersonalError('Creating files requires an OpenAI API key.');
         if (suspended) throw suspended;
         if (released) throw new PersonalError('Sign in again to continue.');
         try {
@@ -205,6 +226,7 @@ async function discover(
             model,
             messages,
             onText,
+            ...(onFiles && { onFiles }),
           });
         } catch (error) {
           const safe = new PersonalError(sanitized(error).message);

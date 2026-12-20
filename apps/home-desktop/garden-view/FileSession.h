@@ -11,6 +11,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QJsonObject>
+#include "GyroPdf.h"
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
 class FileSession final : public QObject {
@@ -412,6 +413,9 @@ public:
         return chat(fields) ? tagSerial : 0;
     }
     Q_INVOKABLE void releaseChatMedia() { chatReadId=0; chatReader.slot.reset(); }
+    Q_INVOKABLE QString replyPdf(const QString &name,const QString &text) {
+        return GyroPdf::render(name,text);
+    }
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
         const QString op=packet.value("op").toString();

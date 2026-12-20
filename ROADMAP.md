@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Keep what Gyro makes.** [Save the last answer](apps/home-desktop/README.md#save-an-answer-in-library) as a Note, PDF or editable PowerPoint in Library. Private desktop OpenAI API key users can also authorize a single hosted file turn and save individual originals. Provider tests used synthetic replies. [Gyro as a general-purpose builder](ROADMAP.md#app-builder-destinations) is the direction. Editable app projects and sandboxed previews remain planned.
+
 **December 20 · Local batch preview.** [Organize with Gyro](apps/home-desktop/README.md#review-imported-files-with-gyro) can preview up to eight displayed filenames together. A local model sees one name per request. Review, skip or discard suggestions before making changes in Atlas. Each addition still needs approval. Undo removes the last unchanged addition on that page.
 
 **December 20 · Service icons.** [Native service labels](apps/home-desktop/garden-view/ServiceLabel.qml) pair local vector marks with text in Gyro and Migrate. This includes ChatGPT and OpenAI API access, Ollama, LM Studio, Google Drive, Dropbox, personal OneDrive and their sign-in controls. Google Photos and iCloud appear as examples for folder exports. The icons do not enable additional account connections.
@@ -787,6 +789,10 @@ Use [one Linux support list](docs/projects/linux.md) for both desktop apps. Defe
 The first local Developer ID image passed a mounted copy and a graphical interaction test on an M3 Pro. The operator updater rejected that image before installation because it lacked Apple notarization. Keep the release switch off while completing platform signing and dependency review. Test two published versions, automatic delivery and recovery before offering end-user updates.
 
 ## App Builder destinations
+
+**December 20 · Gyro as a general-purpose builder.** Describe a result, review it, keep it as a Crux and return to refine it. A letter, family film, slide deck or interactive app should share that loop. Keep the conversation, editable sources, assets, revisions and exported originals together so people can ask for a change without losing earlier work. Let users keep and export their work after disconnecting the original provider. Distinguish each model’s capabilities from what Home can render locally. The first [reply saves](apps/home-desktop/README.md#save-an-answer-in-library) make independent Library items. Linking those items to editable projects is still ahead.
+
+For the first app trial, ask Gyro for a family quiz using the [portable app definition](#portable-app-definitions). Validate it, preview it with sample data in isolation, change a question, undo, reopen and edit it again. Make both hand edits and Gyro edits go through the same validation and history. Show requested capabilities before granting access. Running with real data, sharing and publishing each need a deliberate choice. Never execute generated code directly on the host.
 
 **Product direction · December 12, 2026.** Make the intended destination explicit when creating a Crux. Ask “Where will this run?” early enough to guide the tools, preview and delivery steps.
 

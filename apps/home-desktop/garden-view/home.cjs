@@ -690,10 +690,22 @@ async function startHome(
     },
     async chat(packet, emit) {
       const result = await chat.handle(packet, emit);
-      if (result.organization && result.revision) changed();
+      if ((result.organization && result.revision) || result.savedFile)
+        changed();
       return result;
     },
-    gyro: (...args) => run(() => owner.gyro(...args)),
+    gyro: (line, revision) =>
+      run(() => {
+        if (typeof line !== 'string' || !line.startsWith('reply:'))
+          return owner.gyro(line, revision);
+        const note = chat.takeDraft(line);
+        if (!note)
+          return { error: 'Reopen your conversation and choose Save again.' };
+        const draft = owner.gyro('create note ' + note.name, revision);
+        return draft.action === 'draft'
+          ? { ...draft, description: note.text }
+          : draft;
+      }),
     async close() {
       closedIndex = true;
       clearTimeout(wake);

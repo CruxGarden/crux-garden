@@ -131,6 +131,66 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 && wait([&]{return !chat->property("choosing").toBool();});
         };
         if (!connectModel()) return 222;
+        auto control=[&](const QString &name){
+            auto find=[&](auto &self,QQuickItem *node)->QQuickItem *{
+                if (node->objectName()==name && node->isVisible() && node->isEnabled()) return node;
+                for (auto *child:node->childItems())
+                    if (auto *target=self(self,child)) return target;
+                return nullptr;
+            };
+            return find(find,window->contentItem());
+        };
+        auto press=[&](const QString &name){
+            auto *button=control(name);
+            return button && QMetaObject::invokeMethod(button,"click");
+        };
+        if (synthetic && options.contains("--check-reply-files")) {
+            // Export through the real Files owner, never directly from the
+            // renderer. Existing output files cannot be overwritten.
+            input->setProperty("text","Crux Garden");
+            if (!call("submitTurn") || !finished()) return 221;
+            auto *picker=window->findChild<QObject *>("gyroModelPicker");
+            if (!picker) return 222;
+            const auto command=[&](QVariantMap fields, QVariantMap &out) {
+                out.clear();
+                const auto listener=QObject::connect(&files,&FileSession::result,window,
+                    [&](QVariantMap value){out=value;});
+                const bool done=files.send(fields) && wait([&]{return !out.isEmpty();});
+                QObject::disconnect(listener);
+                return done && !out.contains("error");
+            };
+            for (const auto &suffix : {QStringLiteral("pdf"), QStringLiteral("pptx")}) {
+                if (!press("gyroModel") || !wait([&]{return picker->property("opened").toBool();})) return 223;
+                if (suffix=="pdf") capture("SaveOptions.png",20);
+                if (!press(suffix=="pdf" ? "gyroSavePdf" : "gyroSaveDeck") ||
+                    !wait([&]{return control("gyroExportName");})) return 224;
+                control("gyroExportName")->setProperty("text","Crux Garden");
+                if (suffix=="pptx") capture("SaveDeck.png",20);
+                if (!press("gyroExportConfirm") || !finished() ||
+                    !wait([&]{return control("gyroExportDone");})) {
+                    qWarning() << "Export" << suffix << chat->property("warning").toString();
+                    return 225;
+                }
+                if (!press("gyroCancelConnection") || !wait([&]{return !chat->property("choosing").toBool();})) return 226;
+                const QString name="Crux Garden."+suffix;
+                QVariantMap state;
+                if (!command({{"op","read"}},state)) return 227;
+                QString id;
+                for (const auto &entry:state["rows"].toList()) {
+                    const auto row=entry.toMap();
+                    if (row["file"]=="original" && row["title"]==name) id=row["id"].toString();
+                }
+                const auto path=QDir::current().absoluteFilePath(name);
+                QVariantMap result;
+                if (id.isEmpty() || !command({{"op","export"},{"id",id},{"revision",state["revision"]},
+                     {"value",QUrl::fromLocalFile(path).toString()}},result)) return 228;
+                QFile saved(path);
+                if (!saved.open(QIODevice::ReadOnly) ||
+                    !saved.read(5).startsWith(suffix=="pdf" ? "%PDF-" : "PK")) return 229;
+                qInfo() << "Exported Library original" << name << saved.size();
+            }
+            return 0;
+        }
         input->setProperty("text",synthetic ? "Which flower?" :
             "A blue iris grows beside my pond. What color is the iris? One word, please.");
         if (!call("submitTurn") || !finished()) return 223;
@@ -160,19 +220,6 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         input->setProperty("text","Could you open my note called Orchid?");
         if (!panel || !call("submitTurn") || !wait([&]{return panel->property("opened").toBool();}) ||
             chat->property("busy").toBool() || local.property("matches").property("length").toInt()!=0) return 227;
-        auto control=[&](const QString &name){
-            auto find=[&](auto &self,QQuickItem *node)->QQuickItem *{
-                if (node->objectName()==name && node->isVisible() && node->isEnabled()) return node;
-                for (auto *child:node->childItems())
-                    if (auto *target=self(self,child)) return target;
-                return nullptr;
-            };
-            return find(find,window->contentItem());
-        };
-        auto press=[&](const QString &name){
-            auto *button=control(name);
-            return button && QMetaObject::invokeMethod(button,"click");
-        };
         if (!press("gyroFileConfirm") || !finished() ||
             local.property("matches").property("length").toInt()!=1 ||
             !local.property("reader").isNull()) return 228;
@@ -229,6 +276,21 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         qInfo() << "Gyro opened an imported photo, disposed the temporary copy and kept the original";
         qInfo() << "Local Gyro chat, saved history and follow-up passed";
         if (synthetic && options.contains("--check-import-tags")) {
+            if (reviewPages) {
+                auto *picker=window->findChild<QObject *>("gyroModelPicker");
+                if (!picker || !press("gyroModel") ||
+                    !wait([&]{return picker->property("opened").toBool();}) ||
+                    !press("gyroSaveNote") || !wait([&]{return control("cruxNote") && control("cruxTitle");}) ||
+                    control("cruxNote")->property("text")!=followUp) return 240;
+                control("cruxTitle")->setProperty("text","Garden journal");
+                capture("ReplyNote.png",25);
+                reply.clear();
+                const auto saved=QObject::connect(&files,&FileSession::result,window,[&](QVariantMap value){reply=value;});
+                const bool ok=press("saveFileForm") && wait([&]{return !control("saveFileForm") && !reply.isEmpty();});
+                QObject::disconnect(saved);
+                if (!ok || reply.contains("error")) return 240;
+                qInfo() << "Gyro answer became an editable Note and saved through Files";
+            }
             const auto select=[&](const QString &name) {
                 if (!wait([&] {return control(name) && control(name)->hasActiveFocus();})) {
                     qWarning() << "Expected remote focus on" << name << "found"

@@ -71,11 +71,11 @@ function failure(provider, status, code) {
   );
 }
 
-async function* chunks(response, signal, limit) {
+async function* chunks(response, signal, limit, overflow = invalid) {
   for await (const bytes of response) {
     signal.throwIfAborted();
-    if (!(bytes instanceof Uint8Array) || (limit -= bytes.length) < 0)
-      throw invalid();
+    if (!(bytes instanceof Uint8Array)) throw invalid();
+    if ((limit -= bytes.length) < 0) throw overflow();
     yield bytes;
   }
 }
@@ -88,7 +88,7 @@ async function json(response, stop, limit) {
   );
 }
 
-async function request(credential, signal, body, read) {
+async function request(credential, signal, { body = null, file }, read) {
   const { provider, accessToken } = credential ?? {};
   if (
     !['chatgpt', 'openai'].includes(provider) ||
@@ -100,9 +100,14 @@ async function request(credential, signal, body, read) {
       'credential',
     );
 
-  const timeout = AbortSignal.timeout(body ? 300000 : 15000);
+  const timeout = AbortSignal.timeout(body || file ? 300000 : 15000);
   const stop = signal ? AbortSignal.any([timeout, signal]) : timeout;
-  const accept = body ? 'text/event-stream' : 'application/json';
+  const accept = file ? '*/*' : body ? 'text/event-stream' : 'application/json';
+  const path = file
+    ? `/v1/containers/${file.containerId}/files/${file.fileId}/content`
+    : body
+      ? '/v1/responses'
+      : '/v1/models';
   let response;
   try {
     stop.throwIfAborted();
@@ -110,7 +115,7 @@ async function request(credential, signal, body, read) {
       const req = https.request(
         {
           hostname: 'api.openai.com',
-          path: body ? '/v1/responses' : '/v1/models',
+          path,
           method: body ? 'POST' : 'GET',
           agent: false,
           rejectUnauthorized: true,
@@ -136,6 +141,12 @@ async function request(credential, signal, body, read) {
       .trim()
       .toLowerCase();
     if (status !== 200) {
+      if (file && (status === 404 || status === 410))
+        throw new CloudError(
+          'The generated file is no longer available. Ask Gyro to create it again.',
+          'expired',
+          status,
+        );
       let reason;
       if (status >= 400 && type === 'application/json') {
         try {
@@ -147,7 +158,7 @@ async function request(credential, signal, body, read) {
       throw failure(provider, status, reason?.code ?? reason?.type);
     }
     const encoding = response.headers['content-encoding'];
-    if (type !== accept || (encoding && encoding !== 'identity'))
+    if ((!file && type !== accept) || (encoding && encoding !== 'identity'))
       throw invalid();
     const result = await read(response, stop, provider);
     stop.throwIfAborted();
@@ -185,7 +196,7 @@ function textModel(id) {
 }
 
 async function discoverModels({ credential, signal, onDisplayName }) {
-  return request(credential, signal, null, async (response, stop, provider) => {
+  return request(credential, signal, {}, async (response, stop, provider) => {
     const data = await json(response, stop, 1024 * 1024);
     const plan = provider === 'chatgpt';
     const rows = plan ? data?.models : data?.data;
@@ -241,9 +252,98 @@ async function* events(response, stop) {
   }
 }
 
-async function streamChat({ credential, model, messages, signal, onText }) {
+function requireFileAccess(credential) {
+  if (credential?.provider !== 'openai')
+    throw new CloudError(
+      'Creating files requires an OpenAI API key.',
+      'denied',
+    );
+}
+
+function checkFileIds(containerId, fileId) {
+  if (
+    typeof containerId !== 'string' ||
+    !/^(?:cntr|container)_[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(containerId) ||
+    typeof fileId !== 'string' ||
+    !/^cfile_[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(fileId)
+  )
+    throw invalid();
+}
+
+function checkFilename(name) {
+  if (typeof name !== 'string' || !name || Buffer.byteLength(name) > 240)
+    throw invalid();
+  const normalized = name.normalize('NFKC');
+  if (
+    !/^[\p{L}\p{N}][\p{L}\p{N}\p{M} _()-]*\.[A-Za-z0-9]+$/u.test(normalized) ||
+    normalized.includes(' .') ||
+    /^(?:con|prn|aux|nul|com\d|lpt\d) *(?:\.|$)/i.test(normalized)
+  )
+    throw invalid();
+}
+
+// Only an assistant annotation referring to this response's own successful
+// Code Interpreter call can offer a file. Never parse links from model text.
+// https://developers.openai.com/api/docs/guides/tools-code-interpreter
+function citedFiles(response) {
+  if (response?.status !== 'completed' || !Array.isArray(response.output))
+    throw invalid();
+  const containers = new Set();
+  for (const item of response.output) {
+    if (item?.type === 'code_interpreter_call' && item.status === 'completed')
+      containers.add(item.container_id);
+  }
+  const files = new Map();
+  for (const item of response.output) {
+    if (
+      item?.type !== 'message' ||
+      item.role !== 'assistant' ||
+      (item.status !== undefined && item.status !== 'completed')
+    )
+      continue;
+    for (const part of item.content) {
+      if (part.type !== 'output_text') continue;
+      if (!Array.isArray(part.annotations ?? [])) throw invalid();
+      for (const annotation of part.annotations ?? []) {
+        if (annotation.type !== 'container_file_citation') continue;
+        const {
+          container_id: containerId,
+          file_id: fileId,
+          filename,
+        } = annotation;
+        checkFileIds(containerId, fileId);
+        checkFilename(filename);
+        if (!containers.has(containerId)) throw invalid();
+        const previous = files.get(fileId);
+        if (
+          previous &&
+          (previous.filename !== filename ||
+            previous.containerId !== containerId)
+        )
+          throw invalid();
+        files.set(fileId, { containerId, fileId, filename });
+        if (files.size > 8)
+          throw new CloudError('Ask for up to eight files at a time.', 'limit');
+      }
+    }
+  }
+  return [...files.values()];
+}
+
+async function streamChat({
+  credential,
+  model,
+  messages,
+  signal,
+  onText,
+  onFiles,
+}) {
   const badInput = () =>
     new CloudError('Choose a model and enter a message.', 'input');
+  if (onFiles !== undefined) {
+    requireFileAccess(credential);
+    if (typeof onFiles !== 'function') throw badInput();
+  }
   if (!modelId(model) || !Array.isArray(messages) || messages.length > 256)
     throw badInput();
 
@@ -273,56 +373,123 @@ async function streamChat({ credential, model, messages, signal, onText }) {
     model,
     instructions,
     input,
+    tools: onFiles
+      ? [{ type: 'code_interpreter', container: { type: 'auto' } }]
+      : undefined,
     store: false,
     stream: true,
   });
   if (Buffer.byteLength(body) > maxBytes) throw tooLong();
-  return request(credential, signal, body, async (response, stop, provider) => {
-    let answer = '',
-      remaining = 32768;
-    for await (const event of events(response, stop)) {
-      stop.throwIfAborted();
-      if (typeof event?.type !== 'string') throw invalid();
-      if (
-        event.type === 'response.failed' ||
-        event.type === 'error' ||
-        event.error ||
-        event.response?.error
-      )
-        throw failure(
-          provider,
-          undefined,
-          event.response?.error?.code ?? event.error?.code ?? event.code,
-        );
-      if (event.type === 'response.incomplete')
-        throw new CloudError(
-          'OpenAI could not complete the reply.',
-          'incomplete',
-        );
-      if (event.type === 'response.completed') {
+  return request(
+    credential,
+    signal,
+    { body },
+    async (response, stop, provider) => {
+      let answer = '',
+        remaining = 32768;
+      for await (const event of events(response, stop)) {
+        stop.throwIfAborted();
+        if (typeof event?.type !== 'string') throw invalid();
         if (
-          !answer.trim() ||
-          (event.response?.status && event.response.status !== 'completed')
+          event.type === 'response.failed' ||
+          event.type === 'error' ||
+          event.error ||
+          event.response?.error
         )
+          throw failure(
+            provider,
+            undefined,
+            event.response?.error?.code ?? event.error?.code ?? event.code,
+          );
+        if (event.type === 'response.incomplete')
+          throw new CloudError(
+            'OpenAI could not complete the reply.',
+            'incomplete',
+          );
+        if (event.type === 'response.completed') {
+          if (
+            !answer.trim() ||
+            (event.response?.status && event.response.status !== 'completed')
+          )
+            throw invalid();
+          if (onFiles) await onFiles(citedFiles(event.response));
+          return answer;
+        }
+        if (
+          event.type !== 'response.output_text.delta' &&
+          event.type !== 'response.refusal.delta'
+        )
+          continue;
+        const text = event.delta;
+        if (typeof text !== 'string') throw invalid();
+        if ((remaining -= Buffer.byteLength(text)) < 0)
+          throw new CloudError(
+            'The reply was too long. Ask for a shorter answer.',
+            'limit',
+          );
+        answer += text;
+        if (text) onText?.(text);
+      }
+      throw invalid();
+    },
+  );
+}
+
+// The caller stages bytes privately until the entire download succeeds.
+// A close-delimited response cannot distinguish EOF from a broken connection.
+const maxFileBytes = 128 * 1024 * 1024;
+const fileTooLarge = () =>
+  new CloudError('The generated file exceeds 128 MiB.', 'limit');
+async function downloadFile({
+  credential,
+  signal,
+  containerId,
+  fileId,
+  write,
+}) {
+  requireFileAccess(credential);
+  checkFileIds(containerId, fileId);
+  if (typeof write !== 'function') throw invalid();
+  return request(
+    credential,
+    signal,
+    { file: { containerId, fileId } },
+    async (response, stop) => {
+      const headers = response.headers;
+      const length = headers['content-length'];
+      const transfer = headers['transfer-encoding'];
+      if (headers['content-range'] !== undefined) throw invalid();
+      if (length === undefined) {
+        if (transfer?.toLowerCase() !== 'chunked') throw invalid();
+      } else {
+        if (transfer !== undefined || !/^(0|[1-9]\d{0,15})$/.test(length))
           throw invalid();
-        return answer;
+        if (Number(length) > maxFileBytes) throw fileTooLarge();
+      }
+      let size = 0;
+      for await (const bytes of chunks(
+        response,
+        stop,
+        maxFileBytes,
+        fileTooLarge,
+      )) {
+        size += bytes.length;
+        if (length !== undefined && size > Number(length)) throw invalid();
+        try {
+          await write(bytes);
+        } catch {
+          throw new CloudError('Could not save the generated file.', 'write');
+        }
       }
       if (
-        event.type !== 'response.output_text.delta' &&
-        event.type !== 'response.refusal.delta'
+        !size ||
+        response.complete === false ||
+        (length === undefined ? !response.complete : size !== Number(length))
       )
-        continue;
-      const text = event.delta;
-      if (typeof text !== 'string') throw invalid();
-      if ((remaining -= Buffer.byteLength(text)) < 0)
-        throw new CloudError(
-          'The reply was too long. Ask for a shorter answer.',
-          'limit',
-        );
-      answer += text;
-      if (text) onText?.(text);
-    }
-    throw invalid();
-  });
+        throw invalid();
+      return size;
+    },
+  );
 }
-module.exports = { CloudError, discoverModels, streamChat };
+
+module.exports = { CloudError, discoverModels, streamChat, downloadFile };

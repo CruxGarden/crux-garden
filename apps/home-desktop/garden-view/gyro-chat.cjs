@@ -113,7 +113,7 @@ function chatSession(
 ) {
   // Only Qt receives these choices. Model output, prompts, saved history
   // and network clients cannot mint or execute a file action.
-  let offer, tagDraft;
+  let offer, tagDraft, noteDraft;
   let active,
     closed = false,
     selection;
@@ -146,11 +146,132 @@ function chatSession(
         );
       }
     };
+    noteDraft = undefined;
     const priorDraft = tagDraft;
     tagDraft = undefined;
     const prior = offer;
     offer = undefined;
     valid(job);
+    if (op === 'draftReply') {
+      check(
+        selection?.model &&
+          packet.confirm === true &&
+          typeof topicId === 'string' &&
+          typeof revision === 'string',
+      );
+      return serial(async () => {
+        const topic = await store.read(topicId, revision);
+        const text = topic.turns.at(-1);
+        valid(job);
+        check(
+          files.draftRevision(),
+          'Allow Search and drafts in Files and finish any import first.',
+        );
+        check(
+          text?.trim() && topic.turns.length % 2 === 0 && text.length <= 12000,
+          'Choose a completed reply of up to 12,000 characters.',
+        );
+        const intent = 'reply:' + randomUUID();
+        noteDraft = {
+          intent,
+          name: topic.name,
+          text,
+          expires: performance.now() + 60000,
+        };
+        return { draftIntent: intent };
+      });
+    }
+    if (op === 'saveFile' || op === 'exportReply') {
+      const selected = selection;
+      const localExport = op === 'exportReply';
+      const output = selected?.outputs?.get(packet.token);
+      check(
+        selected?.model &&
+          packet.confirm === true &&
+          typeof topicId === 'string' &&
+          typeof revision === 'string',
+      );
+      if (!localExport)
+        check(
+          selected.provider === 'openai' &&
+            selected.cloud &&
+            output &&
+            topicId === output.topicId &&
+            revision === output.revision,
+          'Choose a file from the latest answer.',
+        );
+      const {
+        stageArtifact,
+        safeArtifactName,
+      } = require('./gyro-artifact.cjs');
+      const filename = localExport ? packet.filename : output.file.filename;
+      const { topic, expected } = await serial(async () => ({
+        topic: await store.read(topicId, revision),
+        expected: files.draftRevision(),
+      }));
+      valid(job);
+      check(
+        expected,
+        'Allow Search and drafts in Files and finish any import first.',
+      );
+      const text = topic.turns.at(-1);
+      if (localExport) {
+        check(
+          safeArtifactName(filename) &&
+            filename.length <= 80 &&
+            /\.(pdf|pptx)$/.test(filename),
+          'Use a short name without extra extensions or special characters.',
+        );
+        check(
+          text?.trim() && topic.turns.length % 2 === 0 && text.length <= 12000,
+          'Choose a completed answer of up to 12,000 characters.',
+        );
+      }
+      try {
+        return await stageArtifact({
+          filename,
+          signal,
+          download: async (write) => {
+            if (!localExport)
+              return selected.cloud.download(output.file, signal, write);
+            // Only the private Qt pipe supplies native PDF bytes. The owner
+            // builds editable slides from its own saved answer. Neither path
+            // sends a prompt, opens a link, or accepts a caller-provided URL.
+            if (filename.endsWith('.pptx'))
+              return write(
+                await require('./gyro-deck.cjs').makeDeck(topic.name, text),
+              );
+            check(
+              typeof packet.pdf === 'string' && packet.pdf.length <= 2796204,
+            );
+            const pdf = Buffer.from(packet.pdf, 'base64');
+            check(
+              pdf.length <= 2 * 1024 ** 2 &&
+                pdf.toString('base64') === packet.pdf,
+            );
+            return write(pdf);
+          },
+          commit: (url) =>
+            serial(async () => {
+              await store.read(topicId, revision);
+              valid(job);
+              await files.saveArtifact(url, expected, () => {
+                valid(job);
+                job.committing = true;
+                if (!localExport) selected.outputs.delete(packet.token);
+              });
+              return { savedFile: filename };
+            }),
+        });
+      } catch {
+        if (!job.committing) valid(job);
+        throw new Notice(
+          localExport
+            ? 'Could not export this answer. Check Files access and available space.'
+            : 'Could not save this file. Check the Library, permissions and connection. Generated files may expire.',
+        );
+      }
+    }
     if (op === 'findFiles') {
       check(
         selection?.model && packet.confirm === true,
@@ -339,6 +460,8 @@ function chatSession(
       );
       return { labels, cruxId: packet.cruxId, revision };
     }
+    if (['history', 'rename', 'delete', 'connect'].includes(op) && selection)
+      selection.outputs = undefined;
     if (op === 'history') return serial(() => store.history(topicId));
     check(['send', 'rename', 'delete'].includes(op));
     let topic;
@@ -360,6 +483,17 @@ function chatSession(
       'Choose an installed model.',
     );
     const selected = selection;
+    const createFiles = packet.createFiles === true;
+    if (createFiles) {
+      check(
+        selected.cloud && provider === 'openai' && packet.confirm === true,
+        'Choose OpenAI API billing to create files.',
+      );
+      check(
+        await serial(() => files.draftRevision()),
+        'Allow Search and drafts in Files first.',
+      );
+    }
     if (selected.cloud) {
       check(packet.confirm === true, 'Confirm sending this message to OpenAI.');
       if (topicId)
@@ -394,8 +528,9 @@ function chatSession(
     const messages = [
       {
         role: 'system',
-        content:
-          'You are Gyro, the assistant in Crux Garden Home. Be curious, calm and concise. You can discuss this conversation. You have no access to files or tools in this chat. Never claim to have acted on a request.',
+        content: createFiles
+          ? 'You are Gyro. Use the hosted Python tool to generate requested files and cite each result as a download. Output up to eight files of up to 128 MiB each. Use simple filenames. You cannot access the user’s Library or save files there. They must choose Save themselves.'
+          : 'You are Gyro, the assistant in Crux Garden Home. Be curious, calm and concise. You can discuss this conversation. You have no direct access to files or tools in this chat. The person can save your answer locally as a Note, PDF or editable PowerPoint using the model menu. When asked for a document or presentation, write only its contents, under 12,000 characters. Use short ## headings and one section per slide. Never claim to have saved a file or acted on a request.',
       },
       ...recent,
       { role: 'user', content: prompt },
@@ -411,7 +546,16 @@ function chatSession(
         emit({ delta });
       },
     };
-    let answer;
+    let answer,
+      generated = [];
+    selected.outputs = undefined;
+    if (createFiles)
+      turn.onFiles = (items) => {
+        const { safeArtifactName } = require('./gyro-artifact.cjs');
+        generated = items
+          .filter((item) => safeArtifactName(item.filename))
+          .slice(0, 8);
+      };
     try {
       answer = selected.cloud
         ? await selected.cloud.stream({ ...turn, checkTurn: () => valid(job) })
@@ -434,6 +578,18 @@ function chatSession(
       });
       if (selected.cloud)
         selected.shared.set(result.topic.id, result.topic.revision);
+      if (generated.length && selection === selected && files.draftRevision()) {
+        selected.outputs = new Map();
+        result.files = generated.map((file) => {
+          const token = randomUUID();
+          selected.outputs.set(token, {
+            file,
+            topicId: result.topic.id,
+            revision: result.topic.revision,
+          });
+          return { token, filename: file.filename };
+        });
+      }
       return result;
     });
   }
@@ -442,6 +598,7 @@ function chatSession(
       if (packet.op === 'off' || !active || active.id === packet.target) {
         offer = undefined;
         tagDraft = undefined;
+        noteDraft = undefined;
       }
       const leaving = packet.op === 'off' ? selection?.cloud : undefined;
       if (packet.op === 'off') selection = undefined;
@@ -476,6 +633,18 @@ function chatSession(
   }
   return {
     handle,
+    takeDraft(intent) {
+      const draft = noteDraft;
+      noteDraft = undefined;
+      if (
+        !closed &&
+        selection?.model &&
+        allowed() &&
+        draft?.intent === intent &&
+        performance.now() < draft.expires
+      )
+        return draft;
+    },
     async close() {
       closed = true;
       selection = undefined;

@@ -101,15 +101,91 @@ Item {
     function rename(item,title) {
         if (!busy) request({op:"rename",name:title,topicId:item.id,revision:item.revision})
     }
+    // An answer can offer downloads, never an instruction to open or save
+    // anything. Keep both consent and file handles out of saved chat history.
+    readonly property bool apiSession:active && provider==="openai"
+    readonly property string topicKey:(host.topic?.id || "")+"/"+(host.topic?.revision || "")
+    readonly property bool completed:!!host.topic?.id && !!host.topic.revision &&
+        host.topic.turns?.length>=2 && host.topic.turns.length%2===0
+    readonly property string lastAnswer:completed ? host.topic.turns[host.topic.turns.length-1] : ""
+    readonly property bool canSaveAnswer:active && !!lastAnswer.trim() && lastAnswer.length<=12000
+    property string exportExtension:""
+    property string exportedName:""
+    property bool createNext:false
+    property bool requestedFiles:false
+    property var generatedFiles:[]
+    property bool reviewingFiles:false
+    property string savingToken:""
+    property string savedFile:""
+    onTopicKeyChanged:clearOutputs()
+    onActiveChanged:if (!active) clearOutputs()
+    function clearOutputs() {
+        clearExport()
+        createNext=false
+        generatedFiles=[]
+        reviewingFiles=false
+        savingToken=""
+        savedFile=""
+    }
+    function clearExport() {
+        if (operation==="exportReply") cancel()
+        exportExtension=""
+        exportedName=""
+        if (exportStem) exportStem.text=""
+    }
+    function prepareExport(extension) {
+        if (busy || !canSaveAnswer || ![".pdf",".pptx"].includes(extension)) return
+        warning=""
+        exportExtension=extension
+        exportStem.text="Gyro answer"
+        picker.contentY=0
+        exportStem.forceActiveFocus(Qt.TabFocusReason)
+        exportStem.selectAll()
+    }
+    function exportReply() {
+        if (busy || !canSaveAnswer || !exportExtension || exportedName || !exportStem.valid) return
+        const topic=host.topic
+        const packet={op:"exportReply",topicId:topic.id,revision:topic.revision,
+                      filename:exportStem.text.trim()+exportExtension,confirm:true}
+        if (exportExtension===".pdf") {
+            packet.pdf=fileSession.replyPdf(topic.name,lastAnswer)
+            if (!packet.pdf) {
+                warning="Couldn’t create this PDF. Try again or save the answer as a Note."
+                return
+            }
+        }
+        request(packet)
+    }
+    function draftReply() {
+        if (busy || !canSaveAnswer) return
+        request({op:"draftReply",topicId:host.topic.id,revision:host.topic.revision,confirm:true})
+    }
+    function reviewFiles() {
+        if (!apiSession || !completed || busy || !generatedFiles.length) return
+        warning=""
+        savedFile=""
+        reviewingFiles=true
+        picker.contentY=0
+        sheet.open()
+    }
+    function saveFile(item) {
+        if (!reviewingFiles || !apiSession || !completed || busy ||
+                !generatedFiles.some(file=>file.token===item.token)) return
+        savedFile=""
+        if (request({op:"saveFile",topicId:host.topic.id,revision:host.topic.revision,token:item.token,confirm:true}))
+            savingToken=item.token
+    }
     function send(item,text) {
         if (!active || busy || sharing) return
+        const create=apiSession && createNext
+        createNext=false
         if (cloud && item.id && sharedTopics[item.id]!==item.revision) {
-            sharing={id:item.id,revision:item.revision,name:item.name,text:text}
+            sharing={id:item.id,revision:item.revision,name:item.name,text:text,create:create}
             warning=""
             sheet.open()
             return
         }
-        sendMessage(item,text)
+        sendMessage(item,text,false,create)
     }
     function confirmTopic(asNew) {
         const draft=sharing
@@ -121,9 +197,9 @@ Item {
         sharing=null
         sheet.close()
         if (asNew) host.startCloudTopic()
-        sendMessage(host.topic,draft.text,!asNew)
+        sendMessage(host.topic,draft.text,!asNew,draft.create)
     }
-    function sendMessage(item,text,share=false) {
+    function sendMessage(item,text,share=false,create=false) {
         const title=item.name==="New conversation" ? text.slice(0,48).replace(/[\r\n\t]/g," ") : item.name
         const packet={op:"send",provider:provider,model:modelId,topicId:item.id || "",
                       name:title,revision:item.revision,prompt:text}
@@ -131,7 +207,10 @@ Item {
             packet.confirm=true
             if (share) packet.shareHistory=true
         }
+        if (create && apiSession) packet.createFiles=true
         if (!request(packet)) return
+        clearOutputs()
+        requestedFiles=!!packet.createFiles
         question=text
         answer=""
         savedTurns=item.turns
@@ -157,6 +236,8 @@ Item {
     }
     function reset() {
         const wasConnected=!!modelId
+        clearOutputs()
+        requestedFiles=false
         search.close()
         paint.stop()
         pending=0
@@ -197,9 +278,36 @@ Item {
         if (!packet.done) return
         paint.stop()
         const previous=operation
+        const offered=previous==="send" && requestedFiles
+        requestedFiles=false
         pending=0
         operation=""
         if (previous==="findFiles" || previous==="openFile") { filesReply(packet); return }
+        if (previous==="exportReply") {
+            if (!exportExtension || !active || !host.engaged) return
+            if (packet.error) warning=packet.error
+            else if (typeof packet.savedFile==="string" && packet.savedFile) exportedName=packet.savedFile
+            else warning="Couldn’t confirm this save. Check Library before trying again."
+            picker.contentY=0
+            return
+        }
+        if (previous==="draftReply" || previous==="saveFile") {
+            const token=savingToken
+            savingToken=""
+            if (!active || !host.engaged) return
+            if (packet.error) warning=packet.error
+            else if (previous==="saveFile" && token && packet.savedFile) {
+                generatedFiles=generatedFiles.filter(file=>file.token!==token)
+                savedFile=packet.savedFile
+                picker.contentY=0
+            } else if (previous==="draftReply" && sheet.visible && !sheet.exit.running &&
+                       typeof packet.draftIntent==="string" && packet.draftIntent) {
+                sheet.close()
+                host.leave()
+                host.visitView("files",packet.draftIntent)
+            }
+            return
+        }
         if (packet.error) {
             if (previous==="connect") {
                 if (cloud) releaseModel()
@@ -223,7 +331,11 @@ Item {
                 sharedTopics[packet.topic.id]=packet.topic.revision
             host.acceptChat(packet,previous)
             if (cloud && previous==="connect" && packet.topic?.id) host.startCloudTopic()
-            sheet.close()
+            if (offered && apiSession && completed && packet.files?.length &&
+                    packet.topic?.id===host.topic.id && packet.topic.revision===host.topic.revision) {
+                generatedFiles=packet.files
+                if (host.engaged) reviewFiles()
+            } else sheet.close()
         }
         question=""
         answer=""
@@ -306,6 +418,7 @@ Item {
         target: chat.host
         function onEngagedChanged() {
             if (!chat.host.engaged) {
+                chat.createNext=false
                 search.close()
                 sheet.close()
             }
@@ -470,6 +583,7 @@ Item {
         service:chat.active && !chat.busy ? chat.provider : ""
         width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.busy ? "Connecting…" :
+              chat.createNext ? "Files on · API billing" :
               chat.active ? (chat.cloud ? chat.billing : chat.modelId) :
               chat.disabledByHost ? "AI off" : chat.cloudAvailable ? "Connect AI" : "Connect local AI"
         enabled: !chat.disabledByHost && (!chat.busy || chat.streaming)
@@ -483,8 +597,12 @@ Item {
     Choice {
         visible:chat.active
         enabled:!chat.busy
-        x:276; width:144; text:"Find in Files"
-        onClicked:chat.beginSearch("")
+        objectName:chat.createNext?"gyroCancelFiles":""
+        x:276; width:144; text:chat.createNext?"Cancel files":"Find in Files"
+        onClicked:{
+            if (chat.createNext) chat.createNext=false
+            else chat.beginSearch("")
+        }
     }
     component Note: ServiceLabel {
         width:parent.width
@@ -504,6 +622,9 @@ Item {
             apiKey.text=""
             chat.sharing=null
             chat.confirming=false
+            chat.reviewingFiles=false
+            chat.clearExport()
+            if (chat.operation==="draftReply" || chat.operation==="saveFile") chat.cancel()
             if (chat.settingUp) chat.releaseModel()
             else if (chat.operation==="models") chat.cancel()
         }
@@ -517,18 +638,24 @@ Item {
                 width:parent.width; spacing:12
                 readonly property bool start:!chat.active && !chat.settingUp
                 readonly property bool review:chat.settingUp && !chat.busy && !chat.choices.length
-                readonly property bool manage:chat.active && !chat.confirming && !chat.sharing
+                readonly property bool exporting:!!chat.exportExtension
+                readonly property bool manage:chat.active && !chat.confirming && !chat.sharing && !chat.reviewingFiles && !exporting
                 Note {
                     font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
-                    service:chat.cloud && !chat.sharing && !chat.confirming && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
-                    text:chat.sharing ? "Share this conversation?" : chat.confirming ? "Delete this conversation?" :
+                    service:chat.cloud && !body.exporting && !chat.sharing && !chat.confirming && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
+                    text:body.exporting ? (chat.exportedName ? "Saved to Library" :
+                        chat.exportExtension===".pdf" ? "Save as PDF" : "Save as PowerPoint") :
+                        chat.reviewingFiles ? "Files from this answer" :
+                        chat.sharing ? "Share this conversation?" : chat.confirming ? "Delete this conversation?" :
                         chat.welcome ? "You’re using your ChatGPT plan" :
                         chat.cloud ? chat.providerName : chat.cloudAvailable && body.start ? "Connect AI" : "Local AI"
                 }
                 Note { visible:!!text; text:chat.warning; color:chat.host.ink }
                 Note {
                     visible:!!text
-                    text:chat.sharing ? "Send your message and recent messages from “"+chat.sharing.name+
+                    text:body.exporting ? "" : chat.reviewingFiles ? (chat.generatedFiles.length ?
+                        "Choose files to download to Library. Each file can be up to 128 MiB. Review them before sending another message or changing conversations." : "") :
+                        chat.sharing ? "Send your message and recent messages from “"+chat.sharing.name+
                         "” directly to OpenAI? This choice lasts for this conversation and session." :
                         chat.confirming ? chat.host.topic.name : body.manage ?
                         (chat.cloud ? chat.billing+" · "+chat.account+"\n"+chat.modelName :
@@ -636,6 +763,10 @@ Item {
                         onClicked:chat.choose(modelData)
                     }
                 }
+                Note {
+                    visible:!!chat.sharing?.create
+                    text:"This message may incur extra OpenAI Code Interpreter charges."
+                }
                 Choice {
                     objectName:"gyroSendNew"; visible:!!chat.sharing
                     width:parent.width; text:"Send as new conversation"
@@ -645,6 +776,128 @@ Item {
                     objectName:"gyroShareTopic"; visible:!!chat.sharing
                     width:parent.width; text:"Share recent messages and send"
                     onClicked:chat.confirmTopic(false)
+                }
+                Column {
+                    visible:chat.reviewingFiles
+                    width:parent.width; spacing:12
+                    Note {
+                        objectName:"gyroSavedFile"
+                        visible:!!chat.savedFile; wrapMode:Text.WrapAnywhere
+                        text:"Saved “"+chat.savedFile+"” to Library."
+                        color:chat.host.ink
+                    }
+                    Repeater {
+                        model:chat.reviewingFiles ? chat.generatedFiles : []
+                        delegate:Column {
+                            id:output
+                            required property var modelData
+                            required property int index
+                            width:parent.width; spacing:5
+                            Note {
+                                objectName:"gyroFilename"+output.index
+                                text:output.modelData.filename; wrapMode:Text.WrapAnywhere
+                                color:chat.host.ink
+                            }
+                            Choice {
+                                objectName:"gyroSaveFile"+output.index
+                                width:parent.width; enabled:!chat.busy
+                                text:chat.savingToken===output.modelData.token ? "Saving…" : "Save to Library"
+                                Accessible.name:"Save "+output.modelData.filename+" to Library"
+                                onClicked:chat.saveFile(output.modelData)
+                            }
+                        }
+                    }
+                }
+                Choice {
+                    objectName:"gyroReviewFiles"
+                    visible:body.manage && chat.apiSession && chat.generatedFiles.length>0
+                    width:parent.width; enabled:!chat.busy
+                    text:"Review files from this answer"
+                    onClicked:chat.reviewFiles()
+                }
+                Row {
+                    visible:body.manage && chat.completed
+                    enabled:!chat.busy && chat.canSaveAnswer
+                    width:parent.width; spacing:6
+                    Note {
+                        width:parent.width-236-3*parent.spacing; height:40
+                        text:"Save answer as"; color:chat.host.ink
+                    }
+                    Choice {
+                        objectName:"gyroSaveNote"; width:64; text:"Note"
+                        Accessible.name:"Save last answer as a Note"
+                        onClicked:chat.draftReply()
+                    }
+                    Choice {
+                        objectName:"gyroSavePdf"; width:58; text:"PDF"
+                        Accessible.name:"Save last answer as PDF"
+                        onClicked:chat.prepareExport(".pdf")
+                    }
+                    Choice {
+                        objectName:"gyroSaveDeck"; width:114; text:"PowerPoint"
+                        Accessible.name:"Save last answer as PowerPoint"
+                        onClicked:chat.prepareExport(".pptx")
+                    }
+                }
+                Note {
+                    visible:body.manage && chat.completed && !chat.canSaveAnswer
+                    text:"Choose a completed answer of up to 12,000 characters."
+                }
+                Column {
+                    visible:body.exporting && !chat.exportedName
+                    width:parent.width; spacing:10
+                    Note {
+                        text:"Home creates "+(chat.exportExtension===".pdf" ? "a PDF document" : "a PowerPoint presentation")+
+                            " from the last answer on this device and saves it in Library. No API charge."
+                    }
+                    Row {
+                        width:parent.width; spacing:8
+                        C.TextField {
+                            id:exportStem; objectName:"gyroExportName"
+                            width:parent.width-64; height:42
+                            Accessible.name:"File name without extension"
+                            maximumLength:80-chat.exportExtension.length
+                            validator:RegularExpressionValidator { regularExpression:/^[\p{L}\p{N}][\p{L}\p{N} _()-]*$/ }
+                            readonly property bool valid:acceptableInput && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(text.trim())
+                            color:chat.host.ink; selectByMouse:true; readOnly:chat.busy
+                            font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                            leftPadding:16; rightPadding:16
+                            background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
+                            onAccepted:chat.exportReply()
+                        }
+                        Note { width:56; height:42; text:chat.exportExtension; color:chat.host.ink }
+                    }
+                    Note {
+                        visible:!exportStem.valid
+                        text:"Choose a name starting with a letter or number. Spaces, hyphens, underscores and parentheses are allowed."
+                    }
+                    Choice {
+                        objectName:"gyroExportConfirm"; width:parent.width
+                        enabled:!chat.busy && exportStem.valid
+                        text:chat.busy?"Saving…":"Save to Library"
+                        onClicked:chat.exportReply()
+                    }
+                }
+                Note {
+                    objectName:"gyroExportDone"; visible:!!chat.exportedName
+                    text:"Saved “"+chat.exportedName+"” to Library."
+                    wrapMode:Text.WrapAnywhere
+                }
+                Column {
+                    visible:body.manage && chat.apiSession
+                    width:parent.width; spacing:8
+                    Note {
+                        text:"OpenAI’s hosted Code Interpreter can run code and create files for your next message. Extra API charges may apply. You choose what to save."
+                    }
+                    Choice {
+                        objectName:"gyroCreateFiles"
+                        width:parent.width; enabled:!chat.busy
+                        text:chat.createNext?"Cancel file creation":"Allow files for next message"
+                        onClicked:{
+                            chat.createNext=chat.apiSession && !chat.createNext
+                            sheet.close()
+                        }
+                    }
                 }
                 Choice {
                     objectName:"gyroManageUsage"
@@ -658,12 +911,13 @@ Item {
                 }
                 Choice {
                     objectName:"gyroDisconnect"
-                    width:parent.width; visible:body.manage
+                    width:parent.width; visible:body.manage; enabled:!chat.busy
                     text:chat.cloud?"Disconnect account":"Disconnect model"
                     onClicked:chat.disconnectModel()
                 }
                 Choice {
-                    width:parent.width; visible:chat.active && !!chat.host.topic?.id && !chat.sharing
+                    width:parent.width; visible:(body.manage || chat.confirming) && !!chat.host.topic?.id
+                    enabled:!chat.busy
                     text:chat.confirming ? "Delete from this Home" : "Delete conversation…"
                     onClicked: {
                         if (!chat.confirming) { chat.confirming=true; chat.warning=""; return }
@@ -673,7 +927,8 @@ Item {
                 }
                 Choice {
                     objectName:"gyroCancelConnection"; width:parent.width
-                    text:chat.busy || chat.confirming || chat.sharing || chat.settingUp ? "Cancel" : "Close"
+                    text:chat.busy || chat.confirming || chat.sharing || chat.settingUp || (body.exporting && !chat.exportedName) ||
+                        (chat.reviewingFiles && chat.generatedFiles.length) ? "Cancel" : "Close"
                     onClicked:sheet.close()
                 }
             }

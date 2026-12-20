@@ -405,6 +405,10 @@ Item {
             menu(reply.garden?"New folder":"New note",0)
             draftToken=reply.token
             titleInput.text=reply.title
+            if (!reply.garden && reply.description) {
+                noteInput.text=reply.description
+                noteInput.cursorPosition=0
+            }
         }
     }
     // The owner may return a new revision and different row slots on a
@@ -2403,6 +2407,7 @@ Item {
                     Ink { visible:!!ui.notice; text:ui.notice; width:parent.width; wrapMode:Text.Wrap }
                     Ink { visible:noteInput.text.length>12000; text:"Limit notes to 12,000 characters" }
                     Btn {
+                        objectName:"saveFileForm"
                         text:ui.recoverySlot>=0?"Save a copy":["Rename","Tags","Edit note"].includes(ui.dialog)?"Save":"Create"
                         active:true; width:parent.width; enabled:!ui.offline && !ui.busy
                         onClicked:ui.save()

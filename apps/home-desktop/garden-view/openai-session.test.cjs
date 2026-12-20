@@ -57,6 +57,9 @@ async function fixture(t) {
     localInference,
     access: 'drafts',
     chat: (...args) => app.chat(...args),
+    read: () => app.request({ op: 'read', windowed: true }),
+    request: (packet) => app.request({ ...packet, windowed: true }),
+    gyro: (...args) => app.gyro(...args),
     async restart(enabled = true) {
       await app?.close();
       app = await startHome(runtime, root, {
@@ -382,4 +385,219 @@ test('bundled desktop API key uses the OpenAI endpoint and suspends on quota wit
   assert.equal(body.stream, true);
   assert.deepEqual(body.input, [{ role: 'user', content: message.prompt }]);
   assert.equal(f.localInference.streamChat.mock.callCount(), 0);
+});
+
+test('a completed ChatGPT answer becomes a one-time editable Note draft only on request', async (t) => {
+  const f = await fixture(t);
+  await f.choose();
+  const { topic } = await f.chat(message);
+  const draft = { op: 'draftReply', confirm: true, ...ref(topic) };
+  assert.ok((await f.chat({ ...draft, confirm: false })).error);
+  assert.ok((await f.chat({ ...draft, revision: 'stale' })).error);
+  const { draftIntent } = await f.chat(draft);
+  assert.match(draftIntent, /^reply:/);
+  assert.doesNotMatch(draftIntent, /Iris|Pond/);
+  const { rows, revision } = await f.read();
+  const note = await f.gyro(draftIntent, revision);
+  assert.equal(note.description, 'Iris');
+  assert.equal(note.title, 'Pond');
+  assert.ok((await f.gyro(draftIntent, revision)).error);
+  assert.equal((await f.read()).rows.length, rows.length);
+  const save = {
+    op: 'confirmGyro',
+    revision,
+    id: rows[0].id,
+    value: {
+      token: note.token,
+      garden: false,
+      title: 'Iris notes',
+      description: note.description + ' garden',
+    },
+  };
+  assert.ifError((await f.request(save)).error);
+  assert.ok((await f.request(save)).error);
+  await f.restart();
+  const stored = (await f.read()).rows.find(
+    (row) => row.title === 'Iris notes',
+  );
+  assert.equal(stored.description, 'Iris garden');
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+  await f.choose();
+  const other = await f.chat(draft);
+  await f.chat(end);
+  assert.ok((await f.gyro(other.draftIntent, (await f.read()).revision)).error);
+});
+
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+const citation = {
+  containerId: 'cntr_42',
+  fileId: 'cfile_abc',
+  filename: 'Iris.png',
+};
+async function filesTurn(f) {
+  await f.choose(key);
+  f.client.streamChat.mock.mockImplementationOnce(async ({ onFiles }) => {
+    onFiles([citation, { ...citation, filename: '../x.pdf' }]);
+    return 'Created Iris.';
+  });
+  const result = await f.chat({
+    ...message,
+    provider: 'openai',
+    createFiles: true,
+  });
+  assert.ifError(result.error);
+  assert.deepEqual(
+    result.files.map((x) => x.filename),
+    ['Iris.png'],
+  );
+  assert.doesNotMatch(JSON.stringify(result), /cntr_|cfile_/);
+  return {
+    op: 'saveFile',
+    ...ref(result.topic),
+    confirm: true,
+    token: result.files[0].token,
+  };
+}
+test('a generated original survives restart and exports byte for byte without a second provider call', async (t) => {
+  const f = await fixture(t);
+  const save = await filesTurn(f);
+  const destination = fs.mkdtempSync(
+    join(require('node:os').tmpdir(), 'export-gyro-'),
+  );
+  t.after(() => fs.rmSync(destination, { recursive: true, force: true }));
+  f.client.downloadFile = t.mock.fn(
+    async ({ write, credential, containerId, fileId }) => {
+      assert.equal(credential.accessToken, key.apiKey);
+      assert.equal(containerId, citation.containerId);
+      assert.equal(fileId, citation.fileId);
+      await write(png.subarray(0, 25));
+      await write(png.subarray(25));
+    },
+  );
+  for (const invalid of [
+    { confirm: false },
+    { token: 'no' },
+    { topicId: 'wrong' },
+    { revision: 'wrong' },
+  ])
+    assert.ok((await f.chat({ ...save, ...invalid })).error);
+  assert.equal(f.client.downloadFile.mock.callCount(), 0);
+  assert.deepEqual(
+    await f.chat({
+      ...save,
+      filename: '../../else.png',
+      url: 'https://invalid.test',
+    }),
+    { savedFile: 'Iris.png' },
+  );
+  assert.ok((await f.chat(save)).error);
+  await f.restart();
+  assert.ok((await f.chat(save)).error);
+  const { rows, revision } = await f.read();
+  const found = rows.filter((row) => row.title === 'Iris.png');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].file, 'original');
+  const file = join(destination, 'Iris.png');
+  assert.ifError(
+    (
+      await f.request({
+        op: 'export',
+        id: found[0].id,
+        revision,
+        value: require('node:url').pathToFileURL(file).href,
+      })
+    ).error,
+  );
+  assert.deepEqual(fs.readFileSync(file), png);
+  assert.equal(f.client.downloadFile.mock.callCount(), 1);
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+});
+test('plan billing, search-only, revoked access, a changed library and cancellation fail closed', async (t) => {
+  const f = await fixture(t);
+  await f.choose();
+  assert.ok((await f.chat({ ...message, createFiles: true })).error);
+  assert.equal(f.client.streamChat.mock.callCount(), 0);
+  await f.chat(end);
+  const save = await filesTurn(f);
+  f.access = 'search';
+  f.client.downloadFile = t.mock.fn(async () => {});
+  assert.ok((await f.chat(save)).error);
+  assert.equal(f.client.downloadFile.mock.callCount(), 0);
+  f.access = 'drafts';
+  for (const action of [
+    async () => {
+      f.access = 'off';
+    },
+    () => f.chat({ op: 'cancel', target: 45 }),
+    async () => {
+      const { revision, rows } = await f.read();
+      assert.ifError(
+        (
+          await f.request({
+            op: 'create',
+            revision,
+            id: rows[0].id,
+            value: {
+              garden: false,
+              title: 'Manual',
+              description: 'Still here.',
+            },
+          })
+        ).error,
+      );
+    },
+  ]) {
+    f.client.downloadFile.mock.mockImplementationOnce(async ({ write }) => {
+      await write(png);
+      await action();
+    });
+    assert.ok((await f.chat({ ...save, id: 45 })).error);
+    f.access = 'drafts';
+    assert.ok(
+      !(await f.read()).rows.some((row) => row.title === citation.filename),
+    );
+  }
+  assert.equal(f.client.downloadFile.mock.callCount(), 3);
+  await f.chat(end);
+  assert.ok((await f.chat(save)).error);
+});
+
+test('local document export works with ChatGPT plan and makes no additional inference or hosted tool call', async (t) => {
+  const f = await fixture(t);
+  await f.choose();
+  const { topic } = await f.chat(message);
+  const request = {
+    op: 'exportReply',
+    ...ref(topic),
+    confirm: true,
+    filename: 'My slides.pptx',
+  };
+  for (const bad of [
+    { confirm: false },
+    { revision: 'old' },
+    { filename: '../oops.pptx' },
+    { filename: 'Report.exe' },
+    { filename: 'Report.pdf', pdf: png.toString('base64') },
+  ]) {
+    assert.ok((await f.chat({ ...request, ...bad })).error);
+  }
+  f.access = 'search';
+  assert.ok((await f.chat(request)).error);
+  f.access = 'drafts';
+  assert.deepEqual(await f.chat(request), { savedFile: request.filename });
+  const rows = (await f.read()).rows.filter((r) => r.file === 'original');
+  assert.deepEqual(
+    rows.map((row) => row.title),
+    [request.filename],
+  );
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+  assert.equal(
+    f.client.streamChat.mock.calls[0].arguments[0].onFiles,
+    undefined,
+  );
+  const history = await f.chat({ op: 'history' });
+  assert.deepEqual(history.topic.turns, [message.prompt, 'Iris']);
 });

@@ -2378,6 +2378,48 @@ async function openFiles(
       conversations:
         profile && require('./gyro-chat.cjs').conversationStore(db, profile),
       gyroFiles: {
+        draftRevision() {
+          return canOrganize() && shell?.capabilities(root, true).canCreate
+            ? revision
+            : undefined;
+        },
+        async saveArtifact(url, expected, beginWrite) {
+          requireOk(
+            canOrganize() &&
+              expected === revision &&
+              shell?.capabilities(root, true).canCreate,
+          );
+          // The staging helper owns the only path. Import exactly one original
+          // via the normal copy, digest verification and recovery machinery.
+          const target = { id: root, windowed: true, browser: true };
+          try {
+            const inspected = await request({
+              ...target,
+              op: 'inspect',
+              revision,
+              value: { urls: [url], folder: 'upload' },
+            });
+            requireOk(
+              !inspected.error &&
+                staged?.uploaded &&
+                staged.count === 1 &&
+                access() === 'drafts' &&
+                shell.capabilities(root, true).canCreate,
+            );
+            staged.gyro = true;
+            beginWrite();
+            const imported = await request({
+              ...target,
+              op: 'migrate',
+              revision,
+            });
+            requireOk(!imported.error && !pending && !staged);
+          } finally {
+            // The source is temporary. Never offer Resume against a vanished file.
+            if (staged?.uploaded || pending?.uploaded)
+              await request({ ...target, op: 'cancel', revision });
+          }
+        },
         async find(query) {
           if (!canFind()) return;
           const atlas = await projection();

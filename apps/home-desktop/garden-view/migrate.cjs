@@ -857,7 +857,9 @@ function receipt(scope, job, stopped = false, candidates) {
           : counts
             ? 'Folder check'
             : job.uploaded
-              ? 'Web import'
+              ? job.gyro
+                ? 'Gyro'
+                : 'Web import'
               : 'Local import',
     stopped,
     verified,

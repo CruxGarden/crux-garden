@@ -323,7 +323,7 @@ Columns lasts for the browsing session. Choosing Grid, List or Gallery again set
 
 **Find in Files** requires **Search only** or **Search and drafts**. Search for 3–120 characters of a title. Home shows up to six matching notes and imported files. Refine the title for more specific results. If a minute passes or Files changes, search again. This dialog keeps the search, results and contents out of model requests and chat history. It leaves the current Atlas views in place. The [media limits](#opening-media) also apply here.
 
-Use `--ai-off` to block model discovery, chat access and suggestions for the session. Chat answers are plain text. The model has no command or file interface. The Files permission controls local lookup, shortcuts and tag suggestions. Automatic import rules, tool calls from conversation and Crux Garden hosted inference remain planned.
+Use `--ai-off` to block model discovery, chat access and suggestions for the session. Gyro can propose content, but cannot run commands on Home or write to your Library on its own. The Files permission controls lookup, shortcuts, drafts, reviewed saves and tag suggestions. Automatic import rules and Crux Garden hosted inference remain planned.
 
 To check a development install with **synthetic replies**, run `python3 apps/home-desktop/tests/local-chat.py "/path/to/executable"` on a machine with the Ollama port free. Use `--lmstudio` for the other protocol or `--reduce-motion` to check reduced motion. The fixture must bind first. The installed check also creates an isolated note and imports a generated photo, opens each through Gyro and checks Back and cleanup. Only the two chat questions should reach the model. Wait for previous test connections to close before repeating. For an **opt-in real inference check** with an already running trusted offline server, run the executable with `--check-home-navigation --check-local-chat --check-local-model=EXACT_MODEL_ID --silent`. Add `--check-lmstudio` for the compatible endpoint on port 1234. It uses a temporary profile and two synthetic questions about a blue iris and a pond. A model can answer differently. Check the transcript if the expected words are missing.
 
@@ -337,6 +337,20 @@ Use a private desktop profile. The device session, paired devices and browser do
 4. Choose the active provider and **Disconnect account** to end access. ChatGPT disconnect attempts remote revocation. If that cannot be confirmed, remove access in ChatGPT settings. Closing Home clears temporary credentials. Sign in again or re-enter a key next time.
 
 This preview remembers registration IDs, verified identity and a label including the verified email when available in this profile. Conversations remain in local Home history after disconnect. Anyone using the same computer profile could see them. Access tokens, refresh tokens and API keys stay in memory. ChatGPT renewal happens only when you deliberately send another message. Automatic tagging and background jobs cannot spend this connection.
+
+### Save an answer in Library
+
+1. In **Files → Options → Gyro in Files**, allow **Search and drafts**. Finish any active import.
+2. In Gyro, open a conversation with a completed answer and select the active model. Under **Save answer as**, choose **Note**, **PDF** or **PowerPoint**. Review and create the Note in Files, or enter a short name and choose **Save to Library** for a document.
+3. Find the result in Library. Export the original from Files to use it elsewhere. Each save creates a separate item. Later conversation changes leave that copy alone.
+
+Home formats the last answer locally with no further model call. This works with local and cloud answers up to 12,000 UTF-16 units. Short Markdown headings help organize sections. PDFs are limited to 2 MiB and editable PowerPoint decks to 128 slides.
+
+**Optional OpenAI files.** With an API key on a private desktop, select **Allow files for next message** to authorize [hosted Code Interpreter](https://developers.openai.com/api/docs/guides/tools-code-interpreter) for one turn. Extra charges may apply. Review the returned names and choose **Save to Library** individually before sending again, changing topics or disconnecting. Unsaved offers expire. A provider may return no usable files. [ChatGPT plan access](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) does not enable this tool.
+
+Home accepts up to eight file references with simple names and a single supported extension. PNG, JPEG, WebP, MP4, MOV, WebM, PDF, PPTX, DOCX and XLSX originals are limited to 128 MiB each. Saving a format does not guarantee that a model can generate it or that Home has a player or editor for it. Treat downloaded documents as untrusted.
+
+For an offline rehearsal, run `python3 /absolute/path/to/apps/home-desktop/tests/local-chat.py "/absolute/path/to/executable" --lmstudio --reply-files --screenshots` in an empty disposable directory with port 1234 free. The synthetic chat supplies one answer. The installed application saves and exports `Crux Garden.pdf` and `Crux Garden.pptx`. Never reuse an occupied model endpoint.
 
 ### Opening media
 
