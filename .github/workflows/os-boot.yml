@@ -61,6 +61,7 @@ jobs:
           dd if="$GITHUB_WORKSPACE/os/poc/home.ks" of="$iso" bs=2048 seek=2543056 conv=notrunc
           printf %s ef5bc8ca5612fc22d181fa4a1d4e0111 | dd of="$iso" bs=1 seek=33664 conv=notrunc
           echo "533b994eea87dd058ec587116a57deb4c81c12f73ed6c69211e6ac27f868fc76  $iso" | sha256sum -c -
+          echo "Testing standard partitions on the blank 64 GiB disk"
           df -h .
           /usr/bin/python3 -IB "$GITHUB_WORKSPACE/os/release/test-installed-home" "$PWD/Crux-Garden-OS-$ARCH.iso" "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
