@@ -1843,6 +1843,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("MigrateCopyLocation.png",25);
     observed.insert("checked-copy",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
+#ifdef HOME_MIGRATE_CHECK
+#include "../tests/MigrateConnectionCheck.inc"
+#endif
     struct ExportPhoto { QString id; QString name; QByteArray bytes; };
     QList<ExportPhoto> exports;
     QJsonObject splitReceipt;

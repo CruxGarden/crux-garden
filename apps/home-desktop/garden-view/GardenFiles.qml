@@ -523,6 +523,33 @@ Item {
     property bool oneDriveConnected:false
     property var oneDrivePrompt:null
     readonly property bool oneDriveWaiting:oneDriveState==="waiting"
+    // Only a sign-in begun on the visible page belongs to it. Leaving the
+    // page must not disconnect a session that was already established.
+    property bool oneDriveRequested:false
+    readonly property bool oneDrivePageActive:visible && !offline && !host.navigator &&
+        (oneDrivePage.visible || reviewAccount.visible)
+    onOneDrivePageActiveChanged:if (!oneDrivePageActive) abandonOneDrive()
+    function toggleOneDrive() {
+        if (!oneDrivePageActive || busy || importing || cancellingSignIn) return
+        if (oneDriveWaiting) { abandonOneDrive(); return }
+        if (oneDriveConnected || signingIn || driveWaiting) return
+        oneDriveRequested=true
+        apply("connectOneDrive",0,null)
+    }
+    function abandonOneDrive() {
+        if (!oneDriveRequested) return
+        oneDriveRequested=false
+        oneDrivePrompt=null
+        cancellingSignIn="disconnectOneDrive"
+    }
+    // A shelf read or the initial connect reply can own the command slot.
+    // Disconnect even if the phone approved while that reply was in flight.
+    // The owner allows just one pending sign-in across providers.
+    property string cancellingSignIn:""
+    readonly property bool cancelSignInReady:!!cancellingSignIn && !busy && !offline && !importing
+    onCancelSignInReadyChanged:if (cancelSignInReady) Qt.callLater(function(){
+        if (ui.cancelSignInReady) ui.apply(ui.cancellingSignIn,0,null)
+    })
     readonly property bool reviewingOneDrive:job?.cloud?.provider==="OneDrive" || job?.cloud?.provider==="onedrive"
     // Sign-in alone cannot authorize a staged review or a paused copy.
     readonly property bool reviewSignedIn:reviewingOneDrive ? oneDriveConnected :
@@ -537,25 +564,17 @@ Item {
     property bool dropboxDevice:false
     property var dropboxPrompt:null
     property bool dropboxRequested:false
-    property bool dropboxCancelling:false
     readonly property bool deviceWaiting:dropboxDevice && signingIn
     readonly property bool reviewingDropbox:!!job?.cloud && !reviewingDrive && !reviewingOneDrive
     readonly property bool dropboxPage:visible && !offline && !host.navigator &&
         ((sheet.visible && dialog==="Migrate" && !sheet.showingChecks && !sheet.showingOneDrive && !sheet.showingUsb) ||
          (review.visible && reviewingDropbox))
     onDropboxPageChanged:if (!dropboxPage) abandonDropbox()
-    readonly property bool cancelDropboxReady:dropboxCancelling && !busy && !offline && !importing
-    onCancelDropboxReadyChanged:if (cancelDropboxReady) Qt.callLater(function(){
-        if (!ui.cancelDropboxReady) return
-        ui.dropboxCancelling=false
-        if (ui.dropboxDevice && (ui.signingIn || ui.dropboxConnected))
-            ui.apply("disconnectDropbox",0,null)
-    })
     function abandonDropbox() {
         if (!dropboxRequested) return
         dropboxRequested=false
         dropboxPrompt=null
-        dropboxCancelling=true
+        cancellingSignIn="disconnectDropbox"
     }
     readonly property bool signingIn:dropboxState==="waiting"
     readonly property string signInLabel:signingIn?"Cancel sign-in":dropboxConnected?"Disconnect Dropbox":"Connect Dropbox"
@@ -570,7 +589,8 @@ Item {
         (driveConnected || dropboxConnected)?"Connected for this session. Local copies stay here.":
         "Allow read access in your browser. Review files here before downloading."
     function toggleDropbox(){
-        if (busy || offline || importing || driveWaiting || oneDriveWaiting || dropboxCancelling) return
+        if (busy || offline || importing || driveWaiting || oneDriveWaiting || cancellingSignIn) return
+        if (deviceWaiting && dropboxRequested) { abandonDropbox(); return }
         if (dropboxDevice && !signingIn && !dropboxConnected) {
             if (!dropboxPage) return
             dropboxRequested=true
@@ -623,7 +643,7 @@ Item {
     }
     function incomingReview(value) {
         // An earlier shelf or import reply may arrive before the fresh read.
-        return externalChange && value?.cloud ? lockedReview(value) : value || null
+        return (externalChange || cancellingSignIn) && value?.cloud ? lockedReview(value) : value || null
     }
     function clearCloudDetails() {
         // Session changes can arrive without a Files revision change. Clear
@@ -729,8 +749,9 @@ Item {
         const interrupted=(busy || importing) && revision!==""
         const retained=keepInterruptedNote()
         if (host.expanded) host.showCrux(false)
+        oneDriveRequested=false; cancellingSignIn=""
         oneDrivePrompt=null; oneDriveRule=null; oneDriveState=""; oneDriveConnected=false
-        dropboxPrompt=null; dropboxRequested=false; dropboxCancelling=false
+        dropboxPrompt=null; dropboxRequested=false
         dropboxState=""; dropboxConnected=false; dropboxDevice=false
         offline=true; busy=false; importOp=""; pausing=false
         // The service owns the checkpoint. Discard only this session's
@@ -1126,17 +1147,22 @@ Item {
             ui.watchedFolder=reply.watch || null
             ui.driveConnected=!!reply.driveConnected
             ui.driveState=reply.driveState || ""
+            // A concurrent edit can reject a disconnect with a new shelf
+            // revision. Keep the pending cancellation through that refresh.
+            if (ui.cancellingSignIn===ui.command && (!reply.error || reply.revision===ui.revision))
+                ui.cancellingSignIn=""
+            if (reply.oneDriveState!=="waiting") ui.oneDriveRequested=false
             ui.oneDriveRule=reply.oneDriveRule ?? null
             ui.oneDriveState=reply.oneDriveState || ""
-            ui.oneDriveConnected=!!reply.oneDriveConnected
+            ui.oneDriveConnected=ui.cancellingSignIn!=="disconnectOneDrive" && !!reply.oneDriveConnected
             // Only the native read and connect replies carry the code. Other
             // replies can refresh the shelf without replacing a pending code.
-            if (!ui.oneDriveWaiting) ui.oneDrivePrompt=null
+            if (!ui.oneDriveWaiting || !ui.oneDriveRequested || !ui.oneDrivePageActive) ui.oneDrivePrompt=null
             else if (ui.command==="read" || ui.command==="connectOneDrive")
                 ui.oneDrivePrompt=reply.oneDrivePrompt ?? null
             ui.cloudChecks=reply.cloudChecks || ({})
             ui.sourceReviews=reply.sourceReviews || []
-            ui.dropboxConnected=!!reply.dropboxConnected
+            ui.dropboxConnected=ui.cancellingSignIn!=="disconnectDropbox" && !!reply.dropboxConnected
             ui.dropboxDevice=!!reply.dropboxDevice
             ui.dropboxState=reply.dropboxState || ""
             if (!ui.deviceWaiting || !ui.dropboxRequested || !ui.dropboxPage) {
@@ -1976,10 +2002,11 @@ Item {
             objectName:account.prefix+(account.waiting?"Cancel":"Connect")
             visible:!!account.stateName && !account.connected
             width:parent.width
-            enabled:!account.owner.busy && !account.owner.offline && !account.owner.signingIn && !account.owner.driveWaiting
+            enabled:!account.owner.busy && !account.owner.offline && !account.owner.signingIn &&
+                !account.owner.driveWaiting && !account.owner.cancellingSignIn
             service:account.waiting?"":"microsoft"
             text:account.waiting?"Cancel sign-in":"Connect OneDrive"
-            onClicked:account.owner.apply(account.waiting?"disconnectOneDrive":"connectOneDrive",0,null)
+            onClicked:account.owner.toggleOneDrive()
         }
         Btn {
             id:reviewFiles; objectName:account.prefix+"Review"
@@ -2745,7 +2772,7 @@ Item {
                 Qt.callLater(()=>focusChoice(findUsbDrive.visible ? findUsbDrive : transferHistory))
             }
             else if (showingDropbox) ui.toggleDropbox()
-            else if (showingOneDrive && ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
+            else if (showingOneDrive && ui.oneDriveWaiting) ui.abandonOneDrive()
             else if (showingOneDrive) showingOneDrive=false
             else if (showingChecks) showingChecks=false
             else close()
@@ -2795,7 +2822,10 @@ Item {
             if (!ui.offline && ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         }
         onAboutToHide:{
-            if(ui.dialog==="Migrate") ui.abandonDropbox()
+            if(ui.dialog==="Migrate") {
+                ui.abandonDropbox()
+                ui.abandonOneDrive()
+            }
             ui.cancelTags()
             if (!ui.submittingNote && ui.recoverySlot>=0) ui.closeRecovery(!ui.offline)
             if (ui.draftToken) {
@@ -3254,6 +3284,7 @@ Item {
         readonly property bool refreshReceipt:opened && ui.activity?.organizable===true && !organizer.shown && !ui.copyCheck
         onAboutToHide:{
             if(ui.reviewingDropbox) ui.abandonDropbox()
+            if(ui.reviewingOneDrive) ui.abandonOneDrive()
             organizer.reset()
         }
         function focusReceipt() {
@@ -3337,7 +3368,7 @@ Item {
             else if (organizer.shown) organizer.leave()
             else if (ui.activity) close()
             else if (ui.deviceWaiting) ui.toggleDropbox()
-            else if (ui.oneDriveWaiting) ui.apply("disconnectOneDrive",0,null)
+            else if (ui.oneDriveWaiting) ui.abandonOneDrive()
             else if (ui.exportReport) close()
             else dismissJob()
         }

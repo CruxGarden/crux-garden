@@ -684,7 +684,9 @@ Never supply a secret or a user's grant at build time.
    **Connect OneDrive**. Microsoft grants read access to all your files
    through `Files.Read`. Home limits this import to that one folder.
    On your phone or computer, open the Microsoft address shown on the TV
-   and enter the short code. Keep it private. Cancel to stop sign-in.
+   and enter the short code. Keep it private. Leaving the sign-in screen
+   cancels a pending request. After you connect, choose **Disconnect OneDrive**
+   to end the session.
 3. Choose **Review OneDrive**. Check the file names, download size,
    available space and any pending exports. Approve the batch to download.
    Repeat for further pages. Files without a provider SHA-1 digest and
@@ -701,6 +703,23 @@ back to OneDrive. [Owner tests](garden-view/onedrive-home.test.cjs) use an
 [in-memory provider](../../tools/home-runtime/onedrive-fixture.cjs).
 Microsoft accounts, real download hosts and TV hardware still need testing.
 See [the review decision](../../docs/adr/0107-home-cloud-review.md#personal-onedrive-on-tv-and-desktop).
+
+### Check TV sign-in offline
+
+Use the repository sources, the normal Home service kit, a fresh Qt Release
+build directory and a disposable install prefix. Set `-DHOME_DEVICE=ON`,
+`-DHOME_SERVICE=ON` and `-DHOME_MIGRATE_CHECK=ON`. Leave both provider IDs
+unset. Keep the checkout available and block external traffic while allowing
+loopback. Never distribute this test build.
+
+Run the installed executable with
+`--check-home-navigation --check-migrate-connections --ai-off --silent`.
+Repeat with `--reduce-motion`. Expect separate Dropbox and OneDrive success
+messages. The [Qt check](tests/MigrateConnectionCheck.inc) uses the packaged
+service and [simulated replies](tests/migrate-provider.cjs). It leaves a
+sign-in during a pending request, checks that private codes disappear and
+tries a different account on a locked OneDrive review. Verify real phone
+approval and QR scanning separately with registered test builds.
 
 ### Migrate on desktop
 

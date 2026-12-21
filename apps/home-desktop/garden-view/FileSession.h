@@ -508,6 +508,8 @@ public:
 #ifdef HOME_PROJECT_CHECK
         // Add Node options last to preserve FileSession's positional protocol.
         launchArgs.prepend(QStringLiteral("--require=" HOME_PROJECT_CHECK));
+#elif defined(HOME_MIGRATE_CHECK)
+        launchArgs.prepend(QStringLiteral("--require=" HOME_MIGRATE_CHECK));
 #endif
         child.start(node,launchArgs);
 #else

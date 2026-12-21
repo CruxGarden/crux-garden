@@ -52,6 +52,15 @@ bool reducedMotion() { return false; }
 #endif
 
 int main(int argc, char **argv) {
+#ifdef HOME_MIGRATE_CHECK
+    if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-migrate-connections") ||
+        std::strcmp(argv[3],"--ai-off") || std::strcmp(argv[4],"--silent") ||
+        (argc==6 && std::strcmp(argv[5],"--reduce-motion"))) return 40;
+#else
+    for (int i=1; i<argc; ++i)
+        if (!std::strcmp(argv[i],"--check-migrate-connections")) return 40;
+#endif
 #ifdef HOME_PROJECT_CHECK
     // The dedicated fixture binary must never open a real profile.
     if ((argc!=5 && argc!=6) || std::strcmp(argv[1],"--check-home-navigation") ||

@@ -163,6 +163,20 @@ if(HOME_PROJECT_CHECK)
   target_compile_definitions(crux-home PRIVATE
     HOME_PROJECT_CHECK="${CMAKE_CURRENT_SOURCE_DIR}/tests/project-provider.cjs")
 endif()
+option(HOME_MIGRATE_CHECK "Build only the isolated TV sign-in test" OFF)
+if(HOME_MIGRATE_CHECK)
+  if(NOT HOME_DEVICE OR NOT HOME_SERVICE OR HOME_PROJECT_CHECK OR
+     NOT HOME_ONEDRIVE_CLIENT_ID STREQUAL "" OR NOT HOME_DROPBOX_APP_KEY STREQUAL "" OR
+     NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/migrate-provider.cjs" OR
+     NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/home-runtime/dropbox-fixture.cjs" OR
+     NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/home-runtime/onedrive-fixture.cjs")
+    message(FATAL_ERROR "Migrate checks require local TV test sources and an unregistered service")
+  endif()
+  target_compile_definitions(crux-home PRIVATE
+    HOME_DROPBOX_APP_KEY="synthetic-public-key"
+    HOME_ONEDRIVE_CLIENT_ID="00000000-0000-0000-0000-000000000001"
+    HOME_MIGRATE_CHECK="${CMAKE_CURRENT_SOURCE_DIR}/tests/migrate-provider.cjs")
+endif()
 set(HOME_GARDEN_TRIAL "" CACHE PATH "Isolated directory from tests/seed-garden.cjs")
 if(HOME_GARDEN_TRIAL)
   if(NOT HOME_SERVICE OR HOME_DEVICE OR NOT HOME_GARDEN_TRIAL MATCHES "/Garden-Trial-[a-zA-Z0-9]+$"
