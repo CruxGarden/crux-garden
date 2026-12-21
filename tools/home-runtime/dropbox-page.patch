@@ -1,6 +1,6 @@
 --- a/graph-runtime.js
 +++ b/graph-runtime.js
-@@ -817,6 +817,106 @@
+@@ -817,6 +817,110 @@
              .prepare('SELECT key, value FROM settings ORDER BY key')
              .all().filter((row) => !(0, installation_settings_1.isCredentialSetting)(row.key))));
      }
@@ -40,7 +40,7 @@
 +    }
 +    // Migrate publishes the path history and cursor in one owned transaction.
 +    // Keep the private review index and outstanding exports out of listSettings.
-+    commitCloudPage(key, previous, cursor, links, outcomes, receipt) {
++    commitCloudPage(key, previous, cursor, links, outcomes, checkSession, receipt) {
 +        const hash = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 +        if (typeof key !== 'string' || !/^files:(?:dropbox|drive|onedrive):1:[0-9a-f]{64}$/.test(key) ||
 +            typeof cursor !== 'string' || !cursor || cursor.length > 8192 ||
@@ -55,9 +55,12 @@
 +        const captured = structuredClone(links), events = structuredClone(outcomes);
 +        const transfer = structuredClone(receipt);
 +        return this.enqueue(() => this.withConnection(connection => connection.transaction(() => {
++            // The owner may have waited for the queue or the SQLite writer lock.
++            checkSession();
 +            const last = connection.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? null;
 +            if (last === cursor) {
 +                this.recordTransfer(connection, transfer);
++                checkSession();
 +                return;
 +            }
 +            if (last !== previous) throw new Error('Another cloud check completed. Review the page again.');
@@ -102,6 +105,7 @@
 +            }
 +            connection.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, cursor);
 +            this.recordTransfer(connection, transfer);
++            checkSession();
 +        }).immediate()));
 +    }
      putSetting(key, value) {

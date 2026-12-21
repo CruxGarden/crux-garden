@@ -1,6 +1,15 @@
 --- a/graph-runtime.js
 +++ b/graph-runtime.js
-@@ -640,8 +640,10 @@
+@@ -627,7 +627,7 @@
+             throw new Error('Use a Task identity, archive state and valid revision');
+         await this.executeChanged(({ workingCopy }) => workingCopy.setArchived(id, archived, revision), (cruxId) => ({ entity: 'working-copy', id, cruxId, fields: ['phase'] }));
+     }
+-    async createCrux(input, prepareFolder, store) {
++    async createCrux(input, prepareFolder, store, checkSession) {
+         const { initialFiles, ...metadata } = input;
+         const captured = (0, crux_create_1.captureCruxCreate)(metadata);
+         const content = initialFiles === undefined
+@@ -640,9 +640,12 @@
          if (content && !store)
              throw new Error('Initial files require the API content store');
          const capturedStore = store
@@ -10,8 +19,18 @@
 +        if (content && !content.files.length && capturedStore?.chunks)
 +            await require("./file-manifest").prepareStreams(capturedStore, content.edits);
          return this.executeChanged(async ({ lifecycle, garden, fileContent }) => {
++            checkSession?.();
              const { gardenId, ...details } = captured;
              const id = await lifecycle.create(details, prepareFolder);
+             if (content)
+@@ -654,6 +657,7 @@
+                     authorId: details.authorId,
+                     homeId: details.homeId,
+                 });
++            checkSession?.();
+             return id;
+         }, (id) => ({ entity: 'crux-lifecycle', operation: 'create', id }));
+     }
 --- a/file-manifest.js
 +++ b/file-manifest.js
 @@ -4,6 +4,31 @@

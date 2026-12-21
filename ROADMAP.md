@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Finishing an import.** Home rechecks account access before saving each cloud file and the final receipt. The [installed TV check on Mac](apps/home-desktop/README.md#check-tv-sign-in-offline) resumed a simulated Dropbox import after sign-in expired and kept all 40 files without downloading them again. Both [image checks](os/poc/check-image) now require proof of offline imports, expiry privacy, the low storage Resume control, keeping completed copies and transfer history. Both Fedora targets and real provider sign-in still need testing.
+
 **December 21 · Cloud chat on TV.** Back now stops a reply, cancels a sharing request or clears an unfinished project key. A stalled provider cannot keep Gyro waiting after access expires. The installed Mac trial passed with simulated providers. The OS still needs both Fedora builds and real hardware tests.
 
 **December 21 · Local AI setup.** The TV remote can now open setup and retry after an interruption. The installed Mac test recovered a complete simulated model offline and reopened the named chat. Both Fedora builds and a real model still need testing before an installer is ready.
@@ -768,6 +770,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Wake during an import.** With a registered test device, let the account expire as the last file finishes. Confirm that review names disappear, Resume is unavailable and no completed receipt appears. Restart offline, open a saved file and check that a different account cannot finish the transfer. Reconnect the original account and choose Resume. Check for one new receipt and no duplicate files after a second scan.
 
 **Project access on the TV.** Use [the remote](apps/home-desktop/README.md#connect-gyro-to-openai) to enter setup and leave without sending a key. Repeat with AI Off and confirm Back still returns Home. With an approved device project, stop a reply and let a second reply expire. Confirm a fresh connection starts blank, the saved chat ends at its last complete answer and history requires approval before sending. Both image checks require the remote setup result. Actual sign-in and billing checks require a separate authorized trial.
 

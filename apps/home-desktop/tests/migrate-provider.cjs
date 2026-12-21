@@ -58,7 +58,10 @@ async function dropboxRequest(url, options) {
       const samples = Array.from({ length: 40 }, (_, n) =>
         dropbox.file('sample' + n, 'Sample-' + n + '.txt', 'Leaf ' + n),
       );
-      dropbox.page('fixture-batch', samples);
+      dropbox.page(
+        fs.existsSync(proof('awake')) ? 'fixture-rescan' : 'fixture-batch',
+        samples,
+      );
     } else dropbox.page('fixture-replay', [brook]);
   }
   const result = await dropbox.config.request(url, {
@@ -75,6 +78,26 @@ async function dropboxRequest(url, options) {
 // Only counts leave this fixture. The disposable profile survives an
 // owner restart. Any provider access after disconnect fails the check.
 const proof = (provider) => path.join(process.argv[2], 'fixture-' + provider);
+// Simulate a device waking from sleep at the last checkpoint. Only the
+// disposable owner clock jumps. Its real expiry timer hasn't fired yet.
+const clock = Date.now;
+let elapsed = 0;
+Date.now = () => clock() + elapsed;
+const write = process.stdout.write;
+process.stdout.write = function (line, ...args) {
+  if (
+    typeof line === 'string' &&
+    line.startsWith('{"done":') &&
+    fs.existsSync(proof('sleep'))
+  ) {
+    const { done, total } = JSON.parse(line);
+    if (done === total) {
+      fs.renameSync(proof('sleep'), proof('awake'));
+      elapsed = 5 * 60 * 60 * 1000;
+    }
+  }
+  return write.call(this, line, ...args);
+};
 const offline = path.join(process.argv[2], 'fixture-offline');
 if (fs.existsSync(offline)) fs.appendFileSync(offline, 'R');
 // Interrupt each provider once. On OneDrive recovery the first login

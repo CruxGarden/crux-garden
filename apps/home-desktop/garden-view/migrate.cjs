@@ -1429,6 +1429,7 @@ async function finishCloud(db, scope, dir, job, checkSession, candidates) {
     job.cloud,
     ...inventory,
     receipt(scope, job, false, candidates),
+    checkSession,
   );
   cleanupSettled(dir, job);
   // Empty reviews skip the normal handoff to a resumable checkpoint.
@@ -1816,8 +1817,14 @@ async function transfer({
           await checkFolder(db, scope, root, job.destination, parent);
           if (!automatic.valid()) return false;
         }
+        if (signal?.aborted) return false;
         if (job.cloud) checkSession();
-        await db.createCrux(input, undefined, sourceStore);
+        await db.createCrux(
+          input,
+          undefined,
+          sourceStore,
+          job.cloud ? checkSession : undefined,
+        );
       }
       if (file) {
         await verifyStored(db, store, entry, service);
@@ -1846,6 +1853,7 @@ async function transfer({
   // those same IDs before writing the same receipt and clearing the job.
   Object.assign(job, counts);
   const candidates = await review?.finish();
+  if (signal?.aborted) return false;
   if (job.cloud)
     await finishCloud(db, scope, dir, job, checkSession, candidates);
   else {

@@ -237,6 +237,9 @@ async function connectDropbox({
   setupSignal = undefined;
   return {
     get closed() {
+      // A TV can wake before the expiry timer runs. Retire that grant
+      // permanently, even if the clock is subsequently set back.
+      if (!closed.aborted && !refresh && now() >= expires) close();
       return closed.aborted;
     },
     get expiresAt() {

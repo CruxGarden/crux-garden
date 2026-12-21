@@ -12,11 +12,11 @@ const {
 } = require('../../../tools/home-runtime/drive-fixture.cjs');
 const api = resolve(process.env.FILES_API || '../api/build/local-runtime');
 
-async function open(dir, drive) {
+async function open(dir, drive, progress, signal) {
   const owner = await openFiles(
     api,
     dir,
-    undefined,
+    progress,
     undefined,
     false,
     undefined,
@@ -26,14 +26,17 @@ async function open(dir, drive) {
   );
   const root = (await owner.request({ op: 'read' })).rows[0].id;
   const send = (op, value, id = root) =>
-    owner.request({
-      op,
-      id,
-      value,
-      revision: owner.currentRevision(),
-      windowed: true,
-      contentOnly: op === 'preview',
-    });
+    owner.request(
+      {
+        op,
+        id,
+        value,
+        revision: owner.currentRevision(),
+        windowed: true,
+        contentOnly: op === 'preview',
+      },
+      signal,
+    );
   return { send, close: owner.close };
 }
 
@@ -166,9 +169,9 @@ function profile(t) {
     await owner?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  const reopen = async (client) => {
+  const reopen = async (client, progress, signal) => {
     await owner?.close();
-    owner = await open(dir, client);
+    owner = await open(dir, client, progress, signal);
     return owner.send;
   };
   return { dir, reopen };
@@ -235,6 +238,121 @@ if (process.argv[2] === '--interrupt') {
     } finally {
       db.close();
     }
+  }
+
+  test('an expired download stops reading and discards its partial copy', async (t) => {
+    const { dir, reopen } = profile(t);
+    const drive = twoOriginals();
+    const send = await reopen(drive.client);
+    const { migration: job } = await send('inspect', { folder: 'drive' });
+    let chunks = 0;
+    const read = drive.client.read;
+    drive.client.read = async (...args) => {
+      const reply = await read(...args);
+      const [bytes] = reply.body;
+      reply.body = (async function* () {
+        for (const byte of bytes) {
+          if (++chunks === 2) drive.client.closed = true;
+          yield Buffer.from([byte]);
+        }
+      })();
+      return reply;
+    };
+    const paused = await send('migrate', {
+      approve: job.cloud.review,
+      downloadBytes: job.bytes,
+    });
+    assert.ok(paused.error);
+    assert.equal(chunks, 2);
+    assert.equal(paused.migration.verified, 0);
+    assert.deepEqual(paused.migration.names, []);
+    const stage = join(dir, 'staging', job.cloud.review);
+    assert.equal(fs.existsSync(join(stage, 'download.partial')), false);
+    assert.equal(cursorCount(dir), 0);
+  });
+
+  for (const boundary of [
+    'createCrux',
+    'commitCloudPage',
+    'recordTransfer',
+    'SQLITE_FULL',
+    'pause',
+  ]) {
+    test('final copy stays resumable at ' + boundary, async (t) => {
+      const { dir, reopen } = profile(t);
+      const drive = twoOriginals();
+      const controller = new AbortController();
+      const send = await reopen(
+        drive.client,
+        (done, total) => {
+          if (boundary === 'pause' && done === total) controller.abort();
+        },
+        controller.signal,
+      );
+      const { migration: job } = await send('inspect', { folder: 'drive' });
+      if (boundary !== 'pause') {
+        const runtime = require(api).LocalGraphRuntime.prototype;
+        const method = boundary === 'SQLITE_FULL' ? 'recordTransfer' : boundary;
+        const run = runtime[method];
+        let calls = 0;
+        t.mock.method(runtime, method, function (...args) {
+          if (method === 'recordTransfer') {
+            // Fail after writing the receipt but before SQLite commits.
+            const result = run.apply(this, args);
+            if (boundary === 'SQLITE_FULL') throw full('SQLITE_FULL');
+            drive.client.closed = true;
+            return result;
+          }
+          if (
+            boundary === 'commitCloudPage' ||
+            (args[0].initialFiles && ++calls === 2)
+          )
+            drive.client.closed = true;
+          return run.apply(this, args);
+        });
+      }
+      const stopped = await send('migrate', {
+        approve: job.cloud.review,
+        downloadBytes: job.bytes,
+      });
+      t.mock.restoreAll();
+      if (boundary === 'SQLITE_FULL') assert.match(stopped.error, /space/i);
+      const count = boundary === 'createCrux' ? 1 : 2;
+      assert.equal(stopped.migration?.verified, count, stopped.error);
+      const offline = await reopen();
+      const { migration, rows } = await offline('read');
+      assert.deepEqual(migration.names, []);
+      assert.equal(migration.cloud.review, undefined);
+      const imported = (r) => /^(River|Wave) \[/.test(r.title);
+      const ids = rows.filter(imported).map((r) => r.id);
+      assert.equal(ids.length, count);
+      assert.equal(cursorCount(dir), 0);
+      assert.equal((await offline('transferHistory', { index: 0 })).total, 0);
+      const other = twoOriginals();
+      other.client.identity = 'drive:other:home_root';
+      const blocked = await reopen(other.client);
+      assert.ok((await blocked('migrate')).error);
+      assert.deepEqual(other.reads, []);
+      const retry = twoOriginals();
+      const again = await reopen(retry.client);
+      const result = await again('migrate');
+      assert.ifError(result.error);
+      assert.equal(result.migration, null);
+      assert.equal(cursorCount(dir), 1);
+      const history = await again('transferHistory', { index: 0 });
+      assert.equal(history.total, 1);
+      assert.equal(history.receipt.verified, 2);
+      const copies = (await again('read')).rows.filter(imported);
+      assert.equal(copies.length, 2);
+      for (const id of ids) assert.ok(copies.some((r) => r.id === id));
+      retry.pages.length = 0;
+      retry.pages.push(retry.delta(...retry.records.values()));
+      const rescan = await again('inspect', { folder: 'drive' });
+      assert.ifError(rescan.error);
+      assert.equal(rescan.migration.incoming.unchanged, 2);
+      assert.equal(rescan.migration.count, 0);
+      assert.deepEqual(retry.reads, []);
+    });
   }
 
   test('an interrupted review skips replacements and links, then retires only its original folder', async (t) => {

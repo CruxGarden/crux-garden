@@ -2012,11 +2012,15 @@ async function openFiles(
             );
             // A cached page can outlive its grant. Bind this run to the
             // exact session checked above, even on a same-account reconnect.
-            checkSession = () =>
+            checkSession = () => {
+              // A pause during approval must still save the initial Resume
+              // checkpoint. Empty pages go straight to final publication.
+              if (pending || !job.count) signal?.throwIfAborted();
               requireOk(
                 client === reviewClient(job) && reviewStatus(job, client),
                 'Reconnect the original ' + name + ' account.',
               );
+            };
             if (!pending)
               requireOk(
                 msg.value?.approve === job.job &&

@@ -215,14 +215,36 @@
         if (!qr || !input || !openWatch() || !wait(readyDialog) || !begin("test-auth-code") ||
             !migrationButton("dropboxSubmit") || !wait([&]{return dropboxState("connected");}) ||
             !rescan() || !wait(reviewReady)) return 204;
+        QFile sleepMarker(profile.filePath("fixture-sleep"));
+        if (!sleepMarker.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return 209;
+        sleepMarker.close();
         if (job().property("count").toInt()!=count-initial.size() ||
             job().property("incoming").property("unchanged").toInt()!=initial.size() ||
-            !migrationButton("confirmMigration") || !wait([&]{return watchClosed() && job().isNull() &&
-                !ui.property("importing").toBool();})) return 205;
+            !migrationButton("confirmMigration") || !wait([&]{return dropboxState("failed") &&
+                ui.property("reviewLocked").toBool() && !ui.property("importing").toBool();})) return 205;
+        const auto lockedBatch=[&]{
+            const auto cloud=job().property("cloud");
+            return job().property("verified").toInt()==count-initial.size() &&
+                ui.property("reviewLocked").toBool() && job().property("names").property("length").toInt()==0 &&
+                !cloud.property("review").isString() && !cloud.property("issue").isObject() &&
+                !migrationButton("confirmMigration");
+        };
+        if (sleepMarker.exists() || !lockedBatch()) return 210;
         const auto restored=copies();
         if (restored.size()!=count || batch.size()!=2*count-initial.size()) return 206;
         for (auto it=initial.cbegin();it!=initial.cend();++it)
             if (restored.value(it.key())!=it.value()) return 207;
+        const auto completed=[&]{return watchClosed() && job().isNull() && !ui.property("importing").toBool();};
+        // Let the last local rows finish rendering before retiring the pane.
+        if (!wait([&]{return !engine.incubationController() ||
+                             !engine.incubationController()->incubatingObjectCount();})) return 213;
+        if (!restartFiles() || !wait(readyDialog) || !lockedBatch() || copies()!=restored ||
+            !reconnect({}) || !wait(reviewReady) || !migrationButton("confirmMigration") || !wait(completed)) return 211;
+        if (!openWatch() || !wait(readyDialog) || !rescan() || !wait(reviewReady) ||
+            job().property("count").toInt()!=0 || job().property("incoming").property("unchanged").toInt()!=count ||
+            !migrationButton("confirmMigration") || !wait(completed) || copies()!=restored ||
+            batch.size()!=2*count-initial.size()) return 212;
+        qInfo()<<"Expired Dropbox grant locked the last checkpoint and Resume and rescan kept all 40 IDs";
         if (!openWatch() || !wait(readyDialog)) return 208;
         qInfo()<<"Fresh Dropbox review copied only the missing files and preserved the original IDs";
         if (!pressDropbox("Disconnect Dropbox") || !wait([&]{return dropboxState("available");})) return 147;

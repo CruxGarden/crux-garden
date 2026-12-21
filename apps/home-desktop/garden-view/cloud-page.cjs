@@ -142,7 +142,7 @@ async function download(
         if (file.exportMime) expected = result.size;
       }
       for await (const chunk of stream) {
-        signal?.throwIfAborted();
+        active();
         if (!(chunk instanceof Uint8Array)) invalid();
         total += chunk.length;
         if (total > file.size) {
@@ -154,7 +154,10 @@ async function download(
         checksum?.update(chunk);
         sha.update(chunk);
         if (!reuse) await handle.writeFile(chunk);
-        if (service) await service();
+        if (service) {
+          await service();
+          active();
+        }
       }
       if (
         (expected !== undefined && total !== expected) ||
@@ -273,7 +276,15 @@ async function pathHistory(db, scope, source, provider, items) {
     },
   };
 }
-async function finish(db, scope, checkpoint, links, outcomes, receipt) {
+async function finish(
+  db,
+  scope,
+  checkpoint,
+  links,
+  outcomes,
+  receipt,
+  checkSession,
+) {
   const { source, previous, cursor, blocked } = checkpoint;
   if (outcomes.filter((item) => item.kind === 'defer').length !== blocked)
     invalid();
@@ -283,6 +294,7 @@ async function finish(db, scope, checkpoint, links, outcomes, receipt) {
     cursor,
     links,
     outcomes,
+    checkSession,
     receipt,
   );
 }

@@ -228,6 +228,24 @@ test('expiry and cancellation defeat late exchanges and never replace a second a
   assert.equal(calls.length, 2);
 });
 
+test('a sleeping TV cannot use a Dropbox grant before its expiry timer runs', async (t) => {
+  let now = 1000;
+  const { session, calls } = fixture(undefined, { now: () => now });
+  t.after(() => session.disconnect());
+  await session.begin();
+  session.submit(code, session.prompt.attempt);
+  await tick();
+  const client = session.client;
+  now = client.expiresAt - 1;
+  assert.equal(session.state, 'connected');
+  now++;
+  assert.ok(client.closed);
+  now--;
+  assert.equal(session.client, undefined);
+  assert.equal(session.state, 'failed');
+  assert.equal(calls.length, 2);
+});
+
 test('desktop exchange retains the registered callback', async () => {
   const redirect = 'http://127.0.0.1:53683/callback/dropbox';
   const calls = [];

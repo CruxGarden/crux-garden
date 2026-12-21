@@ -661,6 +661,8 @@ A downloaded folder does not sign in or watch an account. For **Choose split exp
 
 If a connected account signs out or expires, Home hides private review details and closes **Pending exports**. A copy can pause even after every file has downloaded.
 
+If the progress bar filled just before sign-in ended, the last step may still be pending. Look for the completed transfer in **Transfer history**. If Home offers **Resume**, use it to check the saved files and finish the transfer.
+
 - Choose **Resume later** to leave Files without losing progress. Reopen Files or Migrate when you’re ready. Sign back into the original account and folder, then choose **Resume**.
 - To end the import offline, choose **Keep completed copies** and confirm **Stop import**. Open **Transfer history** to see how many remain. **Check local copies** reads the originals already in your Library. Keep your source if any are unreadable. The next review skips unchanged files.
 
@@ -745,6 +747,12 @@ copies are verified. With the provider offline, the test presses Back,
 Down and OK to stop. It checks the receipt for private details, verifies the local
 copies, then reconnects and reviews the same batch. Only the missing files
 should download. Each earlier copy must keep its original ID.
+
+After the last file is saved, the test advances the service clock by five
+hours. The expired Dropbox session must hide names and disable Resume before
+the service saves a receipt. After a restart, reconnect and choose Resume.
+The next review must count 40 unchanged files, with the same IDs and no
+additional downloads.
 
 ### Migrate on desktop
 

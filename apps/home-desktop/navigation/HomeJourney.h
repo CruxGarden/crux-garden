@@ -15,6 +15,7 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QPointer>
+#include <QQmlIncubator>
 #include <QQuickItem>
 #include <QThread>
 #include <QWheelEvent>
