@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · PDF controls.** On installed Mac builds, simulated remote keys turned pages, zoomed, scrolled and returned to Files or Gyro. Revoking access blocked a pending page. Both Fedora checks now require these results. No installer has been generated.
+
 **December 21 · Files with the same name.** The installed Mac device build passed [offline selection, tagging and Undo](os/poc/README.md#choose-the-right-file-with-gyro) after restarting Home. A remote can choose the right folder through Gyro or Atlas. Both image recipes now require this check. Fedora and physical remote tests remain open.
 
 **December 21 · Documents.** Files and Gyro now share [remote scrolling and Back](apps/home-desktop/README.md#reading-imported-documents). Installed Mac builds passed the offline text checks. Both Fedora image checks now require those results. No new installer has been made.
@@ -754,6 +756,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Offline PDFs.** [Files and Gyro](apps/home-desktop/README.md#reading-imported-documents) passed the two-page remote test on Mac with the source removed. Repeat on both Fedora architectures and a real remote. Check that holding Back leaves the reader open and a fresh press returns to the same folder or conversation.
 
 **Reading imported documents.** On each target, open the [document samples](os/poc/README.md#qualify-the-document-reader) offline. Confirm Up, Down and Back on the remote, including a damaged file. Open a second file and check that it starts at the top without the previous text. Remove access from a second client while a file is open. The reader should close and any pending reply must stay private. Repeat from Gyro and confirm the same conversation remains open.
 

@@ -21,6 +21,7 @@
 #include <QVector4D>
 #include "GardenNavigation.h"
 #include "MediaCheck.h"
+#include "DocumentCheck.h"
 #ifdef HOME_DEVICE
 #include "../tests/ExportVolumesCheck.h"
 #include "../tests/ImportRecoveryCheck.h"
@@ -2157,35 +2158,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         QTemporaryDir sourceFolder;
         const auto path=sourceFolder.filePath("Understory.pdf");
         if (!sourceFolder.isValid()) return 251;
-        {
-            QPdfWriter pdf(path);
-            pdf.setPageSize(QPageSize(QPageSize::A5));
-            pdf.setResolution(120);
-            QPainter art(&pdf);
-            if (!art.isActive()) return 251;
-            for (int i=0;i<2;++i) {
-                if (i && !pdf.newPage()) return 251;
-                art.setWindow(0,0,600,860);
-                art.fillRect(0,0,600,860,QColor("#f4f5ec"));
-                art.setPen(QColor("#264c41"));
-                art.setFont(QFont("Outfit",14));
-                art.drawText(46,83,QString("FIELD NOTES     0%1").arg(i+1));
-                art.setFont(QFont("Outfit",33));
-                art.drawText(44,161,i?"After the rain":"Understory");
-                art.fillRect(46,217,508,372,QColor(i?"#283e4b":"#153c36"));
-                art.setPen(QPen(QColor(i?"#a3c4dc":"#a6d7ac"),1));
-                for (int j=0;j<48;++j) {
-                    QPainterPath curve;
-                    curve.moveTo(52,525-3*j);
-                    curve.cubicTo(228,496-6*j,342,181+6*j,548,335+3*j);
-                    art.drawPath(curve);
-                }
-                art.setPen(QColor("#264c41"));
-                art.setFont(QFont("Outfit",15));
-                art.drawText(QRect(46,630,508,175),Qt::TextWordWrap,
-                    i?"The new leaves hold the last drops of rain.":"At first light, a pale green seam appears along the edge of each leaf.");
-            }
-        }
+        if (!DocumentCheck::write(path)) return 251;
         auto urls=engine.newArray(1);
         urls.setProperty(0,QUrl::fromLocalFile(path).toString());
         auto request=engine.newObject();
@@ -2201,33 +2174,15 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         }
         if (fileId.isEmpty()) {qWarning()<<"Missing PDF in Files";return 252;}
         ui.property("openDestination").callWithInstance(ui,{fileId});
-        const auto rendered=[&](int n) {
-            auto *reader=window->findChild<QObject *>("homeDocument");
-            auto *image=window->findChild<QObject *>("documentImage");
-            return reader && reader->property("pages").toInt()==2 &&
-                reader->property("page").toInt()==n && image && image->property("status").toInt()==1;
-        };
-        if (!wait([&]{return rendered(1);})) {
-            qWarning()<<"PDF reader failed"<<manager->property("notice")<<manager->property("previewText");
+        QString token;
+        if (!DocumentCheck::read(window,wait,key,capture,token)) {
+            qWarning()<<"PDF remote check failed in Files";
             capture("DocumentError.png",1);
             return 253;
         }
-        const auto token=window->findChild<QObject *>("homeDocument")->property("token").toString();
-        const auto clickPage=[&](const char *name){
-            auto *item=window->findChild<QQuickItem *>(QString::fromLatin1(name));
-            return item && item->isVisible() && item->isEnabled() && QMetaObject::invokeMethod(item,"click");
-        };
-        capture("DocumentReader.png",28);
-        if (!clickPage("documentNext") || !wait([&]{return rendered(2);}) ||
-            !clickPage("documentFit") || !wait([&]{
-                auto *scroll=window->findChild<QQuickItem *>("documentScroll");
-                return scroll && scroll->property("contentHeight").toReal()>scroll->height();
-            })) return 254;
-        capture("DocumentWidth.png",12);
-        if (!clickPage("documentPrev") || !wait([&]{return rendered(1);}) ||
-            !clickPage("documentBack") || !wait([&]{return !pane->property("expanded").toBool();}) ||
-            pane->property("currentId").toString()!=fileId || token.isEmpty() ||
-            files.documentPage(token,1,1200)) return 255;
+        if (!wait([&]{return !pane->property("expanded").toBool();}) ||
+            pane->property("currentId").toString()!=fileId || files.documentPage(token,1,1200)) return 255;
+        observed.insert("document-remote",true);
         observed.insert("document-reader",true);
 #include "../tests/TextReaderCheck.inc"
     }

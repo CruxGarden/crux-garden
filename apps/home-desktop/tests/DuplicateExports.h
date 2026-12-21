@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../garden-view/FileSession.h"
+#include "../navigation/DocumentCheck.h"
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -32,6 +33,9 @@ static bool prepareDuplicateExports(const QTemporaryDir &profile) {
             if (!QDir().mkpath(QFileInfo(file).absolutePath()) || !file.open(QIODevice::WriteOnly) ||
                 file.write(bytes) != bytes.size() || !file.flush()) return false;
         }
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+        if (branch=="Hill" && !DocumentCheck::write(root+"/Work/Understory.pdf")) return false;
+#endif
         const QVariantMap review{{"folder", branch == "Hill" ? "onedrive-export" : "dropbox-export"},
                                  {"urls", QStringList{QUrl::fromLocalFile(root).toString()}}};
         for (const auto op : {"inspect", "migrate"}) {

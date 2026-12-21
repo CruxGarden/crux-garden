@@ -80,6 +80,37 @@ const auto verifyCopies = [&](bool tagged) {
     if (copies.isEmpty()) copies=current;
     return current.size()==2 && current==copies;
 };
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+{
+    // Revoke between sending the second page request and processing its
+    // reply. A new reader on the same worker must only see its own pages.
+    if (!verifyCopies(false) || !search("Understory") || !focused("gyroFileOpen0")) return 230;
+    remoteKey(Qt::Key_Select);
+    if (!finished() || !wait([&]{return focused("documentBack");})) return 230;
+    auto *document=window->findChild<QQuickItem *>("homeDocument");
+    if (!document || !wait([&]{return document->property("pages").toInt()==2;}) ||
+        !changeAccess("search") || !focused("documentBack")) return 230;
+    const auto retired=document->property("token").toString();
+    bool leaked=false;
+    QObject observer;
+    QObject::connect(&files,&FileSession::documentReady,&observer,
+        [&](const QString &token,int,const QVariantMap &){ if (token==retired) leaked=true; });
+    remoteKey(Qt::Key_Right);
+    if (retired.isEmpty() || !document->property("busy").toBool() ||
+        document->property("page").toInt()!=2 || !changeAccess("off") ||
+        !backToChat() || files.documentPage(retired,1,1200) || !changeAccess("drafts")) return 231;
+    if (!search("Understory") || !focused("gyroFileOpen0")) return 232;
+    remoteKey(Qt::Key_Select);
+    QString reopened;
+    if (!finished() || !DocumentCheck::read(window,wait,remoteKey,capture,reopened) ||
+        !backToChat() || files.documentPage(reopened,1,1200) || retired==reopened || leaked) {
+        qWarning()<<"PDF remote check failed in Gyro";
+        return 232;
+    }
+    qInfo()<<"Gyro blocked a revoked PDF page and reopened the original after restart";
+    std::puts("gyro-offline-pdf-v1");
+}
+#endif
 const auto showChoices = [&](const QString &command) {
     return submit(command) && wait([&]{
         return dialog->property("opened").toBool() && focused("gyroActionChoice0") &&

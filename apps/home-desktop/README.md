@@ -441,7 +441,7 @@ Do not enable background listening.
 
 After Migrate copies an original, select it in **Files** and choose **Open**. Reading works offline with AI off. **Back** returns to the selection. No edits are made to the original. If the preview is incomplete or unavailable, choose **Export copy** to use another reader.
 
-- **PDF on macOS and Fedora.** Read one page at a time with **Previous** and **Next**. Choose **Fit width** to enlarge and scroll, then **Fit page** to see the whole page. Encrypted files, extreme page shapes and files over 32 MiB are unsupported. Windows PDF viewing is pending.
+- **PDF on macOS and Fedora.** Use **Left** and **Right** to change pages. Press **Down** to fit the page to the width of the screen, then **Down** or **Up** to scroll. Press **Up** at the top to see the whole page again. **Back** returns to the selected file or Gyro conversation. Encrypted files, extreme page shapes and files over 32 MiB are unsupported. Windows PDF viewing is pending.
 - **Word, Excel and PowerPoint** (.docx, .xlsx, .pptx) and **OpenDocument** (.odt, .ods, .odp). The preview extracts readable text and saved cell values. Layout, images, charts and recalculation are outside its scope. Old .doc, .xls and .ppt files need another reader. The limit is 8 MiB per package with additional limits on expanded content. Long previews are marked as shortened.
 - **Plain text, Markdown, CSV and source code.** Read UTF-8 files up to 128 KiB as plain text.
 

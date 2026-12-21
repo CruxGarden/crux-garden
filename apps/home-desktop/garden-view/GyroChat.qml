@@ -1019,7 +1019,8 @@ Item {
         id:search
         objectName:"gyroFileSearch"
         parent:chat.parent
-        width:Math.min(parent.width-24,chat.reader ? 888 : 500)
+        readonly property real readerWidth:Math.min(parent.width-24,888)
+        width:chat.reader ? readerWidth : Math.min(parent.width-24,500)
         height:Math.min(parent.height-24,chat.reader ? 492 : 410)
         function focusResult(index) {
             if (!visible || chat.reader || chat.busy) return
@@ -1154,6 +1155,7 @@ Item {
             id:pageReader
             HomeDocument {
                 session:fileSession; media:chat.reader?.media ?? null
+                targetWidth:search.readerWidth
                 title:chat.reader?.title ?? ""
                 mood:({ink:chat.host.ink,secondary:chat.host.mint,family:outfitFamily,type:chat.host.sky})
                 finishColors:chat.host.finishColors

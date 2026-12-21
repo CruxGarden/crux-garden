@@ -584,8 +584,8 @@ public:
         });
         job.start();
         result->setFuture(job.future());
-        pageWorkers.start([slot=reader->slot,suffix=reader->suffix,page,width,job=std::move(job)]() mutable {
-            job.addResult(DocumentPage::load(slot->filePath("original"),suffix,page,width));
+        pageWorkers.start([slot=std::weak_ptr(reader->slot),suffix=reader->suffix,page,width,job=std::move(job)]() mutable {
+            job.addResult(DocumentPage::load(slot,suffix,page,width));
             job.finish();
         });
         return true;

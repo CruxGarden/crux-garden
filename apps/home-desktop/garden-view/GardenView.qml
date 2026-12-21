@@ -1252,6 +1252,7 @@ Rectangle {
                 id:pageReader
                 HomeDocument {
                     session:fileSession; media:files.previewMedia
+                    targetWidth:reader.width
                     title:win.rows[win.current]?.title ?? ""
                     mood:win.mood; finishColors:win.finishColors
                     onBackRequested:win.showCrux(false)

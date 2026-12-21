@@ -16,6 +16,7 @@ MICROSOFT = 'abcd1234-5678-90AB-cdef-1234567890ab'
 MEDIA_REPORT = {
     'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav', 'Current.webm'],
     'document-reader': True,
+    'document-remote': True,
     'text-readers': ['Field.docx', 'Damaged.docx', 'Notes.txt', 'Light.js',
                      'Water.xlsx', 'Sky.pptx', 'Sprout.odt', 'Sprout.ods', 'Sprout.odp'],
     'resume-check': True,
@@ -147,9 +148,12 @@ elif [[ " $* " == *" --actions "* ]]; then
 elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
 ''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)
-        marker = 'gyro-offline-copies-v1'
+        copies = 'gyro-offline-copies-v1'
+        pdf = 'gyro-offline-pdf-v1'
+        complete = f'{pdf}\n{copies}'
         for arch in ('amd64', 'arm64'):
-            for report, status, expected in [(marker, 0, 0), (marker, 37, 37), ('', 0, 1), ('old', 0, 1)]:
+            for report, status, expected in [(complete, 0, 0), (complete, 37, 37),
+                                             (copies, 0, 1), (pdf, 0, 1), ('', 0, 1), ('old', 0, 1)]:
                 with self.subTest(arch=arch, report=report, status=status):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                             cwd=self.kit, env={**self.env, 'REPORT': report, 'STATUS': str(status)},
@@ -195,6 +199,7 @@ fi
     def test_incomplete_report_stops_before_startup(self):
         timeout = self.kit / 'timeout'
         for changes in [
+            {'document-remote': False},
             {'text-readers': MEDIA_REPORT['text-readers'][:-1]},
             {'media-reader': ['Pool.png', 'Pool.jpg', 'River.wav', 'Current.webm']},
             {'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav']},

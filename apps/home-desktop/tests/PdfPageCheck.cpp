@@ -1,10 +1,10 @@
-#include "../garden-view/PdfPage.h"
+#include "../garden-view/DocumentPage.h"
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPdfWriter>
 #include <future>
 
-// Standalone, offscreen check. All source bytes are generated in memory.
+// Standalone, offscreen check using a generated document and disposable slot.
 int main(int argc,char **argv) {
     QGuiApplication app(argc,argv);
     QBuffer buffer;
@@ -42,5 +42,19 @@ int main(int argc,char **argv) {
     if (!PdfPage::Detail::pixels(1,50,0,600).isEmpty() ||
         PdfPage::Detail::pixels(4,3,90,600)!=QSize(600,800) ||
         PdfPage::Detail::pixels(1,8,0,2400)!=QSize(480,3840)) return 11;
+    // A queued request must not extend a preview's lifetime. Exercise the
+    // same weak slot handoff as FileSession with deterministic scheduling.
+    auto slot=std::make_shared<QTemporaryDir>();
+    if (!slot->isValid()) return 12;
+    const auto path=slot->filePath("original");
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.flush()) return 13;
+    file.close();
+    if (DocumentPage::load(slot,"pdf",1,600).value("pages").toInt()!=2) return 14;
+    auto queued=std::async(std::launch::deferred,[pending=std::weak_ptr(slot)] {
+        return DocumentPage::load(pending,"pdf",2,600);
+    });
+    slot.reset();
+    if (QFileInfo::exists(path) || !queued.get().isEmpty()) return 15;
     return 0;
 }

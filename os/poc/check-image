@@ -39,7 +39,8 @@ if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.w
         or report.get("offline-receipt-recovery") is not True
         or report.get("interrupted-export-recovery") is not True
         or report.get("photo-review-retry") is not True or report.get("photo-receipt") is not True
-        or report.get("document-reader") is not True or report.get("resume-check") is not True):
+        or report.get("document-reader") is not True or report.get("document-remote") is not True
+        or report.get("resume-check") is not True):
     sys.exit("Home did not verify every offline reader and transfer check")
 ' <<< "$media"
 check_home --check-startup --check-home-navigation --ai-off --silent
@@ -59,5 +60,9 @@ actions=$(timeout 480 podman run --rm --arch "$arch" --network=none --user greet
   --lmstudio --actions --reduce-motion --image-check < "$(dirname "$0")/../../apps/home-desktop/tests/local-chat.py")
 if ! grep -Fxq gyro-offline-copies-v1 <<< "$actions"; then
   echo "Home did not verify Gyro and Atlas after restarting with matching filenames" >&2
+  exit 1
+fi
+if ! grep -Fxq gyro-offline-pdf-v1 <<< "$actions"; then
+  echo "Home did not verify PDF navigation and access removal in Gyro" >&2
   exit 1
 fi

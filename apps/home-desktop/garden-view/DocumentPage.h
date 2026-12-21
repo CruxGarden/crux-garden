@@ -2,6 +2,8 @@
 #include "PdfPage.h"
 #include <QFile>
 #include <QFileInfo>
+#include <QTemporaryDir>
+#include <memory>
 #ifdef Q_OS_UNIX
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -81,10 +83,14 @@ inline QVariantMap still(const QByteArray &bytes,bool webp,int width) {
 }
 #endif
 
-// Only the verified private slot supplies this path. Open without following
-// a replacement symlink, then recheck file type and length on the descriptor.
-inline QVariantMap load(const QString &path,const QString &suffix,int page,int width) {
+// Queued work must not keep a closed preview on disk. Hold the verified
+// slot only until we have its descriptor. Back can then unlink the copy
+// while an in-flight decode finishes, and queued requests skip the read.
+inline QVariantMap load(const std::weak_ptr<QTemporaryDir> &owner,const QString &suffix,int page,int width) {
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+    auto slot=owner.lock();
+    if (!slot || !slot->isValid()) return {};
+    const auto path=slot->filePath("original");
     const bool pdf=suffix=="pdf";
     if (page<1 || width<1 || path.contains(QChar::Null)) return {};
 #ifdef Q_OS_MACOS
@@ -99,18 +105,20 @@ inline QVariantMap load(const QString &path,const QString &suffix,int page,int w
     const int fd=::open(QFile::encodeName(path).constData(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if (fd<0) return {};
     const auto closeFile=qScopeGuard([&]{ ::close(fd); });
+    slot.reset();
+    if (owner.expired()) return {};
     struct stat status{};
     if (::fstat(fd,&status) || !S_ISREG(status.st_mode) || status.st_size!=size) return {};
     QFile file;
     if (!file.open(fd,QIODevice::ReadOnly|QIODevice::Unbuffered)) return {};
     const auto bytes=file.read(size);
-    if (bytes.size()!=size || file.error()!=QFile::NoError || file.size()!=size) return {};
+    if (bytes.size()!=size || file.error()!=QFile::NoError || file.size()!=size || owner.expired()) return {};
     if (pdf) return PdfPage::render(bytes,page,width);
 #ifdef Q_OS_MACOS
     return still(bytes,suffix=="webp",std::min(width,2400));
 #endif
 #else
-    Q_UNUSED(path)
+    Q_UNUSED(owner)
     Q_UNUSED(suffix)
     Q_UNUSED(page)
     Q_UNUSED(width)

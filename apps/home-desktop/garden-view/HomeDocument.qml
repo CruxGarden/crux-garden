@@ -12,6 +12,8 @@ FocusScope {
     required property var mood
     required property var finishColors
     required property string title
+    // Resolve against the final panel width, even during its entrance.
+    property real targetWidth:width
     signal backRequested()
     readonly property int pad:width<600 ? 12 : 20
     readonly property string token:media?.document ?? ""
@@ -23,26 +25,31 @@ FocusScope {
     property bool failed:false
     property bool wide:false
     function go(n) {
-        if (!token || busy || n<1 || (pages && n>pages)) return
+        if (!token || busy || n<1 || n>Math.max(1,pages)) return
         page=n
         failed=false
         canvas.source=""
         scroll.contentY=0
-        busy=session.documentPage(token,n,Math.min(2400,Math.max(1200,Math.round(width*Screen.devicePixelRatio))))
+        busy=session.documentPage(token,n,Math.min(2400,Math.max(1200,Math.round(targetWidth*Screen.devicePixelRatio))))
         failed=!busy
     }
-    onTokenChanged: {
-        if (!ready) return
+    function reset() {
+        scroll.cancelFlick()
+        scroll.contentY=0
         busy=false
+        failed=false
+        wide=false
+        page=1
         pages=0
         canvas.source=""
         go(1)
     }
     property bool ready:false
+    onTokenChanged:if (ready) reset()
     Component.onCompleted: {
         ready=true
         back.forceActiveFocus(Qt.TabFocusReason)
-        go(1)
+        reset()
     }
     Connections {
         target:viewer.session
@@ -64,7 +71,11 @@ FocusScope {
         if (event.modifiers) return
         if (event.key===Qt.Key_Right || event.key===Qt.Key_PageDown) go(page+1)
         else if (event.key===Qt.Key_Left || event.key===Qt.Key_PageUp) go(page-1)
-        else if (event.key===Qt.Key_Back || event.key===Qt.Key_Escape) backRequested()
+        else if (event.key===Qt.Key_Back || event.key===Qt.Key_Escape) {
+            event.accepted=true
+            if (!event.isAutoRepeat) backRequested()
+            return
+        }
         else if (event.key===Qt.Key_Down && !wide && canvas.status===Image.Ready) toggleFit()
         else if (event.key===Qt.Key_Up && wide && scroll.contentY<=0) toggleFit()
         else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) {
