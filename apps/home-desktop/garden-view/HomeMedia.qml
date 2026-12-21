@@ -25,7 +25,7 @@ FocusScope {
             (seconds%60<10?"0":"")+seconds%60
     }
     function seek(delta) {
-        if (player.seekable) player.setPosition(Math.max(0,Math.min(player.duration,player.position+delta)))
+        if (position.enabled) player.setPosition(Math.max(0,Math.min(player.duration,player.position+delta)))
     }
     function toggle() {
         if (playing) player.pause()
@@ -36,8 +36,8 @@ FocusScope {
     Keys.onPressed:event=>handlePlaybackKey(event)
     function handlePlaybackKey(event) {
         if (event.modifiers || photo || failed) return
-        if (event.key===Qt.Key_Left) seek(-10000)
-        else if (event.key===Qt.Key_Right) seek(10000)
+        if (event.key===Qt.Key_Left || event.key===Qt.Key_AudioRewind) seek(-10000)
+        else if (event.key===Qt.Key_Right || event.key===Qt.Key_AudioForward) seek(10000)
         else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
             if (!event.isAutoRepeat) toggle()
         } else if (event.key===Qt.Key_MediaPlay) {
@@ -128,7 +128,7 @@ FocusScope {
         Ink {
             id:elapsed
             anchors.right:parent.right; height:parent.height
-            text:viewer.time(player.position)+(controls.width<380 ? "" : "  /  "+viewer.time(player.duration))
+            text:viewer.time(player.position)+(controls.width<380 ? "" : "  |  "+viewer.time(player.duration))
         }
         C.Slider {
             id:position; objectName:"mediaSeek"
@@ -138,6 +138,9 @@ FocusScope {
             from:0; to:Math.max(1,player.duration); value:player.position
             Keys.onLeftPressed:viewer.seek(-10000)
             Keys.onRightPressed:viewer.seek(10000)
+            Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) viewer.toggle() }
+            Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) viewer.toggle() }
+            Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) viewer.toggle() }
             onMoved:player.setPosition(value)
             KeyNavigation.up:play
             background:Rectangle {

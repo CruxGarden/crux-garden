@@ -32,6 +32,11 @@ const downloads = [
     'Dropbox folder',
     {
       'Journal.txt': Buffer.from('Local notes from Dropbox 🌻'),
+      // Four silent unsigned PCM samples, mono, 8 kHz.
+      'Birdsong.wav': Buffer.from(
+        '524946462800000057415645666d74201000000001000100401f0000401f000001000800646174610400000080808080',
+        'hex',
+      ),
     },
   ],
   [
@@ -216,7 +221,10 @@ test('Atlas and Files recover each disconnected downloaded folder after Home res
         assert.equal(detail.album, null);
       }
     }
-    if (/\.(png|MOV)$/.test(title)) {
+    const kind = { png: 'image', MOV: 'video', wav: 'audio' }[
+      title.split('.').pop()
+    ];
+    if (kind) {
       const slot = fs.mkdtempSync(join(tmpdir(), 'crux-reader-'));
       try {
         const preview = await files('preview', undefined, cruxId, {
@@ -224,10 +232,7 @@ test('Atlas and Files recover each disconnected downloaded folder after Home res
           mediaSlot: basename(slot),
         });
         assert.equal(preview.focus, id);
-        assert.equal(
-          preview.mediaKind,
-          title.endsWith('.png') ? 'image' : 'video',
-        );
+        assert.equal(preview.mediaKind, kind);
         assert.deepEqual(fs.readFileSync(join(slot, 'original')), bytes);
       } finally {
         fs.rmSync(slot, { recursive: true, force: true });
@@ -243,5 +248,50 @@ test('Atlas and Files recover each disconnected downloaded folder after Home res
     const target = join(base, 'saved-' + id);
     await files('export', url(target), cruxId);
     assert.deepEqual(fs.readFileSync(target), bytes);
+  }
+
+  // The same offline copy can be opened privately from Gyro with search
+  // permission alone. Neither file data nor search terms belong in history.
+  await home.close();
+  home = undefined;
+  const streamChat = t.mock.fn();
+  home = await startHome(runtime, profile, {
+    access: () => 'search',
+    localInference: { discoverModels: async () => ['test'], streamChat },
+  });
+  const provider = 'ollama';
+  await home.chat({ op: 'models', provider });
+  const connected = await home.chat({ op: 'connect', provider, model: 'test' });
+  assert.equal(connected.connected, true);
+  const search = await home.chat({
+    op: 'findFiles',
+    query: 'Birdsong',
+    confirm: true,
+  });
+  assert.equal(search.choices.length, 1);
+  const slot = fs.mkdtempSync(join(tmpdir(), 'crux-reader-'));
+  try {
+    const open = {
+      op: 'openFile',
+      token: search.choices[0].token,
+      confirm: true,
+      mediaSlot: basename(slot),
+    };
+    const result = await home.chat(open);
+    assert.ifError(result.error);
+    assert.equal(result.reader.mediaKind, 'audio');
+    assert.equal(result.reader.text, undefined);
+    assert.deepEqual(
+      fs.readFileSync(join(slot, 'original')),
+      copied.find((row) => row.title === 'Birdsong.wav').bytes,
+    );
+    assert.ok((await home.chat(open)).error);
+    assert.equal(streamChat.mock.callCount(), 0);
+    assert.deepEqual(await home.chat({ op: 'history' }), {
+      topics: [],
+      topic: null,
+    });
+  } finally {
+    fs.rmSync(slot, { recursive: true, force: true });
   }
 });

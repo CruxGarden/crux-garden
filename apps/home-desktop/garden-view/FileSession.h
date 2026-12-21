@@ -53,7 +53,7 @@ class FileSession final : public QObject {
         QString suffix;
         void prepare(QVariantMap &request) {
             static const QStringList suffixes={"jpeg","jpg","png","wav","aac","m4a","mp3","flac",
-                                               "opus","mp4","mov","mkv","webm","webp","pdf","heic","heif"};
+                                               "opus","ogg","oga","mp4","mov","mkv","webm","webp","pdf","heic","heif"};
             clear();
             suffix=request.take("mediaSuffix").toString().toLower();
             if (!suffixes.contains(suffix)) return;

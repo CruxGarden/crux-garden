@@ -1,7 +1,9 @@
 // In a private temp directory beside HomeMedia.qml, ControlFrost.qml and
 // the built scene's Palettes.js, generate synthetic originals with
 // ffmpeg -f lavfi -i anullsrc=r=22050:cl=mono:d=16 -f wav original.wav -f adts original.aac -f mp3 original.mp3 -f flac original.flac -f opus original.opus -f ipod original.m4a
+// ffmpeg -i original.wav -c:a libvorbis original.ogg -c:a libopus -f ogg original.oga
 // ffmpeg -f lavfi -i color=s=128x64:rate=10:color=green:d=15 -c:v libx264 -pix_fmt yuv420p -f mp4 original.mp4
+// head -c 32 original.mp4 > truncated.mp4
 // ffmpeg -i original.mp4 -c:v copy -f mov original.mov -c:v copy -f matroska original.mkv -c:v libvpx-vp9 -f webm original.webm -frames:v 1 -c:v png -f image2 original.png -frames:v 1 -c:v mjpeg -f image2 original.jpeg
 // QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input .
 import QtQuick
@@ -97,8 +99,48 @@ Item {
             tryCompare(player, "playbackState", MediaPlayer.StoppedState);
             compare(root.kind, "audio");
         }
+        function test_remoteSeekAndResume() {
+            root.file = "original.wav";
+            root.kind = "audio";
+            const player = findChild(loader.item, "mediaPlayer");
+            player.audioOutput.muted = true;
+            const seek = findChild(loader.item, "mediaSeek");
+            tryCompare(seek, "enabled", true);
+            keyClick(Qt.Key_Down);
+            tryCompare(seek, "activeFocus", true);
+            verify(remoteKey(Qt.Key_AudioForward));
+            tryCompare(player, "position", 10000);
+            verify(remoteKey(Qt.Key_AudioRewind));
+            tryCompare(player, "position", 0);
+            keyClick(Qt.Key_Right);
+            tryCompare(player, "position", 10000);
+            keyClick(Qt.Key_Select);
+            tryCompare(player, "playbackState", MediaPlayer.PlayingState);
+            tryVerify(() => player.position > 10000);
+            keyClick(Qt.Key_Return);
+            tryCompare(player, "playbackState", MediaPlayer.PausedState);
+            verify(seek.activeFocus);
+            keyClick(Qt.Key_Up);
+            tryCompare(findChild(loader.item, "mediaPlay"), "activeFocus", true);
+        }
+        function test_badMovieThenReopen() {
+            root.file = "truncated.mp4";
+            root.kind = "video";
+            tryCompare(loader.item, "failed", true);
+            tryCompare(findChild(loader.item, "mediaBack"), "activeFocus", true);
+            verify(!remoteKey(Qt.Key_MediaPlay));
+            keyClick(Qt.Key_Return);
+            compare(root.kind, "");
+            root.file = "original.mp4";
+            root.kind = "video";
+            const player = findChild(loader.item, "mediaPlayer");
+            tryCompare(player, "hasVideo", true);
+            tryCompare(findChild(loader.item, "mediaPlay"), "activeFocus", true);
+            compare(player.position, 0);
+            compare(player.playbackState, MediaPlayer.StoppedState);
+        }
         function test_play_data() {
-            const audio = ["wav", "aac", "mp3", "flac", "opus", "m4a"]
+            const audio = ["wav", "aac", "mp3", "flac", "opus", "m4a", "ogg", "oga"]
             const video = ["mp4", "mov", "mkv", "webm"]
             return audio.map(tag=>({tag,kind:"audio"})).concat(video.map(tag=>({tag,kind:"video"})))
         }

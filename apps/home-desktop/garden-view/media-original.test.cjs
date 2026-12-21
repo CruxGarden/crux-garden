@@ -231,6 +231,33 @@ function packed(slot, title, bytes) {
   );
 }
 
+test('Ogg audio requires an opening Opus or Vorbis packet before staging', async (t) => {
+  const slot = temp(t, 'crux-reader-');
+  // Identification pages from the generated silent Qt playback fixtures.
+  const vorbis = Buffer.from(
+    '4f67675300020000000000000000cb84a76e00000000c695965e011e01766f72626973000000000122560000000000001e9d000000000000a901',
+    'hex',
+  );
+  const opus = Buffer.from(
+    '4f67675300020000000000000000e43a2ec8000000009c5b19e501134f7075734865616401013801c05d0000000000',
+    'hex',
+  );
+  for (const name of ['sound.OGG', 'sound.oga']) {
+    assert.equal(mediaKind(name), 'audio');
+    for (const bytes of [vorbis, opus]) {
+      assert.equal(await packed(slot, name, bytes), true);
+      assert.equal(await packed(slot, name, bytes.subarray(0, -1)), false);
+      for (const index of [0, 4, 5, 26, 28]) {
+        const bad = Buffer.from(bytes);
+        bad[index] ^= 1;
+        assert.equal(await packed(slot, name, bad), false);
+      }
+    }
+  }
+  assert.equal(await packed(slot, 'sound.opus', opus), true);
+  assert.equal(await packed(slot, 'sound.opus', vorbis), false);
+});
+
 test('still WebP requires consistent RIFF, frame, alpha and canvas headers', async (t) => {
   const slot = temp(t, 'crux-reader-');
   function modified(bytes, offset, change) {

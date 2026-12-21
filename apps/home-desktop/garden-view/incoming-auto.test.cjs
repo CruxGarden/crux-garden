@@ -164,6 +164,40 @@ test('revocation after the second observation invalidates the queued copy', asyn
   await f.onlyOriginal();
 });
 
+test('an unrelated foreground review cannot strand a queued automatic addition', async (t) => {
+  const f = await folder(t);
+  await f.enable();
+  f.write('queued.txt', 'waiting');
+  await f.poll();
+  const other = join(f.base, 'other');
+  fs.mkdirSync(other);
+  fs.writeFileSync(join(other, 'manual.txt'), 'manual');
+  await f.schedule(async (copy) => {
+    // Another review acquired the owner after the scan but before dispatch.
+    const review = await f.send('inspect', {
+      folder: 'incoming',
+      urls: [pathToFileURL(other).href],
+    });
+    assert.equal(review.migration.count, 1);
+    assert.equal(await copy(), false);
+  });
+  await f.send('cancel');
+  await f.onlyOriginal();
+  const saved = await f.poll();
+  assert.equal(saved.watch.state, 'current');
+  assert.equal(
+    saved.rows.filter((row) => row.title === 'queued.txt').length,
+    1,
+  );
+  assert.equal(
+    saved.rows.some((row) => row.title === 'manual.txt'),
+    false,
+  );
+  await f.restart();
+  await f.poll(2);
+  assert.equal((await f.history()).total, 2);
+});
+
 test('a partial download between identical scans breaks the pair of stable observations', async (t) => {
   const f = await folder(t);
   await f.enable();

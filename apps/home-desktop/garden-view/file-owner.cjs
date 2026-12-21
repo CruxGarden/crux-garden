@@ -2663,7 +2663,7 @@ async function openFiles(
     // path, provider, destination or approval flag. Rebuild the inventory
     // inside the normal import queue, allowing reads between originals.
     async function copyAdditions(candidate) {
-      if (pending || staged || !candidate.valid()) return false;
+      if (!candidate.valid()) return false;
       let job;
       try {
         const source = await watch.source();
@@ -2757,6 +2757,7 @@ async function openFiles(
         // Don't consume a stable pair if a foreground job took the queue.
         return (
           (await schedule(() => {
+            if (pending || staged) return false;
             const candidate = watch.candidate();
             return candidate ? copyAdditions(candidate) : false;
           })) || observed

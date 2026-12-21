@@ -415,7 +415,9 @@ a device mapping. Avoid testing Power until the session is safe to shut down.
 
 With audio or video open, check Play/Pause and, where present, separate
 Play, Pause and Stop buttons. Stop should leave the reader open. Left and
-Right seek ten seconds on seekable files. Check Back restores the selection.
+Right or dedicated Rewind and Fast Forward keys seek ten seconds on seekable
+files. Press Down from Play to focus the timeline. OK pauses or resumes
+without moving focus. Check that Back restores the selection.
 
 Voice is unverified. On a Linux test desktop compare the audio input list
 before and after plugging in the receiver and while holding the mic button.
@@ -441,7 +443,7 @@ In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten
 | --- | --- |
 | JPEG, PNG and still WebP (WebP checked on macOS and packaged for Fedora) | 16 MiB, 20 million pixels, at most 8,192 pixels per side |
 | Still HEIC and HEIF on macOS | 16 MiB, 50 million pixels, at most 8,192 pixels per side |
-| MP3, AAC, M4A, FLAC, WAV and Opus | 128 MiB |
+| MP3, AAC, M4A, FLAC, WAV, Opus and Ogg audio (.ogg or .oga with Vorbis or Opus) | 128 MiB |
 | MP4, MOV, WebM and MKV | 128 MiB |
 
 The installed Qt backend, codec and file headers determine what opens. The native Mac backend rejected the test MKV and WebM files. Use **Export copy** for an external player when the source is too large or unsupported. Large movie playback, subtitles and playback position across sessions remain open. See [the generated media check](tests/tst_homemedia.qml).

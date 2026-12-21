@@ -12,7 +12,11 @@ function mediaKind(title) {
   if (process.platform === 'darwin' && ['.heic', '.heif'].includes(ext))
     return 'image';
   if (ext === '.pdf') return 'pdf';
-  if (['.mp3', '.aac', '.m4a', '.wav', '.flac', '.opus'].includes(ext))
+  if (
+    ['.mp3', '.aac', '.m4a', '.wav', '.flac', '.opus', '.ogg', '.oga'].includes(
+      ext,
+    )
+  )
     return 'audio';
   if (['.mp4', '.mov', '.webm', '.mkv'].includes(ext)) return 'video';
 }
@@ -164,7 +168,16 @@ function accepts(title, prefix, total = prefix.length, fd) {
     case '.flac':
       return at(0, 'fLaC');
     case '.opus':
-      return at(0, 'OggS') && at(27 + prefix[26], 'OpusHead');
+    case '.oga':
+    case '.ogg': {
+      // Ogg may also contain video. Only admit an audio identification
+      // packet at the beginning of the stream, never a match in the payload.
+      if (!at(0, 'OggS\x00\x02') || !prefix[26]) return false;
+      const start = 27 + prefix[26];
+      if (start + prefix[27] > prefix.length) return false;
+      if (at(start, 'OpusHead')) return prefix[27] >= 19;
+      return ext !== '.opus' && prefix[27] === 30 && at(start, '\x01vorbis');
+    }
     case '.mp3':
     case '.aac': {
       let offset = 0;

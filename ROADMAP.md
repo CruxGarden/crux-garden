@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Offline playback and queued imports.** [Home](apps/home-desktop/README.md#opening-media) adds Ogg audio and remote seek controls. A competing manual review no longer strands an automatic addition. The [hardware journey](#first-hardware-journey) still requires real device and provider checks. Keep the snapshot on hold.
+
 **December 20 · Shared-screen consent.** [Gyro on a device](apps/home-desktop/README.md#connect-gyro-to-openai) clears a project connection after five minutes of inactivity, on AI Off or on a terminal provider refusal. The remote can choose between a new turn and sharing recent history. Stop drops queued text. Private recovery still requires fresh consent to send a saved conversation. Real accounts, hardware and the next OS snapshot remain on hold.
 
 **December 20 · Recover local AI setup.** If Home closes after receiving a full model, [Verify saved download](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) checks the saved copy offline. Starting the model uses the same open file that passed verification. A token limit lets the owner retry with a shorter question in the same session. [Fedora and real model qualification](#first-hardware-journey) remain open.
@@ -711,6 +713,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 ### First hardware journey
 
+**Offline playback check.** With the source removed, restart Home and open the same original through Atlas, Files and Gyro. Check seek, pause and resume with OK on the timeline, Back after decoder failure and opening a second item. Fourteen generated originals passed byte checks in a disposable macOS profile. Qt's FFmpeg backend opened the recovered copies, including Ogg Vorbis and Opus. Repeat on the Fedora build with actual audio output and the TV remote. Leave the 128 MiB playback limit in place.
+
 **Networking after installation.** Offer [Wi-Fi in Settings](os/poc/README.md#qualify-wi-fi-after-installation) independent of AI and accounts. Support personal and open networks, reconnection, disconnect, switch and forget for Home profiles. Keep wired networking available. Verify a cold boot on real hardware. Password input still needs a keyboard. Qualify remote-only text entry separately.
 
 **Local AI setup.** A first-time owner should reach a conversation from Gyro with the TV remote. [The managed model path](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) uses a packaged runtime and a separately approved model download. Test both architectures, actual disk and memory pressure, install and cancel, network loss, version changes, offline reboot, chat, tags and a single reviewed action. Keep device setup independent of cloud credentials and command-line administration.
@@ -1234,6 +1238,8 @@ Prove the controller can switch from the game back to Home and let the player re
 - Migrate may attach useful long-lived provenance to the imported Crux. Credentials, temporary approvals, model caches, interrupted downloads and disposable search indexes stay outside user content. A review receipt never authorizes another read.
 
 ## Gyro AI delivery order
+
+**Agent runtime research, December 20.** Keep Home responsible for tool permissions, review, interruption and recovery regardless of model. For future background tasks, evaluate a provider-independent local task loop and [Claude client tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview). [Self-hosted Managed Agents](https://platform.claude.com/docs/en/managed-agents/self-hosted) could be a separately operated option. The [server license](https://www.anthropic.com/legal/self-hosted-managed-agents-license) restricts redistribution and [model requests](https://platform.claude.com/docs/en/managed-agents/self-hosted-data-and-access) include tool results. Keep this research independent of the OS snapshot. No background cloud grants or model access to the filesystem.
 
 **Active priority, December 20.** Build Gyro in the shared Home service and Qt now. Prove the [first hardware journey](#first-hardware-journey) with all five sources before new client ports. Continue the full AI checklist below. The existing Home demo answers and [Files shortcuts](apps/home-desktop/README.md#gyro-in-files) are useful controls for tests. Use the explicit model selector and a trusted server to test inference separately.
 
