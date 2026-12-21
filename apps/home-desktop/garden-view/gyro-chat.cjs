@@ -113,6 +113,21 @@ function chatSession(
   async function execute(packet, emit, job) {
     const { op, provider, model, topicId, revision } = packet;
     const signal = job.signal;
+    // Stop and expiry must release the TV even if a provider ignores abort.
+    // Race only discovery and inference. SQLite writes settle normally and
+    // late deltas still have to pass valid(job).
+    async function providerReply(request) {
+      if (!device) return request();
+      valid(job);
+      const interrupted = Promise.withResolvers();
+      const stopWaiting = () => interrupted.reject(new Notice('Stopped.'));
+      signal.addEventListener('abort', stopWaiting, { once: true });
+      try {
+        return await Promise.race([interrupted.promise, request()]);
+      } finally {
+        signal.removeEventListener('abort', stopWaiting);
+      }
+    }
     const serial = (task) =>
       run(() => {
         valid(job);
@@ -607,14 +622,16 @@ function chatSession(
         );
         try {
           if (device) extendDevice();
-          const session = await personal.discover(packet, {
-            store: store.accounts,
-            signal,
-            serial,
-            emit,
-            valid: () => valid(job),
-            client: cloud.client,
-          });
+          const session = await providerReply(() =>
+            personal.discover(packet, {
+              store: store.accounts,
+              signal,
+              serial,
+              emit,
+              valid: () => valid(job),
+              client: cloud.client,
+            }),
+          );
           checkDevice();
           if (signal.aborted || !allowed() || closed) {
             await session.disconnect();
@@ -888,7 +905,9 @@ function chatSession(
       };
     try {
       answer = selected.cloud
-        ? await selected.cloud.stream({ ...turn, checkTurn: () => valid(job) })
+        ? await providerReply(() =>
+            selected.cloud.stream({ ...turn, checkTurn: () => valid(job) }),
+          )
         : await inference(() => transport.streamChat(turn));
     } catch (error) {
       valid(job);

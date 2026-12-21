@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Cloud chat on TV.** Back now stops a reply, cancels a sharing request or clears an unfinished project key. A stalled provider cannot keep Gyro waiting after access expires. The installed Mac trial passed with simulated providers. The OS still needs both Fedora builds and real hardware tests.
+
 **December 21 · Local AI setup.** The TV remote can now open setup and retry after an interruption. The installed Mac test recovered a complete simulated model offline and reopened the named chat. Both Fedora builds and a real model still need testing before an installer is ready.
 
 **December 21 · Paused transfers.** A disconnected owner can now choose **Resume later** and leave Files. With simulated providers, the installed device app on Mac kept the partial transfer, stopped offline on request and skipped completed files on the next scan. Fedora and real sign-in are still pending.
@@ -766,6 +768,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Project access on the TV.** Use [the remote](apps/home-desktop/README.md#connect-gyro-to-openai) to enter setup and leave without sending a key. Repeat with AI Off and confirm Back still returns Home. With an approved device project, stop a reply and let a second reply expire. Confirm a fresh connection starts blank, the saved chat ends at its last complete answer and history requires approval before sending. Both image checks require the remote setup result. Actual sign-in and billing checks require a separate authorized trial.
 
 **Recover local AI.** In [device setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device), check Left, Select and Back from both conversation views. Interrupt a download and confirm that resuming needs approval. After a completed download, reboot offline, verify the saved model and reopen a named chat with its last response. A damaged file must never launch or trigger an automatic download. The simulated worker passed on Mac. Repeat on each architecture with a real model, a physical remote and a cold boot.
 

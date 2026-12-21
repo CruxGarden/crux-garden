@@ -168,8 +168,10 @@ qt_add_resources(crux-home faces PREFIX "/fonts" BASE "${fonts}"
 # a runtime path override or fall back to an existing personal installation.
 option(HOME_PROJECT_CHECK "Build only the isolated TV project chat test" OFF)
 if(HOME_PROJECT_CHECK)
-  if(NOT HOME_DEVICE OR NOT HOME_SERVICE OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/project-provider.cjs")
-    message(FATAL_ERROR "Project chat checks require the local TV test sources and service")
+  if(NOT HOME_DEVICE OR NOT HOME_SERVICE OR
+     NOT HOME_ONEDRIVE_CLIENT_ID STREQUAL "" OR NOT HOME_DROPBOX_APP_KEY STREQUAL "" OR
+     NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/project-provider.cjs")
+    message(FATAL_ERROR "Project chat checks require local TV test sources and an unregistered service")
   endif()
   target_compile_definitions(crux-home PRIVATE
     HOME_PROJECT_CHECK="${CMAKE_CURRENT_SOURCE_DIR}/tests/project-provider.cjs")

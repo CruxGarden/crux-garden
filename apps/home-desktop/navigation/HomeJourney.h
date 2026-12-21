@@ -136,6 +136,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!files.deviceLocal()) {
             if (chat->property("deviceLocal").toBool() || picker->property("visible").toBool() ||
                 files.chat({{"id",1},{"op","localSetup"}})) return 232;
+#ifdef HOME_DEVICE
+            press(Qt::Key_Back);
+            if (view.property("reading").toBool() || !view.property("engaged").toBool()) return 237;
+            press(Qt::Key_Back);
+            if (view.property("engaged").toBool() || files.localModel() || files.cloudModel()) return 238;
+#endif
             std::puts("local-setup-disabled-v1");
             return 0;
         }
@@ -206,15 +212,20 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         const bool personal=chat->property("cloudAvailable").toBool();
         if (personal==options.contains("--ai-local-only")) return 229;
         if (personal && synthetic) {
-            auto *button=window->findChild<QObject *>("gyroModel");
             auto *picker=window->findChild<QObject *>("gyroModelPicker");
-            if (!button || !picker || !QMetaObject::invokeMethod(button,"click") ||
-                !wait([&]{return picker->property("opened").toBool();})) return 229;
 #ifdef HOME_DEVICE
-            if (!chat->property("deviceCloud").toBool() ||
+            // Enter animates the conversation into view. Wait for the same
+            // shortcut a person can use, even with reduced motion enabled.
+            if (!picker || !wait([&]{return chat->property("remoteConversation").toBool();})) return 229;
+            remoteKey(Qt::Key_Left);
+            if (!wait([&]{return picker->property("opened").toBool() && focused("gyroLocalSetup");}) ||
+                !chat->property("deviceCloud").toBool() ||
                 !wait([&]{return serviceReady("openai");}) ||
-                !invoke("reviewCloud",{"chatgpt"}) || chat->property("settingUp").toBool() ||
-                !invoke("reviewCloud",{"openai"}) || !chat->property("settingUp").toBool()) return 229;
+                !invoke("reviewCloud",{"chatgpt"}) || chat->property("settingUp").toBool()) return 229;
+            for (int i=0;i<8 && !focused("gyroOpenAIKey");++i) remoteKey(Qt::Key_Down);
+            if (!focused("gyroOpenAIKey")) return 229;
+            remoteKey(Qt::Key_Select);
+            if (!chat->property("settingUp").toBool()) return 229;
             capture("DeviceProject.png",20);
             // Visit both actions with a remote. Never submit a credential.
             if (!wait([&]{return focused("gyroAPIKey");})) return 229;
@@ -244,7 +255,16 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 chat->property("deviceSession").toBool() || files.cloudModel() ||
                 chat->property("warning").toString()!=expired.property("error").toString() ||
                 !invoke("reviewCloud",{"openai"}) || !chat->property("settingUp").toBool()) return 229;
+            field->setProperty("text","unfinished");
+            remoteKey(Qt::Key_Back);
+            if (!wait([&]{return !chat->property("choosing").toBool();}) ||
+                !field->property("text").toString().isEmpty() ||
+                chat->property("deviceSession").toBool() || files.cloudModel()) return 229;
+            std::puts("gyro-project-controls-v1");
 #else
+            auto *button=window->findChild<QObject *>("gyroModel");
+            if (!button || !picker || !QMetaObject::invokeMethod(button,"click") ||
+                !wait([&]{return picker->property("opened").toBool();})) return 229;
             if (!wait([&]{return serviceReady("ollama") && serviceReady("lmstudio")
                 && serviceReady("chatgpt") && serviceReady("openai");})) return 229;
             capture("ConnectAI.png",20);
@@ -252,8 +272,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !chat->property("settingUp").toBool() || chat->property("active").toBool() ||
                 !local.property("accounts").toVariant().toList().isEmpty()) return 229;
             capture("ChatGPTPlan.png",20);
-#endif
             if (!invoke("disconnectModel") || !wait([&]{return !chat->property("choosing").toBool();})) return 229;
+#endif
         }
         auto connectModel=[&] {
             auto *button=window->findChild<QObject *>("gyroModel");

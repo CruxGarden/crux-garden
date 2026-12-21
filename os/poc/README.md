@@ -48,6 +48,8 @@ The [interruption check](../../apps/home-desktop/tests/ImportRecoveryCheck.h) al
 
 ### Choose the right file with Gyro
 
+The image must also report `gyro-project-controls-v1`. The [navigation check](../../apps/home-desktop/navigation/HomeJourney.h) uses Left, Down and Select to open the TV project form. It rejects personal sign-in and checks that Back clears an unfinished entry. It never submits a key. The [separate expiry test](../../apps/home-desktop/README.md#connect-gyro-to-openai) runs only in a disposable test build.
+
 Both image recipes run the [local chat fixture](../../apps/home-desktop/tests/local-chat.py) through standard input as `greetd`. It binds port 1234 inside a fresh container with external networking disabled. No model or credentials are required. To repeat the check outside a live session, use an isolated test machine with that port free and the installed device executable.
 
 ```sh

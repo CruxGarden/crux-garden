@@ -75,7 +75,8 @@ int main(int argc, char **argv) {
 #endif
 #ifdef HOME_PROJECT_CHECK
     // The dedicated fixture binary must never open a real profile.
-    if ((argc!=5 && argc!=6) || std::strcmp(argv[1],"--check-home-navigation") ||
+    if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        std::strcmp(argv[1],"--check-home-navigation") ||
         std::strcmp(argv[2],"--check-local-chat") || std::strcmp(argv[3],"--silent") ||
         std::strcmp(argv[4],"--check-lmstudio") ||
         (argc==6 && std::strcmp(argv[5],"--reduce-motion"))) return 40;

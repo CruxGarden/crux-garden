@@ -377,21 +377,21 @@ Use the installed chat fixture above with `--lmstudio --actions` for synthetic c
 
 ### Connect Gyro to OpenAI
 
-On a TV, use Up and Down to move between the key field, connection button and Cancel. When models appear, the first one has focus. Move through the list and press Select to connect. Moving down past the last model reaches Cancel. Connecting a project opens a blank conversation. History lists titles. Choose one to read its messages locally.
+On a TV, press **Left** in Gyro outside the text field and History. Use Down to reach **Use OpenAI project key** and press Select. Up and Down move between the key field, connection button and Cancel. Back clears an unfinished key and closes the panel. When models appear, the first one has focus. Move through the list and press Select to connect. Moving down past the last model reaches Cancel. Connecting a project opens a blank conversation. History lists titles. Choose one to read its messages locally.
 
 **Device trial.** In Gyro choose **Connect AI → Use OpenAI project key**. Only use a separate project key intended for this device. The prefix check cannot verify who owns the project. Anyone at the screen can use that connection while it is active. Project usage can incur charges. Approve each message and review whether to include recent history. Leaving Gyro or five minutes of inactivity ends the connection. The key stays in memory. Conversations remain in the current Home profile. Device mode excludes personal ChatGPT sign-in and hosted file tools. A keyboard is useful for setup. Real provider and household trials remain outstanding.
 
-The device starts each sharing prompt on **Cancel**. Use Up to choose **Share recent messages and send** or **Send as new conversation**. The latter sends just the new question. **Stop response** hides the unfinished reply. If the project disconnects, reconnect and choose the saved conversation again. Home checks the timeout after sleep and drops a rejected key. A new connection requires fresh approval before sharing history.
+The device starts each sharing prompt on **Cancel**. Use Up to choose **Share recent messages and send** or **Send as new conversation**. The latter sends just the new question. Press **Back** to dismiss the prompt without sending. During a reply, Back stops it and restores the last complete message. From Chat, Back returns to Focus. Leaving Gyro disconnects the project. If access expires during a reply, Home clears the screen. Reconnect and choose the saved conversation again. Sharing history needs fresh approval.
 
 Moving a conversation to Trash returns the shared screen to a blank chat. At 100 active conversations, Home asks you to make room before sending a new conversation to the model. You can continue an existing conversation.
 
 **Offline device check for developers**
 
-Use a separate build directory, disposable install prefix and the normal Home service kit. Configure Qt Release with `-DHOME_DEVICE=ON -DHOME_PROJECT_CHECK=ON` using the repository sources. Keep the checkout available. This dedicated executable accepts only the isolated chat check. Never distribute it or reuse its build directory for a release.
+Use a separate build directory, disposable install prefix and the normal Home service kit. Configure Qt Release with `-DHOME_DEVICE=ON -DHOME_SERVICE=ON -DHOME_PROJECT_CHECK=ON` using the repository sources without provider registrations. Keep the checkout available. This dedicated executable accepts only the isolated chat check outside a TV session. Never distribute it or reuse its build directory for a release.
 
 Block external traffic and leave loopback available. From an empty working directory, run `python3 /path/to/apps/home-desktop/tests/local-chat.py "/path/to/test-executable" --lmstudio` with port 1234 free. Repeat with `--reduce-motion` after the port clears. Require the final message about restarting Home offline and recovering the exact conversation. A normal local chat pass alone does not cover this check.
 
-The [project fixture](tests/project-provider.cjs) replaces HTTPS in memory before the packaged service loads. The [Qt check](tests/ProjectChatCheck.inc) uses the normal controls and private service connection. It covers a rejected key, Stop, sharing only one question, deleting a conversation, reconnecting and losing the service during a reply. It uses invented messages and two simulated providers. Real account approval, connectivity and hardware remain separate tests.
+The [project fixture](tests/project-provider.cjs) replaces HTTPS in memory before the packaged service loads. The [Qt check](tests/ProjectChatCheck.inc) uses remote key events and the private service connection. It covers leaving setup, a rejected key, Stop, sending just one question, moving a conversation to Trash and leaving Gyro. It advances the test service clock during a reply and checks that reconnecting restores only the last complete exchange. It then stops the service mid-reply and reopens the chat offline. Both providers are simulated. Real account approval, connectivity and hardware remain separate tests.
 
 **Desktop sign-in**
 

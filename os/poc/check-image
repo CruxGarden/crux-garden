@@ -72,6 +72,10 @@ actions=$(timeout 480 podman run --rm --arch "$arch" --network=none --user greet
   -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache -w /usr/libexec/crux-home \
   --entrypoint /usr/bin/python3 "$image" -IB - /usr/libexec/crux-home/gyro \
   --lmstudio --actions --reduce-motion --image-check < "$(dirname "$0")/../../apps/home-desktop/tests/local-chat.py")
+if ! grep -Fxq gyro-project-controls-v1 <<< "$actions"; then
+  echo "Home did not verify project setup and cancellation with the remote" >&2
+  exit 1
+fi
 if ! grep -Fxq gyro-offline-copies-v1 <<< "$actions"; then
   echo "Home did not verify Gyro and Atlas after restarting with matching filenames" >&2
   exit 1

@@ -8,6 +8,7 @@ const model = 'gpt-project-fixture';
 const local = ['Which flower?', 'A blue iris.', 'Where?', 'By the pond.'];
 let step = 0;
 let interrupted = false;
+let expired = false;
 
 https.request = (options, receive) => {
   const request = new EventEmitter();
@@ -21,7 +22,8 @@ https.request = (options, receive) => {
       options.headers.Authorization,
       'Bearer sk-proj-fixture-only-' + expected,
     );
-    assert.equal(discovery, [0, 1, 4].includes(step));
+    assert.equal(discovery, [0, 1, 4, 7, 8].includes(step));
+    if (step >= 7) assert.ok(expired);
     response.statusCode = rejected ? 401 : 200;
     response.headers = {
       'content-type': discovery ? 'application/json' : 'text/event-stream',
@@ -48,7 +50,8 @@ https.request = (options, receive) => {
       2: [...local, 'Stop this reply'],
       3: ['A separate question'],
       5: [...local, 'What color?'],
-      6: [...local, 'What color?', 'Blue.', 'Interrupt the service'],
+      6: [...local, 'What color?', 'Blue.', 'Expire this reply'],
+      9: [...local, 'What color?', 'Blue.', 'Interrupt the service'],
     }[step++];
     assert.deepEqual(
       packet.input,
@@ -74,6 +77,27 @@ https.request = (options, receive) => {
     }
     assert.ok(interrupted);
     if (step === 7) {
+      // Simulate waking from suspend while a reply is in flight. Only the
+      // test owner's wall clock jumps. Qt's five-minute timer stays intact.
+      const now = Date.now;
+      options.signal.addEventListener(
+        'abort',
+        () => {
+          Date.now = now;
+          expired = true;
+          response.destroy(new Error('Expired'));
+        },
+        { once: true },
+      );
+      send({ type: 'response.output_text.delta', delta: 'Temporary' });
+      setTimeout(() => {
+        if (options.signal.aborted) return;
+        Date.now = () => now() + 301000;
+        send({ type: 'response.output_text.delta', delta: ' discarded' });
+      }, 1200);
+      return;
+    }
+    if (step === 10) {
       // Terminate only this disposable service during an unfinished response.
       // Leave ample time for Qt to display the first delta.
       send({ type: 'response.output_text.delta', delta: 'Transient' });

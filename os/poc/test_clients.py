@@ -164,10 +164,12 @@ elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
         timeout.chmod(0o700)
         copies = 'gyro-offline-copies-v1'
         pdf = 'gyro-offline-pdf-v1'
-        complete = f'{pdf}\n{copies}'
+        project = 'gyro-project-controls-v1'
+        complete = f'{project}\n{pdf}\n{copies}'
         for arch in ('amd64', 'arm64'):
             for report, status, expected in [(complete, 0, 0), (complete, 37, 37),
-                                             (copies, 0, 1), (pdf, 0, 1), ('', 0, 1), ('old', 0, 1)]:
+                                             (f'{pdf}\n{copies}', 0, 1), (f'{project}\n{copies}', 0, 1),
+                                             (f'{project}\n{pdf}', 0, 1), ('', 0, 1), ('old', 0, 1)]:
                 with self.subTest(arch=arch, report=report, status=status):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                             cwd=self.kit, env={**self.env, 'REPORT': report, 'STATUS': str(status)},

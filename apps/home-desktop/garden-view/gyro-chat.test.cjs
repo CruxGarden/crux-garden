@@ -116,6 +116,152 @@ async function session(t, access = () => 'drafts') {
   };
 }
 
+function projectSession(t, run = (task) => task()) {
+  const { chatSession } = require('./gyro-chat.cjs');
+  const client = {
+    discoverModels: t.mock.fn(async () => [model]),
+    streamChat: t.mock.fn(async () => 'New answer'),
+  };
+  const saved = [];
+  const store = {
+    titles: () => [],
+    checkCapacity() {},
+    save(topic) {
+      saved.push(topic.turns);
+      return { topic: { ...topic, id: 'one', revision: 'first' } };
+    },
+  };
+  const session = chatSession(
+    store,
+    () => true,
+    run,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { device: true, client },
+  );
+  t.after(() => session.close());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const provider = 'openai';
+  const consent = { provider, confirm: true, confirmDevice: true };
+  const discover = () =>
+    session.handle({
+      ...consent,
+      op: 'models',
+      apiKey: 'sk-proj-fixture-only-expiry',
+    });
+  const connect = async () => {
+    assert.deepEqual((await discover()).models, [model]);
+    const connected = await session.handle({ op: 'connect', provider, model });
+    assert.ok(connected.cloud);
+    assert.equal(connected.topic, null);
+  };
+  const turn = (emit) => session.handle({ ...send, ...consent, id: 12 }, emit);
+  const cancel = () => session.handle({ op: 'cancel', target: 12 });
+  return { client, saved, discover, connect, turn, cancel };
+}
+
+test('device Stop releases a stuck reply but keeps the project connected', async (t) => {
+  const { client, saved, connect, turn, cancel } = projectSession(t);
+  const wait = pendingReply(t, client);
+  await connect();
+  const deltas = [];
+  const pending = turn((m) => deltas.push(m));
+  const signal = await wait.ready;
+  await cancel();
+  assert.ok(signal.aborted);
+  const stopped = await Promise.race([pending, new Promise(setImmediate)]);
+  assert.match(stopped?.error ?? '', /Stopped/);
+  const next = await turn();
+  wait.release();
+  await new Promise(setImmediate);
+  assert.equal(next.topic.turns[1], 'New answer');
+  assert.deepEqual(deltas, [{ delta: 'first' }]);
+  assert.deepEqual(saved, [[send.prompt, 'New answer']]);
+});
+
+test('device expiry releases a stalled project before the provider responds', async (t) => {
+  const { client, saved, connect, turn } = projectSession(t);
+  const waiting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await connect();
+  const deltas = [];
+  client.streamChat.mock.mockImplementationOnce(async ({ signal, onText }) => {
+    onText('First');
+    waiting.resolve({ signal, onText });
+    // Ignore abort and even complete after a fresh connection.
+    await release.promise;
+    return 'Late answer';
+  });
+  const pending = turn((m) => deltas.push(m));
+  const { signal, onText } = await waiting.promise;
+  t.mock.timers.tick(300000);
+  assert.equal(signal.aborted, true);
+  const expired = await Promise.race([pending, new Promise(setImmediate)]);
+  assert.equal(expired?.deviceSessionEnded, true);
+  assert.deepEqual(Object.keys(expired).sort(), ['deviceSessionEnded', 'error']);
+  assert.ok((await turn()).error);
+  await connect();
+  assert.throws(() => onText('Late fragment'), /Stopped/);
+  release.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(deltas, [{ delta: 'First' }]);
+  assert.deepEqual(saved, []);
+  const result = await turn();
+  assert.deepEqual(result.topic.turns, [send.prompt, 'New answer']);
+  assert.deepEqual(saved, [result.topic.turns]);
+  assert.equal(client.streamChat.mock.callCount(), 2);
+});
+
+test('device expiry rejects stalled discovery and its late models', async (t) => {
+  const { client, discover, connect, turn } = projectSession(t);
+  const waiting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  client.discoverModels.mock.mockImplementationOnce(({ signal }) => {
+    waiting.resolve(signal);
+    return release.promise;
+  });
+  const pending = discover();
+  const signal = await waiting.promise;
+  t.mock.timers.tick(300000);
+  assert.equal(signal.aborted, true);
+  const expired = await Promise.race([pending, new Promise(setImmediate)]);
+  assert.equal(expired?.deviceSessionEnded, true);
+  assert.equal(expired.models, undefined);
+  await connect();
+  release.resolve(['stale-model']);
+  await new Promise(setImmediate);
+  assert.deepEqual((await turn()).topic.turns, [send.prompt, 'New answer']);
+});
+
+test('device expiry rejects a completed answer still in the SQLite queue', async (t) => {
+  const queued = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let block = false;
+  const { client, saved, connect, turn } = projectSession(t, async (task) => {
+    if (block) {
+      queued.resolve();
+      await release.promise;
+    }
+    return task();
+  });
+  await connect();
+  client.streamChat.mock.mockImplementationOnce(async () => {
+    block = true;
+    return 'Expired answer';
+  });
+  const pending = turn();
+  await queued.promise;
+  t.mock.timers.tick(300000);
+  release.resolve();
+  assert.equal((await pending).deviceSessionEnded, true);
+  assert.deepEqual(saved, []);
+  await connect();
+  await turn();
+  assert.deepEqual(saved, [[send.prompt, 'New answer']]);
+});
+
 test('named conversations stream, resume, rename and delete across Home restarts', async (t) => {
   const { chat, restart, mock } = await session(t);
   assert.deepEqual(await chat(history), empty);

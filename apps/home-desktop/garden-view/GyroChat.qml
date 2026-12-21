@@ -1219,13 +1219,23 @@ Item {
             horizontalAlignment: Text.AlignHCenter
         }
     }
-    // Left opens the model controls from either TV conversation view.
+    // The TV Back key is distinct from Escape and the text editing keys.
+    // Stop an unfinished reply before moving back through the conversation.
+    readonly property bool remoteConversation: television && visible && enabled && inGyro &&
+        !choosing && !host.filesOpen && !host.mapOpen && !host.menuOpen
+    Shortcut {
+        sequence:"Back"; autoRepeat:false
+        enabled:chat.remoteConversation
+        onActivated:{
+            if (chat.streaming) chat.cancel()
+            else if (!chat.busy) chat.host.backHome()
+        }
+    }
     // Keep cursor movement and history navigation with their own controls.
     Shortcut {
         sequence:"Left"; autoRepeat:false
-        enabled:chat.deviceLocal && chat.visible && chat.enabled && chat.inGyro &&
-            !chat.busy && !chat.host.editingText && !chat.host.historyOpen &&
-            !chat.host.filesOpen && !chat.host.mapOpen && !chat.host.menuOpen
+        enabled:chat.remoteConversation && chat.deviceLocal && !chat.busy &&
+            !chat.host.editingText && !chat.host.historyOpen
         onActivated:connectModel.click()
     }
     Choice {
@@ -1367,9 +1377,9 @@ Item {
                     if (!event.isAutoRepeat) leaveSetup()
                     return
                 }
-                if (chat.deviceLocal && body.start && event.key===Qt.Key_Back) {
+                if (chat.deviceLocal && event.key===Qt.Key_Back) {
                     event.accepted=true
-                    if (!event.isAutoRepeat) sheet.close()
+                    if (!event.isAutoRepeat && !chat.changingTopic) sheet.close()
                     return
                 }
                 const reviewButtons=trash || body.manage || !!chat.sharing
