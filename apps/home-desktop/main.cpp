@@ -55,6 +55,22 @@ bool reducedMotion() { return false; }
 #endif
 
 int main(int argc, char **argv) {
+    // Validate before Qt consumes arguments or another probe selects a profile.
+    for (int i=1; i<argc; ++i) {
+        if (std::strcmp(argv[i],"--check-startup")) continue;
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+        if (qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
+        QStringList required{"--check-home-navigation","--check-startup","--ai-off","--silent"};
+        QStringList optional{"--reduce-motion","--eco"};
+        for (int j=1; j<argc; ++j) {
+            const auto flag=QString::fromLocal8Bit(argv[j]);
+            if (!required.removeOne(flag) && !optional.removeOne(flag)) return 48;
+        }
+        if (!required.isEmpty()) return 48;
+#else
+        return 48;
+#endif
+    }
 #ifdef HOME_SETUP_CHECK
     if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
         std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-setup-recovery") ||
@@ -199,8 +215,7 @@ int main(int argc, char **argv) {
     }
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     const bool checkingStartup = args.contains("--check-startup");
-    if (checkingStartup && (!args.contains("--check-home-navigation") ||
-                            qEnvironmentVariableIsSet("CRUX_OS_SESSION"))) return 48;
+    QString startupNote;
 #endif
     context->setContextProperty("systemStill", reducedMotion() || args.contains("--reduce-motion"));
 #ifdef HOME_DEVICE
@@ -298,6 +313,13 @@ int main(int argc, char **argv) {
         marker.close();
 #endif
 #ifdef HOME_DEVICE
+        if (checkingStartup) {
+            const int result = checkHomeOwner(disposable->path(), startupNote);
+            if (result) return result;
+            // Present an incomplete profile to the real owner on its next launch.
+            if (!QFile::rename(disposable->filePath("files.version"),
+                               disposable->filePath("withheld.version"))) return 49;
+        }
         if (args.contains("--check-local-chat") && args.contains("--check-gyro-actions") &&
             args.contains("--check-lmstudio") && args.filter("--check-local-model=").isEmpty() &&
             !prepareDuplicateExports(*disposable)) return 49;
@@ -333,7 +355,10 @@ int main(int argc, char **argv) {
     if (navigation && (checkingStartup || (!checkingNavigation && qEnvironmentVariable("CRUX_OS_SESSION")=="1"))) {
         const QString directory = checkingStartup ? disposable->path() : QStringLiteral("/run/crux-os");
         startup = std::make_unique<HomeStartup>(directory, window, *navigation, session);
-        if (checkingStartup) return checkHomeStartup(*disposable, window, *navigation, session);
+        if (checkingStartup) {
+            GardenActivity activity(window);
+            return checkHomeStartup(*disposable, window, *navigation, session, startupNote);
+        }
     }
 #endif
 #ifdef HOME_GARDEN_TRIAL

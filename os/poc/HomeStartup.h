@@ -7,8 +7,10 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLibraryInfo>
 #include <QPluginLoader>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QThread>
 #include <cstdio>
@@ -72,29 +74,76 @@ static bool checkDisplayPlugin(const QString &key) {
 }
 
 static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
-                            GardenNavigation &nav, FileSession &session) {
+                            GardenNavigation &nav, FileSession &session, const QString &noteId) {
 #if defined(Q_OS_LINUX)
     if (!checkDisplayPlugin(QStringLiteral("wayland"))) return 53;
 #elif defined(Q_OS_MACOS)
     if (!checkDisplayPlugin(QStringLiteral("cocoa"))) return 53;
 #endif
     const auto marker = profile.filePath("ready-" + QString::number(QCoreApplication::applicationPid()));
-    const auto ready = [&] {
+    const auto wait = [](auto condition) {
         QElapsedTimer deadline;
         deadline.start();
-        while (!QFile::exists(marker) && deadline.elapsed()<30000 && nav.error().isEmpty()) {
+        while (deadline.elapsed()<30000) {
             QCoreApplication::processEvents();
+            if (condition()) return true;
             QThread::msleep(5);
         }
-        return QFile::exists(marker) && nav.page().value("status")=="ready" && nav.error().isEmpty();
+        return false;
     };
-    if (QFile::exists(marker)) return 49;
+    auto *retry = window->findChild<QQuickItem *>("homeRetry");
+    if (!retry || QFile::exists(marker) || noteId.isEmpty()) return 49;
     window->show();
-    if (!ready()) return 50;
-    if (!session.interruptTestService(profile) || QFile::exists(marker)) return 51;
-    nav.retry();
-    if (!ready()) return 52;
-    qInfo() << "Home startup, service loss and recovery verified";
-    std::puts("home-startup-recovery-v1");
+    window->requestActivate();
+    const auto disconnected = [&] {
+        if (!wait([&]{ return window->isActive() && !nav.error().isEmpty() &&
+                              retry->isVisible() && retry->property("text").toString().contains("Retry"); })) {
+            qWarning() << "Missing Retry after service failure";
+            return false;
+        }
+        // Even a fully painted recovery screen must not approve an update.
+        QObject frame;
+        bool painted = false;
+        QObject::connect(window,&QQuickWindow::frameSwapped,&frame,[&]{ painted=true; },Qt::QueuedConnection);
+        window->update();
+        return wait([&]{ return painted; }) && !QFile::exists(marker);
+    };
+    const auto recover = [&](int key, int id) {
+        for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
+            QKeyEvent event(type,key,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&event);
+        }
+        if (!nav.error().isEmpty() || !wait([&]{return QFile::exists(marker) || !nav.error().isEmpty();}) ||
+            !nav.error().isEmpty() || nav.page().value("status")!="ready") {
+            qWarning() << "Retry did not reopen Home" << key;
+            return false;
+        }
+        bool saved=false, disabled=false;
+        QObject replies;
+        QObject::connect(&session,&FileSession::result,&replies,[&](const QVariantMap &result) {
+            for (const auto &row : result.value("rows").toList()) {
+                const auto note=row.toMap();
+                if (note.value("id")==noteId && note.value("title")=="Light" &&
+                    note.value("description")=="Forest") saved=true;
+            }
+        });
+        QObject::connect(&session,&FileSession::chatReply,&replies,[&](const QVariantMap &result) {
+            if (result.value("id").toInt()==id && result.value("done").toBool() &&
+                result.value("error")=="AI is off for this session.") disabled=true;
+        });
+        if (!session.start() || !session.chat({{"op","history"},{"id",id}}) ||
+            !wait([&]{return saved && disabled;})) {
+            qWarning() << "Recovery missing saved note or AI Off" << saved << disabled;
+            return false;
+        }
+        return QFile::exists(marker) && nav.error().isEmpty();
+    };
+    if (!disconnected() || !nav.page().isEmpty() ||
+        !QFile::rename(profile.filePath("withheld.version"),profile.filePath("files.version")) ||
+        !recover(Qt::Key_Select,9101)) return 50;
+    if (!session.interruptTestService(profile) || !disconnected()) return 51;
+    if (!recover(Qt::Key_Return,9102)) return 52;
+    qInfo() << "Home recovered a saved note with AI off before and after first display";
+    std::puts("home-startup-recovery-v2");
     return 0;
 }

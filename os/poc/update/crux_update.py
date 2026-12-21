@@ -157,6 +157,12 @@ def stage(history, check):
     require(shutil.disk_usage(STATE).free >= 6 * 1024**3, "Need at least 6 GiB free")
     cache = STATE / "oci"
     materialize(cache, ref, ARCH)
+    # The download can take hours. Another bootc client may have queued a
+    # different deployment while we fetched the layers.
+    latest = status()
+    require(digest(latest, "booted") == digest(st, "booted") and
+            not latest.get("staged") and not latest.get("rollbackQueued"),
+            "Deployment changed during download")
     SOURCE.parent.mkdir(parents=True, exist_ok=True)
     SOURCE.symlink_to(cache, target_is_directory=True)
     try:
@@ -196,6 +202,16 @@ def ready_processes():
     return ready
 
 
+def rollback_target(st, history):
+    target = digest(st, "rollback")
+    require(target and not st.get("staged") and not st.get("rollbackQueued"),
+            "No available rollback or an operation is pending")
+    require(target != history.get("failed"), "Refusing a known failed deployment")
+    require(target not in (history.get("unconfirmed"), (history.get("pending") or {}).get("target")),
+            "Refusing an unconfirmed deployment")
+    return target
+
+
 def confirm(history):
     pending = history.get("pending")
     if not pending or pending["boot"] == BOOT_ID.read_text().strip():
@@ -212,17 +228,25 @@ def confirm(history):
             previous = ready
             time.sleep(2)
         else:
-            require(digest(st, "rollback") == pending["before"], "Previous deployment unavailable")
+            # The updater lock does not cover an owner running bootc directly.
+            st = status()
+            require(digest(st, "booted") == current, "Booted deployment changed")
+            require(rollback_target(st, history) == pending["before"], "Previous deployment unavailable")
             subprocess.run(["bootc", "rollback"], check=True)
             atomic(STATE / "state.json", json.dumps({"sequence": history["sequence"],
                                                       "failed": current}).encode())
             subprocess.run(["systemctl", "reboot"], check=True)
             return
     else:
-        # The bootloader may still point at the original deployment after
-        # failed finalization. Preserve the known bad rollback digest, too.
+        if digest(st, "staged") == pending["target"] or (
+                st.get("rollbackQueued") and digest(st, "rollback") == pending["target"]):
+            print("Previous OS still running. The next deployment still needs its health check.")
+            return
+        # Finalization may have left the previous rollback slot intact.
+        # Keep its guard even if another candidate never reached that slot.
         retained = {k: v for k, v in history.items() if k != "pending"}
-        retained["unconfirmed"] = pending["target"]
+        if not retained.get("unconfirmed") or retained["unconfirmed"] != digest(st, "rollback"):
+            retained["unconfirmed"] = pending["target"]
         atomic(STATE / "state.json", json.dumps(retained).encode())
         print("Previous OS still running. Inspect the prior boot's ostree-finalize-staged log.")
         return
@@ -246,10 +270,7 @@ def main():
         elif action == "confirm":
             confirm(history)
         elif action == "rollback":
-            st = status()
-            require(digest(st, "rollback") and not st.get("staged") and not st.get("rollbackQueued"),
-                    "No available rollback or an operation is pending")
-            require(digest(st, "rollback") != history.get("failed"), "Refusing a known failed deployment")
+            rollback_target(status(), history)
             subprocess.run(["bootc", "rollback"], check=True)
             print("Restart to use the previous OS. Your files stay on disk. "
                   "An older Home may be unable to open them. Keep a separate backup "

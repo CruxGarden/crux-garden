@@ -80,13 +80,15 @@ With internet access, signed previews download and stage automatically. The firs
 
 **Stage now** · `sudo crux-update stage`
 
-**Roll back** · `sudo crux-update rollback` and restart. This restores the previous OS. Files stay on disk, but older versions of Home may be unable to open them. See [how to protect the library](#protect-the-library).
+**Roll back** · Run `sudo crux-update rollback` and restart if the command succeeds. The updater refuses a failed or unconfirmed version and waits for any pending system change to finish. Files stay on disk, but older versions of Home may be unable to open them. See [how to protect the library](#protect-the-library).
 
 To pause scheduled checks, create `/etc/crux-updates-paused` with `sudo touch /etc/crux-updates-paused`. Remove that file to resume.
 
 ### If Home fails after an update
 
-If the first boot reaches the health service but Home fails to start within three minutes, the system can restart into the recorded prior deployment. If the kernel cannot start, select the previous deployment in the boot menu. Keep recovery media nearby.
+If Home shows Retry, press Select on the remote or Return on the keyboard. The background alone does not count as a successful start. If the first boot reaches the health service but Home fails to start within three minutes, the system can restart into the previous OS. It checks that the previous version still matches the one recorded before the update and that no other change is queued.
+
+If the kernel cannot start, select the previous version in the boot menu. Returning to the previous OS does not count as a successful test of the new one. Keep recovery media nearby.
 
 ### Protect the library
 

@@ -237,7 +237,7 @@
 +                model: !win.linked && win.shownTab===1 ? [["MUSIC","Tidal Forms"],["FILM","The Far Shore"],["BOOK","The Glasshouse"]] : []
                  delegate: Item {
                      id: cover
-@@ -1542,4 +1613,167 @@
+@@ -1542,4 +1613,174 @@
          onClicked: win.toggleHome()
      }
 +    Controls.Popup {
@@ -397,6 +397,13 @@
 +    NavAction {
 +        z: 4
 +        anchors.horizontalCenter: parent.horizontalCenter
++        id: homeRetry
++        objectName: "homeRetry"
++        Shortcut {
++            sequence: "Select"; autoRepeat: false
++            enabled: homeRetry.visible && !!gardenNav.error && !trail.menuVisible && !win.editingText
++            onActivated: gardenNav.retry()
++        }
 +        visible: win.linked && win.headerEnabled && (!!gardenNav.error || slow.running===false && gardenNav.busy)
 +        y: 492
 +        text: win.linked && gardenNav.error ? gardenNav.error+"  ·  Retry" : "Opening…"

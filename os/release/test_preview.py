@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import shutil
 import subprocess
 import tempfile
@@ -110,6 +111,37 @@ class UpdateTests(unittest.TestCase):
         for field in ("staged", "rollbackQueued"):
             self.assertTrue(client.decide(st | {field: True}, {}, 3, 4, "new"))
 
+    def test_download_does_not_overwrite_a_new_deployment_decision(self):
+        old = {"image": {"imageDigest": "old"}}
+        other = {"image": {"imageDigest": "other"}}
+        initial = {"booted": old}
+        source = self.d / "installer"
+        (self.d / "sequence").write_text("7")
+        (self.d / "boot").write_text("current")
+        staged = {"staged": {"image": {"imageDigest": self.ref["digest"]}}}
+        for change in ({"booted": other}, {"staged": other}, {"rollbackQueued": True}, {}):
+            with self.subTest(change=change), patch.multiple(
+                client, ROOT=self.d, STATE=self.d, SOURCE=source, BOOT_ID=self.d / "boot"
+            ), patch.object(client, "status", side_effect=[initial, initial | change, initial | staged]), \
+                 patch.object(client, "download", side_effect=lambda _, path, limit: path.write_bytes(b"feed")), \
+                 patch.object(client, "verify", return_value=(8, self.ref)), \
+                 patch.object(client.shutil, "disk_usage", return_value=SimpleNamespace(free=10**10)), \
+                 patch.object(client, "materialize") as fetch, patch.object(subprocess, "run") as run:
+                state = self.d / "state.json"
+                if change:
+                    with self.assertRaisesRegex(ValueError, "Deployment changed"):
+                        client.stage({}, False)
+                    run.assert_not_called()
+                    self.assertFalse(state.exists())
+                else:
+                    client.stage({}, False)
+                    run.assert_called_once_with(["bootc", "upgrade"], check=True)
+                    self.assertEqual(json.loads(state.read_text()), {
+                        "sequence": 8, "pending": {"boot": "current", "target": self.ref["digest"], "before": "old"}
+                    })
+                fetch.assert_called_once()
+                self.assertFalse(source.is_symlink())
+
     def test_manual_rollback_explains_older_home_may_not_read_saved_files(self):
         st = {"rollback": {"image": {"imageDigest": "previous"}}}
         with patch.object(client, "STATE", self.d), patch.object(client, "status", return_value=st), \
@@ -134,6 +166,49 @@ class UpdateTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(json.loads((self.d / "state.json").read_text()),
                              {"sequence": 8, "failed": "broken", "unconfirmed": "new"})
+
+    def test_previous_boot_keeps_health_check_for_staged_or_queued_target(self):
+        history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        state = self.d / "state.json"
+        old = {"image": {"imageDigest": "old"}}
+        new = {"image": {"imageDigest": "new"}}
+        for change in ({"staged": new}, {"rollback": new, "rollbackQueued": True}):
+            state.write_text(json.dumps(history))
+            with self.subTest(change=change), patch.object(client, "STATE", self.d), \
+                 patch.object(client, "BOOT_ID", boot), patch.object(subprocess, "run") as run, \
+                 patch.object(client, "status", return_value={"booted": old, **change}):
+                client.confirm(history)
+                run.assert_not_called()
+                self.assertEqual(json.loads(state.read_text()), history)
+
+    def test_previous_boot_cannot_roll_back_to_an_unconfirmed_target(self):
+        history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        state = self.d / "state.json"
+        state.write_text(json.dumps(history))
+        st = {"booted": {"image": {"imageDigest": "old"}},
+              "rollback": {"image": {"imageDigest": "new"}}}
+        with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
+             patch.object(client, "status", return_value=st), patch.object(subprocess, "run") as run, \
+             patch.object(client.os, "umask"), patch.object(client.sys, "argv", ["crux-update", "rollback"]):
+            with self.assertRaises(ValueError):
+                client.main()
+            client.confirm(history)
+            retained = json.loads(state.read_text())
+            self.assertEqual(retained, {"sequence": 8, "unconfirmed": "new"})
+            self.assertIsNone(client.decide(st, retained, 7, 9, "newer"))
+            with self.assertRaises(ValueError):
+                client.main()
+            # A later failed staging attempt leaves the same rollback slot.
+            client.confirm({**retained, "sequence": 9,
+                            "pending": {"boot": "previous", "before": "old", "target": "newer"}})
+            self.assertEqual(json.loads(state.read_text()), {"sequence": 9, "unconfirmed": "new"})
+            with self.assertRaises(ValueError):
+                client.main()
+            run.assert_not_called()
 
     def test_readiness_requires_the_matching_live_console_process(self):
         (self.d / "ready").touch()  # Old first-frame signal.
@@ -181,6 +256,26 @@ class UpdateTests(unittest.TestCase):
                              [["bootc", "rollback"], ["systemctl", "reboot"]])
             self.assertEqual(json.loads((self.d / "state.json").read_text()),
                              {"sequence": 8, "failed": "new"})
+
+    def test_health_timeout_rechecks_deployments_before_rollback(self):
+        history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        state = self.d / "state.json"
+        initial = {"booted": {"image": {"imageDigest": "new"}},
+                   "rollback": {"image": {"imageDigest": "old"}}}
+        other = {"image": {"imageDigest": "other"}}
+        for change in ({"rollback": other}, {"rollback": None}, {"booted": other},
+                       {"staged": other}, {"rollbackQueued": True}):
+            state.write_text(json.dumps(history))
+            with self.subTest(change=change), patch.object(client, "STATE", self.d), \
+                 patch.object(client, "BOOT_ID", boot), patch.object(time, "sleep"), \
+                 patch.object(client, "status", side_effect=[initial, initial | change]), \
+                 patch.object(client, "ready_processes", return_value=set()), patch.object(subprocess, "run") as run:
+                with self.assertRaises(ValueError):
+                    client.confirm(history)
+                run.assert_not_called()
+                self.assertEqual(json.loads(state.read_text()), history)
 
 
 if __name__ == "__main__":

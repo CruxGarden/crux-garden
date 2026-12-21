@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Recovering Home.** Select on the TV remote and Return on a keyboard now retry a failed start. The [installed Mac test](os/poc/README.md#check-update-recovery) recovered the same note twice with AI off. The [updater](docs/projects/os/preview.md#if-home-fails-after-an-update) rechecks the running OS before staging or rolling back and refuses an unconfirmed rollback. System changes were simulated. There is no new ISO yet.
+
 **December 21 · Waking the TV.** If sign-in expires while Files is loading, Home now withholds the cloud review and its private details. A different account cannot resume the original import. Both [image checks](os/poc/check-image) now require Home to recover after losing its service. The Mac test passed. The Fedora display and real account approvals remain unverified.
 
 **December 21 · Finishing an import.** Home rechecks account access before saving each cloud file and the final receipt. The [installed TV check on Mac](apps/home-desktop/README.md#check-tv-sign-in-offline) resumed a simulated Dropbox import after sign-in expired and kept all 40 files without downloading them again. Both [image checks](os/poc/check-image) now require proof of offline imports, expiry privacy, the low storage Resume control, keeping completed copies and transfer history. Both Fedora targets and real provider sign-in still need testing.
@@ -772,6 +774,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**A failed start.** On each architecture use a disposable VM with a known saved item. Try Select on Retry after a temporary service failure, then interrupt Home after it opens and use Return. Verify that AI stays off, the same item reopens and the updater waits for a working page. Separately test a stalled service that has yet to answer its first request. During update testing, queue a different system change during the download or first boot and verify the updater leaves it alone.
 
 **First picture after boot.** The [startup check](os/poc/README.md#check-update-recovery) now loads the Qt display plugin and the image checks the libraries needed by Cage. On each Fedora target, confirm the TV actually shows the first page, recovers after a service interruption and still accepts remote input. Repeat after sleep. In a paused cloud review, try another account before reconnecting the original one. Only the original account should see the review and Resume should wait for a fresh press.
 

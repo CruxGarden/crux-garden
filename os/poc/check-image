@@ -59,7 +59,7 @@ check_console() {
     exit 1
   fi
 }
-check_console home-startup-recovery-v1 --check-startup --ai-off
+check_console home-startup-recovery-v2 --check-startup --ai-off
 check_console wifi-navigation-v1 --check-wifi --ai-off
 check_console local-setup-disabled-v1 --check-local-setup --ai-off
 check_console local-setup-ready-v1 --check-local-setup --ai-local-only
