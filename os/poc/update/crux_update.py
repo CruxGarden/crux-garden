@@ -88,6 +88,24 @@ def matches(path, ref):
         return hashlib.file_digest(stream, "sha256").hexdigest() == descriptor(ref)
 
 
+def image_layers(manifest, arch, verified_blob):
+    # Publication and installation must accept exactly the same layout.
+    # Bound each JSON file before loading it and reject all bad descriptors
+    # before requesting the first layer.
+    descriptor(manifest, LIMIT)
+    image = json.loads(verified_blob(manifest).read_bytes())
+    descriptor(image["config"], LIMIT * 8)
+    config = json.loads(verified_blob(image["config"]).read_bytes())
+    require(config["os"] == "linux" and config["architecture"] ==
+            {"x86_64": "amd64", "arm64": "arm64"}[arch], "Wrong image architecture")
+    layers = image["layers"]
+    require(isinstance(layers, list) and 0 < len(layers) <= 512, "Unexpected layer count")
+    for layer in layers:
+        descriptor(layer)
+    require(sum(layer["size"] for layer in layers) < 8 * 1024**3, "Image too large")
+    return layers
+
+
 def materialize(root, manifest, arch):
     blobs = root / "blobs/sha256"
     blobs.mkdir(parents=True, exist_ok=True)
@@ -104,18 +122,7 @@ def materialize(root, manifest, arch):
             tmp.replace(dest)
         return dest
 
-    descriptor(manifest, LIMIT)
-    image = json.loads(fetch(manifest).read_bytes())
-    descriptor(image["config"], LIMIT * 8)
-    config = json.loads(fetch(image["config"]).read_bytes())
-    require(config["os"] == "linux" and config["architecture"] ==
-            {"x86_64": "amd64", "arm64": "arm64"}[arch], "Wrong image architecture")
-    layers = image["layers"]
-    require(0 < len(layers) <= 512, "Unexpected layer count")
-    for layer in layers:
-        descriptor(layer)
-    require(sum(layer["size"] for layer in layers) < 8 * 1024**3, "Image too large")
-    for layer in layers:
+    for layer in image_layers(manifest, arch, fetch):
         fetch(layer)
     atomic(root / "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
     atomic(root / "index.json", json.dumps({"schemaVersion": 2, "manifests": [manifest]}).encode())
@@ -144,6 +151,11 @@ def decide(st, history, floor, seq, target):
 
 
 def stage(history, check):
+    # First boot may be offline. Don't hold the lock through network retries
+    # when only the health service can advance this deployment.
+    if history.get("pending"):
+        print("A deployment is already pending")
+        return
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
         feed = Path(tmp) / "channel.json"
         download(URL + "/os-vpreview/channel.json", feed, LIMIT)
@@ -269,7 +281,17 @@ def main():
     os.umask(0o077)
     STATE.mkdir(exist_ok=True, mode=0o700)
     with (STATE / "lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Confirmation runs once per boot. Allow a short status command to
+        # finish, leaving three minutes for Home inside the five-minute unit.
+        retries = 30 if action == "confirm" else 0
+        for attempt in range(retries + 1):
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt == retries:
+                    raise
+                time.sleep(1)
         path = STATE / "state.json"
         history = json.loads(path.read_text()) if path.exists() else {}
         if action == "status":

@@ -71,11 +71,7 @@ def inspect_image(oci, arch):
         blobs[digest] = path
         return path
 
-    data = json.loads(blob(ref).read_bytes())
-    cfg = json.loads(blob(data["config"]).read_bytes())
-    client.require(cfg["os"] == "linux" and cfg["architecture"] ==
-                   {"x86_64": "amd64", "arm64": "arm64"}[arch], "Unexpected image")
-    for layer in data["layers"]:
+    for layer in client.image_layers(ref, arch, blob):
         blob(layer)
     return ref, blobs
 
@@ -145,7 +141,7 @@ def main():
                 images[arch] = ref
                 pool.update(blobs)
         packages = f"packages-{arch}.tsv"
-        (out / packages).write_text(package_sources((directory / packages).read_text()))
+        (out / packages).write_text(package_sources((directory / packages).read_text(), arch))
     licenses = ["GPL-3.0.txt", "LGPL-3.0.txt"]
     for name in licenses:
         subprocess.run(["curl", "-fsS", "--retry", "3", "-o", out / name,

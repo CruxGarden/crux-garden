@@ -68,8 +68,8 @@ class ProfileTests(unittest.TestCase):
             storage.assert_called_once_with(self.home)
             worker.assert_called_once_with()
             binary, args, env = launch.call_args.args
-            self.assertEqual(binary, '/usr/libexec/crux-home/gyro')
-            self.assertEqual(args, [binary, '--check-home-service'])
+            self.assertEqual(binary, '/usr/libexec/crux-home/session')
+            self.assertEqual(args, [binary, '--check-tv-profile'])
             self.assertEqual(env['HOME'], account.pw_dir)
             self.assertEqual(env['TMPDIR'], str(self.home))
             self.assertNotIn('XDG_DATA_HOME', env)
@@ -189,15 +189,43 @@ class ProfileTests(unittest.TestCase):
         # Run just the app branch with a generated executable and an open mask.
         source = (HERE / 'session').read_text()
         self.assertIn('cd /usr/libexec/crux-home', source)
-        script = source.replace('cd /usr/libexec/crux-home', 'cd .')
+        script = source.replace('cd /usr/libexec/crux-home', 'cd .').replace('/var/lib/greetd', str(self.home))
         app = self.root / 'gyro'
-        app.write_text('#!/bin/bash\nmkdir Home-v1\ntouch Home-v1/files.db\n')
+        app.write_text('''#!/bin/bash
+set -eu
+[[ "$HOME" -ef "$PWD/greetd" && "$XDG_DATA_HOME" == "$HOME/.local/share" ]] || exit 20
+if [[ "$1" == --check-tv-profile ]]; then
+    [[ -z "${CRUX_OS_SESSION-}" ]] || exit 21
+    echo 'profile'
+    exit 0
+fi
+[[ "$1" == --fullscreen && "$CRUX_OS_SESSION" == 1 ]] || exit 22
+mkdir -p "$XDG_DATA_HOME/Crux Garden Home/Home-v1"
+cd "$XDG_DATA_HOME/Crux Garden Home/Home-v1"
+touch files.db
+''')
         app.chmod(0o700)
-        subprocess.run(['bash', '-c', 'umask 000\n' + script, 'session', 'app'], check=True,
-                       cwd=self.root, env={'PATH': os.defpath})
-        directory = self.root / 'Home-v1'
+        def run(mode='app', **env):
+            return subprocess.run(['bash', '-c', 'umask 000\n' + script, 'session', mode],
+                                  cwd=self.root, env={'PATH': os.defpath, 'HOME': str(self.home), **env},
+                                  capture_output=True, text=True)
+        self.assertEqual(run('--check-tv-profile').stdout, 'profile\n')
+        self.assertNotEqual(run('--check-tv-profile', CRUX_OS_SESSION='1').returncode, 0)
+        for env in ({'HOME': str(self.root)}, {'XDG_DATA_HOME': str(self.root)}):
+            self.assertNotEqual(run(**env).returncode, 0)
+        self.assertFalse(list(self.home.iterdir()))
+        self.assertEqual(run().returncode, 0)
+        directory = self.home / '.local/share/Crux Garden Home/Home-v1'
         self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
         self.assertEqual((directory / 'files.db').stat().st_mode & 0o777, 0o600)
+        (directory / 'files.db').write_text('saved')
+        self.assertEqual(run(XDG_DATA_HOME=str(self.home / '.local/share')).returncode, 0)
+        self.assertEqual((directory / 'files.db').read_text(), 'saved')
+        parked = self.root / 'other'
+        directory.rename(parked)
+        directory.symlink_to(parked, target_is_directory=True)
+        self.assertNotEqual(run().returncode, 0)
+        self.assertEqual((parked / 'files.db').read_text(), 'saved')
 
 
 if __name__ == '__main__':

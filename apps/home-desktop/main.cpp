@@ -55,12 +55,40 @@ bool reducedMotion();
 bool reducedMotion() { return false; }
 #endif
 
+static void setHomeName(QCoreApplication &app) {
+#ifdef HOME_GARDEN_TRIAL
+    app.setApplicationName("Crux Garden Atlas");
+#else
+    app.setApplicationName("Crux Garden Home");
+#endif
+}
+
 int main(int argc, char **argv) {
     // Validate before Qt consumes arguments or another probe selects a profile.
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     bool topicSeed=false, topicReopen=false;
 #endif
     for (int i=1; i<argc; ++i) {
+        if (!std::strcmp(argv[i],"--check-tv-profile")) {
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE) && !defined(HOME_GARDEN_TRIAL) && \
+    !defined(HOME_SETUP_CHECK) && !defined(HOME_MIGRATE_CHECK) && !defined(HOME_PROJECT_CHECK)
+            if (argc!=2 || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 40;
+            QCoreApplication app(argc,argv);
+            setHomeName(app);
+            // The image check supplies a fresh parent, never an existing
+            // library. Resolve it through the same Qt call as the console.
+            const auto path=gardenDataLocation();
+            if (path!="/var/lib/greetd/.local/share/Crux Garden Home" ||
+                QDir::tempPath()!=path || !QFileInfo(path).isDir() ||
+                !QDir(path).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
+                return 40;
+            const auto result=checkHomeService();
+            if (!result) std::puts("home-tv-profile-v1");
+            return result;
+#else
+            return 40;
+#endif
+        }
         if (!std::strncmp(argv[i],"--check-topic-",14)) {
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
             QStringList flags;
@@ -159,11 +187,7 @@ int main(int argc, char **argv) {
     qmlRegisterType<GraphWarmup>("Crux.Map",1,0,"GraphWarmup");
     qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
 #endif
-#ifdef HOME_GARDEN_TRIAL
-    app.setApplicationName("Crux Garden Atlas");
-#else
-    app.setApplicationName("Crux Garden Home");
-#endif
+    setHomeName(app);
     app.setApplicationVersion(HOME_VERSION);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");

@@ -132,10 +132,10 @@ def main(arch):
     directory = prepare(Path(account.pw_dir), uid)
     check_model_storage(directory)
     check_model_worker()
-    # QTemporaryDir creates a fresh private child here. The service probe
-    # creates Home-v1 inside it and reads back the note with a second owner.
-    executable = '/usr/libexec/crux-home/gyro'
-    os.execve(executable, [executable, '--check-home-service'], {
+    # The installed launcher checks the same environment as the TV. Qt must
+    # resolve the same directory before testing two owners in a fresh child.
+    executable = '/usr/libexec/crux-home/session'
+    os.execve(executable, [executable, '--check-tv-profile'], {
         'HOME': account.pw_dir, 'TMPDIR': str(directory), 'LANG': 'C.UTF-8',
         'PATH': '/usr/bin:/bin',
     })

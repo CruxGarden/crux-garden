@@ -62,7 +62,8 @@ class ReleaseTests(unittest.TestCase):
                 image = f"Crux-Garden-OS-{arch}.iso"
                 (candidate / image).write_bytes(arch.encode())
                 (candidate / f"SHA256SUMS-{arch}").write_text(prepare.checksums(candidate, [image]))
-                (candidate / f"packages-{arch}.tsv").write_text("pkg\tpkg-1-1.src.rpm\tMIT")
+                rpm_arch = "aarch64" if arch == "arm64" else "x86_64"
+                (candidate / f"packages-{arch}.tsv").write_text(f"pkg-1-1.{rpm_arch}\tpkg-1-1.src.rpm\tMIT")
                 with tarfile.open(candidate / "Home-sources.tar.gz", "w:gz") as kit:
                     for name in ("tv/Home.qml", "os/poc/home.ks", "plasma-src/LICENSE"):
                         kit.addfile(tarfile.TarInfo(name))
@@ -93,20 +94,43 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(commands[0][:4], ["gh", "release", "create", tag])
             self.assertIn("--prerelease", commands[0])
 
+    def test_inventory_requires_native_packages_and_rejects_foreign_rows(self):
+        def row(arch):
+            return f"pkg-1-1.fc44.{arch}\tpkg-1-1.fc44.src.rpm\tMIT\n"
+
+        common = "gpg-pubkey-abc-123.(none)\t(none)\t(none)\n" + row("noarch")
+        for target, native, foreign in (("x86_64", "x86_64", "aarch64"), ("arm64", "aarch64", "x86_64")):
+            raw = common + row(native)
+            table = package_sources(raw, target)
+            self.assertIn(f".{native}\t", table)
+            self.assertIn(".noarch\t", table)
+            self.assertNotIn("gpg-pubkey", table)
+            for invalid in ("", common, row(foreign), raw + row(foreign), raw + row("unknown"),
+                            f"{native}\tpkg-1-1.src.rpm\tMIT"):
+                with self.subTest(target=target, inventory=invalid), self.assertRaises(ValueError):
+                    package_sources(invalid, target)
+        self.assertIn(".i686\t", package_sources(row("x86_64") + row("i686"), "x86_64"))
+        with self.assertRaises(ValueError):
+            package_sources(row("aarch64") + row("i686"), "arm64")
+        with self.assertRaises(ValueError):
+            package_sources(row("i686"), "x86_64")
+        with self.assertRaises(ValueError):
+            package_sources(row("aarch64"), "aarch64")
+
     def test_codec_redistribution(self):
-        for arch in ("x86_64", "aarch64"):
+        for target, arch in (("x86_64", "x86_64"), ("arm64", "aarch64")):
             suffix = "2.6.0-3.fc44"
             for package in ("openh264", "gstreamer1-plugin-openh264", "mozilla-openh264"):
                 with self.assertRaisesRegex(ValueError, "Bundled OpenH264"):
-                    package_sources(f"{package}-{suffix}.{arch}\topenh264-{suffix}.src.rpm\tBSD-2-Clause")
+                    package_sources(f"{package}-{suffix}.{arch}\topenh264-{suffix}.src.rpm\tBSD-2-Clause", target)
             stub = f"noopenh264-2.6.0-4.fc44.{arch}\tnoopenh264-2.6.0-4.fc44.src.rpm\tBSD-2-Clause"
-            self.assertIn("/noopenh264/", package_sources(stub))
+            self.assertIn("/noopenh264/", package_sources(stub, target))
 
     def test_koji_sources(self):
         raw = "qt6-qtbase-6.11.3-1.fc44.x86_64\tqt6-qtbase-6.11.3-1.fc44.src.rpm\tLGPL-3.0-only"
-        self.assertIn("/qt6-qtbase/6.11.3/1.fc44/src/", package_sources(raw))
+        self.assertIn("/qt6-qtbase/6.11.3/1.fc44/src/", package_sources(raw, "x86_64"))
         with self.assertRaises(ValueError):
-            package_sources("missing\t(none)\tMIT")
+            package_sources("missing-1-1.x86_64\t(none)\tMIT", "x86_64")
 
 
 if __name__ == "__main__":

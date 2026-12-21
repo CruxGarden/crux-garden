@@ -6,8 +6,8 @@ set -euo pipefail
 test -f os/migrate-clients.txt
 arch=$1
 case "$arch" in
-  x86_64) fedora=x86_64 ;;
-  arm64) fedora=aarch64 ;;
+  x86_64) fedora=x86_64; cpu=amd64 ;;
+  arm64) fedora=aarch64; cpu=arm64 ;;
   *) exit 2 ;;
 esac
 w=$PWD
@@ -61,7 +61,7 @@ if [[ $arch == x86_64 ]]; then
 fi
 mv "Crux-Garden-OS-$arch.iso" "$w/result/"
 cd "$w/result"
-podman run --rm --network=none "$tag" rpm -qa \
+podman run --rm --arch "$cpu" --network=none "$tag" rpm -qa \
   --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\n' |
   LC_ALL=C sort > "packages-$arch.tsv"
 if [[ $arch == x86_64 ]]; then sha256sum *.raw.zst > "DISK-SHA256SUMS-$arch"; fi

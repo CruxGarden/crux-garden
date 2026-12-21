@@ -18,6 +18,8 @@ The running deployment stays active until the next normal restart. If the first 
 
 **December 20 · Home service readiness.** The forest can animate even if the local API failed. [Home](../../os/poc/HomeStartup.h) now waits for the UI to accept a navigation page from the local API and swap a frame. It creates an empty marker in the volatile runtime directory for its own process ID and withdraws it on service failure. The updater checks for the same live console process and marker twice, two seconds apart, within the existing three minutes. It ignores the earlier unqualified marker. This covers startup only. Test profile compatibility and recovery separately on each upgrade.
 
+**December 21 · Update compatibility.** The [publisher](../../os/release/preview.py) and [device](../../os/poc/update/crux_update.py) now use the same limits before reading image metadata and fetching layers. Require a manifest up to 1 MiB, a configuration up to 8 MiB and 1–512 layers of at most 4 GiB each, totaling less than 8 GiB. Check the Linux architecture and the [package inventory](../../os/release/prepare.py) against the target before signing. A pending update takes priority over another download. The one-time health check waits up to 30 seconds for the updater lock before it reads the latest state.
+
 ## Limits and alternatives
 
 A checksum by itself cannot authenticate a download. Avoid embedding a private key in CI secrets or trusting the CDN alone. A public container registry with independent image verification remains an option. Content-addressed storage lets this trial reuse the existing download service. The first update can download a full image. Retaining shared blobs consumes disk and cloud storage.

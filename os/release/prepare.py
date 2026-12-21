@@ -24,12 +24,25 @@ def kit_contents(path):
     return result
 
 
-def package_sources(raw):
+def package_sources(raw, arch):
+    native = {"x86_64": "x86_64", "arm64": "aarch64"}.get(arch)
+    if not native:
+        raise ValueError(f"Unsupported release architecture: {arch}")
+    # A multilib or noarch package alone cannot identify the installed image.
+    allowed = {native, "noarch"}
+    if arch == "x86_64":
+        allowed.add("i686")
+    found_native = False
     rows = ["Package\tSource RPM\tLicense expression\tUpstream source"]
     for line in raw.splitlines():
         package, source, license_id = line.split("\t")
         if package.startswith("gpg-pubkey-") and source == "(none)":
             continue
+        label, _, rpm_arch = package.rpartition(".")
+        if not label or rpm_arch not in allowed:
+            raise ValueError(f"Unexpected RPM architecture for {arch}: {package}")
+        if rpm_arch == native:
+            found_native = True
         if not source.endswith(".src.rpm"):
             raise ValueError(f"Missing source for {package}")
         name, version, release = source.removesuffix(".src.rpm").rsplit("-", 2)
@@ -38,8 +51,8 @@ def package_sources(raw):
             raise ValueError(f"Bundled OpenH264 requires separate redistribution review: {package}")
         url = f"https://kojipkgs.fedoraproject.org/packages/{name}/{version}/{release}/src/{source}"
         rows.append(line + "\t" + url)
-    if len(rows) == 1:
-        raise ValueError("Empty RPM inventory")
+    if not found_native:
+        raise ValueError(f"No native {native} packages in RPM inventory")
     return "\n".join(rows) + "\n"
 
 
@@ -78,7 +91,7 @@ def main():
         verify(src / image, expected[image])
         shutil.copyfile(src / image, out / target)
         packages = f"packages-{arch}.tsv"
-        (out / packages).write_text(package_sources((src / packages).read_text()))
+        (out / packages).write_text(package_sources((src / packages).read_text(), arch))
         support.append(packages)
     for name in ("GPL-3.0.txt", "LGPL-3.0.txt"):
         shutil.copyfile(inputs / name, out / name)

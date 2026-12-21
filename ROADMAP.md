@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Update readiness.** The [TV profile check](os/poc/README.md#check-the-tv-profile) now uses the installed launcher. Publication checks the target package list and applies the same limits as the updater. A short updater lock conflict no longer skips confirmation. These changes still need a full Fedora installation, upgrade and rollback on both architectures.
+
 **December 21 · Saved chats.** [Gyro](apps/home-desktop/README.md#recover-a-conversation) can now show a saved conversation without connecting a model. The Mac test reopened it after a complete app restart. Both OS builds now require that check. Rebooting on Fedora and testing real providers remain open.
 
 **December 21 · Slow startup.** [Retry](docs/adr/0104-home-installation.md#retry-in-the-same-desktop-session) now waits for the original reply when Home is still opening. A late reply recovered the saved note on Mac. A service that never answered could not confirm an update. The [new startup checks](os/poc/README.md#check-update-recovery) still need to run in the actual Fedora images.
@@ -778,6 +780,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Keeping the same library.** Record the TV account's numeric user and group IDs in each disposable VM. Save a named conversation and import a small file. Reboot offline, then test a controlled update and rollback with a compatible library. Confirm the same IDs, permissions, conversation and original bytes each time. Test a briefly busy updater lock. Confirm the device records the healthy boot once and that a failed startup cannot confirm an empty replacement library. See [update recovery](os/poc/README.md#check-update-recovery).
 
 **Saved chats after a reboot.** Save one named local chat and one separately approved project chat. Quit and reboot offline. Verify that neither model reconnects. On TV press Right, choose each title with Select and check the last complete messages. Back must clear the messages and then the list. Repeat with AI Off and confirm that neither is available. Reconnect a project and verify that reading a title sends nothing and sharing still requires approval. The [two-process test](os/poc/README.md#choose-the-right-file-with-gyro) exercises the local case before installation.
 

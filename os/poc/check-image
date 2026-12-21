@@ -76,8 +76,12 @@ fi
 # Exercise the account's real storage permissions inside a throwaway layer.
 # No host mounts, network, alternate HOME or application data in the image.
 echo "Checking $arch Home profile and service restart"
-timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -i \
-  --entrypoint /usr/bin/python3 "$image" -IB - "$arch" < "$(dirname "$0")/check_profile.py"
+profile=$(timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -i \
+  --entrypoint /usr/bin/python3 "$image" -IB - "$arch" < "$(dirname "$0")/check_profile.py")
+if ! grep -Fxq home-tv-profile-v1 <<< "$profile"; then
+  echo "Home did not verify the console profile location and service restart on $arch" >&2
+  exit 1
+fi
 
 # Single-use test server on the image's own loopback. No host model,
 # accounts, input files or network. Emulated ARM needs the longer deadline.

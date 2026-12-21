@@ -1,13 +1,32 @@
 #!/bin/bash
 set -eo pipefail
 cd /usr/libexec/crux-home
+# The boot health check must not accept a new, empty library if the
+# login environment or the account owning the previous profile changed.
+home=/var/lib/greetd
+data="$home/.local/share"
+if [[ -n "$HOME" && "$HOME" != "$home" ]] ||
+   [[ -n "$XDG_DATA_HOME" && "$XDG_DATA_HOME" != "$data" ]]; then
+  echo 'Unexpected TV data location. Check the login environment before opening Home.' >&2
+  exit 1
+fi
+export HOME="$home" XDG_DATA_HOME="$data"
+umask 077
+for dir in "$home" "$home/.local" "$data" "$data/Crux Garden Home" "$data/Crux Garden Home/Home-v1"; do
+  if [[ "$dir" != "$home" && ! -L "$dir" && ! -e "$dir" ]]; then continue; fi
+  if [[ -L "$dir" || ! -d "$dir" || ! -O "$dir" || ! -r "$dir" || ! -w "$dir" || ! -x "$dir" ]]; then
+    echo 'Cannot use the TV profile. Check its ownership and permissions.' >&2
+    exit 1
+  fi
+done
+if [[ "$1" == --check-tv-profile ]]; then
+  [[ $# == 1 && -z "${CRUX_OS_SESSION+x}" ]] || exit 1
+  exec ./gyro --check-tv-profile
+fi
 if [[ "$1" != app ]]; then
   export XDG_SESSION_TYPE=wayland
   exec /usr/bin/cage -s -m last -- "$PWD/session" app
 fi
 export QT_QPA_PLATFORM=wayland QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export CRUX_OS_SESSION=1
-# Keep the existing Qt profile path. New databases and original files are
-# private even when the login manager inherited a permissive file mode.
-umask 077
 exec ./gyro --fullscreen

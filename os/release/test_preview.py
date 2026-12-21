@@ -101,6 +101,57 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.descriptor({"digest": name, "size": size})
 
+    def test_publisher_and_device_reject_the_same_uninstallable_images(self):
+        layer = self.image["layers"][0]
+        for arch, machine in (("x86_64", "amd64"), ("arm64", "arm64")):
+            cfg = self.blob(json.dumps({"architecture": machine, "os": "linux"}).encode())
+            for layers, config, error in [
+                ([], cfg, "layer count"),
+                ([layer] * 513, cfg, "layer count"),
+                ([dict(layer, size=4 * 1024**3)] * 2, cfg, "Image too large"),
+                ([layer], dict(cfg, size=8 * client.LIMIT + 1), "Invalid size"),
+            ]:
+                with self.subTest(arch=arch, count=len(layers), error=error):
+                    ref = self.blob(json.dumps({"layers": layers, "config": config}).encode())
+                    (self.oci / "index.json").write_text(json.dumps({"manifests": [ref]}))
+                    with self.assertRaisesRegex(ValueError, error):
+                        preview.inspect_image(self.oci, arch)
+                    with patch.object(client, "download") as transfer, self.assertRaisesRegex(ValueError, error):
+                        client.materialize(self.oci, ref, arch)
+                    transfer.assert_not_called()
+        oversized = dict(self.ref, size=client.LIMIT + 1)
+        (self.oci / "index.json").write_text(json.dumps({"manifests": [oversized]}))
+        with self.assertRaisesRegex(ValueError, "Invalid size"):
+            preview.inspect_image(self.oci, "x86_64")
+
+    def test_pending_update_never_ties_up_the_health_check_with_a_download(self):
+        with patch.object(client, "download") as fetch, patch.object(client, "status") as status:
+            for check in (True, False):
+                client.stage({"pending": {"target": "new"}}, check)
+            fetch.assert_not_called()
+            status.assert_not_called()
+
+    def test_only_confirmation_waits_for_a_busy_updater(self):
+        with (self.d / "lock").open("w") as held, patch.object(client, "STATE", self.d), \
+             patch.object(client.os, "umask"), patch.object(time, "sleep") as sleep, \
+             patch.object(client, "confirm") as confirm, patch.object(subprocess, "run") as run:
+            client.fcntl.flock(held, client.fcntl.LOCK_EX)
+            for action in ("status", "rollback", "stage", "check", "confirm"):
+                with patch.object(client.sys, "argv", ["crux-update", action]), self.assertRaises(BlockingIOError):
+                    client.main()
+                if action != "confirm":
+                    sleep.assert_not_called()
+            self.assertEqual(sleep.call_count, 30)
+            confirm.assert_not_called()
+            run.assert_not_called()
+            def finish_previous_command(seconds):
+                (self.d / "state.json").write_text('{"sequence": 8}')
+                client.fcntl.flock(held, client.fcntl.LOCK_UN)
+            sleep.side_effect = finish_previous_command
+            with patch.object(client.sys, "argv", ["crux-update", "confirm"]):
+                client.main()
+            confirm.assert_called_once_with({"sequence": 8})
+
     def test_replay_downgrade_and_pending(self):
         st = {"booted": {"image": {"imageDigest": "old"}}}
         self.assertIsNone(client.decide(st, {}, 3, 4, "new"))
