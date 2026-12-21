@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Disposable native Linux runner. Only the two Fedora dependency containers
+# fetch packages. No bootc base, disk, ISO, account grant or release output.
+set -euo pipefail
+[[ $# == 2 && $EUID != 0 ]] || exit 2
+case "$(uname -sm):$1" in
+  'Linux x86_64:amd64') addon=x64 ;;
+  'Linux aarch64:arm64') addon=arm64 ;;
+  *) echo "Use a native Linux runner for $1" >&2; exit 2 ;;
+esac
+arch=$1
+kit=$(realpath "$2")
+[[ -f "$kit" ]]
+[[ $(podman info --format '{{.Host.Security.Rootless}}') == true ]]
+work=$(mktemp -d)
+prefix="localhost/home-check-$(basename "$work" | tr '[:upper:]' '[:lower:]')"
+sdk="$prefix:sdk"
+deps="$prefix:deps"
+test_home="$prefix:home"
+cleanup() {
+  podman rmi --ignore "$test_home" "$sdk" "$deps" >/dev/null || true
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+mkdir "$work"/{src,sdk,deps,test}
+tar -xzf "$kit" -C "$work/src"
+cd "$work/src"
+test -f os/migrate-clients.txt
+test -s "runtime/node_modules/better-sqlite3/prebuilds/linux-$addon.node"
+test ! -e payload
+
+# Keep the runtime independent of compiler packages, linkers and encoders.
+base=registry.fedoraproject.org/fedora:44
+cat > "$work/sdk/Containerfile" <<EOF
+FROM $base
+RUN dnf -y install --setopt=install_weak_deps=False \
+    diffutils findutils python3 qt6-qtbase-devel qt6-qtdeclarative-devel \
+    qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel \
+    qt6-qttools-devel poppler-utils ffmpeg-free woff2-tools nodejs22 \
+    gcc-c++ cmake ninja-build git patch && dnf clean all
+EOF
+{
+  echo "FROM $base"
+  echo 'RUN dnf -y install --setopt=install_weak_deps=False systemd python3'
+  # Reuse every runtime dependency and exclusion from the device build.
+  grep -q '^FROM .*fedora-bootc@sha256:' os/poc/Containerfile.deps
+  tail -n +2 os/poc/Containerfile.deps
+} > "$work/deps/Containerfile"
+podman build --arch "$arch" -t "$sdk" "$work/sdk"
+podman build --arch "$arch" -t "$deps" "$work/deps"
+
+# Compile and check as the runner user, with only the unpacked kit mounted.
+podman run --rm --network=none --userns=keep-id -e HOME=/tmp/builder \
+  -v "$work/src:/work:Z" -w /work "$sdk" bash -euc '
+    mkdir -m700 "$HOME"
+    os/poc/compile /work
+    os/poc/check /work
+  '
+mv payload "$work/test/"
+cp os/poc/session "$work/test/"
+cat > "$work/test/Containerfile" <<EOF
+FROM $deps
+COPY payload/ /
+COPY session /usr/libexec/crux-home/session
+RUN chmod 0755 /usr/libexec/crux-home/session && \
+    systemd-tmpfiles --create --prefix=/var/lib/greetd /usr/lib/tmpfiles.d/crux-os.conf
+EOF
+podman build --arch "$arch" --network=none --pull=never -t "$test_home" "$work/test"
+[[ $(podman image inspect "$test_home" --format '{{.Architecture}}') == "$arch" ]]
+podman run --rm --network=none -i "$sdk" bash -s -- webm < os/poc/video-sample \
+  > "$work/clip.webm"
+test -s "$work/clip.webm"
+os/poc/check-image "$arch" "$test_home" --video-stdin < "$work/clip.webm"
+echo "Fedora Home package passed on $arch"

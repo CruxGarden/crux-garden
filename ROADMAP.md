@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Fedora checks.** The [package test](os/release/README.md#test-the-fedora-package-without-making-an-installer) can run on native x86 and ARM Linux runners without making an installer. The workflow and simulated failures passed local checks. Neither Fedora package has been verified yet.
+
 **December 21 · Interrupted setup.** [First startup](#first-hardware-journey) now retries after simulated disk exhaustion or an owner process exit without replacing existing data. Mac tests cover the device service. No new OS installer. The next priority is running the complete Fedora package on x86 and ARM.
 
 **December 21 · TV restarts.** Once the TV has recorded its [library identity](docs/adr/0104-home-installation.md#tv-library-identity-across-boots), an empty or different library can no longer confirm a healthy start. A [two-build test](tools/home-runtime/atlas-rollback.test.cjs) recovered the original photo and saved conversation through an interrupted Atlas upgrade and a rollback. Actual OS rollback still needs both Fedora targets.
@@ -792,6 +794,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Before generating media.** Run the [Fedora package checks](os/release/check-fedora-home) with the same device source archive on both architectures. Record the exact commit and both native results. Keep actual installation and cold boot as separate milestones.
 
 **First startup with limited space.** The [storage tests](apps/home-desktop/garden-view/storage-publish.test.cjs) cover an interrupted SQLite bootstrap, repeated failed writes and an existing empty database. The [service tests](tools/home-runtime/home.test.cjs) interrupt each first setup step in a separate process. On disposable Fedora systems, start with a limited data volume, free space and try again. Verify only one Home is created. Save a Note, restart offline and confirm the original identity and content. Never erase an existing marker or database to make the test pass.
 

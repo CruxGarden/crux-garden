@@ -3,6 +3,11 @@
 set -euo pipefail
 arch=$1
 image=$2
+case "$#:${3:-}" in
+  2:) sample() { "$(dirname "$0")/video-sample" webm; } ;;
+  3:--video-stdin) sample() { cat; } ;;
+  *) exit 2 ;;
+esac
 # The build VM has tools and root permissions the console won't have.
 # Exercise the packaged API and SQLite as the same user as the TV session.
 check_home() {
@@ -25,7 +30,7 @@ check_home --check-scene
 check_home --check-demo
 check_home --check-device
 # Generate video outside the target. The console user gets a pipe only.
-media=$("$(dirname "$0")/video-sample" webm |
+media=$(sample |
   check_home --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --check-video-reader --ai-off --silent)
 printf '%s\n' "$media"
 # An old binary may ignore an unfamiliar flag and exit successfully.

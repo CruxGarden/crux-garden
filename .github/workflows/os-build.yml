@@ -1,6 +1,13 @@
 name: Build OS candidates
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Check the Fedora Home package on a branch, or build installers (publishes on main)
+        type: choice
+        required: true
+        default: packages
+        options: [packages, installers]
   push:
     branches: ['codex/**', main]
     paths:
@@ -35,12 +42,24 @@ jobs:
   source:
     runs-on: ubuntu-24.04
     steps:
+      - name: Require an explicit package check on a feature branch
+        if: github.event_name == 'workflow_dispatch' && inputs.target != 'installers'
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          [[ "$TARGET" == packages && "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != refs/heads/main ]] || {
+            echo "Select packages and a feature branch for a package check." >&2
+            exit 1
+          }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
+      - name: Test the package checks without downloading dependencies
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'packages'
+        run: python3 -IB os/release/test_fedora_home.py
       - name: Assemble the pinned native renderer
         env:
           # Public application identifiers ONLY. Both ship in the source kit.
@@ -61,7 +80,30 @@ jobs:
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
           if-no-files-found: error
           retention-days: 7
+  fedora-packages:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'packages'
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: os-source
+          path: ${{ runner.temp }}/kit
+      - name: Check installed Home in isolated Fedora containers
+        run: |
+          os/release/check-fedora-home "${{ matrix.arch }}" "$RUNNER_TEMP/kit/Home-sources.tar.gz"
   build:
+    if: github.event_name == 'push' || inputs.target == 'installers'
     needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -92,6 +134,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   arm-disk:
+    if: github.event_name == 'push' || inputs.target == 'installers'
     needs: build
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
@@ -117,6 +160,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   validate:
+    if: github.event_name == 'push' || inputs.target == 'installers'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -129,7 +173,7 @@ jobs:
           python3 -B os/release/test_preview.py
   publish:
     needs: [build, arm-disk, validate]
-    if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main'
+    if: github.repository == 'CruxGarden/crux-garden' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.target == 'installers')
     concurrency:
       group: os-signed-preview
       cancel-in-progress: false

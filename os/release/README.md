@@ -4,9 +4,17 @@
 
 [Install and verify an image](../poc/INSTALL.md) · [Build details](../poc/README.md) · [Direct Qt preview](../../apps/home-desktop/README.md)
 
+## Test the Fedora package without making an installer
+
+For a manual [Build OS candidates](../../.github/workflows/os-build.yml) run, select the feature branch and **packages**. Confirm that the branch includes this mode before dispatch. If the selector is missing, do not start the older installer workflow. The package check rejects main and tags. The source job shares only the source archive. Native x86-64 and ARM64 jobs run with read-only repository permissions and upload no binaries.
+
+The [package check](check-fedora-home) needs an unprivileged Linux runner with rootless Podman, subordinate user and group IDs, Python 3 and the device source kit. It downloads Fedora 44 dependencies into disposable containers. It compiles the device app offline and tests a separate runtime with the device package list, the installed service and the TV account. The [installed checks](../poc/check-image) use generated media and simulated providers. The compiler container supplies the silent WebM clip so the runtime cannot depend on the build tools.
+
+Only count a pass after both native jobs finish. These containers do not boot. They cannot demonstrate firmware compatibility, a successful installation, physical Wi-Fi, real model performance or cloud sign-in. The [offline tests](test_fedora_home.py) substitute the container commands to test the script itself.
+
 ## Build and qualify
 
-1. Run [Build OS candidates](../../.github/workflows/os-build.yml) manually after it reaches the default branch, or push a unique `os-build-*` tag. Relevant changes on codex branches also exercise it. Two isolated x86-64 KVM builders start from the pinned Fedora Cloud image. One compiles for ARM64 via emulation. No AWS access is required. The guest runs the OS build, QML smoke test and media checks. The host verifies the exported digest.
+1. To make installation media, explicitly select **installers** in [Build OS candidates](../../.github/workflows/os-build.yml) or push a unique `os-build-*` tag. Relevant changes on codex branches also exercise it. Two isolated x86-64 KVM builders start from the pinned Fedora Cloud image. One compiles for ARM64 via emulation. No AWS access is required for the builds. The guest runs the OS build, QML smoke test and media checks. The host verifies the exported digest.
 2. Download and extract the two seven-day Actions artifacts into separate `installer-x86_64` and `installer-arm64` folders under a scratch directory. Each contains the ISO, digest, RPM inventory and source kit. Copy the unmodified GPLv3 and LGPLv3 texts into the scratch root as `GPL-3.0.txt` and `LGPL-3.0.txt`. Preserve exact source inputs for each release.
 3. Check the digests. Install those exact ISOs offline to fresh virtual disks and remove the optical drive. Check reboot, Home and Gyro on each architecture. Record results, limitations and candidate commit in the notes. Never use a rebuilt candidate's digest as proof of a different file. Packages and timestamps can change between builds.
 4. From the source revision used for the build, prepare the release in a new folder outside Git. Python 3.11 or newer is required. The preparation command compares source kits, validates the input hashes and creates the versioned names, package source links and tracked checksums. Review the dependency list and source availability for this build. Write the notes using [the first release](os-v0.1.0-alpha.1/notes.md) as the template. Keep only source, notes and manifests in Git.
