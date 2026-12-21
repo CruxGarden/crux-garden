@@ -44,31 +44,83 @@ class Readiness(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name) / 'crux-os'
+        self.home = Path(temp.name) / 'greetd'
+        self.home.mkdir()
 
     def test_tmpfiles_then_drop_to_console_before_creating_marker(self):
         with patch.object(self.probe, 'os') as identity, patch.object(self.probe, 'pwd') as users, \
+             patch.object(Path, 'read_text', return_value='mounts'), patch.object(self.probe, 'require_scratch') as guard, \
+             patch.object(self.probe, 'seed_home', return_value='saved') as seed, patch.object(self.probe, 'verify_home') as verify, \
              patch.object(self.probe, 'subprocess') as commands, patch.object(self.probe, 'check_marker') as marker:
-            users.getpwnam.return_value = SimpleNamespace(pw_uid=41, pw_gid=42)
+            users.getpwnam.return_value = SimpleNamespace(pw_uid=41, pw_gid=42, pw_dir=str(self.home))
             identity.geteuid.return_value = 41
             identity.getegid.return_value = 42
+            identity.attach_mock(guard, 'guard')
+            identity.attach_mock(seed, 'seed')
+            identity.attach_mock(verify, 'verify')
             identity.attach_mock(commands.run, 'run')
             identity.attach_mock(marker, 'marker')
-            self.probe.check_directory(self.directory)
+            self.probe.check_directory(self.directory, self.home)
             users.getpwnam.assert_called_once_with('greetd')
             self.assertEqual(identity.mock_calls, [
-                call.run(['/usr/bin/systemd-tmpfiles', '--create', f'--prefix={self.directory}'], check=True),
+                call.guard(self.directory.parent, self.home, 'mounts'), call.umask(0o077), call.seed(self.home, 41, 42),
+                call.run(['/usr/bin/systemd-tmpfiles', '--create', f'--prefix={self.directory}',
+                          f'--prefix={self.home}'], check=True),
                 call.setgroups([]), call.setgid(42), call.setuid(41), call.geteuid(), call.getegid(),
-                call.umask(0o077), call.marker(self.directory, 41, 42)])
+                call.verify(self.home, 41, 42, 'saved'), call.marker(self.directory, 41, 42)])
+            guard.side_effect = ValueError('unsafe mount')
+            identity.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'unsafe mount'):
+                self.probe.check_directory(self.directory, self.home)
+            self.assertEqual(identity.mock_calls, [call.guard(self.directory.parent, self.home, 'mounts')])
+            guard.side_effect = None
             marker.reset_mock()
             identity.geteuid.return_value = 0
             with self.assertRaises(ValueError):
-                self.probe.check_directory(self.directory)
+                self.probe.check_directory(self.directory, self.home)
             marker.assert_not_called()
             self.directory.mkdir()
             identity.reset_mock()
             with self.assertRaises(ValueError):
-                self.probe.check_directory(self.directory)
+                self.probe.check_directory(self.directory, self.home)
             self.assertEqual(identity.mock_calls, [])
+
+    def test_upgrade_requires_independent_empty_tmpfs(self):
+        home = self.home.resolve()
+        run = home.parent / 'run'
+        run.mkdir()
+        flags = 'rw,nosuid,nodev,noexec'
+        rows = [f'{n} 1 0:{n} / {path} {flags} - tmpfs tmpfs rw' for n, path in enumerate((run, home), 2)]
+        mounts = '\n'.join(rows)
+        self.probe.require_scratch(run, home, mounts)
+        for unsafe in (rows[0], rows[1], mounts.replace('tmpfs', 'ext4'), mounts.replace(' / ', ' /subdir '),
+                       mounts.replace('0:3', '0:2'), mounts.replace(',noexec', ''), mounts + '\n' + rows[1]):
+            with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
+                self.probe.require_scratch(run, home, unsafe)
+        (home / 'existing').touch()
+        with self.assertRaisesRegex(ValueError, 'empty'):
+            self.probe.require_scratch(run, home, mounts)
+
+    def test_upgrade_must_preserve_ownership_permissions_and_saved_contents(self):
+        uid, gid = self.home.stat().st_uid, self.home.stat().st_gid
+        with patch.object(os, 'chown') as chown:
+            saved = self.probe.seed_home(self.home, uid, gid)
+            self.assertEqual(chown.call_count, 2)
+        path = self.home / 'upgrade-check'
+        self.assertEqual(self.home.stat().st_mode & 0o777, 0o755)
+        with self.assertRaisesRegex(ValueError, 'protect'):
+            self.probe.verify_home(self.home, uid, gid, saved)
+        self.home.chmod(0o700)
+        self.probe.verify_home(self.home, uid, gid, saved)
+        with self.assertRaisesRegex(ValueError, 'protect'):
+            self.probe.verify_home(self.home, uid + 1, gid, saved)
+        path.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, 'saved'):
+            self.probe.verify_home(self.home, uid, gid, saved)
+        path.chmod(0o600)
+        path.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'saved'):
+            self.probe.verify_home(self.home, uid, gid, saved)
 
     def test_marker_requires_exact_permissions_and_exclusive_creation(self):
         self.directory.mkdir()
@@ -231,6 +283,7 @@ echo "$@" >> probes
 if [[ " $* " == *" --check-readiness "* ]]; then
     cat > readiness.py
     echo "${READY-home-ready-directory-v1}"
+    echo "${UPGRADE-home-tv-upgrade-v1}"
     exit "${READY_STATUS:-0}"
 fi
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; echo "$PROFILE"; exit "${PROFILE_STATUS:-43}"; fi
@@ -253,7 +306,8 @@ fi
             self.assertEqual(result.returncode, 43, result.stderr)
             media, startup, *checks, readiness, probe = (self.kit / 'probes').read_text().splitlines()[-7:]
             self.assertEqual(readiness, f'120 podman run --rm --arch {arch} --network=none --user 0:0 '
-                             '--tmpfs /run:rw,nosuid,nodev,noexec,mode=755 --security-opt=no-new-privileges '
+                             '--tmpfs /run:rw,nosuid,nodev,noexec,mode=755 '
+                             '--tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755 --security-opt=no-new-privileges '
                              '-i --entrypoint /usr/bin/python3 fixture -IB - --check-readiness')
             self.assertEqual((self.kit / 'readiness.py').read_bytes(), (HERE / 'check_readiness.py').read_bytes())
             for flags in ('--check-wifi --ai-off', '--check-local-setup --ai-off',
@@ -280,7 +334,8 @@ fi
         self.stub_console_checks()
         for arch in ('amd64', 'arm64'):
             for env, code in [({'READY_STATUS': '41'}, 41), ({'READY': ''}, 1),
-                              ({'READY': 'home-ready-directory-v10'}, 1)]:
+                              ({'READY': 'home-ready-directory-v10'}, 1), ({'UPGRADE': ''}, 1),
+                              ({'UPGRADE': 'home-tv-upgrade-v10'}, 1)]:
                 with self.subTest(arch=arch, env=env):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                             cwd=self.kit, env={**self.env, **env}, capture_output=True)
@@ -312,7 +367,7 @@ elif [[ " $* " == *" --check-startup "* ]]; then echo home-startup-recovery-v3
 elif [[ " $* " == *" --check-wifi "* ]]; then echo wifi-navigation-v1
 elif [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo local-setup-disabled-v1
 elif [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo local-setup-ready-v1
-elif [[ " $* " == *" --check-readiness "* ]]; then cat >/dev/null; echo home-ready-directory-v1
+elif [[ " $* " == *" --check-readiness "* ]]; then cat >/dev/null; echo home-ready-directory-v1; echo home-tv-upgrade-v1
 elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; echo home-tv-profile-v1; fi
 ''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)

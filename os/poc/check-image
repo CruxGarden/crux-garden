@@ -63,14 +63,19 @@ check_console home-startup-recovery-v3 --check-startup --ai-off
 check_console wifi-navigation-v1 --check-wifi --ai-off
 check_console local-setup-disabled-v1 --check-local-setup --ai-off
 check_console local-setup-ready-v1 --check-local-setup --ai-local-only
-# Recreate the volatile boot directory in an empty, container-only /run.
-# The helper drops to greetd before touching a readiness marker.
-echo "Checking $arch Home readiness permissions"
+# Rehearse the merged startup rules on disposable mounts only. The helper
+# drops to greetd before checking saved data and the readiness marker.
+echo "Checking $arch Home permissions after upgrade"
 readiness=$(timeout 120 podman run --rm --arch "$arch" --network=none --user 0:0 \
-  --tmpfs /run:rw,nosuid,nodev,noexec,mode=755 --security-opt=no-new-privileges \
+  --tmpfs /run:rw,nosuid,nodev,noexec,mode=755 --tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755 \
+  --security-opt=no-new-privileges \
   -i --entrypoint /usr/bin/python3 "$image" -IB - --check-readiness < "$(dirname "$0")/check_readiness.py")
 if ! grep -Fxq home-ready-directory-v1 <<< "$readiness"; then
   echo "Missing readiness directory check on $arch" >&2
+  exit 1
+fi
+if ! grep -Fxq home-tv-upgrade-v1 <<< "$readiness"; then
+  echo "Missing TV home upgrade check on $arch" >&2
   exit 1
 fi
 # Exercise the account's real storage permissions inside a throwaway layer.

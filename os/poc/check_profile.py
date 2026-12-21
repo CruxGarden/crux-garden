@@ -12,7 +12,7 @@ import tempfile
 def check_console(usr, owner):
     # The offscreen checks deliberately disable the installed-session
     # bridges. Check their real paths as the TV user without running them.
-    for tool in ('bash', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
+    for tool in ('bash', 'stat', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
         path = usr / 'bin' / tool
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError(f'Missing executable {tool}')

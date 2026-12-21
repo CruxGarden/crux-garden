@@ -106,6 +106,24 @@ def image_layers(manifest, arch, verified_blob):
     return layers
 
 
+def discard_partial_layers(root):
+    # The updater holds its lock. A power cut can still leave an unfinished
+    # layer large enough to prevent the next attempt passing the space check.
+    blobs = root / "blobs/sha256"
+    for directory in (root.parent, root, blobs.parent, blobs):
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            return
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and
+                not info.st_mode & 0o022, "Unexpected update cache directory")
+    for path in blobs.iterdir():
+        if re.fullmatch(r"[0-9a-f]{64}\.part", path.name):
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1:
+                path.unlink()
+
+
 def materialize(root, manifest, arch):
     blobs = root / "blobs/sha256"
     blobs.mkdir(parents=True, exist_ok=True)
@@ -117,9 +135,13 @@ def materialize(root, manifest, arch):
         dest = blobs / digest
         if not matches(dest, ref):
             tmp = dest.with_suffix(".part")
-            download(f"{URL}/os-vpool/sha256/{digest}", tmp, ref["size"])
-            require(matches(tmp, ref), "Downloaded layer failed verification")
-            tmp.replace(dest)
+            tmp.touch(mode=0o600, exist_ok=False)
+            try:
+                download(f"{URL}/os-vpool/sha256/{digest}", tmp, ref["size"])
+                require(matches(tmp, ref), "Downloaded layer failed verification")
+                tmp.replace(dest)
+            finally:
+                tmp.unlink(missing_ok=True)
         return dest
 
     for layer in image_layers(manifest, arch, fetch):
@@ -166,8 +188,9 @@ def stage(history, check):
         print(reason or f"Verified preview {seq} is available")
         return
     require(not SOURCE.exists() and not SOURCE.is_symlink(), "Installer source already mounted")
-    require(shutil.disk_usage(STATE).free >= 6 * 1024**3, "Need at least 6 GiB free")
     cache = STATE / "oci"
+    discard_partial_layers(cache)
+    require(shutil.disk_usage(STATE).free >= 6 * 1024**3, "Need at least 6 GiB free")
     materialize(cache, ref, ARCH)
     # The download can take hours. Another bootc client may have queued a
     # different deployment while we fetched the layers.

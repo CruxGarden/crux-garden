@@ -48,6 +48,8 @@ The [interruption check](../../apps/home-desktop/tests/ImportRecoveryCheck.h) al
 
 ### Choose the right file with Gyro
 
+Run the local chat fixture separately with `--lmstudio --review-stopped`. It removes the source photos after stopping an incomplete import. The test must find the verified copy through Gyro and wait for Qt to load the matching photo at a visible size before pressing Back. Check that the temporary preview disappears and the same conversation remains open. The plain `--lmstudio --reduce-motion` run also revokes permission while a preview is visible and while another is opening.
+
 The image must also report `gyro-project-controls-v1`. The [navigation check](../../apps/home-desktop/navigation/HomeJourney.h) uses Left, Down and Select to open the TV project form. It rejects personal sign-in and checks that Back clears an unfinished entry. It never submits a key. The [separate expiry test](../../apps/home-desktop/README.md#connect-gyro-to-openai) runs only in a disposable test build.
 
 Both image recipes run the [local chat fixture](../../apps/home-desktop/tests/local-chat.py) through standard input as `greetd`. It binds port 1234 inside a fresh container with external networking disabled. No model or credentials are required. To repeat the check outside a live session, use an isolated test machine with that port free and the installed device executable.
@@ -62,11 +64,17 @@ The same run must report `gyro-offline-topic-v1`. The first Home process restore
 
 ### Check the TV profile
 
+The launcher checks for mode `0700` before opening the TV account's home. If an upgrade leaves it readable by other users, inspect the boot log and the installed directory rules. The launcher will leave the directory and saved files untouched.
+
+The [upgrade check](check_readiness.py) runs only under `check-image` with disposable memory-backed directories. It puts one private file in a simulated older home with mode `0755` and applies the image's combined startup rules. After switching to the TV account, it verifies mode `0700` on the home and checks the saved file's identity, owner, permissions and bytes. Both architectures must report `home-tv-upgrade-v1`. Compare numeric account IDs between actual releases in the VM test.
+
 The console uses its existing home at `/var/lib/greetd`. The [directory rules](update/crux-os.conf) give only that user access. The [session](session) starts Home with a private file creation mask. It expects the library at `/var/lib/greetd/.local/share/Crux Garden Home/Home-v1`. A conflicting home or data location, a redirected directory, or a directory the TV account cannot own and use stops startup. Inspect the login environment and numeric ownership before retrying. Preserve the old library intact.
 
 The [profile check](check_profile.py) runs inside a disposable image layer as the console user. It requires a private directory owned by that user and refuses an existing Home profile. It runs `session --check-tv-profile` through the installed launcher without starting the display. Qt must resolve the same fresh data directory before the test creates a temporary child. The browser writes one note. Native Home reads it, stops the service, then verifies the same ID, title and text with a new service process. Both builds require the exact line `home-tv-profile-v1`. Run this through `check-image` only in a fresh build. A full reboot and an upgrade with existing data still need separate tests.
 
 ### Check update recovery
+
+Interrupt an update download before the last layer finishes. The [updater](update/crux_update.py) removes a failed transfer immediately when possible. After a power loss, the next eligible staging attempt clears abandoned layer downloads before checking for 6 GiB of free space. A check alone leaves them in place. Verify that the retry reuses completed layers, downloads the incomplete layer again and stops if there is still too little space. Leave pending deployments and the saved update history intact.
 
 On a disposable VM, start a status check while the first boot is being confirmed. The health service retries a busy updater lock for up to 30 seconds and then reads the latest state. A longer conflict stops the check without changing the pending version. Inspect the service log and retry confirmation after the other command exits. While a version is pending, check and stage skip the network. Test the same saved item before and after a real upgrade and rollback.
 

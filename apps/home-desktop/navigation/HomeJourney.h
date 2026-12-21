@@ -753,8 +753,19 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !press("gyroFileConfirm") || !finished() || !press("gyroFileOpen0") || !finished()) return 233;
         const auto media=local.property("reader").property("media");
         const auto temp=media.property("source").toVariant().toUrl();
+        // The file can exist before Qt finishes decoding it. Don't dismiss
+        // the preview and delete the only offline copy under the decoder.
+        const auto photoReady=[&](const QUrl &source) {
+            return wait([&] {
+                auto *photo=control("mediaPhoto");
+                return photo && photo->property("source").toUrl()==source &&
+                       photo->property("status").toInt()==1 &&
+                       photo->property("paintedWidth").toReal()>0 &&
+                       photo->property("paintedHeight").toReal()>0;
+            });
+        };
         if (media.property("kind").toString()!="image" || !temp.isLocalFile() ||
-            !QFile::exists(temp.toLocalFile()) || temp.toLocalFile()==imagePath) {
+            !QFile::exists(temp.toLocalFile()) || temp.toLocalFile()==imagePath || !photoReady(temp)) {
             qWarning() << "Photo check" << media.property("kind").toString() << temp.isLocalFile()
                        << chat->property("searchNotice").toString();
             capture("PhotoError.png");
@@ -787,7 +798,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 if (!pending) {
                     if (!finished()) return 236;
                     copy=local.property("reader").property("media").property("source").toVariant().toUrl().toLocalFile();
-                    if (copy.isEmpty() || !grant("search") || !QFile::exists(copy)) return 236;
+                    if (copy.isEmpty() || !photoReady(QUrl::fromLocalFile(copy)) ||
+                        !grant("search") || !QFile::exists(copy)) return 236;
                 }
                 if (!grant("off") || !wait([&]{return !chat->property("choosing").toBool();}) ||
                     chat->property("busy").toBool() || !local.property("reader").isNull() ||

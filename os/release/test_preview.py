@@ -95,6 +95,96 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.materialize(self.d / "broken", ref, "x86_64")
             self.assertFalse((self.d / "broken/index.json").exists())
+            self.assertFalse((self.d / "broken/blobs/sha256" / (digest + ".part")).exists())
+
+    def test_interrupted_layer_is_removed_and_verified_blobs_are_reused(self):
+        cache = self.d / "cache"
+        digest = self.image["layers"][0]["digest"][7:]
+        requests = []
+
+        def download(url, path, size):
+            name = url.split("/")[-1]
+            requests.append(name)
+            if name == digest and requests.count(name) == 1:
+                path.write_bytes(b"fix")
+                raise OSError("connection lost")
+            shutil.copyfile(self.pool / name, path)
+
+        with patch.object(client, "download", side_effect=download):
+            with self.assertRaisesRegex(OSError, "connection lost"):
+                client.materialize(cache, self.ref, "x86_64")
+            self.assertFalse((cache / "index.json").exists())
+            self.assertFalse((cache / "blobs/sha256" / (digest + ".part")).exists())
+            client.materialize(cache, self.ref, "x86_64")
+        self.assertEqual(requests, [self.ref["digest"][7:], self.image["config"]["digest"][7:],
+                                    digest, digest])
+        self.assertEqual(preview.inspect_image(cache, "x86_64")[0], self.ref)
+
+    def test_stage_reclaims_only_abandoned_layers_before_checking_space(self):
+        pool = self.d / "oci/blobs/sha256"
+        pool.mkdir(parents=True)
+        for path in (pool, pool.parent, pool.parent.parent):
+            path.chmod(0o700)
+        part = pool / ("a" * 64 + ".part")
+        part.write_bytes(b"abandoned")
+        sentinel = self.d / "original"
+        sentinel.write_bytes(b"keep")
+        (pool / ("b" * 64 + ".part")).symlink_to(sentinel)
+        (pool / ("c" * 64 + ".part")).hardlink_to(sentinel)
+        (pool / ("d" * 64 + ".part")).mkdir()
+        for name in ("notes.part", "f" * 64, "a" * 63 + ".part"):
+            (pool / name).write_bytes(b"keep")
+        before = set(pool.iterdir())
+        (self.d / "sequence").write_text("7")
+        source = self.d / "installer"
+        initial = {"booted": {"image": {"imageDigest": "old"}}}
+
+        def usage(path):
+            return SimpleNamespace(free=(5 if part.exists() else 6) * 1024**3)
+
+        with patch.multiple(client, ROOT=self.d, STATE=self.d, SOURCE=source), \
+             patch.object(client, "status", return_value=initial), \
+             patch.object(client, "download", side_effect=lambda _, path, limit: path.write_bytes(b"feed")), \
+             patch.object(client, "verify", return_value=(8, self.ref)), \
+             patch.object(client.shutil, "disk_usage", side_effect=usage), \
+             patch.object(client, "materialize", side_effect=RuntimeError("ready to fetch")) as fetch:
+            client.stage({}, True)
+            client.stage({"sequence": 8}, False)
+            source.mkdir()
+            with self.assertRaisesRegex(ValueError, "already mounted"):
+                client.stage({}, False)
+            source.rmdir()
+            self.assertEqual(set(pool.iterdir()), before)
+            with self.assertRaisesRegex(RuntimeError, "ready to fetch"):
+                client.stage({}, False)
+            fetch.assert_called_once()
+            self.assertEqual(set(pool.iterdir()), before - {part})
+            self.assertEqual(sentinel.read_bytes(), b"keep")
+            with patch.object(client.shutil, "disk_usage", return_value=SimpleNamespace(free=6 * 1024**3 - 1)):
+                with self.assertRaisesRegex(ValueError, "6 GiB"):
+                    client.stage({}, False)
+            fetch.assert_called_once()
+            self.assertFalse((self.d / "state.json").exists())
+            pool.rename(self.d / "other")
+            pool.symlink_to(self.d / "other")
+            part.write_bytes(b"outside")
+            with self.assertRaisesRegex(ValueError, "cache"):
+                client.stage({}, False)
+            self.assertEqual(part.read_bytes(), b"outside")
+
+    def test_never_download_through_a_redirected_partial(self):
+        cache = self.d / "cache"
+        pool = cache / "blobs/sha256"
+        pool.mkdir(parents=True)
+        target = self.d / "original"
+        target.write_bytes(b"keep")
+        partial = pool / (self.ref["digest"][7:] + ".part")
+        partial.symlink_to(target)
+        with patch.object(client, "download") as fetch, self.assertRaises(FileExistsError):
+            client.materialize(cache, self.ref, "x86_64")
+        fetch.assert_not_called()
+        self.assertTrue(partial.is_symlink())
+        self.assertEqual(target.read_bytes(), b"keep")
 
     def test_traversal_and_oversize(self):
         for name, size in [("sha256:../x", 5), ("sha256:" + "f" * 64, 2**40)]:

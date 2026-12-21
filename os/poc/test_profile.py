@@ -148,7 +148,7 @@ class ProfileTests(unittest.TestCase):
             path.chmod(0o644)
         tools = self.root / 'bin'
         tools.mkdir()
-        for name in ('bash', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
+        for name in ('bash', 'stat', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
             path = tools / name
             path.write_text('fixture')
             path.chmod(0o755)
@@ -190,6 +190,8 @@ class ProfileTests(unittest.TestCase):
         source = (HERE / 'session').read_text()
         self.assertIn('cd /usr/libexec/crux-home', source)
         script = source.replace('cd /usr/libexec/crux-home', 'cd .').replace('/var/lib/greetd', str(self.home))
+        if os.uname().sysname == 'Darwin':
+            script = script.replace('/usr/bin/stat -c %a', '/usr/bin/stat -f %Lp')
         app = self.root / 'gyro'
         app.write_text('''#!/bin/bash
 set -eu
@@ -213,6 +215,12 @@ touch files.db
         self.assertNotEqual(run('--check-tv-profile', CRUX_OS_SESSION='1').returncode, 0)
         for env in ({'HOME': str(self.root)}, {'XDG_DATA_HOME': str(self.root)}):
             self.assertNotEqual(run(**env).returncode, 0)
+        for mode in (0o755, 0o750, 0o707):
+            self.home.chmod(mode)
+            for branch in ('app', '--check-tv-profile'):
+                self.assertNotEqual(run(branch).returncode, 0)
+                self.assertEqual(self.home.stat().st_mode & 0o777, mode)
+        self.home.chmod(0o700)
         self.assertFalse(list(self.home.iterdir()))
         self.assertEqual(run().returncode, 0)
         directory = self.home / '.local/share/Crux Garden Home/Home-v1'

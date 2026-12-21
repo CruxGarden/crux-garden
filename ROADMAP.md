@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Recovering after a power cut.** The [updater](os/poc/README.md#check-update-recovery) now frees space left by interrupted layer downloads before retrying. The [TV launcher](os/poc/README.md#check-the-tv-profile) refuses to open a library in a public home directory. Both changes need a real Fedora upgrade test before release.
+
 **December 21 · Update readiness.** The [TV profile check](os/poc/README.md#check-the-tv-profile) now uses the installed launcher. Publication checks the target package list and applies the same limits as the updater. A short updater lock conflict no longer skips confirmation. These changes still need a full Fedora installation, upgrade and rollback on both architectures.
 
 **December 21 · Saved chats.** [Gyro](apps/home-desktop/README.md#recover-a-conversation) can now show a saved conversation without connecting a model. The Mac test reopened it after a complete app restart. Both OS builds now require that check. Rebooting on Fedora and testing real providers remain open.
@@ -780,6 +782,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Interrupted OS download.** Interrupt a large layer in a disposable VM with limited free space. Reboot, check for updates and retry. Verify that only unfinished layers need downloading again and that the updater still requires 6 GiB free. Check the original TV files after reboot and after rollback. Record this separately from interrupting an install after staging has begun.
 
 **Keeping the same library.** Record the TV account's numeric user and group IDs in each disposable VM. Save a named conversation and import a small file. Reboot offline, then test a controlled update and rollback with a compatible library. Confirm the same IDs, permissions, conversation and original bytes each time. Test a briefly busy updater lock. Confirm the device records the healthy boot once and that a failed startup cannot confirm an empty replacement library. See [update recovery](os/poc/README.md#check-update-recovery).
 

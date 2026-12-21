@@ -19,6 +19,12 @@ for dir in "$home" "$home/.local" "$data" "$data/Crux Garden Home" "$data/Crux G
     exit 1
   fi
 done
+# A previous image may have left a public home. Only boot-time tmpfiles
+# provisions it. Never change an existing library from the login session.
+if [[ $(/usr/bin/stat -c %a "$home") != 700 ]]; then
+  echo 'The TV home must be private (0700). Check the startup directory rules.' >&2
+  exit 1
+fi
 if [[ "$1" == --check-tv-profile ]]; then
   [[ $# == 1 && -z "${CRUX_OS_SESSION+x}" ]] || exit 1
   exec ./gyro --check-tv-profile
