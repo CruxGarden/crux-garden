@@ -10,6 +10,7 @@ test -f tv/Home.qml
 test ! -e payload
 echo "814801fbdda7492d9ee24dab8426c72b29f1635fe98d4ba675ede7e81189d57e  $netinst" | sha256sum -c -
 dnf -y install podman skopeo lorax binutils qemu-user-static-aarch64
+dnf -y install --setopt=install_weak_deps=False ffmpeg-free
 systemctl restart systemd-binfmt
 grep -q 'flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
 sdk=$(mktemp -d /var/tmp/crux-sdk.XXXXXX)

@@ -14,7 +14,7 @@ MICROSOFT = 'abcd1234-5678-90AB-cdef-1234567890ab'
 
 
 MEDIA_REPORT = {
-    'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav'],
+    'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav', 'Current.webm'],
     'document-reader': True,
     'resume-check': True,
     'offline-atlas-recovery': 7,
@@ -39,6 +39,12 @@ class Clients(unittest.TestCase):
         cmake = self.kit / 'cmake'
         cmake.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > arguments\nexit 19\n')
         cmake.chmod(0o700)
+        encoder = self.kit / 'ffmpeg'
+        encoder.write_text('''#!/bin/bash
+[[ " $* " == *" -c:v libvpx-vp9 "* ]] || exit 2
+printf 'silent-frames' > "${!#}"
+''')
+        encoder.chmod(0o700)
         self.env = {'PATH': str(self.kit) + os.pathsep + os.defpath}
 
     def pack(self, dropbox='', microsoft='', required=False):
@@ -101,6 +107,7 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
 echo "$@" >> probes
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; exit 43; fi
 if [[ " $* " == *" --check-media-reader "* ]]; then
+    cat > frames
     echo '%s'
 fi
 ''' % json.dumps(MEDIA_REPORT))
@@ -111,8 +118,10 @@ fi
             self.assertEqual(result.returncode, 43, result.stderr)
             media, startup, probe = (self.kit / 'probes').read_text().splitlines()[-3:]
             self.assertIn(f'--arch {arch} --network=none --user greetd ', media)
+            self.assertIn(' -i ', media)
+            self.assertEqual((self.kit / 'frames').read_bytes(), b'silent-frames')
             self.assertTrue(media.endswith('/gyro fixture --check-home-navigation --check-transfer-resume '
-                                           '--check-document-reader --check-media-reader --ai-off --silent'))
+                                           '--check-document-reader --check-media-reader --check-video-reader --ai-off --silent'))
             self.assertIn(f'--arch {arch} --network=none --user greetd ', startup)
             self.assertTrue(startup.endswith('/gyro fixture --check-startup --check-home-navigation --ai-off --silent'))
             self.assertIn(f'--arch {arch} ', probe)
@@ -126,7 +135,7 @@ fi
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
 echo "$@" >> probes
-if [[ " $* " == *" --check-media-reader "* ]]; then exit 243; fi
+if [[ " $* " == *" --check-media-reader "* ]]; then cat >/dev/null; exit 243; fi
 ''')
         timeout.chmod(0o700)
         for arch in ('amd64', 'arm64'):
@@ -135,17 +144,37 @@ if [[ " $* " == *" --check-media-reader "* ]]; then exit 243; fi
             self.assertEqual(result.returncode, 243, result.stderr)
             self.assertNotIn('--check-startup', (self.kit / 'probes').read_text())
 
+    def test_encoder_failure_stops_before_startup(self):
+        (self.kit / 'ffmpeg').write_text('#!/bin/bash\nexit 29\n')
+        timeout = self.kit / 'timeout'
+        timeout.write_text('''#!/bin/bash
+echo "$@" >> probes
+if [[ " $* " == *" --check-media-reader "* ]]; then
+    cat >/dev/null
+    echo '%s'
+fi
+''' % json.dumps(MEDIA_REPORT))
+        timeout.chmod(0o700)
+        result = subprocess.run(['bash', HERE / 'check-image', 'arm64', 'fixture'],
+                                cwd=self.kit, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 29, result.stderr)
+        self.assertNotIn('--check-startup', (self.kit / 'probes').read_text())
+
     def test_incomplete_report_stops_before_startup(self):
         timeout = self.kit / 'timeout'
         for changes in [
-            {'media-reader': ['Pool.png', 'Pool.jpg', 'River.wav']},
+            {'media-reader': ['Pool.png', 'Pool.jpg', 'River.wav', 'Current.webm']},
+            {'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav']},
             {'offline-atlas-recovery': 6},
             {'offline-receipt-recovery': False},
             {'interrupted-export-recovery': False},
         ]:
             with self.subTest(changes=changes):
                 report = json.dumps({**MEDIA_REPORT, **changes})
-                timeout.write_text(f"#!/bin/bash\necho '{report}'\n")
+                timeout.write_text(f"""#!/bin/bash
+if [[ " $* " == *" --check-media-reader "* ]]; then cat >/dev/null; fi
+echo '{report}'
+""")
                 timeout.chmod(0o700)
                 result = subprocess.run(['bash', HERE / 'check-image', 'amd64', 'fixture'],
                                         cwd=self.kit, env=self.env, capture_output=True)

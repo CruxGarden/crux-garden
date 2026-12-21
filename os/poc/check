@@ -3,7 +3,7 @@
 # or introduces a pre-created account, a network source or a destructive hook.
 set -euo pipefail
 cd "$(dirname "$0")"
-for file in update/install update/owner make-disk prepare migrate-clients compile check-image make-iso build-arm make-arm-iso make-runner try-windows/build try-mac/build session check; do bash -n "$file"; done
+for file in update/install update/owner make-disk prepare migrate-clients compile check-image video-sample make-iso build-arm make-arm-iso make-runner try-windows/build try-mac/build session check; do bash -n "$file"; done
 python3 -IB test_usb.py
 python3 -IB test_wifi.py
 python3 -IB test_clients.py

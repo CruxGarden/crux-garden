@@ -2,6 +2,7 @@
 // the built scene's Palettes.js, generate synthetic originals with
 // ffmpeg -f lavfi -i anullsrc=r=22050:cl=mono:d=16 -f wav original.wav -f adts original.aac -f mp3 original.mp3 -f flac original.flac -f opus original.opus -f ipod original.m4a
 // ffmpeg -i original.wav -c:a libvorbis original.ogg -c:a libopus -f ogg original.oga
+// ffmpeg -i original.wav -c:a aac -vn -f mp4 sound-only.mp4
 // ffmpeg -f lavfi -i color=s=128x64:rate=10:color=green:d=15 -c:v libx264 -pix_fmt yuv420p -f mp4 original.mp4
 // head -c 32 original.mp4 > truncated.mp4
 // ffmpeg -i original.mp4 -c:v copy -f mov original.mov -c:v copy -f matroska original.mkv -c:v libvpx-vp9 -f webm original.webm -frames:v 1 -c:v png -f image2 original.png -frames:v 1 -c:v mjpeg -f image2 original.jpeg
@@ -76,6 +77,32 @@ Item {
             const event = { key, isAutoRepeat: repeat, modifiers, accepted: false };
             loader.item.handlePlaybackKey(event);
             return event.accepted;
+        }
+        function test_backFromPhotoAndError() {
+            root.file = "original.png";
+            root.kind = "image";
+            tryCompare(findChild(loader.item, "mediaBack"), "activeFocus", true);
+            verify(remoteKey(Qt.Key_Back, true));
+            compare(root.kind, "image");
+            verify(remoteKey(Qt.Key_Back));
+            compare(root.kind, "");
+            root.file = "truncated.mp4";
+            root.kind = "video";
+            tryCompare(loader.item, "failed", true);
+            keyClick(Qt.Key_Escape);
+            compare(root.kind, "");
+        }
+        function test_movieWithoutPicture() {
+            root.file = "sound-only.mp4";
+            root.kind = "video";
+            const player = findChild(loader.item, "mediaPlayer");
+            player.audioOutput.muted = true;
+            tryCompare(player, "hasAudio", true);
+            tryCompare(findChild(loader.item, "mediaStatus"), "text", "Only audio is available for this video.");
+            keyClick(Qt.Key_Return);
+            tryCompare(player, "playbackState", MediaPlayer.PlayingState);
+            verify(remoteKey(Qt.Key_Back));
+            tryCompare(root, "kind", "");
         }
         function test_remoteTransport() {
             root.file = "original.wav";

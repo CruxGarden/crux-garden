@@ -8,12 +8,14 @@ image=$2
 check_home() {
   echo "Checking $arch Home $1" >&2
   local deadline=120
+  local video=
+  if [[ " $* " == *" --check-video-reader "* ]]; then video=1; fi
   # ARM builders emulate the entire Qt and Node journey.
   if [[ $arch == arm64 && $1 == --check-home-navigation ]]; then deadline=480; fi
   timeout "$deadline" podman run --rm --arch "$arch" --network=none --user greetd -w /usr/libexec/crux-home \
     -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
     -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
-    --entrypoint /usr/libexec/crux-home/gyro "$image" "$@" || {
+    ${video:+-i} --entrypoint /usr/libexec/crux-home/gyro "$image" "$@" || {
       status=$?
       echo "Home $1 failed on $arch (exit $status)" >&2
       exit "$status"
@@ -22,13 +24,15 @@ check_home() {
 check_home --check-scene
 check_home --check-demo
 check_home --check-device
-media=$(check_home --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --ai-off --silent)
+# Generate video outside the target. The console user gets a pipe only.
+media=$("$(dirname "$0")/video-sample" webm |
+  check_home --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --check-video-reader --ai-off --silent)
 printf '%s\n' "$media"
 # An old binary may ignore an unfamiliar flag and exit successfully.
 python3 -IB -c '
 import json, sys
 report = json.loads(sys.stdin.read().splitlines()[-1])
-if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.wav"]
+if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.wav", "Current.webm"]
         or report.get("offline-atlas-recovery") != 7
         or report.get("offline-receipt-recovery") is not True
         or report.get("interrupted-export-recovery") is not True

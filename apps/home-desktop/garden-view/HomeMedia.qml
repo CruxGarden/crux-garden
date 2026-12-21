@@ -35,7 +35,14 @@ FocusScope {
     onFailedChanged:if (failed) back.forceActiveFocus(Qt.TabFocusReason)
     Keys.onPressed:event=>handlePlaybackKey(event)
     function handlePlaybackKey(event) {
-        if (event.modifiers || photo || failed) return
+        if (event.modifiers) return
+        // The modal reader owns Back even before playback can start.
+        if (event.key===Qt.Key_Back || event.key===Qt.Key_Escape) {
+            event.accepted=true
+            if (!event.isAutoRepeat) backRequested()
+            return
+        }
+        if (photo || failed) return
         if (event.key===Qt.Key_Left || event.key===Qt.Key_AudioRewind) seek(-10000)
         else if (event.key===Qt.Key_Right || event.key===Qt.Key_AudioForward) seek(10000)
         else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
@@ -75,7 +82,7 @@ FocusScope {
     Ink {
         x:back.x+back.width+16; y:back.y
         height:back.height; width:parent.width-x-viewer.pad
-        text:player.hasAudio && !player.hasVideo && !viewer.failed ? "Audio" : viewer.title
+        text:viewer.media?.kind==="audio" && !viewer.failed ? "Audio" : viewer.title
         font.pixelSize:viewer.mood.type.topicTitle
     }
     Item {
@@ -96,13 +103,15 @@ FocusScope {
             visible:player.hasVideo && !viewer.failed
         }
         Ink {
+            objectName:"mediaStatus"
             anchors.centerIn:parent
             width:parent.width; horizontalAlignment:Text.AlignHCenter
             wrapMode:Text.Wrap
             text:viewer.failed ? "Can’t open this format on this device." :
                 viewer.photo ? (still.status===Image.Loading ? "Opening photo…" : "") :
                 player.mediaStatus===MediaPlayer.LoadingMedia ? "Opening…" :
-                player.hasVideo ? "" : player.hasAudio ? viewer.title : ""
+                player.hasVideo || !player.hasAudio ? "" :
+                viewer.media?.kind==="video" ? "Only audio is available for this video." : viewer.title
             maximumLineCount:3
             font.pixelSize:viewer.mood.type.titleSize
         }

@@ -451,7 +451,7 @@ For a cloud-native document, first export a supported file such as PDF or DOCX. 
 
 The [offline reader check](../../os/poc/README.md#check-the-installed-runtime) exercises import, source removal, photo display, audio decoding and Back in an isolated Home. The [muted playback suite](tests/tst_homemedia.qml) also checks seek, pause, resume, error recovery and video on the selected Qt backend. Generated samples passed on macOS arm64 with Qt 6.9.3 and the FFmpeg backend. Fedora and hardware playback still need verification.
 
-In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten seconds either way or go **Back** to the shelf. Playback stays inside Home. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
+In Files, choose **Open** on an imported original. Use **Play**, pause or jump ten seconds either way. Remote **Back** or **Escape** returns to the selected file, even when a photo or video fails to open. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
 
 | Original | Preview limits |
 | --- | --- |
@@ -460,7 +460,9 @@ In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten
 | MP3, AAC, M4A, FLAC, WAV, Opus and Ogg audio (.ogg or .oga with Vorbis or Opus) | 128 MiB |
 | MP4, MOV, WebM and MKV | 128 MiB |
 
-The installed Qt backend, codec and file headers determine what opens. The native Mac backend rejected the test MKV and WebM files. Use **Export copy** for an external player when the source is too large or unsupported. Large movie playback, subtitles and playback position across sessions remain open. See [the generated media check](tests/tst_homemedia.qml).
+These limits apply to preview. An imported video over 128 MiB can still be stored and exported. If the player finds sound without a picture, Home tells you that only audio is available. Use **Export copy** for an external player when the source is too large or unsupported.
+
+The Qt FFmpeg backend on Mac decoded both generated VP9 WebM and H.264 MP4 after source removal. The native Mac backend rejected the test MKV and WebM files. Check the actual device and codec separately. Large movie playback, subtitles and playback position across sessions remain open.
 
 ### Gyro in Files
 

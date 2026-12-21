@@ -20,7 +20,15 @@ Run the following outside a live TV session using the installed executable.
 gyro --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --ai-off --silent
 ```
 
-The [reader check](../../apps/home-desktop/navigation/MediaCheck.h) generates PNG, JPEG and PCM WAV files, plus still WebP on Linux. It imports them through Files, removes the source directory, opens each verified copy, decodes one second of audio in memory and checks that Back removes the private reader copy. The image builder requires a result for each format, both PDF pages and the interrupted transfer. Test real video codecs, sound output and the physical remote on the installed system separately.
+The [reader check](../../apps/home-desktop/navigation/MediaCheck.h) generates PNG, JPEG and PCM WAV files, plus still WebP on Linux. It imports them through Files, removes the source directory, opens each verified copy, decodes one second of audio in memory and checks that the remote Back key removes the private reader copy.
+
+Both [image checks](check-image) also require a silent VP9 WebM. The builder generates the clip outside the image and sends it over standard input. The player must decode both red and blue frames. Back during playback must stop the player, remove the private copy and preserve the selection. Run this from the checkout with FFmpeg and its VP9 encoder available.
+
+```sh
+os/poc/video-sample webm | gyro --check-home-navigation --check-media-reader --check-video-reader --ai-off --silent
+```
+
+Use only the [generated sample](video-sample) in an isolated session. Repeat with `mp4` on a test host with libx264 to check H.264 separately. The Fedora image excludes OpenH264. A WebM pass gives no assurance that H.264 will play. Check sound output, TV controls and hardware decoding on the actual device.
 
 The same command on device Home tests six downloaded folders covering five services, plus a split photo export. It repeats each folder scan, checks that Copy stays hidden for duplicates and uses the arrow keys to read warnings on a short screen. After removing the sources, it stops only the disposable API process. The new process must let Atlas find all seven photos by name, open the same IDs and display the exact original bytes. The saved split receipt must still match its earlier counts and omit filenames. The [image check](check-image) requires both recovery results. This tests local exports and a service restart. Account sign-in, removable drives and a full reboot need separate checks.
 
@@ -105,7 +113,7 @@ set -euo pipefail
 dnf install -y podman skopeo lorax
 dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
   qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
-  woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
+  ffmpeg-free woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
 w=$(mktemp -d /var/tmp/crux.XXXXXX)
 tar xzf Home-sources.tar.gz -C "$w"
 cd "$w"

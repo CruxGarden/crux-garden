@@ -1,0 +1,15 @@
+#!/bin/bash
+# Generate a tiny silent clip on the builder. Only its bytes go to the
+# disposable reader check. No video or encoder goes into the Home payload.
+set -euo pipefail
+case "${1:-}" in
+    webm) codec=libvpx-vp9 ;;
+    mp4) codec=libx264 ;;
+    *) exit 2 ;;
+esac
+work=$(mktemp -d)
+trap 'rm -f "$work/clip.$1"; rmdir "$work"' EXIT
+ffmpeg -nostdin -v error -f lavfi \
+    -i "color=c=red:s=128x64:r=8:d=6,drawbox=c=blue:t=fill:enable='lt(mod(t,1),0.5)'" \
+    -an -c:v "$codec" -threads 1 -pix_fmt yuv420p "$work/clip.$1"
+cat "$work/clip.$1"
