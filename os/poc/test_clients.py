@@ -114,6 +114,7 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
         timeout.write_text('''#!/bin/bash
 echo "$@" >> probes
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; exit 43; fi
+if [[ " $* " == *" --check-startup "* ]]; then echo "${STARTUP-home-startup-recovery-v1}"; fi
 if [[ " $* " == *" --check-wifi "* ]]; then echo "${WIFI-wifi-navigation-v1}"; fi
 if [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo "${OFF-local-setup-disabled-v1}"; fi
 if [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo "${LOCAL-local-setup-ready-v1}"; fi
@@ -142,7 +143,8 @@ fi
             self.assertTrue(media.endswith('/gyro fixture --check-home-navigation --check-transfer-resume '
                                            '--check-document-reader --check-media-reader --check-video-reader --ai-off --silent'))
             self.assertIn(f'--arch {arch} --network=none --user greetd ', startup)
-            self.assertTrue(startup.endswith('/gyro fixture --check-startup --check-home-navigation --ai-off --silent'))
+            self.assertTrue(startup.endswith('/gyro fixture --check-home-navigation --check-startup --ai-off --silent'))
+            self.assertTrue(startup.startswith('480 ' if arch == 'arm64' else '120 '))
             self.assertIn(f'--arch {arch} ', probe)
             self.assertIn('--network=none ', probe)
             self.assertIn('--user greetd ', probe)
@@ -161,6 +163,7 @@ elif [[ " $* " == *" --actions "* ]]; then
     cat > fixture.py
     echo "$REPORT"
     exit "$STATUS"
+elif [[ " $* " == *" --check-startup "* ]]; then echo home-startup-recovery-v1
 elif [[ " $* " == *" --check-wifi "* ]]; then echo wifi-navigation-v1
 elif [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo local-setup-disabled-v1
 elif [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo local-setup-ready-v1
@@ -191,7 +194,8 @@ elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
     def test_console_setup_requires_each_result_in_the_finished_image(self):
         self.stub_console_checks()
         for arch in ('amd64', 'arm64'):
-            for missing in ({'WIFI': ''}, {'OFF': ''}, {'LOCAL': 'local-setup-disabled-v1'}):
+            for missing in ({'STARTUP': ''}, {'STARTUP': 'home-startup-recovery-v10'},
+                            {'WIFI': ''}, {'OFF': ''}, {'LOCAL': 'local-setup-disabled-v1'}):
                 with self.subTest(arch=arch, missing=missing):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                             cwd=self.kit, env={**self.env, **missing}, capture_output=True)

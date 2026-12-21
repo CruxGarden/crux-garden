@@ -3983,6 +3983,9 @@ test('Drive HTTPS reads only fixed Google endpoints and refuses redirects, broad
   );
   status = 200;
   now = 3600000;
+  assert.ok(owner.closed);
+  now = 0;
+  assert.ok(owner.closed);
   await assert.rejects(owner.json('/about', {}), /Reconnect/);
   assert.ok(owner.closed);
 });

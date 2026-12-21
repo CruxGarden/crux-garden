@@ -128,14 +128,18 @@
         if (!begin("test-auth-code") || !migrationButton("dropboxSubmit") ||
             !wait([&]{return dropboxState("connected");}) || !blank()) return 146;
         const auto rescan=[&]{return pressDropbox("Review Dropbox");};
-        const auto reconnect=[&](const QString &){
-            if (!dropboxState("available") || !pressDropbox("Connect Dropbox")) return false;
+        const auto signInAgain=[&](const char *code){
+            if (!pressDropbox("Connect Dropbox")) return false;
             auto *field=manager->findChild<QQuickItem *>("reviewDropboxCode");
             auto *image=manager->findChild<QQuickItem *>("reviewDropboxQr");
             return field && image && wait([&]{return dropboxState("waiting") && field->isVisible() && image->isVisible();}) &&
-                field->property("text").toString().isEmpty() && field->setProperty("text","test-auth-code") &&
-                migrationButton("reviewDropboxSubmit") && wait([&]{return dropboxState("connected");}) &&
+                field->property("text").toString().isEmpty() && field->setProperty("text",QString::fromLatin1(code)) &&
+                migrationButton("reviewDropboxSubmit") &&
+                wait([&]{return dropboxState("connected") && !ui.property("externalChange").toBool();}) &&
                 !image->isVisible() && field->property("text").toString().isEmpty() && ui.property("dropboxPrompt").isNull();
+        };
+        const auto reconnect=[&](const QString &){
+            return dropboxState("available") && signInAgain("test-auth-code");
         };
         if (!rescan() || !wait(reviewReady) || !interruptAndResume(brook,reconnect,rescan)) return 148;
         // Stop a partially committed cloud batch with no provider available.
@@ -216,6 +220,7 @@
             !migrationButton("dropboxSubmit") || !wait([&]{return dropboxState("connected");}) ||
             !rescan() || !wait(reviewReady)) return 204;
         QFile sleepMarker(profile.filePath("fixture-sleep"));
+        const auto batchReview=job().property("cloud").property("review").toString();
         if (!sleepMarker.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return 209;
         sleepMarker.close();
         if (job().property("count").toInt()!=count-initial.size() ||
@@ -235,6 +240,16 @@
         for (auto it=initial.cbegin();it!=initial.cend();++it)
             if (restored.value(it.key())!=it.value()) return 207;
         const auto completed=[&]{return watchClosed() && job().isNull() && !ui.property("importing").toBool();};
+        // Stay in this review after waking. A valid grant for another
+        // account must not reveal the names or make Resume available.
+        if (!signInAgain("other-account-code") || !lockedBatch() || copies()!=restored ||
+            !pressDropbox("Disconnect Dropbox") || !wait([&]{return dropboxState("available");}) ||
+            !lockedBatch()) return 214;
+        if (!reconnect({}) || !wait([&]{return reviewReady() && focused("confirmMigration");}) ||
+            !job().property("started").toBool() || job().property("cloud").property("review").toString()!=batchReview ||
+            !job().property("names").property("length").toInt() || copies()!=restored ||
+            batch.size()!=2*count-initial.size()) return 215;
+        qInfo()<<"Dropbox reconnect on the same screen refused another account and waited for Resume";
         // Let the last local rows finish rendering before retiring the pane.
         if (!wait([&]{return !engine.incubationController() ||
                              !engine.incubationController()->incubatingObjectCount();})) return 213;

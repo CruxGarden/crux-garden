@@ -61,7 +61,7 @@ class ProfileTests(unittest.TestCase):
              patch.object(os, 'execve') as launch:
             probe.main('arm64')
             console.assert_called_once_with(Path('/usr'), 0)
-            libraries.assert_called_once_with(Path('/usr/libexec/crux-home'), 'arm64')
+            libraries.assert_called_once_with(Path('/usr'), 'arm64')
             self.assertEqual(help_cmd.call_args.args[0], ['/usr/bin/llama-server', '--help'])
             umask.assert_called_once_with(0o077)
             prepare.assert_called_once_with(Path(account.pw_dir), 42)
@@ -100,33 +100,39 @@ class ProfileTests(unittest.TestCase):
 
     def test_loader_checks_both_architectures_and_rejects_missing_or_mixed_libraries(self):
         for arch, suffix, code in [('arm64', 'arm64', 183), ('amd64', 'x64', 62)]:
-            root = self.root / arch
+            usr = self.root / arch
+            root = usr / 'libexec/crux-home'
+            cage = usr / 'bin/cage'
             plugin = root / 'plasma/Crux/Plasma/libplasmanative.so'
             addon = root / 'files/node_modules/better-sqlite3/prebuilds' / f'linux-{suffix}.node'
-            for file in [root / 'gyro', plugin, addon]:
+            for file in [root / 'gyro', plugin, addon, cage]:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(b'\x7fELF\x02\x01' + bytes(12) + code.to_bytes(2, 'little'))
             linked = SimpleNamespace(stdout='libc.so.6 => /lib64/libc.so.6', stderr='')
             with patch.object(probe.subprocess, 'run', return_value=linked) as run:
-                probe.check_libraries(root, arch)
+                probe.check_libraries(usr, arch)
                 self.assertEqual([c.args[0] for c in run.call_args_list],
-                                 [['ldd', str(file)] for file in (root / 'gyro', plugin, addon)])
+                                 [['ldd', str(file)] for file in (root / 'gyro', plugin, addon, cage)])
                 self.assertTrue(all(c.kwargs['check'] for c in run.call_args_list))
             for bad in [SimpleNamespace(stdout='', stderr=''),
                         SimpleNamespace(stdout='libX => not found', stderr='')]:
-                with patch.object(probe.subprocess, 'run', side_effect=[linked, linked, bad]), \
-                     self.assertRaisesRegex(ValueError, 'Missing runtime'):
-                    probe.check_libraries(root, arch)
+                for index in (2, 3):
+                    with patch.object(probe.subprocess, 'run', side_effect=[linked] * index + [bad]), \
+                         self.assertRaisesRegex(ValueError, 'Missing runtime'):
+                        probe.check_libraries(usr, arch)
             with patch.object(probe.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'ldd')), \
                  self.assertRaises(subprocess.CalledProcessError):
-                probe.check_libraries(root, arch)
-            plugin.write_bytes(b'\x7fELF\x02\x01' + bytes(14))
-            with patch.object(probe.subprocess, 'run', return_value=linked), \
-                 self.assertRaisesRegex(ValueError, 'architecture'):
-                probe.check_libraries(root, arch)
+                probe.check_libraries(usr, arch)
+            for binary in (cage, plugin):
+                original = binary.read_bytes()
+                binary.write_bytes(b'\x7fELF\x02\x01' + bytes(14))
+                with patch.object(probe.subprocess, 'run', return_value=linked), \
+                     self.assertRaisesRegex(ValueError, 'architecture'):
+                    probe.check_libraries(usr, arch)
+                binary.write_bytes(original)
             (addon.parent / 'extra.node').touch()
             with self.assertRaisesRegex(ValueError, 'SQLite'):
-                probe.check_libraries(root, arch)
+                probe.check_libraries(usr, arch)
 
     def test_console_programs_and_helpers_are_present_and_private_to_the_image(self):
         owner = os.getuid()

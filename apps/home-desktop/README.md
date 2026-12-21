@@ -750,7 +750,10 @@ should download. Each earlier copy must keep its original ID.
 
 After the last file is saved, the test advances the service clock by five
 hours. The expired Dropbox session must hide names and disable Resume before
-the service saves a receipt. After a restart, reconnect and choose Resume.
+the service saves a receipt. Signing into a different account on the same
+screen must leave that review locked. The original account restores the
+review and focuses Resume without starting it. After a restart, reconnect
+and choose Resume.
 The next review must count 40 unchanged files, with the same IDs and no
 additional downloads.
 

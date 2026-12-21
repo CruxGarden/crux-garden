@@ -392,7 +392,8 @@ async function startHome(
       return Promise.resolve({ error: 'Finish the active import first.' });
     if (!['inspect', 'migrate', 'checkCopies'].includes(msg.op))
       return run(task);
-    return importTask(task);
+    // A queued read can outlive the grant used to build the import reply.
+    return importTask(task).then(owner.deliver);
   }
   function importTask(task) {
     queue = [];

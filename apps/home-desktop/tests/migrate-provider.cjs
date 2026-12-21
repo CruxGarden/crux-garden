@@ -40,14 +40,24 @@ async function dropboxRequest(url, options) {
   if (url === 'https://api.dropboxapi.com/oauth2/token') {
     const params = new URLSearchParams(options.body);
     if (params.has('redirect_uri')) throw Error('Unexpected redirect');
-    if (params.get('code') === 'late-code') await afterCancel(options.signal);
-    else if (params.get('code') !== 'test-auth-code') return json({}, 400);
+    const code = params.get('code');
+    const other = code === 'other-account-code';
+    if (code === 'late-code') await afterCancel(options.signal);
+    else if (!other && code !== 'test-auth-code') return json({}, 400);
     return json({
-      account_id: 'dbid:synthetic',
+      account_id: other ? 'dbid:other' : 'dbid:synthetic',
       token_type: 'bearer',
-      access_token: 'test-auth-token',
+      access_token: other ? 'other-account-token' : 'test-auth-token',
       expires_in: 14400,
       scope: 'account_info.read files.metadata.read files.content.read',
+    });
+  }
+  // This grant is valid, but owns a different personal Dropbox.
+  if (options.headers.Authorization === 'Bearer other-account-token') {
+    if (!url.endsWith('/users/get_current_account')) return json({}, 403);
+    return json({
+      account_id: 'dbid:other',
+      root_info: { home_namespace_id: '200' },
     });
   }
   // Replay the unchanged entry under a new cursor, as a delta can.

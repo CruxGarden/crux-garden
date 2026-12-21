@@ -122,8 +122,11 @@ async function connectDrive({
     expiry = now() + next.expires_in * 1000;
   }
   accept(grant, true);
-  const expired = () =>
-    controller.signal.aborted || (!refresh && now() >= expiry);
+  const expired = () => {
+    // A later clock correction cannot revive a session seen to expire.
+    if (!controller.signal.aborted && !refresh && now() >= expiry) close();
+    return controller.signal.aborted;
+  };
   const retrySeconds = () => Math.max(0, Math.ceil((retryAt - now()) / 1000));
   async function identify() {
     const about = await json('/about', { fields: 'user(permissionId)' }, true);

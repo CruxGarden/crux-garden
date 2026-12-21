@@ -66,6 +66,8 @@ The [profile check](check_profile.py) runs inside a disposable image layer as th
 
 ### Check update recovery
 
+The [image check](check-image) requires the exact line `home-startup-recovery-v1` on both architectures. The Linux probe finds the Qt platform plugin that advertises Wayland and loads its dependencies even when running offscreen. The [profile check](check_profile.py) also verifies the architecture and linked libraries of Cage, the compositor that opens Home on the TV. These checks still need a real Wayland session to confirm display output.
+
 Run `--check-home-navigation --check-startup --ai-off --silent` outside a console session. The [startup check](HomeStartup.h) uses a temporary profile, waits for the first API page and frame, interrupts its own service and verifies that Retry restores readiness. The check uses an isolated marker directory. The [updater tests](../release/test_preview.py) cover a stale marker, a process that changes between checks and the previous deployment digest.
 
 When testing an approved candidate, use a disposable installed VM to verify the real console account can reopen a saved item after reboot. On a separate VM copy, simulate a failed service at startup after staging. Confirm the forest alone cannot confirm the update and that rollback selects the recorded previous system. Test the prior reader against a disposable copy. If it cannot read the newer profile, verify that it leaves the profile intact and follow [the recovery steps](../../docs/projects/os/preview.md#protect-the-library) with a compatible build.

@@ -171,7 +171,11 @@ async function connect({ request, now }, control, { token, expiry }) {
     },
     { once: true },
   );
-  const closed = () => signal.aborted || now() >= expiry;
+  const closed = () => {
+    // A device may wake before its timer runs and then correct the clock.
+    if (!signal.aborted && now() >= expiry) close();
+    return signal.aborted;
+  };
   async function get(url, cancel, limit) {
     if (closed()) throw invalid();
     try {

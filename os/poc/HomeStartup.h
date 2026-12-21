@@ -2,10 +2,16 @@
 
 #include "navigation/GardenNavigation.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QLibraryInfo>
+#include <QPluginLoader>
 #include <QQuickWindow>
 #include <QThread>
+#include <cstdio>
 #include <memory>
 
 // The forest can render even when the local owner has failed to start.
@@ -49,8 +55,29 @@ public:
     ~HomeStartup() override { withdraw(); }
 };
 
+// Offscreen rendering bypasses the plugin that opens the first window on
+// the TV. Resolve its dependencies without starting a compositor or display.
+static bool checkDisplayPlugin(const QString &key) {
+    const QDir plugins(QLibraryInfo::path(QLibraryInfo::PluginsPath) + "/platforms");
+    for (const auto &file : plugins.entryInfoList(QDir::Files)) {
+        QPluginLoader loader(file.absoluteFilePath());
+        const auto keys = loader.metaData().value("MetaData").toObject().value("Keys").toArray();
+        if (!keys.contains(key)) continue;
+        loader.setLoadHints(QLibrary::ResolveAllSymbolsHint | QLibrary::PreventUnloadHint);
+        if (loader.load()) return true;
+        qWarning() << "Cannot load display plugin" << key << loader.errorString();
+    }
+    qCritical() << "No usable Qt display plugin for" << key;
+    return false;
+}
+
 static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
                             GardenNavigation &nav, FileSession &session) {
+#if defined(Q_OS_LINUX)
+    if (!checkDisplayPlugin(QStringLiteral("wayland"))) return 53;
+#elif defined(Q_OS_MACOS)
+    if (!checkDisplayPlugin(QStringLiteral("cocoa"))) return 53;
+#endif
     const auto marker = profile.filePath("ready-" + QString::number(QCoreApplication::applicationPid()));
     const auto ready = [&] {
         QElapsedTimer deadline;
@@ -68,5 +95,6 @@ static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
     nav.retry();
     if (!ready()) return 52;
     qInfo() << "Home startup, service loss and recovery verified";
+    std::puts("home-startup-recovery-v1");
     return 0;
 }

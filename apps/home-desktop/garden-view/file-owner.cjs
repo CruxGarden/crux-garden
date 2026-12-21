@@ -647,11 +647,59 @@ async function openFiles(
       if (pausedLocal() && (pending.entries || pending.fileEnds))
         return pending.job;
     }
-    function answer(focus, error, native = false) {
+    function connectionState() {
       const drive = currentDrive();
-      const job = pending || staged;
-      const showReview = !job?.cloud || (native && reviewStatus(job));
+      const dropbox = currentDropbox();
+      const oneDrive = oneDriveConnection?.client;
+      const driveConnected = !!drive && !drive.closed;
+      const dropboxConnected = !!dropbox && !dropbox.closed;
       return {
+        sourceReviews: reviews.summary({
+          folder: watch.identity(),
+          drive: driveConnected ? drive.identity : undefined,
+          onedrive: oneDrive?.identity,
+          dropbox: dropboxConnected ? dropbox.identity : undefined,
+        }),
+        ...(oneDriveConnection
+          ? {
+              oneDriveConnected: !!oneDrive,
+              oneDriveState: oneDriveConnection.state,
+            }
+          : {}),
+        dropboxConnected,
+        driveConnected,
+        driveState: driveConnection?.state,
+        dropboxState: connection?.state,
+      };
+    }
+    // A Files revision survives sign-out. Keep the exact verification
+    // private, across asynchronous shelf reads and the import's read queue.
+    const reviewPins = new WeakMap();
+    function deliver(reply) {
+      const snapshot = reply?.migration;
+      if (!snapshot?.cloud?.review) return reply;
+      const job = pending ?? staged;
+      const client = job?.cloud && reviewClient(job);
+      if (
+        client &&
+        reviewStatus(job, client) &&
+        cloudReviews.get(client) === reviewPins.get(snapshot)
+      )
+        return reply;
+      const cloud = { ...snapshot.cloud };
+      delete cloud.review;
+      delete cloud.issue;
+      return {
+        ...reply,
+        ...connectionState(),
+        migration: { ...snapshot, names: [], cloud },
+      };
+    }
+    function answer(focus, error, native = false) {
+      const job = pending || staged;
+      const client = job?.cloud && native && reviewClient(job);
+      const showReview = !job?.cloud || (client && reviewStatus(job, client));
+      const reply = {
         rows,
         revision,
         focus,
@@ -661,28 +709,11 @@ async function openFiles(
         canUndo: undo.length > 0,
         canRedo: redo.length > 0,
         watch: watch.summary(),
-        sourceReviews: reviews.summary({
-          folder: watch.identity(),
-          drive: drive && !drive.closed ? drive.identity : undefined,
-          onedrive: oneDriveConnection?.client?.identity,
-          dropbox: currentDropbox()?.closed
-            ? undefined
-            : currentDropbox()?.identity,
-        }),
         cloudChecks: {
           drive: checks.drive.summary(),
           dropbox: checks.dropbox.summary(),
         },
-        ...(oneDriveConnection
-          ? {
-              oneDriveConnected: !!oneDriveConnection.client,
-              oneDriveState: oneDriveConnection.state,
-            }
-          : {}),
-        dropboxConnected: !!currentDropbox(),
-        driveConnected: !!drive && !drive.closed,
-        driveState: driveConnection?.state,
-        dropboxState: connection?.state,
+        ...connectionState(),
         migration: job
           ? {
               count: job.count,
@@ -760,6 +791,9 @@ async function openFiles(
             }
           : null,
       };
+      if (client && showReview)
+        reviewPins.set(reply.migration, cloudReviews.get(client));
+      return reply;
     }
     const byId = (id) => rowIds.get(id) ?? -1;
     async function content(id) {
@@ -3170,7 +3204,8 @@ async function openFiles(
           dropModel();
         }
       },
-      request,
+      request: async (...args) => deliver(await request(...args)),
+      deliver,
       navigate,
       gyro,
       close: async () => {

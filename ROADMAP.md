@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Waking the TV.** If sign-in expires while Files is loading, Home now withholds the cloud review and its private details. A different account cannot resume the original import. Both [image checks](os/poc/check-image) now require Home to recover after losing its service. The Mac test passed. The Fedora display and real account approvals remain unverified.
+
 **December 21 · Finishing an import.** Home rechecks account access before saving each cloud file and the final receipt. The [installed TV check on Mac](apps/home-desktop/README.md#check-tv-sign-in-offline) resumed a simulated Dropbox import after sign-in expired and kept all 40 files without downloading them again. Both [image checks](os/poc/check-image) now require proof of offline imports, expiry privacy, the low storage Resume control, keeping completed copies and transfer history. Both Fedora targets and real provider sign-in still need testing.
 
 **December 21 · Cloud chat on TV.** Back now stops a reply, cancels a sharing request or clears an unfinished project key. A stalled provider cannot keep Gyro waiting after access expires. The installed Mac trial passed with simulated providers. The OS still needs both Fedora builds and real hardware tests.
@@ -770,6 +772,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**First picture after boot.** The [startup check](os/poc/README.md#check-update-recovery) now loads the Qt display plugin and the image checks the libraries needed by Cage. On each Fedora target, confirm the TV actually shows the first page, recovers after a service interruption and still accepts remote input. Repeat after sleep. In a paused cloud review, try another account before reconnecting the original one. Only the original account should see the review and Resume should wait for a fresh press.
 
 **Wake during an import.** With a registered test device, let the account expire as the last file finishes. Confirm that review names disappear, Resume is unavailable and no completed receipt appears. Restart offline, open a saved file and check that a different account cannot finish the transfer. Reconnect the original account and choose Resume. Check for one new receipt and no duplicate files after a second scan.
 

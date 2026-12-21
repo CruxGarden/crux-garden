@@ -69,6 +69,7 @@ async function setup(t, enabled = true) {
   });
   return {
     state,
+    request: (msg) => home.request(msg),
     send,
     connect,
     inspect,
@@ -348,6 +349,51 @@ function withheld(reply) {
   assert.doesNotMatch(JSON.stringify(reply), /Fern\.txt|Missing digest\.txt/);
 }
 
+for (const queued of [false, true]) {
+  test('OneDrive expires while preparing ' + (queued ? 'a queued read' : 'the shelf'), async (t) => {
+    const { state, connect, request, send } = await setup(t);
+    state.defer = true;
+    await connect();
+    const { rows, revision } = await request({ op: 'read' });
+    const root = { id: rows[0].id, revision, windowed: true };
+    let expired = false, read;
+    function expire() {
+      if (expired) return;
+      expired = true;
+      state.offset += 3600001;
+    }
+    const reply = await request({
+      ...root,
+      op: 'inspect',
+      value: { folder: 'onedrive' },
+      // The shelf is resolved after the review snapshot. A read joining
+      // the import now runs as the owner drains its queue before delivery.
+      shelf: {
+        get query() {
+          if (!queued) expire();
+          else read ??= request({
+            ...root,
+            op: 'read',
+            get shelfCount() {
+              expire();
+              return 1;
+            },
+          });
+          return '';
+        },
+      },
+    });
+    await read;
+    assert.ok(expired);
+    withheld(reply);
+    assert.equal(reply.oneDriveConnected, false);
+    assert.equal(reply.oneDriveState, 'failed');
+    assert.deepEqual(reply.sourceReviews, []);
+    assert.equal(state.downloads, 0);
+    withheld(await send('read'));
+  });
+}
+
 test('a staged review stays private after expiry or account change until the same folder is verified', async (t) => {
   const { send, state, connect, inspect, approve } = await setup(t);
   state.defer = true;
@@ -362,6 +408,8 @@ test('a staged review stays private after expiry or account change until the sam
   assert.equal(state.requests.length, requests);
 
   state.offset += 3600001;
+  withheld(await send('read'));
+  state.offset = 0;
   withheld(await send('read'));
   assert.ok((await send('oneDriveIssue', issue)).error);
   assert.equal(state.requests.length, requests);

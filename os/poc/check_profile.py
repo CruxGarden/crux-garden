@@ -27,14 +27,17 @@ def check_console(usr, owner):
             raise ValueError(f'Cannot launch {name}')
 
 
-def check_libraries(root, arch):
+def check_libraries(usr, arch):
     # Podman can emulate a second architecture. Check the files themselves.
+    root = usr / 'libexec/crux-home'
     addon, machine = {'arm64': ('arm64', 183), 'amd64': ('x64', 62)}[arch]
     addons = root / 'files/node_modules/better-sqlite3/prebuilds'
     sqlite = addons / f'linux-{addon}.node'
     if list(addons.glob('*.node')) != [sqlite]:
         raise ValueError('Missing or unexpected SQLite module')
-    for binary in (root / 'gyro', root / 'plasma/Crux/Plasma/libplasmanative.so', sqlite):
+    # The offscreen UI bypasses the compositor that starts Home on the TV.
+    for binary in (root / 'gyro', root / 'plasma/Crux/Plasma/libplasmanative.so',
+                   sqlite, usr / 'bin/cage'):
         with binary.open('rb') as source:
             header = source.read(20)
         if (header[:6] != b'\x7fELF\x02\x01' or len(header) != 20 or
@@ -120,7 +123,7 @@ def main(arch):
     import dbus
     if not callable(dbus.SystemBus):
         raise SystemExit('Missing system bus support for Wi-Fi and USB')
-    check_libraries(Path('/usr/libexec/crux-home'), arch)
+    check_libraries(Path('/usr'), arch)
     # No weights, server startup or provider contact. The image has no network.
     help_text = subprocess.run(['/usr/bin/llama-server', '--help'], text=True, capture_output=True,
                                timeout=30, check=True)

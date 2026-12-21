@@ -48,7 +48,6 @@ if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.w
         or report.get("resume-check") is not True):
     sys.exit("Home did not verify every offline reader and transfer check")
 ' <<< "$media"
-check_home --check-startup --check-home-navigation --ai-off --silent
 # Probe the installed UI under the console account. A stale binary can
 # ignore a flag, or report success after taking the disabled setup path.
 check_console() {
@@ -60,6 +59,7 @@ check_console() {
     exit 1
   fi
 }
+check_console home-startup-recovery-v1 --check-startup --ai-off
 check_console wifi-navigation-v1 --check-wifi --ai-off
 check_console local-setup-disabled-v1 --check-local-setup --ai-off
 check_console local-setup-ready-v1 --check-local-setup --ai-local-only
