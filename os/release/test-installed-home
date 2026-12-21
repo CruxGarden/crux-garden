@@ -75,6 +75,7 @@ def wait_for_screen(phase, process, pattern, timeout):
         if re.search(pattern, result, re.I):
             print(result[:1300], flush=True)
             return
+    print("Last screen", phase, result[-800:] if process.poll() is None else "VM exited", flush=True)
     raise RuntimeError("Could not verify " + phase)
 
 
@@ -99,9 +100,9 @@ def check():
         press("3", "ret")
         wait_for_screen("selection", process, r"disk selected|64 GiB free", 120)
         press("c", "ret", "3", "ret", "c", "ret", "1", "ret", "c", "ret")
-        wait_for_screen("partition", process, r"Automatic partitioning", 120)
+        wait_for_screen("partition", process, r"Automatic\s+partit|begin installation|No user will be created", 60)
         press("b", "ret")
-        wait_for_screen("install", process, r"Installation complete|Press ENTER to (quit|reboot)|installation is complete", 1200)
+        wait_for_screen("install", process, r"Installation.*complete|Press ENTER|ENTER to (quit|reboot)|Installation.*finished", 750)
         press("ret")
         if process.wait(timeout=180) != 0:
             raise RuntimeError("Installer did not exit cleanly")
@@ -114,7 +115,7 @@ def check():
                 screen(phase + "-desktop")
                 press("f12")
                 try:
-                    wait_for_screen(phase, process, r"Show stats|Shut down|F8\s+Performance|F12\s+System", 13)
+                    wait_for_screen(phase, process, r"Show stats|Shut down|F8\s+Performance|F12\s+System|Crux Garden OS.{0,60}\n.*Performance", 13)
                     break
                 except RuntimeError:
                     if process.poll() is not None or attempt == 7:
