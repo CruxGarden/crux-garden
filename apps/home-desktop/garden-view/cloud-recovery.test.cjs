@@ -75,8 +75,37 @@ async function interruptStream(dir) {
   throw Error(result.error || 'Missing streaming interruption');
 }
 
+function twoOriginals() {
+  const drive = driveFixture();
+  drive.pages.push({
+    files: [
+      drive.file('a', 'River.txt', 'quiet water'),
+      drive.file('b', 'Wave.txt', 'white foam'),
+    ],
+  });
+  return drive;
+}
+
 async function interrupt(dir, boundary) {
   if (boundary === 'stream') return interruptStream(dir);
+  if (boundary === 'checkpoint') {
+    const { send } = await open(dir, twoOriginals().client);
+    const { migration: job } = await send('inspect', { folder: 'drive' });
+    // Lose the process between the first durable original and its
+    // checkpoint. No pause, catch or owner shutdown may repair the gap.
+    const runtime = require(api).LocalGraphRuntime.prototype;
+    const put = runtime.putSetting;
+    const { key } = require('./migrate.cjs');
+    runtime.putSetting = function (name, value) {
+      if (name === key && JSON.parse(value).verified === 1) process.exit(76);
+      return put.call(this, name, value);
+    };
+    const result = await send('migrate', {
+      approve: job.cloud.review,
+      downloadBytes: job.bytes,
+    });
+    throw Error(result.error || 'Missing file checkpoint');
+  }
   const { client, file, pages } = driveFixture();
   pages.push({
     files: [
@@ -565,6 +594,82 @@ if (process.argv[2] === '--interrupt') {
     );
     assert.ifError((await again('cancel')).error);
     assert.deepEqual(drive.reads, []);
+  });
+
+  test('offline Stop verifies a cloud original committed just before a crash and rescan skips it', async (t) => {
+    const { dir, stage, reopen } = scenario(t, 'checkpoint');
+    const send = await reopen();
+    const { migration } = await send('read');
+    assert.equal(migration.verified, 0);
+    assert.deepEqual(migration.names, []);
+    assert.equal(migration.cloud.review, undefined);
+    assert.ifError((await send('cancel')).error);
+    assert.equal(fs.existsSync(stage), false);
+    assert.equal(cursorCount(dir), 0);
+    const id = await original(send);
+    const history = await send('transferHistory', { index: 0 });
+    assert.equal(history.receipt.stopped, true);
+    assert.equal(history.receipt.verified, 1);
+    assert.equal(history.receipt.verifiedBytes, 11);
+    assert.equal(history.receipt.remaining, 1);
+    assert.doesNotMatch(
+      JSON.stringify(history),
+      /River|Wave|origin|staging|\.txt/,
+    );
+    const drive = twoOriginals();
+    const again = await reopen(drive.client);
+    const { migration: fresh } = await again('inspect', { folder: 'drive' });
+    assert.equal(fresh.incoming.unchanged, 1);
+    assert.equal(fresh.count, 1);
+    const copied = await again('migrate', {
+      approve: fresh.cloud.review,
+      downloadBytes: fresh.bytes,
+    });
+    assert.ifError(copied.error);
+    assert.equal(copied.migration, null);
+    assert.deepEqual(
+      drive.reads.map(([path]) => path),
+      ['/files/b'],
+    );
+    assert.equal(await original(again), id);
+    assert.equal(cursorCount(dir), 1);
+  });
+
+  test('offline Stop never counts an unreadable cloud copy as verified', async (t) => {
+    const { dir, stage, reopen } = scenario(t, 'checkpoint');
+    const send = await reopen();
+    const runtime = require(api).LocalGraphRuntime.prototype;
+    const fail = () => {
+      throw Error('Original temporarily unavailable');
+    };
+    const read = t.mock.method(runtime, 'readFileContent', fail);
+    assert.ifError((await send('cancel')).error);
+    assert.equal(read.mock.callCount(), 1);
+    read.mock.restore();
+    assert.equal(cursorCount(dir), 0);
+    assert.equal(fs.existsSync(stage), false);
+    const { stamp, receipt, checkable } = await send('transferHistory', {
+      index: 0,
+    });
+    assert.equal(checkable, true);
+    assert.equal(receipt.stopped, true);
+    assert.equal(receipt.unconfirmed, true);
+    assert.equal(receipt.verified, 0);
+    assert.equal(receipt.verifiedBytes, 0);
+    assert.equal(receipt.remaining, 2);
+    const lookup = t.mock.method(runtime, 'lookupFileContent', fail);
+    const check = async () => {
+      const result = await send('checkCopies', { stamp, index: 0 });
+      assert.ifError(result.error);
+      return result.copies;
+    };
+    assert.equal((await check()).unreadable, 1);
+    lookup.mock.restore();
+    assert.equal((await check()).verified, 1);
+    assert.deepEqual(
+      (await send('transferHistory', { index: 0 })).receipt,
+      receipt,
+    );
   });
 
   test('a lost offline Stop reply keeps a single stopped receipt and retires the cached downloads', async (t) => {

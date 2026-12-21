@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Paused transfers.** A disconnected owner can now choose **Resume later** and leave Files. With simulated providers, the installed device app on Mac kept the partial transfer, stopped offline on request and skipped completed files on the next scan. Fedora and real sign-in are still pending.
+
 **December 21 · Console setup.** Both OS builds now require the finished image to prove Wi-Fi navigation, AI Off and local setup independently. The installed Mac build passed. Running those checks on Fedora is still pending.
 
 **December 21 · A download interrupted by a restart.** On Mac, both simulated TV providers recovered with one verified copy per file. Old approvals cannot restart a paused download. Cleanup now checks the original temporary folder before removing it. Registered accounts and Fedora remain untested.
@@ -762,6 +764,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Leave a paused import.** Interrupt a transfer, restart without a network, choose **Resume later** and check that Home responds. Return to Files and verify the same review without filenames. Repeat with **Keep completed copies** and **Stop import**. Compare the [offline check](apps/home-desktop/README.md#check-tv-sign-in-offline) with the receipt. The receipt counts one transfer while **Check local copies** covers every linked copy from that source. Reconnect the original account and confirm a new review skips completed files. Both motion settings passed with simulated accounts on Mac.
 
 **Before starting the console.** Run the [setup checks](os/poc/README.md#check-the-installed-runtime) as the TV user in each finished image. Then verify a real network change, a read-only USB import and a local model on hardware. The automated checks leave radios, drives and model downloads alone.
 

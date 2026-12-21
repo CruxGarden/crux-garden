@@ -51,8 +51,16 @@ async function dropboxRequest(url, options) {
     });
   }
   // Replay the unchanged entry under a new cursor, as a delta can.
-  if (url.endsWith('/list_folder/continue'))
-    dropbox.page('fixture-replay', [brook]);
+  if (url.endsWith('/list_folder/continue')) {
+    if (fs.existsSync(proof('batch'))) {
+      // Replay this page after Stop. A new owner has no in-memory cursor
+      // or download cache to tell it which originals are already safe.
+      const samples = Array.from({ length: 40 }, (_, n) =>
+        dropbox.file('sample' + n, 'Sample-' + n + '.txt', 'Leaf ' + n),
+      );
+      dropbox.page('fixture-batch', samples);
+    } else dropbox.page('fixture-replay', [brook]);
+  }
   const result = await dropbox.config.request(url, {
     ...options,
     redirect: 'error',
@@ -91,7 +99,11 @@ require('node:https').request = (url, options, resolve) => {
   const dropboxContent =
     url === 'https://content.dropboxapi.com/2/files/download';
   if (content) fs.appendFileSync(proof('onedrive'), '1');
-  if (dropboxContent) fs.appendFileSync(proof('dropbox'), '1');
+  if (dropboxContent)
+    fs.appendFileSync(
+      fs.existsSync(proof('batch')) ? proof('batch') : proof('dropbox'),
+      '1',
+    );
   const req = new EventEmitter();
   req.end = async (body) => {
     try {

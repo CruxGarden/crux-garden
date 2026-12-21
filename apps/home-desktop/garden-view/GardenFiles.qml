@@ -452,13 +452,21 @@ Item {
     property string importStatus:""
     property var deferredImport:null
     property bool busy:false
+    // Files loses input before its exit animation finishes. A paused
+    // review must not reopen over Home during that fade. Recheck on
+    // re-entry even if the user returned before the pane disappeared.
+    function reopenReview() {
+        if (visible && enabled && !offline && job && !importing && !busy &&
+            !sheet.visible && !review.visible) review.open()
+    }
+    onEnabledChanged:if (enabled && job) Qt.callLater(reopenReview)
     onVisibleChanged: {
         if (!visible) {
             waitingForMigration=false
             abandonDropbox()
             if (organizer.shown) organizer.reset()
         }
-        else if (!offline && job && !importing && !busy) review.open()
+        else reopenReview()
     }
     onBusyChanged: if (!busy && waitingForMigration) Qt.callLater(function() {
         if (!ui.waitingForMigration) return
@@ -1303,7 +1311,7 @@ Item {
                     ui.notice=reply.error
                     if (review.stopping) review.chooseStop(false)
                 }
-                if (ui.visible && !review.visible && !sheet.visible) review.open()
+                ui.reopenReview()
                 return
             }
             if (reply.error) {
@@ -2823,7 +2831,7 @@ Item {
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:{
             copyOffer=null
-            if (!ui.offline && ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
+            ui.reopenReview()
         }
         onAboutToHide:{
             if(ui.dialog==="Migrate") {
@@ -3316,10 +3324,7 @@ Item {
             ui.activity=null
             // A fast transfer can return a second review while this one is
             // still fading out. Recheck when the popup has actually closed.
-            Qt.callLater(function(){
-                if(ui.job && ui.visible && !ui.offline && !ui.busy && !ui.importing &&
-                    !sheet.visible && !review.visible) review.open()
-            })
+            Qt.callLater(ui.reopenReview)
         }
         property bool stopping:false
         property var remaining:null
@@ -3355,6 +3360,10 @@ Item {
         }
         function focusReview() {
             if (!opened || !ui.job || ui.busy || ui.deviceWaiting || ui.oneDriveWaiting || remaining || reconnecting) return
+            if (!stopping && ui.reviewLocked && reviewAccount.visible) {
+                reviewAccount.focusAction()
+                return
+            }
             const button=stopping?returnToResume:confirmMigration.visible?confirmMigration:
                 reviewConnection.visible?reviewConnection:dismissMigration
             currentBody.forceLayout()
@@ -4308,6 +4317,17 @@ Item {
                 Ink {
                     width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                     text:"Home remembers this folder on this device and checks it every 15 minutes while running. Review before copying updates."
+                }
+            }
+            Btn {
+                objectName:"resumeLater"; text:"Resume later"; width:review.availableWidth
+                visible:host.embedded && !!ui.job?.started && ui.reviewLocked &&
+                    !ui.deviceWaiting && !ui.oneDriveWaiting
+                enabled:!ui.offline && !ui.busy
+                onClicked:{
+                    ui.waitingForMigration=false
+                    host.dismissed()
+                    review.close()
                 }
             }
             Btn {

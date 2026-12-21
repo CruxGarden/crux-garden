@@ -32,6 +32,10 @@
     // Kill the service only after eight bytes reached private staging.
     // No partial original may reach the Library, even on a later login.
     const auto job=[&]{return ui.property("job");};
+    const auto focused=[&](const char *name){
+        auto *item=window->activeFocusItem();
+        return item && item->isVisible() && item->objectName()==QString::fromLatin1(name);
+    };
     const auto pending=[&](const Example &file,const QString &partial){
         return job().property("started").toBool() && !ui.property("importing").toBool() &&
             uniqueId(file).isEmpty() && QFileInfo(file.counter).size()==1 && QFileInfo(partial).size()==8;
@@ -54,7 +58,19 @@
             job().property("bytes").toInt()!=file.text.toUtf8().size() || QFileInfo::exists(file.counter) ||
             !migrationButton("confirmMigration") ||
             !wait([&]{return QFileInfo(partial).size()==8 && ui.property("importing").toBool();})) return false;
-        if (!restartFiles() || !wait(readyDialog) || !locked(file,partial) || !reconnect(partial) ||
+        if (!restartFiles() || !wait(readyDialog) || !locked(file,partial)) return false;
+        // Without the account, the owner must be able to use Home without
+        // losing the paused import or approving a new download.
+        key(Qt::Key_Back);
+        if (!wait([&]{return focused("returnToResume");})) return false;
+        key(Qt::Key_Back);
+        if (!wait([&]{return readyDialog() && !focused("returnToResume") && locked(file,partial);})) return false;
+        key(Qt::Key_Down);
+        if (!wait([&]{return focused("resumeLater");})) return false;
+        key(Qt::Key_Return);
+        if (!wait([&]{return watchClosed() && view.property("headerEnabled").toBool() && !pane->property("visible").toBool();}) ||
+            !locked(file,partial) || !call("openFiles",{""}) || !wait(readyDialog) || !locked(file,partial) ||
+            !reconnect(partial) ||
             !wait(reviewReady) || job().property("cloud").property("review").toString()!=reviewId) return false;
         auto *resume=manager->findChild<QQuickItem *>("confirmMigration");
         if (!resume || !wait([&]{return resume->isVisible() && resume->hasActiveFocus();})) return false;
@@ -122,6 +138,93 @@
                 !image->isVisible() && field->property("text").toString().isEmpty() && ui.property("dropboxPrompt").isNull();
         };
         if (!rescan() || !wait(reviewReady) || !interruptAndResume(brook,reconnect,rescan)) return 148;
+        // Stop a partially committed cloud batch with no provider available.
+        // Use a real progress checkpoint so the fault follows verified writes.
+        QFile batch(profile.filePath("fixture-batch")),offline(profile.filePath("fixture-offline"));
+        constexpr int count=40;
+        if (!batch.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return 173;
+        batch.close();
+        if (!rescan() || !wait(reviewReady) || job().property("count").toInt()!=count) return 174;
+        const auto stage=profile.filePath("staging/"+job().property("cloud").property("review").toString());
+        {
+            QObject observer;
+            bool checkpoint=false;
+            QObject::connect(&files,&FileSession::progress,&observer,[&](int done,int total){
+                if (total>=count && done>=8 && done<total) checkpoint=true;
+            });
+            if (!migrationButton("confirmMigration") || !wait([&]{return checkpoint ||
+                    (!ui.property("importing").toBool() && readyDialog());}) ||
+                !checkpoint || !offline.open(QIODevice::WriteOnly|QIODevice::NewOnly)) {
+                qWarning()<<"Batch checkpoint missing"<<batch.size()<<job().property("total").toInt();
+                return 175;
+            }
+            offline.close();
+            if (!restartFiles() || !wait(readyDialog)) return 176;
+        }
+        const auto copies=[&]{
+            QMap<QString,QString> ids;
+            for (const auto &entry:ui.property("rows").toVariant().toList()) {
+                const auto row=entry.toMap();
+                const auto title=row["title"].toString(),id=row["id"].toString();
+                if (!title.startsWith("Sample-")) continue;
+                if (id.isEmpty() || ids.contains(title) || ids.values().contains(id)) return QMap<QString,QString>{};
+                ids.insert(title,id);
+            }
+            return ids;
+        };
+        const auto initial=copies();
+        const auto verified=job().property("verified").toInt();
+        if (!ui.property("reviewLocked").toBool() || job().property("names").property("length").toInt() ||
+            verified<4 || initial.size()<verified || initial.size()>verified+1 || initial.size()>=count ||
+            batch.size()!=count || !QFileInfo::exists(stage)) {
+            qWarning()<<"Unexpected locked batch"<<ui.property("reviewLocked").toBool()<<job().property("names").property("length").toInt()
+                      <<verified<<initial.size()<<batch.size()<<QFileInfo::exists(stage)<<job().property("total").toInt();
+            return 177;
+        }
+        key(Qt::Key_Back);
+        if (!wait([&]{return focused("returnToResume");})) return 178;
+        key(Qt::Key_Down);
+        if (!wait([&]{return focused("stopMigration");})) return 179;
+        key(Qt::Key_Return);
+        if (!wait(watchClosed) || !job().isNull() || QFileInfo::exists(stage) || copies()!=initial) return 201;
+        ui.property("showTransfer").callWithInstance(ui,{0});
+        if (!wait([&]{return readyDialog() && receipt().isObject();}) ||
+            !receipt().property("stopped").toBool() || receipt().property("verified").toInt()!=initial.size() ||
+            receipt().property("remaining").toInt()!=count-initial.size() ||
+            !ui.property("activity").property("origin").isUndefined() ||
+            receipt().property("source").toString()!="Dropbox") return 202;
+        // The receipt is safe to share. Its only text is the provider label.
+        auto summary=receipt().toVariant().toMap();
+        summary.remove("source");
+        for (const auto &value:std::as_const(summary)) {
+            const auto type=value.typeId();
+            if (type!=QMetaType::Bool && type!=QMetaType::Int && type!=QMetaType::Double &&
+                type!=QMetaType::LongLong) return 202;
+        }
+        // The offline check covers the entire source, including Brook from
+        // the first transfer. It reads the actual stored originals.
+        if (!migrationButton("checkCopies") || !wait([&]{return readyDialog() && check().isObject();}) ||
+            check().property("verified").toInt()!=initial.size()+1 ||
+            check().property("unreadable").toInt()!=0 || check().property("missing").toInt()!=0 ||
+            !migrationButton("checkCopies") || !wait([&]{return readyDialog() && check().isNull();}) ||
+            !migrationButton("dismissMigration") || !wait(watchClosed)) return 202;
+        if (!offline.open(QIODevice::ReadOnly) || offline.readAll()!="R" || !offline.remove()) return 203;
+        qInfo()<<"Offline Stop kept verified copies and cleared private staging";
+        qr=manager->findChild<QQuickItem *>("dropboxQr");
+        input=manager->findChild<QQuickItem *>("dropboxCode");
+        if (!qr || !input || !openWatch() || !wait(readyDialog) || !begin("test-auth-code") ||
+            !migrationButton("dropboxSubmit") || !wait([&]{return dropboxState("connected");}) ||
+            !rescan() || !wait(reviewReady)) return 204;
+        if (job().property("count").toInt()!=count-initial.size() ||
+            job().property("incoming").property("unchanged").toInt()!=initial.size() ||
+            !migrationButton("confirmMigration") || !wait([&]{return watchClosed() && job().isNull() &&
+                !ui.property("importing").toBool();})) return 205;
+        const auto restored=copies();
+        if (restored.size()!=count || batch.size()!=2*count-initial.size()) return 206;
+        for (auto it=initial.cbegin();it!=initial.cend();++it)
+            if (restored.value(it.key())!=it.value()) return 207;
+        if (!openWatch() || !wait(readyDialog)) return 208;
+        qInfo()<<"Fresh Dropbox review copied only the missing files and preserved the original IDs";
         if (!pressDropbox("Disconnect Dropbox") || !wait([&]{return dropboxState("available");})) return 147;
         qInfo()<<"Dropbox QR exit, abandoned approval and fresh sign-in passed with simulated Dropbox replies";
     }

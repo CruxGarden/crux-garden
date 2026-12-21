@@ -657,7 +657,10 @@ All six choices under **Downloaded folders** work with AI Off and without provid
 
 A downloaded folder does not sign in or watch an account. For **Choose split export**, extract each archive into a separate subfolder under one parent. Compare the number of parts with your delivery before continuing. Migrate can’t detect an archive you left out. Finish downloads, replace Drive shortcuts with exported documents and use original photos or videos. If a source disappears, restore the original folder before resuming. Check storage and folder visibility on the target OS before relying on removable media.
 
-If a connected account signs out or expires, Home hides private review details and closes **Pending exports**. A copy can pause even after every file has downloaded. Sign back into the original account and folder, then choose **Resume** to verify the copies and finish. You can also stop offline and keep the verified copies. Check **Transfer history** for how many remain. The next review checks the same page again and skips unchanged copies.
+If a connected account signs out or expires, Home hides private review details and closes **Pending exports**. A copy can pause even after every file has downloaded.
+
+- Choose **Resume later** to leave Files without losing progress. Reopen Files or Migrate when you’re ready. Sign back into the original account and folder, then choose **Resume**.
+- To end the import offline, choose **Keep completed copies** and confirm **Stop import**. Open **Transfer history** to see how many remain. **Check local copies** reads the originals already in your Library. Keep your source if any are unreadable. The next review skips unchanged files.
 
 If Home closes during a connected download, **Resume** rechecks finished originals and restarts the unfinished file from the beginning. Google documents converted for download may transfer again. If Home reports a damaged download, choose **Resume** again to fetch a fresh copy. Your files already in the Garden stay in place.
 
@@ -724,15 +727,22 @@ service and [simulated replies](tests/migrate-provider.cjs). It leaves a
 sign-in during a pending request, checks that private codes disappear and
 tries a different account on a locked OneDrive review.
 
-Each review lists one generated file. After approval, the check stops the
+Each provider starts with one generated file. After approval, the check stops the
 service when eight bytes have reached disk. The new service must hide the
 name and disable Resume until the original account reconnects. It also
-tries a different OneDrive account. Holding OK must leave the transfer
+leaves with **Resume later**, reopens Files and tries a different OneDrive
+account. Holding OK must leave the transfer
 paused. Pressing OK again on Resume downloads a fresh copy. A second scan
 must keep its ID and download nothing. After disconnect, the check restarts
 the service again, refuses all provider requests and reads both files from
 Home. Back clears the text. Verify real phone approval and QR scanning
 separately with registered test builds.
+
+The Dropbox test also interrupts a second batch of 40 files after some
+copies are verified. With the provider offline, the test presses Back,
+Down and OK to stop. It checks the receipt for private details, verifies the local
+copies, then reconnects and reviews the same batch. Only the missing files
+should download. Each earlier copy must keep its original ID.
 
 ### Migrate on desktop
 
