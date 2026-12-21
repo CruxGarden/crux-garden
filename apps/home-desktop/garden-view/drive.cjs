@@ -282,7 +282,7 @@ async function page(client, db, scope) {
     },
   };
 }
-async function download(client, root, file, service, signal) {
+async function download(client, root, file, service, signal, guard) {
   const verify = async () => {
     const meta = await metadata(client, file.id);
     check(
@@ -310,6 +310,7 @@ async function download(client, root, file, service, signal) {
   };
   try {
     return await history.download(root, file, service, signal, {
+      guard,
       verify,
       read: () =>
         client.read(

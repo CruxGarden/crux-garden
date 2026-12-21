@@ -285,6 +285,51 @@ test('approved originals require the exact SHA-1 and return local SHA-256, inclu
   assert.deepEqual(log, ['metadata', 'metadata']);
   fs.writeFileSync(local, Buffer.alloc(bytes.length));
   await assert.rejects(copy);
+  assert.equal(fs.existsSync(local), false);
+  assert.equal(await copy(), hash('sha256'));
+  assert.deepEqual(fs.readFileSync(local), bytes);
+});
+
+test('a changed version, cancellation or replacement during cache checks preserves unrelated bytes', async (t) => {
+  const { client, copy, local } = await transfer(t);
+  await copy();
+  const bad = Buffer.alloc(bytes.length);
+  fs.writeFileSync(local, bad);
+  const original = client.metadata;
+  let calls = 0;
+  client.metadata = async () => row(++calls === 2 ? { eTag: 'changed' } : {});
+  await assert.rejects(copy);
+  assert.equal(calls, 2);
+  assert.deepEqual(fs.readFileSync(local), bad);
+  client.metadata = original;
+  const stop = new AbortController();
+  await assert.rejects(copy(() => stop.abort(), stop.signal));
+  assert.deepEqual(fs.readFileSync(local), bad);
+  await assert.rejects(
+    copy(() => {
+      fs.renameSync(local, local + '-moved');
+      fs.writeFileSync(local, bytes);
+    }),
+  );
+  assert.deepEqual(fs.readFileSync(local), bytes);
+  assert.deepEqual(fs.readFileSync(local + '-moved'), bad);
+});
+
+test('an occupied or replaced download.partial is never removed by a failed stream', async (t) => {
+  const { local, copy } = await transfer(t);
+  const partial = join(local, '..', '..', 'download.partial');
+  fs.writeFileSync(partial, 'occupied');
+  await assert.rejects(copy);
+  assert.equal(fs.readFileSync(partial, 'utf8'), 'occupied');
+  fs.unlinkSync(partial);
+  await assert.rejects(
+    copy(() => {
+      fs.renameSync(partial, partial + '-moved');
+      fs.writeFileSync(partial, bytes);
+    }),
+  );
+  assert.deepEqual(fs.readFileSync(partial), bytes);
+  assert.equal(fs.existsSync(local), false);
 });
 
 test('a changed copy, account, location or revision cannot publish bytes', async (t) => {

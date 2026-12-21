@@ -186,7 +186,7 @@ async function page(client, db, scope) {
   };
 }
 
-async function download(client, root, file, service, signal) {
+async function download(client, root, file, service, signal, guard) {
   const { folderId, id } = file;
   const context = pinned(client, folderId);
   check(
@@ -209,6 +209,7 @@ async function download(client, root, file, service, signal) {
   // separate local SHA-256 and publishes only after the post-read check.
   const checksum = createHash('sha1');
   return history.download(root, file, service, signal, {
+    guard,
     verify: async () => match(await client.metadata(folderId, id, signal)),
     read: () => client.read(folderId, id, file.revision, signal),
     checkResponse: (result) => match(result.metadata),

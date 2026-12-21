@@ -248,8 +248,9 @@ module.exports = {
   account,
   exportReport: (db, scope, client, index) =>
     exportReport(db, key(scope, pinnedSource(client)), index),
-  download: (client, root, file, service, signal) =>
+  download: (client, root, file, service, signal, guard) =>
     download(root, file, service, signal, {
+      guard,
       verify: async () => match(await client.metadata(file.id), file),
       read: async () =>
         client.read({ path: file.id, rev: file.revision }, signal),

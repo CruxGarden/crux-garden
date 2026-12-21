@@ -843,26 +843,85 @@ async function readReviewed(job, file) {
 }
 const receiptKey = (job) => 'files:export:1:' + job.receipt;
 
+async function clearPartial(job, stage, service, guard) {
+  const scratch = path.join(stage, 'download.partial');
+  const partial = fs.lstatSync(scratch, {
+    bigint: true,
+    throwIfNoEntry: false,
+  });
+  if (!partial) return;
+  const identity = incoming.statIdentity(partial, false);
+  // A crash between link and unlink can leave one approved original
+  // attached to the partial. Never discard an unrecognized link.
+  if (partial.nlink === 2n) {
+    let found = false;
+    for (const page of pages(job, stage)) {
+      for (const { file } of page) {
+        if (!file) continue;
+        const local = await checkedPath(job.root, file.path, true);
+        const stat = fs.lstatSync(local, {
+          bigint: true,
+          throwIfNoEntry: false,
+        });
+        if (stat && incoming.statIdentity(stat, false) === identity) {
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+      if (service) await service();
+      guard();
+    }
+    if (!found) throw Error();
+  } else if (partial.nlink !== 1n) throw Error();
+  guard();
+  const current = fs.lstatSync(scratch, { bigint: true });
+  if (
+    incoming.statIdentity(current, false) !== identity ||
+    current.nlink !== partial.nlink
+  )
+    throw Error();
+  fs.unlinkSync(scratch);
+}
+
 // Keep the approved inventory immutable. Publish a second, byte-verified
 // inventory only when every original and both account checks agree. Until
 // then a restart rechecks the cache against the original approved hashes.
-async function prepareCloud(job, dir, stage, client, service, signal) {
+async function prepareCloud(
+  job,
+  dir,
+  stage,
+  client,
+  service,
+  signal,
+  checkSession,
+) {
   let linkBudget = 8 * 1024 * 1024,
     remaining = job.bytes;
   const hashes = [];
   function save(name, value) {
+    guard();
     fs.rmSync(path.join(stage, name), { force: true });
     return writePage(stage, name, value);
   }
-  if (
-    job.completed ||
-    job.root !== path.join(stage, label(job.cloud)) ||
-    (await incoming.identity(job.root, true)) !== job.cloud.physical
-  )
+  function guard() {
+    signal?.throwIfAborted();
+    checkSession();
+    if (
+      (job.cloud.staging &&
+        incoming.statIdentity(fs.lstatSync(stage, { bigint: true }), true) !==
+          job.cloud.staging) ||
+      incoming.statIdentity(fs.lstatSync(job.root, { bigint: true }), true) !==
+        job.cloud.physical
+    )
+      throw Error();
+  }
+  if (job.completed || job.root !== path.join(stage, label(job.cloud)))
     throw Error();
-  // A crash after linking a verified file may leave this second link.
-  await fs.promises.rm(path.join(stage, 'download.partial'), { force: true });
+  guard();
+  await clearPartial(job, stage, service, guard);
   for (const page of pages(job, stage)) {
+    guard();
     for (const { file } of page) {
       if (file && (await pageStore.cached(job.root, file)))
         remaining -= file.size;
@@ -882,6 +941,7 @@ async function prepareCloud(job, dir, stage, client, service, signal) {
         file,
         service,
         signal,
+        guard,
       );
       if (
         file.sha256 === null &&
@@ -1441,9 +1501,21 @@ async function transfer({
     await db.removeSetting(draftKey);
     let prepared;
     try {
-      prepared = await prepareCloud(job, dir, stage, client, service, signal);
-    } catch {
+      prepared = await prepareCloud(
+        job,
+        dir,
+        stage,
+        client,
+        service,
+        signal,
+        checkSession,
+      );
+    } catch (error) {
       if (signal?.aborted) return false;
+      if (error instanceof pageStore.DamagedCache)
+        throw Error(
+          'A saved download was damaged. Choose Resume to download it again.',
+        );
       throw Error(
         'Could not verify this ' +
           label(job.cloud) +

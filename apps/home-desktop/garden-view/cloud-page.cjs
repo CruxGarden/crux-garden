@@ -2,7 +2,7 @@
 // transfer path. Preserve the original table names for existing profiles.
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
-const { constants } = require('node:fs');
+const { constants, lstatSync, unlinkSync } = require('node:fs');
 const path = require('node:path');
 const {
   checkedPath,
@@ -11,6 +11,7 @@ const {
 const digest = (...fields) =>
   createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 class ExportLimit extends Error {}
+class DamagedCache extends Error {}
 function invalid() {
   throw Error('Invalid cloud inventory or transfer.');
 }
@@ -50,39 +51,75 @@ async function exportReport(db, owner, index) {
 }
 // Completed originals are the only reusable cache entries. A paused stream
 // leaves no reusable prefix and never publishes a partially verified file.
-async function cached(root, file) {
-  const local = await checkedPath(root, file.path, true);
-  const stat = await fs.lstat(local).catch((e) => {
+async function cacheEntry(local) {
+  const stat = await fs.lstat(local, { bigint: true }).catch((e) => {
     if (e.code !== 'ENOENT') throw e;
   });
-  if (!stat) return false;
-  // A generated export has no provider checksum. Never reuse its bytes
-  // until the entire approved batch has a verified inventory.
-  if (file.exportMime) {
-    if (!stat.isFile() || stat.nlink !== 1) invalid();
-    await fs.unlink(local);
-    return false;
-  }
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size !== file.size) invalid();
-  return true;
+  if (stat && (!stat.isFile() || stat.nlink !== 1n)) invalid();
+  return stat;
+}
+async function cached(root, file) {
+  const entry = await cacheEntry(await checkedPath(root, file.path, true));
+  // Budget another download for generated exports and wrong-size entries.
+  return !!entry && !file.exportMime && entry.size === BigInt(file.size);
+}
+function sameFile(a, b) {
+  return (
+    b.isFile() &&
+    a.ino !== 0n &&
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.birthtimeNs === b.birthtimeNs
+  );
+}
+function requireUnchanged(entry, current) {
+  if (
+    !sameFile(entry, current) ||
+    current.nlink !== 1n ||
+    entry.size !== current.size ||
+    entry.ctimeNs !== current.ctimeNs ||
+    entry.mtimeNs !== current.mtimeNs
+  )
+    invalid();
 }
 async function download(
   root,
   file,
   service,
   signal,
-  { verify, read, checkResponse, checksum },
+  { verify, read, checkResponse, checksum, guard },
 ) {
-  signal?.throwIfAborted();
+  function active() {
+    signal?.throwIfAborted();
+    guard?.();
+  }
+  active();
   await verify();
   const local = await checkedPath(root, file.path, true);
-  const reuse = await cached(root, file);
+  const entry = await cacheEntry(local);
+  const reuse = entry && !file.exportMime;
+  async function discard() {
+    // Only remove the exact private file we opened. A changed source,
+    // cancelled read or replaced cache entry must leave it alone.
+    if (reuse) {
+      active();
+      await verify();
+    }
+    if ((await checkedPath(root, file.path)) !== local) invalid();
+    active();
+    requireUnchanged(entry, lstatSync(local, { bigint: true }));
+    unlinkSync(local);
+    if (reuse) throw new DamagedCache();
+  }
+  // Generated exports have no provider checksum. Always fetch a fresh copy.
+  if (entry && file.exportMime) await discard();
   const scratch = path.join(path.dirname(root), 'download.partial');
   const sha = createHash('sha256');
   let expected = file.size,
     total = 0,
     stream,
-    handle;
+    handle,
+    created;
   try {
     try {
       if (reuse) {
@@ -90,13 +127,15 @@ async function download(
           local,
           constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
         );
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.nlink !== 1 || stat.size !== file.size)
-          invalid();
+        const stat = await handle.stat({ bigint: true });
+        requireUnchanged(entry, stat);
+        if (stat.size !== BigInt(file.size)) await discard();
         stream = handle.createReadStream({ autoClose: false });
       } else {
+        active();
         handle = await fs.open(scratch, 'wx', 0o600);
-        signal?.throwIfAborted();
+        created = await handle.stat({ bigint: true });
+        active();
         const result = await read();
         stream = result.body;
         checkResponse(result);
@@ -122,13 +161,13 @@ async function download(
         (file.exportMime && !total)
       )
         invalid();
-      if (checksum && checksum.digest() !== file.hash) invalid();
-      if (
-        !checksum &&
-        !file.exportMime &&
-        sha.copy().digest('hex') !== file.hash
-      )
-        invalid();
+      if (!file.exportMime) {
+        const hash = checksum ? checksum.digest() : sha.copy().digest('hex');
+        if (hash !== file.hash) {
+          if (reuse) await discard();
+          invalid();
+        }
+      }
       if (!reuse) await handle.sync();
     } finally {
       try {
@@ -137,17 +176,25 @@ async function download(
         await handle?.close();
       }
     }
-    signal?.throwIfAborted();
+    active();
     await verify();
+    active();
     if (!reuse) {
       // Publish exclusively. A concurrent replacement must never be overwritten.
       if ((await checkedPath(root, file.path)) !== local) invalid();
+      const stat = await cacheEntry(scratch);
+      if (!stat || !sameFile(created, stat) || stat.size !== BigInt(total))
+        invalid();
+      active();
       await fs.link(scratch, local);
-    }
+    } else requireUnchanged(entry, lstatSync(local, { bigint: true }));
     file.size = total;
     return sha.digest('hex');
   } finally {
-    if (!reuse) await fs.rm(scratch, { force: true });
+    if (created) {
+      const stat = lstatSync(scratch, { bigint: true, throwIfNoEntry: false });
+      if (stat && sameFile(created, stat)) unlinkSync(scratch);
+    }
   }
 }
 // A copied Crux already records its original path. A move with unchanged
@@ -241,6 +288,7 @@ async function finish(db, scope, checkpoint, links, outcomes, receipt) {
 }
 module.exports = {
   ExportLimit,
+  DamagedCache,
   digest,
   key,
   current,

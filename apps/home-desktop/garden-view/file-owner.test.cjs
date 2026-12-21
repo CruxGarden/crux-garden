@@ -5232,6 +5232,7 @@ test('Dropbox downloads pause inside a stream, recheck completed bytes and retry
   fs.writeFileSync(local, 'oops');
   const damaged = await send('migrate', 0, null, true);
   assert.equal(damaged.rows.length, 27);
+  assert.equal(fs.existsSync(local), false);
   assert.deepEqual(reads, ['id:a', 'id:b']);
   fs.writeFileSync(local, 'keep');
   fs.linkSync(local, join(stage, 'download.partial'));

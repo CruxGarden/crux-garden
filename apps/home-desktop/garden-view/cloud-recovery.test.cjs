@@ -1,4 +1,4 @@
-// End the child at the real SQLite publication boundary. All accounts and
+// End the child mid-stream or at the SQLite publication boundary. All accounts and
 // bytes are synthetic, and only the parent is allowed to close cleanly.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
@@ -37,7 +37,46 @@ async function open(dir, drive) {
   return { send, close: owner.close };
 }
 
+const MiB = 1024 * 1024;
+function streamingDrive() {
+  const drive = driveFixture();
+  drive.pages.push({
+    files: [
+      drive.file('a', 'Lake.txt', Buffer.alloc(MiB + 7, 65)),
+      drive.file('b', 'Wave.txt', Buffer.alloc(8 * MiB + 13, 66)),
+    ],
+  });
+  return drive;
+}
+
+async function interruptStream(dir) {
+  const { client } = streamingDrive();
+  const { send } = await open(dir, client);
+  const { migration: job } = await send('inspect', { folder: 'drive' });
+  const partial = join(dir, 'staging', job.cloud.review, 'download.partial');
+  const read = client.read;
+  client.read = async (path, query) => {
+    const result = await read(path, query);
+    if (path === '/files/b') {
+      const [bytes] = result.body;
+      result.body = (async function* () {
+        for (let offset = 0; offset < 4 * MiB; offset += MiB)
+          yield bytes.subarray(offset, offset + MiB);
+        assert.equal(fs.statSync(partial).size, 4 * MiB);
+        process.exit(76);
+      })();
+    }
+    return result;
+  };
+  const result = await send('migrate', {
+    approve: job.cloud.review,
+    downloadBytes: job.bytes,
+  });
+  throw Error(result.error || 'Missing streaming interruption');
+}
+
 async function interrupt(dir, boundary) {
+  if (boundary === 'stream') return interruptStream(dir);
   const { client, file, pages } = driveFixture();
   pages.push({
     files: [
@@ -148,6 +187,109 @@ if (process.argv[2] === '--interrupt') {
   });
 } else {
   const { test } = require('node:test');
+
+  function cursorCount(dir) {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(join(dir, 'files.db'), { readOnly: true });
+    try {
+      return db
+        .prepare(
+          "SELECT count(*) n FROM settings WHERE key LIKE 'files:drive:1:%'",
+        )
+        .get().n;
+    } finally {
+      db.close();
+    }
+  }
+
+  for (const fault of ['intact', 'truncated', 'corrupt']) {
+    test('cold exit mid-stream with cached original ' + fault, async (t) => {
+      const { dir, stage, reopen } = scenario(t, 'stream');
+      assert.equal(cursorCount(dir), 0);
+      const root = join(stage, 'Google Drive');
+      const partial = join(stage, 'download.partial');
+      const [first] = fs.readdirSync(root);
+      assert.match(first, /^Lake \[/);
+      const cached = join(root, first);
+      assert.equal(fs.statSync(cached).size, MiB + 7);
+      if (fault === 'truncated') fs.truncateSync(cached, 4);
+      if (fault === 'corrupt') fs.writeFileSync(cached, Buffer.alloc(MiB + 7));
+      const wrong = streamingDrive();
+      wrong.client.identity = 'drive:someone_else:home_root';
+      for (const client of [undefined, wrong.client]) {
+        const blocked = await reopen(client);
+        assert.ok((await blocked('migrate')).error);
+        assert.equal(cursorCount(dir), 0);
+        assert.equal(fs.statSync(partial).size, 4 * MiB);
+        assert.ok(fs.existsSync(cached));
+        assert.equal((await blocked('transferHistory', { index: 0 })).total, 0);
+      }
+      assert.deepEqual(wrong.reads, []);
+      const drive = streamingDrive();
+      let send = await reopen(drive.client);
+      if (fault !== 'intact') {
+        const failed = await send('migrate');
+        assert.match(failed.error, /Resume/);
+        assert.equal(cursorCount(dir), 0);
+        assert.deepEqual(drive.reads, []);
+        assert.equal(fs.existsSync(partial), false);
+        assert.equal(fs.existsSync(cached), false);
+        assert.equal((await send('transferHistory', { index: 0 })).total, 0);
+        send = await reopen(drive.client);
+      }
+      const finished = await send('migrate');
+      assert.ifError(finished.error);
+      assert.equal(finished.migration, null);
+      assert.equal(cursorCount(dir), 1);
+      assert.deepEqual(
+        drive.reads.map(([path]) => path),
+        fault === 'intact' ? ['/files/b'] : ['/files/a', '/files/b'],
+      );
+      assert.equal(fs.existsSync(stage), false);
+      const ids = (rows) =>
+        rows.filter((r) => /^(Lake|Wave) \[/.test(r.title)).map((r) => r.id);
+      const originals = ids(finished.rows);
+      assert.equal(originals.length, 2);
+      assert.equal(new Set(originals).size, 2);
+      const offline = await reopen();
+      assert.deepEqual(ids((await offline('read')).rows), originals);
+      const history = await offline('transferHistory', { index: 0 });
+      assert.equal(history.total, 1);
+      assert.equal(history.receipt.verifiedBytes, 9 * MiB + 20);
+      const check = await offline('checkCopies', {
+        index: 0,
+        stamp: history.stamp,
+      });
+      assert.ifError(check.error);
+      assert.equal(check.copies.linked, 2);
+    });
+  }
+
+  test('Resume leaves substituted staging and unrecognized partial links alone', async (t) => {
+    const { stage, reopen } = scenario(t, 'stream');
+    const drive = streamingDrive();
+    const moved = stage + '-moved';
+    fs.renameSync(stage, moved);
+    fs.mkdirSync(stage);
+    // Even if the original inner folder survives, the outer one changed.
+    for (const name of fs.readdirSync(moved))
+      fs.renameSync(join(moved, name), join(stage, name));
+    const partial = join(stage, 'download.partial');
+    const send = await reopen(drive.client);
+    assert.ok((await send('migrate')).error);
+    assert.equal(fs.statSync(partial).size, 4 * MiB);
+    for (const name of fs.readdirSync(stage))
+      fs.renameSync(join(stage, name), join(moved, name));
+    fs.rmdirSync(stage);
+    fs.renameSync(moved, stage);
+    const other = stage + '-other';
+    fs.linkSync(partial, other);
+    assert.ok((await send('migrate')).error);
+    assert.equal(fs.statSync(other).nlink, 2);
+    assert.deepEqual(drive.reads, []);
+    fs.unlinkSync(other);
+    assert.ifError((await send('migrate')).error);
+  });
 
   test('cold exit after page commit removes private staging offline without replaying a completed import', async (t) => {
     const { stage, staging, reopen } = scenario(t, 'after');

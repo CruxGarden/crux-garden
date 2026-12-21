@@ -33,6 +33,21 @@ IDs. Stop can keep the copies offline. After commit, the receipt and
 retirement of the job are durable together. See
 [Home storage](0105-home-storage.md) for the separate content checkpoint.
 
+**December 20 · Recovery before the inventory is ready.** On explicit
+Resume, check the session and the original staging directories before
+discarding an interrupted stream. A partial with a second link must match
+an entry in the approved inventory. Recheck completed originals against
+the approved provider revision and checksum. Fetch generated Drive
+exports again because the conversion supplies no checksum.
+
+If length or checksum proves a cached original is damaged, the
+[reader](../../apps/home-desktop/garden-view/cloud-page.cjs) rechecks
+the provider, session and single-link file identity before removing just
+that temporary file. Pause for another explicit Resume. A cancellation,
+read error, changed revision or replaced file cannot establish damage.
+Keep the approved inventory, reserved IDs and provider position intact.
+This rule ends when the verified inventory is ready.
+
 **December 20 · Cleanup after commit.** A process exit can leave private
 downloads between the SQLite commit and removal of the temporary folder.
 The owner records the folder's physical identity digest in the private
