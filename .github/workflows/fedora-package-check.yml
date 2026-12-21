@@ -1,4 +1,4 @@
-name: Verify Fedora Home packages after isolating download fixtures
+name: Verify Fedora Home packages with empty TV test storage
 on:
   push:
     branches: [codex/home-growth]
