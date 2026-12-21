@@ -5781,11 +5781,11 @@ test('receipt metadata issues accept only bounded counts and never export privat
     const stored = JSON.parse(
       db.prepare('SELECT report FROM files_transfer_receipts').pluck().get(),
     );
-    const history = async (overrides) => {
+    const history = async (overrides, fail = false) => {
       db.prepare('UPDATE files_transfer_receipts SET report=?').run(
         JSON.stringify({ ...stored, ...overrides }),
       );
-      return send('transferHistory', 0, { index: 0 });
+      return send('transferHistory', 0, { index: 0 }, fail);
     };
     const valid = {
       missingPhotos: 0,
@@ -5816,9 +5816,12 @@ test('receipt metadata issues accept only bounded counts and never export privat
       assert.equal(receipt.metadataIssues, undefined);
     }
     const result = await history({
+      path: 'private.jpg',
+      futureIndex: { original: 'private.jpg' },
       metadataIssues: { ...valid, path: 'private.jpg' },
     });
     assert.deepEqual(result.receipt.metadataIssues, valid);
+    assert.doesNotMatch(JSON.stringify(result), /private\.jpg|futureIndex/);
     const dest = join(base, 'report.json');
     await send('saveReceipt', 0, {
       index: 0,
@@ -5829,6 +5832,18 @@ test('receipt metadata issues accept only bounded counts and never export privat
       version: 1,
       receipt: result.receipt,
     });
+    for (const fields of [
+      { source: 'private.jpg' },
+      { verifiedBytes: { filename: 'private.jpg' } },
+      { more: 'private.jpg' },
+      { stopped: 'private.jpg' },
+      { unconfirmed: 'private.jpg' },
+      { time: -1 },
+    ]) {
+      const reply = await history(fields, true);
+      assert.equal(reply.receipt, undefined);
+      assert.doesNotMatch(JSON.stringify(reply), /private\.jpg/);
+    }
   } finally {
     db.close();
   }

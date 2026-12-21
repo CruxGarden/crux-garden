@@ -22,6 +22,8 @@ gyro --check-home-navigation --check-transfer-resume --check-document-reader --c
 
 The [reader check](../../apps/home-desktop/navigation/MediaCheck.h) generates PNG, JPEG and PCM WAV files, plus still WebP on Linux. It imports them through Files, removes the source directory, opens each verified copy, decodes one second of audio in memory and checks that Back removes the private reader copy. The image builder requires a result for each format, both PDF pages and the interrupted transfer. Test real video codecs, sound output and the physical remote on the installed system separately.
 
+The same command on device Home tests six downloaded folders covering five services, plus a split photo export. It repeats each folder scan, checks that Copy stays hidden for duplicates and uses the arrow keys to read warnings on a short screen. After removing the sources, it stops only the disposable API process. The new process must let Atlas find all seven photos by name, open the same IDs and display the exact original bytes. The saved split receipt must still match its earlier counts and omit filenames. The [image check](check-image) requires both recovery results. This tests local exports and a service restart. Account sign-in, removable drives and a full reboot need separate checks.
+
 ### Check the TV profile
 
 The console uses its existing home at `/var/lib/greetd`. The [directory rules](update/crux-os.conf) give only that user access. The [session](session) starts Home with a private file creation mask. Keep the existing Qt data location so upgrades can find the same library.

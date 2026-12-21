@@ -64,7 +64,7 @@ static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
     if (QFile::exists(marker)) return 49;
     window->show();
     if (!ready()) return 50;
-    if (!session.interruptStartupCheck(profile) || QFile::exists(marker)) return 51;
+    if (!session.interruptTestService(profile) || QFile::exists(marker)) return 51;
     nav.retry();
     if (!ready()) return 52;
     qInfo() << "Home startup, service loss and recovery verified";

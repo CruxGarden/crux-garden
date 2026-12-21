@@ -307,6 +307,9 @@ Pruning removes only summaries. It leaves exclusion history, import
 identity, pending documents and provider positions intact. Only the
 desktop owner can page through or export receipts. The JSON summary
 omits source paths, account identities, cursor data and credentials.
+Build the visible and saved receipt from the same explicit list of source
+labels, counts and flags. Ignore unknown private fields. Reject malformed
+labels, counts or flags before displaying or saving the summary.
 The owner rereads the selected receipt before export and rejects a
 changed selection or an existing filename. This export has no signature.
 

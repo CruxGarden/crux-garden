@@ -1,4 +1,5 @@
 """Exercise the common TV build inputs without invoking a compiler or provider."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,17 @@ import unittest
 HERE = Path(__file__).resolve().parent
 DROPBOX = 'synthetic-public-key'
 MICROSOFT = 'abcd1234-5678-90AB-cdef-1234567890ab'
+
+
+MEDIA_REPORT = {
+    'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav'],
+    'document-reader': True,
+    'resume-check': True,
+    'offline-atlas-recovery': 7,
+    'offline-receipt-recovery': True,
+    'photo-review-retry': True,
+    'photo-receipt': True,
+}
 
 
 class Clients(unittest.TestCase):
@@ -88,9 +100,9 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
 echo "$@" >> probes
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; exit 43; fi
 if [[ " $* " == *" --check-media-reader "* ]]; then
-    echo '{"media-reader":["Pool.png","Pool.jpg","Pool.webp","River.wav"],"document-reader":true,"resume-check":true}'
+    echo '%s'
 fi
-''')
+''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)
         for arch in ('amd64', 'arm64'):
             result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
@@ -122,16 +134,21 @@ if [[ " $* " == *" --check-media-reader "* ]]; then exit 243; fi
             self.assertEqual(result.returncode, 243, result.stderr)
             self.assertNotIn('--check-startup', (self.kit / 'probes').read_text())
 
-    def test_successful_exit_without_webp_is_not_a_media_pass(self):
+    def test_incomplete_report_stops_before_startup(self):
         timeout = self.kit / 'timeout'
-        timeout.write_text('''#!/bin/bash
-echo '{"media-reader":["Pool.png","Pool.jpg","River.wav"],"document-reader":true,"resume-check":true}'
-''')
-        timeout.chmod(0o700)
-        result = subprocess.run(['bash', HERE / 'check-image', 'amd64', 'fixture'],
-                                cwd=self.kit, env=self.env, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b'did not verify every offline reader', result.stderr)
+        for changes in [
+            {'media-reader': ['Pool.png', 'Pool.jpg', 'River.wav']},
+            {'offline-atlas-recovery': 6},
+            {'offline-receipt-recovery': False},
+        ]:
+            with self.subTest(changes=changes):
+                report = json.dumps({**MEDIA_REPORT, **changes})
+                timeout.write_text(f"#!/bin/bash\necho '{report}'\n")
+                timeout.chmod(0o700)
+                result = subprocess.run(['bash', HERE / 'check-image', 'amd64', 'fixture'],
+                                        cwd=self.kit, env=self.env, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'did not verify every offline reader', result.stderr)
 
     def test_reject_malformed_inputs_without_echoing_them(self):
         for args in [('never print', MICROSOFT), ('x' * 257, MICROSOFT),

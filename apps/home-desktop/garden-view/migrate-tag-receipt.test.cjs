@@ -363,7 +363,7 @@ test('a stopped receipt needs an exact private prefix marker even if its binding
     { verifiedPrefix: undefined },
     { verifiedPrefix: 1 },
     { verifiedPrefix: '2' },
-    { remaining: -1 },
+    { remaining: undefined },
     { unconfirmed: true },
   ]) {
     f.sql
@@ -375,6 +375,13 @@ test('a stopped receipt needs an exact private prefix marker even if its binding
       /verifiedPrefix|candidate/,
     );
   }
+  // A corrupt public count now blocks the whole summary, even when
+  // the private marker would otherwise allow the review to proceed.
+  f.sql
+    .prepare('UPDATE files_transfer_receipts SET report=?')
+    .run(JSON.stringify({ ...report, remaining: -1 }));
+  await assert.rejects(f.history(true), /Invalid transfer count/);
+  await assert.rejects(f.history(), /Invalid transfer count/);
 });
 
 test('Stop writes only the final partial page and repairs damaged staging without rewriting intact pages', async (t) => {

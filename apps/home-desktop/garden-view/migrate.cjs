@@ -1280,6 +1280,55 @@ function receipt(scope, job, stopped = false, candidates) {
     exportKey: !stopped && job.receipt ? receiptKey(job) : undefined,
   };
 }
+const receiptSources = new Set([
+  ...exportSources,
+  ...Array.from(providers.values(), (provider) => provider.label),
+  'Folder check',
+  'Gyro',
+  'Web import',
+  'Local import',
+]);
+
+// The same summary reaches the TV and saved JSON. A new private field in
+// storage must never become public simply because the reader doesn't know it.
+function receiptSummary(report) {
+  const { source, time, stopped } = report;
+  if (
+    !receiptSources.has(source) ||
+    !Number.isSafeInteger(time) ||
+    time < 0 ||
+    typeof stopped !== 'boolean'
+  )
+    throw Error('Invalid transfer summary.');
+  const summary = { source, time, stopped };
+  for (const key of ['more', 'unconfirmed']) {
+    if (!Object.hasOwn(report, key)) continue;
+    if (typeof report[key] !== 'boolean') throw Error('Invalid transfer flag.');
+    summary[key] = report[key];
+  }
+  for (const key of [
+    'verified',
+    'verifiedBytes',
+    'converted',
+    'conflicts',
+    'remaining',
+    'unchanged',
+    'held',
+    'removed',
+    'excluded',
+    'empty',
+    'deferred',
+    'unresolved',
+  ]) {
+    if (!Object.hasOwn(report, key)) continue;
+    if (!Number.isSafeInteger(report[key]) || report[key] < 0)
+      throw Error('Invalid transfer count.');
+    summary[key] = report[key];
+  }
+  includeMetadataIssues(summary, report.metadataIssues);
+  return summary;
+}
+
 async function history(db, scope, index, includeCandidates = false, page = 0) {
   if (!Number.isSafeInteger(index) || index < 0 || index >= 100) throw Error();
   const owner = activityOwner(scope);
@@ -1301,15 +1350,9 @@ async function history(db, scope, index, includeCandidates = false, page = 0) {
     'SELECT job,report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
     [owner, index],
   );
-  const {
-    origin,
-    candidates,
-    candidatePages,
-    verifiedPrefix,
-    metadataIssues,
-    ...receipt
-  } = JSON.parse(row.report);
-  includeMetadataIssues(receipt, metadataIssues);
+  const stored = JSON.parse(row.report);
+  const { origin, candidates, candidatePages, verifiedPrefix } = stored;
+  const receipt = receiptSummary(stored);
   return {
     total,
     index,

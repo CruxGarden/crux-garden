@@ -27,7 +27,7 @@
 // Exercise the installed scene and its real child with a temporary profile.
 // Advance the same transition clock even on headless builders without vsync.
 static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *window,
-                               GardenNavigation &nav, FileSession &files) {
+                               GardenNavigation &nav, FileSession &files, const QTemporaryDir &profile) {
     // Device checks run before the normal fullscreen launch. Expose a window
     // for captures too, so Retina grabs use the actual backing scale.
     if (!window->isVisible() && (QGuiApplication::platformName()=="offscreen" ||
@@ -1842,6 +1842,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     capture("MigrateCopyLocation.png",25);
     observed.insert("checked-copy",true);
     observed.insert("watch-folder",QJsonArray{linked,changes,watched().isNull()});
+    struct ExportPhoto { QString id; QString name; QByteArray bytes; };
+    QList<ExportPhoto> exports;
+    QJsonObject splitReceipt;
     if (QCoreApplication::arguments().contains("--check-transfer-resume")) {
 #ifdef HOME_DEVICE
         if (!checkExportVolumes()) return 247;
@@ -2007,23 +2010,51 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             {"icloud-drive","iCloud Drive folder"}, {"icloud-photos","iCloud Photos folder"},
             {"dropbox-export","Dropbox folder"}, {"onedrive-export","OneDrive folder"}
         };
+        const auto generatePhoto=[&](const QString &path) {
+            QImage photo(96,64,QImage::Format_RGB32);
+            photo.fill(QColor(42+20*exports.size(),112,92));
+            return QDir().mkpath(QFileInfo(path).absolutePath()) && photo.save(path);
+        };
+        const auto rememberCopy=[&](const QString &path) {
+            QFile original(path);
+            if (!original.open(QIODevice::ReadOnly)) return false;
+            ExportPhoto copy{{},QFileInfo(path).fileName(),original.readAll()};
+            for (const auto &item : ui.property("rows").toVariant().toList()) {
+                const auto row=item.toMap();
+                if (row["title"].toString()!=copy.name) continue;
+                if (!copy.id.isEmpty()) return false;
+                copy.id=row["id"].toString();
+            }
+            if (copy.id.isEmpty() || copy.bytes.isEmpty()) return false;
+            exports.append(copy);
+            return true;
+        };
         for (const auto &entry:downloads) {
             QTemporaryDir download;
             if (!download.isValid()) return 250;
             const auto mode=QString::fromLatin1(entry.mode);
             const auto path=download.filePath(mode+".png");
-            QImage photo(96,64,QImage::Format_RGB32);
-            photo.fill(QColor(42,112,92));
-            if (!photo.save(path)) return 250;
-            const auto bytes=QFileInfo(path).size();
-            ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(download.path()).toString(),mode});
+            if (!generatePhoto(path)) return 250;
+            const auto scan=[&] {
+                ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(download.path()).toString(),mode});
+            };
+            scan();
             if (!wait([&]{return paused() && ui.property("job").property("count").toInt()==1;}) ||
                 ui.property("job").property("cloud").isObject() || !migrationButton("confirmMigration") ||
-                !wait(transferClosed) || !download.remove()) return 250;
+                !wait(transferClosed) || !rememberCopy(path)) return 250;
+            scan();
+            auto *confirm=manager->findChild<QQuickItem *>("confirmMigration");
+            if (!confirm || !wait([&]{return paused() && focused("dismissMigration");}) ||
+                !ui.property("job").property("previous").toBool() ||
+                confirm->isVisible() ||
+                !migrationButton("dismissMigration") || !wait(transferClosed) || !download.remove()) {
+                qWarning()<<"Repeat scan failed"<<mode;
+                return 250;
+            }
             ui.property("showTransfer").callWithInstance(ui,{0});
             if (!wait([&]{return readyDialog() && receipt().isObject();}) ||
                 receipt().property("source").toString()!=QString::fromLatin1(entry.label) ||
-                receipt().property("verifiedBytes").toInt()!=bytes ||
+                receipt().property("verifiedBytes").toInt()!=exports.last().bytes.size() ||
                 !migrationButton("dismissMigration") || !wait(transferClosed)) return 250;
         }
         observed.insert("offline-cloud-folders",true);
@@ -2054,10 +2085,34 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 text.contains("no matching photo")==complete || text.contains("select the parent folder again")==complete ||
                 details.contains("1 capture date")!=complete || !details.contains("1 unmatched playlist entry")) return false;
             if (complete) return migrationButton("confirmMigration") && wait(transferClosed);
+            // On short displays the first control is below several warnings.
+            auto *popup=manager->findChild<QObject *>("migrationReview");
+            auto *scroll=popup ? popup->property("contentItem").value<QQuickItem *>() : nullptr;
+            if (!scroll) return false;
+            const auto height=scroll->height();
+            scroll->setHeight(150);
+            if (!QMetaObject::invokeMethod(popup,"focusReview")) return false;
+            const auto offset=[&]{return scroll->property("contentY").toReal();};
+            if (offset()<=0) return false;
+            for (int step=0;step<12 && offset()>0;++step) {
+                const auto prior=offset();
+                key(Qt::Key_Up);
+                if (offset()>=prior || prior-offset()>scroll->height() || focused("confirmMigration")) {
+                    qWarning()<<"Cannot read the full import review by remote";
+                    return false;
+                }
+            }
+            if (offset()!=0) return false;
+            key(Qt::Key_Return);
+            if (!paused() || ui.property("job").property("started").toBool()) return false;
+            for (int step=0;step<12 && !focused("confirmMigration");++step) key(Qt::Key_Down);
+            if (!focused("confirmMigration") || !paused()) return false;
+            scroll->setHeight(height);
             key(Qt::Key_Escape);
             return wait(transferClosed);
         };
-        if (!photoReview(false) || !addPartFile("03/river.jpg","last") || !photoReview(true)) return 250;
+        const auto river=partsDir.filePath("03/river.jpg");
+        if (!photoReview(false) || !generatePhoto(river) || !photoReview(true) || !rememberCopy(river)) return 250;
         observed.insert("photo-review-retry",true);
         if (!partsDir.remove()) return 250;
         ui.property("showTransfer").callWithInstance(ui,{0});
@@ -2072,8 +2127,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 issues.property("missingPhotos").toInt()==0 && issues.property("ambiguousPhotos").toInt()==1 &&
                 issues.property("unmatchedTracks").toInt()==1 && issues.property("unread").toInt()==1;
         };
-        if (!wait([&]{return receiptSummary(true);}) ||
-            !migrationButton("olderTransfer") || !wait([&]{return receiptSummary(false);}) ||
+        if (!wait([&]{return receiptSummary(true);})) return 250;
+        splitReceipt=QJsonObject::fromVariantMap(receipt().toVariant().toMap());
+        if (!migrationButton("olderTransfer") || !wait([&]{return receiptSummary(false);}) ||
             !migrationButton("newerTransfer") || !wait([&]{return receiptSummary(true);}) ||
             !migrationButton("dismissMigration") || !wait(transferClosed)) return 250;
         observed.insert("photo-receipt",true);
@@ -2187,6 +2243,82 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             }
         }
         observed.insert("media-reader", QJsonArray::fromStringList(names));
+#ifdef HOME_DEVICE
+        // All source folders are gone. Discard the API process and both
+        // pane models before looking up the imported originals by name.
+        if (QCoreApplication::arguments().contains("--check-transfer-resume")) {
+            QPointer<QObject> oldMap(atlas), oldPane(pane);
+            if (exports.size()!=7 || !files.interruptTestService(profile)) return 244;
+            nav.retry();
+            if (!wait([&]{
+                QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+                return !oldMap && !oldPane && nav.page().value("status")=="ready";
+            }) || !settled(0)) return 244;
+            for (const auto &copy : exports) {
+                if (!call("openMap",{true})) return 245;
+                auto *browser=window->findChild<QObject *>("homeMap");
+                auto *field=browser?browser->findChild<QObject *>("mapSearch"):nullptr;
+                if (!field || !wait([&]{return revealed(browser)==1 && browser->property("available").toBool();})) return 245;
+                auto recovered=engine.newQObject(browser);
+                field->setProperty("text",copy.name);
+                // Search can also return OneDrive for Drive or a photo's sidecar.
+                if (!wait([&]{return recovered.property("results").property("length").toInt()>0;})) return 245;
+                const auto results=recovered.property("results");
+                QJSValue match;
+                for (int i=0;i<results.property("length").toInt();++i) {
+                    const auto row=results.property(i);
+                    if (row.property("title").toString()!=copy.name) continue;
+                    if (match.isObject()) return 245;
+                    match=row;
+                }
+                if (!match.isObject()) return 245;
+                recovered.property("selectResult").callWithInstance(recovered,{match});
+                if (!wait([&]{return browser->property("available").toBool() &&
+                    browser->property("currentId").toString()==copy.id;})) return 246;
+                recovered.property("openSelection").callWithInstance(recovered);
+                if (!wait([&]{return nav.page().value("cruxId").toString()==copy.id &&
+                    !view.property("mapOpen").toBool();}) || !settled(1) || !call("openDestination") ||
+                    !MediaCheck::verify(window,copy.name,wait,copy.bytes)) return 247;
+                auto *shelf=window->findChild<QObject *>("homeFiles");
+                if (!shelf || !wait([&]{return !shelf->property("expanded").toBool() &&
+                    shelf->property("currentId").toString()==copy.id;})) return 248;
+                auto restored=engine.newQObject(shelf);
+                restored.property("dismissed").callWithInstance(restored);
+                if (!wait([&]{return !view.property("filesOpen").toBool();})) return 248;
+            }
+            observed.insert("offline-atlas-recovery",exports.size());
+            // Rebind the receipt helpers to the new Files controller. The
+            // reader probes above may have added two newer local receipts.
+            if (!call("openFiles",{""})) return 249;
+            pane=window->findChild<QObject *>("homeFiles");
+            manager=pane?pane->findChild<QObject *>("fileManager"):nullptr;
+            if (!manager || !wait(idle)) return 249;
+            ui=engine.newQObject(manager);
+            for (int i=0;i<=2;++i) {
+                ui.property("showTransfer").callWithInstance(ui,{i});
+                if (!wait([&]{return readyDialog() && receipt().isObject() &&
+                    ui.property("activity").property("index").toInt()==i;})) return 249;
+                if (receipt().property("source").toString()=="Split export") break;
+            }
+            if (QJsonObject::fromVariantMap(receipt().toVariant().toMap())!=splitReceipt) return 249;
+            QTemporaryDir reportDir;
+            if (!reportDir.isValid()) return 249;
+            QFile report(reportDir.filePath("summary.json"));
+            auto request=engine.newObject();
+            const auto activity=ui.property("activity");
+            request.setProperty("index",activity.property("index"));
+            request.setProperty("stamp",activity.property("stamp"));
+            request.setProperty("url",QUrl::fromLocalFile(report.fileName()).toString());
+            ui.property("apply").callWithInstance(ui,{"saveReceipt",0,request});
+            if (!wait([&]{return readyDialog() && report.exists();}) || !report.open(QIODevice::ReadOnly)) return 249;
+            const auto bytes=report.readAll();
+            const QJsonObject expected{{"version",1},{"receipt",splitReceipt}};
+            if (QJsonDocument::fromJson(bytes).object()!=expected || bytes.contains(".jpg") ||
+                bytes.contains(".m3u") || bytes.contains(".flac") || bytes.contains("candidates") ||
+                bytes.contains("origin") || !migrationButton("dismissMigration") || !wait(watchClosed)) return 249;
+            observed.insert("offline-receipt-recovery",true);
+        }
+#endif
     }
 #endif
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());

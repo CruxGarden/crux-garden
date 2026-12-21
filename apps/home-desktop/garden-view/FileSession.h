@@ -310,11 +310,14 @@ public:
         }
     }
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
-    // C++ only. The boot check owns a disposable directory and child.
-    bool interruptStartupCheck(const QTemporaryDir &profile) {
+    // C++ only. Both checks own the disposable directory and child.
+    bool interruptTestService(const QTemporaryDir &profile) {
+        const auto args=QCoreApplication::arguments();
         if (!profile.isValid() || directory!=profile.path() ||
-            !QCoreApplication::arguments().contains("--check-startup") ||
-            !QCoreApplication::arguments().contains("--check-home-navigation") ||
+            qEnvironmentVariableIsSet("CRUX_OS_SESSION") || !args.contains("--check-home-navigation") ||
+            !(args.contains("--check-startup") ||
+              (args.contains("--check-media-reader") && args.contains("--check-transfer-resume") &&
+               args.contains("--ai-off") && args.contains("--silent"))) ||
             child.state()!=QProcess::Running) return false;
         child.kill();
         return child.waitForFinished(5000);

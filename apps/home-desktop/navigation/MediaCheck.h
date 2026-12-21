@@ -47,7 +47,7 @@ inline bool prepare(const QTemporaryDir &dir, QStringList &names) {
 }
 
 template<class Wait>
-bool verify(QObject *window, const QString &name, Wait wait) {
+bool verify(QObject *window, const QString &name, Wait wait, const QByteArray &expected = {}) {
     QPointer<QObject> reader;
     QUrl url;
     const bool audio = name.endsWith(".wav");
@@ -71,6 +71,10 @@ bool verify(QObject *window, const QString &name, Wait wait) {
         return false;
     }
 
+    if (!expected.isEmpty()) {
+        QFile copy(url.toLocalFile());
+        if (!copy.open(QIODevice::ReadOnly) || copy.readAll()!=expected) return false;
+    }
     if (audio) {
         // MediaPlayer can recognize the container without decoding audio.
         // Decode the verified private copy into memory to check the backend.

@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
 #ifdef HOME_SERVICE
     if (checkingNavigation) {
         GardenActivity activity(window);
-        return checkHomeNavigation(engine, window, *navigation, session);
+        return checkHomeNavigation(engine, window, *navigation, session, *disposable);
     }
 #endif
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;

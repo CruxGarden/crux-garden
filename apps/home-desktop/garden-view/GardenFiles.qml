@@ -2056,7 +2056,7 @@ Item {
     }
     // Migrate uses a scrollable list of controls. Include only the actions
     // currently offered, so the remote cannot move into a hidden page.
-    function migrationKey(event,body,view,back) {
+    function migrationKey(event,body,view,back,reader=null) {
         if (event.modifiers) return
         const key=event.key
         if (key===Qt.Key_Back || key===Qt.Key_Escape) {
@@ -2084,7 +2084,29 @@ Item {
             else if (!event.isAutoRepeat) actions[index].click()
             return
         }
-        const target=actions[index<0?0:(index+(up?-1:1)+actions.length)%actions.length]
+        // Let the remote read long warnings and receipts between controls.
+        // Move focus off Copy while reading so OK cannot activate it unseen.
+        let next=index<0?0:index+(up?-1:1)
+        if (reader && reader.activeFocus) {
+            if (select) return
+            const after=actions.indexOf(reader.after)
+            next=after<0?0:after-(up?1:0)
+        }
+        if (reader && (key===Qt.Key_Up || key===Qt.Key_Down) && (index>=0 || reader.activeFocus)) {
+            const step=Math.max(1,view.height*0.75)
+            const target=actions[next]
+            const y=target?target.mapToItem(body,0,0).y:0
+            const limit=up?y:target?y+target.height-view.height:view.contentY
+            if ((up && view.contentY>limit && (!target || view.contentY-limit>step)) ||
+                (!up && limit-view.contentY>step)) {
+                reader.after=actions[next+(up?1:0)]
+                reader.forceActiveFocus(Qt.TabFocusReason)
+                view.contentY=up?Math.max(limit,view.contentY-step):view.contentY+step
+                return
+            }
+            if (reader.activeFocus && next<0) return
+        }
+        const target=actions[(next+actions.length)%actions.length]
         target.forceActiveFocus(Qt.TabFocusReason)
         const y=target.mapToItem(body,0,0).y
         view.contentY=Math.min(y,Math.max(view.contentY,y+target.height-view.height))
@@ -3328,8 +3350,9 @@ Item {
           contentHeight:review.currentBody.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
           Keys.onPressed:event=>{
               if (ui.job || ui.activity || ui.reviewingOneDrive || ui.exportReport?.oneDrive || (ui.dropboxDevice && ui.reviewingDropbox))
-                  ui.migrationKey(event,review.currentBody,review.contentItem,()=>review.back())
+                  ui.migrationKey(event,review.currentBody,review.contentItem,()=>review.back(),reviewText)
           }
+          Item { id:reviewText; property Item after:null }
           C.ScrollBar.vertical:C.ScrollBar {}
           Column {
             id:stopBody; visible:review.stopping; width:review.availableWidth; spacing:13

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Import recovery.** [Device Home](os/poc/README.md#check-the-installed-runtime) reopened seven generated photos from Atlas with every source removed and the API restarted. Repeated scans offered no duplicate copy. The TV remote can read long import warnings. Direct sign-in, Fedora and the [hardware journey](#first-hardware-journey) remain open.
+
 **December 21 · TV chat recovery.** [The installed rehearsal](apps/home-desktop/README.md#connect-gyro-to-openai) passed on macOS with two simulated AI providers. Chat survived service loss and resumed locally. The next installer still needs provider, import and Fedora checks in the [hardware journey](#first-hardware-journey).
 
 **December 21 · TV AI setup.** [Gyro](apps/home-desktop/README.md#connect-gyro-to-openai) now lets the remote reach the project controls and scroll through models. The installed service kept two named chats separate across interruptions and switches between simulated providers. The full project sign-in through the TV interface and both Fedora builds remain unverified.
@@ -742,6 +744,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**After a local import.** Both macOS builds checked downloaded folders from Google Drive, Google Photos, personal OneDrive, Dropbox and both iCloud choices. The installed TV build also recovered the split export receipt, checked its JSON and reopened each original by name and ID through Atlas after service loss. The [device check](os/poc/check-image) requires those results on both architectures. Repeat on Fedora with the source unplugged. Check service loss during an unfinished copy separately.
 
 **Project chat.** Tested with two synthetic providers through the actual Qt controls and packaged service. Moving a conversation to Trash leaves a blank screen. At 100 active conversations a new chat stops before a paid request could start. A complete answer saved just before Stop keeps its saved revision. During qualification, repeat with a dedicated project and a real local model, then reboot and verify both transcripts without restoring the project connection.
 
