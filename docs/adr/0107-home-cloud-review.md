@@ -55,6 +55,8 @@ the app persistent access to the cloud account.
 
 **December 20 · Session changes during review.** For Dropbox and Google Drive, the [owner](../../apps/home-desktop/garden-view/file-owner.cjs) binds the current native review to the authenticated client and its namespace or Drive root. A new session requires a source check before showing the review again. Keep pending copies and oversized document approvals under the same rule. Never disclose review names, issue details or approval tokens on browser reads. The original source is checked again at approval and Resume. The [OneDrive folder check](#personal-onedrive-on-tv-and-desktop) also verifies the folder before each issue request.
 
+**December 20 · Expiry during local copying.** Staged downloads can outlive the session. The [transfer](../../apps/home-desktop/garden-view/migrate.cjs) checks the same live client and verified review before each create, during streamed manifest reads and before committing the page. These checks use local session state. They cannot detect revocation at the provider until the owner learns of it. Keep verified copies when the page pauses. Resume checks the source again and replays reserved IDs. Stop can settle the verified count offline without advancing the provider cursor or enabling tag review on that partial batch.
+
 ## Dropbox on TV
 
 The December 20 device trial uses a developer-supplied public app key and a

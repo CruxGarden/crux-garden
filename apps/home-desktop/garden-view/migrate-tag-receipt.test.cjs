@@ -420,7 +420,7 @@ test('cloud commit keeps its source private and omits bindings if the report wou
       blocked: 0,
       links: createHash('sha256').update('[]').digest('hex'),
     };
-    await transfer();
+    await transfer({ checkSession() {} });
     const owner = await history(true);
     assert.equal(owner.origin.source, job.cloud.source);
     assert.equal(owner.checkable, true);

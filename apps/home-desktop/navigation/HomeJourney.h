@@ -1867,6 +1867,27 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!wait(transferClosed) || !checkReceipt(256,0)) return 240;
         observed.insert("resume-check",true);
 
+        // Inject only a disposable report and owner signals. Expiry does
+        // not change the Files revision and may race a second page reply.
+        const QVariantMap report{{"revision",manager->property("revision")},{"total",2},
+            {"issue",QVariantMap{{"kind","pending"},{"path","Pending.txt"},{"index",0},{"total",2}}}};
+        manager->setProperty("command","oneDriveExports");
+        files.result(report);
+        if (!wait([&]{return readyDialog() && ui.property("reviewIssue").property("path").toString()=="Pending.txt";}))
+            return 252;
+        manager->setProperty("busy",true);
+        files.changed();
+        if (!ui.property("exportReport").isNull() || !ui.property("reviewIssue").isNull()) return 252;
+        const auto stale=engine.toScriptValue(QVariantMap{
+            {"names",QStringList{"Pending.txt"}},{"cloud",QVariantMap{{"review","old"},{"issue",report["issue"]}}}});
+        const auto locked=ui.property("incomingReview").callWithInstance(ui,{stale});
+        if (locked.property("names").property("length").toInt()!=0 ||
+            !locked.property("cloud").property("review").isNull() ||
+            !locked.property("cloud").property("issue").isNull()) return 252;
+        files.result(report);
+        if (!ui.property("exportReport").isNull() || !wait(transferClosed)) return 252;
+        observed.insert("pending-export-expiry",true);
+
         // Make the second downloaded original disappear after review. The
         // first file is deterministic, with no dependency on pause timing.
         QTemporaryDir partial;

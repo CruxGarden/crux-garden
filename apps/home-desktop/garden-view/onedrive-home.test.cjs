@@ -17,6 +17,7 @@ async function setup(t, enabled = true) {
     await home?.close();
     home = await startHome(runtime, dir, {
       oneDriveSignIn: enabled ? config : undefined,
+      progress: (done, total) => state.onProgress?.(done, total),
       access: () => 'off',
     });
   }
@@ -219,6 +220,48 @@ test('OneDrive pause and restart require the original folder and reject changed 
     (await send('read')).rows.filter((row) => row.title === 'Fern.txt').length,
     1,
   );
+});
+
+test('OneDrive expiry during cached copy requires the same personal folder to finish offline-staged bytes', async (t) => {
+  const { send, state, connect, inspect, approve, restart } = await setup(t);
+  state.extra = Buffer.from('A second flower.');
+  await connect();
+  const review = await inspect();
+  state.onProgress = (done, total) => {
+    if (total && done === 2) state.offset += 3600001;
+  };
+  const paused = await send('migrate', approve(review));
+  assert.match(paused.error, /Reconnect the original OneDrive account/);
+  assert.equal(paused.oneDriveConnected, false);
+  assert.equal(paused.migration.verified, 1);
+  assert.deepEqual(paused.migration.names, []);
+  assert.equal(paused.migration.cloud.review, undefined);
+  assert.equal(state.downloads, 2);
+  state.onProgress = undefined;
+  await restart();
+  state.folder = 'replacement';
+  await connect();
+  assert.ok((await send('migrate')).error);
+  await send('disconnectOneDrive');
+  state.folder = 'folder-1';
+  await connect();
+  const resumed = await send('migrate');
+  assert.ifError(resumed.error);
+  assert.equal(resumed.migration, null);
+  await restart();
+  const { rows } = await send('read');
+  for (const [name, bytes] of [
+    ['Fern.txt', state.bytes],
+    ['Iris.txt', state.extra],
+  ]) {
+    const hits = rows.filter((row) => row.title === name);
+    assert.equal(hits.length, 1);
+    assert.equal(
+      (await send('preview', { id: hits[0].id })).text,
+      bytes.toString(),
+    );
+  }
+  assert.equal(state.downloads, 2);
 });
 
 test('OneDrive deferrals require review and stay isolated from other account reports', async (t) => {

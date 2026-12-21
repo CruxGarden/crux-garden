@@ -639,7 +639,7 @@ All six choices under **Downloaded folders** work with AI Off and without provid
 
 A downloaded folder does not sign in or watch an account. For **Choose split export**, extract each archive into a separate subfolder under one parent. Compare the number of parts with your delivery before continuing. Migrate can’t detect an archive you left out. Finish downloads, replace Drive shortcuts with exported documents and use original photos or videos. If a source disappears, restore the original folder before resuming. Check storage and folder visibility on the target OS before relying on removable media.
 
-When reviewing a connected account, Home hides file names, change details and approval controls if the session ends. Sign back into the original account to recover the review. A different account cannot approve or resume it. You can cancel without reconnecting.
+If a connected account signs out or expires, Home hides private review details and closes **Pending exports**. A copy can pause even after every file has downloaded. Sign back into the original account and folder, then choose **Resume** to verify the copies and finish. You can also stop offline and keep the verified copies. Check **Transfer history** for how many remain. The next review checks the same page again and skips unchanged copies.
 
 ### Dropbox on TV
 

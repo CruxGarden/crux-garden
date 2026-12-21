@@ -1918,6 +1918,7 @@ async function openFiles(
           pending = staged = null;
         } else if (msg.op === 'migrate') {
           const job = pending || staged;
+          let checkSession;
           requireOk(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
@@ -1952,6 +1953,13 @@ async function openFiles(
               await confirmSource(job, client),
               'Reconnect the original ' + name + ' account.',
             );
+            // A cached page can outlive its grant. Bind this run to the
+            // exact session checked above, even on a same-account reconnect.
+            checkSession = () =>
+              requireOk(
+                client === reviewClient(job) && reviewStatus(job, client),
+                'Reconnect the original ' + name + ' account.',
+              );
             if (!pending)
               requireOk(
                 msg.value?.approve === job.job &&
@@ -1964,7 +1972,7 @@ async function openFiles(
                 'Review removals and keep local copies before continuing.',
               );
             if (!job.count && !pending) {
-              await migration.finishCloud(db, scope, dir, job);
+              await migration.finishCloud(db, scope, dir, job, checkSession);
               if (job.cloud.provider === 'onedrive')
                 rule.verified(client, job.cloud.source);
               checkFor(job.cloud)?.reviewed(job.cloud, client);
@@ -2007,6 +2015,7 @@ async function openFiles(
               approval: job.cloud?.sizeReview ? (msg.value ?? {}) : undefined,
               watch,
               client,
+              checkSession,
               db,
               dir,
               scope,

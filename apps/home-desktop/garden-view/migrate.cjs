@@ -1178,12 +1178,14 @@ async function history(db, scope, index, includeCandidates = false, page = 0) {
 async function settle(db, scope, job, stopped = false, candidates) {
   await db.commitTransfer(receipt(scope, job, stopped, candidates));
 }
-async function finishCloud(db, scope, dir, job, candidates) {
+async function finishCloud(db, scope, dir, job, checkSession, candidates) {
+  const inventory = cloudInventory(staging(dir, job), job.cloud);
+  checkSession();
   await pageStore.finish(
     db,
     scope,
     job.cloud,
-    ...cloudInventory(staging(dir, job), job.cloud),
+    ...inventory,
     receipt(scope, job, false, candidates),
   );
 }
@@ -1367,6 +1369,7 @@ async function transfer({
   service,
   watch,
   client,
+  checkSession,
   approval,
   automatic,
 }) {
@@ -1376,7 +1379,10 @@ async function transfer({
   const stage = staging(dir, job);
   // Refuse a damaged review before downloading or publishing any originals.
   // Recheck at commit as well, since transfers can span several launches.
-  if (job.cloud) cloudInventory(stage, job.cloud);
+  if (job.cloud) {
+    checkSession();
+    cloudInventory(stage, job.cloud);
+  }
   if (job.cloud && !job.cloud.ready) {
     await db.putSetting(key, JSON.stringify(job));
     await db.removeSetting(draftKey);
@@ -1441,6 +1447,7 @@ async function transfer({
       await new Promise((resolve) => setImmediate(resolve));
       if (service) await service();
       if (signal?.aborted) return false;
+      if (job.cloud) checkSession();
       const { id, title, parent, file } = entry;
       if (
         starts &&
@@ -1524,15 +1531,16 @@ async function transfer({
         // Stream before the owner transaction so even a long recording
         // leaves room for reads. The manifest checks every byte itself.
         const sourceStore =
-          service && file?.size > streamLimit
+          (service || job.cloud) && file?.size > streamLimit
             ? {
                 ...store,
                 async *chunks(key, size) {
                   for await (const part of store.chunks(key, size)) {
                     yield part;
-                    await service();
+                    if (service) await service();
                     // The API finishes reading before its create transaction.
                     // Revocation may have been serviced on the final chunk.
+                    if (job.cloud) checkSession();
                     if (automatic && !automatic.valid())
                       throw Error('Automatic copies stopped.');
                   }
@@ -1545,6 +1553,7 @@ async function transfer({
           await checkFolder(db, scope, root, job.destination, parent);
           if (!automatic.valid()) return false;
         }
+        if (job.cloud) checkSession();
         await db.createCrux(input, undefined, sourceStore);
       }
       if (file) {
@@ -1574,7 +1583,8 @@ async function transfer({
   // those same IDs before writing the same receipt and clearing the job.
   Object.assign(job, counts);
   const candidates = await review?.finish();
-  if (job.cloud) await finishCloud(db, scope, dir, job, candidates);
+  if (job.cloud)
+    await finishCloud(db, scope, dir, job, checkSession, candidates);
   else {
     await watch?.reviewed(job);
     await settle(db, scope, job, false, candidates);

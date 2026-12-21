@@ -617,6 +617,22 @@ Item {
     property string receiptNotice:""
     function showTransfer(index) { apply("transferHistory",0,{index:index}) }
     property var exportReport:null
+    function lockedReview(value) {
+        return Object.assign({},value,{names:[],cloud:Object.assign({},value.cloud,{review:null,issue:null})})
+    }
+    function incomingReview(value) {
+        // An earlier shelf or import reply may arrive before the fresh read.
+        return externalChange && value?.cloud ? lockedReview(value) : value || null
+    }
+    function clearCloudDetails() {
+        // Session changes can arrive without a Files revision change. Clear
+        // private paths before the exit animation or the next owner read.
+        if (exportReport) {
+            exportReport=null
+            review.close()
+        }
+        if (job?.cloud) job=lockedReview(job)
+    }
     readonly property var reviewIssue:exportReport?.issue ?? job?.cloud?.issue ?? job?.folderReview?.issue ?? null
     function showIssue(index) {
         if(!reviewIssue || index<0 || index>=reviewIssue.total) return
@@ -706,6 +722,8 @@ Item {
     }
     function unavailable() {
         if (offline) return
+        clearCloudDetails()
+        driveState=""; driveConnected=false
         pendingReveal=""
         const interrupted=(busy || importing) && revision!==""
         const retained=keepInterruptedNote()
@@ -879,6 +897,7 @@ Item {
         function onChanged(){
             if (host.expanded && (ui.previewMedia || ui.command==="preview")) host.showCrux(false)
             ui.externalChange=true
+            ui.clearCloudDetails()
             if (ui.recoverySlot>=0 && !ui.submittingNote) {
                 ui.closeRecovery(true)
                 sheet.close()
@@ -959,7 +978,7 @@ Item {
                     ui.deferredImport=null
                     ui.importOp=""
                     ui.importStatus=""
-                    ui.job=result.migration || null
+                    ui.job=ui.incomingReview(result.migration)
                 } else {
                 // Completion wins over a last in-flight page or preview.
                 reply=ui.deferredImport
@@ -1050,8 +1069,8 @@ Item {
                 return
             }
             if (["dropboxExports","driveExports","oneDriveExports"].includes(ui.command)) {
-                if (reply.error || reply.revision!==ui.revision) {
-                    if (review.visible) review.close()
+                if (ui.externalChange || reply.error || reply.revision!==ui.revision) {
+                    ui.clearCloudDetails()
                     ui.toast(reply.error || "Reopen Pending exports to refresh the list.")
                 } else if (ui.visible) {
                     ui.exportReport=Object.assign({},reply,{drive:ui.command==="driveExports",oneDrive:ui.command==="oneDriveExports"})
@@ -1060,12 +1079,11 @@ Item {
                 return
             }
             if (["folderChange","dropboxIssue","driveIssue","oneDriveIssue"].includes(ui.command)) {
-                if (ui.command!=="folderChange" && (reply.error || !reply.issue ||
+                if (ui.command!=="folderChange" && (ui.externalChange || reply.error || !reply.issue ||
                     reply.review!==ui.job?.cloud?.review || reply.revision!==ui.revision)) {
                     // Retire cached names immediately, including the last issue
                     // and its approval. A fresh owner reply can restore them.
-                    if (ui.job?.cloud)
-                        ui.job=Object.assign({},ui.job,{names:[],cloud:Object.assign({},ui.job.cloud,{review:null,issue:null})})
+                    ui.clearCloudDetails()
                     ui.externalChange=true
                 } else if (reply.error) ui.notice=reply.error
                 else if (ui.command==="folderChange" && reply.review===ui.job?.folderReview?.review && reply.revision===ui.revision)
@@ -1242,7 +1260,7 @@ Item {
             }
             if (ui.importing) return
             const cloudReview=ui.job?.cloud
-            ui.job=reply.migration || null
+            ui.job=ui.incomingReview(reply.migration)
             if (ui.command!=="read" || !dismiss.running) ui.notice=""
             if (ui.job) {
                 if (reply.error) {

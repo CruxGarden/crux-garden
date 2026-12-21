@@ -4513,7 +4513,7 @@ const {
   dropboxFixture,
 } = require('../../../tools/home-runtime/dropbox-fixture.cjs');
 // Real owner and in-memory personal account sessions. No OAuth or HTTP.
-async function reviewSession(t, provider, fixture) {
+async function reviewSession(t, provider, fixture, checkpoint) {
   const drive = provider === 'drive';
   const method = drive ? 'json' : 'account';
   let probes = 0;
@@ -4540,7 +4540,9 @@ async function reviewSession(t, provider, fixture) {
   const owner = await openFiles(
     api,
     temp(t),
-    undefined,
+    (done, total) => {
+      if (total) checkpoint?.(session, done, total);
+    },
     undefined,
     false,
     undefined,
@@ -4708,6 +4710,39 @@ for (const provider of ['dropbox', 'drive']) {
     },
   );
 }
+
+test('a new session for the same Drive account cannot silently finish the prior copy', async (t) => {
+  const fixture = driveFixture();
+  fixture.pages.push({ files: [fixture.file('a', 'A.txt', 'first')] });
+  const { inspect, send } = await reviewSession(
+    t,
+    'drive',
+    fixture,
+    (session, done, total) => {
+      if (done === total) session.begin();
+    },
+  );
+  const job = await inspect();
+  const paused = await send('migrate', {
+    approve: job.cloud.review,
+    downloadBytes: job.bytes,
+  });
+  assert.match(paused.error, /Reconnect the original Google Drive account/);
+  assert.equal(paused.migration.verified, 1);
+  assert.equal(paused.migration.cloud.review, undefined);
+  assert.deepEqual(paused.migration.names, []);
+  assert.equal((await send('read')).migration.cloud.review, job.cloud.review);
+  const resumed = await send('migrate');
+  assert.ifError(resumed.error);
+  assert.equal(resumed.migration, null);
+  const ids = (reply) =>
+    reply.rows
+      .filter((row) => row.title.startsWith('A ['))
+      .map((row) => row.id);
+  assert.equal(ids(paused).length, 1);
+  assert.deepEqual(ids(resumed), ids(paused));
+  assert.equal(fixture.reads.length, 1);
+});
 
 test('Drive export size approval and private details stay bound to the original source', async (t) => {
   const fixture = driveFixture();
@@ -4990,6 +5025,131 @@ test('Dropbox holds a page on a changed revision during download and restores af
   assert.equal(done.rows.filter((r) => r.title === 'A.txt').length, 1);
   assert.equal(done.rows.filter((r) => r.title === 'B.txt').length, 1);
   assert.deepEqual(reads, ['id:a', 'id:a', 'id:b', 'id:b']);
+});
+
+test('Dropbox expiry after a verified copy pauses the next cached original and permits offline Stop', async (t) => {
+  const { client, file, page, reads, cursors } = dropboxFixture();
+  let copying = false;
+  const { approve, send, restart, base } = await setup(
+    t,
+    (done) => {
+      if (copying && done === 2) client.closed = true;
+    },
+    client,
+  );
+  page('next', [file('a', 'A.txt', 'first'), file('b', 'B.txt', 'second')]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  copying = true;
+  const paused = await approve({}, true);
+  assert.equal(paused.migration.verified, 1);
+  assert.deepEqual(paused.migration.names, []);
+  assert.equal(paused.migration.cloud.review, undefined);
+  assert.equal(
+    paused.rows.some((row) => row.title === 'B.txt'),
+    false,
+  );
+  assert.deepEqual(reads, ['id:a', 'id:b']);
+  const account = client.account;
+  let probes = 0;
+  client.account = async () => {
+    probes++;
+    throw Error('offline');
+  };
+  await restart();
+  const stopped = await send('cancel');
+  const index = stopped.rows.findIndex((row) => row.title === 'A.txt');
+  await restart();
+  const target = join(base, 'recovered.txt');
+  await send('export', index, url(target));
+  assert.equal(fs.readFileSync(target, 'utf8'), 'first');
+  const { receipt } = await send('transferHistory', 0, { index: 0 });
+  assert.equal(receipt.stopped, true);
+  assert.equal(receipt.verifiedBytes, 5);
+  assert.equal(receipt.remaining, 1);
+  assert.equal(probes, 0);
+  client.account = account;
+  client.closed = false;
+  const fresh = await send('inspect', 0, { folder: 'dropbox' });
+  assert.deepEqual(cursors, [null, null]);
+  assert.equal(fresh.migration.count, 1);
+  assert.equal(fresh.migration.incoming.unchanged, 1);
+  await send('cancel');
+});
+
+test('expiry on the last streamed manifest chunk blocks create until authorized replay', async (t) => {
+  const { client, file, page, reads } = dropboxFixture();
+  const { approve, send, restart } = await setup(t, undefined, client);
+  const bytes = Buffer.alloc(1024 * 1024 + 1, 73);
+  page('next', [file('a', 'Clip.mp4', bytes)]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  const proto = require(api).LocalGraphRuntime.prototype;
+  const create = proto.createCrux;
+  const hook = t.mock.method(
+    proto,
+    'createCrux',
+    function (input, folder, store) {
+      if (input.title !== 'Clip.mp4')
+        return create.call(this, input, folder, store);
+      return create.call(this, input, folder, {
+        ...store,
+        async *chunks(key, size) {
+          let seen = 0;
+          for await (const part of store.chunks(key, size)) {
+            seen += part.length;
+            if (seen === bytes.length) client.closed = true;
+            yield part;
+          }
+        },
+      });
+    },
+  );
+  const paused = await approve({}, true);
+  hook.mock.restore();
+  assert.equal(client.closed, true);
+  assert.equal(paused.migration.verified, 0);
+  assert.equal(
+    paused.rows.some((r) => r.title === 'Clip.mp4'),
+    false,
+  );
+  await restart();
+  await send('migrate', 0, null, true);
+  client.closed = false;
+  const done = await send('migrate');
+  assert.equal(done.rows.filter((r) => r.title === 'Clip.mp4').length, 1);
+  assert.deepEqual(reads, ['id:a']);
+});
+
+test('a changed Dropbox identity on the last checkpoint cannot publish a cursor or receipt', async (t) => {
+  const { client, file, page, reads, cursors } = dropboxFixture();
+  const identity = client.identity;
+  let copying = false;
+  const { approve, send, restart } = await setup(
+    t,
+    (done, total) => {
+      if (copying && done === total)
+        client.identity = 'dropbox:dbid:other:home:100';
+    },
+    client,
+  );
+  page('after', [file('a', 'A.txt', 'first')]);
+  await send('inspect', 0, { folder: 'dropbox' });
+  copying = true;
+  const paused = await approve({}, true);
+  assert.equal(paused.migration.verified, 1);
+  assert.equal(paused.migration.cloud.review, undefined);
+  assert.equal((await send('transferHistory', 0, { index: 0 })).total, 0);
+  await restart();
+  await send('migrate', 0, null, true);
+  client.identity = identity;
+  const resumed = await send('migrate');
+  assert.equal(resumed.migration, null);
+  assert.equal(resumed.rows.filter((r) => r.title === 'A.txt').length, 1);
+  assert.equal((await send('transferHistory', 0, { index: 0 })).total, 1);
+  assert.deepEqual(reads, ['id:a']);
+  page('end', []);
+  await send('inspect', 0, { folder: 'dropbox' });
+  assert.deepEqual(cursors, [null, 'after']);
+  await send('cancel');
 });
 
 test('Dropbox retries a failed SQLite cursor commit without duplicating the verified copy', async (t) => {

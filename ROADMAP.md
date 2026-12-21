@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Interrupted cloud copies.** [Migrate](docs/adr/0107-home-cloud-review.md#desktop-connections) pauses cached copies when the session ends and protects the final page checkpoint. Verified originals remain available offline. Synthetic coverage only. Keep the [snapshot](#first-hardware-journey) on hold.
+
 **December 20 · Gyro preview privacy.** Turning [Gyro in Files](apps/home-desktop/README.md#gyro-in-files) off closes the current preview and discards an outstanding open request. Search-only access still allows viewing. Keep the [snapshot checks](#first-hardware-journey) open.
 
 **December 20 · Offline playback and queued imports.** [Home](apps/home-desktop/README.md#opening-media) adds Ogg audio and remote seek controls. A competing manual review no longer strands an automatic addition. The [hardware journey](#first-hardware-journey) still requires real device and provider checks. Keep the snapshot on hold.
@@ -714,6 +716,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Connected import recovery.** Let the grant expire between two copies and again just before completion. Verify the next copy or page waits for the same account and source. Check that Pending exports closes and a late response cannot restore a name. Restart offline, stop the import and open the verified original. Reconnect and confirm the next review skips it. Repeat with a large stream and an oversized Drive document when registrations are available.
 
 **Reader privacy check.** Open an imported photo or song in Gyro. Change Files access to Search only and confirm the preview stays available. Turn it off and verify the reader closes, playback stops, the temporary copy is retired and the topic stays open. Repeat while the item is opening. Re-enable access and require a new lookup. Check actual audio output and TV input on hardware.
 
