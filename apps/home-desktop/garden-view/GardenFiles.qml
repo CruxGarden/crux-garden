@@ -4101,16 +4101,37 @@ Item {
                 text:"Hidden files and folders skipped: "+(ui.job?.excluded||0)
             }
             Ink {
+                objectName:"importDetails"
                 width:review.availableWidth; wrapMode:Text.Wrap; visible:!!text
                 text:{
                     const info=ui.job?.reconciliation, parts=[]
-                    if (ui.job?.empty) parts.push(ui.job.empty+" empty folders skipped")
-                    if (info?.photos) parts.push(info.photos+" capture dates")
-                    if (info?.albums) parts.push(info.albums+" albums")
-                    if (info?.playlists) parts.push(info.matched+" tracks in "+info.playlists+" playlists")
-                    if (info?.unmatched) parts.push(info.unmatched+" unmatched links")
-                    if (info?.unread) parts.push(info.unread+" metadata files kept as originals only")
+                    if (ui.job?.empty) parts.push(ui.job.empty+(ui.job.empty===1?" empty folder skipped":" empty folders skipped"))
+                    if (info?.photos) parts.push(info.photos+(info.photos===1?" capture date":" capture dates"))
+                    if (info?.albums) parts.push(info.albums+(info.albums===1?" album":" albums"))
+                    if (info?.playlists) parts.push(info.matched+(info.matched===1?" track in ":" tracks in ")+
+                        info.playlists+(info.playlists===1?" playlist":" playlists"))
+                    if (info?.unmatchedTracks) parts.push(info.unmatchedTracks+
+                        (info.unmatchedTracks===1?" unmatched playlist entry":" unmatched playlist entries"))
+                    if (info?.unmatched && info.unmatchedTracks===undefined) parts.push(info.unmatched+" unmatched links")
+                    if (info?.unread) parts.push(info.unread+(info.unread===1?" unreadable metadata file kept":" unreadable metadata files kept"))
                     return parts.join("   ·   ")
+                }
+            }
+            Ink {
+                objectName:"photoMatchReview"
+                width:review.availableWidth; wrapMode:Text.Wrap; elide:Text.ElideNone; visible:!!text
+                text:{
+                    const info=ui.job?.reconciliation
+                    const missing=info?.missingPhotos, ambiguous=info?.ambiguousPhotos
+                    if (!missing && !ambiguous) return ""
+                    const lines=[]
+                    if (missing) lines.push(missing+(missing===1?" metadata file has":" metadata files have")+" no matching photo or video.")
+                    if (ambiguous) lines.push(ambiguous+(ambiguous===1?" metadata file has":" metadata files have")+" conflicting matches.")
+                    lines.push("These files stay separate. Their dates won’t be applied.")
+                    if (missing && !ui.job.started && !ui.job.incoming)
+                        lines.push(ui.job.parts ? "If a part is missing, cancel, extract it beside the other parts and select the parent folder again." :
+                            "If anything is missing, cancel and select the complete export.")
+                    return lines.join("\n")
                 }
             }
             Ink {

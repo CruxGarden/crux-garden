@@ -138,8 +138,7 @@ const downloadedFolders = new Map([
   ['icloud-photos', 'iCloud Photos folder'],
   ['icloud-drive', 'iCloud Drive folder'],
 ]);
-const photoOriginal =
-  /\.(?:jpe?g|heic|heif|webp|png|gif|avif|tiff?|bmp|dng|raw|cr[23]|nef|arw|raf|orf|rw2|mov|mp4|m4v|avi|webm|mkv|mpg|mpeg|mts|m2ts|3gp|wmv)$/i;
+const photoOriginal = exportsInfo.media;
 
 // An incomplete download during a metadata poll should prompt Review changes.
 // The manual review reports the specific error before opening the file.

@@ -1971,6 +1971,37 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !migrationButton("dismissMigration") || !wait(transferClosed)) return 250;
         }
         observed.insert("offline-cloud-folders",true);
+        // Missing photos and ambiguous metadata need different guidance.
+        // Check the rendered review before and after adding the last part.
+        QTemporaryDir partsDir;
+        const auto addPartFile=[&](const QString &name,const QByteArray &bytes) {
+            QFile file(partsDir.filePath(name));
+            return QDir().mkpath(QFileInfo(file).absolutePath()) &&
+                file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size();
+        };
+        if (!partsDir.isValid() ||
+            !addPartFile("01/river.jpg.json",R"({"title":"river.jpg","photoTakenTime":{"timestamp":"123"}})") ||
+            !addPartFile("01/sky.jpg.json",R"({"title":"sky.jpg","photoTakenTime":{"timestamp":"123"}})") ||
+            !addPartFile("01/pond.jpg.json",R"({"title":"pond.jpg","photoTakenTime":{"timestamp":["123"]}})") ||
+            !addPartFile("01/sky.jpg","first") || !addPartFile("02/sky.jpg","second") ||
+            !addPartFile("02/list.m3u","missing.flac\n")) return 250;
+        const auto photoReview=[&](bool complete) {
+            ui.property("reviewSource").callWithInstance(ui,{QUrl::fromLocalFile(partsDir.path()).toString(),"parts"});
+            if (!wait([&]{return paused() && focused("confirmMigration");})) return false;
+            auto *warning=manager->findChild<QQuickItem *>("photoMatchReview");
+            auto *summary=manager->findChild<QQuickItem *>("importDetails");
+            if (!warning || !warning->isVisible() || !summary || !summary->isVisible()) return false;
+            const auto text=warning->property("text").toString();
+            const auto details=summary->property("text").toString();
+            if (!text.contains("1 metadata file has conflicting matches") || text.contains("river.jpg") ||
+                !details.contains("1 unreadable metadata file kept") ||
+                text.contains("no matching photo")==complete || text.contains("select the parent folder again")==complete ||
+                details.contains("1 capture date")!=complete || !details.contains("1 unmatched playlist entry")) return false;
+            key(Qt::Key_Escape);
+            return wait(transferClosed);
+        };
+        if (!photoReview(false) || !addPartFile("03/river.jpg","last") || !photoReview(true)) return 250;
+        observed.insert("photo-review-retry",true);
     }
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (QCoreApplication::arguments().contains("--check-document-reader")) {

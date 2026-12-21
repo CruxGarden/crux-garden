@@ -126,6 +126,8 @@ permissions. Never forward account tokens between these clients.
 
 **Split exports.** [Part enumeration](../../apps/home-desktop/garden-view/export-parts.cjs) checks each component before excluding hidden entries. Apply the shared download checks to an extracted set as well. A known placeholder, unfinished download, Photos library package, empty media file, Drive link or recognizable delivery archive blocks the review. Preserve legitimate ZIP originals, sidecars and the existing receipt identity. An absent part cannot be inferred from the folders present, so show the count and ask the user to compare it with the source. An unexpected device or directory identity pauses copying until the original is available.
 
+**Photo metadata across parts.** The [local review](../../apps/home-desktop/garden-view/export-context.cjs) counts missing originals, ambiguous metadata matches and unmatched playlist entries separately. Count affected metadata files because several can refer to one original. Resolve dates only from a unique, exact name in the same logical folder. Reserve conflicting names before considering a second metadata suffix. Never read a path supplied in file contents. A conflict suppresses the date and relationship only. Keep every original, including the metadata. Show counts without adding filenames to these diagnostics. To add another part, cancel before copying and review the complete set again.
+
 ## Personal OneDrive on TV and desktop
 
 The December 20 trial extends the same review boundary to a TV without a

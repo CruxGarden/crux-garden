@@ -3807,6 +3807,9 @@ test('export review matches exact photo dates and relative playlist entries with
       playlists: 2,
       matched: 3,
       unmatched: 3,
+      unmatchedTracks: 3,
+      missingPhotos: 0,
+      ambiguousPhotos: 0,
       unread: 1,
     });
     const final = await owner.request({

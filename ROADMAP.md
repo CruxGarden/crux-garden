@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Google Photos exports.** [Migrate](apps/home-desktop/README.md#migrate-on-desktop) now explains when a date has no matching photo and when several files could match. It keeps every original and skips uncertain dates. The [hardware journey](#first-hardware-journey) remains open.
+
 **December 20 · Same filename in two imports.** Gyro can now show **East › Work** and **West › Work** when both folders contain the same filename. [Offline tests](apps/home-desktop/garden-view/gyro-actions.test.cjs) passed after removing the source folders and restarting. The [hardware journey](#first-hardware-journey) remains open.
 
 **December 20 · Low storage.** [Migrate](docs/adr/0107-home-cloud-review.md#decision) now explains when to free space and resume a cloud import and when to approve it again. Simulated failures passed. The [hardware journey](#first-hardware-journey) remains open.
@@ -724,6 +726,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Google Photos review.** Extract a multi-part export with one part held back. Check the count against the delivery. If a photo has a separate date file, look for a missing match. Cancel, extract the remaining part, then review the folder again. Verify that a conflicting date stays unapplied, both copies open offline and the transfer receipt covers all originals. [Isolated tests](apps/home-desktop/garden-view/migrate-downloaded.test.cjs) use generated files. Test a real library separately.
 
 **Files with the same name.** Import two downloaded folders containing different copies of `Work/Brief.txt`. Remove both sources and restart offline. Compare Atlas and Gyro, open both copies and tag just one. Confirm Undo removes only that tag. Try a second pair where both folder labels still match. Gyro should ask you to use Files. Repeat with the physical remote.
 

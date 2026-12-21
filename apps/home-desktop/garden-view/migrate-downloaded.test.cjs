@@ -339,6 +339,124 @@ test('split export keeps ordinary user archives, visible files and photo sidecar
   await send('cancel');
 });
 
+function photoDetails(title, timestamp = '1630258942') {
+  return JSON.stringify({ title, photoTakenTime: { timestamp } });
+}
+
+test('a split export never chooses between competing dates or duplicate originals', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  const files = {
+    '01/Album/sky.jpg': 'first',
+    '01/Album/sky.jpg.json': photoDetails('sky.jpg'),
+    '02/Album/sky.jpg.json': photoDetails('sky.jpg', '321'),
+    '03/Album/sky.jpg.supplemental-metadata.json': photoDetails(
+      'sky.jpg',
+      '123',
+    ),
+    '02/Album/river.jpg': 'second',
+    '03/Album/river.jpg': 'third',
+    '01/Album/river.jpg.json': photoDetails('river.jpg'),
+    '02/Album/absent.jpg.json': photoDetails('absent.jpg'),
+    '03/Other/sky.jpg': 'separate album',
+    '01/Other/sky.jpg.json': photoDetails('sky.jpg'),
+    '01/Album/set.m3u8': 'song.flac\nmissing.mp3\n../missing.wav\n',
+    '02/Album/song.flac': 'song',
+  };
+  const root = source(files);
+  const { migration } = await inspect('parts', root);
+  assert.equal(migration.parts.count, 3);
+  const info = migration.reconciliation;
+  assert.equal(info.photos, 1);
+  assert.equal(info.ambiguousPhotos, 4);
+  assert.equal(info.missingPhotos, 1);
+  assert.equal(info.matched, 1);
+  assert.equal(info.unmatchedTracks, 2);
+  assert.equal(info.unmatched, 7);
+  assert.ok(Object.values(info).every(Number.isSafeInteger));
+  const lost = join(root, '03/Other/sky.jpg');
+  fs.renameSync(lost, lost + '.away');
+  const paused = await send('migrate', undefined, /Restore the original/, true);
+  assert.deepEqual(paused.migration.reconciliation, info);
+  fs.renameSync(lost + '.away', lost);
+  const saved = await send('migrate');
+  const copies = saved.rows.filter((row) => row.file === 'original');
+  assert.equal(copies.length, Object.keys(files).length);
+  assert.equal(new Set(copies.map((row) => row.id)).size, copies.length);
+  const linked = copies.filter(
+    (row) => row.title.endsWith('.jpg') && row.uses.length,
+  );
+  assert.equal(linked.length, 1);
+  assert.equal(saved.rows[linked[0].parent].title, 'Other');
+  const { receipt } = await send('transferHistory', { index: 0 });
+  assert.equal(receipt.verified, copies.length);
+  assert.equal(
+    receipt.verifiedBytes,
+    Object.values(files).reduce(
+      (sum, data) => sum + Buffer.byteLength(data),
+      0,
+    ),
+  );
+  const retry = (await inspect('parts', root)).migration;
+  assert.equal(retry.previous, true);
+  assert.deepEqual((await send('cancel')).rows, saved.rows);
+  assert.equal((await send('transferHistory', { index: 0 })).total, 1);
+});
+
+test('one Takeout folder separates absent originals from conflicting dates and unavailable tracks', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  const root = source({
+    'Leaves/sky.jpg': 'keep',
+    'Leaves/sky.jpg.json': photoDetails('sky.jpg'),
+    'Leaves/sky.jpg.supplemental-metadata.json': photoDetails('sky.jpg', '456'),
+    'Leaves/missing.mp4.json': photoDetails('missing.mp4'),
+    'Leaves/list.m3u': 'not-here.wav\n',
+  });
+  const { migration } = await inspect('takeout', root);
+  assert.equal(migration.reconciliation.photos, 0);
+  assert.equal(migration.reconciliation.missingPhotos, 1);
+  assert.equal(migration.reconciliation.ambiguousPhotos, 2);
+  assert.equal(migration.reconciliation.unmatchedTracks, 1);
+  const result = await send('migrate');
+  assert.equal(result.rows.find((r) => r.title === 'sky.jpg').uses.length, 0);
+  assert.equal(
+    (await send('transferHistory', { index: 0 })).receipt.verified,
+    5,
+  );
+});
+
+test('cancel and recheck a missing Takeout part before copying without guessing another folder', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  const root = source({
+    '01/A/iris.heif.json': photoDetails('iris.heif'),
+    '01/A/lily.cr3.json': photoDetails('lily.cr3', 321),
+    '01/A/invalid.jpg.json': photoDetails('invalid.jpg', ['123']),
+    '02/A/invalid.jpg': 'keep original',
+    '02/B/iris.heif': 'wrong folder',
+    '02/A/lily.cr3': 'raw',
+  });
+  const before = await send('read');
+  const first = (await inspect('parts', root)).migration;
+  assert.equal(first.reconciliation.missingPhotos, 1);
+  assert.equal(first.reconciliation.photos, 1);
+  assert.equal(first.reconciliation.unread, 1);
+  assert.deepEqual((await send('cancel')).rows, before.rows);
+  assert.equal((await send('transferHistory', { index: 0 })).total, 0);
+  fs.mkdirSync(join(root, '03/A'), { recursive: true });
+  fs.writeFileSync(join(root, '03/A/iris.heif'), 'correct folder');
+  const retry = (await inspect('parts', root)).migration;
+  assert.equal(retry.parts.count, 3);
+  assert.equal(retry.reconciliation.photos, 2);
+  assert.equal(retry.reconciliation.unmatched, 0);
+  assert.equal(retry.reconciliation.unread, 1);
+  const saved = await send('migrate');
+  assert.equal(saved.rows.filter((r) => r.file === 'original').length, 7);
+  for (const item of saved.rows.filter((r) => r.title === 'iris.heif'))
+    assert.equal(
+      item.uses.length,
+      saved.rows[item.parent].title === 'A' ? 1 : 0,
+    );
+});
+
 test('a replaced split source at the same path must be restored before copying originals', async (t) => {
   const { source, send, inspect } = await fixture(t);
   const parts = { '01/Iris.jpg': 'first image', '02/Rose.jpg': 'next image' };

@@ -742,6 +742,14 @@ adds part numbers to clashing filenames, keeping even identical copies
 separate. Part numbers follow folder name order. Atlas Meta shows the
 part number for each file.
 
+Google Photos exports can include a small JSON file with the date a photo
+or video was taken. Migrate reports how many of these files have no matching
+original and how many have conflicting matches. It counts playlist entries
+separately. If a part is missing, choose **Cancel**, extract it into its own
+folder alongside the others, then choose **Choose split export** again.
+If you continue, Migrate keeps all the files and applies only dates with
+one clear match. A warning alone cannot tell you which archive to download.
+
 For single and split exports, if relative filenames and bytes match a Migrate
 import in the same mode, choose **Done**. No second copy is added. Local
 renames, moves and Trash stay intact. This checks a receipt, so use
