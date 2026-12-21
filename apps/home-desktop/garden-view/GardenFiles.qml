@@ -458,7 +458,7 @@ Item {
             abandonDropbox()
             if (organizer.shown) organizer.reset()
         }
-        else if (job && !importing && !busy) review.open()
+        else if (!offline && job && !importing && !busy) review.open()
     }
     onBusyChanged: if (!busy && waitingForMigration) Qt.callLater(function() {
         if (!ui.waitingForMigration) return
@@ -733,11 +733,17 @@ Item {
         dropboxPrompt=null; dropboxRequested=false; dropboxCancelling=false
         dropboxState=""; dropboxConnected=false; dropboxDevice=false
         offline=true; busy=false; importOp=""; pausing=false
-        if (retained) sheet.close()
+        // The service owns the checkpoint. Discard only this session's
+        // review so Back can reach Retry even from the Stop confirmation.
+        job=null
+        deferredImport=null
+        review.close()
+        if (retained || dialog==="Migrate") sheet.close()
         canUndo=false; canRedo=false
+        const retry=host.embedded ? "Go back and choose Retry." : "Quit and reopen Files."
         notice=retained ? "Draft kept until you quit. Go back, choose Retry, then open Files and choose Add → Recover note."
-              : interrupted ? "Files stopped before confirming. Quit and reopen the app to check what was saved before trying again."
-              : revision ? "Files stopped. Quit and reopen the app to reconnect."
+              : interrupted ? "Files stopped before confirming. "+retry+" Check what was saved in Files."
+              : revision ? "Files disconnected. "+retry
               : "Couldn’t open Files. Close any other preview and check the local service."
     }
     function toast(text) { notice=text; dismiss.restart() }
@@ -907,7 +913,6 @@ Item {
         }
         function onFailed(){
             ui.tagging=0
-            if (organizer.shown) review.close()
             if(fileMode && !fixedClock) ui.unavailable()
         }
         function onChatReply(packet) {
@@ -2787,7 +2792,7 @@ Item {
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:{
             copyOffer=null
-            if (ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
+            if (!ui.offline && ui.job && !ui.importing && !ui.busy && ui.visible) review.open()
         }
         onAboutToHide:{
             if(ui.dialog==="Migrate") ui.abandonDropbox()

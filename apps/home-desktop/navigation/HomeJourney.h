@@ -22,6 +22,7 @@
 #include "MediaCheck.h"
 #ifdef HOME_DEVICE
 #include "../tests/ExportVolumesCheck.h"
+#include "../tests/ImportRecoveryCheck.h"
 #endif
 
 // Exercise the installed scene and its real child with a temporary profile.
@@ -2317,6 +2318,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 bytes.contains(".m3u") || bytes.contains(".flac") || bytes.contains("candidates") ||
                 bytes.contains("origin") || !migrationButton("dismissMigration") || !wait(watchClosed)) return 249;
             observed.insert("offline-receipt-recovery",true);
+            if (!checkImportRecovery(engine,window,nav,files,profile,wait,key)) return 250;
+            observed.insert("interrupted-export-recovery",true);
         }
 #endif
     }

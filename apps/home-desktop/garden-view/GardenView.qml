@@ -302,6 +302,10 @@ Rectangle {
     }
     function step(direction) {
         if (branchStep) { branchStep(direction); return }
+        if (fileMode && !navigator && embedded && files.offline) {
+            if (direction<0) files.back()
+            return
+        }
         if (expanded) { showCrux(false); return }
         if (fileMode && !navigator && direction<0 && files.folderVisit) { files.back(); return }
         if (fileMode && !navigator && files.page) { files.stepPage(direction); return }

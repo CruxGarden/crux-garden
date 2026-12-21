@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Files recovery.** [Back and Retry](apps/home-desktop/tests/ImportRecoveryCheck.h) recovered an interrupted import on the installed macOS device build. Both normal and reduced motion passed. Check the same steps on Fedora and with real removable storage before the [hardware trial](#first-hardware-journey).
+
 **December 21 · Import recovery.** [Device Home](os/poc/README.md#check-the-installed-runtime) reopened seven generated photos from Atlas with every source removed and the API restarted. Repeated scans offered no duplicate copy. The TV remote can read long import warnings. Direct sign-in, Fedora and the [hardware journey](#first-hardware-journey) remain open.
 
 **December 21 · TV chat recovery.** [The installed rehearsal](apps/home-desktop/README.md#connect-gyro-to-openai) passed on macOS with two simulated AI providers. Chat survived service loss and resumed locally. The next installer still needs provider, import and Fedora checks in the [hardware journey](#first-hardware-journey).
@@ -744,6 +746,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Interrupted local import.** The [device check](os/poc/README.md#check-the-installed-runtime) now interrupts a real 80-file import and stops the service a second time while the Stop question is open. It checks that Back reaches Retry, waiting alone starts no copy and Resume refuses an altered file. Replacing the original lets the same job finish with every filename present once, the first IDs unchanged and the correct receipt. Repeat with an actual unplugged source and a reboot on each target.
 
 **After a local import.** Both macOS builds checked downloaded folders from Google Drive, Google Photos, personal OneDrive, Dropbox and both iCloud choices. The installed TV build also recovered the split export receipt, checked its JSON and reopened each original by name and ID through Atlas after service loss. The [device check](os/poc/check-image) requires those results on both architectures. Repeat on Fedora with the source unplugged. Check service loss during an unfinished copy separately.
 

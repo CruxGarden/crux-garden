@@ -373,7 +373,7 @@ async function annotate(job, file, linkBudget) {
   if (!file.ambiguous && exportsInfo.possible(logical)) {
     file.context = exportsInfo.parse(
       { path: logical },
-      file.size <= 128 * 1024 ? await readReviewed(job, file) : null,
+      file.size <= 128 * 1024 ? await readReviewed(job, file, true) : null,
     );
     if (file.context?.tracks) {
       const cost = Buffer.byteLength(JSON.stringify(file.context.tracks));
@@ -822,7 +822,16 @@ async function recoverCloud(db, scope, dir, pending) {
       retireCloud(dir, job, identity);
   }
 }
-async function readReviewed(job, file) {
+function changedOriginal(job, file) {
+  if (job.cloud || job.uploaded)
+    return Error('The source changed. Review it again.');
+  const error = Error(
+    'The source changed. Restore the original and choose Resume, or keep completed copies and review the source again.',
+  );
+  error.sourceHint = displayPath(file.path);
+  return error;
+}
+async function readReviewed(job, file, reviewing = false) {
   const { root } = job;
   // The complete reviewed file fits the per-file bound. Read only
   // that many bytes through a no-follow descriptor. The store already
@@ -840,9 +849,11 @@ async function readReviewed(job, file) {
       stat.size !== file.size ||
       fs.readSync(fd, bytes, 0, file.size, 0) !== file.size ||
       digest(bytes) !== file.sha256
-    )
-      throw Error('The source changed. Review it again.');
-    await checkSource(job, file);
+    ) {
+      if (reviewing) throw Error('Source changed. Choose the files again.');
+      throw changedOriginal(job, file);
+    }
+    await checkSource(job, file, reviewing);
     return bytes;
   } finally {
     fs.closeSync(fd);
@@ -1707,7 +1718,11 @@ async function transfer({
         if (file) {
           if (file.size > streamLimit) {
             const source = await checkedPath(job.root, file.path);
-            if (!(await store.streamIn(source, file, stage, service, signal)))
+            if (
+              !(await store.streamIn(source, file, stage, service, signal, () =>
+                changedOriginal(job, file),
+              ))
+            )
               return false;
             await checkSource(job, file);
             input.initialFiles = [put('original', undefined, file)];

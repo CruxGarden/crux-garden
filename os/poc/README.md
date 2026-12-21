@@ -24,6 +24,8 @@ The [reader check](../../apps/home-desktop/navigation/MediaCheck.h) generates PN
 
 The same command on device Home tests six downloaded folders covering five services, plus a split photo export. It repeats each folder scan, checks that Copy stays hidden for duplicates and uses the arrow keys to read warnings on a short screen. After removing the sources, it stops only the disposable API process. The new process must let Atlas find all seven photos by name, open the same IDs and display the exact original bytes. The saved split receipt must still match its earlier counts and omit filenames. The [image check](check-image) requires both recovery results. This tests local exports and a service restart. Account sign-in, removable drives and a full reboot need separate checks.
 
+The [interruption check](../../apps/home-desktop/tests/ImportRecoveryCheck.h) also stops the disposable service partway through an 80-file import and during the Stop confirmation. Back must leave Files and Retry must reopen the same profile. Open Files again to review the paused job. Resume requires the original folder and file contents. After the original returns, check that previously copied files retain their IDs and the receipt counts each file once.
+
 ### Check the TV profile
 
 The console uses its existing home at `/var/lib/greetd`. The [directory rules](update/crux-os.conf) give only that user access. The [session](session) starts Home with a private file creation mask. Keep the existing Qt data location so upgrades can find the same library.

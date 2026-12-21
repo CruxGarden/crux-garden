@@ -12,14 +12,14 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const corrupt = () => Error('A stored file failed its integrity check.');
 
 // Reuse one buffer. Consumers must finish with each slice before advancing.
-async function* chunks(file, size, limit = size) {
+async function* chunks(file, size, limit = size, invalid = corrupt) {
   const fd = await fs.promises.open(
     file,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
   );
   try {
     const stat = await fd.stat();
-    if (!stat.isFile() || stat.size !== size) throw corrupt();
+    if (!stat.isFile() || stat.size !== size) throw invalid();
     const buf = Buffer.allocUnsafe(Math.min(streamLimit, limit));
     let count = 0;
     while (count < limit) {
@@ -29,18 +29,18 @@ async function* chunks(file, size, limit = size) {
         Math.min(buf.length, limit - count),
         count,
       );
-      if (!bytesRead) throw corrupt();
+      if (!bytesRead) throw invalid();
       count += bytesRead;
       yield buf.subarray(0, bytesRead);
     }
-    if ((await fd.stat()).size !== size) throw corrupt();
+    if ((await fd.stat()).size !== size) throw invalid();
   } finally {
     await fd.close();
   }
 }
-async function hashStream(source, size, service) {
+async function hashStream(source, size, service, invalid = corrupt) {
   const digest = createHash('sha256');
-  for await (const bytes of chunks(source, size)) {
+  for await (const bytes of chunks(source, size, size, invalid)) {
     digest.update(bytes);
     if (service) await service();
   }
@@ -70,7 +70,7 @@ async function copyChecked(source, size, key, dest, service, record) {
 // One private, digest-named partial per unfinished original. A crash may
 // leave a short or torn tail. Compare the prefix against the selected source
 // and overwrite from the first bad byte range. Never trust a byte count alone.
-async function resumeCopy(source, file, tmp, service, signal) {
+async function resumeCopy(source, file, tmp, service, signal, changed) {
   const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
   const fd = await fs.promises.open(
     tmp,
@@ -86,7 +86,7 @@ async function resumeCopy(source, file, tmp, service, signal) {
     let prefix = stat.size,
       offset = 0,
       dirty = 0;
-    for await (const bytes of chunks(source, file.size)) {
+    for await (const bytes of chunks(source, file.size, file.size, changed)) {
       if (signal?.aborted) {
         await fd.sync();
         return false;
@@ -121,7 +121,7 @@ async function resumeCopy(source, file, tmp, service, signal) {
       }
       if (service) await service();
     }
-    if (digest.digest('hex') !== file.sha256) throw corrupt();
+    if (digest.digest('hex') !== file.sha256) throw changed();
     await fd.sync();
     const saved = await fs.promises.lstat(tmp);
     if (
@@ -298,15 +298,21 @@ function blobStore(runtime, dir, state) {
         });
         return !!stat && stat.isFile() && stat.size === file.size;
       },
-      async streamIn(source, file, stage, service, signal) {
+      async streamIn(source, file, stage, service, signal, changed = corrupt) {
         const dest = location(file.sha256);
         if (pendingSync) publishLoose();
         if (fs.existsSync(dest)) {
-          await copyChecked(source, file.size, file.sha256, null, service);
+          // A mismatch here concerns the selected source. The stored
+          // object has its own independent verification after import.
+          if (
+            (await hashStream(source, file.size, service, changed)) !==
+            file.sha256
+          )
+            throw changed();
           return !signal?.aborted;
         }
         const tmp = join(stage, file.sha256 + '.partial');
-        if (!(await resumeCopy(source, file, tmp, service, signal)))
+        if (!(await resumeCopy(source, file, tmp, service, signal, changed)))
           return false;
         await fs.promises.rename(tmp, dest);
         publishLoose();

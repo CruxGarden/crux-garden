@@ -19,6 +19,7 @@ MEDIA_REPORT = {
     'resume-check': True,
     'offline-atlas-recovery': 7,
     'offline-receipt-recovery': True,
+    'interrupted-export-recovery': True,
     'photo-review-retry': True,
     'photo-receipt': True,
 }
@@ -140,6 +141,7 @@ if [[ " $* " == *" --check-media-reader "* ]]; then exit 243; fi
             {'media-reader': ['Pool.png', 'Pool.jpg', 'River.wav']},
             {'offline-atlas-recovery': 6},
             {'offline-receipt-recovery': False},
+            {'interrupted-export-recovery': False},
         ]:
             with self.subTest(changes=changes):
                 report = json.dumps({**MEDIA_REPORT, **changes})

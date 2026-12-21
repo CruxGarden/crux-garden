@@ -1075,6 +1075,8 @@ test('Migrate retries a restored source after changed bytes with unchanged size 
   const blocked = await send('migrate', 1, null, true);
   assert.equal(blocked.rows.length, 27);
   assert.equal(blocked.migration.completed, 0);
+  assert.equal(blocked.migration.sourceHint, 'entry.txt');
+  assert.equal((await send('read')).migration.sourceHint, undefined);
   write('first');
   await restart();
   const done = await send('migrate', 1);
@@ -1084,6 +1086,41 @@ test('Migrate retries a restored source after changed bytes with unchanged size 
   await send('export', 27, url(output));
   assert.equal(fs.readFileSync(output, 'utf8'), 'first');
 });
+
+for (const reuse of [false, true]) {
+  test(
+    'Resume identifies a changed streamed original, existing object ' + reuse,
+    async (t) => {
+      const { source, send, restart } = await setup(t);
+      const file = join(source, 'last.bin');
+      const bytes = Buffer.alloc(1024 * 1024 + 7, 18);
+      fs.writeFileSync(join(source, 'first.bin'), reuse ? bytes : 'first');
+      fs.writeFileSync(file, bytes);
+      await send('inspect', 0, { urls: [url(source)], folder: 'drive-export' });
+      fs.writeFileSync(file, Buffer.alloc(bytes.length, 23));
+      const halted = await send('migrate', 0, null, true);
+      assert.equal(halted.migration.verified, 1);
+      assert.equal(halted.migration.sourceHint, 'last.bin');
+      assert.match(halted.error, /source changed/i);
+      assert.ok(!JSON.stringify(halted.migration).includes(source));
+      const id = halted.rows.find((row) => row.title === 'first.bin').id;
+      await restart();
+      assert.equal((await send('read')).migration.sourceHint, undefined);
+      assert.equal((await send('transferHistory', 0, { index: 0 })).total, 0);
+      fs.writeFileSync(file, bytes);
+      const done = await send('migrate');
+      assert.equal(done.migration, null);
+      assert.deepEqual(
+        done.rows.filter((r) => r.title === 'first.bin').map((r) => r.id),
+        [id],
+      );
+      assert.equal(done.rows.filter((r) => r.title === 'last.bin').length, 1);
+      const { receipt } = await send('transferHistory', 0, { index: 0 });
+      assert.equal(receipt.verified, 2);
+      assert.ok(!JSON.stringify(receipt).includes('last.bin'));
+    },
+  );
+}
 
 test('Migrate keeps verified copies if an older checkpoint lacks folder identities', async (t) => {
   const dir = temp(t),
