@@ -643,6 +643,8 @@ If a connected account signs out or expires, Home hides private review details a
 
 If Home closes during a connected download, **Resume** rechecks finished originals and restarts the unfinished file from the beginning. Google documents converted for download may transfer again. If Home reports a damaged download, choose **Resume** again to fetch a fresh copy. Your files already in the Garden stay in place.
 
+If Home runs out of space, free some space on this computer. Choose **Resume** if the download had started. If Home couldn't save your approval, review the files and approve the download again. You can also choose **Keep completed copies** while offline. Only files already verified in your Library count as completed.
+
 ### Dropbox on TV
 
 Registered test builds use the public Dropbox application key supplied through `HOME_DROPBOX_APP_KEY` at compile time. No key hides this option. Use a developer registration for personal files with read-only account, metadata and content scopes. Never ship a user token or app secret.

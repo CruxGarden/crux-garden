@@ -129,13 +129,23 @@ async function interrupt(dir, boundary) {
   throw Error(outcome.error || 'Missing page commit');
 }
 
-function scenario(t, boundary) {
+function profile(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'cloud-replay-'));
   let owner;
   t.after(async () => {
     await owner?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  const reopen = async (client) => {
+    await owner?.close();
+    owner = await open(dir, client);
+    return owner.send;
+  };
+  return { dir, reopen };
+}
+
+function scenario(t, boundary) {
+  const { dir, reopen } = profile(t);
   const child = spawnSync(
     process.execPath,
     [__filename, '--interrupt', dir, boundary],
@@ -146,11 +156,6 @@ function scenario(t, boundary) {
   const jobs = fs.readdirSync(staging);
   assert.equal(jobs.length, 1);
   const stage = join(staging, jobs[0]);
-  const reopen = async (client) => {
-    await owner?.close();
-    owner = await open(dir, client);
-    return owner.send;
-  };
   return { dir, stage, staging, reopen };
 }
 
@@ -200,6 +205,171 @@ if (process.argv[2] === '--interrupt') {
     } finally {
       db.close();
     }
+  }
+
+  // Fault only the active private transfer. Never consume real free space.
+  function full(code) {
+    return Object.assign(Error('private directory and account details'), {
+      code,
+    });
+  }
+
+  test('full storage during review needs a new review and leaves no downloads', async (t) => {
+    const { dir, reopen } = profile(t);
+    const drive = streamingDrive();
+    const send = await reopen(drive.client);
+    const write = fs.writeFileSync;
+    const stub = t.mock.method(fs, 'writeFileSync', (path, ...args) => {
+      if (typeof path === 'string' && basename(path) === 'links')
+        throw full('ENOSPC');
+      return write(path, ...args);
+    });
+    const failed = await send('inspect', { folder: 'drive' });
+    stub.mock.restore();
+    assert.match(failed.error, /space.*review/i);
+    assert.doesNotMatch(failed.error, /Resume|private|connection/);
+    assert.equal(failed.migration, null);
+    assert.deepEqual(drive.reads, []);
+    assert.deepEqual(fs.readdirSync(join(dir, 'staging')), []);
+    assert.equal(cursorCount(dir), 0);
+  });
+
+  test('full storage before the first checkpoint leaves a review requiring explicit approval', async (t) => {
+    const { dir, reopen } = profile(t);
+    const drive = streamingDrive();
+    const send = await reopen(drive.client);
+    const { migration: job } = await send('inspect', { folder: 'drive' });
+    const approve = { approve: job.cloud.review, downloadBytes: job.bytes };
+    const proto = require(api).LocalGraphRuntime.prototype;
+    const put = proto.putSetting;
+    const stub = t.mock.method(
+      proto,
+      'putSetting',
+      async function (key, value) {
+        if (key === require('./migrate.cjs').key) throw full('SQLITE_FULL');
+        return put.call(this, key, value);
+      },
+    );
+    const failed = await send('migrate', approve);
+    stub.mock.restore();
+    assert.equal(failed.migration.started, false);
+    assert.match(failed.error, /space.*review/i);
+    assert.doesNotMatch(failed.error, /Resume|private/);
+    assert.ok((await send('migrate')).error);
+    assert.deepEqual(drive.reads, []);
+    assert.equal(cursorCount(dir), 0);
+    assert.ifError((await send('migrate', approve)).error);
+    assert.equal(cursorCount(dir), 1);
+  });
+
+  for (const boundary of [
+    'preflight',
+    'stream',
+    'ready-page-0',
+    'ready-manifest',
+  ]) {
+    test(
+      'cloud storage exhaustion at ' +
+        boundary +
+        ' preserves the approved batch',
+      async (t) => {
+        const { dir, stage, reopen } = scenario(t, 'stream');
+        const drive = streamingDrive();
+        const send = await reopen(drive.client);
+        let stub;
+        if (boundary === 'preflight') {
+          stub = t.mock.method(fs, 'statfsSync', () => ({
+            bavail: 1n,
+            bsize: 4096n,
+          }));
+        } else if (boundary === 'stream') {
+          const open = fs.promises.open;
+          stub = t.mock.method(fs.promises, 'open', async (...args) => {
+            const handle = await open(...args);
+            if (
+              args[0] === join(stage, 'download.partial') &&
+              args[1] === 'wx'
+            ) {
+              handle.writeFile = async (bytes) => {
+                await handle.write(bytes.subarray(0, 4096));
+                drive.client.retrySeconds = 60;
+                throw full('ENOSPC');
+              };
+            }
+            return handle;
+          });
+        } else {
+          const write = fs.writeFileSync;
+          stub = t.mock.method(fs, 'writeFileSync', (path, data, options) => {
+            if (path !== join(stage, boundary))
+              return write(path, data, options);
+            write(path, data.slice(0, 3), options);
+            throw full('EDQUOT');
+          });
+        }
+        const failed = await send('migrate');
+        stub.mock.restore();
+        delete drive.client.retrySeconds;
+        assert.match(failed.error, /space.*Resume/i);
+        assert.doesNotMatch(failed.error, /private|busy|verify|Lake|Wave/);
+        assert.equal(failed.migration.started, true);
+        assert.equal(failed.migration.needsSpace, true);
+        assert.equal(failed.migration.verified, 0);
+        assert.equal(cursorCount(dir), 0);
+        assert.equal(fs.existsSync(join(stage, 'download.partial')), false);
+        const saved = fs.readdirSync(join(stage, 'Google Drive'));
+        assert.equal(saved.length, boundary.startsWith('ready-') ? 2 : 1);
+        assert.equal(drive.reads.length, boundary === 'preflight' ? 0 : 1);
+        const offline = await reopen();
+        const state = await offline('read');
+        assert.deepEqual(state.migration.names, []);
+        assert.equal(state.migration.started, true);
+        assert.equal(state.migration.cloud.review, undefined);
+        assert.equal((await offline('transferHistory', { index: 0 })).total, 0);
+        if (boundary === 'ready-page-0') {
+          const blockStop = t.mock.method(
+            require(api).LocalGraphRuntime.prototype,
+            'commitTransfer',
+            async () => {
+              throw full('SQLITE_FULL');
+            },
+          );
+          assert.match((await offline('cancel')).error, /space/i);
+          blockStop.mock.restore();
+          assert.ok(fs.existsSync(stage));
+          const retryStop = await reopen();
+          assert.equal((await retryStop('read')).migration.started, true);
+          assert.ifError((await retryStop('cancel')).error);
+          const stopped = await retryStop('transferHistory', { index: 0 });
+          assert.equal(stopped.receipt.stopped, true);
+          assert.equal(stopped.receipt.verified, 0);
+          assert.equal(stopped.receipt.remaining, 2);
+          assert.equal(cursorCount(dir), 0);
+        } else {
+          drive.reads.length = 0;
+          const resume = await reopen(drive.client);
+          assert.equal((await resume('read')).migration.started, true);
+          assert.deepEqual(drive.reads, []);
+          const result = await resume('migrate');
+          assert.ifError(result.error);
+          assert.equal(result.migration, null);
+          assert.equal(cursorCount(dir), 1);
+          assert.deepEqual(
+            drive.reads.map(([path]) => path),
+            boundary === 'ready-manifest' ? [] : ['/files/b'],
+          );
+          const history = await resume('transferHistory', { index: 0 });
+          assert.equal(history.total, 1);
+          assert.equal(history.receipt.verifiedBytes, 9 * MiB + 20);
+          const check = await resume('checkCopies', {
+            index: 0,
+            stamp: history.stamp,
+          });
+          assert.equal(check.copies.linked, 2);
+        }
+        assert.equal(fs.existsSync(stage), false);
+      },
+    );
   }
 
   for (const fault of ['intact', 'truncated', 'corrupt']) {

@@ -43,6 +43,14 @@ function checkAutomatic(job, stat) {
 }
 const key = 'files:migrate:1';
 const draftKey = 'files:dropbox:review:1';
+const needsSpace = (error) =>
+  ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes(error?.code);
+function requireSpace(job) {
+  if (job.space.available < job.space.required)
+    throw Object.assign(Error('Insufficient space for this transfer.'), {
+      code: 'ENOSPC',
+    });
+}
 // A killed process can leave a reviewed inventory in the private staging area.
 // A confirmed transfer owns its page until resume or explicit cancellation.
 async function discardDraft(db, profile, id, pending) {
@@ -929,7 +937,7 @@ async function prepareCloud(
     if (service) await service();
   }
   job.space = budget(dir, job.length, job.bytes + remaining);
-  if (job.space.available < job.space.required) return false;
+  requireSpace(job);
   const oversized = [];
   for (const page of pages(job, stage)) {
     for (const { file } of page) {
@@ -976,7 +984,6 @@ async function prepareCloud(
     Object.assign(job, trimmed);
   } else job.manifest = save('ready-manifest', hashes);
   job.cloud.ready = true;
-  return true;
 }
 
 // One bounded Drive batch. Stage a separate inventory, leaving the original
@@ -1483,6 +1490,7 @@ async function transfer({
   watch,
   client,
   checkSession,
+  onCloudCheckpoint,
   approval,
   automatic,
 }) {
@@ -1498,10 +1506,10 @@ async function transfer({
   }
   if (job.cloud && !job.cloud.ready) {
     await db.putSetting(key, JSON.stringify(job));
+    onCloudCheckpoint?.();
     await db.removeSetting(draftKey);
-    let prepared;
     try {
-      prepared = await prepareCloud(
+      await prepareCloud(
         job,
         dir,
         stage,
@@ -1512,6 +1520,7 @@ async function transfer({
       );
     } catch (error) {
       if (signal?.aborted) return false;
+      if (needsSpace(error)) throw error;
       if (error instanceof pageStore.DamagedCache)
         throw Error(
           'A saved download was damaged. Choose Resume to download it again.',
@@ -1522,8 +1531,6 @@ async function transfer({
           ' download. Retry or cancel and review a fresh page.',
       );
     }
-    if (!prepared)
-      throw Error('Free up space for the ' + label(job.cloud) + ' transfer.');
   }
   // A size rejection is discovered only after the first approval. Require
   // a new explicit choice before creating even one Crux or saving a cursor.
@@ -1546,6 +1553,7 @@ async function transfer({
   const context = await plan(dir, job, stage, store, service, starts);
   if (automatic && !automatic.valid()) return false;
   await db.putSetting(key, JSON.stringify(job));
+  if (job.cloud) requireSpace(job);
   if (job.space.available < job.space.required)
     throw Error('Free up disk space and try again. Originals are unchanged.');
   // Replay starts at zero. Count only files that passed read-back, never
@@ -1772,6 +1780,7 @@ async function inspectCloud(
   }
 }
 module.exports = {
+  needsSpace,
   label,
   reader,
   inspectCloud,

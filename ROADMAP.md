@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Low storage.** [Migrate](docs/adr/0107-home-cloud-review.md#decision) now explains when to free space and resume a cloud import and when to approve it again. Simulated failures passed. The [hardware journey](#first-hardware-journey) remains open.
+
 **December 20 · Recover an interrupted download.** [Migrate](docs/adr/0107-home-cloud-review.md#decision) reuses intact originals and can recover a damaged temporary copy on explicit Resume. Synthetic tests passed. The [hardware journey](#first-hardware-journey) remains open.
 
 **December 20 · Restart after cloud import.** Home can now remove leftover private downloads offline if a process exits immediately after a completed or stopped import. [Crash tests](apps/home-desktop/garden-view/cloud-recovery.test.cjs) cover oversized Drive approvals and partial transfers. The [hardware journey](#first-hardware-journey) remains open.
@@ -720,6 +722,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Low storage.** On a disposable test volume, limit available storage during a connected import. Check that Home asks for space, keeps the account connected and waits for Resume. Verify that existing copies open offline and that unfinished files appear only once after retry. [Automated checks](apps/home-desktop/garden-view/cloud-recovery.test.cjs) simulate failures without filling a real disk.
 
 **Interrupted downloads.** Stop Home mid-download, reopen offline and check that private names stay hidden. Reconnect to the same source and choose Resume. Check that the incomplete file restarts, intact originals are reused and each copy appears once. Repeat with limited storage. [Simulated Drive checks](apps/home-desktop/garden-view/cloud-recovery.test.cjs) cover intact, truncated and corrupt cached originals.
 

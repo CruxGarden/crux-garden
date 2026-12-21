@@ -1867,6 +1867,27 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!wait(transferClosed) || !checkReceipt(256,0)) return 240;
         observed.insert("resume-check",true);
 
+        // A local storage failure should offer Resume on the remote without
+        // prompting a connected owner to disconnect. No real provider calls.
+        auto *reviewPopup=manager->findChild<QObject *>("migrationReview");
+        if (!reviewPopup) return 240;
+        const auto priorConnection=ui.property("oneDriveConnected");
+        ui.setProperty("oneDriveConnected",true);
+        ui.setProperty("notice","Free up space on this device, then choose Resume.");
+        ui.setProperty("job",engine.toScriptValue(QVariantMap{
+            {"started",true},{"needsSpace",true},{"count",2},{"bytes",1024},{"names",QStringList{}},
+            {"incoming",QVariantMap{{"added",2},{"changed",0},{"unchanged",0},{"held",0}}},
+            {"cloud",QVariantMap{{"provider","OneDrive"},{"review","fixture"}}},
+            {"space",QVariantMap{{"available",100},{"required",2048}}}}));
+        ui.property("openMigration").callWithInstance(ui);
+        if (!wait([&]{return paused() && focused("confirmMigration") &&
+            window->activeFocusItem()->property("text").toString()=="Resume";})) return 240;
+        ui.setProperty("job",QJSValue::NullValue);
+        ui.setProperty("notice","");
+        ui.setProperty("oneDriveConnected",priorConnection);
+        if (!QMetaObject::invokeMethod(reviewPopup,"close") || !wait(transferClosed)) return 240;
+        observed.insert("cloud-space-resume",true);
+
         // Inject only a disposable report and owner signals. Expiry does
         // not change the Files revision and may race a second page reply.
         const QVariantMap report{{"revision",manager->property("revision")},{"total",2},

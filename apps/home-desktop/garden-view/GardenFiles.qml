@@ -529,6 +529,7 @@ Item {
         reviewingDrive ? driveConnected : dropboxConnected
     readonly property bool reviewConnected:reviewSignedIn && !!job?.cloud?.review
     readonly property bool reviewLocked:!!job?.cloud && !reviewConnected
+    readonly property bool storagePause:reviewConnected && !!job?.needsSpace
     readonly property string cloudName:reviewingOneDrive || exportReport?.oneDrive ? "OneDrive" :
         reviewingDrive || exportReport?.drive ? "Google Drive" : "Dropbox"
     property bool dropboxConnected:false
@@ -3222,7 +3223,7 @@ Item {
     C.Popup {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
-        id:review;modal:true;focus:true;width:Math.min(440,ui.width-28)
+        id:review;objectName:"migrationReview";modal:true;focus:true;width:Math.min(440,ui.width-28)
         readonly property bool refreshReceipt:opened && ui.activity?.organizable===true && !organizer.shown && !ui.copyCheck
         onAboutToHide:{
             if(ui.reviewingDropbox) ui.abandonDropbox()
@@ -3315,6 +3316,7 @@ Item {
         }
         onOpened:{
             if (ui.activity) focusReceipt()
+            else if (ui.storagePause && ui.job.started && !ui.oversized) focusReview()
             else if (reviewAccount.visible) reviewAccount.focusAction()
             else if (ui.reviewingOneDrive || ui.exportReport?.oneDrive) dismissMigration.forceActiveFocus(Qt.TabFocusReason)
             else if (ui.reviewLocked || ui.job?.started || (ui.job && !ui.job.cloud)) focusReview()
@@ -4133,7 +4135,7 @@ Item {
             Btn {
                 id:reviewConnection
                 visible:!!ui.job?.cloud && !ui.reviewingOneDrive && !ui.oneDriveWaiting && !ui.deviceWaiting &&
-                    (ui.reviewingDrive ? !!ui.driveState : !!ui.dropboxState) && (ui.reviewLocked || !!ui.notice)
+                    (ui.reviewingDrive ? !!ui.driveState : !!ui.dropboxState) && !ui.storagePause && (ui.reviewLocked || !!ui.notice)
                 enabled:!ui.busy
                 service:ui.reviewingDrive?"drive":"dropbox"
                 width:review.availableWidth; text:ui.reviewingDrive?ui.driveLabel:ui.signInLabel
@@ -4156,7 +4158,7 @@ Item {
                     review.contentItem.contentY=0
                     dismissMigration.forceActiveFocus(Qt.TabFocusReason)
                 }
-                visible:review.visible && ui.reviewingOneDrive && (!ui.reviewConnected || !!ui.notice)
+                visible:review.visible && ui.reviewingOneDrive && !ui.storagePause && (!ui.reviewConnected || !!ui.notice)
                 width:review.availableWidth
             }
             Btn {
@@ -4174,6 +4176,7 @@ Item {
                      ui.job?.cloud && !ui.job.started ?
                         (ui.job.count ? (ui.keepLocal?"Keep local and download":"Download and copy") :
                                         (ui.keepLocal?"Keep local copies":"Finish review")) :
+                     ui.job?.cloud && ui.job.started?"Resume":
                      ui.job?.space?.required>ui.job?.space?.available?"Recheck space":
                      ui.job?.started?(ui.job?.follow?"Resume and watch":"Resume"):"Copy and verify"
                 onClicked:ui.confirmCopy()

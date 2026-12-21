@@ -33,6 +33,15 @@ IDs. Stop can keep the copies offline. After commit, the receipt and
 retirement of the job are durable together. See
 [Home storage](0105-home-storage.md) for the separate content checkpoint.
 
+**December 20 · Storage limits.** The owner offers Resume only after it
+saves the approved job in SQLite. If that first write fails, keep the
+review open and require approval again. A storage limit during download
+or inventory writing takes precedence over any provider retry timer.
+Recheck free space and the original account on explicit Resume. Staged
+downloads count toward storage use and only verified Library copies
+count toward the receipt. A failed offline Stop must leave the pending
+job intact until its receipt can be saved.
+
 **December 20 · Recovery before the inventory is ready.** On explicit
 Resume, check the session and the original staging directories before
 discarding an interrupted stream. A partial with a second link must match

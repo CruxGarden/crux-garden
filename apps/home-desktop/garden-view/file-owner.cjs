@@ -1655,7 +1655,12 @@ async function openFiles(
           ? msg.value?.folder
           : ((pending ?? staged)?.cloud?.provider ?? 'dropbox');
       const client = cloudClient(provider);
+      const cloudReview =
+        msg.op === 'inspect' &&
+        typeof provider === 'string' &&
+        Object.hasOwn(connections, provider);
       let focus, error, commands, firstNewRow, sourceHint;
+      let needsSpace = false;
       try {
         const draft = proposal;
         proposal = undefined;
@@ -1832,9 +1837,7 @@ async function openFiles(
           const target = byId(msg.id);
           requireOk(!pending && rows[target]?.garden && !hidden(target));
           requireOk(!staged);
-          const cloud =
-            typeof provider === 'string' &&
-            Object.hasOwn(connections, provider);
+          const cloud = cloudReview;
           if (cloud) requireOk(!msg.browser && msg.id === root && client);
           const watched = msg.value.folder === 'watched';
           if (watched || msg.value.folder === 'incoming')
@@ -1869,7 +1872,8 @@ async function openFiles(
                   identity: client.identity,
                   verified: true,
                 });
-              } catch {
+              } catch (cause) {
+                if (migration.needsSpace(cause)) throw cause;
                 throw Error(
                   'Could not verify the ' +
                     migration.label({ provider }) +
@@ -2001,9 +2005,13 @@ async function openFiles(
             await migration.validateChanges(db, scope, dir, job, service);
           if (automatic)
             requireOk(automatic.valid() && job.automatic && !pending);
-          // A partial import can change a subtree referenced by older undo commands.
-          undo.length = redo.length = 0;
-          pending = job;
+          // A failed first cloud checkpoint is still a review. Resume must
+          // never bypass approval for a job the owner could not save.
+          const beginCopy = () => {
+            undo.length = redo.length = 0;
+            pending = job;
+          };
+          if (!job.cloud || job.cloud.ready) beginCopy();
           if (service || scoped) {
             if (scoped) dropModel();
             if (shell) await projection();
@@ -2018,6 +2026,7 @@ async function openFiles(
               watch,
               client,
               checkSession,
+              onCloudCheckpoint: beginCopy,
               db,
               dir,
               scope,
@@ -2101,17 +2110,28 @@ async function openFiles(
           !pending.uploaded
         )
           sourceHint = e.sourceHint;
+        needsSpace = migration.needsSpace(e);
         error =
           e.code === 'EEXIST'
             ? 'Choose another name. A file already exists there.'
-            : ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes(e.code)
+            : needsSpace
               ? 'Free up space on this device and try again.'
               : e.code
                 ? 'Could not complete the file operation.'
                 : e.message;
       }
       if (
+        needsSpace &&
+        (cloudReview || (msg.op === 'migrate' && (pending ?? staged)?.cloud))
+      ) {
+        error =
+          pending?.cloud && !pending.cloud.sizeReview
+            ? 'Free up space on this device, then choose Resume.'
+            : 'Free up space on this device, then review the import again.';
+      }
+      if (
         error &&
+        !needsSpace &&
         client?.retrySeconds &&
         (msg.op === 'migrate' || msg.op === 'inspect') &&
         (provider === 'drive' ||
@@ -2158,6 +2178,8 @@ async function openFiles(
         paged = true;
       } else await refresh();
       const reply = answer(focus, error, !msg.browser);
+      if (needsSpace && reply.migration?.cloud && !msg.browser)
+        reply.migration.needsSpace = true;
       if (sourceHint && reply.migration)
         reply.migration.sourceHint = sourceHint;
       return reply;
