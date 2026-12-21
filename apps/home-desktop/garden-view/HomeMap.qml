@@ -87,6 +87,12 @@ GardenView {
         if (immediate) tick(0)
         if (routeProgress===1) neighborsMotion.replay()
     }
+    // Use the same two visible folder names as paged Atlas searches.
+    function localGroup(source,row) {
+        const parent=source[row.parent]
+        const ancestor=source[parent?.parent]
+        return (ancestor ? ancestor.title+" › " : "")+(parent?.title || "Home")
+    }
     function localTopic(offset) {
         const name=query.text.trim().toLowerCase()
         const source=topicOrigin?.rows || rows
@@ -99,7 +105,7 @@ GardenView {
         if (offset>=matches.length) offset=0
         const base=offset-offset%144
         const items=matches.slice(base,base+144).map(r=>({id:r.id,title:r.title,
-            garden:r.garden,group:source[r.parent]?.title || "Home"}))
+            garden:r.garden,group:localGroup(source,r)}))
         projectTopic({query:query.text,start:offset,base,total:matches.length,items})
     }
     // A temporary tag hub is never a scope. Here stays anchored to the
@@ -539,8 +545,7 @@ GardenView {
         const found=[]
         rows.forEach((row,index)=>{
             if(q.startsWith("#") ? !row.tags?.includes(q.slice(1)) : !row.title.toLowerCase().includes(q)) return
-            const parent=rows[row.parent]
-            found.push({group:parent?.title || "Home",index,title:row.title})
+            found.push({group:localGroup(rows,row),index,title:row.title})
         })
         return found
     }
@@ -1013,6 +1018,7 @@ GardenView {
                 required property string section
                 x:8; width:list.width-16; height:32
                 text:atlas.matchReason ? atlas.matchReason+" · "+section : section
+                elide:Text.ElideMiddle
                 color:atlas.mood.secondary; font.pixelSize:14
             }
             delegate:C.Button {
@@ -1021,7 +1027,8 @@ GardenView {
                 required property int index
                 width:list.width; height:39; horizontalPadding:10
                 text:modelData.title
-                Accessible.description:atlas.matchReason ? "Matched "+atlas.matchReason : ""
+                Accessible.description:[atlas.matchReason ? "Matched "+atlas.matchReason : "",
+                    query.text.trim() && !modelData.label ? modelData.group : ""].filter(Boolean).join(". ")
                 onClicked:{
                     if (!atlas.showPreview || modelData.label) { atlas.selectResult(modelData); return }
                     list.currentIndex=index

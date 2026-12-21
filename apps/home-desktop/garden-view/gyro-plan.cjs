@@ -19,7 +19,45 @@ function readable(label) {
   );
 }
 
-async function exact(atlas, term, deleted = false, chosenId) {
+const displayKey = (text) =>
+  text.normalize('NFKC').replace(/\s+/gu, ' ').toUpperCase();
+
+// Only expose an extra folder where title and immediate parent collide.
+// Preserve the actual parent name for the owner's edit-context checks.
+async function distinguish(atlas, hits, deleted = false) {
+  const pairs = new Map();
+  for (const hit of hits) {
+    if (!readable(hit.title) || !readable(hit.folder)) return false;
+    const key = JSON.stringify([displayKey(hit.title), displayKey(hit.folder)]);
+    if (!pairs.has(key)) pairs.set(key, []);
+    pairs.get(key).push(hit);
+  }
+  const labels = new Set();
+  for (const group of pairs.values()) {
+    if (group.length < 2) continue;
+    for (const row of group) {
+      const ancestor = await atlas.gyroAncestor(row, deleted);
+      if (
+        !readable(ancestor) ||
+        [ancestor, row.folder].some((part) => displayKey(part).includes('›'))
+      )
+        return false;
+      row.location = ancestor + ' › ' + row.folder;
+    }
+  }
+  // A third, literal folder name could mimic the combined label.
+  for (const row of hits) {
+    const label = JSON.stringify([
+      displayKey(row.title),
+      displayKey(row.location ?? row.folder),
+    ]);
+    if (labels.has(label)) return false;
+    labels.add(label);
+  }
+  return true;
+}
+
+async function exact(atlas, term, deleted = false, chosen) {
   const hits = await atlas.gyroExact(term, deleted);
   if (!hits)
     return { error: 'Atlas is still indexing titles. Try again shortly.' };
@@ -32,33 +70,39 @@ async function exact(atlas, term, deleted = false, chosenId) {
       return hits.length === 1 ? missing : ambiguous;
   }
   if (hits.length > 1) {
+    if (!(await distinguish(atlas, hits, deleted))) return ambiguous;
     const labels = new Set();
     const ids = new Set();
-    for (const { id, title, folder } of hits) {
-      if (!readable(folder) || !readable(title)) return ambiguous;
+    for (const { id, folder, location } of hits) {
       // Keep the exact display text. Do not rely on casing, equivalent Unicode
       // forms or runs of whitespace to distinguish two parent labels on TV.
-      const label = folder
-        .normalize('NFKC')
-        .replace(/\s+/gu, ' ')
-        .toUpperCase();
+      const label = displayKey(location ?? folder);
       if (labels.has(label) || ids.has(id)) return ambiguous;
       labels.add(label);
       ids.add(id);
     }
-    if (chosenId === undefined)
+    if (chosen === undefined)
       return {
         ...ambiguous,
-        matches: hits.map(({ id, title, folder, garden }) => ({
+        matches: hits.map(({ id, title, folder, location, garden }) => ({
           id,
           title,
-          folder,
+          folder: location ?? folder,
           garden: !!garden,
         })),
       };
   }
-  if (chosenId !== undefined)
-    return hits.find((hit) => hit.id === chosenId) ?? missing;
+  if (chosen !== undefined)
+    return (
+      hits.find(
+        (hit) =>
+          hits.length > 1 &&
+          hit.id === chosen.id &&
+          hit.title === chosen.title &&
+          !!hit.garden === chosen.garden &&
+          (hit.location ?? hit.folder) === chosen.folder,
+      ) ?? retry
+    );
   return hits[0];
 }
 
@@ -200,7 +244,7 @@ async function plan(
   const review = {
     action,
     name: row.title,
-    folder: row.folder,
+    folder: row.location ?? row.folder,
     garden: !!row.garden,
   };
   const command = { id: row.id };
@@ -262,7 +306,7 @@ async function plan(
     if (path.raw.some((x) => x.id === row.id))
       return { error: 'A folder cannot be moved into itself.' };
     review.value = dest.title;
-    review.destinationParent = dest.folder;
+    review.destinationParent = dest.location ?? dest.folder;
     command.op = action;
     command.value = dest.id;
     command.expectedParent = row.parent;
@@ -271,4 +315,4 @@ async function plan(
   } else return retry;
   return { review, command, parent: row.parent };
 }
-module.exports = { exact, plan };
+module.exports = { exact, plan, distinguish };

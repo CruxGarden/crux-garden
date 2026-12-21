@@ -422,7 +422,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !change("Rename 'Water lily copy' to Water lily")) return 241;
             // Same title in Pond and Archive. Choosing a parent is separate
             // from approving an edit, and must never require a chat turn.
-            const auto chooseMatch=[&](const QString &command, const QString &folder) {
+            const auto chooseMatch=[&](const QString &command, const QString &folder, bool nested=false) {
                 if (!submit(command) || !wait([&]{return dialog->property("opened").toBool() &&
                     control("gyroActionChoice0") && control("gyroActionChoice1");}) ||
                     control("gyroActionConfirm") || control("gyroActionChoice2")) return false;
@@ -430,20 +430,33 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 const auto label=[&](int i) {
                     return control(QStringLiteral("gyroActionChoice%1").arg(i))->property("text").toString();
                 };
-                const auto pond=QStringLiteral("Water lily\nFile in “Pond”");
-                const auto archive=QStringLiteral("Water lily\nFile in “Archive”");
+                const auto pond=nested ? QStringLiteral("Water lily\nFile in “East › Pond”") :
+                    QStringLiteral("Water lily\nFile in “Pond”");
+                const auto archive=nested ? QStringLiteral("Water lily\nFile in “West › Pond”") :
+                    QStringLiteral("Water lily\nFile in “Archive”");
                 const int original=label(0)==pond ? 0 : 1;
                 if (label(original)!=pond || label(1-original)!=archive) return false;
                 if (folder=="Archive") capture("GyroMatches.png",24);
-                return press(QStringLiteral("gyroActionChoice%1").arg(folder=="Pond" ? original : 1-original)) && finished();
+                if (folder=="West › Pond") capture("GyroNestedMatches.png",24);
+                const auto target=QStringLiteral("Water lily\nFile in “%1”").arg(folder);
+                if (target!=pond && target!=archive) return false;
+                return press(QStringLiteral("gyroActionChoice%1").arg(target==pond ? original : 1-original)) && finished();
             };
             if (!chooseMatch("Rename Water lily to Tulip","Archive") ||
                 !wait([&]{return control("gyroActionConfirm") && !control("gyroActionChoice0");}) ||
                 local.property("proposal").property("name").toString()!="Water lily" ||
                 local.property("proposal").property("folder").toString()!="Archive" ||
                 !press("gyroActionCancel") || !wait([&]{return !chat->property("choosing").toBool();})) return 243;
+            // Reproduce two exports with the same filename and same last folder.
+            if (!change("New folder East") || !change("New folder West") ||
+                !change("Move Pond to East") || !change("Move Archive to West") ||
+                !change("Rename Archive to Pond") ||
+                !chooseMatch("Rename Water lily to Tulip","West › Pond",true) ||
+                !wait([&]{return control("gyroActionConfirm") && !control("gyroActionChoice0");}) ||
+                local.property("proposal").property("folder").toString()!="West › Pond" ||
+                !press("gyroActionCancel") || !wait([&]{return !chat->property("choosing").toBool();})) return 243;
             const auto route=nav.route();
-            if (!chooseMatch("Show Water lily in Atlas","Pond") || !wait([&] {
+            if (!chooseMatch("Show Water lily in Atlas","East › Pond",true) || !wait([&] {
                 auto *map=window->findChild<QObject *>("homeMap");
                 return map && window->property("mapOpen").toBool() && !window->property("engaged").toBool() &&
                     nav.privateAtlas() && map->property("available").toBool() &&

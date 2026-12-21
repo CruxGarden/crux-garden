@@ -818,14 +818,15 @@ Item {
         readonly property string undoDetail:{
             if (item?.action!=="undo") return ""
             const value=item.value || ""
+            const destination="“"+value+"”"+(item.destinationParent ? " in “"+item.destinationParent+"”" : "")
             switch (item.previous) {
             case "newFolder":case "newNote":return "Move the new item to Trash."
-            case "duplicate":return "Move the copy in “"+value+"” to Trash. Keep the original."
+            case "duplicate":return "Move the copy in "+destination+" to Trash. Keep the original."
             case "editNote":return "Restore the previous note text."
             case "tag":return "Remove #"+value+"."
             case "untag":return "Restore #"+value+"."
             case "rename":return "Change “"+value+"” back to “"+item.name+"”."
-            case "move":return "Move back from “"+value+"” to “"+item.folder+"”."
+            case "move":return "Move back from "+destination+" to “"+item.folder+"”."
             case "star":return "Remove from favorites."
             case "unstar":return "Add back to favorites."
             case "trash":return "Restore from Trash."
@@ -920,18 +921,19 @@ Item {
                         text:review.batchDetails
                     }
                     Note {
-                        visible:!!review.item && !review.batch; wrapMode:Text.WrapAnywhere
+                        visible:!!review.item && !review.batch; wrapMode:Text.Wrap; elide:Text.ElideNone
                         text:!review.item || review.batch ? "" : review.item.action==="undo" ?
-                            "“"+(review.item.previous==="rename" ? review.item.value : review.item.name)+"”" :
+                            "“"+(review.item.previous==="rename" ? review.item.value : review.item.name)+"”"+
+                            (["move","trash"].includes(review.item.previous) ? "" : " in “"+review.item.folder+"”") :
                             "“"+review.item.name+"” in “"+review.item.folder+"”"
                     }
                     Note {
-                        visible:!!review.item?.value && !review.batch && review.item?.action!=="undo"; color:chat.host.ink; wrapMode:Text.WrapAnywhere
+                        visible:!!review.item?.value && !review.batch && review.item?.action!=="undo"; color:chat.host.ink; wrapMode:Text.Wrap; elide:Text.ElideNone
                         text:!review.item?.value || review.batch ? "" : ["tag","untag"].includes(review.item.action) ? "#"+review.item.value :
                             review.item.action==="rename" ? "New name · "+review.item.value :
                             ["move","duplicate"].includes(review.item.action) ? "To “"+review.item.value+"” in “"+review.item.destinationParent+"”" : review.item.value
                     }
-                    Note { visible:!!review.item && !review.batch; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
+                    Note { visible:!!review.item && !review.batch; elide:Text.ElideNone; text:review.undoDetail || (review.item?.action==="editNote" ? "This replaces all text in the Note. You can undo it in Files." :
                         review.item?.garden && review.item.action==="duplicate" ? "This copies the folder and its contents." :
                         review.item?.garden && review.item.action==="trash" ?
                         "This moves the folder and its contents to Trash." : "Only this Home will make the change.") }
@@ -1033,20 +1035,21 @@ Item {
                         id:matchRow
                         required property var modelData
                         required property int index
-                        width:ListView.view.width-10; spacing:8; height:43
+                        width:ListView.view.width-10; spacing:8; height:Math.max(43,matchLabels.implicitHeight+4)
                         Column {
+                            id:matchLabels
                             width:parent.width-98
                             Text { width:parent.width; text:matchRow.modelData.title; color:chat.host.ink
                                 font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                                textFormat:Text.PlainText; elide:Text.ElideMiddle }
+                                textFormat:Text.PlainText; wrapMode:Text.Wrap }
                             Text { width:parent.width; text:matchRow.modelData.folder; color:chat.host.mint
                                 font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                                textFormat:Text.PlainText; elide:Text.ElideMiddle }
+                                textFormat:Text.PlainText; wrapMode:Text.Wrap }
                         }
                         Choice {
                             objectName:"gyroFileOpen"+matchRow.index
                             width:90; text:"Open"; enabled:!chat.busy
-                            Accessible.name:"Open "+matchRow.modelData.title
+                            Accessible.name:"Open "+matchRow.modelData.title+" in "+matchRow.modelData.folder
                             onClicked:chat.openMatch(matchRow.modelData)
                         }
                     }

@@ -2897,6 +2897,8 @@ async function openFiles(
           };
           if (['rename', 'move', 'duplicate', 'tag', 'untag'].includes(action))
             review.value = value;
+          if (!grouped && plan.review.destinationParent)
+            review.destinationParent = plan.review.destinationParent;
           if (grouped) {
             const { operation, names } = plan.review;
             Object.assign(review, { operation, names });
@@ -2979,15 +2981,21 @@ async function openFiles(
         },
         async find(query) {
           if (!canFind()) return;
+          const expected = revision;
           const atlas = await projection();
           const rows = await atlas.gyroTitles(query);
-          if (!canFind()) return;
+          if (!canFind() || expected !== revision) return;
           if (!rows) return { indexing: true };
           const matches = [];
           for (const row of rows) {
             if (await atlas.visibleOriginal(row.id)) matches.push(row);
           }
-          return canFind() ? { matches, revision } : undefined;
+          const distinct = await require('./gyro-plan.cjs').distinguish(
+            atlas,
+            matches,
+          );
+          if (!canFind() || expected !== revision) return;
+          return distinct ? { matches, revision } : { ambiguous: true };
         },
         async open(row, expected, mediaSlot) {
           if (!canFind() || expected !== revision) return;
@@ -3003,7 +3011,13 @@ async function openFiles(
               'SELECT title FROM cruxes WHERE id=? AND deleted IS NULL',
               [row.id],
             );
-            return item?.title === row.title;
+            if (item?.title !== row.title) return false;
+            if (row.location) {
+              const ancestor = await atlas.gyroAncestor(row);
+              if (!ancestor || row.location !== ancestor + ' › ' + row.folder)
+                return false;
+            }
+            return canFind() && expected === revision;
           };
           if (!(await current())) return;
           const head = await db.fileContentHead(row.id);
@@ -3019,6 +3033,8 @@ async function openFiles(
             return;
           const now = await db.fileContentHead(row.id);
           if (
+            !canFind() ||
+            expected !== revision ||
             !head ||
             now?.revision !== head.revision ||
             now.root !== head.root

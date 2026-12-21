@@ -1431,6 +1431,36 @@ async function atlasPages(
       }
       return true;
     },
+    // Match Atlas's two-level search label without opening either pane.
+    // Only for a visible match. Confirm both labels and the selected
+    // membership against the live owner, including a trashed item's parent.
+    async gyroAncestor(row, deleted = false) {
+      if (
+        row.parent === shell.filesRoot ||
+        !(await visibleOriginal(row.parent))
+      )
+        return;
+      const result = await db.get(
+        `SELECT g.title FROM cruxes c
+         JOIN dimensions d ON d.target_id=c.id AND d.source_id=?
+         JOIN atlas_nodes p ON p.id=d.source_id AND p.garden=1
+         JOIN atlas_nodes g ON g.id=p.parent AND g.garden=1
+         JOIN cruxes parent ON parent.id=p.id AND parent.title=p.title
+         JOIN cruxes ancestor ON ancestor.id=g.id AND ancestor.title=g.title
+         WHERE c.id=? AND c.title=? AND (c.deleted IS NOT NULL)=? AND p.title=?
+           AND c.home_id=? AND c.author_id=? AND d.home_id=c.home_id
+           AND d.type='garden' AND d.kind='membership' AND d.deleted IS NULL
+           AND parent.home_id=c.home_id AND parent.author_id=c.author_id
+           AND parent.deleted IS NULL AND parent.kind='garden'
+           AND ancestor.home_id=c.home_id AND ancestor.author_id=c.author_id
+           AND ancestor.deleted IS NULL AND ancestor.kind='garden'
+           AND NOT EXISTS (SELECT 1 FROM dimensions other
+             WHERE other.target_id=c.id AND other.rowid<>d.rowid AND other.home_id=d.home_id
+             AND other.deleted IS NULL AND other.type='garden' AND other.kind='membership')`,
+        [row.parent, row.id, row.title, +deleted, row.folder, homeId, authorId],
+      );
+      return result?.title;
+    },
     // Gyro's literal title lookup has no pane cursor, group, exact count
     // or shared result table. Never expose an incomplete negative result.
     async gyroExact(term, trash) {

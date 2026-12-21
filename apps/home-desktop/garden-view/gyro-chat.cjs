@@ -188,7 +188,7 @@ function chatSession(
               packet.index < matches.length,
             'Choose one of the listed items.',
           );
-          picks[role] = matches[packet.index].id;
+          picks[role] = matches[packet.index];
           expected = previousPlan.expected;
         }
       }
@@ -470,11 +470,15 @@ function chatSession(
         'Search is unavailable. Check Gyro in Files or finish the current import.',
       );
       if (result.indexing) return { indexing: true };
+      check(
+        !result.ambiguous,
+        'I can’t tell these files apart. Choose one in Files.',
+      );
       const matches = new Map();
       const choices = result.matches.slice(0, 6).map((row) => {
         const token = randomUUID();
         matches.set(token, row);
-        return { token, title: row.title, folder: row.folder };
+        return { token, title: row.title, folder: row.location ?? row.folder };
       });
       offer = {
         matches,

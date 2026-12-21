@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { pathToFileURL } = require('node:url');
 const runtime = process.env.HOME_RUNTIME;
 const { startHome } = require(join(runtime, 'home.cjs'));
 const provider = 'ollama',
@@ -102,6 +103,18 @@ async function session(t, personalOpenAI) {
   }
   return {
     chat,
+    map: (query, secondPane) =>
+      home
+        .navigate({
+          op: 'map',
+          v: 1,
+          id: 1,
+          query,
+          secondPane,
+          windowed: true,
+          firstRows: true,
+        })
+        .then((r) => r.result.hits),
     streamChat,
     choose,
     restart,
@@ -1308,14 +1321,143 @@ test('offer two through six exact matches only when folder labels distinguish al
     }
     assert.equal((await s.read()).revision, before.revision);
   }
-  // Different parent identities with identical display names are unsafe too.
+  // Two distinct folders with identical two-level labels are still unsafe.
   for (const title of parents.slice(0, 2)) {
-    await s.create('Orchard', true, await s.find(title));
-    const state = await s.read();
-    await s.create('Fern', false, childOf(state, 'Orchard', title));
+    const branch = await s.create('Market', true, await s.find(title));
+    const state = await s.create(
+      'Orchard',
+      true,
+      childOf(branch, 'Market', title),
+    );
+    await s.create('Fern', false, state.rows.at(-1));
   }
   refused(await s.propose('Trash Fern'));
   refused(await s.propose('Show Fern in Atlas'));
+  const lookup = await s.chat({
+    op: 'findFiles',
+    query: 'Fern',
+    confirm: true,
+  });
+  assert.ok(lookup.error);
+  assert.equal(lookup.choices, undefined);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('two disconnected exports with identical filenames use the same local folders in Gyro and Atlas', async (t) => {
+  const s = await session(t);
+  const source = fs.mkdtempSync(join(tmpdir(), 'private-deliveries-'));
+  t.after(() => fs.rmSync(source, { recursive: true, force: true }));
+  const labels = ['East › Work', 'West › Work'];
+  for (const [name, folder] of [
+    ['East', 'dropbox-export'],
+    ['West', 'onedrive-export'],
+  ]) {
+    const root = join(source, name);
+    fs.mkdirSync(join(root, 'Work'), { recursive: true });
+    fs.writeFileSync(join(root, 'Work', 'Brief.txt'), name + ' original');
+    await s.request('inspect', { folder, urls: [pathToFileURL(root).href] });
+    await s.request('migrate');
+  }
+  await s.restart(() => fs.rmSync(source, { recursive: true, force: true }));
+  await s.choose();
+  const state = await s.read();
+  const map = await s.map('Brief type:txt');
+  assert.deepEqual(map.items.map((r) => r.group).sort(), labels);
+  const west = map.items.find((r) => r.group === labels[1]);
+  const second = await s.map('Work type:folder', true);
+  const search = () =>
+    s.chat({ op: 'findFiles', query: 'Brief', confirm: true });
+  const results = await search();
+  assert.deepEqual(results.choices.map((r) => r.folder).sort(), labels);
+  s.setAccess('off');
+  const blocked = await s.chat({
+    op: 'openFile',
+    confirm: true,
+    token: results.choices[0].token,
+  });
+  assert.ok(blocked.error);
+  assert.equal(blocked.reader, undefined);
+  s.setAccess('search');
+  for (const label of labels) {
+    const match = (await search()).choices.find((r) => r.folder === label);
+    assert.deepEqual(Object.keys(match).sort(), ['folder', 'title', 'token']);
+    const opened = await s.chat({
+      op: 'openFile',
+      confirm: true,
+      token: match.token,
+    });
+    assert.equal(opened.reader.text, label.split(' ')[0] + ' original');
+  }
+  const pick = async (text) =>
+    selectFolder(
+      s,
+      checkChoice(await s.propose(text), state, 'source', 'Brief.txt', labels),
+      labels[1],
+    );
+  assert.deepEqual(await pick('Show Brief.txt in Atlas'), {
+    destination: 'atlas',
+    focusId: west.id,
+  });
+  refused(await s.propose('Trash Brief.txt'));
+  assert.deepEqual(await s.map('Brief type:txt'), map);
+  assert.deepEqual(await s.map('Work type:folder', true), second);
+  s.setAccess('drafts');
+  const { proposal } = await pick('Tag Brief.txt with #work');
+  assert.equal(proposal.folder, labels[1]);
+  assert.equal((await s.read()).revision, state.revision);
+  assert.deepEqual(await s.confirm(proposal.token), verifiedChange);
+  const tagged = (await s.read()).rows.filter((row) =>
+    row.tags?.includes('work'),
+  );
+  assert.deepEqual(
+    tagged.map((r) => r.id),
+    [west.id],
+  );
+  const undo = await s.review('Undo that', { folder: labels[1] });
+  assert.deepEqual(await s.confirm(undo), verifiedUndo);
+  const stale = checkChoice(
+    await s.propose('Trash Brief.txt'),
+    await s.read(),
+    'source',
+    'Brief.txt',
+    labels,
+  );
+  await s.request('rename', { title: 'North' }, await s.find('West'));
+  refused(await selectFolder(s, stale, labels[1]));
+  assert.deepEqual((await search()).choices.map((r) => r.folder).sort(), [
+    labels[0],
+    'North › Work',
+  ]);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+  assert.deepEqual(await s.chat({ op: 'history' }), {
+    topics: [],
+    topic: null,
+  });
+});
+
+test('folder names cannot imitate another label or rely on character width to distinguish files', async (t) => {
+  const s = await session(t);
+  await s.choose();
+  for (const title of ['East', 'Ｅast']) {
+    const branch = await s.create(title, true);
+    const state = await s.create('Work', true, branch.rows.at(-1));
+    await s.create('Report', false, state.rows.at(-1));
+  }
+  const blocked = async () => {
+    refused(await s.propose('Trash Report'));
+    const search = await s.chat({
+      op: 'findFiles',
+      query: 'Report',
+      confirm: true,
+    });
+    assert.ok(search.error);
+    assert.equal(search.choices, undefined);
+  };
+  await blocked();
+  await s.request('rename', { title: 'West' }, await s.find('Ｅast'));
+  const other = await s.create('East › Work', true);
+  await s.create('Report', false, other.rows.at(-1));
+  await blocked();
   assert.equal(s.streamChat.mock.callCount(), 0);
 });
 
