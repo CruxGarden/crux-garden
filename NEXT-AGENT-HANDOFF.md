@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Home test downloads.** [Standalone 0.1.153](README.md#try-the-standalone-app) from [run 50904861646](https://github.com/CruxGarden/crux-garden/actions/runs/50904861646) passed all four packages, Windows graphics and assembly. The public test files match the original checksums. Keep the [test distribution](docs/adr/0103-home-desktop-distribution.md#december-21--explicit-standalone-test-distribution) separate from the signed channel. [OS candidates](https://github.com/CruxGarden/crux-garden/actions/runs/50904861794) use the same source revision. The x86 installer reached disk selection. Only count installed Home after the disk boots.
+
 **December 21 · Both Fedora packages passed.** [GitHub run 50900300621](https://github.com/CruxGarden/crux-garden/actions/runs/50900300621) used commit `e20d123aa066646a4ad8d959f8cd65a749302972` on `codex/home-growth`. All 641 source tests passed. Native x86-64 and ARM64 runners each compiled and exercised the installed Qt device package in isolated Fedora 44 containers. No OS image, merge or release. The next step is the [first hardware journey](ROADMAP.md#first-hardware-journey) with actual boot and installation permission. Preserve the main registration requirement.
 
 **December 21 · First setup after an interruption.** No installer. On the Mac, [device Home](apps/home-desktop/garden-view/first-start.cjs) recovered after simulated disk exhaustion and three forced process exits. Stop expanding the scope. The cached Fedora 44 container lacks the required Qt and Node runtime. The installer jobs create installation media and must stay off during package checks. Keep the two application ID checks on main.

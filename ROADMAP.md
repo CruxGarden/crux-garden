@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Standalone Home.** [Home 0.1.153](README.md#try-the-standalone-app) is available as an unsigned test download for Mac on Apple silicon, Windows x64 and Fedora 44 on x86-64 and ARM64. All four files matched the tested packages byte for byte over HTTPS. The [test distribution decision](docs/adr/0103-home-desktop-distribution.md#december-21--explicit-standalone-test-distribution) preserves the signed release gates.
+
 **December 21 · Fedora checks.** The [package test](os/release/README.md#test-the-fedora-package-without-making-an-installer) can run on native x86 and ARM Linux runners without making an installer. Both installed Fedora 44 packages passed [the same GitHub run](https://github.com/CruxGarden/crux-garden/actions/runs/50900300621). No OS installation or hardware test was performed.
 
 **December 21 · Interrupted setup.** [First startup](#first-hardware-journey) now retries after simulated disk exhaustion or an owner process exit without replacing existing data. Mac tests cover the device service. No new OS installer.
