@@ -150,7 +150,7 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
       return { trashed: rows.slice(0, 20), offset, more: rows.length > 20 };
     });
   }
-  function change(id, revision, restore) {
+  function change(id, revision, restore, { openNext } = { openNext: true }) {
     check(typeof id === 'string' && typeof revision === 'string');
     return run((c) => {
       const row = c
@@ -169,12 +169,14 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
       c.prepare(
         'UPDATE home_gyro_topics SET revision=?,touched=? WHERE id=?',
       ).run(randomUUID(), now, id);
+      if (!restore && !openNext) return { topics: titles(c), topic: null };
       return history(c, restore ? id : undefined);
     });
   }
   return {
     read: (id, revision) => run((c) => read(c, id, revision)),
     titles: () => run(titles),
+    checkCapacity: () => run(capacity),
     history: (id) => run((c) => history(c, id)),
     save,
     trashed,

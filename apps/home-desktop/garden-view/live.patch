@@ -256,7 +256,7 @@
 +        !television && !args.includes("--smoke-test") && !args.includes("--check-demo") && !args.includes("--check-home-navigation") && !chatTour && !chatPreview && !voicePreview
      property var topics: sampleTopics
      readonly property var sampleTopics: [
-@@ -609,5 +664,50 @@
+@@ -609,5 +664,51 @@
      ]
      property int topicIndex: 0
 -    readonly property var topic: topics[topicIndex]
@@ -274,6 +274,7 @@
 +        focusReply=""
 +    }
 +    function startCloudTopic(titles=null) {
++        if (titles) { delete drafts[topic.id]; composer.clear() }
 +        if (titles || topic.id) topics=[{name:"New conversation",turns:[]}].concat(titles || topics.filter(t=>!!t.id))
 +        topicIndex=0
 +        historyCursor=0

@@ -381,6 +381,16 @@ On a TV, use Up and Down to move between the key field, connection button and Ca
 
 The device starts each sharing prompt on **Cancel**. Use Up to choose **Share recent messages and send** or **Send as new conversation**. The latter sends just the new question. **Stop response** hides the unfinished reply. If the project disconnects, reconnect and choose the saved conversation again. Home checks the timeout after sleep and drops a rejected key. A new connection requires fresh approval before sharing history.
 
+Moving a conversation to Trash returns the shared screen to a blank chat. At 100 active conversations, Home asks you to make room before sending a new conversation to the model. You can continue an existing conversation.
+
+**Offline device check for developers**
+
+Use a separate build directory, disposable install prefix and the normal Home service kit. Configure Qt Release with `-DHOME_DEVICE=ON -DHOME_PROJECT_CHECK=ON` using the repository sources. Keep the checkout available. This dedicated executable accepts only the isolated chat check. Never distribute it or reuse its build directory for a release.
+
+Block external traffic and leave loopback available. From an empty working directory, run `python3 /path/to/apps/home-desktop/tests/local-chat.py "/path/to/test-executable" --lmstudio` with port 1234 free. Repeat with `--reduce-motion` after the port clears. Require the final message about restarting Home offline and recovering the exact conversation. A normal local chat pass alone does not cover this check.
+
+The [project fixture](tests/project-provider.cjs) replaces HTTPS in memory before the packaged service loads. The [Qt check](tests/ProjectChatCheck.inc) uses the normal controls and private service connection. It covers a rejected key, Stop, sharing only one question, deleting a conversation, reconnecting and losing the service during a reply. It uses invented messages and two simulated providers. Real account approval, connectivity and hardware remain separate tests.
+
 **Desktop sign-in**
 
 Use a private desktop profile. The device session, paired devices and browser do not receive your personal desktop connection. The account choices are available in the free open-source desktop build with the Home service. Use `--ai-local-only` to hide and block online models, or `--ai-off` to disable all models.

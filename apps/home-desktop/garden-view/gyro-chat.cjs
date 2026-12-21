@@ -643,6 +643,13 @@ function chatSession(
       selection = { provider, models };
       return { models };
     }
+    const projectScreen = device && !!selection?.cloud;
+    const readHistory = (id) =>
+      serial(async () =>
+        projectScreen && !id
+          ? { topics: await store.titles(), topic: null }
+          : store.history(id),
+      );
     if (op === 'connect') {
       check(
         selection &&
@@ -651,10 +658,7 @@ function chatSession(
       );
       // Connecting a project on a shared screen must not load the previous
       // transcript. An explicit History selection reads that one topic.
-      const history =
-        device && selection.cloud
-          ? { topics: await serial(() => store.titles()), topic: null }
-          : await serial(() => store.history());
+      const history = await readHistory();
       valid(job);
       selection.lastChange = undefined;
       selection.model = model;
@@ -769,12 +773,14 @@ function chatSession(
       selection.shared?.delete(topicId);
       return serial(() => {
         job.committing = true;
-        return store.change(topicId, revision, restore);
+        return store.change(topicId, revision, restore, {
+          openNext: !projectScreen,
+        });
       });
     }
     if (['history', 'rename', 'connect'].includes(op) && selection)
       selection.outputs = undefined;
-    if (op === 'history') return serial(() => store.history(topicId));
+    if (op === 'history') return readHistory(topicId);
     check(['send', 'rename'].includes(op));
     let topic;
     if (topicId) {
@@ -832,6 +838,9 @@ function chatSession(
       topic.turns.length < 128,
       'This conversation is full. Start a new one.',
     );
+    // Avoid paying for a reply we already know cannot fit. The write
+    // transaction still checks again in case capacity changed meanwhile.
+    if (!topicId) await serial(() => store.checkCapacity());
     // Keep recent complete exchanges within a bounded context budget.
     const recent = [];
     let bytes = 0;

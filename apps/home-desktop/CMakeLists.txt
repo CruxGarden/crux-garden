@@ -155,6 +155,14 @@ qt_add_resources(crux-home faces PREFIX "/fonts" BASE "${fonts}"
   FILES "${fonts}/Outfit-Regular.ttf" "${fonts}/CormorantGaramond-Latin.ttf")
 # Developer builds can pin a throwaway Garden. Release builds never accept
 # a runtime path override or fall back to an existing personal installation.
+option(HOME_PROJECT_CHECK "Build only the isolated TV project chat test" OFF)
+if(HOME_PROJECT_CHECK)
+  if(NOT HOME_DEVICE OR NOT HOME_SERVICE OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/project-provider.cjs")
+    message(FATAL_ERROR "Project chat checks require the local TV test sources and service")
+  endif()
+  target_compile_definitions(crux-home PRIVATE
+    HOME_PROJECT_CHECK="${CMAKE_CURRENT_SOURCE_DIR}/tests/project-provider.cjs")
+endif()
 set(HOME_GARDEN_TRIAL "" CACHE PATH "Isolated directory from tests/seed-garden.cjs")
 if(HOME_GARDEN_TRIAL)
   if(NOT HOME_SERVICE OR HOME_DEVICE OR NOT HOME_GARDEN_TRIAL MATCHES "/Garden-Trial-[a-zA-Z0-9]+$"

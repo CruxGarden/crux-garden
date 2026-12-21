@@ -260,7 +260,8 @@ Item {
         }
         clearTrash()
         clearOutputs()
-        host.acceptChat(packet,previous==="restoreTopic" ? "history" : previous)
+        if (deviceSession && previous==="delete") showProjectHistory(packet.topics)
+        else host.acceptChat(packet,previous==="restoreTopic" ? "history" : previous)
         sheet.close()
     }
     function rename(item,title) {
@@ -484,7 +485,14 @@ Item {
             }
             return
         }
-        if (previous==="stopping") return
+        if (previous==="stopping") {
+            // Stop can arrive after Home has committed a complete answer.
+            // Keep the saved revision usable without accepting late chunks.
+            if (active && inGyro && !packet.error && packet.topic?.id && packet.topic.revision &&
+                    (!host.topic?.id || packet.topic.id===host.topic.id))
+                host.acceptChat(packet,"send")
+            return
+        }
         if (["delete","trashed","restoreTopic"].includes(previous)) {
             trashReply(packet,previous)
             return
@@ -580,6 +588,7 @@ Item {
             if (previous==="send") host.showPartial(savedTurns)
             warning=packet.error
             if (warning!=="Stopped." && host.engaged) sheet.open()
+            if (deviceLocal && previous==="models") Qt.callLater(picker.focusDiscovery)
         } else if (previous==="accounts") {
             accounts=packet.accounts || []
             registration=0

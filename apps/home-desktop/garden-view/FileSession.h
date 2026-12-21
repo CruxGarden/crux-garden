@@ -502,6 +502,10 @@ public:
             while (launchArgs.size()<8) launchArgs.append(QString());
             launchArgs.append(deviceCloud() ? QStringLiteral("device-openai") : QStringLiteral("personal-openai"));
         }
+#ifdef HOME_PROJECT_CHECK
+        // Add Node options last to preserve FileSession's positional protocol.
+        launchArgs.prepend(QStringLiteral("--require=" HOME_PROJECT_CHECK));
+#endif
         child.start(node,launchArgs);
 #else
         child.start(node,{host,runtime,directory,access});

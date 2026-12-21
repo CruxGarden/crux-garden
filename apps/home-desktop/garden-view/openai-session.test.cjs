@@ -219,6 +219,62 @@ test('a shared Home requires a project key and approval for each message and its
     );
 });
 
+test('discarding a project conversation leaves the shared screen blank until an explicit choice', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  await f.choose(project);
+  const first = await f.chat(deviceMessage);
+  const second = await f.chat({
+    ...deviceMessage,
+    name: 'Fern',
+    prompt: 'How tall?',
+  });
+  const removed = await f.chat({
+    op: 'delete',
+    ...ref(second.topic),
+    confirm: true,
+  });
+  const blank = { topics: first.topics, topic: null };
+  assert.deepEqual(removed, blank);
+  assert.deepEqual(await f.chat({ op: 'history' }), blank);
+  assert.deepEqual(
+    await f.chat({ op: 'history', topicId: first.topic.id }),
+    first,
+  );
+  const [entry] = (await f.chat({ op: 'trashed' })).trashed;
+  const restored = await f.chat({
+    op: 'restoreTopic',
+    ...ref(entry),
+    confirm: true,
+  });
+  assert.deepEqual(restored.topic.turns, second.topic.turns);
+  assert.ok((await f.chat({ ...deviceMessage, ...ref(restored.topic) })).error);
+  assert.equal(f.client.streamChat.mock.callCount(), 2);
+});
+
+test('a full history rejects new conversations before any billable request', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  await f.choose(project);
+  let saved;
+  for (let i = 0; i < 100; i++) {
+    saved = await f.chat({ ...deviceMessage, name: 'Pond ' + i });
+    assert.ifError(saved.error);
+  }
+  assert.match((await f.chat(deviceMessage)).error, /make room/);
+  assert.equal(f.client.streamChat.mock.callCount(), 100);
+  assert.ok(
+    (
+      await f.chat({
+        ...deviceMessage,
+        ...ref(saved.topic),
+        shareHistory: true,
+      })
+    ).topic,
+  );
+  assert.equal(f.client.streamChat.mock.callCount(), 101);
+});
+
 test('a device key expires after five idle minutes even without a UI disconnect', async (t) => {
   const f = await fixture(t);
   await f.restart('device');

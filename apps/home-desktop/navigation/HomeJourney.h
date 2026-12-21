@@ -396,6 +396,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         const auto followUp=window->property("focusReply").toString();
         if (synthetic ? followUp!="By the pond." : !followUp.contains("pond",Qt::CaseInsensitive)) return 225;
         capture("LocalChat.png");
+#ifdef HOME_PROJECT_CHECK
+#include "../tests/ProjectChatCheck.inc"
+#endif
         if (synthetic && options.contains("--check-gyro-actions")) {
             auto *dialog=window->findChild<QObject *>("gyroActionReview");
             if (!dialog) return 240;

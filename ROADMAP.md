@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · TV chat recovery.** [The installed rehearsal](apps/home-desktop/README.md#connect-gyro-to-openai) passed on macOS with two simulated AI providers. Chat survived service loss and resumed locally. The next installer still needs provider, import and Fedora checks in the [hardware journey](#first-hardware-journey).
+
 **December 21 · TV AI setup.** [Gyro](apps/home-desktop/README.md#connect-gyro-to-openai) now lets the remote reach the project controls and scroll through models. The installed service kept two named chats separate across interruptions and switches between simulated providers. The full project sign-in through the TV interface and both Fedora builds remain unverified.
 
 **December 21 · OS components.** Both builders now [verify the packaged readers and services](os/poc/README.md#check-the-installed-runtime) before making an installer. The Mac checks passed. The full Fedora image, video playback on the target and real provider connections remain open.
@@ -740,6 +742,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Project chat.** Tested with two synthetic providers through the actual Qt controls and packaged service. Moving a conversation to Trash leaves a blank screen. At 100 active conversations a new chat stops before a paid request could start. A complete answer saved just before Stop keeps its saved revision. During qualification, repeat with a dedicated project and a real local model, then reboot and verify both transcripts without restoring the project connection.
 
 **Shared screen.** [The service](apps/home-desktop/garden-view/home.cjs) checks whether account options belong on this device. TV project connections load titles only and begin in a blank conversation. Verify that selecting a title opens just that conversation locally and each send still requires review. With reduced motion on and off, use the remote to reach Cancel from the final model and to return to that model. Test a cold reboot with the previous connection gone and both conversations intact.
 
