@@ -53,9 +53,12 @@ bool reducedMotion() { return false; }
 
 int main(int argc, char **argv) {
 #ifdef HOME_SERVICE
-    if (argc==2 && std::strcmp(argv[1],"--check-home-service")==0) {
+    for (int i=1; i<argc; ++i) {
+        if (std::strcmp(argv[i],"--check-home-service")!=0) continue;
+        // An invalid probe must never fall through to the personal profile.
+        if (argc!=2) return 40;
         QCoreApplication app(argc,argv);
-        return checkHomeService(app);
+        return checkHomeService();
     }
 #endif
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {

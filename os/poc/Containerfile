@@ -6,6 +6,7 @@ COPY greetd.toml /etc/greetd/config.toml
 # detach the bind mount before ostree-finalize-staged finishes on shutdown.
 RUN set -eu; \
   chmod +x /usr/libexec/crux-home/session; \
+  systemd-tmpfiles --create --prefix=/var/lib/greetd /usr/lib/tmpfiles.d/crux-os.conf; \
   printf '%s\n' 'enable NetworkManager.service' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
   systemctl mask boot.automount sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
   test "$(readlink /etc/systemd/system/boot.automount)" = /dev/null; \

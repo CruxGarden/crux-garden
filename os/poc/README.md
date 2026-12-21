@@ -10,6 +10,12 @@ The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DE
 
 Both architectures use [compile](compile) to require the packaged Home service and run the installed app against fresh temporary data. A failed interrupted import, offline folder review, document read, local model setup screen or Wi-Fi navigation check stops packaging. The setup check leaves the model catalogue untouched. The [image check](check-image) then runs as `greetd` with external networking disabled. It starts the packaged API and checks that a local browser write reaches the native Files session. These checks still need a real boot to verify storage across restarts, device permissions and live accounts.
 
+### Check the TV profile
+
+The console uses its existing home at `/var/lib/greetd`. The [directory rules](update/crux-os.conf) give only that user access. The [session](session) starts Home with a private file creation mask. Keep the existing Qt data location so upgrades can find the same library.
+
+The [profile check](check_profile.py) runs inside a disposable image layer as the console user. It requires a private directory owned by that user and refuses an existing Home profile. It runs `gyro --check-home-service` with a new temporary directory under the Qt data path. The browser writes one note. Native Home reads it, stops the service, then verifies the same ID, title and text with a new service process. Run this through `check-image` only in a fresh build. A full reboot and an upgrade with existing data still need separate tests.
+
 ### Check update recovery
 
 Run `--check-home-navigation --check-startup --ai-off --silent` outside a console session. The [startup check](HomeStartup.h) uses a temporary profile, waits for the first API page and frame, interrupts its own service and verifies that Retry restores readiness. The check uses an isolated marker directory. The [updater tests](../release/test_preview.py) cover a stale marker, a process that changes between checks and the previous deployment digest.

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Saved files.** Installed Home on Mac reopened the same note after the API stopped and restarted. The [TV storage check](os/poc/README.md#check-the-tv-profile) is ready for the next eligible Fedora build. We still need to verify reboot and rollback on an installed system.
+
 **December 20 · First boot after an update.** [Home recovery](os/poc/README.md#check-update-recovery) now requires a working local API and a displayed frame. The device app recovered after we stopped its service in a disposable Mac test. The OS reboot and rollback still need a VM.
 
 **December 20 · OS checks.** Both builders now require the Home API and test interrupted imports. Wi-Fi can recover a saved connection when router security changes. [Hardware checks](#first-hardware-journey) remain open. No new installer.
@@ -732,6 +734,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Private TV storage.** The [console rules](os/poc/update/crux-os.conf) keep the existing home directory private. The [service test](apps/home-desktop/garden-view/HomeCheck.h) now checks a saved note with two separate API processes. Both Mac builds passed. Both Fedora base containers staged the rules. Test a fresh Fedora image with the actual console account before relying on this for an installed device.
 
 **Check the installed profile.** The [startup test](os/poc/HomeStartup.h) uses a disposable directory. Verify the actual TV user's data location on Fedora with the normal seat permissions, including a pre-existing profile. Keep the same library across restart, update and rollback. Check the old version can open the updated data before shipping. Test the [recovery procedure](os/poc/README.md#check-update-recovery) separately from clean installation.
 

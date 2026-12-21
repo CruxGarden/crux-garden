@@ -20,4 +20,8 @@ check_home --check-scene
 check_home --check-demo
 check_home --check-device
 check_home --check-startup --check-home-navigation --ai-off --silent
-check_home --check-home-service
+# Exercise the account's real storage permissions inside a throwaway layer.
+# No host mounts, network, alternate HOME or application data in the image.
+echo "Checking $arch Home profile and service restart"
+timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -i \
+  --entrypoint /usr/bin/python3 "$image" -IB - < "$(dirname "$0")/check_profile.py"

@@ -1,4 +1,5 @@
 #pragma once
+#include <QEventLoop>
 #include <QJsonArray>
 #include <QNetworkProxy>
 #include "FileSession.h"
@@ -10,37 +11,44 @@
 // Installed-package probe. Start through Qt with an empty private profile, long
 // before a Files window exists. Read through the browser transport, write over
 // it, then observe the change through the desktop pipe. Never print the grant.
-static int checkHomeService(QCoreApplication &app) {
-    QTemporaryDir profile;
-    if (!profile.isValid()) return 40;
-    FileSession session(profile.path());
+static int checkHomeOwner(const QString &directory, QString &noteId) {
+    const bool reopening = !noteId.isEmpty();
+    bool acknowledged = reopening;
+    FileSession session(directory);
     QNetworkAccessManager http;
     http.setProxy(QNetworkProxy::NoProxy);
-    QTimer::singleShot(30000, &app, [] { QCoreApplication::exit(41); });
-    QObject::connect(&session,&FileSession::failed,&app,[]{ QCoreApplication::exit(42); });
-    QObject::connect(&session,&FileSession::browserChanged,&app,[&]{
+    QEventLoop loop;
+    QTimer::singleShot(30000, &loop, [&] { loop.exit(41); });
+    QObject::connect(&session,&FileSession::failed,&loop,[&]{ loop.exit(42); });
+    QObject::connect(&session,&FileSession::browserChanged,&loop,[&]{
         auto url = session.localUrl();
         if (url.isEmpty()) return;
+        if (reopening) {
+            if (!session.start()) loop.exit(45);
+            return;
+        }
         QNetworkRequest request(url.resolved(QUrl("/api/files")));
         request.setRawHeader("Authorization","Bearer "+url.fragment().toLatin1());
         request.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
         auto *read=http.get(request);
-        QObject::connect(read,&QNetworkReply::finished,&app,[&,read,request]{
+        QObject::connect(read,&QNetworkReply::finished,&loop,[&,read,request]{
             const auto state=QJsonDocument::fromJson(read->readAll()).object();
             const auto items=state["items"].toArray();
-            if (items.size()!=1 || !items[0].toObject()["garden"].toBool()) return app.exit(43);
+            if (items.size()!=1 || !items[0].toObject()["garden"].toBool()) return loop.exit(43);
             QJsonObject note{{"op","create"},{"garden",false},{"id",state["focus"]},
                 {"revision",state["revision"]},{"title","Light"},{"text","Forest"}};
             auto *write=http.post(request,QJsonDocument(note).toJson());
-            QObject::connect(write,&QNetworkReply::finished,&app,[write]{
-                if (write->error()!=QNetworkReply::NoError) QCoreApplication::exit(44);
+            QObject::connect(write,&QNetworkReply::finished,&loop,[&,write]{
+                if (write->error()!=QNetworkReply::NoError) return loop.exit(44);
+                acknowledged = true;
+                if (!noteId.isEmpty()) loop.exit(0);
             });
         });
     });
-    QObject::connect(&session,&FileSession::changed,&app,[&]{
-        if (!session.start()) app.exit(45);
+    QObject::connect(&session,&FileSession::changed,&loop,[&]{
+        if (!reopening && !session.start()) loop.exit(45);
     });
-    QObject::connect(&session,&FileSession::result,&app,[&](const QVariantMap &reply){
+    QObject::connect(&session,&FileSession::result,&loop,[&](const QVariantMap &reply){
 #ifdef HOME_DEVICE
         // Exercise the actual process arguments without starting an account grant.
 #ifdef HOME_DROPBOX_APP_KEY
@@ -60,13 +68,34 @@ static int checkHomeService(QCoreApplication &app) {
             reply["dropboxConnected"].toBool() || reply["oneDriveConnected"].toBool() ||
             reply.contains("oneDrivePrompt") || reply.contains("dropboxPrompt")) {
             qWarning("Unexpected Migrate registration or session in a fresh device profile");
-            app.exit(49);
+            loop.exit(49);
             return;
         }
 #endif
         const auto rows=reply["rows"].toList();
-        app.exit(rows.size()==2 && rows.at(1).toMap()["description"]=="Forest" ? 0 : 46);
+        if (rows.size()!=2) return loop.exit(46);
+        const auto note=rows.at(1).toMap();
+        const auto id=note["id"].toString();
+        if (id.isEmpty() || note["title"]!="Light" || note["description"]!="Forest" ||
+            (reopening && noteId!=id)) return loop.exit(46);
+        noteId=id;
+        if (acknowledged) loop.exit(0);
     });
     if (!session.launch()) return 47;
-    return app.exec();
+    return loop.exec();
+}
+
+static int checkHomeService() {
+    QTemporaryDir profile;
+    if (!profile.isValid()) return 40;
+    const auto directory=profile.filePath("Home-v1");
+    QString noteId;
+    const auto created=checkHomeOwner(directory, noteId);
+    if (created) return created;
+    // The first FileSession and its child are gone. A new owner must read
+    // the same note from storage, without a second write or a reused grant.
+    if (noteId.isEmpty()) return 46;
+    const auto reopened=checkHomeOwner(directory, noteId);
+    if (!reopened) qInfo() << "Home service reopened the same note after restart";
+    return reopened;
 }

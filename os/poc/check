@@ -7,6 +7,7 @@ for file in update/install update/owner make-disk prepare migrate-clients compil
 python3 -IB test_usb.py
 python3 -IB test_wifi.py
 python3 -IB test_clients.py
+python3 -IB test_profile.py
 python3 - <<'PY'
 from pathlib import Path
 ks = [line.strip() for line in Path("home.ks").read_text().splitlines()
@@ -22,6 +23,7 @@ if ks != expected:
     raise SystemExit("Review the installer changes against the interactive offline contract.")
 PY
 if [[ $# -gt 0 ]]; then
+  cmp update/crux-os.conf "$1/payload/usr/lib/tmpfiles.d/crux-os.conf"
   dest="$1/payload/usr/libexec/crux-home"
   test -x "$dest/gyro"
   cmp usb.py "$dest/usb.py"

@@ -86,7 +86,7 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
 echo "$@" >> probes
-if [[ "${!#}" == --check-home-service ]]; then exit 43; fi
+if [[ "${!#}" == - ]]; then cat > profile.py; exit 43; fi
 ''')
         timeout.chmod(0o700)
         for arch in ('amd64', 'arm64'):
@@ -99,7 +99,9 @@ if [[ "${!#}" == --check-home-service ]]; then exit 43; fi
             self.assertIn(f'--arch {arch} ', probe)
             self.assertIn('--network=none ', probe)
             self.assertIn('--user greetd ', probe)
-            self.assertTrue(probe.endswith('/gyro fixture --check-home-service'))
+            self.assertNotIn('HOME=/tmp', probe)
+            self.assertTrue(probe.endswith('-i --entrypoint /usr/bin/python3 fixture -IB -'))
+            self.assertEqual((self.kit / 'profile.py').read_bytes(), (HERE / 'check_profile.py').read_bytes())
 
     def test_reject_malformed_inputs_without_echoing_them(self):
         for args in [('never print', MICROSOFT), ('x' * 257, MICROSOFT),
