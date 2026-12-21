@@ -24,6 +24,19 @@ Use a test computer. These builds lack public signing and notarization. Keep sec
 
 ## Try Crux Garden OS
 
+### Unsigned test installers
+
+For built-in local AI, choose **OS → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads). Read the guide and compare the checksum before using a blank test disk. Installation can erase the disk. Both images passed installation and two disk boots in UEFI virtual machines. Physical systems still need testing. These snapshots carry no guarantee of signed updates or rollback.
+
+| Test system | Installer | Instructions and SHA-256 |
+| --- | --- | --- |
+| Intel or AMD PC | [x86-64 ISO](https://iso.crux.garden/testing/os/50904861794/x86_64/Crux-Garden-OS-x86_64.iso) | [x86-64 guide](https://iso.crux.garden/testing/os/50904861794/x86_64/TESTING.txt) |
+| ARM64 UEFI virtual machine | [ARM64 ISO](https://iso.crux.garden/testing/os/50904861794/arm64/Crux-Garden-OS-arm64.iso) | [ARM64 guide](https://iso.crux.garden/testing/os/50904861794/arm64/TESTING.txt) |
+
+Open [Gyro → Connect AI → Set up local AI](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device). Download Qwen2.5 once, then chat offline without an account or API key. The [standalone app](#try-the-standalone-app) connects to [Ollama or LM Studio](apps/home-desktop/README.md#local-gyro-chat) running on your computer.
+
+### Signed previews
+
 [OS previews](https://github.com/CruxGarden/crux-garden/releases?q=os-v) · [Interactive demo guide](experiments/plasma-daylight/README.md#try-the-demo)
 
 On the interactive preview, open **Settings → Play demo** or press **F9** for a 48-second tour. Press **Esc** to take over. Use **F8** to compare frame timing on different screens. The earlier OS alpha.12 and Fedora preview 1 have the original Garden without the tour.

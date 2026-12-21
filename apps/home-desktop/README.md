@@ -342,12 +342,14 @@ To check a development install with **synthetic replies**, run `python3 apps/hom
 
 #### Prepare local AI on a fresh Fedora device
 
-In the upcoming OS preview, open **Gyro**. In Focus or Chat, leave the text field and close History. Press **Left** on the remote to open the model menu, then choose **Set up local AI**. This works without a terminal or account. The published installer does not include it yet.
+Use the [unsigned OS test installer](../../README.md#unsigned-test-installers) for this feature. The older signed preview lacks the built-in model installer. Open **Gyro → Connect AI → Set up local AI**. On a remote, leave the text field and close History, then press **Left** in Focus or Chat to open the model menu. Setup needs internet for the initial download. No terminal, account or API key is required.
 
 1. Check storage and choose **Qwen2.5 0.5B Instruct** (491 MB) for a smaller download or **Qwen2.5 1.5B Instruct** (1.12 GB) for the larger model. Home reserves another 256 MiB of free space.
 2. Choose **Download and use**. Home retrieves the selected model from Hugging Face, checks the file and starts it locally. Use **Back** to cancel setup. If the connection drops, retry the download. Home discards incomplete files.
 3. Ask Gyro a question. A local conversation stays on this device. Anyone using this Home profile can see its history. Disconnect to stop the model.
 4. On the next visit choose **Use installed model** and open **History**. Home checks the saved bytes again and can run offline. If verification fails, review the download again.
+
+**Test image startup issue.** After setting up a model, restarting with the network disconnected can leave Home at **Garden disconnected**. On ARM64, reconnecting to the network and choosing **Retry** restored access. Both models and the chat were still there. Once Home opens, you can disconnect the network and use **Use installed model**. You do not need to reinstall.
 
 If Home disconnects during setup, press **OK** on **Retry**, then reopen setup. If the download finished before Home stopped, choose **Verify saved download**. Home checks and installs it offline, even when there is no room for a second copy. A corrupt download needs fresh approval to download again. Partial downloads start over. If Gyro reaches the reply limit, ask for a shorter answer in the same conversation. Home saves only completed exchanges.
 
