@@ -29,7 +29,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ env.BUILD }}
-          name: installer-${{ matrix.arch }}
+          name: installer-${{ env.ARCH }}
           path: ${{ runner.temp }}/kit
       - name: Check and split only the ISO for transfer to the website
         run: |
