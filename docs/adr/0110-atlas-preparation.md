@@ -14,6 +14,8 @@ While the worker runs, the queue holds the operation that requested Atlas. Only 
 
 The [cache](../../apps/home-desktop/garden-view/atlas-cache.cjs) reserves row 2 during construction. Readers accept only row 1. A write to Cruxes or Dimensions removes both kinds of record in the source transaction. Publication can only promote a surviving row 2 for this owner. The parent waits for a successful worker exit and revalidates the completion record, triggers, table set and owner before using any pages. A crash with only row 2 left requires a rebuild.
 
+**December 21 · Interrupted replacement.** Before the worker can remove the old tables, the owner drops its temporary date trigger. Otherwise a failed rebuild can leave subsequent Note saves referring to a missing table. A reusable index must also have one valid title cursor. Trashing the last items may leave the cursor ahead of the last surviving row. A missing, duplicated or invalid cursor requires a rebuild. The [two-build test](../../tools/home-runtime/atlas-rollback.test.cjs) exercises interruption before publication, retry, rollback and a second upgrade.
+
 ## Alternatives and costs
 
 Serving cached shell responses would bypass fresh access checks. Updating the unique ID index on every insert would add random writes and would leave the long drops in place. A separate service would introduce another lifetime and lock to coordinate. The worker adds temporary memory and keeps a second connection open during the rebuild. Measure that cost alongside time to a complete branch. Responsive shell reads alone do not establish fluid Atlas navigation.

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · TV restarts.** Once the TV has recorded its [library identity](docs/adr/0104-home-installation.md#tv-library-identity-across-boots), an empty or different library can no longer confirm a healthy start. A [two-build test](tools/home-runtime/atlas-rollback.test.cjs) recovered the original photo and saved conversation through an interrupted Atlas upgrade and a rollback. Actual OS rollback still needs both Fedora targets.
+
 **December 21 · Finding imported photos.** [Atlas and Files](apps/home-desktop/README.md#search-in-atlas-and-files) now distinguish when a photo was taken from when its file changed. The installed Mac test found a photo offline by capture year after removing the split export and restarting the service. Both Fedora targets still need this check.
 
 **December 21 · Local AI setup.** A damaged model can occupy the space needed to replace it. [Setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) now offers separate choices to remove that copy and download another. A simulated full disk passed the remote control test on Mac. Actual model setup on Fedora remains open.
@@ -788,6 +790,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Library identity after shutdown.** The [installed service check](os/poc/README.md#check-the-tv-profile) moves a generated library aside between launches and requires the owner to refuse a blank replacement. The saved Note must return with the same ID. In each disposable VM, repeat across a reboot with the original library and fingerprint backed up. Confirm that moving only the library prevents a readiness signal. Preserve the whole TV home before testing older builds that lack this protection. Check interruptions during first setup separately.
 
 **Photos by capture year.** The [export test](apps/home-desktop/garden-view/export-atlas.test.cjs) finds a 2021 photo modified in 2023 and excludes an identically named photo without a recorded capture date. The [image check](os/poc/check-image) now requires the TV controls to find the split export photo in private Atlas and exit without changing the ordinary route or history length. Repeat on both Fedora targets with the actual remote.
 

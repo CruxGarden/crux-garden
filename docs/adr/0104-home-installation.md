@@ -36,6 +36,14 @@ The original identity and operation stay with the draft across repeated interrup
 
 The owner may already have saved the Note or accepted a competing edit. Offer the retained text as a new Note in the chosen folder. Saving the copy is a separate, revision-checked action. Retire the draft after a successful reply, explicit discard or exit. Never write it to the clipboard automatically. A full app crash or quit loses unsaved text.
 
+## TV library identity across boots
+
+**December 21 · Device Home.** A fresh Qt process forgets the identity used for Retry. If the data directory moved, a new blank library could supply a valid first frame and the updater could confirm the wrong installation. The [TV service](../../apps/home-desktop/garden-view/tv-profile.cjs) now keeps the same fingerprint in a private file at the root of the TV account's home. Putting the marker in the library would let a replacement bring its own identity.
+
+The first successful open, including the first upgrade from a build without the marker, establishes the baseline. Later starts must satisfy both the saved fingerprint and any current Qt retry check. A malformed, shared or redirected marker stops startup. An existing marker is never overwritten. Check the identity before offering a browser connection or returning the page used for boot confirmation. The desktop retains the process-local rule.
+
+The check detects accidental replacement while the marker survives. It cannot detect loss of the whole account home, a missing marker on first adoption, or changes to data under identical IDs. A compatible backup and the independent file integrity checks remain necessary.
+
 ## Private navigation in Qt
 
 **December 19 · Desktop preview.** [Private Atlas](../../apps/home-desktop/README.md#private-atlas) uses the same local owner and access checks. Its two panes share a disposable workspace. Private actions stay within the graph and Meta. Neither a private Crux nor a return snapshot can enter the outer route stack. The desktop navigation model refuses marking, restoring, Saved operations and copying an address in this mode.

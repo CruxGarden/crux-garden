@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
                 !QDir(path).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
                 return 40;
             const auto result=checkHomeService();
-            if (!result) std::puts("home-tv-profile-v1");
+            if (!result) std::puts("home-tv-profile-v2");
             return result;
 #else
             return 40;

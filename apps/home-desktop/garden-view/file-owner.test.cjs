@@ -3394,7 +3394,9 @@ test('the ordinary owner pages edits, folder destinations and content filters be
   assert.equal(items.length, 1);
   assert.deepEqual(await find('type:pdf text:orchard'), []);
   await owner.close();
-  owner = await open();
+  const reopen = t.mock.method(require(api).LocalGraphRuntime, 'open');
+  owner = await open(async () => {});
+  const connection = await reopen.mock.calls[0].result;
   await send();
   assert.deepEqual(await find('text:orchard'), items);
   assert.deepEqual(await find('type:note #cedar text:spring'), [note]);
@@ -3423,6 +3425,12 @@ test('the ordinary owner pages edits, folder destinations and content filters be
     title: 'First bud',
   });
   assert.ok(snapshotId);
+  // Fail on the worker connection after it drops the previous projection.
+  // The next Note save still needs to update Cruxes on the original owner.
+  await connection.run(`CREATE TRIGGER interrupt_atlas BEFORE INSERT ON home_atlas_cache
+    WHEN NEW.id=2 BEGIN SELECT RAISE(ABORT,'interrupted replacement'); END`);
+  await assert.rejects(map({ focus: root }), /interrupted replacement/);
+  await connection.run('DROP TRIGGER interrupt_atlas');
   await send('edit', note, 'Summer leaf');
   const version = await route('version', { cruxId: note, snapshotId });
   assert.equal(version.text, 'Spring bud');
@@ -6925,6 +6933,23 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
     atlas = await open();
     assert.equal(await atlas.visible(revoked), false);
     assert.equal(await atlas.visible(removed), false);
+  }
+  // The title cursor is part of the sealed index. An empty or ambiguous
+  // cursor must allow startup without reusing incomplete search results.
+  for (const damage of [
+    'DELETE FROM home_atlas_progress',
+    'INSERT INTO home_atlas_progress VALUES(1)',
+    'UPDATE home_atlas_progress SET seq=-1',
+  ]) {
+    await db.run(damage);
+    await db.close();
+    db = await LocalGraphRuntime.open(file);
+    assert.equal(
+      await atlasPages(db, scope, shell, undefined, true, true, true),
+      undefined,
+    );
+    atlas = await open();
+    assert.equal((await atlas.searchWindow('Beach', 0)).total, 1);
   }
   const count = atlas.count;
   assert.equal(await atlas.indexSlice(), false);

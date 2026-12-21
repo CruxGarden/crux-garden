@@ -460,6 +460,9 @@ async function openFiles(
     }
     async function rebuild() {
       const { ids, builtins, filesRoot } = shell;
+      // A worker cannot retire the owner's temporary trigger. A failure
+      // after dropping atlas_nodes must leave ordinary Crux edits usable.
+      await db.run('DROP TRIGGER IF EXISTS temp.atlas_refresh_date');
       // The owner's service queue stays occupied. Only read-only shell
       // requests above can run while this connection builds derived tables.
       const worker = new Worker(path.join(runtime, 'atlas-worker.cjs'), {

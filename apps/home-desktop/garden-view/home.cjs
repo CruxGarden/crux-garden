@@ -227,6 +227,7 @@ async function startHome(
     devicesChanged,
     demo = false,
     expectedProfile,
+    tvHome,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
@@ -283,6 +284,9 @@ async function startHome(
           changed,
         )
       : undefined;
+  const tv = tvHome === undefined
+    ? undefined
+    : require('./tv-profile.cjs').tvProfile(tvHome, directory, expectedProfile);
   const owner = await openFiles(
     runtime,
     directory,
@@ -298,10 +302,18 @@ async function startHome(
       building?.(active);
       if (!active) scheduleIndex();
     },
-    expectedProfile,
+    tv ? tv.expected : expectedProfile,
     undefined,
     oneDriveConnection,
   );
+  // Confirm the saved identity before publishing either transport or
+  // allowing the first Home page to count towards OS update health.
+  try {
+    tv?.confirm(owner.profile);
+  } catch (error) {
+    await owner.close();
+    throw error;
+  }
   // Device grants live outside SQLite. Serialize their changes independently
   // so revocation can overtake a slow inspection, search or import. The last
   // permission check in send() must see that change before any data leaves.
@@ -866,6 +878,9 @@ if (require.main === module) {
           }
       : undefined,
     demo: process.argv[4] === 'check',
+    tvHome: device && process.env.CRUX_OS_SESSION === '1'
+      ? require('node:os').homedir()
+      : undefined,
     expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,
     changed: () => send({ changed: true }),
     devicesChanged: () =>

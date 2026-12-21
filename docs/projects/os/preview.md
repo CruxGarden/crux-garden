@@ -94,6 +94,8 @@ If the kernel cannot start, select the previous version in the boot menu. Return
 
 Before trying a new version, close Home and its local service. Keep a private backup of the entire `Home-v1` directory, including both databases, any journal files, the version marker and all subdirectories. Keep each backup separate. A copy made before an update only contains work saved by that date.
 
+On TV builds that have `/var/lib/greetd/.crux-home-profile`, back up this private file alongside the matching library. Keep its owner and permissions intact. If startup fails, check that you restored the matching pair. Do not delete the file to bypass the check. Older builds may lack this protection. Losing the entire TV home also loses the record used to identify the library.
+
 Home with [version 2 storage](../../adr/0105-home-storage.md) can open a complete version 1 library. Once it saves new packed data, a version 1 reader will refuse to open that library. The alpha.39 OS preview predates the Files service.
 
 If you roll back and cannot see your files, preserve the newer profile intact. Never edit `files.version`, combine databases from different copies or overwrite the newer profile. Use a compatible Home build with a separate copy of the complete profile. Check a saved conversation and export a few originals before relying on recovery.

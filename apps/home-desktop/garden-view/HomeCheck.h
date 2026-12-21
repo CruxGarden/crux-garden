@@ -88,13 +88,30 @@ static int checkHomeOwner(const QString &directory, QString &noteId) {
 static int checkHomeService() {
     QTemporaryDir profile;
     if (!profile.isValid()) return 40;
+#if defined(HOME_DEVICE) && defined(Q_OS_UNIX)
+    // This probe is the only task in this process. Give its children a
+    // fresh TV home with the same layout as the installed console.
+    if (qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        !qputenv("HOME",QFile::encodeName(profile.path())) ||
+        !qputenv("CRUX_OS_SESSION","1")) return 40;
+    const auto directory=profile.filePath(".local/share/Crux Garden Home/Home-v1");
+#else
     const auto directory=profile.filePath("Home-v1");
+#endif
     QString noteId;
     const auto created=checkHomeOwner(directory, noteId);
     if (created) return created;
     // The first FileSession and its child are gone. A new owner must read
     // the same note from storage, without a second write or a reused grant.
     if (noteId.isEmpty()) return 46;
+#if defined(HOME_DEVICE) && defined(Q_OS_UNIX)
+    // Moving the library must not let a new owner announce a healthy but
+    // empty installation. Qt can recreate the directory for its lock.
+    const auto saved=profile.filePath("saved");
+    if (!QDir().rename(directory,saved) || checkHomeOwner(directory,noteId)!=42 ||
+        !QDir(directory).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot) ||
+        !QDir().rmdir(directory) || !QDir().rename(saved,directory)) return 49;
+#endif
     const auto reopened=checkHomeOwner(directory, noteId);
     if (!reopened) qInfo() << "Home service reopened the same note after restart";
     return reopened;

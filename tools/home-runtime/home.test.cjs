@@ -387,6 +387,91 @@ test('only the local Files editor can check a draft against its live Note or fol
   );
 });
 
+test('the TV refuses a missing or substituted library across complete owner exits', async (t) => {
+  if (process.platform === 'win32') return t.skip('Linux TV profile');
+  const { spawnSync } = require('node:child_process');
+  const root = fs.mkdtempSync(join(tmpdir(), 'tv-restart-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const directory = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
+  const saved = join(root, 'saved');
+  const pin = join(root, '.crux-home-profile');
+  function boot(expected, folder = directory) {
+    // Qt creates the directory and takes its lock before the owner starts.
+    fs.mkdirSync(folder, { recursive: true });
+    const env = { ...process.env, CRUX_OS_SESSION: '1', HOME: root };
+    delete env.CRUX_HOME_EXPECTED_PROFILE;
+    if (expected) env.CRUX_HOME_EXPECTED_PROFILE = expected;
+    const child = spawnSync(
+      process.execPath,
+      [join(runtime, 'home.cjs'), folder, 'off', 'home', 'device:'],
+      {
+        env,
+        encoding: 'utf8',
+        timeout: 15000,
+        input: '{"navigation":{"v":1,"id":1,"op":"hello"}}\n{"op":"read"}\n',
+      },
+    );
+    assert.ifError(child.error);
+    if (child.status !== 0) {
+      assert.equal(child.status, 1);
+      assert.equal(child.stdout.length, 0);
+      return null;
+    }
+    const packets = child.stdout.trim().split('\n').map(JSON.parse);
+    assert.ok(packets.some((p) => p.navigation?.event === 'ready'));
+    return { identity: packets[0].profile, rows: packets.find((p) => p.rows).rows };
+  }
+  // Simulate an upgrade from an image with no persistent identity yet.
+  fs.mkdirSync(directory, { recursive: true });
+  const first = await startHome(runtime, directory);
+  let note;
+  try {
+    const initial = await first.request({ op: 'read' });
+    const result = await first.request({
+      op: 'create',
+      revision: initial.revision,
+      id: initial.rows[0].id,
+      value: { title: 'Still here', garden: false, description: 'Offline' },
+    });
+    assert.ifError(result.error);
+    note = result.focus;
+  } finally {
+    await first.close();
+  }
+  assert.equal(boot().identity, first.profile);
+  fs.renameSync(directory, saved);
+  assert.equal(boot(), null);
+  assert.deepEqual(fs.readdirSync(directory), []);
+  const different = await startHome(runtime, directory);
+  await different.close();
+  assert.notEqual(different.profile, first.profile);
+  assert.equal(boot(), null);
+  assert.equal(boot(different.profile), null);
+  fs.renameSync(directory, join(root, 'other'));
+  fs.renameSync(saved, directory);
+  assert.equal(fs.readFileSync(pin, 'utf8'), first.profile);
+  assert.equal(fs.statSync(pin).mode & 0o777, 0o600);
+  assert.equal(boot().rows.find((row) => row.id === note).description, 'Offline');
+  assert.equal(boot(undefined, join(root, 'wrong')), null);
+  fs.chmodSync(pin, 0o644);
+  assert.equal(boot(), null);
+  fs.chmodSync(pin, 0o600);
+  fs.writeFileSync(pin, '');
+  assert.equal(boot(), null);
+  assert.equal(fs.statSync(pin).size, 0);
+  fs.writeFileSync(pin, first.profile);
+  fs.linkSync(pin, join(root, 'copy'));
+  assert.equal(boot(), null);
+  fs.unlinkSync(pin);
+  fs.symlinkSync(join(root, 'copy'), pin);
+  assert.equal(boot(), null);
+  fs.unlinkSync(pin);
+  fs.renameSync(directory, join(root, 'parked'));
+  const fresh = boot();
+  assert.notEqual(fresh.identity, first.profile);
+  assert.equal(fs.readFileSync(pin, 'utf8'), fresh.identity);
+});
+
 test('the Qt pipe refuses a changed profile before reporting any browser URL or accepting a command', async (t) => {
   const { spawnSync } = require('node:child_process');
   const root = fs.mkdtempSync(join(tmpdir(), 'home-retry-'));

@@ -97,7 +97,7 @@ async function prepareCache(
     definitions = await readDefinitions();
   }
   const intact = matches(guards);
-  const saved =
+  let saved =
     intact &&
     !!(await db.get(
       "SELECT 1 FROM sqlite_schema WHERE name='home_atlas_progress'",
@@ -109,6 +109,15 @@ async function prepareCache(
       'SELECT nodes,originals FROM home_atlas_cache WHERE id=1 AND owner=?',
       [key],
     ));
+  if (saved) {
+    // A title slice advances exactly one cursor. Trashing the last rows
+    // can legitimately leave it beyond the largest surviving sequence.
+    const cursors = await db.all('SELECT seq FROM home_atlas_progress LIMIT 2');
+    const seq = cursors[0]?.seq;
+    if (cursors.length !== 1 || !Number.isSafeInteger(seq) || seq < 0)
+      saved = undefined;
+    else saved.seq = seq;
+  }
   // Launch can use live membership for the three built-in destinations.
   // Leave even the old tables untouched until a caller needs a projection.
   if (!saved && reuseOnly) return;

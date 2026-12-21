@@ -84,8 +84,8 @@ fi
 echo "Checking $arch Home profile and service restart"
 profile=$(timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -i \
   --entrypoint /usr/bin/python3 "$image" -IB - "$arch" < "$(dirname "$0")/check_profile.py")
-if ! grep -Fxq home-tv-profile-v1 <<< "$profile"; then
-  echo "Home did not verify the console profile location and service restart on $arch" >&2
+if ! grep -Fxq home-tv-profile-v2 <<< "$profile"; then
+  echo "Home did not verify the TV library across service restarts on $arch" >&2
   exit 1
 fi
 

@@ -346,7 +346,7 @@ fi
     def test_wrong_or_absent_tv_profile_result_stops_before_gyro(self):
         self.stub_console_checks()
         for arch in ('amd64', 'arm64'):
-            for report in ('', 'home-tv-profile-v10'):
+            for report in ('', 'home-tv-profile-v1', 'home-tv-profile-v20'):
                 result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                         cwd=self.kit, env={**self.env, 'PROFILE': report, 'PROFILE_STATUS': '0'},
                                         capture_output=True)
@@ -369,7 +369,7 @@ elif [[ " $* " == *" --check-wifi "* ]]; then echo wifi-navigation-v1
 elif [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo local-setup-disabled-v1
 elif [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo local-setup-ready-v1
 elif [[ " $* " == *" --check-readiness "* ]]; then cat >/dev/null; echo home-ready-directory-v1; echo home-tv-upgrade-v1
-elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; echo home-tv-profile-v1; fi
+elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; echo home-tv-profile-v2; fi
 ''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)
         copies = 'gyro-offline-copies-v1'

@@ -244,9 +244,7 @@ async function atlasPages(
       UPDATE atlas_nodes SET fallback=unixepoch(NEW.updated,'subsec')*1000
       WHERE id=NEW.id AND version=0 AND modified IS NULL;
     END`);
-  let through = persistent
-    ? (await db.get('SELECT seq FROM home_atlas_progress')).seq
-    : Infinity;
+  let through = persistent ? (saved?.seq ?? 0) : Infinity;
   let last = persistent
     ? (await db.get('SELECT coalesce(max(seq),0) n FROM atlas_nodes')).n
     : 0;
