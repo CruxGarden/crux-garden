@@ -93,6 +93,8 @@ test('partial and offline files prevent both new folder checks and watched updat
   await f.inspect(/Finish downloading/);
   assert.equal((await f.read()).watch, null);
   fs.unlinkSync(pending);
+  // A leftover "album" would collide with the later "Album" on Linux.
+  fs.rmdirSync(dirname(pending));
   const before = await f.enable();
   for (const [path, message] of [
     ['clip.MOV.partial', /Finish downloading/],
