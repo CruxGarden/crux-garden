@@ -1,0 +1,324 @@
+// End the child at the real SQLite publication boundary. All accounts and
+// bytes are synthetic, and only the parent is allowed to close cleanly.
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { basename, join, resolve } = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { openFiles } = require('./file-owner.cjs');
+const {
+  driveFixture,
+} = require('../../../tools/home-runtime/drive-fixture.cjs');
+const api = resolve(process.env.FILES_API || '../api/build/local-runtime');
+
+async function open(dir, drive) {
+  const owner = await openFiles(
+    api,
+    dir,
+    undefined,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    drive,
+  );
+  const root = (await owner.request({ op: 'read' })).rows[0].id;
+  const send = (op, value, id = root) =>
+    owner.request({
+      op,
+      id,
+      value,
+      revision: owner.currentRevision(),
+      windowed: true,
+      contentOnly: op === 'preview',
+    });
+  return { send, close: owner.close };
+}
+
+async function interrupt(dir, boundary) {
+  const { client, file, pages } = driveFixture();
+  pages.push({
+    files: [
+      file('a', 'River.txt', 'quiet water'),
+      file('b', 'Separate', 'data', 'document'),
+    ],
+  });
+  const read = client.read;
+  client.read = async (path, query) => {
+    const response = await read(path, query);
+    return path.endsWith('/export')
+      ? { ...response, size: 10000001 }
+      : response;
+  };
+  const { send } = await open(dir, client);
+  const plan = await send('inspect', { folder: 'drive' });
+  assert.ifError(plan.error);
+  const job = plan.migration;
+  const paused = await send('migrate', {
+    approve: job.cloud.review,
+    formats: job.cloud.formats,
+    downloadBytes: job.bytes,
+  });
+  assert.ifError(paused.error);
+  assert.equal(paused.migration.cloud.oversized, 1);
+  if (boundary === 'approval') process.exit(76);
+  const proto = require(api).LocalGraphRuntime.prototype;
+  const publish = proto.commitCloudPage;
+  if (boundary === 'stop') {
+    const stop = proto.commitTransfer;
+    proto.commitTransfer = async function (...args) {
+      await stop.apply(this, args);
+      process.exit(76);
+    };
+  }
+  proto.commitCloudPage = async function (...args) {
+    if (boundary === 'before') process.exit(76);
+    if (boundary === 'stop') throw Error('Interrupted before page publication');
+    await publish.apply(this, args);
+    process.exit(76);
+  };
+  const outcome = await send('migrate', {
+    approve: paused.migration.cloud.review,
+    deferExports: 1,
+  });
+  if (boundary === 'stop') {
+    assert.equal(outcome.migration.verified, 1);
+    await send('cancel');
+  }
+  throw Error(outcome.error || 'Missing page commit');
+}
+
+function scenario(t, boundary) {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'cloud-replay-'));
+  let owner;
+  t.after(async () => {
+    await owner?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const child = spawnSync(
+    process.execPath,
+    [__filename, '--interrupt', dir, boundary],
+    { encoding: 'utf8', timeout: 20000 },
+  );
+  assert.equal(child.status, 76, child.stderr || child.stdout);
+  const staging = join(fs.realpathSync(dir), 'staging');
+  const jobs = fs.readdirSync(staging);
+  assert.equal(jobs.length, 1);
+  const stage = join(staging, jobs[0]);
+  const reopen = async (client) => {
+    await owner?.close();
+    owner = await open(dir, client);
+    return owner.send;
+  };
+  return { dir, stage, staging, reopen };
+}
+
+async function original(send) {
+  const rows = (await send('read')).rows.filter((r) =>
+    r.title.startsWith('River ['),
+  );
+  assert.equal(rows.length, 1);
+  const { id } = rows[0];
+  const preview = await send('preview', null, id);
+  assert.ifError(preview.error);
+  assert.equal(preview.text, 'quiet water');
+  return id;
+}
+
+async function checkReceipt(send, stopped) {
+  const result = await send('transferHistory', { index: 0 });
+  assert.equal(result.total, 1);
+  assert.equal(result.receipt.stopped, stopped);
+  assert.equal(result.receipt.verified, 1);
+  assert.equal(result.receipt.verifiedBytes, 11);
+  assert.equal(result.receipt.deferred, stopped ? 0 : 1);
+  assert.equal(result.receipt.unresolved, stopped ? 1 : 0);
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /River|Separate|origin|staging|\.txt|\.docx/,
+  );
+}
+
+if (process.argv[2] === '--interrupt') {
+  interrupt(process.argv[3], process.argv[4]).catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+} else {
+  const { test } = require('node:test');
+
+  test('cold exit after page commit removes private staging offline without replaying a completed import', async (t) => {
+    const { stage, staging, reopen } = scenario(t, 'after');
+    const unknown = join(staging, randomUUID());
+    fs.mkdirSync(unknown);
+    const send = await reopen();
+    assert.equal((await send('read')).migration, null);
+    await checkReceipt(send, false);
+    const id = await original(send);
+    assert.equal(fs.existsSync(stage), false);
+    assert.deepEqual(fs.readdirSync(staging), [basename(unknown)]);
+    const drive = driveFixture();
+    const again = await reopen(drive.client);
+    assert.equal(await original(again), id);
+    const deferred = await again('driveExports', { index: 0 });
+    assert.equal(deferred.total, 1);
+    assert.match(deferred.issue.path, /Separate/);
+    drive.pages.push(drive.delta());
+    assert.ifError((await again('inspect', { folder: 'drive' })).error);
+    assert.equal(
+      drive.requests.find(([p]) => p === '/changes')[1].pageToken,
+      'baseline',
+    );
+    assert.ifError((await again('cancel')).error);
+    assert.deepEqual(drive.reads, []);
+  });
+
+  test('a lost offline Stop reply keeps a single stopped receipt and retires the cached downloads', async (t) => {
+    const { stage, reopen } = scenario(t, 'stop');
+    const send = await reopen();
+    assert.equal((await send('read')).migration, null);
+    await checkReceipt(send, true);
+    assert.equal(fs.existsSync(stage), false);
+    const id = await original(send);
+    const drive = driveFixture();
+    const again = await reopen(drive.client);
+    assert.equal(await original(again), id);
+    await checkReceipt(again, true);
+    assert.equal((await again('driveExports', { index: 0 })).total, 0);
+    drive.pages.push({ files: [drive.file('a', 'River.txt', 'quiet water')] });
+    const fresh = await again('inspect', { folder: 'drive' });
+    assert.ifError(fresh.error);
+    assert.equal(fresh.migration.incoming.unchanged, 1);
+    assert.equal(fresh.migration.count, 0);
+    assert.ok(drive.requests.some(([p]) => p === '/files'));
+    assert.ifError((await again('cancel')).error);
+  });
+
+  test('recovery skips pending IDs and receipts from a different owner', async (t) => {
+    const { dir, stage, reopen } = scenario(t, 'after');
+    const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+    try {
+      const { recoverCloud } = require('./migrate.cjs');
+      const settings = Object.fromEntries(
+        (await db.listSettings()).map(({ key, value }) => [key, value]),
+      );
+      const scope = {
+        homeId: settings['cruxgarden:local:homeId'],
+        authorId: settings['cruxgarden:local:authorId'],
+      };
+      await recoverCloud(db, { ...scope, authorId: randomUUID() }, dir);
+      assert.ok(fs.existsSync(stage));
+      await recoverCloud(db, scope, dir, { job: basename(stage) });
+      assert.ok(fs.existsSync(stage));
+    } finally {
+      await db.close();
+    }
+    await checkReceipt(await reopen(), false);
+    assert.equal(fs.existsSync(stage), false);
+  });
+
+  test('recovery leaves replacement folders and aliases untouched, then retries only the original', async (t) => {
+    const { stage, reopen } = scenario(t, 'after');
+    const moved = stage + '-moved';
+    fs.renameSync(stage, moved);
+    fs.mkdirSync(stage);
+    const marker = join(stage, 'unrelated');
+    fs.writeFileSync(marker, 'preserve');
+    await checkReceipt(await reopen(), false);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'preserve');
+    fs.renameSync(stage, stage + '-replacement');
+    fs.symlinkSync(moved, stage, 'junction');
+    await checkReceipt(await reopen(), false);
+    assert.ok(fs.lstatSync(stage).isSymbolicLink());
+    assert.ok(fs.existsSync(moved));
+    fs.unlinkSync(stage);
+    fs.renameSync(moved, stage);
+    await checkReceipt(await reopen(), false);
+    assert.equal(fs.existsSync(stage), false);
+  });
+
+  test('a busy cache cannot re-open a committed page or block offline startup', async (t) => {
+    const { stage, reopen } = scenario(t, 'after');
+    const remove = fs.rmSync;
+    const failure = t.mock.method(fs, 'rmSync', function (path, ...args) {
+      if (path === stage) throw Object.assign(Error('busy'), { code: 'EBUSY' });
+      return remove(path, ...args);
+    });
+    const send = await reopen();
+    assert.equal((await send('read')).migration, null);
+    await checkReceipt(send, false);
+    const id = await original(send);
+    assert.ok(fs.existsSync(stage));
+    failure.mock.restore();
+    assert.equal(await original(await reopen()), id);
+    assert.equal(fs.existsSync(stage), false);
+  });
+
+  test('cold exit before page commit keeps the verified ID and can stop offline without publishing the deferred export', async (t) => {
+    const { stage, reopen } = scenario(t, 'before');
+    const send = await reopen();
+    const state = await send('read');
+    assert.equal(state.migration.verified, 1);
+    assert.equal(state.migration.cloud.review, undefined);
+    assert.equal((await send('transferHistory', { index: 0 })).total, 0);
+    assert.ok((await send('migrate')).error);
+    assert.ok(fs.existsSync(stage));
+    const id = await original(send);
+    assert.ifError((await send('cancel')).error);
+    assert.equal(fs.existsSync(stage), false);
+    const again = await reopen(driveFixture().client);
+    await checkReceipt(again, true);
+    assert.equal(await original(again), id);
+    assert.equal((await again('driveExports', { index: 0 })).total, 0);
+  });
+
+  for (const boundary of ['approval', 'before']) {
+    test(
+      'cold replay at ' +
+        boundary +
+        ' needs the original Drive and preserves oversized review decisions',
+      async (t) => {
+        const { stage, reopen } = scenario(t, boundary);
+        const other = driveFixture();
+        other.client.identity = 'drive:someone_else:home_root';
+        const refused = await reopen(other.client);
+        const state = await refused('read');
+        assert.equal(state.migration.cloud.review, undefined);
+        assert.deepEqual(state.migration.names, []);
+        assert.ok((await refused('migrate')).error);
+        assert.ok(fs.existsSync(stage));
+        const drive = driveFixture();
+        const send = await reopen(drive.client);
+        const { migration } = await send('read');
+        const id = boundary === 'before' ? await original(send) : undefined;
+        if (!id) {
+          assert.match(migration.cloud.issue.path, /Separate/);
+          assert.ok((await send('migrate')).error);
+          assert.ok(
+            (
+              await send('migrate', {
+                approve: migration.cloud.review,
+                deferExports: 0,
+              })
+            ).error,
+          );
+        }
+        const result = await send(
+          'migrate',
+          id ? undefined : { approve: migration.cloud.review, deferExports: 1 },
+        );
+        assert.ifError(result.error);
+        assert.equal(result.migration, null);
+        await checkReceipt(send, false);
+        assert.equal((await send('driveExports', { index: 0 })).total, 1);
+        const recovered = await original(send);
+        if (id) assert.equal(recovered, id);
+        assert.equal(await original(await reopen()), recovered);
+        assert.equal(fs.existsSync(stage), false);
+        assert.deepEqual(drive.reads, []);
+      },
+    );
+  }
+}

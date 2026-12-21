@@ -27,9 +27,21 @@ The [Dropbox implementation](../../tools/home-runtime/dropbox-page.patch)
 commits path associations, outstanding exports and the cursor in one
 transaction after copy verification. A failed cursor write rolls back
 changes to both indexes.
-A crash after this transaction can leave a job to verify again. Replay uses
-reserved local IDs and treats the committed cursor as success. See
+Before this transaction commits, a crash can leave verified copies and a
+pending job. Resume verifies the original source and reuses reserved local
+IDs. Stop can keep the copies offline. After commit, the receipt and
+retirement of the job are durable together. See
 [Home storage](0105-home-storage.md) for the separate content checkpoint.
+
+**December 20 · Cleanup after commit.** A process exit can leave private
+downloads between the SQLite commit and removal of the temporary folder.
+The owner records the folder's physical identity digest in the private
+part of the receipt. On startup, [Migrate](../../apps/home-desktop/garden-view/migrate.cjs)
+can retry removal for the current owner's last 100 receipts, including
+stopped jobs. Skip pending IDs, unrecognized directories, replaced folders,
+links and older receipts without that identity. A busy folder can wait
+until the next start while its receipt is retained. No provider access is
+needed. Keep verified originals and their SQLite review pages intact.
 
 A document that cannot be downloaded as an original needs an explicit
 decision. Require the owner to approve the precise number of deferred

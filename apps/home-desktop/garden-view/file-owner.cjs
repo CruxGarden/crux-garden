@@ -330,6 +330,7 @@ async function openFiles(
       settings[migration.draftKey],
       pending,
     );
+    await migration.recoverCloud(db, scope, dir, pending);
     let staged = null;
     // A review ID can outlive the session. Keep authorization off the
     // checkpoint and bind it to the client, account and exact review.
@@ -1904,7 +1905,7 @@ async function openFiles(
             await finish?.(complete);
           }
         } else if (msg.op === 'cancel') {
-          if (pending)
+          if (pending) {
             await migration.stop({
               db,
               scope,
@@ -1913,8 +1914,10 @@ async function openFiles(
               store,
               service,
             });
-          if (pending || staged) migration.cleanup(dir, pending || staged);
-          if (staged?.cloud) await db.removeSetting(migration.draftKey);
+            migration.cleanupSettled(dir, pending);
+          } else if (staged?.cloud)
+            await migration.discardDraft(db, dir, staged.job);
+          else if (staged) migration.cleanup(dir, staged);
           pending = staged = null;
         } else if (msg.op === 'migrate') {
           const job = pending || staged;
@@ -1976,7 +1979,6 @@ async function openFiles(
               if (job.cloud.provider === 'onedrive')
                 rule.verified(client, job.cloud.source);
               checkFor(job.cloud)?.reviewed(job.cloud, client);
-              await migration.discardDraft(db, dir, job.job);
               staged = null;
               return answer(root);
             }

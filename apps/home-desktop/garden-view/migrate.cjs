@@ -673,6 +673,7 @@ async function inspect(
       await updates.finish();
       if (remote) {
         stage ??= staging(profile, job);
+        job.cloud.staging = await incoming.identity(stage, true);
         job.cloud.physical = updates.physical;
         // Keep names out of per-entry checkpoints. Hold the immutable
         // outcomes beside the inventory until all new copies verify.
@@ -766,6 +767,53 @@ function staging(dir, job, create = true) {
 function cleanup(dir, job) {
   const stage = staging(dir, job);
   fs.rmSync(stage, { recursive: true, force: true });
+}
+// SQLite settles the page before we can unlink its private downloads.
+// A failed unlink must never turn a committed page back into a paused job.
+function retireCloud(dir, job, identity) {
+  try {
+    const stage = staging(dir, { job }, false);
+    const stat = fs.lstatSync(stage, { bigint: true });
+    if (incoming.statIdentity(stat, true) !== identity) return;
+    fs.rmSync(stage, { recursive: true, force: true });
+  } catch {
+    // Missing, replaced or busy. Only a matching receipt may retry on open.
+  }
+}
+function cleanupSettled(dir, job) {
+  if (job.cloud?.staging) retireCloud(dir, job.job, job.cloud.staging);
+  else cleanup(dir, job);
+}
+async function recoverCloud(db, scope, dir, pending) {
+  const base = path.join(dir, 'staging');
+  // A normal launch has no downloads left. Avoid probing a directory for
+  // every old receipt, and never follow an alias to look for work.
+  try {
+    if (!fs.lstatSync(base).isDirectory()) return;
+    const entries = fs.opendirSync(base, { bufferSize: 1 });
+    try {
+      if (!entries.readSync()) return;
+    } finally {
+      entries.closeSync();
+    }
+  } catch {
+    return;
+  }
+  const exists = await db.get(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_transfer_receipts'",
+  );
+  if (!exists) return;
+  // Never sweep the directory by name. The retained receipt binds the
+  // current owner, job and physical folder without storing a source path.
+  const receipts = await db.all(
+    `SELECT job, CASE WHEN json_valid(report) THEN json_extract(report,'$.origin.staging') END AS identity
+     FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 100`,
+    [activityOwner(scope)],
+  );
+  for (const { job, identity } of receipts) {
+    if (job !== pending?.job && typeof identity === 'string')
+      retireCloud(dir, job, identity);
+  }
 }
 async function readReviewed(job, file) {
   const { root } = job;
@@ -1102,7 +1150,11 @@ function receipt(scope, job, stopped = false, candidates) {
     // Keep the opaque source binding inside the owner, even for an
     // empty page with no imported Crux from which to recover it.
     origin: cloud
-      ? { source: cloud.source, provider: cloud.provider ?? 'dropbox' }
+      ? {
+          source: cloud.source,
+          provider: cloud.provider ?? 'dropbox',
+          staging: cloud.staging,
+        }
       : job.watchSource
         ? { source: job.watchSource, provider: 'folder' }
         : undefined,
@@ -1188,6 +1240,7 @@ async function finishCloud(db, scope, dir, job, checkSession, candidates) {
     ...inventory,
     receipt(scope, job, false, candidates),
   );
+  cleanupSettled(dir, job);
 }
 
 // The frozen Atlas projection cannot authorize parents just created by
@@ -1588,8 +1641,8 @@ async function transfer({
   else {
     await watch?.reviewed(job);
     await settle(db, scope, job, false, candidates);
+    cleanup(dir, job);
   }
-  cleanup(dir, job);
   return true;
 }
 function folderWatch(db, scope, settings) {
@@ -1660,11 +1713,13 @@ module.exports = {
   stop,
   draftKey,
   discardDraft,
+  recoverCloud,
   key,
   total,
   inspect,
   transfer,
   inside,
   cleanup,
+  cleanupSettled,
   folderWatch,
 };

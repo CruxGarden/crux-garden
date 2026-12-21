@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Restart after cloud import.** Home can now remove leftover private downloads offline if a process exits immediately after a completed or stopped import. [Crash tests](apps/home-desktop/garden-view/cloud-recovery.test.cjs) cover oversized Drive approvals and partial transfers. The [hardware journey](#first-hardware-journey) remains open.
+
 **December 20 · Interrupted cloud copies.** [Migrate](docs/adr/0107-home-cloud-review.md#desktop-connections) pauses cached copies when the session ends and protects the final page checkpoint. Verified originals remain available offline. Synthetic coverage only. Keep the [snapshot](#first-hardware-journey) on hold.
 
 **December 20 · Gyro preview privacy.** Turning [Gyro in Files](apps/home-desktop/README.md#gyro-in-files) off closes the current preview and discards an outstanding open request. Search-only access still allows viewing. Keep the [snapshot checks](#first-hardware-journey) open.
@@ -716,6 +718,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Interrupted page publication.** Synthetic process exits passed before and after the page transaction, while waiting for a separate oversized Drive decision and just after Stop. On target hardware, repeat with a large recording, restart offline, verify the same original opens and check that storage is reclaimed. See [recovery rules](docs/adr/0107-home-cloud-review.md#decision).
 
 **Connected import recovery.** Let the grant expire between two copies and again just before completion. Verify the next copy or page waits for the same account and source. Check that Pending exports closes and a late response cannot restore a name. Restart offline, stop the import and open the verified original. Reconnect and confirm the next review skips it. Repeat with a large stream and an oversized Drive document when registrations are available.
 

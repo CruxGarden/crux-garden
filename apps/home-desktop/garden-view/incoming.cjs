@@ -5,7 +5,10 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 
 async function identity(path, directory = false) {
-  const s = await fs.lstat(path, { bigint: true });
+  return statIdentity(await fs.lstat(path, { bigint: true }), directory);
+}
+
+function statIdentity(s, directory) {
   if (
     !(directory ? s.isDirectory() : s.isFile()) ||
     s.ino === 0n ||
@@ -523,4 +526,12 @@ function watcher(db, scope, settings, scan) {
   };
 }
 
-module.exports = { snapshot, buildKnown, identity, review, recheck, watcher };
+module.exports = {
+  snapshot,
+  buildKnown,
+  identity,
+  statIdentity,
+  review,
+  recheck,
+  watcher,
+};
