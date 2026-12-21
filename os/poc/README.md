@@ -79,6 +79,8 @@ An isolated Home build with both client IDs empty can exercise [downloaded folde
 
 ## Qualify the document reader
 
+The [text check](../../apps/home-desktop/tests/TextReaderCheck.inc) in `--check-document-reader` imports [small generated packages](../../tools/home-runtime/reader-samples.mjs) for Word, Excel, PowerPoint and the three OpenDocument formats, plus text, code and a damaged Word file. It removes the sources before checking the displayed text, remote scrolling, Back, Escape and clearing the reader on a simulated shelf change. Both image checks require all nine results in `text-readers`. Repeat with documents from an actual export on each target. These samples cover text extraction only.
+
 Fedora Home uses the system poppler-utils package for PDF and the Qt image formats plugin for WebP. Run the installed gyro executable with `--check-home-navigation --check-document-reader --ai-off --silent` in an isolated test session on each target architecture. The check imports a generated two-page PDF, removes the source, changes pages and scale, then returns to Files. Repeat with the remote and an offline test folder containing [common documents](../../apps/home-desktop/README.md#reading-imported-documents) and photos. Check the selection after Back, rejection of unreadable samples and export of the unchanged original. Use an ordinary session without extra privileges. Test x86_64 natively because the translated Rosetta process exceeded the PDF worker address-space limit.
 
 ## Qualify USB imports

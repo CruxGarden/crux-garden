@@ -352,6 +352,19 @@ async function atlasPages(
       [id, shell.filesRoot, homeId, authorId, homeId, shell.filesRoot],
     ));
   }
+  // A saved version belongs to a note through Growth. Never substitute a
+  // cached parent or an ordinary folder link for that live relationship.
+  async function visibleVersion(id) {
+    const edge = await db.get(
+      `SELECT n.parent FROM atlas_nodes n
+        JOIN dimensions d ON d.source_id=n.parent AND d.target_id=n.id
+        JOIN cruxes c ON c.id=n.id
+        WHERE n.id=? AND n.version=1 AND d.type='growth' AND d.deleted IS NULL
+          AND d.home_id=? AND c.kind='snapshot' AND c.deleted IS NULL AND c.home_id=? AND c.author_id=?`,
+      [id, homeId, homeId, authorId],
+    );
+    return !!edge && visibleOriginal(edge.parent);
+  }
   // A local address confers no rights. A supplied context must still be
   // the item's actual parent. Never use branch()'s missing-focus fallback.
   async function resolveAddress(address) {
@@ -1374,6 +1387,7 @@ async function atlasPages(
     resolveAddress,
     visible,
     visibleOriginal,
+    visibleVersion,
     // Verify exact identities against live ownership, placement and the Atlas
     // projection. In particular, two copies can have identical display names.
     async verifyFiles({ ids, names, parent, garden, trashed, labels, star }) {

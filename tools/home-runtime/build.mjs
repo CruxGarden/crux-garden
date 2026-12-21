@@ -1,5 +1,6 @@
 // Built once on the source runner. CMake installs the target's native addon.
 import { build } from 'esbuild';
+import { writeReaderSamples } from './reader-samples.mjs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -24,6 +25,7 @@ const provenance = readJson(join(api, 'provenance.json'));
 if (provenance.sourceRevision !== '849c39af01b04428a0acd228a2161b18a749ded5')
   throw Error('Unexpected local API revision');
 mkdirSync(web, { recursive: true });
+await writeReaderSamples(kit);
 cpSync(join(api, 'provenance.json'), join(out, 'provenance.json'));
 const common = {
   platform: 'node',

@@ -445,6 +445,8 @@ After Migrate copies an original, select it in **Files** and choose **Open**. Re
 - **Word, Excel and PowerPoint** (.docx, .xlsx, .pptx) and **OpenDocument** (.odt, .ods, .odp). The preview extracts readable text and saved cell values. Layout, images, charts and recalculation are outside its scope. Old .doc, .xls and .ppt files need another reader. The limit is 8 MiB per package with additional limits on expanded content. Long previews are marked as shortened.
 - **Plain text, Markdown, CSV and source code.** Read UTF-8 files up to 128 KiB as plain text.
 
+In a text preview in Files or Gyro, use **Up** and **Down** to scroll. A keyboard also supports **Page Up**, **Page Down**, **Home** and **End**. **Back** or **Escape** closes the preview, including an error message. Each file opens at the top. If the shelf changes while you read, reopen the file to check access again.
+
 For a cloud-native document, first export a supported file such as PDF or DOCX. A shortcut alone contains no document to preview.
 
 ### Opening media

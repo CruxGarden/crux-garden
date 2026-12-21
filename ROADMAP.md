@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Documents.** Files and Gyro now share [remote scrolling and Back](apps/home-desktop/README.md#reading-imported-documents). Installed Mac builds passed the offline text checks. Both Fedora image checks now require those results. No new installer has been made.
+
 **December 21 · Offline video.** Mac device and desktop Home now pass an [installed playback check](os/poc/README.md#check-the-installed-runtime) with generated WebM and MP4. Back closes the reader and returns to the selected file. Fedora and TV playback remain open.
 
 **December 21 · Sign-in privacy.** Leaving a OneDrive sign-in now stops it. [Installed TV checks on Mac](apps/home-desktop/README.md#check-tv-sign-in-offline) passed with simulated Microsoft and Dropbox responses. Real sign-in and the [Fedora hardware checks](#first-hardware-journey) remain open.
@@ -750,6 +752,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Reading imported documents.** On each target, open the [document samples](os/poc/README.md#qualify-the-document-reader) offline. Confirm Up, Down and Back on the remote, including a damaged file. Open a second file and check that it starts at the top without the previous text. Remove access from a second client while a file is open. The reader should close and any pending reply must stay private. Repeat from Gyro and confirm the same conversation remains open.
 
 **Video after import.** Both builders must verify VP9 WebM through the [actual player](apps/home-desktop/navigation/MediaCheck.h) after source removal. Check phone videos separately on the target. Try H.264 MP4 with sound, test a file where only audio plays, then press Back during playback. Confirm the same file stays selected and the temporary copy disappears. Test export of a movie above the [128 MiB preview limit](apps/home-desktop/README.md#opening-media). The Fedora image still excludes OpenH264.
 

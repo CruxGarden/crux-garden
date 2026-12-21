@@ -33,6 +33,8 @@ python3 -IB -c '
 import json, sys
 report = json.loads(sys.stdin.read().splitlines()[-1])
 if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.wav", "Current.webm"]
+        or report.get("text-readers") != ["Field.docx", "Damaged.docx", "Notes.txt", "Light.js",
+                                          "Water.xlsx", "Sky.pptx", "Sprout.odt", "Sprout.ods", "Sprout.odp"]
         or report.get("offline-atlas-recovery") != 7
         or report.get("offline-receipt-recovery") is not True
         or report.get("interrupted-export-recovery") is not True

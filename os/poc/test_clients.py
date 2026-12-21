@@ -16,6 +16,8 @@ MICROSOFT = 'abcd1234-5678-90AB-cdef-1234567890ab'
 MEDIA_REPORT = {
     'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav', 'Current.webm'],
     'document-reader': True,
+    'text-readers': ['Field.docx', 'Damaged.docx', 'Notes.txt', 'Light.js',
+                     'Water.xlsx', 'Sky.pptx', 'Sprout.odt', 'Sprout.ods', 'Sprout.odp'],
     'resume-check': True,
     'offline-atlas-recovery': 7,
     'offline-receipt-recovery': True,
@@ -163,6 +165,7 @@ fi
     def test_incomplete_report_stops_before_startup(self):
         timeout = self.kit / 'timeout'
         for changes in [
+            {'text-readers': MEDIA_REPORT['text-readers'][:-1]},
             {'media-reader': ['Pool.png', 'Pool.jpg', 'River.wav', 'Current.webm']},
             {'media-reader': ['Pool.png', 'Pool.jpg', 'Pool.webp', 'River.wav']},
             {'offline-atlas-recovery': 6},

@@ -1226,6 +1226,12 @@ Rectangle {
         closePolicy:C.Popup.NoAutoClose
         background:Rectangle { color:win.sw[1] }
         contentItem:Item {
+            focus:true
+            Keys.onPressed:event=>{
+                if (event.key!==Qt.Key_Back && event.key!==Qt.Key_Escape) return
+                event.accepted=true
+                if (!event.isAutoRepeat) win.showCrux(false)
+            }
             Artwork { visible:!mediaReader.active; anchors.fill:parent; corner:0 }
             Rectangle {
                 anchors.fill:parent
@@ -1258,23 +1264,17 @@ Rectangle {
                     onBackRequested:win.showCrux(false)
                 }
             }
-            C.ScrollView {
+            HomeText {
                 id:noteReader
                 visible:fileMode && files.previewText!==null
                 x:Math.max(14,(parent.width-width)/2); y:82
-                width:Math.min(790,parent.width-28);height:parent.height-y-25
-                padding:22; clip:true;contentWidth:availableWidth
+                width:Math.min(790,parent.width-28); height:parent.height-y-25
                 background:Panel {}
-                Column {
-                    width:noteReader.availableWidth;spacing:16
-                    Label { width:parent.width; text:win.rows[win.current].title; textFormat:Text.PlainText; font.pixelSize:win.mood.type.titleSize; wrapMode:Text.Wrap }
-                    C.TextArea {
-                        width:parent.width;readOnly:true;selectByMouse:true
-                        color:win.mood.ink; font.family:win.mood.family; font.pixelSize:18
-                        background:null; padding:0; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap
-                        text:files.previewText??""
-                    }
-                }
+                title:visible ? win.rows[win.current]?.title ?? "" : ""
+                titleSize:win.mood.type.titleSize
+                family:win.mood.family; ink:win.mood.ink; textSize:18
+                text:files.previewText??""
+                onBackRequested:win.showCrux(false)
             }
             Column {
                 visible:!noteReader.visible && !mediaReader.active

@@ -624,6 +624,7 @@ Item {
     Connections {
         target: fileSession
         function onChatReply(packet) { chat.receive(packet) }
+        function onChanged() { chat.dismissFiles() }
         function onGyroFilesRevoked() { chat.dismissFiles() }
         function onFailed() {
             if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
@@ -1002,14 +1003,14 @@ Item {
         enter:RouteTransition { entering:true; instant:systemStill }
         exit:RouteTransition { entering:false; instant:systemStill }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
-        onAboutToHide:if(chat.fileOperation) chat.clearResults()
-        onClosed:{
+        onAboutToHide:{
             chat.clearResults()
             query.clear()
         }
+
         contentItem:Item {
             Column {
-                visible:!chat.reader
+                visible:!chat.reader && !search.exit.running
                 width:parent.width; spacing:10
                 Text {
                     text:"Find in Files"; color:chat.host.ink
@@ -1077,7 +1078,7 @@ Item {
             }
             Choice {
                 anchors.bottom:parent.bottom; anchors.horizontalCenter:parent.horizontalCenter
-                visible:!chat.reader; width:156; text:chat.busy ? "Cancel" : "Back to Gyro"
+                visible:!chat.reader && !search.exit.running; width:156; text:chat.busy ? "Cancel" : "Back to Gyro"
                 onClicked:search.close()
             }
             Loader {
@@ -1116,16 +1117,12 @@ Item {
                     textFormat:Text.PlainText; verticalAlignment:Text.AlignVCenter
                     font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
                 }
-                C.ScrollView {
+                HomeText {
                     x:24; y:80; width:parent.width-48; height:parent.height-y-24
-                    clip:true; contentWidth:availableWidth
-                    C.TextArea {
-                        text:chat.reader?.text || ""; textFormat:TextEdit.PlainText
-                        color:chat.host.ink; readOnly:true; selectByMouse:true; wrapMode:TextEdit.Wrap
-                        font.family:outfitFamily; font.pixelSize:chat.host.sky.chatText
-                        background:Rectangle {color:chat.host.finishColors.inset; radius:chat.host.sky.displayRadius}
-                        padding:22
-                    }
+                    text:chat.reader?.text || ""
+                    ink:chat.host.ink; family:outfitFamily; textSize:chat.host.sky.chatText
+                    background:Rectangle {color:chat.host.finishColors.inset; radius:chat.host.sky.displayRadius}
+                    onBackRequested:search.close()
                 }
             }
         }

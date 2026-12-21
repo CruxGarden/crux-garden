@@ -79,6 +79,10 @@ if(EXISTS "${KIT}/runtime/home.cjs")
   target_link_libraries(crux-home PRIVATE Qt6::Network)
   set(HOME_GARDEN_VIEW ON)
   target_compile_definitions(crux-home PRIVATE HOME_SERVICE=1)
+  set(samples "${KIT}/apps/home-desktop/tests/reader-samples")
+  qt_add_resources(crux-home reader_checks PREFIX "/reader-check" BASE "${samples}" FILES
+    "${samples}/Field.docx" "${samples}/Water.xlsx" "${samples}/Sky.pptx"
+    "${samples}/Sprout.odt" "${samples}/Sprout.ods" "${samples}/Sprout.odp")
 elseif(HOME_SERVICE)
   message(FATAL_ERROR "Generate the Home source kit with --home-service")
 endif()
@@ -135,7 +139,7 @@ if(HOME_GARDEN_VIEW)
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
     FILES "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
-          "${view}/GyroChat.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
+          "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
 endif()

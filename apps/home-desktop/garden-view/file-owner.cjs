@@ -1517,7 +1517,7 @@ async function openFiles(
           const atlas = await projection();
           requireOk(msg.revision === revision && (await atlas.visible(msg.id)));
           const row = await db.get(
-            'SELECT title,meta FROM cruxes WHERE id=? AND deleted IS NULL AND author_id=? AND home_id=?',
+            'SELECT title,meta,kind FROM cruxes WHERE id=? AND deleted IS NULL AND author_id=? AND home_id=?',
             [msg.id, scope.authorId, scope.homeId],
           );
           const info = JSON.parse(row?.meta || '{}').files;
@@ -1583,10 +1583,22 @@ async function openFiles(
           }
           if (info.file === 'original' && info.size > maxPreviewBytes)
             return { revision, focus: msg.id, contentOnly: true, text: null };
+          const visible =
+            row.kind === 'snapshot'
+              ? atlas.visibleVersion
+              : atlas.visibleOriginal;
+          requireOk(await visible(msg.id));
           const expected = await db.fileContentHead(msg.id);
           const saved = await db.readFileContent(
             { cruxId: msg.id, path: info.file, expected },
             store,
+          );
+          const current = await db.fileContentHead(msg.id);
+          requireOk(
+            expected.root === current.root &&
+              expected.revision === current.revision &&
+              (await visible(msg.id)) &&
+              msg.revision === revision,
           );
           return {
             revision,
@@ -2474,8 +2486,13 @@ async function openFiles(
             detail.size >= 0 &&
             detail.size <= maxPreviewBytes)
         ) {
+          const visible = detail.version
+            ? atlas.visibleVersion
+            : atlas.visibleOriginal;
+          if (!(await visible(cruxId))) return unavailable();
+          let expected;
           try {
-            const expected = await db.fileContentHead(cruxId);
+            expected = await db.fileContentHead(cruxId);
             const saved = await db.readFileContent(
               { cruxId, expected, path: note ? 'note.txt' : 'original' },
               store.preview,
@@ -2491,6 +2508,16 @@ async function openFiles(
           } catch {
             detail.unreadable = true;
           }
+          const current = await db.fileContentHead(cruxId);
+          if (
+            !expected ||
+            !current ||
+            current.root !== expected.root ||
+            current.revision !== expected.revision ||
+            !(await visible(cruxId)) ||
+            packet.revision !== revision
+          )
+            return unavailable();
         }
         return reply({ revision, detail });
       }

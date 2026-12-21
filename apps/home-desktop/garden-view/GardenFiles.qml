@@ -923,7 +923,7 @@ Item {
     Connections {
         target:host.navigator?null:fileSession
         function onChanged(){
-            if (host.expanded && (ui.previewMedia || ui.command==="preview")) host.showCrux(false)
+            if (host.expanded && (ui.previewText!==null || ui.previewMedia || ui.command==="preview")) host.showCrux(false)
             ui.externalChange=true
             ui.clearCloudDetails()
             if (ui.recoverySlot>=0 && !ui.submittingNote) {
@@ -1121,11 +1121,15 @@ Item {
             }
             if (ui.command==="gyro") { ui.showShortcut(reply); return }
             if (ui.command==="preview" && reply.contentOnly) {
-                if (reply.error) {
-                    if (host.expanded) ui.previewText=reply.error
+                if (!host.expanded || ui.externalChange || reply.revision!==ui.revision) {
+                    ui.clearReader()
                     return
                 }
-                if (reply.revision===ui.revision && reply.focus===host.currentId && host.expanded && !ui.externalChange) {
+                if (reply.error) {
+                    ui.previewText=reply.error
+                    return
+                }
+                if (reply.focus===host.currentId) {
                     ui.previewText=reply.text ?? null
                     ui.previewMedia=reply.media ?? null
                 } else ui.clearReader()

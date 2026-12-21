@@ -592,8 +592,14 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!press("gyroFileOpen0") || !finished() ||
             local.property("reader").property("text").toString()!="The first buds opened before dawn.") return 229;
         capture("GyroReader.png",65);
-        if (!press("gyroReaderBack") || !wait([&]{return !chat->property("choosing").toBool();}) ||
-            !local.property("reader").isNull() || !window->property("engaged").toBool() ||
+#ifdef HOME_DEVICE
+        if (options.contains("--check-stopped-import")) emit files.changed();
+        else remoteKey(Qt::Key_Back);
+#else
+        if (!press("gyroReaderBack")) return 230;
+#endif
+        if (!local.property("reader").isNull() || !wait([&]{return !chat->property("choosing").toBool();}) ||
+            !window->property("engaged").toBool() ||
             window->property("focusReply")!=followUp || window->property("filesOpen").toBool()) return 230;
         qInfo() << "Local Files search, selected note, Back to the same Gyro conversation passed";
         QTemporaryDir photos;
@@ -2217,6 +2223,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             pane->property("currentId").toString()!=fileId || token.isEmpty() ||
             files.documentPage(token,1,1200)) return 255;
         observed.insert("document-reader",true);
+#include "../tests/TextReaderCheck.inc"
     }
     if (QCoreApplication::arguments().contains("--check-media-reader")) {
         QTemporaryDir sources;
@@ -2291,17 +2298,19 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 if (!wait([&]{return !view.property("filesOpen").toBool();})) return 248;
             }
             observed.insert("offline-atlas-recovery",exports.size());
-            // Rebind the receipt helpers to the new Files controller. The
-            // reader probes above may have added two newer local receipts.
+            // Rebind to the new controller. Each reader batch can add a
+            // newer receipt, so follow the available history in Files.
             if (!call("openFiles",{""})) return 249;
             pane=window->findChild<QObject *>("homeFiles");
             manager=pane?pane->findChild<QObject *>("fileManager"):nullptr;
             if (!manager || !wait(idle)) return 249;
             ui=engine.newQObject(manager);
-            for (int i=0;i<=2;++i) {
+            int receipts=1;
+            for (int i=0;i<receipts;++i) {
                 ui.property("showTransfer").callWithInstance(ui,{i});
                 if (!wait([&]{return readyDialog() && receipt().isObject() &&
                     ui.property("activity").property("index").toInt()==i;})) return 249;
+                if (i==0) receipts=ui.property("activity").property("total").toInt();
                 if (receipt().property("source").toString()=="Split export") break;
             }
             if (QJsonObject::fromVariantMap(receipt().toVariant().toMap())!=splitReceipt) return 249;

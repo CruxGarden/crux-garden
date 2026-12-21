@@ -586,6 +586,10 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
       .text,
     'One',
   );
+  const preview = async () =>
+    (await send('atlasPreview', { cruxId: snapshotId, revision }, again.home))
+      .result;
+  assert.equal((await preview()).detail.text, 'One');
   assert.equal(
     (
       await send(
@@ -596,6 +600,18 @@ test('Home is a Garden with durable destinations, Gates, Grafts and marked Growt
     ).result.status,
     'unavailable',
   );
+  // Losing the live Growth link invalidates even a cached version node.
+  const proto = require(process.env.HOME_RUNTIME).LocalGraphRuntime.prototype;
+  const read = proto.readFileContent;
+  t.mock.method(proto, 'readFileContent', async function (...args) {
+    const saved = await read.apply(this, args);
+    await this.run(
+      "UPDATE dimensions SET deleted=updated WHERE target_id=? AND type='growth'",
+      [snapshotId],
+    );
+    return saved;
+  });
+  assert.equal((await preview()).status, 'unavailable');
 });
 
 test('native and web writes respect installation-owned Crux identities', async (t) => {
