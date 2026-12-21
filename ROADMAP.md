@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · First boot on a direct disk.** [Administrator setup](os/poc/README.md#check-first-boot-on-a-direct-disk) now checks whether the password was already saved before asking again. Home waits for setup to succeed. Simulated interruptions passed. Both architectures still need a full boot test.
+
 **December 21 · Recovering after a power cut.** The [updater](os/poc/README.md#check-update-recovery) now frees space left by interrupted layer downloads before retrying. The [TV launcher](os/poc/README.md#check-the-tv-profile) refuses to open a library in a public home directory. Both changes need a real Fedora upgrade test before release.
 
 **December 21 · Update readiness.** The [TV profile check](os/poc/README.md#check-the-tv-profile) now uses the installed launcher. Publication checks the target package list and applies the same limits as the updater. A short updater lock conflict no longer skips confirmation. These changes still need a full Fedora installation, upgrade and rollback on both architectures.
@@ -782,6 +784,10 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Administrator setup.** Test the [direct disk](os/poc/README.md#check-first-boot-on-a-direct-disk) before and after saving the first password. Check the same account survives. A failed setup must keep the TV session closed. Separately check that installation from USB skips this prompt and uses the administrator chosen in the installer.
+
+**Damaged model and limited space.** A broken installed model can leave too little room for a replacement. Reproduce with tiny generated files and simulated storage limits. Keep the verified model and all user files intact. Any removal of a damaged copy needs explicit consent and a fresh check of the file and its contents. A new download needs separate approval.
 
 **Interrupted OS download.** Interrupt a large layer in a disposable VM with limited free space. Reboot, check for updates and retry. Verify that only unfinished layers need downloading again and that the updater still requires 6 GiB free. Check the original TV files after reboot and after rollback. Record this separately from interrupting an install after staging has begun.
 

@@ -2,11 +2,56 @@
 # Only the blank direct-write image carries the crux.owner kernel argument.
 set -euo pipefail
 umask 077
-install -d -m 700 /var/lib/crux-os
-if ! id owner >/dev/null 2>&1; then
+export LC_ALL=C
+state=/var/lib/crux-os
+pending=$state/owner-pending
+done_file=$state/owner-created
+install -d -m 700 "$state"
+stop_setup() {
+    echo 'Cannot confirm local administrator setup. Check the owner account and available space before retrying.' >&2
+    exit 1
+}
+[[ ! -L "$pending" && ! -L "$done_file" ]] || stop_setup
+if [[ -f "$done_file" ]]; then exit 0; fi
+
+# Only an account created here may resume the first password prompt.
+if ! uid=$(id -u owner 2>/dev/null); then
+    [[ ! -e "$pending" ]] || stop_setup
     useradd -m -G wheel owner
+    uid=$(id -u owner)
+    printf '%s\n' "$uid" > "$pending"
+    sync -f "$state"
 fi
-clear || true
-printf '\n  Crux Garden OS\n\n  Choose a local password for the administrator named owner.\n  Type it twice. The screen stays blank while you type.\n\n'
-until passwd owner; do sleep 1; done
-touch /var/lib/crux-os/owner-created
+[[ "$uid" =~ ^[1-9][0-9]*$ ]] || stop_setup
+if [[ -e "$pending" ]]; then
+    [[ -f "$pending" && $(<"$pending") == "$uid" ]] || stop_setup
+fi
+
+# passwd can commit before either its process or this service exits. Check
+# the public status on every attempt, even after an apparent failure.
+changed=false
+while :; do
+    [[ $(id -u owner) == "$uid" ]] || stop_setup
+    membership=$(id -nG owner) || stop_setup
+    [[ " $membership " == *" wheel "* ]] || stop_setup
+    report=$(passwd -S owner) || stop_setup
+    read -r account status _ <<< "$report"
+    [[ "$account" == owner ]] || stop_setup
+    case "$status" in
+        P|PS) break ;;
+        L|LK) [[ -f "$pending" && "$changed" == false ]] || stop_setup ;;
+        *) stop_setup ;;
+    esac
+    clear || true
+    printf '\n  Crux Garden OS\n\n  Choose a local password for the administrator named owner.\n  Type it twice. The screen stays blank while you type.\n\n'
+    if passwd owner; then changed=true; else sleep 1; fi
+done
+
+# The account database and /var can be on different filesystems.
+sync -f /etc
+if [[ -f "$pending" ]]; then
+    mv -T "$pending" "$done_file"
+else
+    touch "$done_file"
+fi
+sync -f "$state"

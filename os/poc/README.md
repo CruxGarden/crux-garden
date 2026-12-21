@@ -62,6 +62,14 @@ The [device test](../../apps/home-desktop/tests/DuplicateReaderCheck.inc) starts
 
 The same run must report `gyro-offline-topic-v1`. The first Home process restores and renames a generated conversation, then exits. The runner waits for the service lock to clear and moves only the disposable profile to the second process. With the model unavailable, Right opens [Saved chats](../../apps/home-desktop/README.md#recover-a-conversation). Select must recover the original identity, revision, name and four messages. Back must clear the messages and then the titles. Any model request during recovery fails the check. This exercises a complete application restart within one container. Reboot the actual OS separately.
 
+### Check first boot on a direct disk
+
+Only direct disks carry `crux.owner`. The [setup service](update/crux-owner.service) must finish successfully before the TV session starts. The interactive USB installer still creates its own administrator. In both builds [check](check) compares the installed setup and update programs, units, public key and release number with the source kit.
+
+Use a disposable VM on each architecture. Interrupt the first password prompt, reboot and confirm you can finish setup for the same account. Interrupt it again after the password is saved but before setup records completion. On the next boot there should be no password prompt. Verify the original password still works on the owner console. Repeat with a normal reboot. The [offline tests](test_owner.py) simulate these interruptions without touching system accounts.
+
+If the account cannot be identified or its status is unclear, setup stops. Inspect the log for `crux-owner.service` from a maintenance environment. Keep the account and the files in `/var/lib/crux-os` intact. A cut during account creation itself can leave an unrecognized locked account that needs manual recovery.
+
 ### Check the TV profile
 
 The launcher checks for mode `0700` before opening the TV account's home. If an upgrade leaves it readable by other users, inspect the boot log and the installed directory rules. The launcher will leave the directory and saved files untouched.
