@@ -451,7 +451,9 @@ The installed Qt backend, codec and file headers determine what opens. The nativ
 ### Gyro in Files
 
 Choose **••• → Gyro in Files** in the Files toolbar. **Off** disables
-Gyro shortcuts. **Search only** lets you open Files and show a search.
+Gyro shortcuts, closes Gyro’s file preview and cancels pending opens.
+The conversation stays open. After restoring access, search again to open
+a file. **Search only** permits searches and read-only previews.
 **Search and drafts** also opens a form for a new note or Garden. This is
 the default for the single-owner preview. Review the title and contents,
 then choose **Create** to save at the root. Cancel discards the draft.

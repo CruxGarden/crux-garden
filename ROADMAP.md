@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Gyro preview privacy.** Turning [Gyro in Files](apps/home-desktop/README.md#gyro-in-files) off closes the current preview and discards an outstanding open request. Search-only access still allows viewing. Keep the [snapshot checks](#first-hardware-journey) open.
+
 **December 20 · Offline playback and queued imports.** [Home](apps/home-desktop/README.md#opening-media) adds Ogg audio and remote seek controls. A competing manual review no longer strands an automatic addition. The [hardware journey](#first-hardware-journey) still requires real device and provider checks. Keep the snapshot on hold.
 
 **December 20 · Shared-screen consent.** [Gyro on a device](apps/home-desktop/README.md#connect-gyro-to-openai) clears a project connection after five minutes of inactivity, on AI Off or on a terminal provider refusal. The remote can choose between a new turn and sharing recent history. Stop drops queued text. Private recovery still requires fresh consent to send a saved conversation. Real accounts, hardware and the next OS snapshot remain on hold.
@@ -712,6 +714,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Reader privacy check.** Open an imported photo or song in Gyro. Change Files access to Search only and confirm the preview stays available. Turn it off and verify the reader closes, playback stops, the temporary copy is retired and the topic stays open. Repeat while the item is opening. Re-enable access and require a new lookup. Check actual audio output and TV input on hardware.
 
 **Offline playback check.** With the source removed, restart Home and open the same original through Atlas, Files and Gyro. Check seek, pause and resume with OK on the timeline, Back after decoder failure and opening a second item. Fourteen generated originals passed byte checks in a disposable macOS profile. Qt's FFmpeg backend opened the recovered copies, including Ogg Vorbis and Opus. Repeat on the Fedora build with actual audio output and the TV remote. Leave the 128 MiB playback limit in place.
 

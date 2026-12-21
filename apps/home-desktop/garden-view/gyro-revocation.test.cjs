@@ -93,6 +93,42 @@ async function fixture(t) {
   };
 }
 
+test('restoring search does not reactivate a private file choice', async (t) => {
+  const s = await fixture(t);
+  const search = { op: 'findFiles', query: 'Iris', confirm: true };
+  const open = async () => {
+    const { choices } = await s.chat.handle(search);
+    return { op: 'openFile', token: choices[0].token, confirm: true };
+  };
+  const stale = await open();
+  await s.access('off');
+  await s.access('search');
+  assert.ok((await s.chat.handle(stale)).error);
+  assert.equal(
+    (await s.chat.handle(await open())).reader.text,
+    'Private original.',
+  );
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
+test('restoring drafts requires a new file change review', async (t) => {
+  const s = await fixture(t);
+  const plan = { op: 'proposeAction', text: 'Rename "Iris.txt" to "Dawn.txt"' };
+  const { proposal } = await s.chat.handle(plan);
+  assert.ok(proposal?.token);
+  await s.access('search');
+  await s.access('drafts');
+  const result = await s.chat.handle({
+    op: 'confirmAction',
+    token: proposal.token,
+    confirm: true,
+  });
+  assert.ok(result.error);
+  assert.ok((await s.read()).rows.some((row) => row.title === 'Iris.txt'));
+  assert.ok((await s.chat.handle(plan)).proposal?.token);
+  assert.equal(s.streamChat.mock.callCount(), 0);
+});
+
 test('revoking Files drafts aborts preflight for single, preview and page even after re-enabling', async (t) => {
   const s = await fixture(t);
   let sent = 0;

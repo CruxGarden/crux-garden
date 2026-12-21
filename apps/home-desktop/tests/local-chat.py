@@ -141,10 +141,10 @@ if __name__ == '__main__':
                 raise RuntimeError('Unexpected number of chat turns')
             if server.plans != int(args.actions):
                 raise RuntimeError('Unexpected number of local planning requests')
-            # Count even requests rejected by the fixture. Navigation and
-            # recovery after the two chat turns and one plan must stay local.
-            if args.actions and server.attempts != 3:
-                raise RuntimeError('Unexpected provider request during a Gyro action')
+            # Count rejected requests too. File previews, changes of access,
+            # private navigation and recovery must not reach the model.
+            if not args.review_import and not args.reply_files and server.attempts != 2 + int(args.actions):
+                raise RuntimeError('Unexpected provider request during a local Files operation')
             if server.names:
                 raise RuntimeError('Unexpected number of filename requests')
         finally:

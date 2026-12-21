@@ -290,7 +290,13 @@ public:
             }
         });
         connect(this,&FileSession::browserChanged,this,&FileSession::draftsChanged);
-        connect(this,&FileSession::failed,this,[this]{ reviewing=-1; setBuilding(false); setModelConnected(false); });
+        connect(this,&FileSession::failed,this,[this]{
+            reviewing=-1;
+            setBuilding(false);
+            setModelConnected(false);
+            releaseChatMedia();
+            releaseMedia();
+        });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
         connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
@@ -588,7 +594,9 @@ public:
         }
         const auto bytes=QJsonDocument(QJsonObject{{"chat", QJsonObject::fromVariantMap(packet)}})
                              .toJson(QJsonDocument::Compact)+'\n';
-        return child.write(bytes)==bytes.size();
+        const bool sent=child.write(bytes)==bytes.size();
+        if (!sent && op=="openFile") releaseChatMedia();
+        return sent;
     }
     Q_INVOKABLE int countShelf(QString query, QString revision) {
         if (child.state()==QProcess::NotRunning) return 0;
@@ -639,6 +647,12 @@ public:
             pending=true;
             if(op=="checkCopies") migrationRevision=request.value("revision").toString();
         }
+        // Invalidate the reader as soon as the owner is asked to revoke
+        // access. Its earlier open reply may already be waiting in the pipe.
+        if (op=="gyroAccess" && request.value("value").toString()=="off") {
+            emit gyroFilesRevoked();
+            releaseChatMedia();
+        }
         return true;
     }
     // One-way control. The original transfer or verification request still owns the only reply.
@@ -649,6 +663,7 @@ public:
         return child.write(data)==data.size();
     }
 signals:
+    void gyroFilesRevoked();
     void documentReady(QString token,int page,QVariantMap result);
     void usbChanged();
 #ifdef HOME_GARDEN_TRIAL

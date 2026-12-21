@@ -417,7 +417,7 @@ Item {
         clearOutputs()
         clearLocalSetup()
         requestedFiles=false
-        search.close()
+        dismissFiles()
         review.close()
         paint.stop()
         pending=0
@@ -604,6 +604,7 @@ Item {
     Connections {
         target: fileSession
         function onChatReply(packet) { chat.receive(packet) }
+        function onGyroFilesRevoked() { chat.dismissFiles() }
         function onFailed() {
             if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
                 chat.reset()
@@ -683,6 +684,14 @@ Item {
         if (!item || busy || !search.visible || !active) return
         const suffix=item.title.includes(".") ? item.title.split(".").pop() : ""
         if (!request({op:"openFile",token:item.token,confirm:true,mediaSuffix:suffix})) searchNotice=warning
+    }
+    function dismissFiles() {
+        // Stop playback and retire the request before the exit animation.
+        // A queued answer must never restore the old preview or selection.
+        if (!search.visible && !reader && !fileOperation && !offerId) return
+        clearResults()
+        query.clear()
+        search.close()
     }
     function clearResults() {
         if (fileOperation) {

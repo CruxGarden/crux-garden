@@ -587,6 +587,37 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             window->property("focusReply")!=followUp) return 235;
         if (stopReview) qInfo() << "Gyro opened a verified photo offline after Stop and cleared the temporary copy";
         else qInfo() << "Gyro opened an imported photo, disposed the temporary copy and kept the original";
+        if (synthetic && !options.contains("--check-import-tags")) {
+            // Revoke a displayed copy, then race the next open with another
+            // revocation. Neither may leave a preview behind on the TV.
+            auto grant=[&](const QString &level) {
+                const auto revision=reply.value("revision");
+                reply.clear();
+                const auto listener=QObject::connect(&files,&FileSession::result,window,
+                    [&](QVariantMap value){reply=value;});
+                const bool ok=files.send({{"op","gyroAccess"},{"id",library},
+                    {"revision",revision},{"value",level}}) && wait([&]{return !reply.isEmpty();});
+                QObject::disconnect(listener);
+                return ok && !reply.contains("error") && reply.value("gyroAccess")==level;
+            };
+            for (bool pending:{false,true}) {
+                if (pending && !grant("search")) return 236;
+                input->setProperty("text","Open my photo Moonrise");
+                if (!call("submitTurn") || !wait([&]{return panel->property("opened").toBool();}) ||
+                    !press("gyroFileConfirm") || !finished() || !press("gyroFileOpen0")) return 236;
+                QString copy;
+                if (!pending) {
+                    if (!finished()) return 236;
+                    copy=local.property("reader").property("media").property("source").toVariant().toUrl().toLocalFile();
+                    if (copy.isEmpty() || !grant("search") || !QFile::exists(copy)) return 236;
+                }
+                if (!grant("off") || !wait([&]{return !chat->property("choosing").toBool();}) ||
+                    chat->property("busy").toBool() || !local.property("reader").isNull() ||
+                    (!copy.isEmpty() && QFile::exists(copy)) || !QFile::exists(imagePath) ||
+                    !chat->property("active").toBool() || window->property("focusReply")!=followUp) return 237;
+            }
+            qInfo() << "Gyro revoked the visible and pending previews without closing the topic";
+        }
         qInfo() << "Local Gyro chat, saved history and follow-up passed";
         if (synthetic && options.contains("--check-import-tags")) {
             if (reviewPages) {
