@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Offline recovery.** The [backup test](tools/home-runtime/home.test.cjs) recovered a named Gyro conversation, a small file and a larger streamed file after removing the original profile and source. Older Home refuses newer storage. The [recovery guide](docs/projects/os/preview.md#protect-the-library) explains how to preserve both versions. An installed Fedora rollback remains open.
+
 **December 21 · Saved files.** Installed Home on Mac reopened the same note after the API stopped and restarted. The [TV storage check](os/poc/README.md#check-the-tv-profile) is ready for the next eligible Fedora build. We still need to verify reboot and rollback on an installed system.
 
 **December 20 · First boot after an update.** [Home recovery](os/poc/README.md#check-update-recovery) now requires a working local API and a displayed frame. The device app recovered after we stopped its service in a disposable Mac test. The OS reboot and rollback still need a VM.
@@ -737,7 +739,7 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 **Private TV storage.** The [console rules](os/poc/update/crux-os.conf) keep the existing home directory private. The [service test](apps/home-desktop/garden-view/HomeCheck.h) now checks a saved note with two separate API processes. Both Mac builds passed. Both Fedora base containers staged the rules. Test a fresh Fedora image with the actual console account before relying on this for an installed device.
 
-**Check the installed profile.** The [startup test](os/poc/HomeStartup.h) uses a disposable directory. Verify the actual TV user's data location on Fedora with the normal seat permissions, including a pre-existing profile. Keep the same library across restart, update and rollback. Check the old version can open the updated data before shipping. Test the [recovery procedure](os/poc/README.md#check-update-recovery) separately from clean installation.
+**Check the installed profile.** The [startup test](os/poc/HomeStartup.h) uses a disposable directory. Verify the actual TV user's data location on Fedora with the normal seat permissions, including a pre-existing profile. Keep the same library across restart, update and rollback. The version 1 reader refuses a version 2 library. As required by [the rollback decision](docs/adr/0102-os-preview-trust.md), test [restoration with a compatible reader](os/poc/README.md#check-update-recovery) on an installed VM before shipping. Check recovery from a power cut during import on both architectures. The [fault tests](apps/home-desktop/garden-view/storage-publish.test.cjs) cover failed directory writes and incomplete copies.
 
 **Before a candidate.** Run the [device checks](os/poc/README.md#check-home-before-making-an-installer) on both Fedora architectures. Confirm the packaged API starts under the TV account, then verify the actual Home profile survives a cold reboot. Test [router changes](os/poc/README.md#qualify-wi-fi-after-installation) on a spare network. The Mac device build and simulated network passed locally. The final Fedora image checks still need a qualifying build.
 

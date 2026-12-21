@@ -171,23 +171,53 @@ async function openFiles(
   const { LocalGraphRuntime, FileManifest } = require(runtime);
   const filename = path.join(dir, 'files.db'),
     marker = path.join(dir, 'files.version');
-  if (expectedProfile !== undefined)
-    requireOk(!demo && fs.existsSync(marker) && fs.existsSync(filename));
-  if (!fs.existsSync(marker)) {
+  // A partial restore or a redirected database must never become a new
+  // library. Check before SQLite opens a journal or creates a missing file.
+  const incomplete =
+    'The Home profile is incomplete. Restore the complete profile.';
+  const stat = (file) => fs.lstatSync(file, { throwIfNoEntry: false });
+  const regular = (file) => {
+    const info = stat(file);
+    if (!info) return false;
+    requireOk(info.isFile() && info.nlink === 1, incomplete);
+    return true;
+  };
+  requireOk(stat(dir)?.isDirectory(), incomplete);
+  const hasMarker = regular(marker);
+  const hasGraph = regular(filename);
+  if (expectedProfile !== undefined) requireOk(!demo && hasMarker && hasGraph);
+  if (!hasMarker) {
     requireOk(
       fs.readdirSync(dir).every((x) => x === 'owner.lock'),
       'Choose an empty Files profile.',
     );
-    fs.writeFileSync(marker, 'creating', { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(marker, 'creating', {
+      flag: 'wx',
+      mode: 0o600,
+      flush: true,
+    });
   }
   const state = fs.readFileSync(marker, 'utf8');
   requireOk(
-    state === 'creating' ||
-      (['1', '2'].includes(state) && fs.existsSync(filename)),
+    state === 'creating' || (['1', '2'].includes(state) && hasGraph),
     'The database is missing or incompatible.',
   );
+  const pack = path.join(dir, 'objects.db');
+  const hasPack = regular(pack);
+  const objects = stat(path.join(dir, 'objects'));
+  if (objects || state === '2') requireOk(objects?.isDirectory(), incomplete);
+  if (state === '2') requireOk(hasPack, incomplete);
+  if (!hasGraph) requireOk(!hasPack && !objects, incomplete);
+  for (const [file, exists] of [
+    [filename, hasGraph],
+    [pack, hasPack],
+  ]) {
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+      if (regular(file + suffix)) requireOk(exists, incomplete);
+    }
+  }
   let store;
-  const db = await (fs.existsSync(filename)
+  const db = await (hasGraph
     ? LocalGraphRuntime.open(filename)
     : LocalGraphRuntime.create(filename));
   try {

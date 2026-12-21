@@ -55,6 +55,118 @@ async function session(t, options = {}) {
   });
   return open();
 }
+test('a closed profile copy reopens named Gyro history and both kinds of originals offline', async (t) => {
+  const base = fs.mkdtempSync(join(tmpdir(), 'home-recovery-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const working = join(base, 'working');
+  const restored = join(base, 'restored');
+  const source = join(base, 'generated');
+  fs.mkdirSync(working);
+  fs.mkdirSync(source);
+  const originals = [
+    ['short.txt', Buffer.from('A small packed original')],
+    ['large.bin', Buffer.alloc(1024 * 1024 + 17, 37)],
+  ];
+  for (const [name, data] of originals)
+    fs.writeFileSync(join(source, name), data);
+
+  // Let the writer process exit entirely before copying the closed profile.
+  async function write() {
+    const [, runtime, dir, source] = process.argv;
+    const { startHome } = require(
+      require('node:path').join(runtime, 'home.cjs'),
+    );
+    const assert = require('node:assert/strict');
+    const provider = 'lmstudio',
+      model = 'fixture';
+    const home = await startHome(runtime, dir, {
+      access: () => 'drafts',
+      localInference: {
+        discoverModels: async () => [model],
+        streamChat: async ({ onText }) => {
+          onText('The garden.');
+          return 'The garden.';
+        },
+      },
+    });
+    try {
+      await home.chat({ op: 'models', provider });
+      const connected = await home.chat({ op: 'connect', provider, model });
+      assert.equal(connected.connected, true);
+      const answer = await home.chat({
+        op: 'send',
+        provider,
+        model,
+        name: 'Restoration',
+        prompt: 'Where?',
+      });
+      assert.ifError(answer.error);
+      const start = await home.request({ op: 'read' });
+      const id = start.rows[0].id;
+      const review = await home.request({
+        op: 'inspect',
+        id,
+        revision: start.revision,
+        value: {
+          folder: true,
+          urls: [require('node:url').pathToFileURL(source).href],
+        },
+      });
+      assert.ifError(review.error);
+      const imported = await home.request({
+        op: 'migrate',
+        id,
+        revision: review.revision,
+      });
+      assert.ifError(imported.error);
+      assert.equal(imported.migration, null);
+    } finally {
+      await home.close();
+    }
+  }
+  require('node:child_process').execFileSync(
+    process.execPath,
+    [
+      '-e',
+      '(' +
+        write.toString() +
+        ')().catch(e => { console.error(e); process.exitCode = 1 })',
+      runtime,
+      working,
+      source,
+    ],
+    { timeout: 30000 },
+  );
+  fs.cpSync(working, restored, { recursive: true });
+  for (const dir of [source, working]) fs.rmSync(dir, { recursive: true });
+  const home = await startHome(runtime, restored, { access: () => 'drafts' });
+  try {
+    const history = await home.chat({ op: 'history' });
+    assert.equal(history.topic.name, 'Restoration');
+    assert.deepEqual(history.topic.turns, ['Where?', 'The garden.']);
+    let files = await home.request({ op: 'read' });
+    assert.equal(
+      files.rows.filter((r) => r.file === 'original').length,
+      originals.length,
+    );
+    for (const [name, bytes] of originals) {
+      const row = files.rows.find((r) => r.title === name);
+      const destination = join(base, name);
+      const copy = await home.request({
+        op: 'export',
+        id: row.id,
+        revision: files.revision,
+        value: require('node:url').pathToFileURL(destination).href,
+      });
+      assert.ifError(copy.error);
+      assert.deepEqual(fs.readFileSync(destination), bytes);
+      files = await home.request({ op: 'read' });
+    }
+  } finally {
+    await home.close();
+  }
+});
+
 test('one empty profile, two transports, durable notes and stale-write protection', async (t) => {
   const { get, post, home, changes, restart, headers } = await session(t);
   const initial = await get();

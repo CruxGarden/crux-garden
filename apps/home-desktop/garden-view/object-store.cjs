@@ -147,11 +147,25 @@ function partialSize(stage, file) {
   return stat.size;
 }
 
+// A file flush alone does not persist the name created by rename on Linux.
+// Windows does not expose directory handles through Node's openSync.
+function syncDirectory(dir) {
+  if (process.platform === 'win32') return;
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants;
+  const fd = fs.openSync(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function mark(dir) {
   const tmp = join(dir, randomUUID());
   try {
     fs.writeFileSync(tmp, '2', { flag: 'wx', mode: 0o600, flush: true });
     fs.renameSync(tmp, join(dir, 'files.version'));
+    syncDirectory(dir);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
@@ -164,7 +178,7 @@ function blobStore(runtime, dir, state) {
     if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw corrupt();
     return join(folder, key);
   };
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (state !== '2') fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(folder).isDirectory()) throw corrupt();
   if (!fs.existsSync(filename)) {
     if (state === '2')
@@ -176,6 +190,17 @@ function blobStore(runtime, dir, state) {
   if (!fs.lstatSync(filename).isFile()) throw corrupt();
   const db = new Database(filename, { fileMustExist: true });
   try {
+    // Also settle any names left visible by an interrupted previous owner.
+    syncDirectory(dir);
+    syncDirectory(folder);
+    let pendingSync = false;
+    function publishLoose() {
+      // If sync fails, require another attempt even when the file now
+      // exists. Otherwise deduplication could bypass the failed flush.
+      pendingSync = true;
+      syncDirectory(folder);
+      pendingSync = false;
+    }
     db.pragma('journal_mode=WAL');
     db.pragma('synchronous=FULL');
     if (state !== '2')
@@ -275,6 +300,7 @@ function blobStore(runtime, dir, state) {
       },
       async streamIn(source, file, stage, service, signal) {
         const dest = location(file.sha256);
+        if (pendingSync) publishLoose();
         if (fs.existsSync(dest)) {
           await copyChecked(source, file.size, file.sha256, null, service);
           return !signal?.aborted;
@@ -283,6 +309,7 @@ function blobStore(runtime, dir, state) {
         if (!(await resumeCopy(source, file, tmp, service, signal)))
           return false;
         await fs.promises.rename(tmp, dest);
+        publishLoose();
         return true;
       },
       async verify(entry, service) {
@@ -314,6 +341,7 @@ function blobStore(runtime, dir, state) {
       async write(key, data) {
         const file = location(key);
         if (hash(data) !== key) throw corrupt();
+        if (pendingSync) publishLoose();
         if (read(key) !== null) {
           if (data.length > maxPreviewBytes) remember(key, data);
           return;
@@ -331,6 +359,7 @@ function blobStore(runtime, dir, state) {
         try {
           fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600, flush: true });
           fs.renameSync(tmp, file);
+          publishLoose();
           if (data.length > maxPreviewBytes) remember(key, data);
         } finally {
           fs.rmSync(tmp, { force: true });

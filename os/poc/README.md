@@ -20,7 +20,9 @@ The [profile check](check_profile.py) runs inside a disposable image layer as th
 
 Run `--check-home-navigation --check-startup --ai-off --silent` outside a console session. The [startup check](HomeStartup.h) uses a temporary profile, waits for the first API page and frame, interrupts its own service and verifies that Retry restores readiness. The check uses an isolated marker directory. The [updater tests](../release/test_preview.py) cover a stale marker, a process that changes between checks and the previous deployment digest.
 
-When testing an approved candidate, use a disposable installed VM to verify the real console account can reopen a saved item after reboot. On a separate VM copy, simulate a failed service at startup after staging. Confirm the forest alone cannot confirm the update and that rollback selects the recorded previous system. Verify the old system can still open the profile.
+When testing an approved candidate, use a disposable installed VM to verify the real console account can reopen a saved item after reboot. On a separate VM copy, simulate a failed service at startup after staging. Confirm the forest alone cannot confirm the update and that rollback selects the recorded previous system. Test the prior reader against a disposable copy. If it cannot read the newer profile, verify that it leaves the profile intact and follow [the recovery steps](../../docs/projects/os/preview.md#protect-the-library) with a compatible build.
+
+Run the [closed profile test](../../tools/home-runtime/home.test.cjs) with `HOME_RUNTIME` pointing at the packaged service and `node --test --test-name-pattern="closed profile copy" tools/home-runtime/home.test.cjs` from the repository root. It creates a synthetic conversation and two files, exits the writer, copies the whole profile, removes the generated sources and original test profile, then checks the conversation and exported bytes offline.
 
 ## Qualify Wi-Fi after installation
 

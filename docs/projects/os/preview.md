@@ -80,10 +80,18 @@ With internet access, signed previews download and stage automatically. The firs
 
 **Stage now** · `sudo crux-update stage`
 
-**Roll back** · `sudo crux-update rollback` and restart. This returns to the previous available OS and preserves current user data. Keep separate backups.
+**Roll back** · `sudo crux-update rollback` and restart. This restores the previous OS. Files stay on disk, but older versions of Home may be unable to open them. See [how to protect the library](#protect-the-library).
 
 To pause scheduled checks, create `/etc/crux-updates-paused` with `sudo touch /etc/crux-updates-paused`. Remove that file to resume.
 
 ### If Home fails after an update
 
 If the first boot reaches the health service but Home fails to start within three minutes, the system can restart into the recorded prior deployment. If the kernel cannot start, select the previous deployment in the boot menu. Keep recovery media nearby.
+
+### Protect the library
+
+Before trying a new version, close Home and its local service. Keep a private backup of the entire `Home-v1` directory, including both databases, any journal files, the version marker and all subdirectories. Keep each backup separate. A copy made before an update only contains work saved by that date.
+
+Home with [version 2 storage](../../adr/0105-home-storage.md) can open a complete version 1 library. Once it saves new packed data, a version 1 reader will refuse to open that library. The alpha.39 OS preview predates the Files service.
+
+If you roll back and cannot see your files, preserve the newer profile intact. Never edit `files.version`, combine databases from different copies or overwrite the newer profile. Use a compatible Home build with a separate copy of the complete profile. Check a saved conversation and export a few originals before relying on recovery.

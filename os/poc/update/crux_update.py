@@ -251,7 +251,9 @@ def main():
                     "No available rollback or an operation is pending")
             require(digest(st, "rollback") != history.get("failed"), "Refusing a known failed deployment")
             subprocess.run(["bootc", "rollback"], check=True)
-            print("Restart to use the previous OS. Data is unchanged.")
+            print("Restart to use the previous OS. Your files stay on disk. "
+                  "An older Home may be unable to open them. Keep a separate backup "
+                  "of the entire profile with Home closed.")
         else:
             stage(history, action == "check")
 

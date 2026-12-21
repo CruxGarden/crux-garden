@@ -110,6 +110,17 @@ class UpdateTests(unittest.TestCase):
         for field in ("staged", "rollbackQueued"):
             self.assertTrue(client.decide(st | {field: True}, {}, 3, 4, "new"))
 
+    def test_manual_rollback_explains_older_home_may_not_read_saved_files(self):
+        st = {"rollback": {"image": {"imageDigest": "previous"}}}
+        with patch.object(client, "STATE", self.d), patch.object(client, "status", return_value=st), \
+             patch.object(client.os, "umask"), patch.object(client.sys, "argv", ["crux-update", "rollback"]), \
+             patch.object(subprocess, "run") as run, patch("builtins.print") as show:
+            client.main()
+            run.assert_called_once_with(["bootc", "rollback"], check=True)
+            message = show.call_args.args[0]
+            self.assertIn("older Home", message)
+            self.assertIn("entire profile with Home closed", message)
+
     def test_failed_finalization_retains_failed_rollback_guard(self):
         history = {"sequence": 8, "failed": "broken",
                    "pending": {"boot": "previous", "before": "old", "target": "new"}}
