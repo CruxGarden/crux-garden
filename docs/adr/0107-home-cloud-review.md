@@ -310,6 +310,15 @@ omits source paths, account identities, cursor data and credentials.
 The owner rereads the selected receipt before export and rejects a
 changed selection or an existing filename. This export has no signature.
 
+For a verified, completed folder or split export, keep nonzero metadata
+issues in that same transaction. The [receipt](../../apps/home-desktop/garden-view/migrate.cjs)
+projects only integer counts of missing or ambiguous date matches,
+unmatched playlist entries and unreadable metadata files. Check the counts
+against the verified file count and playlist limit on write and read.
+Ignore invalid summaries. A stopped batch cannot claim results for the
+whole inventory, even after its last file verified. Preserve old receipts
+as they are. The optional summary grants no access to filenames or Gyro.
+
 ## Offline verification by source
 
 Store the existing opaque source digest and provider type in the private

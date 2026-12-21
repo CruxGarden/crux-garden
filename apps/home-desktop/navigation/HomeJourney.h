@@ -1997,11 +1997,30 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !details.contains("1 unreadable metadata file kept") ||
                 text.contains("no matching photo")==complete || text.contains("select the parent folder again")==complete ||
                 details.contains("1 capture date")!=complete || !details.contains("1 unmatched playlist entry")) return false;
+            if (complete) return migrationButton("confirmMigration") && wait(transferClosed);
             key(Qt::Key_Escape);
             return wait(transferClosed);
         };
         if (!photoReview(false) || !addPartFile("03/river.jpg","last") || !photoReview(true)) return 250;
         observed.insert("photo-review-retry",true);
+        if (!partsDir.remove()) return 250;
+        ui.property("showTransfer").callWithInstance(ui,{0});
+        const auto receiptSummary=[&](bool expected) {
+            auto *summary=manager->findChild<QQuickItem *>("transferSummary");
+            if (!readyDialog() || !summary || !summary->isVisible() ||
+                summary->property("text").toString().contains("skipped dates or links")!=expected) return false;
+            const auto issues=receipt().property("metadataIssues");
+            if (!expected) return receipt().property("source").toString()=="OneDrive folder" && issues.isUndefined();
+            return receipt().property("source").toString()=="Split export" &&
+                receipt().property("verified").toInt()==7 && issues.isObject() &&
+                issues.property("missingPhotos").toInt()==0 && issues.property("ambiguousPhotos").toInt()==1 &&
+                issues.property("unmatchedTracks").toInt()==1 && issues.property("unread").toInt()==1;
+        };
+        if (!wait([&]{return receiptSummary(true);}) ||
+            !migrationButton("olderTransfer") || !wait([&]{return receiptSummary(false);}) ||
+            !migrationButton("newerTransfer") || !wait([&]{return receiptSummary(true);}) ||
+            !migrationButton("dismissMigration") || !wait(transferClosed)) return 250;
+        observed.insert("photo-receipt",true);
     }
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (QCoreApplication::arguments().contains("--check-document-reader")) {

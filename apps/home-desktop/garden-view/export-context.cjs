@@ -5,6 +5,7 @@ const media =
   /\.(?:jpe?g|heic|heif|webp|png|gif|avif|tiff?|bmp|dng|raw|cr[23]|nef|arw|raf|orf|rw2|mov|mp4|m4v|avi|webm|mkv|mpg|mpeg|mts|m2ts|3gp|wmv)$/i;
 const sidecar = /(?:\.supplemental-metadata)?\.json$/i;
 const playlist = /\.(m3u8?|pls)$/i;
+const playlistLimit = 512;
 const possible = (name) => playlist.test(name) || sidecar.test(name);
 function parse(file, bytes) {
   const name = posix.basename(file.path);
@@ -28,7 +29,7 @@ function parse(file, bytes) {
         .map((m) => m[2]);
     }
     // Never inflate one checkpoint or one graph node with unlimited links.
-    if (!lines.length || lines.length > 512) return { unread: true };
+    if (!lines.length || lines.length > playlistLimit) return { unread: true };
     const tracks = lines.map((line) => {
       if (/^(?:\/|[a-z]+:)/i.test(line) || line.includes('\\')) return null;
       const key = posix.join(posix.dirname(file.path), line);
@@ -185,4 +186,4 @@ function inventory() {
     needsLookup: () => photos.size || tracks.size,
   };
 }
-module.exports = { possible, parse, inventory, media };
+module.exports = { possible, parse, inventory, media, playlistLimit };

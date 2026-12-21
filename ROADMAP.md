@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Transfer history.** [Migrate](apps/home-desktop/README.md#migrate-on-desktop) now keeps counts of photo and playlist problems after an export finishes. They remain available offline. The [hardware journey](#first-hardware-journey) remains open.
+
 **December 20 · Google Photos exports.** [Migrate](apps/home-desktop/README.md#migrate-on-desktop) now explains when a date has no matching photo and when several files could match. It keeps every original and skips uncertain dates. The [hardware journey](#first-hardware-journey) remains open.
 
 **December 20 · Same filename in two imports.** Gyro can now show **East › Work** and **West › Work** when both folders contain the same filename. [Offline tests](apps/home-desktop/garden-view/gyro-actions.test.cjs) passed after removing the source folders and restarting. The [hardware journey](#first-hardware-journey) remains open.
@@ -726,6 +728,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Export receipt after restart.** Import a split export with conflicting photo dates and an unmatched playlist entry. Disconnect the source, restart offline and open Transfer history. Compare the counts with the review, move to a different receipt and back, then save the JSON. Verify that it contains no filenames. A stopped batch should show only its transfer totals. See the [receipt rules](docs/adr/0107-home-cloud-review.md#local-transfer-receipts).
 
 **Google Photos review.** Extract a multi-part export with one part held back. Check the count against the delivery. If a photo has a separate date file, look for a missing match. Cancel, extract the remaining part, then review the folder again. Verify that a conflicting date stays unapplied, both copies open offline and the transfer receipt covers all originals. [Isolated tests](apps/home-desktop/garden-view/migrate-downloaded.test.cjs) use generated files. Test a real library separately.
 

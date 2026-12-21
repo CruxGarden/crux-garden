@@ -389,6 +389,12 @@ test('a split export never chooses between competing dates or duplicate original
   assert.equal(saved.rows[linked[0].parent].title, 'Other');
   const { receipt } = await send('transferHistory', { index: 0 });
   assert.equal(receipt.verified, copies.length);
+  assert.deepEqual(receipt.metadataIssues, {
+    ambiguousPhotos: 4,
+    missingPhotos: 1,
+    unmatchedTracks: 2,
+    unread: 0,
+  });
   assert.equal(
     receipt.verifiedBytes,
     Object.values(files).reduce(

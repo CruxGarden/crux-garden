@@ -724,6 +724,13 @@ new JSON file without filenames, account details or sign-in information.
 The counts describe what Home verified at the time. Keep your originals
 until you’ve checked missing items and tested a restore.
 
+For a completed export, the receipt also lists any dates without a matching
+photo or video, conflicting date matches, unmatched playlist entries and
+unreadable metadata files. You can check those counts after you unplug the
+drive and restart Home. A photo can have more than one date file. These
+counts describe the files that supplied the dates. Older receipts and
+stopped transfers omit this summary.
+
 To check a folder, Drive or Dropbox after disconnecting, open a recent
 receipt and choose **Check local copies**. Home reads the linked versions
 in Library, including earlier batches. It lists local edits, unreadable

@@ -1179,6 +1179,40 @@ function sizeIssue(dir, job, index) {
 // summarizes just this batch, never a complete archive or a current backup.
 const activityOwner = (scope) => pageStore.digest(scope.homeId, scope.authorId);
 const reviewPages = require('./import-review-pages.cjs');
+const exportSources = new Set([
+  'Export folder',
+  'Split export',
+  ...downloadedFolders.values(),
+]);
+
+// Only a complete export's reviewed inventory describes all verified copies.
+// Project counts both at commit and on read. Never forward paths, sidecar
+// contents or extra fields from a stored report into the UI or saved JSON.
+function includeMetadataIssues(report, counts) {
+  if (
+    !counts ||
+    report.stopped !== false ||
+    report.remaining !== 0 ||
+    report.unconfirmed ||
+    !exportSources.has(report.source) ||
+    !Number.isSafeInteger(report.verified) ||
+    report.verified < 1
+  )
+    return;
+  const { missingPhotos, ambiguousPhotos, unmatchedTracks, unread } = counts;
+  const issues = { missingPhotos, ambiguousPhotos, unmatchedTracks, unread };
+  if (!Object.values(issues).every((n) => Number.isSafeInteger(n) && n >= 0))
+    return;
+  // Each photo sidecar or unread file accounts for one original. A playlist
+  // can refer to many tracks, including repeated or unavailable ones.
+  const files =
+    missingPhotos +
+    ambiguousPhotos +
+    unread +
+    Math.ceil(unmatchedTracks / exportsInfo.playlistLimit);
+  if (files > 0 && files <= report.verified) report.metadataIssues = issues;
+}
+
 function receipt(scope, job, stopped = false, candidates) {
   const { cloud, incoming: counts } = job;
   const verified = job.verified ?? 0;
@@ -1225,6 +1259,7 @@ function receipt(scope, job, stopped = false, candidates) {
         ? { source: job.watchSource, provider: 'folder' }
         : undefined,
   };
+  if (job.receipt) includeMetadataIssues(report, job.reconciliation);
   // Optional owner-only bindings are never part of exported receipts.
   const compact = JSON.stringify(report);
   const reviewed =
@@ -1266,8 +1301,15 @@ async function history(db, scope, index, includeCandidates = false, page = 0) {
     'SELECT job,report FROM files_transfer_receipts WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?',
     [owner, index],
   );
-  const { origin, candidates, candidatePages, verifiedPrefix, ...receipt } =
-    JSON.parse(row.report);
+  const {
+    origin,
+    candidates,
+    candidatePages,
+    verifiedPrefix,
+    metadataIssues,
+    ...receipt
+  } = JSON.parse(row.report);
+  includeMetadataIssues(receipt, metadataIssues);
   return {
     total,
     index,

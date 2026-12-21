@@ -5750,6 +5750,90 @@ test('transfer history counts verified files and bytes once across replay, exclu
   for (const index of [-1, 1, '0', 0.5, 100])
     await send('transferHistory', 0, { index }, true);
 });
+test('stopped export omits inventory issues even at the last verified file', async (t) => {
+  const { source, send, restart } = await setup(t, (done, total) => {
+    if (done === total) throw Error('interrupted before receipt');
+  });
+  fs.writeFileSync(join(source, 'list.m3u'), 'missing.mp3\n');
+  await send('inspect', 0, { folder: 'export', urls: [url(source)] });
+  const paused = await send('migrate', 0, null, true);
+  assert.equal(paused.migration.verified, 1);
+  assert.equal(paused.migration.reconciliation.unmatchedTracks, 1);
+  await restart();
+  await send('cancel');
+  await restart();
+  const { receipt } = await send('transferHistory', 0, { index: 0 });
+  assert.equal(receipt.stopped, true);
+  assert.equal(receipt.remaining, 0);
+  assert.equal(receipt.metadataIssues, undefined);
+});
+
+test('receipt metadata issues accept only bounded counts and never export private details', async (t) => {
+  const { source, base, dir, send } = await setup(t);
+  fs.writeFileSync(join(source, 'list.m3u'), 'missing.mp3\n');
+  await send('inspect', 0, { folder: 'export', urls: [url(source)] });
+  await send('migrate');
+  const Database = require('node:module').createRequire(join(api, 'index.js'))(
+    'better-sqlite3',
+  );
+  const db = new Database(join(dir, 'files.db'), { fileMustExist: true });
+  try {
+    const stored = JSON.parse(
+      db.prepare('SELECT report FROM files_transfer_receipts').pluck().get(),
+    );
+    const history = async (overrides) => {
+      db.prepare('UPDATE files_transfer_receipts SET report=?').run(
+        JSON.stringify({ ...stored, ...overrides }),
+      );
+      return send('transferHistory', 0, { index: 0 });
+    };
+    const valid = {
+      missingPhotos: 0,
+      ambiguousPhotos: 0,
+      unmatchedTracks: 1,
+      unread: 0,
+    };
+    assert.deepEqual(stored.metadataIssues, valid);
+    for (const overrides of [
+      { metadataIssues: undefined },
+      { stopped: true },
+      { remaining: 1 },
+      { unconfirmed: true },
+      { source: 'Web import' },
+      ...[
+        { missingPhotos: 1 },
+        { unread: -1 },
+        { ambiguousPhotos: 0.5 },
+        { unread: '1' },
+        { unmatchedTracks: 513 },
+        { unmatchedTracks: Number.MAX_SAFE_INTEGER + 1 },
+        { missingPhotos: { title: 'private.jpg' } },
+        { unread: null },
+      ].map((item) => ({ metadataIssues: { ...valid, ...item } })),
+    ]) {
+      const { receipt } = await history(overrides);
+      assert.equal(receipt.verified, 1);
+      assert.equal(receipt.metadataIssues, undefined);
+    }
+    const result = await history({
+      metadataIssues: { ...valid, path: 'private.jpg' },
+    });
+    assert.deepEqual(result.receipt.metadataIssues, valid);
+    const dest = join(base, 'report.json');
+    await send('saveReceipt', 0, {
+      index: 0,
+      stamp: result.stamp,
+      url: url(dest),
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(dest, 'utf8')), {
+      version: 1,
+      receipt: result.receipt,
+    });
+  } finally {
+    db.close();
+  }
+});
+
 test('transfer history keeps a partial receipt only for a stopped transfer', async (t) => {
   const { source, send, restart } = await setup(t, () => {
     throw Error('interrupt');

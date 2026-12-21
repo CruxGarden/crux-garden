@@ -175,6 +175,74 @@ function counts(result, remaining, applied, canUndo) {
   );
 }
 
+for (const size of [8, 9])
+  test(
+    'export issue counts survive offline restart with ' +
+      size +
+      ' Gyro candidates',
+    async (t) => {
+      const s = await session(t);
+      const date = (title) =>
+        JSON.stringify({ title, photoTakenTime: { timestamp: '123' } });
+      const originals = {
+        'sunrise.jpg': 'image',
+        'sunrise.jpg.json': date('sunrise.jpg'),
+        'sunrise.jpg.supplemental-metadata.json': date('sunrise.jpg'),
+        'lost.mov.json': date('lost.mov'),
+        'bad.jpg.json': '{',
+        'private.m3u': 'missing.mp3\n'.repeat(12),
+        'lily.png': 'second image',
+        'lily.png.json': date('lily.png'),
+      };
+      if (size === 9) originals['fern.png'] = 'third image';
+      for (const [name, text] of Object.entries(originals))
+        fs.writeFileSync(join(s.source, name), text);
+      const inspect = () =>
+        s.request('inspect', {
+          folder: 'takeout',
+          urls: [pathToFileURL(s.source).href],
+        });
+      await inspect();
+      const saved = await s.request('migrate');
+      const ids = (rows) =>
+        rows
+          .filter((r) => Object.hasOwn(originals, r.title))
+          .map((r) => r.id)
+          .sort();
+      const initial = ids(saved.rows);
+      assert.equal(new Set(initial).size, size);
+      assert.equal((await inspect()).migration.previous, true);
+      await s.request('cancel');
+      await s.restart(() => fs.rmSync(s.source, { recursive: true }));
+      const history = await s.history();
+      assert.equal(history.total, 1);
+      assert.equal(history.receipt.verified, size);
+      assert.deepEqual(history.receipt.metadataIssues, {
+        missingPhotos: 1,
+        ambiguousPhotos: 2,
+        unmatchedTracks: 12,
+        unread: 1,
+      });
+      assert.deepEqual(ids((await s.read()).rows), initial);
+      const json = await s.saveReceipt(history);
+      assert.deepEqual(json, { version: 1, receipt: history.receipt });
+      assert.doesNotMatch(
+        JSON.stringify(json),
+        /private|sunrise|lily|lost|missing\.mp3|\.jpg|candidate|stamp|origin|\.m3u/,
+      );
+      assert.equal(history.organizable, true);
+      await s.choose();
+      const status = await s.accept(history, 'status', {
+        page: size === 8 ? 0 : 1,
+      });
+      assert.equal(status.remaining, size === 8 ? 8 : 1);
+      s.setAccess('off');
+      assert.equal((await s.history()).organizable, undefined);
+      await s.reject(history, 'status');
+      assert.equal(s.streamChat.mock.callCount(), 0);
+    },
+  );
+
 test('a watched download survives restart, local tag review, offline Atlas search and Undo', async (t) => {
   let tick;
   const s = await session(t, undefined, (fn) => {

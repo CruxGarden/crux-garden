@@ -3880,8 +3880,13 @@ Item {
                                 const r=activityBody.entry
                                 if(!r) return []
                                 const size=r.verifiedBytes
+                                const issues=r.metadataIssues
                                 return [["Verified files",r.verified],
                                         ["Verified size",size<1048576?size.toLocaleString(Qt.locale(),"f",0)+" bytes":ui.spaceLabel(size)],
+                                        ["Dates without a matching original",issues?.missingPhotos],
+                                        ["Dates with conflicting matches",issues?.ambiguousPhotos],
+                                        ["Unmatched playlist entries",issues?.unmatchedTracks],
+                                        ["Unreadable metadata files",issues?.unread],
                                         ["Local edits preserved",r.conflicts],["Converted",r.converted],["Already copied",r.unchanged],
                                         ["Skipped after local removal",r.held],["No longer available",r.removed],
                                         ["Hidden entries",r.excluded],["Empty folders",r.empty],
@@ -3898,6 +3903,7 @@ Item {
                     }
                 }
                 Ink {
+                    objectName:"transferSummary"
                     width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                     visible:!!activityBody.entry && !ui.checkingCopies && !ui.copyDetail
                     text:{
@@ -3913,6 +3919,7 @@ Item {
                         if(r.stopped) return "Stopped early. Check the copies in Library before trying again."
                         if(r.more) return "More pages were available at the time of this transfer."
                         if(r.deferred) return "Review Pending exports for documents that still need attention."
+                        if(r.metadataIssues) return "Home kept the files and skipped dates or links it couldn’t verify during this import."
                         return "These counts apply to this batch at the time of transfer."
                     }
                 }
