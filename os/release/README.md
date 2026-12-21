@@ -12,6 +12,14 @@ The [package check](check-fedora-home) needs an unprivileged Linux runner with r
 
 Only count a pass after both native jobs finish. These containers do not boot. They cannot demonstrate firmware compatibility, a successful installation, physical Wi-Fi, real model performance or cloud sign-in. The [offline tests](test_fedora_home.py) substitute the container commands to test the script itself.
 
+## Test installed Home in disposable VMs
+
+Use [Test installed Home](../../.github/workflows/os-boot.yml) with the numeric run ID of a trusted **Build OS candidates** run in this repository. Both installer artifacts must still be available. Use a checkout with the same [installer answers](../poc/home.ks). Each job verifies the ISO checksum, starts a networkless UEFI guest and checks the actual installer screen. The [VM harness](test-installed-home) accepts only a regular ISO file. It generates a private 40 GiB virtual disk. The only writable disk exposed to the guest is the test disk.
+
+For unattended installation the harness boots the installer kernel and initramfs from that ISO with the original offline payload and a separate answer CD. The CD selects the empty disk, adds a locked test user and installs a serial observer inside the VM. The distributed ISO stays interactive and unchanged. The test disconnects both CDs and starts the installed system twice, with a power-down between boots. Each boot must have a different boot ID and a stable Home process with its [rendered frame marker](../poc/HomeStartup.h). Check the screenshot artifacts as well. This does not exercise manual account creation, direct-write images, physical devices or Secure Boot.
+
+Run `python3 -IB os/release/test_installed_home.py` with Python 3.11 or later to check the harness using simulated VM responses. This cannot qualify an image.
+
 ## Build and qualify
 
 1. To make installation media, explicitly select **installers** in [Build OS candidates](../../.github/workflows/os-build.yml) or push a unique `os-build-*` tag. Relevant changes on codex branches also exercise it. Two isolated x86-64 KVM builders start from the pinned Fedora Cloud image. One compiles for ARM64 via emulation. No AWS access is required for the builds. The guest runs the OS build, QML smoke test and media checks. The host verifies the exported digest.
