@@ -1,7 +1,6 @@
 #pragma once
 
 #include "FrameStats.h"
-#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -91,13 +90,6 @@ public:
     }
 
     void attach(QQuickWindow *window) {
-        if (qEnvironmentVariable("CRUX_OS_SESSION") == "1") {
-            connect(window, &QQuickWindow::frameSwapped, this, [] {
-                QFile ready("/run/crux-os/ready");
-                if (!ready.open(QIODevice::WriteOnly))
-                    qWarning() << "Could not record first frame" << ready.errorString();
-            }, Qt::ConnectionType(Qt::SingleShotConnection | Qt::QueuedConnection));
-        }
         FrameStats::attach(window);
         connect(&power, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             if (code || status != QProcess::NormalExit) powerFailed();

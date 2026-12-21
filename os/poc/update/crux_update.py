@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ URL = "https://iso.crux.garden"
 ARCH = {"x86_64": "x86_64", "aarch64": "arm64"}.get(platform.machine())
 LIMIT = 1024 * 1024
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+READY_DIR = Path("/run/crux-os")
 
 
 def require(condition, message):
@@ -174,6 +176,26 @@ def stage(history, check):
     print(f"Staged preview {seq} for the next reboot")
 
 
+def ready_processes():
+    # Never open files from the console as root. Match an empty, regular
+    # marker to a live Home process, ignoring other sessions and symlinks.
+    result = subprocess.run(["pgrep", "-x", "-u", "greetd", "gyro"],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        return set()
+    ready = set()
+    for pid in result.stdout.splitlines():
+        if not re.fullmatch(r"[1-9][0-9]*", pid):
+            continue
+        try:
+            marker = (READY_DIR / f"ready-{pid}").lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(marker.st_mode) and marker.st_size == 0:
+            ready.add(pid)
+    return ready
+
+
 def confirm(history):
     pending = history.get("pending")
     if not pending or pending["boot"] == BOOT_ID.read_text().strip():
@@ -182,10 +204,12 @@ def confirm(history):
     current = digest(st, "booted")
     require(current in (pending["before"], pending["target"]), "Unrecognized deployment")
     if current == pending["target"]:
+        previous = set()
         for _ in range(90):
-            if Path("/run/crux-os/ready").is_file() and subprocess.run(
-                    ["pgrep", "-x", "-u", "greetd", "gyro"], stdout=subprocess.DEVNULL).returncode == 0:
+            ready = ready_processes()
+            if previous & ready:
                 break
+            previous = ready
             time.sleep(2)
         else:
             require(digest(st, "rollback") == pending["before"], "Previous deployment unavailable")

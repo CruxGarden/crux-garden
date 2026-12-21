@@ -124,6 +124,36 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(json.loads((self.d / "state.json").read_text()),
                              {"sequence": 8, "failed": "broken", "unconfirmed": "new"})
 
+    def test_readiness_requires_the_matching_live_console_process(self):
+        (self.d / "ready").touch()  # Old first-frame signal.
+        (self.d / "ready-12").touch()  # A previous process in this boot.
+        (self.d / "ready-35").symlink_to(self.d / "ready-12")
+        (self.d / "ready-36").write_text("bad")
+        (self.d / "ready-37").mkdir()
+        result = subprocess.CompletedProcess([], 0, stdout="34\n35\n36\n37\n")
+        with patch.object(client, "READY_DIR", self.d), patch.object(subprocess, "run", return_value=result) as run:
+            self.assertEqual(client.ready_processes(), set())
+            run.assert_called_once_with(["pgrep", "-x", "-u", "greetd", "gyro"],
+                                        stdout=subprocess.PIPE, text=True)
+            (self.d / "ready-34").touch()
+            self.assertEqual(client.ready_processes(), {"34"})
+            result.returncode = 1
+            self.assertEqual(client.ready_processes(), set())
+
+    def test_confirmation_waits_for_one_stable_session(self):
+        history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
+        boot = self.d / "boot"
+        boot.write_text("current")
+        st = {"booted": {"image": {"imageDigest": "new"}}}
+        samples = [{"11"}, {"12"}, set(), {"12"}, {"12"}]
+        with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
+             patch.object(client, "status", return_value=st), patch.object(time, "sleep") as sleep, \
+             patch.object(client, "ready_processes", side_effect=samples), patch.object(subprocess, "run") as run:
+            client.confirm(history)
+            self.assertEqual(sleep.call_count, len(samples) - 1)
+            run.assert_not_called()
+            self.assertEqual(json.loads((self.d / "state.json").read_text()), {"sequence": 8})
+
     def test_unhealthy_release_only_rolls_back_to_recorded_digest(self):
         history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
         boot = self.d / "boot"
@@ -131,7 +161,7 @@ class UpdateTests(unittest.TestCase):
         st = {"booted": {"image": {"imageDigest": "new"}}}
         with patch.object(client, "STATE", self.d), patch.object(client, "BOOT_ID", boot), \
              patch.object(client, "status", return_value=st), patch.object(time, "sleep"), \
-             patch.object(subprocess, "run") as run:
+             patch.object(client, "ready_processes", return_value=set()), patch.object(subprocess, "run") as run:
             with self.assertRaises(ValueError):
                 client.confirm(history)
             st["rollback"] = {"image": {"imageDigest": "old"}}

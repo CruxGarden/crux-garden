@@ -35,13 +35,15 @@ else
     xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
   os/poc/compile "$w"
   os/poc/check "$w"
-  # Test the installed device executable in the disposable builder, including
-  # the first-frame signal consumed by automatic rollback. No live seat is used.
-  mkdir /run/crux-os
-  CRUX_OS_SESSION=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
-    timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" \
-    "$w/payload/usr/libexec/crux-home/gyro" --smoke-test --eco
-  test -f /run/crux-os/ready
+  # Exercise real graphics and the separate service-backed startup marker
+  # with disposable state. No live seat or real readiness directory is used.
+  check_graphics() {
+    QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+      timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" \
+      "$w/payload/usr/libexec/crux-home/gyro" --eco "$@"
+  }
+  check_graphics --smoke-test
+  check_graphics --check-startup --check-home-navigation --ai-off --silent
   mkdir deps image
   cp os/poc/Containerfile.deps deps/Containerfile
   podman pull "$(awk '/^FROM / {print $2}' deps/Containerfile)"

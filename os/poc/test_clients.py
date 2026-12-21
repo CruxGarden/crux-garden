@@ -93,7 +93,9 @@ if [[ "${!#}" == --check-home-service ]]; then exit 43; fi
             result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                     cwd=self.kit, env=self.env, capture_output=True)
             self.assertEqual(result.returncode, 43, result.stderr)
-            probe = (self.kit / 'probes').read_text().splitlines()[-1]
+            startup, probe = (self.kit / 'probes').read_text().splitlines()[-2:]
+            self.assertIn(f'--arch {arch} --network=none --user greetd ', startup)
+            self.assertTrue(startup.endswith('/gyro fixture --check-startup --check-home-navigation --ai-off --silent'))
             self.assertIn(f'--arch {arch} ', probe)
             self.assertIn('--network=none ', probe)
             self.assertIn('--user greetd ', probe)

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · First boot after an update.** [Home recovery](os/poc/README.md#check-update-recovery) now requires a working local API and a displayed frame. The device app recovered after we stopped its service in a disposable Mac test. The OS reboot and rollback still need a VM.
+
 **December 20 · OS checks.** Both builders now require the Home API and test interrupted imports. Wi-Fi can recover a saved connection when router security changes. [Hardware checks](#first-hardware-journey) remain open. No new installer.
 
 **December 20 · Transfer history.** [Migrate](apps/home-desktop/README.md#migrate-on-desktop) now keeps counts of photo and playlist problems after an export finishes. They remain available offline. The [hardware journey](#first-hardware-journey) remains open.
@@ -730,6 +732,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Check the installed profile.** The [startup test](os/poc/HomeStartup.h) uses a disposable directory. Verify the actual TV user's data location on Fedora with the normal seat permissions, including a pre-existing profile. Keep the same library across restart, update and rollback. Check the old version can open the updated data before shipping. Test the [recovery procedure](os/poc/README.md#check-update-recovery) separately from clean installation.
 
 **Before a candidate.** Run the [device checks](os/poc/README.md#check-home-before-making-an-installer) on both Fedora architectures. Confirm the packaged API starts under the TV account, then verify the actual Home profile survives a cold reboot. Test [router changes](os/poc/README.md#qualify-wi-fi-after-installation) on a spare network. The Mac device build and simulated network passed locally. The final Fedora image checks still need a qualifying build.
 

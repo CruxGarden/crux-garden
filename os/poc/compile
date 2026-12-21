@@ -15,6 +15,7 @@ gyro="$PWD/payload/usr/libexec/crux-home/gyro"
 (
   export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
   "$gyro" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
+  "$gyro" --check-home-navigation --check-startup --ai-off --silent
   "$gyro" --check-home-navigation --check-local-setup --ai-local-only
   "$gyro" --check-home-navigation --check-wifi --ai-off
 ) 2>&1 | tee out/navigation.log

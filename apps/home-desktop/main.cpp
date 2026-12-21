@@ -40,6 +40,9 @@
 
 #ifdef HOME_DEVICE
 #include "OsControls.h"
+#ifdef HOME_SERVICE
+#include "HomeStartup.h"
+#endif
 #endif
 
 #ifdef Q_OS_MACOS
@@ -134,6 +137,11 @@ int main(int argc, char **argv) {
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
     const auto args = app.arguments();
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    const bool checkingStartup = args.contains("--check-startup");
+    if (checkingStartup && (!args.contains("--check-home-navigation") ||
+                            qEnvironmentVariableIsSet("CRUX_OS_SESSION"))) return 48;
+#endif
     context->setContextProperty("systemStill", reducedMotion() || args.contains("--reduce-motion"));
 #ifdef HOME_DEVICE
     context->setContextProperty("television", true);
@@ -249,6 +257,14 @@ int main(int argc, char **argv) {
     if (engine.rootObjects().isEmpty()) return 2;
     auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    std::unique_ptr<HomeStartup> startup;
+    if (navigation && (checkingStartup || (!checkingNavigation && qEnvironmentVariable("CRUX_OS_SESSION")=="1"))) {
+        const QString directory = checkingStartup ? disposable->path() : QStringLiteral("/run/crux-os");
+        startup = std::make_unique<HomeStartup>(directory, window, *navigation, session);
+        if (checkingStartup) return checkHomeStartup(*disposable, window, *navigation, session);
+    }
+#endif
 #ifdef HOME_GARDEN_TRIAL
     window->setTitle(QStringLiteral("Crux Garden Atlas · Test Garden"));
 #endif

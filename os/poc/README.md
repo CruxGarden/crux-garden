@@ -10,6 +10,12 @@ The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DE
 
 Both architectures use [compile](compile) to require the packaged Home service and run the installed app against fresh temporary data. A failed interrupted import, offline folder review, document read, local model setup screen or Wi-Fi navigation check stops packaging. The setup check leaves the model catalogue untouched. The [image check](check-image) then runs as `greetd` with external networking disabled. It starts the packaged API and checks that a local browser write reaches the native Files session. These checks still need a real boot to verify storage across restarts, device permissions and live accounts.
 
+### Check update recovery
+
+Run `--check-home-navigation --check-startup --ai-off --silent` outside a console session. The [startup check](HomeStartup.h) uses a temporary profile, waits for the first API page and frame, interrupts its own service and verifies that Retry restores readiness. The check uses an isolated marker directory. The [updater tests](../release/test_preview.py) cover a stale marker, a process that changes between checks and the previous deployment digest.
+
+When testing an approved candidate, use a disposable installed VM to verify the real console account can reopen a saved item after reboot. On a separate VM copy, simulate a failed service at startup after staging. Confirm the forest alone cannot confirm the update and that rollback selects the recorded previous system. Verify the old system can still open the profile.
+
 ## Qualify Wi-Fi after installation
 
 In an installed OS session, **Settings → Wi-Fi** and **F12 → Wi-Fi** use the same [panel](WifiPanel.qml) and [NetworkManager helper](wifi.py). The system manages saved credentials. Use one enabled adapter, a visible personal or open network and a keyboard for a password. The list shows up to 32 networks. Use the [administrator console](../../docs/projects/os/preview.md#connect-and-update) for other profiles or advanced setup. Desktop uses its host settings. The read-only USB runner keeps NetworkManager masked.

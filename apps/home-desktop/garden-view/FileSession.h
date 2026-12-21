@@ -309,6 +309,17 @@ public:
             child.waitForFinished();
         }
     }
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    // C++ only. The boot check owns a disposable directory and child.
+    bool interruptStartupCheck(const QTemporaryDir &profile) {
+        if (!profile.isValid() || directory!=profile.path() ||
+            !QCoreApplication::arguments().contains("--check-startup") ||
+            !QCoreApplication::arguments().contains("--check-home-navigation") ||
+            child.state()!=QProcess::Running) return false;
+        child.kill();
+        return child.waitForFinished(5000);
+    }
+#endif
 #ifdef HOME_GARDEN_TRIAL
 private:
     int renames = 0, noteWrites = 0;
