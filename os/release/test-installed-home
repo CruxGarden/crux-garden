@@ -14,58 +14,6 @@ import tempfile
 import time
 
 
-# Use a blank VM disk and a separate test answer file. Never modify the distributed
-# installer, inject a password or expose any host storage to Anaconda.
-ANSWERS = """ignoredisk --only-use=vda
-zerombr
-clearpart --none --initlabel
-autopart --type=plain --fstype=ext4
-user --name=vmtester --groups=wheel --lock
-poweroff
-"""
-OBSERVER = """%post --erroronfail
-cat >/etc/systemd/system/crux-vm-check.service <<'UNIT'
-[Unit]
-Description=Report Home readiness to the isolated VM console
-After=systemd-user-sessions.service
-
-[Service]
-Type=oneshot
-TimeoutStartSec=20min
-StandardOutput=tty
-StandardError=tty
-TTYPath=/dev/@PORT@
-ExecStart=/usr/bin/bash /etc/crux-vm-check.sh
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-cat >/etc/crux-vm-check.sh <<'CHECK'
-echo "VM_BOOT $(uname -m) $(cat /proc/sys/kernel/random/boot_id)"
-findmnt -no SOURCE /
-for i in {1..180}; do
-    for pid in $(pgrep -u greetd -x gyro); do
-        marker=/run/crux-os/ready-$pid
-        if test -f "$marker" && test ! -L "$marker" && test ! -s "$marker"; then
-            sleep 8
-            if test -f "$marker" && pgrep -u greetd -x gyro | grep -Fxq "$pid" && systemctl is-active --quiet greetd; then
-                echo "VM_HOME_READY $(uname -m) $pid"
-                exit 0
-            fi
-        fi
-    done
-    sleep 5
-done
-systemctl --failed --no-pager
-journalctl -b -u greetd.service --no-pager -n 40
-echo VM_HOME_FAILED
-exit 1
-CHECK
-systemctl enable crux-vm-check.service
-%end
-"""
-
-
 def run(*args, **kwargs):
     return sp.run(args, check=True, **kwargs)
 
@@ -130,66 +78,55 @@ def wait_for_screen(phase, process, pattern, timeout):
     raise RuntimeError("Could not verify " + phase)
 
 
+def press(*keys):
+    for key in keys:
+        monitor({"execute": "send-key", "arguments": {
+            "keys": [{"type": "qcode", "data": key}], "hold-time": 75}})
+        time.sleep(0.55)
+
+
 def check():
-    run("qemu-img", "create", "-q", "-f", "qcow2", "blank.qcow2", "40G")
-    # First exercise stock firmware, boot menu, boot arguments and the real
-    # interactive prompt. This VM has no writable block device except blank.qcow2.
-    disc = ["-device", "virtio-scsi-pci,id=scsi",
-            "-drive", f"file={iso},if=none,id=media,format=raw,readonly=on",
-            "-device", "scsi-cd,drive=media"]
-    with vm("interactive", [*disc[:-1], disc[-1] + ",bootindex=1"]) as (process, _):
-        wait_for_screen("installer", process, r"Installation Destination|Installation source|User creation", 1200)
-    print("Stock ISO reached the interactive installer", flush=True)
-    # Replay the same installer kernel and stage2, supplying the missing disk
-    # and account choices on a separate read-only CD. Avoid GUI keystroke timing.
-    run("bsdtar", "-xf", iso, "images/pxeboot/vmlinuz", "images/pxeboot/initrd.img", "home.ks")
+    # Only expose the disposable, blank test disk and the read-only installer.
+    run("bsdtar", "-xf", iso, "home.ks")
     if Path("home.ks").read_bytes() != stock:
         raise RuntimeError("Installer answers do not match checkout")
-    Path("ks.cfg").write_text(stock.decode().replace("%post", ANSWERS + "%post", 1)
-                              + "\n" + OBSERVER.replace("@PORT@", port))
-    run("genisoimage", "-quiet", "-V", "VMTEST", "-J", "-R", "-o", "answers.iso", "ks.cfg")
-    install = [*disc, "-drive", "file=answers.iso,if=none,id=answers,format=raw,readonly=on",
-               "-device", "scsi-cd,drive=answers", "-kernel", "images/pxeboot/vmlinuz",
-               "-initrd", "images/pxeboot/initrd.img", "-append",
-               f"inst.stage2=hd:LABEL={label} inst.ks=hd:LABEL=VMTEST:/ks.cfg inst.text inst.notmux "
-               f"console=tty0 console={port},115200n8"]
-    with vm("install", install) as (process, log):
-        for _ in range(180):
-            if process.poll() is not None:
-                break
-            try:
-                process.wait(20)
-            except sp.TimeoutExpired:
-                screen("install")
-                print(log.read_text(errors="replace")[-360:], flush=True)
-        if process.poll() != 0:
-            raise RuntimeError("Installer did not shut down cleanly")
-    print("Installer exited. Removing both optical drives.", flush=True)
-    ids = set()
+    run("qemu-img", "create", "-q", "-f", "qcow2", "blank.qcow2", "64G")
+    disc = ["-device", "virtio-scsi-pci,id=scsi",
+            "-drive", f"file={iso},if=none,id=media,format=raw,readonly=on",
+            "-device", "scsi-cd,drive=media,bootindex=1"]
+    with vm("interactive", disc) as (process, _):
+        wait_for_screen("installer", process, r"Installation Destination|User creation", 900)
+        press("3", "ret")
+        wait_for_screen("selection", process, r"disk selected|64 GiB free", 120)
+        press("c", "ret", "3", "ret", "c", "ret", "1", "ret", "c", "ret")
+        wait_for_screen("partition", process, r"Automatic partitioning", 120)
+        press("b", "ret")
+        wait_for_screen("install", process, r"Installation complete|Press ENTER to (quit|reboot)|installation is complete", 1200)
+        press("ret")
+        if process.wait(timeout=180) != 0:
+            raise RuntimeError("Installer did not exit cleanly")
+    # Each boot starts a new QEMU process without the ISO. Verify a live input
+    # response in Home without injecting services or changing the installed OS.
     for phase in ("first", "second"):
-        with vm(phase, []) as (process, log):
-            for _ in range(240):
-                time.sleep(5)
-                if process.poll() is not None:
-                    raise RuntimeError("Unexpected VM shutdown")
-                serial = log.read_text(errors="replace")
-                if "VM_HOME_FAILED" in serial:
+        with vm(phase, []) as (process, _):
+            time.sleep(65)
+            for attempt in range(8):
+                screen(phase + "-desktop")
+                press("f12")
+                try:
+                    wait_for_screen(phase, process, r"Show stats|Shut down|F8\s+Performance|F12\s+System", 13)
                     break
-                boot = re.search(r"VM_BOOT " + cpu + r" ([a-f0-9-]{36})", serial)
-                ready = re.search(r"VM_HOME_READY " + cpu + r" [0-9]+", serial)
-                if boot and ready and boot[1] not in ids:
-                    ids.add(boot[1])
-                    print(phase, boot[0], ready[0], flush=True)
-                    screen(phase)
-                    if phase == "first":
-                        monitor({"execute": "system_powerdown"})
-                        if process.wait(timeout=300) != 0:
-                            raise RuntimeError("First boot did not power down cleanly")
-                    break
-            if len(ids) != (1 if phase == "first" else 2):
-                screen(phase)
-                print(serial[-2500:])
-                raise RuntimeError("No stable Home session on disk boot " + phase)
+                except RuntimeError:
+                    if process.poll() is not None or attempt == 7:
+                        raise
+            print(phase, "Home responded to F12", flush=True)
+            press("esc")
+            time.sleep(3)
+            screen(phase + "-home")
+            if phase == "first":
+                monitor({"execute": "system_powerdown"})
+                if process.wait(timeout=180) != 0:
+                    raise RuntimeError("First boot did not power down cleanly")
 
 
 if __name__ == "__main__":
@@ -202,10 +139,10 @@ if __name__ == "__main__":
     evidence.mkdir(mode=0o700)
     stock = (Path(__file__).resolve().parents[1] / "poc/home.ks").read_bytes()
     if iso.name == "Crux-Garden-OS-arm64.iso":
-        cpu, machine, label, port = "aarch64", "virt", "CRUX-ARM64", "ttyAMA0"
+        cpu, machine = "aarch64", "virt"
         firmware = Path("/usr/share/AAVMF/AAVMF_CODE.fd")
     elif iso.name == "Crux-Garden-OS-x86_64.iso":
-        cpu, machine, label, port = "x86_64", "q35", "CRUXGARDEN-POC", "ttyS0"
+        cpu, machine = "x86_64", "q35"
         firmware = Path("/usr/share/OVMF/OVMF_CODE_4M.fd")
     else:
         sys.exit("Unknown installer")
