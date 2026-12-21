@@ -73,11 +73,15 @@ class GardenNavigation final : public QAbstractListModel {
     bool privateBrowsing = false;
     int filePreview = 0;
     void checkTimeout() {
+#ifdef HOME_SERVICE
+        if (awaitingHello) return;
+#endif
         if (!pending && !edit && !filePreview && atlas[0].idle() && atlas[1].idle()) timeout.stop();
     }
     QString message, film, films;
 #ifdef HOME_SERVICE
     FileSession &session;
+    bool awaitingHello = false;
 #else
     QString profile;
     QLockFile lock;
@@ -102,7 +106,7 @@ class GardenNavigation final : public QAbstractListModel {
     void start() {
 #ifdef HOME_SERVICE
         message.clear();
-        send({{"op","hello"}});
+        awaitingHello = send({{"op","hello"}}) != 0;
 #else
         if (child.state() != QProcess::NotRunning)
             return;
@@ -151,6 +155,10 @@ class GardenNavigation final : public QAbstractListModel {
     void receive(const QJsonObject &packet) {
         if (packet["v"].toInt() != 1) return fail();
         if (packet["event"] == "ready") {
+#ifdef HOME_SERVICE
+            if (!awaitingHello) return;
+            awaitingHello = false;
+#endif
             auto ids = packet["shortcuts"].toArray();
             if (ids.size() != 3 || (!shortcuts.isEmpty() && ids != shortcuts)) return fail();
             shortcuts = ids;
@@ -353,10 +361,14 @@ public:
         return true;
     }
 #ifdef HOME_SERVICE
+    void requestTimedOut() {
+        if (awaitingHello) return fail("Home is still opening");
+        fail();
+    }
     explicit GardenNavigation(FileSession &owner) : session(owner) {
         timeout.setSingleShot(true);
         timeout.setInterval(10000);
-        connect(&timeout, &QTimer::timeout, this, [this] { fail(); });
+        connect(&timeout, &QTimer::timeout, this, &GardenNavigation::requestTimedOut);
         // A cold projection can take longer than a normal navigation.
         // Bound the exception to an explicit owner signal, including when
         // Files or another client started the rebuild before this request.
@@ -368,7 +380,7 @@ public:
         connect(&owner,&FileSession::changed,this,invalidate);
         connect(&owner,&FileSession::revisionChanged,this,invalidate);
         connect(&owner,&FileSession::failed,this,[this] {
-            connected = false;
+            awaitingHello = connected = false;
             fail("Garden disconnected");
         });
         QTimer::singleShot(0,this,&GardenNavigation::start);
@@ -618,6 +630,15 @@ public:
         }
 #ifdef HOME_SERVICE
         if (busy()) return;
+        // An owner can be recovering files before it answers. One hello
+        // has one unnumbered reply. Keep waiting without repeating either
+        // the request or the session reset. Only a service failure ends it.
+        if (awaitingHello) {
+            message.clear();
+            timeout.start();
+            emit changed();
+            return;
+        }
         // Drop stale page models and return snapshots before the handshake.
         // Keep the shortcut IDs pinned to this Home and the serial monotonic.
         emit resettingSession();

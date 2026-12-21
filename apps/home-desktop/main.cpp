@@ -353,11 +353,11 @@ int main(int argc, char **argv) {
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     std::unique_ptr<HomeStartup> startup;
     if (navigation && (checkingStartup || (!checkingNavigation && qEnvironmentVariable("CRUX_OS_SESSION")=="1"))) {
-        const QString directory = checkingStartup ? disposable->path() : QStringLiteral("/run/crux-os");
+        const QString directory = checkingStartup ? disposable->filePath("run") : QStringLiteral("/run/crux-os");
         startup = std::make_unique<HomeStartup>(directory, window, *navigation, session);
         if (checkingStartup) {
             GardenActivity activity(window);
-            return checkHomeStartup(*disposable, window, *navigation, session, startupNote);
+            return checkHomeStartup(*disposable, *startup, window, *navigation, session, startupNote);
         }
     }
 #endif

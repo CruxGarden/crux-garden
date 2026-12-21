@@ -1,11 +1,14 @@
 """Exercise the common TV build inputs without invoking a compiler or provider."""
+import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import call, patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +34,67 @@ MEDIA_REPORT = {
     'photo-review-retry': True,
     'photo-receipt': True,
 }
+
+
+class Readiness(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('readiness', HERE / 'check_readiness.py')
+        self.probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.probe)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name) / 'crux-os'
+
+    def test_tmpfiles_then_drop_to_console_before_creating_marker(self):
+        with patch.object(self.probe, 'os') as identity, patch.object(self.probe, 'pwd') as users, \
+             patch.object(self.probe, 'subprocess') as commands, patch.object(self.probe, 'check_marker') as marker:
+            users.getpwnam.return_value = SimpleNamespace(pw_uid=41, pw_gid=42)
+            identity.geteuid.return_value = 41
+            identity.getegid.return_value = 42
+            identity.attach_mock(commands.run, 'run')
+            identity.attach_mock(marker, 'marker')
+            self.probe.check_directory(self.directory)
+            users.getpwnam.assert_called_once_with('greetd')
+            self.assertEqual(identity.mock_calls, [
+                call.run(['/usr/bin/systemd-tmpfiles', '--create', f'--prefix={self.directory}'], check=True),
+                call.setgroups([]), call.setgid(42), call.setuid(41), call.geteuid(), call.getegid(),
+                call.umask(0o077), call.marker(self.directory, 41, 42)])
+            marker.reset_mock()
+            identity.geteuid.return_value = 0
+            with self.assertRaises(ValueError):
+                self.probe.check_directory(self.directory)
+            marker.assert_not_called()
+            self.directory.mkdir()
+            identity.reset_mock()
+            with self.assertRaises(ValueError):
+                self.probe.check_directory(self.directory)
+            self.assertEqual(identity.mock_calls, [])
+
+    def test_marker_requires_exact_permissions_and_exclusive_creation(self):
+        self.directory.mkdir()
+        self.directory.chmod(0o755)
+        info = self.directory.stat()
+        uid, gid = info.st_uid, info.st_gid
+        probe = self.probe.check_marker
+        probe(self.directory, uid, gid)
+        self.assertEqual(list(self.directory.iterdir()), [])
+        with self.assertRaises(ValueError):
+            probe(self.directory, uid + 1, gid)
+        with self.assertRaises(ValueError):
+            probe(self.directory, uid, gid + 1)
+        link = self.directory.parent / 'redirect'
+        link.symlink_to(self.directory, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            probe(link, uid, gid)
+        self.directory.chmod(0o777)
+        with self.assertRaises(ValueError):
+            probe(self.directory, uid, gid)
+        self.directory.chmod(0o755)
+        marker = self.directory / f'ready-{os.getpid()}'
+        marker.write_bytes(b'existing')
+        with self.assertRaises(FileExistsError):
+            probe(self.directory, uid, gid)
+        self.assertEqual(marker.read_bytes(), b'existing')
 
 
 class Clients(unittest.TestCase):
@@ -113,8 +177,13 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
 echo "$@" >> probes
+if [[ " $* " == *" --check-readiness "* ]]; then
+    cat > readiness.py
+    echo "${READY-home-ready-directory-v1}"
+    exit "${READY_STATUS:-0}"
+fi
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; exit 43; fi
-if [[ " $* " == *" --check-startup "* ]]; then echo "${STARTUP-home-startup-recovery-v2}"; fi
+if [[ " $* " == *" --check-startup "* ]]; then echo "${STARTUP-home-startup-recovery-v3}"; fi
 if [[ " $* " == *" --check-wifi "* ]]; then echo "${WIFI-wifi-navigation-v1}"; fi
 if [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo "${OFF-local-setup-disabled-v1}"; fi
 if [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo "${LOCAL-local-setup-ready-v1}"; fi
@@ -131,7 +200,11 @@ fi
             result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                     cwd=self.kit, env=self.env, capture_output=True)
             self.assertEqual(result.returncode, 43, result.stderr)
-            media, startup, *checks, probe = (self.kit / 'probes').read_text().splitlines()[-6:]
+            media, startup, *checks, readiness, probe = (self.kit / 'probes').read_text().splitlines()[-7:]
+            self.assertEqual(readiness, f'120 podman run --rm --arch {arch} --network=none --user 0:0 '
+                             '--tmpfs /run:rw,nosuid,nodev,noexec,mode=755 --security-opt=no-new-privileges '
+                             '-i --entrypoint /usr/bin/python3 fixture -IB - --check-readiness')
+            self.assertEqual((self.kit / 'readiness.py').read_bytes(), (HERE / 'check_readiness.py').read_bytes())
             for flags in ('--check-wifi --ai-off', '--check-local-setup --ai-off',
                           '--check-local-setup --ai-local-only'):
                 check, = [p for p in checks if p.endswith('--check-home-navigation ' + flags + ' --silent')]
@@ -152,6 +225,17 @@ fi
             self.assertTrue(probe.endswith(f'-i --entrypoint /usr/bin/python3 fixture -IB - {arch}'))
             self.assertEqual((self.kit / 'profile.py').read_bytes(), (HERE / 'check_profile.py').read_bytes())
 
+    def test_unusable_readiness_directory_stops_packaging(self):
+        self.stub_console_checks()
+        for arch in ('amd64', 'arm64'):
+            for env, code in [({'READY_STATUS': '41'}, 41), ({'READY': ''}, 1),
+                              ({'READY': 'home-ready-directory-v10'}, 1)]:
+                with self.subTest(arch=arch, env=env):
+                    result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
+                                            cwd=self.kit, env={**self.env, **env}, capture_output=True)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertFalse((self.kit / 'profile.py').exists())
+
     def test_image_requires_isolated_gyro_action_check_and_current_report(self):
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
@@ -163,10 +247,11 @@ elif [[ " $* " == *" --actions "* ]]; then
     cat > fixture.py
     echo "$REPORT"
     exit "$STATUS"
-elif [[ " $* " == *" --check-startup "* ]]; then echo home-startup-recovery-v2
+elif [[ " $* " == *" --check-startup "* ]]; then echo home-startup-recovery-v3
 elif [[ " $* " == *" --check-wifi "* ]]; then echo wifi-navigation-v1
 elif [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo local-setup-disabled-v1
 elif [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo local-setup-ready-v1
+elif [[ " $* " == *" --check-readiness "* ]]; then cat >/dev/null; echo home-ready-directory-v1
 elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
 ''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)
@@ -195,7 +280,8 @@ elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
         self.stub_console_checks()
         for arch in ('amd64', 'arm64'):
             for missing in ({'STARTUP': ''}, {'STARTUP': 'home-startup-recovery-v1'},
-                            {'STARTUP': 'home-startup-recovery-v20'},
+                            {'STARTUP': 'home-startup-recovery-v2'},
+                            {'STARTUP': 'home-startup-recovery-v30'},
                             {'WIFI': ''}, {'OFF': ''}, {'LOCAL': 'local-setup-disabled-v1'}):
                 with self.subTest(arch=arch, missing=missing):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],

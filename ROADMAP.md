@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Slow startup.** [Retry](docs/adr/0104-home-installation.md#retry-in-the-same-desktop-session) now waits for the original reply when Home is still opening. A late reply recovered the saved note on Mac. A service that never answered could not confirm an update. The [new startup checks](os/poc/README.md#check-update-recovery) still need to run in the actual Fedora images.
+
 **December 21 · Recovering Home.** Select on the TV remote and Return on a keyboard now retry a failed start. The [installed Mac test](os/poc/README.md#check-update-recovery) recovered the same note twice with AI off. The [updater](docs/projects/os/preview.md#if-home-fails-after-an-update) rechecks the running OS before staging or rolling back and refuses an unconfirmed rollback. System changes were simulated. There is no new ISO yet.
 
 **December 21 · Waking the TV.** If sign-in expires while Files is loading, Home now withholds the cloud review and its private details. A different account cannot resume the original import. Both [image checks](os/poc/check-image) now require Home to recover after losing its service. The Mac test passed. The Fedora display and real account approvals remain unverified.
@@ -774,6 +776,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Startup permissions.** Verify the [readiness directory](os/poc/check_readiness.py) on x86 and ARM. In a disposable VM, delay the directory while Home starts. Check that a healthy page reports success after another frame, that a stopped service cannot report late success and that the owner can still open a saved item.
 
 **A failed start.** On each architecture use a disposable VM with a known saved item. Try Select on Retry after a temporary service failure, then interrupt Home after it opens and use Return. Verify that AI stays off, the same item reopens and the updater waits for a working page. Separately test a stalled service that has yet to answer its first request. During update testing, queue a different system change during the download or first boot and verify the updater leaves it alone.
 

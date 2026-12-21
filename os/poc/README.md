@@ -66,9 +66,13 @@ The [profile check](check_profile.py) runs inside a disposable image layer as th
 
 ### Check update recovery
 
-The [image check](check-image) requires the exact line `home-startup-recovery-v2` on both architectures. The Linux probe finds the Qt platform plugin that advertises Wayland and loads its dependencies even when running offscreen. The [profile check](check_profile.py) also verifies the architecture and linked libraries of Cage, the compositor that opens Home on the TV. These checks still need a real Wayland session to confirm display output.
+The [image check](check-image) requires the exact line `home-startup-recovery-v3` on both architectures. The Linux probe finds the Qt platform plugin that advertises Wayland and loads its dependencies even when running offscreen. The [profile check](check_profile.py) also verifies the architecture and linked libraries of Cage, the compositor that opens Home on the TV. These checks still need a real Wayland session to confirm display output.
 
 Run `--check-home-navigation --check-startup --ai-off --silent` outside a console session. The [startup check](HomeStartup.h) creates a note in a temporary profile. It simulates an incomplete profile before the first page opens, restores the test fixture and presses Select on Retry. Then it interrupts its own service and presses Return. Both failures must show Retry without reporting success to the updater. Each recovery must show a real API page, paint a frame, reopen the same note and keep AI off. The check uses an isolated marker directory. It never repairs a user's profile.
+
+The test advances the opening deadline twice before the service can reply. Each time, Retry must keep the original request alive. Only one reply and one reset of the navigation panes may occur per service launch. It also delays creation of the temporary readiness directory. Home must wait for another valid page and frame before reporting success. A second interruption after a frame checks that restoring the directory cannot confirm a stopped service. A service that never answers cannot confirm the update.
+
+The [directory check](check_readiness.py) runs in a separate disposable container with a private, empty `/run`. It applies the installed startup rules, drops to the TV account and checks that the account can create and remove its own empty readiness file. Both architectures must report `home-ready-directory-v1`. The host's runtime directory stays outside the test.
 
 The [updater tests](../release/test_preview.py) simulate another system change during a download and during the first boot, plus a user booting the previous version while the new one still needs testing. They use temporary files and mocked system commands.
 

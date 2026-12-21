@@ -497,6 +497,10 @@ The source and copy can share immutable bytes. Initial layout is captured
 with each new record so an interrupted copy cannot leave half a tree or
 lose layout between writes. Undo and Redo use the same transaction boundary.
 
+If you see **Home is still opening**, give it time to finish checking your
+files. **Retry** waits for the same service. If that service exits, press
+**Retry** again to reopen Home. Use Select on a TV remote or Return on a keyboard.
+
 If the Files service stops in desktop Home, keep the app open. Go back and
 choose **Retry**. If you were writing a Note, check the original first.
 In the folder where you want a copy, choose **Add → Recover note**.

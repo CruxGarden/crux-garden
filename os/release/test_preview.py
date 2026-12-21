@@ -226,6 +226,30 @@ class UpdateTests(unittest.TestCase):
             result.returncode = 1
             self.assertEqual(client.ready_processes(), set())
 
+    def test_unusable_readiness_path_cannot_confirm_or_abort_recovery(self):
+        folder = self.d / "run"
+        signal = self.d / "ready-34"
+        signal.touch()
+        result = subprocess.CompletedProcess([], 0, stdout="34\n")
+        with patch.object(client, "READY_DIR", folder), patch.object(subprocess, "run", return_value=result):
+            self.assertEqual(client.ready_processes(), set())
+            folder.touch()
+            self.assertEqual(client.ready_processes(), set())
+            folder.unlink()
+            folder.symlink_to(self.d, target_is_directory=True)
+            self.assertEqual(client.ready_processes(), set())
+            folder.unlink()
+            folder.mkdir()
+            marker = folder / "ready-34"
+            marker.hardlink_to(signal)
+            self.assertEqual(client.ready_processes(), set())
+            marker.unlink()
+            marker.touch()
+            folder.chmod(0o777)
+            self.assertEqual(client.ready_processes(), set())
+            folder.chmod(0o755)
+            self.assertEqual(client.ready_processes(), {"34"})
+
     def test_confirmation_waits_for_one_stable_session(self):
         history = {"sequence": 8, "pending": {"boot": "previous", "before": "old", "target": "new"}}
         boot = self.d / "boot"

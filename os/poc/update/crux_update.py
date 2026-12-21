@@ -185,6 +185,13 @@ def stage(history, check):
 def ready_processes():
     # Never open files from the console as root. Match an empty, regular
     # marker to a live Home process, ignoring other sessions and symlinks.
+    # A late or unusable tmpfiles directory must not abort the health loop.
+    try:
+        directory = READY_DIR.lstat()
+    except OSError:
+        return set()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o022:
+        return set()
     result = subprocess.run(["pgrep", "-x", "-u", "greetd", "gyro"],
                             stdout=subprocess.PIPE, text=True)
     if result.returncode != 0:
@@ -195,9 +202,10 @@ def ready_processes():
             continue
         try:
             marker = (READY_DIR / f"ready-{pid}").lstat()
-        except FileNotFoundError:
+        except OSError:
             continue
-        if stat.S_ISREG(marker.st_mode) and marker.st_size == 0:
+        if (stat.S_ISREG(marker.st_mode) and marker.st_size == 0 and
+                marker.st_nlink == 1 and marker.st_uid == directory.st_uid):
             ready.add(pid)
     return ready
 

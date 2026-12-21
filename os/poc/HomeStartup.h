@@ -13,6 +13,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QThread>
+#include <QTimer>
 #include <cstdio>
 #include <memory>
 
@@ -21,9 +22,11 @@
 class HomeStartup final : public QObject {
     QFile marker;
     std::unique_ptr<QObject> pendingFrame;
+    QTimer retryMarker;
     bool published = false;
 
     void withdraw() {
+        retryMarker.stop();
         pendingFrame.reset(); // also cancels a swap queued on the GUI thread
         if (published && !marker.remove())
             qWarning() << "Could not withdraw Home readiness" << marker.errorString();
@@ -31,6 +34,8 @@ class HomeStartup final : public QObject {
     }
 
 public:
+    bool waitingForDirectory() const { return retryMarker.isActive(); }
+
     HomeStartup(const QString &directory, QQuickWindow *window, GardenNavigation &nav,
                 FileSession &session)
         : marker(directory + "/ready-" + QString::number(QCoreApplication::applicationPid())) {
@@ -41,9 +46,14 @@ public:
             if (published || pendingFrame || !nav.error().isEmpty() ||
                 nav.page().value("status").toString() != "ready") return;
             pendingFrame = std::make_unique<QObject>();
-            connect(window, &QQuickWindow::frameSwapped, pendingFrame.get(), [this] {
+            connect(window, &QQuickWindow::frameSwapped, pendingFrame.get(), [this, &nav] {
+                if (!nav.error().isEmpty() || nav.page().value("status")!="ready") {
+                    retryMarker.start();
+                    return;
+                }
                 if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-                    qWarning() << "Could not record Home readiness" << marker.errorString();
+                    qWarning() << "Could not record Home readiness, retrying" << marker.errorString();
+                    retryMarker.start();
                     return;
                 }
                 marker.close();
@@ -51,6 +61,14 @@ public:
             }, Qt::ConnectionType(Qt::SingleShotConnection | Qt::QueuedConnection));
             window->update();
         };
+        // tmpfiles owns the directory. If it is late, require another live
+        // page and frame. Losing the service cancels the pending attempt.
+        retryMarker.setSingleShot(true);
+        retryMarker.setInterval(2000);
+        connect(&retryMarker,&QTimer::timeout,this,[this,awaitFrame] {
+            pendingFrame.reset();
+            awaitFrame();
+        });
         connect(&nav, &QAbstractItemModel::modelReset, this, awaitFrame);
         awaitFrame(); // QML can accept the first page while loading the scene.
     }
@@ -73,14 +91,14 @@ static bool checkDisplayPlugin(const QString &key) {
     return false;
 }
 
-static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
+static int checkHomeStartup(const QTemporaryDir &profile, HomeStartup &startup, QQuickWindow *window,
                             GardenNavigation &nav, FileSession &session, const QString &noteId) {
 #if defined(Q_OS_LINUX)
     if (!checkDisplayPlugin(QStringLiteral("wayland"))) return 53;
 #elif defined(Q_OS_MACOS)
     if (!checkDisplayPlugin(QStringLiteral("cocoa"))) return 53;
 #endif
-    const auto marker = profile.filePath("ready-" + QString::number(QCoreApplication::applicationPid()));
+    const auto marker = profile.filePath("run/ready-" + QString::number(QCoreApplication::applicationPid()));
     const auto wait = [](auto condition) {
         QElapsedTimer deadline;
         deadline.start();
@@ -108,10 +126,34 @@ static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
         window->update();
         return wait([&]{ return painted; }) && !QFile::exists(marker);
     };
-    const auto recover = [&](int key, int id) {
+    const auto press = [&](int key) {
         for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
             QKeyEvent event(type,key,Qt::NoModifier);
             QCoreApplication::sendEvent(window,&event);
+        }
+    };
+    const auto recover = [&](int key, int id, bool lateDirectory=false) {
+        int resets=0, repliesReceived=0;
+        QObject attempts;
+        QObject::connect(&nav,&GardenNavigation::resettingSession,&attempts,[&]{ ++resets; });
+        QObject::connect(&session,&FileSession::navigationReply,&attempts,[&](const QJsonObject &p) {
+            if (p.value("event")=="ready") ++repliesReceived;
+        });
+        press(key);
+        if (!nav.error().isEmpty() || !nav.busy()) return false;
+        // Advance the deadline before Qt can deliver the actual child reply.
+        // A slow owner may already be writing. Repeated Retry must wait for
+        // that same reply without resetting the panes or sending another hello.
+        for (int i=0; i<2; ++i) {
+            nav.requestTimedOut();
+            if (!retry->isVisible() || nav.error().isEmpty() || QFile::exists(marker)) return false;
+            press(key);
+            if (!nav.error().isEmpty() || !nav.busy()) return false;
+        }
+        if (lateDirectory) {
+            if (!wait([&]{return startup.waitingForDirectory();}) || QFile::exists(marker) ||
+                nav.page().value("status")!="ready" || !nav.error().isEmpty() ||
+                !QDir(profile.path()).mkdir("run")) return false;
         }
         if (!nav.error().isEmpty() || !wait([&]{return QFile::exists(marker) || !nav.error().isEmpty();}) ||
             !nav.error().isEmpty() || nav.page().value("status")!="ready") {
@@ -136,14 +178,28 @@ static int checkHomeStartup(const QTemporaryDir &profile, QQuickWindow *window,
             qWarning() << "Recovery missing saved note or AI Off" << saved << disabled;
             return false;
         }
+        if (resets!=1 || repliesReceived!=1) {
+            qWarning() << "Startup repeated the handshake" << resets << repliesReceived;
+            return false;
+        }
         return QFile::exists(marker) && nav.error().isEmpty();
     };
     if (!disconnected() || !nav.page().isEmpty() ||
         !QFile::rename(profile.filePath("withheld.version"),profile.filePath("files.version")) ||
-        !recover(Qt::Key_Select,9101)) return 50;
-    if (!session.interruptTestService(profile) || !disconnected()) return 51;
-    if (!recover(Qt::Key_Return,9102)) return 52;
+        !recover(Qt::Key_Select,9101,true)) return 50;
+    if (!session.interruptTestService(profile) || !disconnected() ||
+        !QDir(profile.path()).rmdir("run")) return 51;
+    // Lose the next service after its page was painted, while the directory
+    // is still absent. A delayed callback cannot confirm the stopped owner.
+    press(Qt::Key_Return);
+    if (!wait([&]{return startup.waitingForDirectory();}) ||
+        !session.interruptTestService(profile) || startup.waitingForDirectory() ||
+        !disconnected() || !QDir(profile.path()).mkdir("run")) return 54;
+    QElapsedTimer grace;
+    grace.start();
+    if (!wait([&]{return QFile::exists(marker) || grace.elapsed()>=2500;}) ||
+        QFile::exists(marker) || !recover(Qt::Key_Return,9102)) return 52;
     qInfo() << "Home recovered a saved note with AI off before and after first display";
-    std::puts("home-startup-recovery-v2");
+    std::puts("home-startup-recovery-v3");
     return 0;
 }
