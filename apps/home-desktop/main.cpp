@@ -159,6 +159,24 @@ int main(int argc, char **argv) {
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
     const auto args = app.arguments();
+    // Setup probes must never fall through to a normal Home or an active
+    // device session. Keep model downloads and cloud access out of the run.
+    const bool checkWifi=args.contains("--check-wifi");
+    const bool checkSetup=args.contains("--check-local-setup");
+    if (checkWifi || checkSetup) {
+        if (checkWifi==checkSetup || !args.contains("--check-home-navigation") ||
+            qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+            args.contains("--ai-off")==args.contains("--ai-local-only") ||
+            (checkWifi && !args.contains("--ai-off"))) return 48;
+#ifndef HOME_DEVICE
+        if (checkWifi) return 48;
+#endif
+        for (const auto &flag : args.mid(1)) {
+            if (flag != "--check-home-navigation" && flag != "--check-wifi" && flag != "--check-local-setup" &&
+                flag != "--ai-off" && flag != "--ai-local-only" && flag != "--silent" &&
+                flag != "--screenshots" && flag != "--reduce-motion") return 48;
+        }
+    }
     if (args.contains("--check-video-reader") && !args.contains("--check-media-reader")) return 48;
     if (args.contains("--check-media-reader")) {
         if (!args.contains("--check-home-navigation") || !args.contains("--ai-off") ||

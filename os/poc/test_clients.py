@@ -103,23 +103,34 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
             '--check-home-navigation', '--check-transfer-resume', '--check-document-reader',
             '--ai-off', '--silent'})
 
-    def test_final_image_requires_home_service_as_console_user(self):
+    def stub_console_checks(self):
         # Stub the host deadline. Never launch a container from a recipe test.
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
 echo "$@" >> probes
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; exit 43; fi
+if [[ " $* " == *" --check-wifi "* ]]; then echo "${WIFI-wifi-navigation-v1}"; fi
+if [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo "${OFF-local-setup-disabled-v1}"; fi
+if [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo "${LOCAL-local-setup-ready-v1}"; fi
 if [[ " $* " == *" --check-media-reader "* ]]; then
     cat > frames
     echo '%s'
 fi
 ''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)
+
+    def test_final_image_requires_home_service_as_console_user(self):
+        self.stub_console_checks()
         for arch in ('amd64', 'arm64'):
             result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                     cwd=self.kit, env=self.env, capture_output=True)
             self.assertEqual(result.returncode, 43, result.stderr)
-            media, startup, probe = (self.kit / 'probes').read_text().splitlines()[-3:]
+            media, startup, *checks, probe = (self.kit / 'probes').read_text().splitlines()[-6:]
+            for flags in ('--check-wifi --ai-off', '--check-local-setup --ai-off',
+                          '--check-local-setup --ai-local-only'):
+                check, = [p for p in checks if p.endswith('--check-home-navigation ' + flags + ' --silent')]
+                self.assertIn(f'--arch {arch} --network=none --user greetd ', check)
+                self.assertIn('QT_QPA_PLATFORM=offscreen', check)
             self.assertIn(f'--arch {arch} --network=none --user greetd ', media)
             self.assertIn(' -i ', media)
             self.assertEqual((self.kit / 'frames').read_bytes(), b'silent-frames')
@@ -145,6 +156,9 @@ elif [[ " $* " == *" --actions "* ]]; then
     cat > fixture.py
     echo "$REPORT"
     exit "$STATUS"
+elif [[ " $* " == *" --check-wifi "* ]]; then echo wifi-navigation-v1
+elif [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo local-setup-disabled-v1
+elif [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo local-setup-ready-v1
 elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
 ''' % json.dumps(MEDIA_REPORT))
         timeout.chmod(0o700)
@@ -166,6 +180,16 @@ elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
                                                   '--lmstudio --actions --reduce-motion --image-check'))
                     self.assertEqual((self.kit / 'fixture.py').read_bytes(),
                                      (HERE.parents[1] / 'apps/home-desktop/tests/local-chat.py').read_bytes())
+
+    def test_console_setup_requires_each_result_in_the_finished_image(self):
+        self.stub_console_checks()
+        for arch in ('amd64', 'arm64'):
+            for missing in ({'WIFI': ''}, {'OFF': ''}, {'LOCAL': 'local-setup-disabled-v1'}):
+                with self.subTest(arch=arch, missing=missing):
+                    result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
+                                            cwd=self.kit, env={**self.env, **missing}, capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b'Missing console check', result.stderr)
 
     def test_media_failure_stops_final_image_check(self):
         timeout = self.kit / 'timeout'

@@ -50,12 +50,15 @@ class ProfileTests(unittest.TestCase):
     def test_probe_cannot_inherit_a_different_profile(self):
         account = SimpleNamespace(pw_name='greetd', pw_dir='/var/lib/greetd')
         with patch.object(probe.pwd, 'getpwuid', return_value=account), \
+             patch.object(probe, 'check_console') as console, \
+             patch.dict('sys.modules', dbus=SimpleNamespace(SystemBus=lambda: self.fail('Opened system bus'))), \
              patch.object(probe, 'check_libraries') as libraries, patch.object(probe, 'check_model_help'), \
              patch.object(probe.subprocess, 'run', return_value=SimpleNamespace(stdout='', stderr='')) as help_cmd, \
              patch.object(os, 'geteuid', return_value=42), patch.object(os, 'umask') as umask, \
              patch.object(probe, 'prepare', return_value=self.home) as prepare, \
              patch.object(os, 'execve') as launch:
             probe.main('arm64')
+            console.assert_called_once_with(Path('/usr'), 0)
             libraries.assert_called_once_with(Path('/usr/libexec/crux-home'), 'arm64')
             self.assertEqual(help_cmd.call_args.args[0], ['/usr/bin/llama-server', '--help'])
             umask.assert_called_once_with(0o077)
@@ -102,6 +105,45 @@ class ProfileTests(unittest.TestCase):
             (addon.parent / 'extra.node').touch()
             with self.assertRaisesRegex(ValueError, 'SQLite'):
                 probe.check_libraries(root, arch)
+
+    def test_console_programs_and_helpers_are_present_and_private_to_the_image(self):
+        owner = os.getuid()
+        app = self.root / 'libexec/crux-home'
+        app.mkdir(parents=True)
+        for name in ('session', 'gyro'):
+            path = app / name
+            path.write_text('#!/bin/bash\nexit 1\n')
+            path.chmod(0o755)
+        for name in ('usb.py', 'wifi.py'):
+            path = app / name
+            path.write_bytes((HERE / name).read_bytes())
+            path.chmod(0o644)
+        tools = self.root / 'bin'
+        tools.mkdir()
+        for name in ('bash', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
+            path = tools / name
+            path.write_text('fixture')
+            path.chmod(0o755)
+        probe.check_console(self.root, owner)
+        with self.assertRaises(ValueError):
+            probe.check_console(self.root, owner + 1)
+        for target, mode in ((tools / 'cage', 0o644), (app / 'session', 0o644),
+                             (app / 'wifi.py', 0o664), (app / 'usb.py', 0o666)):
+            old = target.stat().st_mode
+            target.chmod(mode)
+            with self.assertRaises(ValueError):
+                probe.check_console(self.root, owner)
+            target.chmod(old)
+        wifi = app / 'wifi.py'
+        wifi.write_text('def broken(')
+        with self.assertRaises(SyntaxError):
+            probe.check_console(self.root, owner)
+        wifi.unlink()
+        with self.assertRaises(FileNotFoundError):
+            probe.check_console(self.root, owner)
+        wifi.symlink_to(app / 'usb.py')
+        with self.assertRaises(ValueError):
+            probe.check_console(self.root, owner)
 
     def test_launcher_needs_private_authentication_and_exact_options(self):
         usage = ('--model FILE --host HOST --alias NAME --api-key-file FILE --no-webui --no-slots '

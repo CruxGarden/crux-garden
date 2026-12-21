@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Console setup.** Both OS builds now require the finished image to prove Wi-Fi navigation, AI Off and local setup independently. The installed Mac build passed. Running those checks on Fedora is still pending.
+
 **December 21 · A download interrupted by a restart.** On Mac, both simulated TV providers recovered with one verified copy per file. Old approvals cannot restart a paused download. Cleanup now checks the original temporary folder before removing it. Registered accounts and Fedora remain untested.
 
 **December 21 · Reviewed downloads.** With simulated OneDrive and Dropbox accounts, the installed Mac device test now confirms a second scan downloads nothing and both originals still open offline after restart. Public sign-in and a Fedora install remain unverified.
@@ -760,6 +762,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Before starting the console.** Run the [setup checks](os/poc/README.md#check-the-installed-runtime) as the TV user in each finished image. Then verify a real network change, a read-only USB import and a local model on hardware. The automated checks leave radios, drives and model downloads alone.
 
 **After provider approval.** The [isolated TV test](apps/home-desktop/README.md#check-tv-sign-in-offline) interrupted Dropbox and personal OneDrive during download. Each waited for the original account and explicit Resume. Both reopened offline without duplicate files after a second scan. Repeat with registered apps on hardware and confirm Back and OK on the actual remote.
 

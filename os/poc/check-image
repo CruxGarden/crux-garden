@@ -44,6 +44,20 @@ if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.w
     sys.exit("Home did not verify every offline reader and transfer check")
 ' <<< "$media"
 check_home --check-startup --check-home-navigation --ai-off --silent
+# Probe the installed UI under the console account. A stale binary can
+# ignore a flag, or report success after taking the disabled setup path.
+check_console() {
+  local marker=$1 report
+  shift
+  report=$(check_home --check-home-navigation "$@" --silent)
+  if ! grep -Fxq "$marker" <<< "$report"; then
+    echo "Missing console check $marker on $arch" >&2
+    exit 1
+  fi
+}
+check_console wifi-navigation-v1 --check-wifi --ai-off
+check_console local-setup-disabled-v1 --check-local-setup --ai-off
+check_console local-setup-ready-v1 --check-local-setup --ai-local-only
 # Exercise the account's real storage permissions inside a throwaway layer.
 # No host mounts, network, alternate HOME or application data in the image.
 echo "Checking $arch Home profile and service restart"

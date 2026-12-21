@@ -107,12 +107,14 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !panel->property("opened").toBool() || !call("backHome") ||
             panel->property("opened").toBool()) return 226;
         qInfo() << "Wi-Fi settings, system menu and Back verified without network access";
+        std::puts("wifi-navigation-v1");
         return 0;
     }
 #endif
     // This check only reads local capacity and the fixed model catalogue.
     // Never click a download or contact an already running model server.
     if (QCoreApplication::arguments().contains("--check-local-setup")) {
+        if (files.cloudAvailable()) return 231;
         auto *chat=window->findChild<QObject *>("gyroChat");
         auto *picker=window->findChild<QObject *>("gyroModelPicker");
         auto click=[&](const QString &name) {
@@ -130,6 +132,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!files.deviceLocal()) {
             if (chat->property("deviceLocal").toBool() ||
                 files.chat({{"id",1},{"op","localSetup"}})) return 232;
+            std::puts("local-setup-disabled-v1");
             return 0;
         }
         if (!click("gyroModel") || !wait([&]{return picker->property("opened").toBool();})) return 233;
@@ -144,6 +147,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         capture("LocalSetup.png",20);
         if (!click("gyroLocalBack") || chat->property("settingUpLocal").toBool() ||
             files.localModel() || files.cloudModel()) return 236;
+        std::puts("local-setup-ready-v1");
         return 0;
     }
     if (QCoreApplication::arguments().contains("--check-local-chat")) {

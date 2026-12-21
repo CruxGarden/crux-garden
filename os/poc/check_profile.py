@@ -7,6 +7,24 @@ import subprocess
 import sys
 
 
+def check_console(usr, owner):
+    # The offscreen checks deliberately disable the installed-session
+    # bridges. Check their real paths as the TV user without running them.
+    for tool in ('bash', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
+        path = usr / 'bin' / tool
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError(f'Missing executable {tool}')
+    for name in ('session', 'gyro', 'wifi.py', 'usb.py'):
+        path = usr / 'libexec/crux-home' / name
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:
+            raise ValueError(f'Unexpected ownership or permissions for {name}')
+        if name.endswith('.py'):
+            compile(path.read_bytes(), str(path), 'exec')
+        elif not os.access(path, os.R_OK | os.X_OK):
+            raise ValueError(f'Cannot launch {name}')
+
+
 def check_libraries(root, arch):
     # Podman can emulate a second architecture. Check the files themselves.
     addon, machine = {'arm64': ('arm64', 183), 'amd64': ('x64', 62)}[arch]
@@ -57,6 +75,11 @@ def main(arch):
     account = pwd.getpwuid(uid)
     if uid == 0 or account.pw_name != 'greetd' or account.pw_dir != '/var/lib/greetd':
         raise SystemExit('Check the console account and its existing Home location')
+    check_console(Path('/usr'), 0)
+    # Both helpers need the system bindings. Importing does not open a bus.
+    import dbus
+    if not callable(dbus.SystemBus):
+        raise SystemExit('Missing system bus support for Wi-Fi and USB')
     check_libraries(Path('/usr/libexec/crux-home'), arch)
     # No weights, server startup or provider contact. The image has no network.
     help_text = subprocess.run(['/usr/bin/llama-server', '--help'], text=True, capture_output=True,
