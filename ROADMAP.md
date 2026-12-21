@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Intel Mac trial.** The [fifth standalone download](README.md#try-the-standalone-app) is an Intel DMG targeting macOS 12. Verify its [own checksum](https://iso.crux.garden/testing/home/0.1.153/intel/SHA256SUMS). The local API and Home checks passed under Rosetta on Apple silicon. Intel hardware is unverified. [Website change](https://github.com/CruxGarden/app/commit/9cd5111e37c8aeb55c8b9bb26f17663e212b1d73) targets the App selector. The 64 GiB ARM install recovered after masking a duplicate mount at the bootc home symlink. Two disk boots and the F12 menu passed on Parallels. Wait for the x86 test and both CDN checks before adding OS links.
+
 **December 21 · Standalone Home.** [Home 0.1.153](README.md#try-the-standalone-app) is available as an unsigned test download for Mac on Apple silicon, Windows x64 and Fedora 44 on x86-64 and ARM64. All four files matched the tested packages byte for byte over HTTPS. The [test distribution decision](docs/adr/0103-home-desktop-distribution.md#december-21--explicit-standalone-test-distribution) preserves the signed release gates.
 
 **December 21 · Fedora checks.** The [package test](os/release/README.md#test-the-fedora-package-without-making-an-installer) can run on native x86 and ARM Linux runners without making an installer. Both installed Fedora 44 packages passed [the same GitHub run](https://github.com/CruxGarden/crux-garden/actions/runs/50900300621). No OS installation or hardware test was performed.

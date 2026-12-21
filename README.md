@@ -8,14 +8,17 @@
 
 **Home 0.1.153 · Unsigned test downloads** · [Instructions and source files](https://iso.crux.garden/testing/home/0.1.153/TESTING.txt) · [Checksums](https://iso.crux.garden/testing/home/0.1.153/SHA256SUMS)
 
-Home opens on your existing desktop. The separate **Installer** writes a USB drive for Crux Garden OS.
+Choose **App** at [crux.garden](https://crux.garden/#downloads) for your existing desktop. On a Mac, check **About This Mac** for the processor. The separate **Installer** writes a USB drive for Crux Garden OS.
 
 | Test computer | Standalone app |
 | --- | --- |
 | Mac with Apple silicon | [Disk image](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-macOS-arm64.dmg) |
+| Intel Mac | [Disk image](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-macOS-x86_64.dmg) · [Intel instructions and checksum](https://iso.crux.garden/testing/home/0.1.153/intel/TESTING.txt) |
 | Windows on Intel or AMD x64 | [Setup](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-Windows-x64.exe) |
 | Fedora 44 on Intel or AMD | [x86-64 RPM](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-Fedora44-x86_64.rpm) |
 | Fedora 44 on ARM | [ARM64 RPM](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-Fedora44-aarch64.rpm) |
+
+The additional Intel Mac build uses the same source kit with a macOS 12 deployment target. It passed under Rosetta. Native Intel hardware remains untested. Use its separate checksum above.
 
 Use a test computer. These builds lack public signing and notarization. Keep security protections enabled. If your computer blocks launch, stop and report the message. The [original build](https://github.com/CruxGarden/crux-garden/actions/runs/50904861646) used revision `d74381fd0853a1354c86a572717bfedef04db06a`. These direct downloads require no GitHub account. The [published Fedora previews](tools/distribution/fedora-notes.md) remain separate.
 
