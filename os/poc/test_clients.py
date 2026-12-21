@@ -308,7 +308,7 @@ fi
             media, startup, *checks, readiness, probe = (self.kit / 'probes').read_text().splitlines()[-7:]
             self.assertEqual(readiness, f'120 podman run --rm --arch {arch} --network=none --user 0:0 '
                              '--tmpfs /run:rw,nosuid,nodev,noexec,mode=755 '
-                             '--tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755 --security-opt=no-new-privileges '
+                             '--tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755,notmpcopyup --security-opt=no-new-privileges '
                              '-i --entrypoint /usr/bin/python3 fixture -IB - --check-readiness')
             self.assertEqual((self.kit / 'readiness.py').read_bytes(), (HERE / 'check_readiness.py').read_bytes())
             for flags in ('--check-wifi --ai-off', '--check-local-setup --ai-off',

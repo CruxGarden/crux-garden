@@ -71,9 +71,11 @@ check_console local-setup-disabled-v1 --check-local-setup --ai-off
 check_console local-setup-ready-v1 --check-local-setup --ai-local-only
 # Rehearse the merged startup rules on disposable mounts only. The helper
 # drops to greetd before checking saved data and the readiness marker.
+# Do not copy the Fedora account's existing files into the empty test home.
 echo "Checking $arch Home permissions after upgrade"
 readiness=$(timeout 120 podman run --rm --arch "$arch" --network=none --user 0:0 \
-  --tmpfs /run:rw,nosuid,nodev,noexec,mode=755 --tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755 \
+  --tmpfs /run:rw,nosuid,nodev,noexec,mode=755 \
+  --tmpfs /var/lib/greetd:rw,nosuid,nodev,noexec,mode=755,notmpcopyup \
   --security-opt=no-new-privileges \
   -i --entrypoint /usr/bin/python3 "$image" -IB - --check-readiness < "$(dirname "$0")/check_readiness.py")
 if ! grep -Fxq home-ready-directory-v1 <<< "$readiness"; then
