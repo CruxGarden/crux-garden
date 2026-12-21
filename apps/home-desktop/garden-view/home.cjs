@@ -801,60 +801,68 @@ async function startHome(
     },
   };
 }
+// FileSession always supplies the device marker, even on an unregistered TV.
+// A misplaced optional argument must never opt a TV into a desktop account.
+function launchPolicy([access, role, dropbox = '', drive, oneDrive, cloud]) {
+  const home = role === 'home';
+  const device = dropbox.startsWith('device:');
+  const ai = home && ['drafts', 'search'].includes(access);
+  return {
+    device,
+    managedLocal: ai && device,
+    personalOpenAI:
+      ai &&
+      (device
+        ? cloud === 'device-openai' && { device: true }
+        : cloud === 'personal-openai'),
+    desktopDrive: home && !device && drive === 'drive',
+    oneDriveId: home && oneDrive,
+    dropboxId: home && (device ? dropbox.slice('device:'.length) : dropbox),
+  };
+}
 module.exports = {
   startHome,
+  launchPolicy,
   connectDrive: require('./drive-transport.cjs').connectDrive,
   connectDropbox: require('./dropbox-transport.cjs').connectDropbox,
 };
 if (require.main === module) {
   console.log = console.info = console.debug = console.error;
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
-  const dropbox = process.argv[5] || '';
-  const device = dropbox.startsWith('device:');
-  const clientId = device ? dropbox.slice('device:'.length) : dropbox;
+  const policy = launchPolicy(process.argv.slice(3));
+  const { device, dropboxId: clientId } = policy;
   startHome(__dirname, process.argv[2], {
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],
     // Independent of optional cloud registrations and billing policy.
-    managedLocal:
-      device && process.argv[4] === 'home' && process.argv[3] !== 'off'
-        ? {
-            weights: require('./gyro-weights.cjs').createWeights(
-              process.argv[2],
-            ),
-            createEngine: require('./gyro-engine.cjs').createEngine,
-            available: () =>
-              process.platform === 'linux' &&
-              require('node:fs').existsSync('/usr/bin/llama-server'),
+    managedLocal: policy.managedLocal
+      ? {
+          weights: require('./gyro-weights.cjs').createWeights(process.argv[2]),
+          createEngine: require('./gyro-engine.cjs').createEngine,
+          available: () =>
+            process.platform === 'linux' &&
+            require('node:fs').existsSync('/usr/bin/llama-server'),
+        }
+      : undefined,
+    personalOpenAI: policy.personalOpenAI,
+    oneDriveSignIn: policy.oneDriveId
+      ? { clientId: policy.oneDriveId }
+      : undefined,
+    driveSignIn: policy.desktopDrive
+      ? require('./cloud-signin.cjs').desktopDrive(
+          process.env.CRUX_GOOGLE_DESKTOP_CLIENT_FILE,
+          (authorizeDrive) => send({ authorizeDrive }),
+        )
+      : undefined,
+    dropboxSignIn: clientId
+      ? device
+        ? { clientId, device }
+        : {
+            clientId,
+            open: (authorizeDropbox) => send({ authorizeDropbox }),
           }
-        : undefined,
-    personalOpenAI:
-      process.argv[4] === 'home' &&
-      process.argv[3] !== 'off' &&
-      (process.argv[8] === 'device-openai'
-        ? { device: true }
-        : process.argv[8] === 'personal-openai'),
-    oneDriveSignIn:
-      process.argv[7] && process.argv[4] === 'home'
-        ? { clientId: process.argv[7] }
-        : undefined,
-    driveSignIn:
-      process.argv[6] === 'drive' && process.argv[4] === 'home'
-        ? require('./cloud-signin.cjs').desktopDrive(
-            process.env.CRUX_GOOGLE_DESKTOP_CLIENT_FILE,
-            (authorizeDrive) => send({ authorizeDrive }),
-          )
-        : undefined,
-    dropboxSignIn:
-      clientId && process.argv[4] === 'home'
-        ? device
-          ? { clientId, device }
-          : {
-              clientId,
-              open: (authorizeDropbox) => send({ authorizeDropbox }),
-            }
-        : undefined,
+      : undefined,
     demo: process.argv[4] === 'check',
     expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,
     changed: () => send({ changed: true }),

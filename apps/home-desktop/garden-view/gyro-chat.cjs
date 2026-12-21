@@ -649,7 +649,12 @@ function chatSession(
           selection.provider === provider &&
           selection.models.includes(model),
       );
-      const history = await serial(() => store.history());
+      // Connecting a project on a shared screen must not load the previous
+      // transcript. An explicit History selection reads that one topic.
+      const history =
+        device && selection.cloud
+          ? { topics: await serial(() => store.titles()), topic: null }
+          : await serial(() => store.history());
       valid(job);
       selection.lastChange = undefined;
       selection.model = model;

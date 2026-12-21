@@ -34,7 +34,10 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.end_headers()
-        models = {'data': [{'id': MODEL}]} if self.server.lmstudio else {'models': [{'name': MODEL}]}
+        # The real model is below the fold. Only that exact choice may chat.
+        ids = [f'other-fixture:{i}' for i in range(8)] + [MODEL]
+        models = ({'data': [{'id': item} for item in ids]} if self.server.lmstudio
+                  else {'models': [{'name': item} for item in ids]})
         self.wfile.write(json.dumps(models).encode())
 
     def do_POST(self):

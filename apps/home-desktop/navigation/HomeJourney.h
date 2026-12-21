@@ -168,6 +168,24 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             explicitModel.first().mid(prefix.size());
         const auto provider=options.contains("--check-lmstudio") ?
             QStringLiteral("lmstudio") : QStringLiteral("ollama");
+#ifdef HOME_DEVICE
+        auto focused=[&](const QString &name) {
+            auto *item=window->activeFocusItem();
+            return item && item->isVisible() && item->objectName()==name;
+        };
+        auto remoteKey=[&](int direction) {
+            for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+                QKeyEvent event(type,direction,Qt::NoModifier);
+                QCoreApplication::sendEvent(window,&event);
+            }
+        };
+        auto step=[&](int direction,const QString &name) {
+            remoteKey(direction);
+            if (focused(name)) return true;
+            qWarning()<<"Expected remote focus on"<<name<<"but reached"<<window->activeFocusItem();
+            return false;
+        };
+#endif
         // Inspect the account disclosure and back out before any network
         // operation. Neither supported path should arm itself on entry.
         const bool personal=chat->property("cloudAvailable").toBool();
@@ -183,6 +201,17 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !invoke("reviewCloud",{"chatgpt"}) || chat->property("settingUp").toBool() ||
                 !invoke("reviewCloud",{"openai"}) || !chat->property("settingUp").toBool()) return 229;
             capture("DeviceProject.png",20);
+            // Visit both actions with a remote. Never submit a credential.
+            if (!wait([&]{return focused("gyroAPIKey");})) return 229;
+            auto *field=window->activeFocusItem();
+            field->setProperty("text","invalid");
+            if (!step(Qt::Key_Down,"gyroSubmitAPIKey") ||
+                !step(Qt::Key_Down,"gyroCancelConnection") ||
+                !step(Qt::Key_Up,"gyroSubmitAPIKey") || !step(Qt::Key_Up,"gyroAPIKey")) {
+                qWarning()<<"Remote cannot reach project controls";
+                return 229;
+            }
+            field->setProperty("text","");
             // Exercise an expired owner reply without entering credentials.
             // A stale reply cannot disconnect a newer request.
             const int requestId=chat->property("serial").toInt()+1;
@@ -219,6 +248,25 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !invoke("discover",{provider}) || !finished() || model.isEmpty() ||
                 !local.property("choices").toVariant().toStringList().contains(model)) return false;
             capture("LocalModels.png",20);
+#ifdef HOME_DEVICE
+            if (synthetic) {
+                const auto ids=local.property("choices").toVariant().toStringList();
+                if (ids.size()<6 || ids.last()!=model || !wait([&]{return focused("gyroModelChoice0");})) {
+                    qWarning()<<"No initial model focus";
+                    return false;
+                }
+                for (int i=1;i<ids.size();++i)
+                    if (!step(Qt::Key_Down,"gyroModelChoice"+QString::number(i))) return false;
+                if (!step(Qt::Key_Down,"gyroCancelConnection") ||
+                    !step(Qt::Key_Up,"gyroModelChoice"+QString::number(ids.size()-1))) return false;
+                remoteKey(Qt::Key_Select);
+                const bool connected=finished() && chat->property("active").toBool() &&
+                    chat->property("modelId").toString()==model &&
+                    wait([&]{return !chat->property("choosing").toBool();});
+                if (!connected) qWarning()<<"Remote model selection failed";
+                return connected;
+            }
+#endif
             return invoke("choose",{model}) && finished() && chat->property("active").toBool()
                 && wait([&]{return !chat->property("choosing").toBool();});
         };
@@ -267,17 +315,6 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             draft.setProperty("name","Iris");
             draft.setProperty("text","A private question");
             local.setProperty("sharing",draft);
-            auto focused=[&](const QString &name) {
-                auto *item=control(name);
-                return item && item->hasActiveFocus();
-            };
-            auto step=[&](int direction,const QString &name) {
-                for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
-                    QKeyEvent event(type,direction,Qt::NoModifier);
-                    QCoreApplication::sendEvent(window,&event);
-                }
-                return focused(name);
-            };
             if (!press("gyroModel") || !wait([&]{return focused("gyroCancelConnection");}) ||
                 !step(Qt::Key_Up,"gyroShareTopic") || !step(Qt::Key_Up,"gyroSendNew") ||
                 !step(Qt::Key_Down,"gyroShareTopic") || !step(Qt::Key_Down,"gyroCancelConnection") ||
@@ -337,6 +374,21 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (!call("submitTurn") || !finished()) return 223;
         const auto answer=window->property("focusReply").toString();
         if (synthetic ? answer!="A blue iris." : !answer.contains("blue",Qt::CaseInsensitive)) return 223;
+#ifdef HOME_DEVICE
+        if (personal && synthetic) {
+            // Rehearse project entry against a local topic. Even an incoming
+            // transcript must stay off screen until the user requests it.
+            const auto topic=view.property("topic");
+            if (!invoke("showProjectHistory",{view.property("topics")}) ||
+                !window->property("focusReply").toString().isEmpty() ||
+                !view.property("topic").property("id").isUndefined()) return 229;
+            const auto saved=view.property("topics").property(1);
+            if (saved.property("id").toString()!=topic.property("id").toString() ||
+                saved.property("turns").property("length").toInt()!=0 ||
+                !invoke("openTopic",{saved}) || !finished() ||
+                window->property("focusReply")!=answer) return 229;
+        }
+#endif
         if (!invoke("disconnectModel") || !window->property("focusReply").toString().isEmpty()
             || !connectModel() || window->property("focusReply")!=answer) return 224;
         input->setProperty("text",synthetic ? "Where?" : "Where does it grow? A short sentence, please.");

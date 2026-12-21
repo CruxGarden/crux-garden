@@ -151,7 +151,11 @@ Item {
         modelNames=[]
         warning=""
         provider=name
-        if (name==="openai") apiKey.forceActiveFocus(Qt.TabFocusReason)
+        if (name==="openai") {
+            body.forceLayout()
+            picker.contentY=0
+            apiKey.forceActiveFocus(Qt.TabFocusReason)
+        }
         else request({op:"accounts"})
     }
     function selectAccount(index) {
@@ -405,7 +409,7 @@ Item {
         disconnectId=++serial
         const packet={id:disconnectId,op:"off"}
         if (deviceSession && keepNote) packet.keepNote=true
-        fileSession.chat(packet)
+        fileSession?.chat(packet)
         reset()
     }
     function disconnectModel() {
@@ -586,11 +590,15 @@ Item {
             welcome=provider==="chatgpt" && !!packet.firstUse
             if (!choices.length) warning=cloud ? "No models are available for this account." :
                 "No installed models found. Load a model in "+providerName+" and retry."
+            if (deviceLocal) Qt.callLater(picker.focusDiscovery)
         } else {
             if (cloud && previous==="send" && packet.topic?.id)
                 sharedTopics[packet.topic.id]=packet.topic.revision
-            host.acceptChat(packet,previous)
-            if (cloud && previous==="connect" && packet.topic?.id) host.startCloudTopic()
+            if (deviceSession && previous==="connect") showProjectHistory(packet.topics)
+            else {
+                host.acceptChat(packet,previous)
+                if (cloud && previous==="connect" && packet.topic?.id) host.startCloudTopic()
+            }
             if (offered && apiSession && completed && packet.files?.length &&
                     packet.topic?.id===host.topic.id && packet.topic.revision===host.topic.revision) {
                 generatedFiles=packet.files
@@ -600,6 +608,9 @@ Item {
         question=""
         answer=""
         savedTurns=[]
+    }
+    function showProjectHistory(titles) {
+        host.startCloudTopic(titles.map(t=>({id:t.id,name:t.name,revision:t.revision,turns:[]})))
     }
     Connections {
         target: fileSession
@@ -1175,6 +1186,9 @@ Item {
         onAboutToShow:picker.contentY=0
         closePolicy:chat.changingTopic ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         onOpened:{
+            // With reduced motion the popup opens before the next layout pass.
+            // Don't navigate using the previous page's button positions.
+            body.forceLayout()
             if (localSetup.visible) localSetup.forceActiveFocus(Qt.TabFocusReason)
             else if (chat.sharing) cancelConnection.forceActiveFocus(Qt.TabFocusReason)
             else if (body.manage) picker.managementControls()[0]?.forceActiveFocus(Qt.TabFocusReason)
@@ -1195,6 +1209,22 @@ Item {
             function showControl(button) {
                 const top=button.mapToItem(body,0,0).y
                 contentY=Math.max(0,Math.min(top,Math.max(contentY,top+button.height-height)))
+            }
+            function focusDiscovery() {
+                if (!sheet.opened || !chat.inGyro || chat.busy || chat.active || !chat.deviceLocal) return
+                body.forceLayout()
+                if (modelList.visible && modelList.count) focusModel(0)
+                else {
+                    const retry=apiKey.visible ? apiKey : chat.provider==="lmstudio" ? lmStudio : ollama
+                    if (retry.visible) retry.forceActiveFocus(Qt.TabFocusReason)
+                    contentY=0
+                }
+            }
+            function focusModel(index) {
+                modelList.currentIndex=index
+                modelList.positionViewAtIndex(index,ListView.Contain)
+                modelList.forceActiveFocus(Qt.TabFocusReason)
+                showControl(modelList.currentItem || modelList)
             }
             function focusSetup() {
                 if (!chat.settingUpLocal || !sheet.visible) return
@@ -1251,10 +1281,21 @@ Item {
                     return
                 }
                 const reviewButtons=trash || body.manage || !!chat.sharing
-                if (!reviewButtons && (!chat.deviceLocal || (!chat.settingUpLocal && (!body.start || chat.choices.length)))) return
+                if (!reviewButtons && (!chat.deviceLocal || (!chat.settingUpLocal && !body.start && !chat.settingUp))) return
                 const step=event.key===Qt.Key_Up ? -1 : event.key===Qt.Key_Down ? 1 : 0
                 if (!step) return
                 event.accepted=true
+                // Only rendered delegates exist. Step by model index inside the
+                // list, then return to the surrounding controls at either end.
+                if (modelList.activeFocus && modelList.visible) {
+                    const row=modelList.currentIndex+step
+                    if (row>=0 && row<modelList.count) { focusModel(row); return }
+                    if (step>0) {
+                        cancelConnection.forceActiveFocus(Qt.TabFocusReason)
+                        showControl(cancelConnection)
+                        return
+                    }
+                }
                 let controls=[]
                 if (reviewButtons) controls=managementControls()
                 else if (chat.settingUpLocal) {
@@ -1264,7 +1305,7 @@ Item {
                         controls.push(option?.button)
                     }
                     controls.push(localRetry)
-                } else controls=[localSetup,ollama,lmStudio,openAI]
+                } else controls=[localSetup,ollama,lmStudio,openAI,apiKey,submitKey,modelList]
                 if (!reviewButtons) controls.push(cancelConnection)
                 controls=controls.filter(button=>button?.visible && button.enabled)
                 const index=controls.findIndex(button=>button.activeFocus)
@@ -1274,6 +1315,7 @@ Item {
                 const destination=next ? next.mapToItem(body,0,0).y : step>0 ? contentHeight : 0
                 if (step>0 && destination>contentY+height || step<0 && destination<contentY-height*0.7)
                     contentY=Math.max(0,Math.min(limit,contentY+step*height*0.7))
+                else if (next===modelList) focusModel(step>0 ? 0 : modelList.count-1)
                 else if (next) {
                     next.forceActiveFocus(Qt.TabFocusReason)
                     showControl(next)
@@ -1456,7 +1498,7 @@ Item {
                     onAccepted:chat.connectCloud()
                 }
                 Choice {
-                    objectName:"gyroSubmitAPIKey"
+                    id:submitKey; objectName:"gyroSubmitAPIKey"
                     visible:apiKey.visible; enabled:!!apiKey.text.trim()
                     width:parent.width; text:chat.deviceCloud ? "Connect project and list models" : "Use key for this session"
                     onClicked:chat.connectCloud()
@@ -1498,6 +1540,9 @@ Item {
                     onClicked:chat.acknowledgePlan()
                 }
                 ListView {
+                    id:modelList
+                    keyNavigationEnabled:!chat.deviceLocal
+                    highlightMoveDuration:0
                     width:parent.width; height:Math.min(180,contentHeight); clip:true; spacing:5
                     visible:!chat.active && !chat.welcome && !chat.busy && !chat.settingUpLocal && chat.choices.length>0
                     model:chat.choices

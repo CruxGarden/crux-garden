@@ -91,14 +91,17 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
     check(row && (revision === undefined || row.revision === revision));
     return { ...row, turns: JSON.parse(row.turns) };
   }
-  function history(c, id) {
-    const topics = c
+  function titles(c) {
+    return c
       .prepare(
         'SELECT t.id,t.name,t.revision ' +
           live +
           ' ORDER BY t.touched DESC,t.rowid DESC',
       )
       .all(...bindings);
+  }
+  function history(c, id) {
+    const topics = titles(c);
     const selected = id || topics[0]?.id;
     return { topics, topic: selected ? read(c, selected) : null };
   }
@@ -171,6 +174,7 @@ function topics(db, profile, { authorId, homeId }, gyroId, check) {
   }
   return {
     read: (id, revision) => run((c) => read(c, id, revision)),
+    titles: () => run(titles),
     history: (id) => run((c) => history(c, id)),
     save,
     trashed,

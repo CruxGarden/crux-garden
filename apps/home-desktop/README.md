@@ -375,6 +375,8 @@ Use the installed chat fixture above with `--lmstudio --actions` for synthetic c
 
 ### Connect Gyro to OpenAI
 
+On a TV, use Up and Down to move between the key field, connection button and Cancel. When models appear, the first one has focus. Move through the list and press Select to connect. Moving down past the last model reaches Cancel. Connecting a project opens a blank conversation. History lists titles. Choose one to read its messages locally.
+
 **Device trial.** In Gyro choose **Connect AI → Use OpenAI project key**. Only use a separate project key intended for this device. The prefix check cannot verify who owns the project. Anyone at the screen can use that connection while it is active. Project usage can incur charges. Approve each message and review whether to include recent history. Leaving Gyro or five minutes of inactivity ends the connection. The key stays in memory. Conversations remain in the current Home profile. Device mode excludes personal ChatGPT sign-in and hosted file tools. A keyboard is useful for setup. Real provider and household trials remain outstanding.
 
 The device starts each sharing prompt on **Cancel**. Use Up to choose **Share recent messages and send** or **Send as new conversation**. The latter sends just the new question. **Stop response** hides the unfinished reply. If the project disconnects, reconnect and choose the saved conversation again. Home checks the timeout after sleep and drops a rejected key. A new connection requires fresh approval before sharing history.

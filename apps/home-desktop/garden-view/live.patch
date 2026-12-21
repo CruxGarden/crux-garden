@@ -273,8 +273,8 @@
 +        finder.clear()
 +        focusReply=""
 +    }
-+    function startCloudTopic() {
-+        if (topic.id) topics=[{name:"New conversation",turns:[]}].concat(topics.filter(t=>!!t.id))
++    function startCloudTopic(titles=null) {
++        if (titles || topic.id) topics=[{name:"New conversation",turns:[]}].concat(titles || topics.filter(t=>!!t.id))
 +        topicIndex=0
 +        historyCursor=0
 +        focusReply=""

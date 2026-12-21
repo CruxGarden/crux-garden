@@ -4,7 +4,53 @@ const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const runtime = process.env.HOME_RUNTIME;
-const { startHome } = require(join(runtime, 'home.cjs'));
+const { startHome, launchPolicy } = require(join(runtime, 'home.cjs'));
+
+test('Home launch keeps private desktop accounts off the TV even with conflicting flags', () => {
+  const device = ['drafts', 'home', 'device:', 'drive', 'onedrive-id'];
+  const desktop = ['search', 'home', 'dropbox-id', 'drive', 'onedrive-id'];
+  for (const marker of ['device:', 'device:dropbox-id']) {
+    const flags = [...device];
+    flags[2] = marker;
+    const wrong = launchPolicy([...flags, 'personal-openai']);
+    assert.equal(wrong.personalOpenAI, false);
+    assert.equal(wrong.desktopDrive, false);
+    assert.equal(wrong.managedLocal, true);
+    assert.equal(wrong.dropboxId, marker.slice(7));
+    assert.equal(wrong.oneDriveId, 'onedrive-id');
+    assert.deepEqual(launchPolicy([...flags, 'device-openai']).personalOpenAI, {
+      device: true,
+    });
+    assert.equal(launchPolicy(flags).personalOpenAI, false);
+  }
+  const personal = launchPolicy([...desktop, 'personal-openai']);
+  assert.equal(personal.personalOpenAI, true);
+  assert.equal(personal.desktopDrive, true);
+  assert.equal(personal.managedLocal, false);
+  assert.equal(
+    launchPolicy([...desktop, 'device-openai']).personalOpenAI,
+    false,
+  );
+  for (const access of ['off', '', 'unknown']) {
+    for (const [flags, mode] of [
+      [device, 'device-openai'],
+      [desktop, 'personal-openai'],
+    ]) {
+      const disabled = launchPolicy([access, ...flags.slice(1), mode]);
+      assert.equal(disabled.personalOpenAI, false);
+      assert.equal(disabled.managedLocal, false);
+    }
+  }
+  const demo = launchPolicy([
+    'drafts',
+    'check',
+    ...desktop.slice(2),
+    'personal-openai',
+  ]);
+  assert.equal(demo.personalOpenAI, false);
+  assert.equal(demo.desktopDrive, false);
+  assert.ok(!demo.oneDriveId && !demo.dropboxId);
+});
 
 const provider = 'ollama',
   model = 'small:1b';
@@ -737,9 +783,17 @@ test(
     const dir = fs.mkdtempSync(join(tmpdir(), 'home-gyro-recovery-'));
     const childSource = async () => {
       const [runtime, dir, mode] = process.argv.slice(1);
-      const { startHome } = require(
+      const { startHome, launchPolicy } = require(
         require('node:path').join(runtime, 'home.cjs'),
       );
+      const policy = launchPolicy([
+        'drafts',
+        'home',
+        'device:',
+        '',
+        '',
+        mode === 'device' ? 'device-openai' : '',
+      ]);
       const localInference = {
         discoverModels: async () => ['small:1b'],
         streamChat: async ({ messages, onText }) => {
@@ -758,8 +812,8 @@ test(
         access: () => 'drafts',
         localInference,
         // Both transports echo only the provided context, without sockets.
-        personalOpenAI: mode === 'device' && {
-          device: true,
+        personalOpenAI: policy.personalOpenAI && {
+          ...policy.personalOpenAI,
           client: localInference,
         },
       });
@@ -847,8 +901,22 @@ test(
         apiKey: 'sk-proj-synthetic-restart-only',
       });
       assert.deepEqual(result.models, [model]);
-      assert.ok(
-        (await chat({ op: 'connect', provider: 'openai', model })).cloud,
+      const connected = await chat({
+        op: 'connect',
+        provider: 'openai',
+        model,
+      });
+      assert.ok(connected.cloud);
+      assert.equal(connected.topic, null);
+      assert.deepEqual(connected.topics.map((t) => t.name).sort(), [
+        'Orchard',
+        'Pond',
+      ]);
+      for (const item of connected.topics)
+        assert.deepEqual(Object.keys(item).sort(), ['id', 'name', 'revision']);
+      assert.deepEqual(
+        (await chat({ ...history, topicId: one.id })).topic,
+        more.topic,
       );
     }
     await connectProject();
@@ -873,6 +941,31 @@ test(
       send.prompt,
       [...two.turns, send.prompt].join(' / '),
     ]);
+    // Same owner, same model ID. Changing transport cannot carry consent.
+    await chat({ op: 'off' });
+    await choose(chat);
+    const local = await chat({
+      ...send,
+      ...ref(continued.topic),
+      prompt: 'Which season?',
+    });
+    assert.deepEqual(local.topic.turns, [
+      ...continued.topic.turns,
+      'Which season?',
+      [...continued.topic.turns, 'Which season?'].join(' / '),
+    ]);
+    await chat({ op: 'off' });
+    await connectProject();
+    const next = { ...continuation, ...ref(local.topic) };
+    assert.ok((await chat({ ...next, shareHistory: false })).error);
+    assert.ok((await chat({ ...next, confirmDevice: false })).error);
+    await stop();
+    await launch('device');
+    assert.deepEqual(
+      (await chat({ ...history, topicId: two.id })).topic,
+      local.topic,
+    );
+    assert.ok((await chat(next)).error);
     assert.deepEqual(
       (await chat({ ...history, topicId: one.id })).topic,
       more.topic,
