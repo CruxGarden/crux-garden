@@ -182,6 +182,23 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 !invoke("reviewCloud",{"chatgpt"}) || chat->property("settingUp").toBool() ||
                 !invoke("reviewCloud",{"openai"}) || !chat->property("settingUp").toBool()) return 229;
             capture("DeviceProject.png",20);
+            // Exercise an expired owner reply without entering credentials.
+            // A stale reply cannot disconnect a newer request.
+            const int requestId=chat->property("serial").toInt()+1;
+            chat->setProperty("serial",requestId);
+            chat->setProperty("pending",requestId);
+            chat->setProperty("operation","history");
+            auto expired=engine.newObject();
+            expired.setProperty("done",true);
+            expired.setProperty("deviceSessionEnded",true);
+            expired.setProperty("error","Device session ended. Reconnect to use cloud AI.");
+            expired.setProperty("id",requestId+1);
+            if (!invoke("receive",{expired}) || !chat->property("busy").toBool()) return 229;
+            expired.setProperty("id",requestId);
+            if (!invoke("receive",{expired}) || chat->property("busy").toBool() ||
+                chat->property("deviceSession").toBool() || files.cloudModel() ||
+                chat->property("warning").toString()!=expired.property("error").toString() ||
+                !invoke("reviewCloud",{"openai"}) || !chat->property("settingUp").toBool()) return 229;
 #else
             if (!wait([&]{return serviceReady("ollama") && serviceReady("lmstudio")
                 && serviceReady("chatgpt") && serviceReady("openai");})) return 229;
@@ -218,6 +235,55 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             auto *button=control(name);
             return button && QMetaObject::invokeMethod(button,"click");
         };
+        if (synthetic) {
+            // Stop can race a queued chunk and an already completed reply.
+            // Reproduce that ordering without making a third model request.
+            const int turnId=chat->property("serial").toInt()+1;
+            chat->setProperty("serial",turnId);
+            chat->setProperty("pending",turnId);
+            chat->setProperty("operation","send");
+            chat->setProperty("question","Synthetic question");
+            chat->setProperty("answer","Partial");
+            if (!invoke("render") || !press("gyroModel") || chat->property("streaming").toBool() ||
+                !chat->property("answer").toString().isEmpty()) return 221;
+            auto late=engine.newObject();
+            late.setProperty("id",turnId);
+            late.setProperty("delta","Late");
+            if (!invoke("receive",{late}) || !chat->property("answer").toString().isEmpty()) return 221;
+            auto completed=engine.newObject();
+            completed.setProperty("id",turnId);
+            completed.setProperty("done",true);
+            completed.setProperty("error","Stale result");
+            if (!invoke("receive",{completed}) || !finished() || !chat->property("active").toBool() ||
+                !window->property("focusReply").toString().isEmpty()) return 221;
+        }
+#ifdef HOME_DEVICE
+        if (personal && synthetic) {
+            // Use the local fixture to navigate the consent sheet. No send
+            // action or cloud connection is needed to check remote focus.
+            auto draft=engine.newObject();
+            draft.setProperty("id","test-topic");
+            draft.setProperty("name","Iris");
+            draft.setProperty("text","A private question");
+            local.setProperty("sharing",draft);
+            auto focused=[&](const QString &name) {
+                auto *item=control(name);
+                return item && item->hasActiveFocus();
+            };
+            auto step=[&](int direction,const QString &name) {
+                for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+                    QKeyEvent event(type,direction,Qt::NoModifier);
+                    QCoreApplication::sendEvent(window,&event);
+                }
+                return focused(name);
+            };
+            if (!press("gyroModel") || !wait([&]{return focused("gyroCancelConnection");}) ||
+                !step(Qt::Key_Up,"gyroShareTopic") || !step(Qt::Key_Up,"gyroSendNew") ||
+                !step(Qt::Key_Down,"gyroShareTopic") || !step(Qt::Key_Down,"gyroCancelConnection") ||
+                !press("gyroCancelConnection") || !wait([&]{return !chat->property("choosing").toBool();}) ||
+                !chat->property("active").toBool()) return 229;
+        }
+#endif
         if (synthetic && options.contains("--check-reply-files")) {
             // Export through the real Files owner, never directly from the
             // renderer. Existing output files cannot be overwritten.

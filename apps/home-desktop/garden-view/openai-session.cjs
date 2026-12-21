@@ -179,6 +179,9 @@ async function discover(
         ...identity,
       },
       disconnect,
+      get suspended() {
+        return !!suspended;
+      },
       async download({ containerId, fileId }, signal, write) {
         if (suspended || released || provider !== 'openai')
           throw new PersonalError('Check your OpenAI API connection.');

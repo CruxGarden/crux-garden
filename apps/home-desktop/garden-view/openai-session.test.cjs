@@ -68,7 +68,9 @@ async function fixture(t) {
         personalOpenAI:
           enabled === 'native'
             ? true
-            : enabled && { client, device: enabled === 'device' },
+            : enabled === 'native-device'
+              ? { device: true }
+              : enabled && { client, device: enabled === 'device' },
       });
     },
     async choose(packet = plan) {
@@ -420,9 +422,7 @@ test('renewal checks current permission again before sending, terminal errors st
   assert.equal(client.streamChat.mock.callCount(), 0);
 });
 
-test('bundled desktop API key uses the OpenAI endpoint and suspends on quota without rerouting', async (t) => {
-  const f = await fixture(t);
-  await f.restart('native');
+function mockProviderDecline(t, code, status) {
   const { EventEmitter } = require('node:events');
   const { Readable } = require('node:stream');
   const calls = [];
@@ -435,19 +435,26 @@ test('bundled desktop API key uses the OpenAI endpoint and suspends on quota wit
         ? { data: [{ id: model }] }
         : {
             error: {
-              code: 'insufficient_quota',
+              code,
               message: 'private diagnostic',
             },
           };
       callback(
         Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]), {
-          statusCode: discovery ? 200 : 429,
+          statusCode: discovery ? 200 : status,
           headers: { 'content-type': 'application/json' },
         }),
       );
     };
     return req;
   });
+  return calls;
+}
+
+test('bundled desktop API key uses the OpenAI endpoint and suspends on quota without rerouting', async (t) => {
+  const f = await fixture(t);
+  await f.restart('native');
+  const calls = mockProviderDecline(t, 'insufficient_quota', 429);
   const result = await f.chat(key);
   assert.deepEqual(result.models, [model]);
   assert.equal(
@@ -687,4 +694,167 @@ test('local document export works with ChatGPT plan and makes no additional infe
   );
   const history = await f.chat({ op: 'history' });
   assert.deepEqual(history.topic.turns, [message.prompt, 'Iris']);
+});
+
+test('a device timeout aborts a stalled project turn and keeps the last complete conversation across restart', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await f.choose(project);
+  const first = await f.chat(deviceMessage);
+  const next = {
+    ...deviceMessage,
+    ...ref(first.topic),
+    prompt: 'Again?',
+    shareHistory: true,
+  };
+  const waiting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const chunks = [];
+  f.client.streamChat.mock.mockImplementationOnce(
+    async ({ onText, signal }) => {
+      onText('Private fragment');
+      waiting.resolve(signal);
+      await release.promise;
+      onText('Late');
+      return 'Late';
+    },
+  );
+  const pending = f.chat(next, (part) => chunks.push(part));
+  const signal = await waiting.promise;
+  t.mock.timers.tick(300000);
+  release.resolve();
+  const result = await pending;
+  assert.equal(signal.aborted, true);
+  assert.equal(result.deviceSessionEnded, true);
+  assert.match(result.error, /session ended/);
+  assert.deepEqual(chunks, [{ delta: 'Private fragment' }]);
+  assert.ok((await f.chat(next)).error);
+  assert.equal(f.client.streamChat.mock.callCount(), 2);
+  t.mock.timers.reset();
+  await f.restart('device');
+  assert.deepEqual(await f.chat({ op: 'history' }), first);
+  await f.choose(project);
+  assert.ok((await f.chat({ ...next, shareHistory: false })).error);
+  assert.deepEqual((await f.chat(next)).topic.turns, [
+    ...first.topic.turns,
+    'Again?',
+    'Iris',
+  ]);
+});
+
+test('sleep and AI Off end a device connection even before the idle timer fires', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  await f.choose(project);
+  const first = await f.chat(deviceMessage);
+  const next = { ...deviceMessage, ...ref(first.topic), shareHistory: true };
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now + 301000);
+  const slept = await f.chat(next);
+  clock.mock.restore();
+  assert.equal(slept.deviceSessionEnded, true);
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+  await f.choose(project);
+  f.access = 'off';
+  const denied = await f.chat(next);
+  assert.match(denied.error, /AI is off/);
+  assert.equal(denied.deviceSessionEnded, true);
+  f.access = 'drafts';
+  assert.ok((await f.chat(next)).error);
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+  assert.deepEqual(await f.chat({ op: 'history' }), first);
+});
+
+test('timeout during project discovery rejects late results and requires new device consent', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  const later = performance.now() + 300001;
+  let clock;
+  f.client.discoverModels.mock.mockImplementationOnce(async () => {
+    clock = t.mock.method(performance, 'now', () => later);
+    return [model];
+  });
+  const late = await f.chat(project);
+  clock.mock.restore();
+  assert.equal(late.deviceSessionEnded, true);
+  assert.equal(late.models, undefined);
+  assert.ok((await f.chat({ op: 'connect', provider: 'openai', model })).error);
+  await f.choose(project);
+  assert.ok((await f.chat(deviceMessage)).topic);
+});
+
+test('idle expiry invalidates a private reply draft before a delayed Save and leaves the next local session alone', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await f.choose(project);
+  const first = await f.chat(deviceMessage);
+  const draft = await f.chat({
+    op: 'draftReply',
+    confirm: true,
+    ...ref(first.topic),
+  });
+  assert.ok(draft.draftIntent);
+  t.mock.timers.tick(300001);
+  await f.chat({ ...end, keepNote: true });
+  const { revision } = await f.read();
+  assert.ok((await f.gyro(draft.draftIntent, revision)).error);
+  await f.choose(project);
+  await f.chat(end);
+  await f.chat({ op: 'models', provider: 'ollama' });
+  const local = { provider: 'ollama', model: 'local' };
+  assert.ok((await f.chat({ op: 'connect', ...local })).connected);
+  t.mock.timers.tick(300001);
+  assert.ok((await f.chat({ ...message, ...local })).topic);
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+  t.mock.timers.reset();
+});
+
+test('revoked project key clears the device session without replaying a saved conversation', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  await f.choose(project);
+  const first = await f.chat(deviceMessage);
+  const calls = mockProviderDecline(t, 'invalid_api_key', 401);
+  await f.restart('native-device');
+  const login = await f.chat(project);
+  assert.deepEqual(login.models, [model]);
+  assert.ok((await f.chat({ op: 'connect', provider: 'openai', model })).cloud);
+  const next = {
+    ...deviceMessage,
+    ...ref(first.topic),
+    prompt: 'Next?',
+    shareHistory: true,
+  };
+  const denied = await f.chat(next);
+  assert.equal(denied.deviceSessionEnded, true);
+  assert.match(denied.error, /Check your OpenAI API key/);
+  assert.doesNotMatch(JSON.stringify(denied), /diagnostic|fixture|grows here/);
+  assert.ok((await f.chat(next)).error);
+  assert.deepEqual(await f.chat({ op: 'history' }), first);
+  assert.deepEqual(
+    calls.map(({ options }) => options.path),
+    ['/v1/models', '/v1/responses'],
+  );
+  assert.equal(f.localInference.streamChat.mock.callCount(), 0);
+});
+
+test('a declined request does not keep a device key alive, but a successful foreground request does', async (t) => {
+  const f = await fixture(t);
+  await f.restart('device');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await f.choose(project);
+  t.mock.timers.tick(295000);
+  assert.ok((await f.chat({ ...deviceMessage, confirm: false })).error);
+  t.mock.timers.tick(5001);
+  assert.ok((await f.chat(deviceMessage)).deviceSessionEnded);
+  assert.equal(f.client.streamChat.mock.callCount(), 0);
+  await f.choose(project);
+  t.mock.timers.tick(295000);
+  await f.chat({ op: 'history' });
+  t.mock.timers.tick(5001);
+  assert.ok((await f.chat(deviceMessage)).topic);
+  assert.equal(f.client.streamChat.mock.callCount(), 1);
+  t.mock.timers.reset();
 });

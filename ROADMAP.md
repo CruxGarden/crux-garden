@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · Shared-screen consent.** [Gyro on a device](apps/home-desktop/README.md#connect-gyro-to-openai) clears a project connection after five minutes of inactivity, on AI Off or on a terminal provider refusal. The remote can choose between a new turn and sharing recent history. Stop drops queued text. Private recovery still requires fresh consent to send a saved conversation. Real accounts, hardware and the next OS snapshot remain on hold.
+
 **December 20 · Recover local AI setup.** If Home closes after receiving a full model, [Verify saved download](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) checks the saved copy offline. Starting the model uses the same open file that passed verification. A token limit lets the owner retry with a shorter question in the same session. [Fedora and real model qualification](#first-hardware-journey) remain open.
 
 **December 20 · Import without sign-in.** [Downloaded folders](apps/home-desktop/README.md#bring-an-export-to-home) now cover all five services, including local copies from Dropbox and OneDrive. [Connected reviews](docs/adr/0107-home-cloud-review.md#desktop-connections) hide private details on disconnect or account mismatch. Public client IDs and live consent are still required for the direct TV connectors. Keep the [snapshot on hold](ROADMAP.md#first-hardware-journey).
@@ -712,6 +714,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 **Networking after installation.** Offer [Wi-Fi in Settings](os/poc/README.md#qualify-wi-fi-after-installation) independent of AI and accounts. Support personal and open networks, reconnection, disconnect, switch and forget for Home profiles. Keep wired networking available. Verify a cold boot on real hardware. Password input still needs a keyboard. Qualify remote-only text entry separately.
 
 **Local AI setup.** A first-time owner should reach a conversation from Gyro with the TV remote. [The managed model path](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) uses a packaged runtime and a separately approved model download. Test both architectures, actual disk and memory pressure, install and cancel, network loss, version changes, offline reboot, chat, tags and a single reviewed action. Keep device setup independent of cloud credentials and command-line administration.
+
+**Device consent check.** On a shared screen, open a saved conversation, choose Cancel with the remote, then verify sending with and without history. Suspend during a request for longer than five minutes. Check that a late reply cannot restore access or add an incomplete turn. Disconnect the project at the provider and check that a fresh connection and explicit approval are needed. The [owner](apps/home-desktop/garden-view/gyro-chat.cjs) enforces expiry independently of the screen. Simulated checks passed. Repeat with a consenting owner on hardware.
 
 **Recovery check.** Interrupt setup after the final write and before installation. With networking off, verify the saved download, start Gyro and reopen a named topic. Also try an incomplete download and a damaged copy. Require approval before any new download. On a worker that rejects its session key, keep the owner disconnected. [Device setup tests](apps/home-desktop/garden-view/gyro-setup.test.cjs) use synthetic models.
 

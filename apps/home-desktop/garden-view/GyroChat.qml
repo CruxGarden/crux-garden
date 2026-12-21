@@ -26,6 +26,7 @@ Item {
     readonly property bool deviceSession: deviceCloud && cloud
     readonly property bool inGyro: !!host.engaged
     property bool openingNote:false
+    property string idleNotice:""
     onInGyroChanged:if (!inGyro) {
         if (operation==="proposeAction") discardRequest()
         if (review.visible && !changingFiles) review.close()
@@ -40,7 +41,7 @@ Item {
         interval:5*60*1000
         onTriggered:if (chat.deviceSession) {
             chat.disconnectModel()
-            chat.warning="Project key disconnected after five minutes without a request."
+            chat.idleNotice="Project key disconnected after five minutes without a request."
         }
     }
     readonly property bool active: !!modelId && host.linked && !disabledByHost &&
@@ -384,7 +385,20 @@ Item {
     // Coalesce token bursts so the transcript is laid out once per update.
     Timer { id: paint; interval: 64; onTriggered: chat.render() }
     function cancel() {
-        if (busy) fileSession.chat({id:++serial,op:"cancel",target:pending})
+        if (!busy || operation==="stopping") return
+        const sent=fileSession.chat({id:++serial,op:"cancel",target:pending})
+        if (streaming) {
+            // Drop queued text immediately. Keep the request occupied until
+            // Home settles it so a retry cannot race the pending cancellation.
+            paint.stop()
+            operation=sent ? "stopping" : ""
+            if (!sent) pending=0
+            host.showPartial(savedTurns)
+            savedTurns=[]
+            question=""
+            answer=""
+            requestedFiles=false
+        }
     }
     function releaseModel(keepNote=false) {
         if (busy) cancel()
@@ -424,6 +438,7 @@ Item {
         provider=""
         clearTrash()
         warning=""
+        idleNotice=""
         if (wasConnected) host.resetChat(true)
     }
     function receive(packet) {
@@ -441,6 +456,7 @@ Item {
             return
         }
         if (packet.delta!==undefined) {
+            if (!streaming) return
             answer+=packet.delta
             if (!paint.running) paint.start()
             return
@@ -452,6 +468,19 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
+        // Expiry can arrive during any operation. Retire the native connection
+        // and all outstanding UI choices before routing an ordinary reply.
+        if (deviceSession && packet.deviceSessionEnded===true) {
+            releaseModel()
+            warning=packet.error || "Device session ended. Reconnect to use cloud AI."
+            picker.contentY=0
+            if (inGyro) {
+                if (sheet.opened) localSetup.forceActiveFocus(Qt.TabFocusReason)
+                else sheet.open()
+            }
+            return
+        }
+        if (previous==="stopping") return
         if (["delete","trashed","restoreTopic"].includes(previous)) {
             trashReply(packet,previous)
             return
@@ -1093,7 +1122,8 @@ Item {
         objectName:"gyroModel"
         service:chat.active && !chat.busy && chat.provider!=="managed" ? chat.provider : ""
         width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
-        text: chat.streaming ? "Stop response" : chat.busy ? "Connecting…" :
+        text: chat.streaming ? "Stop response" : chat.operation==="stopping" ? "Stopping…" :
+              chat.busy ? "Connecting…" :
               chat.createNext ? "Files on · API billing" :
               chat.active ? (chat.cloud ? chat.billing : chat.modelName) :
               chat.disabledByHost ? "AI off" : chat.cloudAvailable ? "Connect AI" : "Connect local AI"
@@ -1101,7 +1131,8 @@ Item {
         onClicked: {
             if (chat.streaming) { chat.cancel(); return }
             chat.host.clearInput()
-            chat.warning=""
+            chat.warning=chat.idleNotice
+            chat.idleNotice=""
             sheet.open()
         }
     }
@@ -1207,12 +1238,13 @@ Item {
                     if (!event.isAutoRepeat) leaveSetup()
                     return
                 }
-                if (!trash && !body.manage && (!chat.deviceLocal || (!chat.settingUpLocal && (!body.start || chat.choices.length)))) return
+                const reviewButtons=trash || body.manage || !!chat.sharing
+                if (!reviewButtons && (!chat.deviceLocal || (!chat.settingUpLocal && (!body.start || chat.choices.length)))) return
                 const step=event.key===Qt.Key_Up ? -1 : event.key===Qt.Key_Down ? 1 : 0
                 if (!step) return
                 event.accepted=true
                 let controls=[]
-                if (trash || body.manage) controls=managementControls()
+                if (reviewButtons) controls=managementControls()
                 else if (chat.settingUpLocal) {
                     controls.push(localBack)
                     for (let i=0;i<localModels.count;i++) {
@@ -1221,7 +1253,7 @@ Item {
                     }
                     controls.push(localRetry)
                 } else controls=[localSetup,ollama,lmStudio,openAI]
-                if (!trash && !body.manage) controls.push(cancelConnection)
+                if (!reviewButtons) controls.push(cancelConnection)
                 controls=controls.filter(button=>button?.visible && button.enabled)
                 const index=controls.findIndex(button=>button.activeFocus)
                 const next=controls[index+step]

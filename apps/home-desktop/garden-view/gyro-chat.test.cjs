@@ -736,7 +736,7 @@ test(
     const { once } = require('node:events');
     const dir = fs.mkdtempSync(join(tmpdir(), 'home-gyro-recovery-'));
     const childSource = async () => {
-      const [runtime, dir] = process.argv.slice(1);
+      const [runtime, dir, mode] = process.argv.slice(1);
       const { startHome } = require(
         require('node:path').join(runtime, 'home.cjs'),
       );
@@ -757,6 +757,11 @@ test(
       const home = await startHome(runtime, dir, {
         access: () => 'drafts',
         localInference,
+        // Both transports echo only the provided context, without sockets.
+        personalOpenAI: mode === 'device' && {
+          device: true,
+          client: localInference,
+        },
       });
       process.on('message', async (packet) => {
         const answer = await home.chat(packet, (delta) => process.send(delta));
@@ -776,10 +781,17 @@ test(
       await stop();
       fs.rmSync(dir, { recursive: true, force: true });
     });
-    const launch = async () => {
+    const launch = async (mode = 'local') => {
       child = spawn(
         process.execPath,
-        ['--jitless', '-e', '(' + childSource.toString() + ')()', runtime, dir],
+        [
+          '--jitless',
+          '-e',
+          '(' + childSource.toString() + ')()',
+          runtime,
+          dir,
+          mode,
+        ],
         { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
       );
       const [ready] = await once(child, 'message');
@@ -818,11 +830,52 @@ test(
       [...one.turns, 'When?'].join(' / '),
     ]);
     await stop();
-    await launch();
+    await launch('device');
     assert.deepEqual(
       (await chat({ ...history, topicId: one.id })).topic,
       more.topic,
     );
     assert.deepEqual((await chat({ ...history, topicId: two.id })).topic, two);
+
+    // On the shared screen recovery must never reconnect a project, carry
+    // over permission to share a topic, or send the other topic's messages.
+    const project = { provider: 'openai', confirm: true, confirmDevice: true };
+    async function connectProject() {
+      const result = await chat({
+        ...project,
+        op: 'models',
+        apiKey: 'sk-proj-synthetic-restart-only',
+      });
+      assert.deepEqual(result.models, [model]);
+      assert.ok(
+        (await chat({ op: 'connect', provider: 'openai', model })).cloud,
+      );
+    }
+    await connectProject();
+    const continuation = {
+      ...send,
+      ...project,
+      ...ref(two),
+      shareHistory: true,
+    };
+    assert.deepEqual(await chat({ ...continuation, prompt: 'Interrupt' }), {
+      delta: 'Partial',
+    });
+    await stop();
+    await launch('device');
+    assert.deepEqual((await chat({ ...history, topicId: two.id })).topic, two);
+    assert.ok((await chat(continuation)).error);
+    await connectProject();
+    assert.ok((await chat({ ...continuation, shareHistory: false })).error);
+    const continued = await chat(continuation);
+    assert.deepEqual(continued.topic.turns, [
+      ...two.turns,
+      send.prompt,
+      [...two.turns, send.prompt].join(' / '),
+    ]);
+    assert.deepEqual(
+      (await chat({ ...history, topicId: one.id })).topic,
+      more.topic,
+    );
   },
 );

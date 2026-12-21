@@ -52,14 +52,56 @@ function chatSession(
     }
   }
   const device = cloud?.device === true;
-  let deviceDeadline = 0;
-  const extendDevice = () => {
-    deviceDeadline = performance.now() + 300000;
-  };
+  const idleMs = 5 * 60 * 1000;
+  const ended = 'Device session ended. Reconnect to use cloud AI.';
   let active,
     closed = false,
-    selection;
+    selection,
+    deviceLease,
+    endedWhileIdle = false;
+
+  // The console has its own UI timer. The owner must independently drop
+  // the key even if Qt goes away or no further request arrives.
+  function clearLease() {
+    clearTimeout(deviceLease?.timer);
+    deviceLease = undefined;
+  }
+  function extendDevice() {
+    clearLease();
+    const lease = {
+      until: performance.now() + idleMs,
+      wallUntil: Date.now() + idleMs,
+      timer: setTimeout(() => {
+        if (deviceLease === lease) endDevice();
+      }, idleMs),
+    };
+    lease.timer.unref?.();
+    deviceLease = lease;
+  }
+  function endDevice(reason = ended) {
+    if (!deviceLease) return;
+    clearLease();
+    const session = selection?.cloud;
+    selection = offer = proposed = noteDraft = undefined;
+    if (active) {
+      active.deviceError = reason;
+      stop();
+    } else endedWhileIdle = true;
+    // Only project keys have a lease. Dropping one requires no provider I/O.
+    void session?.disconnect();
+  }
+  function checkDevice() {
+    if (!deviceLease) return;
+    if (!allowed()) endDevice('AI is off for this session.');
+    // Wall time catches suspend on systems where the monotonic clock pauses.
+    else if (
+      performance.now() >= deviceLease.until ||
+      Date.now() >= deviceLease.wallUntil
+    )
+      endDevice();
+  }
   function valid(job) {
+    checkDevice();
     check(!closed && !job.signal.aborted && active === job, 'Stopped.');
     check(allowed(), 'AI is off for this session.');
   }
@@ -105,15 +147,6 @@ function chatSession(
     const previousPlan = proposed;
     proposed = undefined;
     valid(job);
-    if (device && selection?.cloud) {
-      if (performance.now() >= deviceDeadline) {
-        const old = selection;
-        selection = undefined;
-        await old.cloud.disconnect();
-        throw new Notice('Device session ended. Reconnect to use cloud AI.');
-      }
-      extendDevice();
-    }
     if (
       op === 'chooseAction' ||
       op === 'proposeAction' ||
@@ -569,6 +602,7 @@ function chatSession(
           'Confirm a personal OpenAI connection on a private desktop.',
         );
         try {
+          if (device) extendDevice();
           const session = await personal.discover(packet, {
             store: store.accounts,
             signal,
@@ -577,6 +611,7 @@ function chatSession(
             valid: () => valid(job),
             client: cloud.client,
           });
+          checkDevice();
           if (signal.aborted || !allowed() || closed) {
             await session.disconnect();
             valid(job);
@@ -587,7 +622,6 @@ function chatSession(
             models: session.display.models,
             shared: new Map(),
           };
-          if (device) extendDevice();
           return session.display;
         } catch (error) {
           valid(job);
@@ -813,6 +847,7 @@ function chatSession(
       { role: 'user', content: prompt },
     ];
     valid(job);
+    if (device && selected.cloud) extendDevice();
     const turn = {
       provider,
       model,
@@ -839,6 +874,7 @@ function chatSession(
         : await inference(() => transport.streamChat(turn));
     } catch (error) {
       valid(job);
+      if (device && selected.cloud?.suspended) endDevice(error.message);
       throw error;
     }
     valid(job);
@@ -872,6 +908,11 @@ function chatSession(
   }
   function handle(packet, emit = () => {}) {
     if (packet?.op === 'cancel' || packet?.op === 'off') {
+      if (packet.op === 'off') {
+        checkDevice();
+        clearLease();
+        endedWhileIdle = false;
+      }
       if (packet.op === 'off' || !active || active.id === packet.target) {
         setup = undefined;
         offer = undefined;
@@ -906,6 +947,11 @@ function chatSession(
     }
     if (active)
       return Promise.resolve({ error: 'Wait for the current request.' });
+    if (endedWhileIdle) {
+      endedWhileIdle = false;
+      if (!['models', 'localSetup'].includes(packet?.op))
+        return Promise.resolve({ deviceSessionEnded: true, error: ended });
+    }
     const controller = new AbortController();
     const tagging =
       packet?.op === 'organizeImport' || packet?.op === 'suggestTags';
@@ -922,6 +968,28 @@ function chatSession(
             ? e.message
             : 'Could not complete the local conversation.',
       }))
+      .then((result) => {
+        checkDevice();
+        if (job.deviceError) {
+          return {
+            deviceSessionEnded: true,
+            error: job.deviceError,
+            ...(result.fileChanged || result.savedFile
+              ? { fileChanged: true }
+              : {}),
+          };
+        }
+        if (deviceLease && !selection?.cloud) clearLease();
+        // Only accepted interactions extend consent. Discovery and streaming
+        // count from request time, never from the provider's last response.
+        if (
+          deviceLease &&
+          !result.error &&
+          !['models', 'send'].includes(packet.op)
+        )
+          extendDevice();
+        return result;
+      })
       .finally(() => {
         active = undefined;
       });
@@ -930,6 +998,7 @@ function chatSession(
   return {
     handle,
     takeDraft(intent) {
+      checkDevice();
       const draft = noteDraft;
       noteDraft = undefined;
       if (
@@ -943,6 +1012,8 @@ function chatSession(
     },
     async close() {
       closed = true;
+      clearLease();
+      if (device) await selection?.cloud?.disconnect();
       setup = undefined;
       tagDraft = undefined;
       stop();
