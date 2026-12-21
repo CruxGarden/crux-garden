@@ -100,6 +100,9 @@ def screen(name):
 def vm(phase, extra):
     log = evidence / (phase + ".log")
     Path("monitor").unlink(missing_ok=True)
+    # Hosted runners can recreate /dev/kvm after the previous VM exits.
+    if "kvm" in base:
+        run("sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", "/dev/kvm")
     process = sp.Popen([*base, "-qmp", "unix:monitor,server=on,wait=off",
                         "-serial", "file:" + str(log), *extra])
     try:
