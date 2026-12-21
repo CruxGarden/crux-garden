@@ -310,12 +310,15 @@ public:
         }
     }
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
-    // C++ only. Both checks own the disposable directory and child.
+    // C++ only. These checks own the disposable directory and child.
     bool interruptTestService(const QTemporaryDir &profile) {
         const auto args=QCoreApplication::arguments();
         if (!profile.isValid() || directory!=profile.path() ||
             qEnvironmentVariableIsSet("CRUX_OS_SESSION") || !args.contains("--check-home-navigation") ||
             !(args.contains("--check-startup") ||
+#ifdef HOME_MIGRATE_CHECK
+              (args.contains("--check-migrate-connections") && args.contains("--ai-off") && args.contains("--silent")) ||
+#endif
               (args.contains("--check-media-reader") && args.contains("--check-transfer-resume") &&
                args.contains("--ai-off") && args.contains("--silent"))) ||
             child.state()!=QProcess::Running) return false;

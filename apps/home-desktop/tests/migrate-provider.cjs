@@ -1,5 +1,7 @@
 // Preloaded only by the isolated TV check. Never forward a request to a server.
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Readable } = require('node:stream');
 const { fixture } = require('../../../tools/home-runtime/onedrive-fixture.cjs');
 const {
@@ -7,6 +9,8 @@ const {
 } = require('../../../tools/home-runtime/dropbox-fixture.cjs');
 const { config, state } = fixture();
 const dropbox = signInFixture();
+const brook = dropbox.file('brook', 'Brook.txt', 'Light on the water.');
+dropbox.page('fixture-page', [brook]);
 if (
   process.argv[3] !== 'off' ||
   process.argv[4] !== 'home' ||
@@ -45,6 +49,9 @@ async function dropboxRequest(url, options) {
       scope: 'account_info.read files.metadata.read files.content.read',
     });
   }
+  // Replay the unchanged entry under a new cursor, as a delta can.
+  if (url.endsWith('/list_folder/continue'))
+    dropbox.page('fixture-replay', [brook]);
   const result = await dropbox.config.request(url, {
     ...options,
     redirect: 'error',
@@ -56,12 +63,28 @@ async function dropboxRequest(url, options) {
   });
 }
 
+// Only counts leave this fixture. The disposable profile survives an
+// owner restart. Any provider access after disconnect fails the check.
+const proof = (provider) => path.join(process.argv[2], 'fixture-' + provider);
+const offline = path.join(process.argv[2], 'fixture-offline');
+if (fs.existsSync(offline)) fs.appendFileSync(offline, 'R');
 let attempt = 0;
 require('node:https').request = (url, options, resolve) => {
+  if (fs.existsSync(offline)) {
+    fs.appendFileSync(offline, '!');
+    throw Error('Provider requested while offline');
+  }
+  if (url.startsWith('https://test.files.1drv.com/'))
+    fs.appendFileSync(proof('onedrive'), '1');
+  if (url === 'https://content.dropboxapi.com/2/files/download')
+    fs.appendFileSync(proof('dropbox'), '1');
   const req = new EventEmitter();
   req.end = async (body) => {
     try {
-      if (url.startsWith('https://api.dropboxapi.com/'))
+      if (
+        url.startsWith('https://api.dropboxapi.com/') ||
+        url === 'https://content.dropboxapi.com/2/files/download'
+      )
         return resolve(await dropboxRequest(url, { ...options, body }));
       if (url.endsWith('/devicecode')) {
         ++attempt;

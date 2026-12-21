@@ -722,8 +722,15 @@ Repeat with `--reduce-motion`. Expect separate Dropbox and OneDrive success
 messages. The [Qt check](tests/MigrateConnectionCheck.inc) uses the packaged
 service and [simulated replies](tests/migrate-provider.cjs). It leaves a
 sign-in during a pending request, checks that private codes disappear and
-tries a different account on a locked OneDrive review. Verify real phone
-approval and QR scanning separately with registered test builds.
+tries a different account on a locked OneDrive review.
+
+Expect a final message that both providers copied once and opened offline.
+Each review lists one generated file before any download. Confirming copies
+it once. Reviewing the same item again must preserve its ID without a second
+download. After disconnect, the check restarts the service, refuses all
+provider requests and reads both files from Home. Back clears the text.
+Verify real phone approval and QR scanning separately with registered test
+builds.
 
 ### Migrate on desktop
 
