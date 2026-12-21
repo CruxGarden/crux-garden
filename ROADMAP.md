@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Interrupted setup.** [First startup](#first-hardware-journey) now retries after simulated disk exhaustion or an owner process exit without replacing existing data. Mac tests cover the device service. No new OS installer. The next priority is running the complete Fedora package on x86 and ARM.
+
 **December 21 · TV restarts.** Once the TV has recorded its [library identity](docs/adr/0104-home-installation.md#tv-library-identity-across-boots), an empty or different library can no longer confirm a healthy start. A [two-build test](tools/home-runtime/atlas-rollback.test.cjs) recovered the original photo and saved conversation through an interrupted Atlas upgrade and a rollback. Actual OS rollback still needs both Fedora targets.
 
 **December 21 · Finding imported photos.** [Atlas and Files](apps/home-desktop/README.md#search-in-atlas-and-files) now distinguish when a photo was taken from when its file changed. The installed Mac test found a photo offline by capture year after removing the split export and restarting the service. Both Fedora targets still need this check.
@@ -790,6 +792,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**First startup with limited space.** The [storage tests](apps/home-desktop/garden-view/storage-publish.test.cjs) cover an interrupted SQLite bootstrap, repeated failed writes and an existing empty database. The [service tests](tools/home-runtime/home.test.cjs) interrupt each first setup step in a separate process. On disposable Fedora systems, start with a limited data volume, free space and try again. Verify only one Home is created. Save a Note, restart offline and confirm the original identity and content. Never erase an existing marker or database to make the test pass.
 
 **Library identity after shutdown.** The [installed service check](os/poc/README.md#check-the-tv-profile) moves a generated library aside between launches and requires the owner to refuse a blank replacement. The saved Note must return with the same ID. In each disposable VM, repeat across a reboot with the original library and fingerprint backed up. Confirm that moving only the library prevents a readiness signal. Preserve the whole TV home before testing older builds that lack this protection. Check interruptions during first setup separately.
 

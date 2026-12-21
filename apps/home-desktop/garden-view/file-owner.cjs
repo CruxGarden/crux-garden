@@ -117,7 +117,13 @@ function put(path, bytes, file) {
     bytes,
   };
 }
-const { blobStore, mark } = require('./object-store.cjs');
+const { blobStore, mark, syncDirectory } = require('./object-store.cjs');
+const {
+  finishLink,
+  firstMarker,
+  firstGraph,
+  checkEmpty,
+} = require('./first-start.cjs');
 // A private process restart must reopen the same installation and author.
 // This comparison is independent of the browser grant and device permissions.
 function profileKey(settings, plan) {
@@ -183,21 +189,20 @@ async function openFiles(
     return true;
   };
   requireOk(stat(dir)?.isDirectory(), incomplete);
+  if (expectedProfile === undefined) finishLink(marker);
   const hasMarker = regular(marker);
-  const hasGraph = regular(filename);
-  if (expectedProfile !== undefined) requireOk(!demo && hasMarker && hasGraph);
   if (!hasMarker) {
-    requireOk(
-      fs.readdirSync(dir).every((x) => x === 'owner.lock'),
-      'Choose an empty Files profile.',
-    );
-    fs.writeFileSync(marker, 'creating', {
-      flag: 'wx',
-      mode: 0o600,
-      flush: true,
-    });
+    requireOk(expectedProfile === undefined);
+    checkEmpty(dir, false);
+    firstMarker(marker, 'creating');
   }
   const state = fs.readFileSync(marker, 'utf8');
+  if (state === 'creating') {
+    requireOk(expectedProfile === undefined, incomplete);
+    finishLink(filename);
+  }
+  const hasGraph = regular(filename);
+  if (expectedProfile !== undefined) requireOk(!demo && hasGraph);
   requireOk(
     state === 'creating' || (['1', '2'].includes(state) && hasGraph),
     'The database is missing or incompatible.',
@@ -216,10 +221,13 @@ async function openFiles(
       if (regular(file + suffix)) requireOk(exists, incomplete);
     }
   }
+  if (!hasGraph) {
+    checkEmpty(dir, true);
+    if (hasMarker) syncDirectory(dir);
+    await firstGraph(LocalGraphRuntime, filename);
+  }
   let store;
-  const db = await (hasGraph
-    ? LocalGraphRuntime.open(filename)
-    : LocalGraphRuntime.create(filename));
+  const db = await LocalGraphRuntime.open(filename);
   try {
     // Check before creating a local Garden, opening the blob store,
     // resuming a transfer or starting any web or paired device listeners.

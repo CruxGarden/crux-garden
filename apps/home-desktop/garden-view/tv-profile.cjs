@@ -2,7 +2,9 @@
 // that tree must not turn an update or a restart into a new installation.
 const fs = require('node:fs');
 const { isAbsolute, join } = require('node:path');
-const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_DIRECTORY } = fs.constants;
+const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+const { firstMarker, finishLink } = require('./first-start.cjs');
+const { syncDirectory } = require('./object-store.cjs');
 const unavailable = () => {
   throw Error('Restore the original TV library before opening Home.');
 };
@@ -40,6 +42,7 @@ function tvProfile(home, directory, retry) {
   )
     unavailable();
   const path = join(home, '.crux-home-profile');
+  finishLink(path);
   const original = readIdentity(path);
   if (retry !== undefined && retry !== original) unavailable();
   return {
@@ -50,13 +53,10 @@ function tvProfile(home, directory, retry) {
       if (original === undefined) {
         // First setup or first start after upgrading an unpinned image.
         // Never replace an existing record, even after a failed write.
-        fs.writeFileSync(path, identity, { flag: 'wx', mode: 0o600, flush: true });
-        const fd = fs.openSync(home, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-        try {
-          fs.fsyncSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
+        firstMarker(path, identity);
+      } else {
+        // The previous attempt may have failed to persist the directory.
+        syncDirectory(home);
       }
       if (readIdentity(path) !== identity) unavailable();
     },

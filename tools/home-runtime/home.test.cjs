@@ -387,6 +387,102 @@ test('only the local Files editor can check a draft against its live Note or fol
   );
 });
 
+for (const name of ['files.version', '.crux-home-profile']) {
+  test('first TV setup retries after a short write to ' + name, async (t) => {
+    if (process.platform === 'win32') return t.skip('Linux TV profile');
+    const root = fs.mkdtempSync(join(tmpdir(), 'tv-first-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
+    const pin = join(root, '.crux-home-profile');
+    const marker = name === 'files.version' ? join(dir, name) : pin;
+    fs.mkdirSync(dir, { recursive: true });
+    const open = () => startHome(runtime, dir, { tvHome: root });
+    const write = fs.writeFileSync;
+    let attempted;
+    const fault = t.mock.method(fs, 'writeFileSync', (file, data, options) => {
+      if (typeof file !== 'string' || !file.startsWith(marker))
+        return write(file, data, options);
+      attempted = data;
+      write(file, data.slice(0, 3), options);
+      throw Object.assign(Error('No space'), { code: 'ENOSPC' });
+    });
+    await assert.rejects(open(), { code: 'ENOSPC' });
+    fault.mock.restore();
+    assert.equal(fs.existsSync(marker), false);
+    const home = await open();
+    await home.close();
+    if (marker === pin) assert.equal(home.profile, attempted);
+    assert.equal(fs.readFileSync(pin, 'utf8'), home.profile);
+    const cold = await open();
+    await cold.close();
+    assert.equal(cold.profile, home.profile);
+  });
+}
+
+test('first TV setup resumes after process exit during each publication', async (t) => {
+  if (process.platform === 'win32') return t.skip('Linux TV profile');
+  const { spawnSync } = require('node:child_process');
+  const root = fs.mkdtempSync(join(tmpdir(), 'tv-power-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
+  const pin = join(root, '.crux-home-profile');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(join(dir, 'owner.lock'), 'fixture');
+  const steps = [join(dir, 'files.version'), join(dir, 'files.db'), pin];
+  for (const target of steps) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        `const [runtime, root, dir, stop] = process.argv.slice(1);
+        const fs = require('node:fs');
+        const link = fs.linkSync;
+        fs.linkSync = (from, to) => {
+          link(from, to);
+          if (to === stop) process.exit(79);
+        };
+        require(require('node:path').join(runtime, 'home.cjs'))
+          .startHome(runtime, dir, { tvHome: root })
+          .then(() => process.exit(1));`,
+        runtime, root, dir, target,
+      ],
+      { encoding: 'utf8', timeout: 15000 },
+    );
+    assert.ifError(child.error);
+    assert.equal(child.status, 79, child.stderr);
+    assert.equal(fs.statSync(target).nlink, 2);
+  }
+  const identity = fs.readFileSync(pin, 'utf8');
+  const home = await startHome(runtime, dir, { tvHome: root });
+  await home.close();
+  assert.equal(home.profile, identity);
+  for (const file of steps) assert.equal(fs.statSync(file).nlink, 1);
+});
+
+test('first TV setup retries a failed pin directory flush before accepting the library', async (t) => {
+  if (process.platform === 'win32') return t.skip('Linux TV profile');
+  const root = fs.mkdtempSync(join(tmpdir(), 'tv-flush-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
+  fs.mkdirSync(dir, { recursive: true });
+  const open = () => startHome(runtime, dir, { tvHome: root });
+  const sync = fs.fsyncSync;
+  const target = fs.statSync(root);
+  const fault = t.mock.method(fs, 'fsyncSync', (fd) => {
+    const info = fs.fstatSync(fd);
+    if (info.dev === target.dev && info.ino === target.ino)
+      throw Error('Directory sync failed');
+    sync(fd);
+  });
+  await assert.rejects(open(), /Directory sync failed/);
+  const identity = fs.readFileSync(join(root, '.crux-home-profile'), 'utf8');
+  await assert.rejects(open(), /Directory sync failed/);
+  fault.mock.restore();
+  const home = await open();
+  await home.close();
+  assert.equal(home.profile, identity);
+});
+
 test('the TV refuses a missing or substituted library across complete owner exits', async (t) => {
   if (process.platform === 'win32') return t.skip('Linux TV profile');
   const { spawnSync } = require('node:child_process');

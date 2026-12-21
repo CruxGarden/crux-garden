@@ -379,6 +379,7 @@ function blobStore(runtime, dir, state) {
   }
 }
 module.exports = {
+  syncDirectory,
   partialSize,
   blobStore,
   mark,

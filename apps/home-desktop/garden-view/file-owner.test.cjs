@@ -6057,9 +6057,12 @@ test('transfer history exports only the selected receipt, never a name, credenti
 // Simulate another command changing an original through the same local
 // API. The Files editor itself accepts notes only.
 function originalWriter(t) {
-  const creation = t.mock.method(require(api).LocalGraphRuntime, 'create');
+  // create() only prepares the empty schema. Edit through the live owner.
+  const opened = t.mock.method(require(api).LocalGraphRuntime, 'open');
   return async (dir, id, text) => {
-    const db = await creation.mock.calls[0].result;
+    const db = await opened.mock.calls.findLast(
+      (call) => call.arguments[0] === join(dir, 'files.db'),
+    ).result;
     const store = require('./object-store.cjs').blobStore(api, dir, '2');
     try {
       const expected = await db.fileContentHead(id);

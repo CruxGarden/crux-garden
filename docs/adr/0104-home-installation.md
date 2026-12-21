@@ -44,6 +44,8 @@ The first successful open, including the first upgrade from a build without the 
 
 The check detects accidental replacement while the marker survives. It cannot detect loss of the whole account home, a missing marker on first adoption, or changes to data under identical IDs. A compatible backup and the independent file integrity checks remain necessary.
 
+**Interrupted first setup.** The [owner](../../apps/home-desktop/garden-view/first-start.cjs) prepares the version marker, empty SQLite schema and TV fingerprint separately in private directories on the destination filesystem. Close the empty graph and flush its file before linking it to the final name. Reopen the published graph through the local API before creating the first Garden. This requires hard links within the profile filesystem. Exclusive creation protects a competing file. Only a matching second name in the private setup directory can complete an interrupted link. Refuse unrelated links and preexisting damaged files. Confirm the TV home directory flush on retry before reporting readiness.
+
 ## Private navigation in Qt
 
 **December 19 · Desktop preview.** [Private Atlas](../../apps/home-desktop/README.md#private-atlas) uses the same local owner and access checks. Its two panes share a disposable workspace. Private actions stay within the graph and Meta. Neither a private Crux nor a return snapshot can enter the outer route stack. The desktop navigation model refuses marking, restoring, Saved operations and copying an address in this mode.

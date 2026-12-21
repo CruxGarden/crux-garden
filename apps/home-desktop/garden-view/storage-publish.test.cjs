@@ -85,6 +85,74 @@ for (const streamed of [false, true]) {
   );
 }
 
+test('running out of space during schema creation leaves no live empty graph', async (t) => {
+  const dir = profile(t);
+  const open = () => openFiles(api, dir, undefined, undefined, false);
+  const graph = require(api).LocalGraphRuntime;
+  const fault = t.mock.method(graph, 'create', async (path) => {
+    fs.closeSync(fs.openSync(path, 'wx', 0o600));
+    throw Object.assign(Error('No space'), { code: 'ENOSPC' });
+  });
+  await assert.rejects(open(), { code: 'ENOSPC' });
+  fault.mock.restore();
+  assert.equal(fs.existsSync(join(dir, 'files.db')), false);
+  assert.deepEqual(fs.readdirSync(dir), ['files.version']);
+  const owner = await open();
+  await owner.close();
+  assert.equal(fs.readFileSync(join(dir, 'files.version'), 'utf8'), '2');
+});
+
+test('first graph retries do not consume the space freed for setup', async (t) => {
+  const dir = profile(t);
+  const open = () => openFiles(api, dir, undefined, undefined, false);
+  const link = fs.linkSync;
+  const fault = t.mock.method(fs, 'linkSync', (from, to) => {
+    if (to !== join(dir, 'files.db')) return link(from, to);
+    assert.ok(fs.statSync(from).size > 0);
+    throw Object.assign(Error('No space'), { code: 'ENOSPC' });
+  });
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(open(), { code: 'ENOSPC' });
+    assert.deepEqual(fs.readdirSync(dir), ['files.version']);
+  }
+  fault.mock.restore();
+  await (await open()).close();
+});
+
+test('first graph publication refuses a competing file, even an empty one', async (t) => {
+  const dir = profile(t);
+  const open = () => openFiles(api, dir, undefined, undefined, false);
+  const file = join(dir, 'files.db');
+  const link = fs.linkSync;
+  const fault = t.mock.method(fs, 'linkSync', (from, to) => {
+    if (to === file) fs.closeSync(fs.openSync(file, 'wx', 0o600));
+    link(from, to);
+  });
+  await assert.rejects(open(), { code: 'EEXIST' });
+  fault.mock.restore();
+  const before = fs.statSync(file);
+  await assert.rejects(open());
+  assert.equal(fs.statSync(file).ino, before.ino);
+  assert.equal(fs.statSync(file).size, 0);
+  assert.equal(fs.existsSync(join(dir, 'objects.db')), false);
+});
+
+test('incomplete setup cannot mask unrelated files or a redirected staging path', posix, async (t) => {
+  const dir = profile(t);
+  const open = () => openFiles(api, dir, undefined, undefined, false);
+  const marker = join(dir, 'files.version');
+  const other = join(dir, 'unrecognized');
+  fs.writeFileSync(marker, 'creating');
+  fs.writeFileSync(other, 'preserve me');
+  await assert.rejects(open(), /empty/);
+  assert.equal(fs.readFileSync(other, 'utf8'), 'preserve me');
+  fs.unlinkSync(other);
+  fs.symlinkSync(marker, join(dir, 'files.db.initial-' + require('node:crypto').randomUUID()));
+  await assert.rejects(open(), /empty/);
+  assert.equal(fs.existsSync(join(dir, 'files.db')), false);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'creating');
+});
+
 test('a partial restore fails before SQLite opens or recreates missing data', async (t) => {
   const dir = profile(t);
   const open = () => openFiles(api, dir, undefined, undefined, false);
