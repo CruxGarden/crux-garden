@@ -86,22 +86,52 @@ if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
 echo "$@" >> probes
-if [[ "${!#}" == - ]]; then cat > profile.py; exit 43; fi
+if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; exit 43; fi
+if [[ " $* " == *" --check-media-reader "* ]]; then
+    echo '{"media-reader":["Pool.png","Pool.jpg","Pool.webp","River.wav"],"document-reader":true,"resume-check":true}'
+fi
 ''')
         timeout.chmod(0o700)
         for arch in ('amd64', 'arm64'):
             result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                     cwd=self.kit, env=self.env, capture_output=True)
             self.assertEqual(result.returncode, 43, result.stderr)
-            startup, probe = (self.kit / 'probes').read_text().splitlines()[-2:]
+            media, startup, probe = (self.kit / 'probes').read_text().splitlines()[-3:]
+            self.assertIn(f'--arch {arch} --network=none --user greetd ', media)
+            self.assertTrue(media.endswith('/gyro fixture --check-home-navigation --check-transfer-resume '
+                                           '--check-document-reader --check-media-reader --ai-off --silent'))
             self.assertIn(f'--arch {arch} --network=none --user greetd ', startup)
             self.assertTrue(startup.endswith('/gyro fixture --check-startup --check-home-navigation --ai-off --silent'))
             self.assertIn(f'--arch {arch} ', probe)
             self.assertIn('--network=none ', probe)
             self.assertIn('--user greetd ', probe)
             self.assertNotIn('HOME=/tmp', probe)
-            self.assertTrue(probe.endswith('-i --entrypoint /usr/bin/python3 fixture -IB -'))
+            self.assertTrue(probe.endswith(f'-i --entrypoint /usr/bin/python3 fixture -IB - {arch}'))
             self.assertEqual((self.kit / 'profile.py').read_bytes(), (HERE / 'check_profile.py').read_bytes())
+
+    def test_media_failure_stops_final_image_check(self):
+        timeout = self.kit / 'timeout'
+        timeout.write_text('''#!/bin/bash
+echo "$@" >> probes
+if [[ " $* " == *" --check-media-reader "* ]]; then exit 243; fi
+''')
+        timeout.chmod(0o700)
+        for arch in ('amd64', 'arm64'):
+            result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
+                                    cwd=self.kit, env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 243, result.stderr)
+            self.assertNotIn('--check-startup', (self.kit / 'probes').read_text())
+
+    def test_successful_exit_without_webp_is_not_a_media_pass(self):
+        timeout = self.kit / 'timeout'
+        timeout.write_text('''#!/bin/bash
+echo '{"media-reader":["Pool.png","Pool.jpg","River.wav"],"document-reader":true,"resume-check":true}'
+''')
+        timeout.chmod(0o700)
+        result = subprocess.run(['bash', HERE / 'check-image', 'amd64', 'fixture'],
+                                cwd=self.kit, env=self.env, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'did not verify every offline reader', result.stderr)
 
     def test_reject_malformed_inputs_without_echoing_them(self):
         for args in [('never print', MICROSOFT), ('x' * 257, MICROSOFT),

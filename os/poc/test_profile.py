@@ -50,10 +50,14 @@ class ProfileTests(unittest.TestCase):
     def test_probe_cannot_inherit_a_different_profile(self):
         account = SimpleNamespace(pw_name='greetd', pw_dir='/var/lib/greetd')
         with patch.object(probe.pwd, 'getpwuid', return_value=account), \
+             patch.object(probe, 'check_libraries') as libraries, patch.object(probe, 'check_model_help'), \
+             patch.object(probe.subprocess, 'run', return_value=SimpleNamespace(stdout='', stderr='')) as help_cmd, \
              patch.object(os, 'geteuid', return_value=42), patch.object(os, 'umask') as umask, \
              patch.object(probe, 'prepare', return_value=self.home) as prepare, \
              patch.object(os, 'execve') as launch:
-            probe.main()
+            probe.main('arm64')
+            libraries.assert_called_once_with(Path('/usr/libexec/crux-home'), 'arm64')
+            self.assertEqual(help_cmd.call_args.args[0], ['/usr/bin/llama-server', '--help'])
             umask.assert_called_once_with(0o077)
             prepare.assert_called_once_with(Path(account.pw_dir), 42)
             binary, args, env = launch.call_args.args
@@ -66,8 +70,47 @@ class ProfileTests(unittest.TestCase):
                                     (42, 'greetd', '/tmp')]:
                 account.pw_name, account.pw_dir = name, home
                 with patch.object(os, 'geteuid', return_value=uid), self.assertRaises(SystemExit):
-                    probe.main()
+                    probe.main('arm64')
             launch.assert_called_once()
+
+    def test_loader_checks_both_architectures_and_rejects_missing_or_mixed_libraries(self):
+        for arch, suffix, code in [('arm64', 'arm64', 183), ('amd64', 'x64', 62)]:
+            root = self.root / arch
+            plugin = root / 'plasma/Crux/Plasma/libplasmanative.so'
+            addon = root / 'files/node_modules/better-sqlite3/prebuilds' / f'linux-{suffix}.node'
+            for file in [root / 'gyro', plugin, addon]:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'\x7fELF\x02\x01' + bytes(12) + code.to_bytes(2, 'little'))
+            linked = SimpleNamespace(stdout='libc.so.6 => /lib64/libc.so.6', stderr='')
+            with patch.object(probe.subprocess, 'run', return_value=linked) as run:
+                probe.check_libraries(root, arch)
+                self.assertEqual([c.args[0] for c in run.call_args_list],
+                                 [['ldd', str(file)] for file in (root / 'gyro', plugin, addon)])
+                self.assertTrue(all(c.kwargs['check'] for c in run.call_args_list))
+            for bad in [SimpleNamespace(stdout='', stderr=''),
+                        SimpleNamespace(stdout='libX => not found', stderr='')]:
+                with patch.object(probe.subprocess, 'run', side_effect=[linked, linked, bad]), \
+                     self.assertRaisesRegex(ValueError, 'Missing runtime'):
+                    probe.check_libraries(root, arch)
+            with patch.object(probe.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'ldd')), \
+                 self.assertRaises(subprocess.CalledProcessError):
+                probe.check_libraries(root, arch)
+            plugin.write_bytes(b'\x7fELF\x02\x01' + bytes(14))
+            with patch.object(probe.subprocess, 'run', return_value=linked), \
+                 self.assertRaisesRegex(ValueError, 'architecture'):
+                probe.check_libraries(root, arch)
+            (addon.parent / 'extra.node').touch()
+            with self.assertRaisesRegex(ValueError, 'SQLite'):
+                probe.check_libraries(root, arch)
+
+    def test_launcher_needs_private_authentication_and_exact_options(self):
+        usage = ('--model FILE --host HOST --alias NAME --api-key-file FILE --no-webui --no-slots '
+                 '--log-disable --no-context-shift --threads N --threads-http N --parallel N '
+                 '--ctx-size N --predict, --n-predict N')
+        probe.check_model_help(usage)
+        for missing in ('--api-key-file', '--no-slots', '--threads ', '--n-predict'):
+            with self.assertRaisesRegex(ValueError, 'launcher needs'):
+                probe.check_model_help(usage.replace(missing, ''))
 
     def test_image_provisions_and_launches_private_storage(self):
         rules = (HERE / 'update/crux-os.conf').read_text().splitlines()

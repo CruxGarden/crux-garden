@@ -3,6 +3,36 @@ import os
 from pathlib import Path
 import pwd
 import stat
+import subprocess
+import sys
+
+
+def check_libraries(root, arch):
+    # Podman can emulate a second architecture. Check the files themselves.
+    addon, machine = {'arm64': ('arm64', 183), 'amd64': ('x64', 62)}[arch]
+    addons = root / 'files/node_modules/better-sqlite3/prebuilds'
+    sqlite = addons / f'linux-{addon}.node'
+    if list(addons.glob('*.node')) != [sqlite]:
+        raise ValueError('Missing or unexpected SQLite module')
+    for binary in (root / 'gyro', root / 'plasma/Crux/Plasma/libplasmanative.so', sqlite):
+        with binary.open('rb') as source:
+            header = source.read(20)
+        if (header[:6] != b'\x7fELF\x02\x01' or len(header) != 20 or
+                int.from_bytes(header[18:20], 'little') != machine):
+            raise ValueError(f'Unexpected architecture for {binary.name}')
+        deps = subprocess.run(['ldd', str(binary)], capture_output=True, check=True,
+                              timeout=15, text=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'})
+        if not deps.stdout.strip() or 'not found' in deps.stdout + deps.stderr:
+            raise ValueError(f'Missing runtime libraries for {binary.name}')
+
+
+def check_model_help(usage):
+    # Keep these in sync with the private socket launcher in gyro-engine.cjs.
+    for flag in ('--api-key-file', '--host', '--model', '--alias', '--no-webui',
+                 '--no-slots', '--log-disable', '--no-context-shift', '--parallel',
+                 '--threads', '--threads-http', '--ctx-size', '--n-predict'):
+        if flag not in usage.replace(',', ' ').split():
+            raise ValueError(f'Local model launcher needs {flag}')
 
 
 def prepare(home, uid):
@@ -22,11 +52,16 @@ def prepare(home, uid):
     return parent
 
 
-def main():
+def main(arch):
     uid = os.geteuid()
     account = pwd.getpwuid(uid)
     if uid == 0 or account.pw_name != 'greetd' or account.pw_dir != '/var/lib/greetd':
         raise SystemExit('Check the console account and its existing Home location')
+    check_libraries(Path('/usr/libexec/crux-home'), arch)
+    # No weights, server startup or provider contact. The image has no network.
+    help_text = subprocess.run(['/usr/bin/llama-server', '--help'], text=True, capture_output=True,
+                               timeout=30, check=True)
+    check_model_help(help_text.stdout + '\n' + help_text.stderr)
     os.umask(0o077)
     directory = prepare(Path(account.pw_dir), uid)
     # QTemporaryDir creates a fresh private child here. The service probe
@@ -39,4 +74,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1])

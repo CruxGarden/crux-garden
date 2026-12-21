@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · OS components.** Both builders now [verify the packaged readers and services](os/poc/README.md#check-the-installed-runtime) before making an installer. The Mac checks passed. The full Fedora image, video playback on the target and real provider connections remain open.
+
 **December 21 · Offline recovery.** The [backup test](tools/home-runtime/home.test.cjs) recovered a named Gyro conversation, a small file and a larger streamed file after removing the original profile and source. Older Home refuses newer storage. The [recovery guide](docs/projects/os/preview.md#protect-the-library) explains how to preserve both versions. An installed Fedora rollback remains open.
 
 **December 21 · Saved files.** Installed Home on Mac reopened the same note after the API stopped and restarted. The [TV storage check](os/poc/README.md#check-the-tv-profile) is ready for the next eligible Fedora build. We still need to verify reboot and rollback on an installed system.
@@ -736,6 +738,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Before installation.** Run the [image checks](os/poc/check-image) on both target architectures. Verify the installed service files, native libraries and local model launch options. The TV account must reopen imported JPEG, PNG, WebP and WAV samples offline and close each private copy. The Mac desktop and device builds passed with PNG, JPEG and WAV. The Fedora base containers resolved both SQLite modules. Actual Fedora playback and local model setup remain open.
 
 **Private TV storage.** The [console rules](os/poc/update/crux-os.conf) keep the existing home directory private. The [service test](apps/home-desktop/garden-view/HomeCheck.h) now checks a saved note with two separate API processes. Both Mac builds passed. Both Fedora base containers staged the rules. Test a fresh Fedora image with the actual console account before relying on this for an installed device.
 

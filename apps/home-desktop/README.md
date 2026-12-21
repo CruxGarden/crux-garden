@@ -437,6 +437,8 @@ For a cloud-native document, first export a supported file such as PDF or DOCX. 
 
 ### Opening media
 
+The [offline reader check](../../os/poc/README.md#check-the-installed-runtime) exercises import, source removal, photo display, audio decoding and Back in an isolated Home. The [muted playback suite](tests/tst_homemedia.qml) also checks seek, pause, resume, error recovery and video on the selected Qt backend. Generated samples passed on macOS arm64 with Qt 6.9.3 and the FFmpeg backend. Fedora and hardware playback still need verification.
+
 In Files, choose **Open** on an imported original. Use **Play**, pause, jump ten seconds either way or go **Back** to the shelf. Playback stays inside Home. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
 
 | Original | Preview limits |

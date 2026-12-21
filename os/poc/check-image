@@ -6,8 +6,11 @@ image=$2
 # The build VM has tools and root permissions the console won't have.
 # Exercise the packaged API and SQLite as the same user as the TV session.
 check_home() {
-  echo "Checking $arch Home $1"
-  timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -w /usr/libexec/crux-home \
+  echo "Checking $arch Home $1" >&2
+  local deadline=120
+  # ARM builders emulate the entire Qt and Node journey.
+  if [[ $arch == arm64 && $1 == --check-home-navigation ]]; then deadline=480; fi
+  timeout "$deadline" podman run --rm --arch "$arch" --network=none --user greetd -w /usr/libexec/crux-home \
     -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
     -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
     --entrypoint /usr/libexec/crux-home/gyro "$image" "$@" || {
@@ -19,9 +22,19 @@ check_home() {
 check_home --check-scene
 check_home --check-demo
 check_home --check-device
+media=$(check_home --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --ai-off --silent)
+printf '%s\n' "$media"
+# An old binary may ignore an unfamiliar flag and exit successfully.
+python3 -IB -c '
+import json, sys
+report = json.loads(sys.stdin.read().splitlines()[-1])
+if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.wav"]
+        or report.get("document-reader") is not True or report.get("resume-check") is not True):
+    sys.exit("Home did not verify every offline reader and transfer check")
+' <<< "$media"
 check_home --check-startup --check-home-navigation --ai-off --silent
 # Exercise the account's real storage permissions inside a throwaway layer.
 # No host mounts, network, alternate HOME or application data in the image.
 echo "Checking $arch Home profile and service restart"
 timeout 120 podman run --rm --arch "$arch" --network=none --user greetd -i \
-  --entrypoint /usr/bin/python3 "$image" -IB - < "$(dirname "$0")/check_profile.py"
+  --entrypoint /usr/bin/python3 "$image" -IB - "$arch" < "$(dirname "$0")/check_profile.py"

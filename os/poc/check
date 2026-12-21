@@ -28,6 +28,11 @@ if [[ $# -gt 0 ]]; then
   test -x "$dest/gyro"
   cmp usb.py "$dest/usb.py"
   cmp wifi.py "$dest/wifi.py"
+  for f in index.js home.cjs atlas-worker.cjs office-worker.cjs provenance.json ThirdPartyNotices.txt \
+    web/{home.css,home.js,index.html,mark.png,face.ttf,title.ttf}; do
+    test -s "$dest/files/$f" || { echo "Missing Home service asset $f" >&2; exit 1; }
+    cmp "$1/runtime/$f" "$dest/files/$f"
+  done
   for f in licenses/{LICENSE,GPL-3.0.txt,LGPL-3.0.txt,Outfit-OFL.txt,CormorantGaramond-OFL.txt} plasma/Crux/Plasma/{qmldir,libplasmanative.so}; do
     test -s "$dest/$f" || { echo "Missing $f" >&2; exit 1; }
   done

@@ -19,6 +19,7 @@
 #include <QWheelEvent>
 #include <QVector4D>
 #include "GardenNavigation.h"
+#include "MediaCheck.h"
 #ifdef HOME_DEVICE
 #include "../tests/ExportVolumesCheck.h"
 #endif
@@ -2101,6 +2102,36 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             pane->property("currentId").toString()!=fileId || token.isEmpty() ||
             files.documentPage(token,1,1200)) return 255;
         observed.insert("document-reader",true);
+    }
+    if (QCoreApplication::arguments().contains("--check-media-reader")) {
+        QTemporaryDir sources;
+        QStringList names;
+        if (!MediaCheck::prepare(sources, names)) return 240;
+        auto urls = engine.newArray(names.size());
+        for (int i = 0; i < names.size(); ++i)
+            urls.setProperty(i, QUrl::fromLocalFile(sources.filePath(names[i])).toString());
+        auto request = engine.newObject();
+        request.setProperty("urls", urls);
+        request.setProperty("folder", false);
+        ui.property("apply").callWithInstance(ui, {"inspect", 0, request});
+        if (!wait([&] { return readyDialog() && ui.property("job").property("count").toInt() == names.size(); }) ||
+            !finishCopy() || !sources.remove()) return 241;
+        for (const auto &name : names) {
+            QString id;
+            for (const auto &item : ui.property("rows").toVariant().toList()) {
+                const auto row = item.toMap();
+                if (row["title"].toString() == name) id = row["id"].toString();
+            }
+            if (id.isEmpty()) return 242;
+            ui.property("openDestination").callWithInstance(ui, {id});
+            if (!MediaCheck::verify(window, name, wait) ||
+                !wait([&] { return !pane->property("expanded").toBool() && idle(); }) ||
+                pane->property("currentId").toString() != id) {
+                qWarning() << "Offline Files reader failed for" << name;
+                return 243;
+            }
+        }
+        observed.insert("media-reader", QJsonArray::fromStringList(names));
     }
 #endif
     std::puts(QJsonDocument(observed).toJson(QJsonDocument::Compact).constData());

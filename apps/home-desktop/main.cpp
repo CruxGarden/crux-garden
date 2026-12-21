@@ -140,6 +140,15 @@ int main(int argc, char **argv) {
     }
     context->setContextProperty("scenePath", QStringLiteral("qrc:/"));
     const auto args = app.arguments();
+    if (args.contains("--check-media-reader")) {
+        if (!args.contains("--check-home-navigation") || !args.contains("--ai-off") ||
+            !args.contains("--silent") || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
+        for (const auto &flag : args.mid(1)) {
+            if (flag != "--check-home-navigation" && flag != "--check-media-reader" &&
+                flag != "--check-document-reader" && flag != "--check-transfer-resume" &&
+                flag != "--ai-off" && flag != "--silent" && flag != "--reduce-motion") return 48;
+        }
+    }
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     const bool checkingStartup = args.contains("--check-startup");
     if (checkingStartup && (!args.contains("--check-home-navigation") ||

@@ -10,6 +10,18 @@ The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DE
 
 Both architectures use [compile](compile) to require the packaged Home service and run the installed app against fresh temporary data. A failed interrupted import, offline folder review, document read, local model setup screen or Wi-Fi navigation check stops packaging. The setup check leaves the model catalogue untouched. The [image check](check-image) then runs as `greetd` with external networking disabled. It starts the packaged API and checks that a local browser write reaches the native Files session. These checks still need a real boot to verify storage across restarts, device permissions and live accounts.
 
+### Check the installed runtime
+
+The [payload check](check) compares the installed API, workers, browser files and notices with the build inputs. The [image check](check_profile.py) reads the architecture and resolves shared libraries for Home, the Plasma plugin and the SQLite module. It checks the local model launch options without starting a model. A failed library check, a missing flag or an extra SQLite module stops both installer paths.
+
+Run the following outside a live TV session using the installed executable.
+
+```sh
+gyro --check-home-navigation --check-transfer-resume --check-document-reader --check-media-reader --ai-off --silent
+```
+
+The [reader check](../../apps/home-desktop/navigation/MediaCheck.h) generates PNG, JPEG and PCM WAV files, plus still WebP on Linux. It imports them through Files, removes the source directory, opens each verified copy, decodes one second of audio in memory and checks that Back removes the private reader copy. The image builder requires a result for each format, both PDF pages and the interrupted transfer. Test real video codecs, sound output and the physical remote on the installed system separately.
+
 ### Check the TV profile
 
 The console uses its existing home at `/var/lib/greetd`. The [directory rules](update/crux-os.conf) give only that user access. The [session](session) starts Home with a private file creation mask. Keep the existing Qt data location so upgrades can find the same library.
