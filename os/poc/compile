@@ -5,23 +5,23 @@ cd "$1"
 source os/poc/migrate-clients
 load_migrate_clients os/migrate-clients.txt || { echo 'Invalid Migrate client configuration' >&2; exit 1; }
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
+  -DHOME_SERVICE=ON \
   -DHOME_DROPBOX_APP_KEY="${HOME_DROPBOX_APP_KEY:-}" \
   -DHOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID:-}"
 cmake --build out --target crux-home -j 4
 cmake --install out --prefix "$PWD/payload/usr"
-if [[ -f runtime/home.cjs ]]; then
-  "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-service
-  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation --check-document-reader 2>&1 | tee out/navigation.log
-  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation --check-local-setup --ai-local-only 2>&1 | tee -a out/navigation.log
-  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    "$PWD/payload/usr/libexec/crux-home/gyro" --check-home-navigation --check-wifi --ai-off 2>&1 | tee -a out/navigation.log
-  # Binding errors can appear during teardown after every step passed.
-  if grep -E 'TypeError:|ReferenceError:' out/navigation.log; then
-    echo 'Device navigation reported a QML error' >&2
-    exit 1
-  fi
+gyro="$PWD/payload/usr/libexec/crux-home/gyro"
+"$gyro" --check-home-service
+(
+  export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+  "$gyro" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
+  "$gyro" --check-home-navigation --check-local-setup --ai-local-only
+  "$gyro" --check-home-navigation --check-wifi --ai-off
+) 2>&1 | tee out/navigation.log
+# Binding errors can appear during teardown after every step passed.
+if grep -E 'TypeError:|ReferenceError:' out/navigation.log; then
+  echo 'Device navigation reported a QML error' >&2
+  exit 1
 fi
 install -Dm644 os/poc/usb.py "$PWD/payload/usr/libexec/crux-home/usb.py"
 install -Dm644 os/poc/wifi.py "$PWD/payload/usr/libexec/crux-home/wifi.py"

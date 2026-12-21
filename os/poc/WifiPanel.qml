@@ -24,9 +24,10 @@ Rectangle {
     readonly property bool personal: selected?.security === "personal"
     readonly property bool needsPassword: personal && !selected?.saved && !selected?.active
     readonly property bool supported: !!result?.wifi && (personal || selected?.security === "open")
+    readonly property bool conflict: !!result?.wifi && selected?.security === "conflict"
     readonly property bool canJoin: supported && !connected && selected?.strength >= 0
-    readonly property bool canDisconnect: supported && !!selected?.active
-    readonly property bool canForget: supported && !selected?.active && !!selected?.saved
+    readonly property bool canDisconnect: (supported || conflict) && !!selected?.active
+    readonly property bool canForget: (supported || conflict) && !selected?.active && !!selected?.saved
     readonly property string action: reviewing === "forget" ? "Forget" :
                                      reviewing === "disconnect" ? "Disconnect" : "Connect"
 
@@ -56,6 +57,7 @@ Rectangle {
         if (!network) return ""
         const state = network.active ? "Connected" : network.saved ? "Saved" : ""
         const security = network.security === "open" ? "Open" :
+                         network.security === "conflict" ? "Security mismatch" :
                          network.security === "personal" ? "Personal" : "Unsupported security"
         const signalText = network.strength < 0 ? "Out of range" : network.strength + "% signal"
         return [state, security, signalText].filter(Boolean).join("  ·  ")
@@ -272,7 +274,8 @@ Rectangle {
                 }
                 Label {
                     visible: !!wifi.selected && !wifi.reviewing
-                    text: !wifi.supported ? "Home can manage personal and open Wi-Fi networks on an available adapter." :
+                    text: wifi.conflict ? "Wi-Fi security differs for this name. Check your router before reconnecting." :
+                          !wifi.supported ? "Home can manage personal and open Wi-Fi networks on an available adapter." :
                           wifi.canDisconnect ? (wifi.selected.saved ? "Disconnect before forgetting this saved network." :
                               "Connected for this session. This network was not saved.") :
                           wifi.connected ? "Disconnect the current Wi-Fi network first." :

@@ -50,6 +50,7 @@ class Clients(unittest.TestCase):
                 self.data.write_bytes(result.stdout)
                 self.assertEqual(self.configure().returncode, 19)
                 args = (self.kit / 'arguments').read_text().splitlines()
+                self.assertIn('-DHOME_SERVICE=ON', args)
                 self.assertIn('-DHOME_DROPBOX_APP_KEY=' + dropbox, args)
                 self.assertIn('-DHOME_ONEDRIVE_CLIENT_ID=' + microsoft, args)
 
@@ -58,6 +59,45 @@ class Clients(unittest.TestCase):
             result = self.pack(*args, required=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b'')
+
+    def test_device_import_failure_stops_packaging(self):
+        # Exercise the shared ARM and x86 builder without creating an image.
+        (self.kit / 'cmake').write_text('#!/bin/bash\nexit 0\n')
+        (self.kit / 'out').mkdir()
+        (self.kit / 'runtime').mkdir()
+        (self.kit / 'runtime/home.cjs').write_text('fixture')
+        gyro = self.kit / 'payload/usr/libexec/crux-home/gyro'
+        gyro.parent.mkdir(parents=True)
+        gyro.write_text('''#!/bin/bash
+echo "$@" >> probes
+if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
+''')
+        gyro.chmod(0o700)
+        result = self.configure()
+        self.assertEqual(result.returncode, 238, result.stderr)
+        probes = (self.kit / 'probes').read_text().splitlines()
+        self.assertEqual(probes[0], '--check-home-service')
+        self.assertEqual(set(probes[1].split()), {
+            '--check-home-navigation', '--check-transfer-resume', '--check-document-reader',
+            '--ai-off', '--silent'})
+
+    def test_final_image_requires_home_service_as_console_user(self):
+        # Stub the host deadline. Never launch a container from a recipe test.
+        timeout = self.kit / 'timeout'
+        timeout.write_text('''#!/bin/bash
+echo "$@" >> probes
+if [[ "${!#}" == --check-home-service ]]; then exit 43; fi
+''')
+        timeout.chmod(0o700)
+        for arch in ('amd64', 'arm64'):
+            result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
+                                    cwd=self.kit, env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 43, result.stderr)
+            probe = (self.kit / 'probes').read_text().splitlines()[-1]
+            self.assertIn(f'--arch {arch} ', probe)
+            self.assertIn('--network=none ', probe)
+            self.assertIn('--user greetd ', probe)
+            self.assertTrue(probe.endswith('/gyro fixture --check-home-service'))
 
     def test_reject_malformed_inputs_without_echoing_them(self):
         for args in [('never print', MICROSOFT), ('x' * 257, MICROSOFT),

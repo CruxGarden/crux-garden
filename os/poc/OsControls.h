@@ -151,7 +151,7 @@ private:
             const auto row = entry.toMap();
             if (row.value("id").toString() != id) continue;
             const auto security = row.value("security").toString();
-            if (security == "unsupported") return false;
+            if (security == "unsupported" || (security == "conflict" && op == "connect")) return false;
             const bool active = row.value("active").toBool();
             const bool saved = row.value("saved").toBool();
             if (op == "disconnect") return confirmed && active;
@@ -228,7 +228,8 @@ private:
                 name.isEmpty() || !name.isValidUtf16() || name.toUtf8().size() > 32 ||
                 controls.match(name).hasMatch() || strength < -1 || strength > 100 ||
                 !row.value("active").isBool() || !row.value("saved").isBool() ||
-                (security != "open" && security != "personal" && security != "unsupported"))
+                (security == "conflict" && !row.value("active").toBool() && !row.value("saved").toBool()) ||
+                (security != "open" && security != "personal" && security != "conflict" && security != "unsupported"))
                 return wifiUnavailable();
             seen.insert(id);
         }

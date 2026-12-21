@@ -224,6 +224,52 @@ class WifiTest(unittest.TestCase):
         self.assertFalse(self.request('forget', id=key, confirm=True)['networks'])
         self.assertEqual(self.m.manager['ActiveConnections'], ['/other'])
 
+    def test_changed_security_allows_only_confirmed_profile_removal(self):
+        original = self.join()['id']
+        self.m.points['/new'] = point(rsn=0x408)
+        active = self.row()
+        self.assertEqual(active['security'], 'conflict')
+        self.assertTrue(active['active'] and active['saved'])
+        with self.assertRaises(w.Refused):
+            self.request('disconnect', id=original, confirm=True)
+        with self.assertRaises(w.Refused):
+            self.request('disconnect', id=active['id'])
+        self.request('disconnect', id=active['id'], confirm=True)
+        self.m.points['/ap'] = self.m.points.pop('/new')  # The router now uses WPA3 only.
+        saved = self.row()
+        self.assertEqual(saved['security'], 'conflict')
+        self.assertTrue(saved['saved'] and not saved['active'])
+        with self.assertRaises(w.Refused):
+            self.request('connect', id=saved['id'])
+        with self.assertRaises(w.Refused):
+            self.request('forget', id=saved['id'])
+        self.assertEqual(self.m.modifications, ['AddAndActivateConnection2', 'Update2', 'Disconnect'])
+        self.request('forget', id=saved['id'], confirm=True)
+        self.assertFalse(self.row()['saved'])
+        with self.assertRaises(w.Refused):
+            self.request('connect', id=self.row()['id'])
+        self.assertTrue(self.join()['active'])
+        self.assertEqual(self.m.profiles['/profile'][w.SEC]['key-mgmt'], 'sae')
+
+    def test_conflict_requires_unique_unchanged_home_profile(self):
+        self.join()
+        self.m.points['/second'] = point(rsn=0)
+        key = self.row()['id']
+        settings = self.m.profiles['/profile']
+        for change in (patch.dict(settings['connection'], permissions=[]),
+                       patch.dict(self.m.profiles, {'/copy': deepcopy(settings)}),
+                       patch.dict(self.m.device, State=70)):
+            with change:
+                row = self.row()
+                self.assertEqual(row['security'], 'unsupported')
+                for stale_or_new in (key, row['id']):
+                    with self.assertRaises(w.Refused):
+                        self.request('disconnect', id=stale_or_new, confirm=True)
+        with patch.dict(settings[w.SEC], {'key-mgmt': 'sae'}):
+            with self.assertRaises(w.Refused):
+                self.request('disconnect', id=key, confirm=True)
+        self.assertEqual(self.m.modifications, ['AddAndActivateConnection2', 'Update2'])
+
     def test_open_requires_confirmation_even_saved(self):
         self.m.points['/ap'] = point(rsn=0)
         for _ in range(2):

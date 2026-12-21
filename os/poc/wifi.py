@@ -232,18 +232,20 @@ def inventory(manager, rescan=False):
         volatile = bool(method and manager.props(profile, PROFILE)['Flags'] & 0x04)
         if volatile and not is_active:
             continue
-        if (matches and not method) or any(p[1] != (method or offered) for p in points):
+        if (matches and not method) or (is_active and (profile != current or info['State'] != 100)):
             offered = 'unsupported'
-        if is_active and (profile != current or info['State'] != 100):
-            offered = 'unsupported'
+        elif any(p[1] != (method or offered) for p in points):
+            # A changed router or mixed access points block joining. Keep
+            # control of a unique Home profile using its own security mode.
+            offered = 'conflict' if method else 'unsupported'
         uid = settings['connection']['uuid'] if method else None
         identity = [manager.owner, device, info['Interface'], radio.get('PermHwAddress'),
-                    ssid.hex(), offered, uid, volatile]
+                    ssid.hex(), offered, method, uid, volatile]
         key = sha256(json.dumps(identity).encode()).hexdigest()
         kind = 'personal' if offered in ('sae', 'wpa-psk') else offered
         row = dict(id=key, name=name_of(ssid), strength=strength,
                    active=is_active, saved=bool(method) and not volatile, security=kind)
-        actions[key] = (row, device, info, point, profile, ssid, offered, uid)
+        actions[key] = (row, device, info, point, profile, ssid, method or offered, uid)
     rows = sorted((a[0] for a in actions.values()),
                   key=lambda r: (not r['active'], r['strength'] < 0, not r['saved'],
                                  -r['strength'], r['name']))
@@ -323,7 +325,9 @@ def run(manager, request):
     action = actions.get(request['id'])
     require(action, CHANGED)
     row, device, info, point, profile, ssid, method, uid = action
-    require(method != 'unsupported', UNSUPPORTED)
+    require(row['security'] != 'unsupported', UNSUPPORTED)
+    if row['security'] == 'conflict':
+        require(uid and op in ('disconnect', 'forget'), UNSUPPORTED)
     live = manager.props(device, DEVICE)
     require(live['Interface'] == info['Interface'] and live['Managed']
             and live['ActiveConnection'] == info['ActiveConnection'], CHANGED)

@@ -6,6 +6,10 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Check Home before making an installer
+
+Both architectures use [compile](compile) to require the packaged Home service and run the installed app against fresh temporary data. A failed interrupted import, offline folder review, document read, local model setup screen or Wi-Fi navigation check stops packaging. The setup check leaves the model catalogue untouched. The [image check](check-image) then runs as `greetd` with external networking disabled. It starts the packaged API and checks that a local browser write reaches the native Files session. These checks still need a real boot to verify storage across restarts, device permissions and live accounts.
+
 ## Qualify Wi-Fi after installation
 
 In an installed OS session, **Settings → Wi-Fi** and **F12 → Wi-Fi** use the same [panel](WifiPanel.qml) and [NetworkManager helper](wifi.py). The system manages saved credentials. Use one enabled adapter, a visible personal or open network and a keyboard for a password. The list shows up to 32 networks. Use the [administrator console](../../docs/projects/os/preview.md#connect-and-update) for other profiles or advanced setup. Desktop uses its host settings. The read-only USB runner keeps NetworkManager masked.
@@ -16,6 +20,7 @@ Run `os/poc/check` for simulated devices. Run `--check-home-navigation --check-w
 2. On a test access point, try a wrong password and retry. Check WPA2 and WPA3 personal separately. Reboot and verify reconnection. Check that open networks require confirmation and stay manual.
 3. Disconnect, switch and forget. Change the test password, forget and rejoin. Check that another administrator’s profiles and wired connection are untouched. Confirm no password in logs or process arguments.
 4. Verify Back, remote navigation, keyboard entry, loss of the adapter and denial of access. Record any policy failure before proposing a change to system permissions.
+5. Change the test router from WPA2 to WPA3 or introduce a second access point with the same name and different security. Home should block joining. For a single saved Home profile, confirm Disconnect if connected, then Forget. After the conflict is resolved, rejoin with fresh approval. A duplicate or another user's profile must remain untouched.
 
 ## Register the TV import clients
 

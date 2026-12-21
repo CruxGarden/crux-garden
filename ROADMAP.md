@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 20 · OS checks.** Both builders now require the Home API and test interrupted imports. Wi-Fi can recover a saved connection when router security changes. [Hardware checks](#first-hardware-journey) remain open. No new installer.
+
 **December 20 · Transfer history.** [Migrate](apps/home-desktop/README.md#migrate-on-desktop) now keeps counts of photo and playlist problems after an export finishes. They remain available offline. The [hardware journey](#first-hardware-journey) remains open.
 
 **December 20 · Google Photos exports.** [Migrate](apps/home-desktop/README.md#migrate-on-desktop) now explains when a date has no matching photo and when several files could match. It keeps every original and skips uncertain dates. The [hardware journey](#first-hardware-journey) remains open.
@@ -728,6 +730,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Before a candidate.** Run the [device checks](os/poc/README.md#check-home-before-making-an-installer) on both Fedora architectures. Confirm the packaged API starts under the TV account, then verify the actual Home profile survives a cold reboot. Test [router changes](os/poc/README.md#qualify-wi-fi-after-installation) on a spare network. The Mac device build and simulated network passed locally. The final Fedora image checks still need a qualifying build.
 
 **Export receipt after restart.** Import a split export with conflicting photo dates and an unmatched playlist entry. Disconnect the source, restart offline and open Transfer history. Compare the counts with the review, move to a different receipt and back, then save the JSON. Verify that it contains no filenames. A stopped batch should show only its transfer totals. See the [receipt rules](docs/adr/0107-home-cloud-review.md#local-transfer-receipts).
 

@@ -150,6 +150,23 @@ Item {
             press("Network0")
             verify(!control("Disconnect").visible && !control("Forget").visible)
         }
+        function test_securityConflict() {
+            const row = {id:"conflict", name:"Garden", strength:80, security:"conflict", saved:true, active:true}
+            osControls.wifiResult = {wifi:true, wired:false, networks:[row]}
+            press("Network0")
+            verify(!control("Connect").visible && !control("Forget").visible)
+            press("Disconnect")
+            compare(osControls.sent.length, 1)
+            press("Confirm")
+            compare(osControls.sent[1], {op:"disconnect",id:"conflict",confirm:true})
+            osControls.wifiResult = {wifi:true, wired:false, networks:[Object.assign({}, row, {active:false})]}
+            press("Network0")
+            verify(!control("Password").visible && !control("Connect").visible && !control("Disconnect").visible)
+            press("Forget")
+            compare(osControls.sent.length, 2)
+            press("Confirm")
+            compare(osControls.sent[2], {op:"forget",id:"conflict",confirm:true})
+        }
         function test_activeAndRecovery() {
             const snapshot = osControls.wifiResult
             snapshot.networks[4].active = true
