@@ -30,9 +30,19 @@ os/poc/video-sample webm | gyro --check-home-navigation --check-media-reader --c
 
 Use only the [generated sample](video-sample) in an isolated session. Repeat with `mp4` on a test host with libx264 to check H.264 separately. The Fedora image excludes OpenH264. A WebM pass gives no assurance that H.264 will play. Check sound output, TV controls and hardware decoding on the actual device.
 
-The same command on device Home tests six downloaded folders covering five services, plus a split photo export. It repeats each folder scan, checks that Copy stays hidden for duplicates and uses the arrow keys to read warnings on a short screen. After removing the sources, it stops only the disposable API process. The new process must let Atlas find all seven photos by name, open the same IDs and display the exact original bytes. The saved split receipt must still match its earlier counts and omit filenames. The [image check](check-image) requires both recovery results. This tests local exports and a service restart. Account sign-in, removable drives and a full reboot need separate checks.
+Using `--check-transfer-resume` and `--check-media-reader` together on device Home tests six downloaded folders covering five services, plus a split photo export. It repeats each folder scan, checks that Copy stays hidden for duplicates and uses the arrow keys to read warnings on a short screen. After removing the sources, it stops only the disposable API process. The new process must let Atlas find all seven photos by name, open the same IDs and display the exact original bytes. The saved split receipt must still match its earlier counts and omit filenames. The [image check](check-image) requires both recovery results. This tests local exports and a service restart. Account sign-in, removable drives and a full reboot need separate checks.
 
 The [interruption check](../../apps/home-desktop/tests/ImportRecoveryCheck.h) also stops the disposable service partway through an 80-file import and during the Stop confirmation. Back must leave Files and Retry must reopen the same profile. Open Files again to review the paused job. Resume requires the original folder and file contents. After the original returns, check that previously copied files retain their IDs and the receipt counts each file once.
+
+### Choose the right file with Gyro
+
+Both image recipes run the [local chat fixture](../../apps/home-desktop/tests/local-chat.py) through standard input as `greetd`. It binds port 1234 inside a fresh container with external networking disabled. No model or credentials are required. To repeat the check outside a live session, use an isolated test machine with that port free and the installed device executable.
+
+```sh
+python3 -IB apps/home-desktop/tests/local-chat.py /usr/libexec/crux-home/gyro --lmstudio --actions --reduce-motion --image-check
+```
+
+The [device test](../../apps/home-desktop/tests/DuplicateReaderCheck.inc) starts a new service after removing two generated export folders. It checks remote selection of two files named `Brief.txt`, refusal of an ambiguous pair, loss of permissions, tagging and Undo. Atlas must show both folders and reopen the selected original. The image check requires the `gyro-offline-copies-v1` result and a successful exit. The fixture counts model requests to catch any extra calls during private file operations. Actual inference, TV input and provider access need separate testing.
 
 ### Check the TV profile
 

@@ -92,12 +92,16 @@ if __name__ == '__main__':
     parser.add_argument('--lmstudio', action='store_true')
     parser.add_argument('--screenshots', action='store_true')
     parser.add_argument('--actions', action='store_true', help='Review local Gyro changes and open Atlas')
+    parser.add_argument('--image-check', action='store_true',
+                        help='Allow extra time for the isolated device action test under emulation')
     parser.add_argument('--review-import', action='store_true')
     parser.add_argument('--review-pages', action='store_true')
     parser.add_argument('--review-stopped', action='store_true', help='Stop after a missing original and review the verified copies')
     parser.add_argument('--reply-files', action='store_true',
                         help='Export a sample answer to PDF and PowerPoint in the working directory')
     args = parser.parse_args()
+    if args.image_check and not (args.lmstudio and args.actions):
+        parser.error('The image check requires --lmstudio --actions')
     if args.review_stopped:
         args.review_import = True
     if args.actions and (args.review_import or args.review_pages or args.reply_files):
@@ -139,7 +143,7 @@ if __name__ == '__main__':
         server.attempts = 0
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            subprocess.run(command, check=True, timeout=90)
+            subprocess.run(command, check=True, timeout=450 if args.image_check else 90)
             if len(server.turns) != (2 if args.reply_files else 4):
                 raise RuntimeError('Unexpected number of chat turns')
             if server.plans != int(args.actions):

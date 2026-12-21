@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdio>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QDir>
@@ -458,6 +459,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                     press("gyroActionCancel") && wait([&]{return !chat->property("choosing").toBool();}) &&
                     window->property("engaged").toBool() && chat->property("topicKey")==conversation;
             };
+#ifdef HOME_DEVICE
+            if (options.contains("--check-lmstudio")) {
+#include "../tests/DuplicateReaderCheck.inc"
+            }
+#endif
             if (!change("Create a folder called Pond") ||
                 !change("New note Iris: Look for the first flowers.") ||
                 !change("Move Iris to Pond",true) || !planned() || !change("Undo") ||

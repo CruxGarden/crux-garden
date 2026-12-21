@@ -24,6 +24,9 @@
 #include <QShortcut>
 #include "garden-view/HomeCheck.h"
 #include "navigation/HomeJourney.h"
+#ifdef HOME_DEVICE
+#include "tests/DuplicateExports.h"
+#endif
 #include "navigation/GardenNavigation.h"
 #endif
 #ifdef HOME_GARDEN_VIEW
@@ -260,6 +263,11 @@ int main(int argc, char **argv) {
     if (checkingNavigation) {
         disposable=std::make_unique<QTemporaryDir>();
         if (!personal || !disposable->isValid()) return 48;
+#ifdef HOME_DEVICE
+        if (args.contains("--check-local-chat") && args.contains("--check-gyro-actions") &&
+            args.contains("--check-lmstudio") && args.filter("--check-local-model=").isEmpty() &&
+            !prepareDuplicateExports(*disposable)) return 49;
+#endif
     }
     FileSession session(disposable ? disposable->path() :
         !personal || location.isEmpty() ? QString() : location+"/Home-v1");

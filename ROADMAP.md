@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Files with the same name.** The installed Mac device build passed [offline selection, tagging and Undo](os/poc/README.md#choose-the-right-file-with-gyro) after restarting Home. A remote can choose the right folder through Gyro or Atlas. Both image recipes now require this check. Fedora and physical remote tests remain open.
+
 **December 21 · Documents.** Files and Gyro now share [remote scrolling and Back](apps/home-desktop/README.md#reading-imported-documents). Installed Mac builds passed the offline text checks. Both Fedora image checks now require those results. No new installer has been made.
 
 **December 21 · Offline video.** Mac device and desktop Home now pass an [installed playback check](os/poc/README.md#check-the-installed-runtime) with generated WebM and MP4. Back closes the reader and returns to the selected file. Fedora and TV playback remain open.
@@ -779,7 +781,7 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 **Google Photos review.** Extract a multi-part export with one part held back. Check the count against the delivery. If a photo has a separate date file, look for a missing match. Cancel, extract the remaining part, then review the folder again. Verify that a conflicting date stays unapplied, both copies open offline and the transfer receipt covers all originals. [Isolated tests](apps/home-desktop/garden-view/migrate-downloaded.test.cjs) use generated files. Test a real library separately.
 
-**Files with the same name.** Import two downloaded folders containing different copies of `Work/Brief.txt`. Remove both sources and restart offline. Compare Atlas and Gyro, open both copies and tag just one. Confirm Undo removes only that tag. Try a second pair where both folder labels still match. Gyro should ask you to use Files. Repeat with the physical remote.
+**Files with the same name.** The [installed device test](apps/home-desktop/tests/DuplicateReaderCheck.inc) now opens two copies of `Work/Brief.txt` in Gyro after removing the exports and starting a new Home service. It checks the private Atlas selection, tag, Undo and refusal of identical folder labels. Repeat on both Fedora architectures with the physical remote. Revoke access during review and check that confirmation disappears without changing either copy.
 
 **Low storage.** On a disposable test volume, limit available storage during a connected import. Check that Home asks for space, keeps the account connected and waits for Resume. Verify that existing copies open offline and that unfinished files appear only once after retry. [Automated checks](apps/home-desktop/garden-view/cloud-recovery.test.cjs) simulate failures without filling a real disk.
 

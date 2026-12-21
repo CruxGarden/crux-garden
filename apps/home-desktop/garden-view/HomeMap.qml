@@ -1003,6 +1003,7 @@ GardenView {
                 atlas.highlight(atlas.results[currentIndex])
             Keys.onReturnPressed:if(currentItem)atlas.activate(currentItem.modelData)
             Keys.onEnterPressed:if(currentItem)atlas.activate(currentItem.modelData)
+            Keys.onSelectPressed:event=>{if(currentItem && !event.isAutoRepeat)atlas.activate(currentItem.modelData)}
             Keys.onPressed:event=>camera.handleKey(event)
             KeyNavigation.right:openAction
             Keys.onUpPressed:event=>{
@@ -1016,6 +1017,7 @@ GardenView {
             section.property:"group"
             section.delegate:Caption {
                 required property string section
+                objectName:"atlasResultGroup"
                 x:8; width:list.width-16; height:32
                 text:atlas.matchReason ? atlas.matchReason+" · "+section : section
                 elide:Text.ElideMiddle

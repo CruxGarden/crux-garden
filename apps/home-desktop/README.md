@@ -326,7 +326,7 @@ On a fresh Crux Garden OS installation, [set up local AI in Gyro](#prepare-local
 1. Run a trusted local server with a model installed on this computer. Home connects to Ollama on `127.0.0.1:11434` or an LM Studio compatible server on `127.0.0.1:1234`. It does not install a model or start the server. For offline use, check that the server itself runs the model locally.
 2. Open Gyro, choose **Connect AI**, choose a server and select a model. Chat and Focus use that model until you disconnect or leave Home. The example conversations stay separate. Use **Stop response** to interrupt a generation.
 3. Use **History** to reopen a conversation. Edit the title with the pencil. Choose the connected model’s name for **Move to Trash…** or **Conversation Trash**. Choose **Restore** beside a title to return it to History. This works locally without sending a message. Anyone using the same local profile with a connected model can see this history.
-4. Choose **Find in Files**, or type “Could you open my note called Orchid?” and check the title Gyro picked out. Choose **Search**, then **Open** on the right result. **Back** returns to this conversation. For private searches, use the button. Only recognized phrases open the search dialog. Other questions go to the selected model.
+4. Choose **Find in Files**, or type “Could you open my note called Orchid?” and check the title Gyro picked out. Choose **Search**. Use Up and Down to check each title and folder, then press OK to open the right copy. If the labels still look identical, Gyro asks you to choose in Files. **Back** returns to this conversation. For private searches, use the button. Only recognized phrases open the search dialog. Other questions go to the selected model.
 5. To classify one imported original, enable **Search and drafts** in [Gyro in Files](#gyro-in-files). Choose **Tags → Suggest tags with Gyro** on the file. The model receives its filename and saved tags only. Edit up to five suggestions and choose **Save** before searching Atlas with `#tag`. Cancel to leave the file unchanged.
 
 **Find in Files** requires **Search only** or **Search and drafts**. Search for 3–120 characters of a title. Home shows up to six matching notes and imported files. Refine the title for more specific results. If a minute passes or Files changes, search again. This dialog keeps the search, results and contents out of model requests and chat history. It leaves the current Atlas views in place. The [media limits](#opening-media) also apply here.
@@ -371,7 +371,7 @@ With a local model connected, open the model menu and choose **Plan a change**. 
 
 For the last change made through Gyro, type “Undo” or choose **Undo Gyro change**. Check the reversal and confirm. Switching connections, restarting or changing Files can retire this option. Check **Undo** and **Redo** in Files for other edits.
 
-Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands, a reviewed local suggestion, grouped changes, duplicate selection and Undo on a disposable profile. Keep the chosen port free.
+Use the installed chat fixture above with `--lmstudio --actions` for synthetic commands, a reviewed local suggestion, grouped changes, duplicate selection and Undo on a disposable profile. The device check also imports two generated folders, removes the originals and starts a fresh Home service. It uses remote keys to open the matching copies through Gyro and Atlas and checks which file changed after tagging and Undo. Keep the chosen port free.
 
 ### Connect Gyro to OpenAI
 

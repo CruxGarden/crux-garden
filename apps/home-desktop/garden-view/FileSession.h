@@ -669,9 +669,16 @@ public:
         }
         // Invalidate the reader as soon as the owner is asked to revoke
         // access. Its earlier open reply may already be waiting in the pipe.
-        if (op=="gyroAccess" && request.value("value").toString()=="off") {
-            emit gyroFilesRevoked();
-            releaseChatMedia();
+        if (op=="gyroAccess") {
+            const auto level=request.value("value").toString();
+            if (level=="off") {
+                emit gyroFilesRevoked();
+                releaseChatMedia();
+            } else if (level=="search") {
+                // Search still permits an open reader. A draft shown under
+                // the earlier grant must no longer offer confirmation.
+                emit gyroDraftsRevoked();
+            }
         }
         return true;
     }
@@ -684,6 +691,7 @@ public:
     }
 signals:
     void gyroFilesRevoked();
+    void gyroDraftsRevoked();
     void documentReady(QString token,int page,QVariantMap result);
     void usbChanged();
 #ifdef HOME_GARDEN_TRIAL

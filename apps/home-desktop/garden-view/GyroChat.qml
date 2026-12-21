@@ -624,8 +624,17 @@ Item {
     Connections {
         target: fileSession
         function onChatReply(packet) { chat.receive(packet) }
-        function onChanged() { chat.dismissFiles() }
-        function onGyroFilesRevoked() { chat.dismissFiles() }
+        function onChanged() {
+            chat.dismissFiles()
+            // Home also sends this notification just before acknowledging
+            // our own confirmed change. Let its receipt finish normally.
+            if (!chat.changingFiles) chat.retireChoices()
+        }
+        function onGyroFilesRevoked() {
+            chat.dismissFiles()
+            chat.retireChoices()
+        }
+        function onGyroDraftsRevoked() { chat.retireChoices() }
         function onFailed() {
             if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
                 chat.reset()
@@ -660,6 +669,24 @@ Item {
         // Ignore a reply already queued before the owner saw Cancel.
         pending=0
         operation=""
+    }
+    function retireChoices() {
+        if (["proposeAction","chooseAction","assistAction"].includes(operation))
+            discardRequest()
+        if (!review.visible && !actionChoice && !proposal) return
+        review.close()
+        actionChoice=null
+        proposal=null
+        actionStatus=""
+        planInput.clear()
+    }
+    // Long titles may take several remote presses. Show both the name
+    // and its folder before moving focus to the next matching item.
+    function scrollMatch(view,button,step) {
+        const edge=step>0 ? button.y+button.height-view.height : button.y
+        if (step*(edge-view.contentY)<=1) return false
+        view.contentY+=step*Math.min(Math.abs(edge-view.contentY),view.height*0.8)
+        return true
     }
     readonly property bool changingFiles:busy && operation==="confirmAction"
     function beginPlan() { review.start() }
@@ -698,13 +725,18 @@ Item {
         if (busy || !search.visible || !active) return
         matches=[]
         searchNotice=""
-        if (request({op:"findFiles",query:query.text.trim(),confirm:true})) offerId=pending
+        if (request({op:"findFiles",query:query.text.trim(),confirm:true})) {
+            offerId=pending
+            searchBack.forceActiveFocus(Qt.TabFocusReason)
+        }
         else searchNotice=warning
     }
     function openMatch(item) {
         if (!item || busy || !search.visible || !active) return
         const suffix=item.title.includes(".") ? item.title.split(".").pop() : ""
-        if (!request({op:"openFile",token:item.token,confirm:true,mediaSuffix:suffix})) searchNotice=warning
+        if (request({op:"openFile",token:item.token,confirm:true,mediaSuffix:suffix}))
+            searchBack.forceActiveFocus(Qt.TabFocusReason)
+        else searchNotice=warning
     }
     function dismissFiles() {
         // Stop playback and retire the request before the exit animation.
@@ -732,6 +764,7 @@ Item {
         if (packet.error) {
             clearResults()
             searchNotice=packet.error
+            query.forceActiveFocus(Qt.TabFocusReason)
         } else if (packet.reader) {
             matches=[]
             reader=packet.reader
@@ -741,6 +774,8 @@ Item {
                 !matches.length ? "No matching files or notes." :
                 packet.more ? "First six matches. Refine the title to narrow the list." :
                 matches.length===1 ? "One match" : matches.length+" matches"
+            if (matches.length) search.focusResult(0)
+            else query.forceActiveFocus(Qt.TabFocusReason)
         }
     }
     Connections {
@@ -803,12 +838,7 @@ Item {
             else decline.forceActiveFocus(Qt.TabFocusReason)
         }
         function stepMatch(button,step) {
-            // A long filename can span more than a viewport. Finish showing
-            // it before advancing to another result with the same name.
-            const edge=step>0 ? button.y+button.height-scroll.height : button.y
-            if (step*(edge-scroll.contentY)>1)
-                scroll.contentY+=step*Math.min(Math.abs(edge-scroll.contentY),scroll.height*0.8)
-            else focusMatch(button.index+step)
+            if (!chat.scrollMatch(scroll,button,step)) focusMatch(button.index+step)
         }
         readonly property bool undoBatch:item?.action==="undo" && item.previous==="batch"
         readonly property bool batch:item?.action==="batch" || undoBatch
@@ -876,8 +906,8 @@ Item {
         onClosed:{ planInput.clear(); chat.proposal=null; chat.actionStatus="" }
         contentItem:Item {
             Keys.onPressed:event=>{
-                if ((chat.actionChoice || (review.batch && !chat.changingFiles)) &&
-                        [Qt.Key_Back,Qt.Key_Escape,Qt.Key_Backspace].includes(event.key)) {
+                if (!chat.changingFiles && (event.key===Qt.Key_Back || event.key===Qt.Key_Escape ||
+                        (event.key===Qt.Key_Backspace && !review.planning))) {
                     event.accepted=true
                     if (!event.isAutoRepeat) review.close()
                 }
@@ -909,7 +939,7 @@ Item {
                             Accessible.name:text
                             contentItem:Text {
                                 text:matchButton.text; textFormat:Text.PlainText; wrapMode:Text.Wrap
-                                font:matchButton.font; color:chat.host.ink
+                                font:matchButton.font; color:matchButton.background.ink
                                 verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
                             }
                             onActiveFocusChanged:if (activeFocus) {
@@ -989,8 +1019,16 @@ Item {
         id:search
         objectName:"gyroFileSearch"
         parent:chat.parent
-        width:chat.reader ? 888 : 500
-        height:chat.reader ? 492 : 410
+        width:Math.min(parent.width-24,chat.reader ? 888 : 500)
+        height:Math.min(parent.height-24,chat.reader ? 492 : 410)
+        function focusResult(index) {
+            if (!visible || chat.reader || chat.busy) return
+            const target=index<0 ? query : index<fileMatches.count ? fileMatches.itemAt(index) : searchBack
+            if (target) target.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function stepResult(button,step) {
+            if (!chat.scrollMatch(resultScroll,button,step)) focusResult(button.index+step)
+        }
         Behavior on width { enabled:search.opened && !systemStill
             NumberAnimation { duration:chat.host.sky.chatSeconds*1000; easing.type:Easing.InOutCubic }
         }
@@ -1009,9 +1047,14 @@ Item {
         }
 
         contentItem:Item {
+            Keys.onPressed:event=>{
+                if (event.key!==Qt.Key_Back && event.key!==Qt.Key_Escape) return
+                event.accepted=true
+                if (!event.isAutoRepeat) search.close()
+            }
             Column {
                 visible:!chat.reader && !search.exit.running
-                width:parent.width; spacing:10
+                width:parent.width; height:parent.height; spacing:10
                 Text {
                     text:"Find in Files"; color:chat.host.ink
                     font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
@@ -1034,12 +1077,17 @@ Item {
                         background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
                         onAccepted:chat.searchFiles()
                         onTextEdited:chat.clearResults()
+                        Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) chat.searchFiles() }
+                        Keys.onDownPressed:search.focusResult(0)
+                        KeyNavigation.right:searchButton
                     }
                     Choice {
-                        objectName:"gyroFileConfirm"
+                        id:searchButton; objectName:"gyroFileConfirm"
                         text:"Search"; width:104
                         enabled:!chat.busy && !!query.text.trim()
                         onClicked:chat.searchFiles()
+                        Keys.onDownPressed:search.focusResult(0)
+                        KeyNavigation.left:query
                     }
                 }
                 Text {
@@ -1048,37 +1096,52 @@ Item {
                     text:chat.fileOperation ? (chat.operation==="openFile" ? "Opening…" : "Searching…") :
                         chat.searchNotice || "Use at least three characters."
                 }
-                ListView {
-                    width:parent.width; height:142; spacing:6; clip:true
-                    model:chat.matches
+                Flickable {
+                    id:resultScroll
+                    objectName:"gyroFileResults"
+                    width:parent.width; height:Math.max(0,searchBack.y-y-10)
+                    contentHeight:resultColumn.implicitHeight
+                    boundsBehavior:Flickable.StopAtBounds; clip:true
                     C.ScrollBar.vertical:C.ScrollBar {}
-                    delegate:Row {
-                        id:matchRow
-                        required property var modelData
-                        required property int index
-                        width:ListView.view.width-10; spacing:8; height:Math.max(43,matchLabels.implicitHeight+4)
-                        Column {
-                            id:matchLabels
-                            width:parent.width-98
-                            Text { width:parent.width; text:matchRow.modelData.title; color:chat.host.ink
-                                font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                                textFormat:Text.PlainText; wrapMode:Text.Wrap }
-                            Text { width:parent.width; text:matchRow.modelData.folder; color:chat.host.mint
-                                font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                                textFormat:Text.PlainText; wrapMode:Text.Wrap }
-                        }
-                        Choice {
-                            objectName:"gyroFileOpen"+matchRow.index
-                            width:90; text:"Open"; enabled:!chat.busy
-                            Accessible.name:"Open "+matchRow.modelData.title+" in "+matchRow.modelData.folder
-                            onClicked:chat.openMatch(matchRow.modelData)
+                    Column {
+                        id:resultColumn
+                        width:parent.width-12; spacing:6
+                        // The owner returns at most six choices. Keep them
+                        // mounted so a remote can focus an offscreen result.
+                        Repeater {
+                            id:fileMatches
+                            model:chat.matches
+                            delegate:Choice {
+                                id:openResult
+                                required property var modelData
+                                required property int index
+                                objectName:"gyroFileOpen"+index
+                                width:parent.width; height:Math.max(52,contentItem.implicitHeight+18)
+                                enabled:!chat.busy
+                                text:modelData.title+"\n"+modelData.folder
+                                Accessible.name:"Open "+modelData.title+" in "+modelData.folder
+                                contentItem:Text {
+                                    text:openResult.text; textFormat:Text.PlainText; wrapMode:Text.Wrap
+                                    font:openResult.font; color:openResult.background.ink
+                                    verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
+                                }
+                                onActiveFocusChanged:if (activeFocus) {
+                                    resultScroll.contentY=Math.min(y,Math.max(resultScroll.contentY,y+height-resultScroll.height))
+                                }
+                                Keys.onUpPressed:search.stepResult(openResult,-1)
+                                Keys.onDownPressed:search.stepResult(openResult,1)
+                                onClicked:chat.openMatch(modelData)
+                            }
                         }
                     }
                 }
             }
             Choice {
+                id:searchBack; objectName:"gyroFileBack"
                 anchors.bottom:parent.bottom; anchors.horizontalCenter:parent.horizontalCenter
                 visible:!chat.reader && !search.exit.running; width:156; text:chat.busy ? "Cancel" : "Back to Gyro"
+                Keys.onUpPressed:search.focusResult(fileMatches.count-1)
+                Keys.onDownPressed:search.focusResult(-1)
                 onClicked:search.close()
             }
             Loader {
@@ -1794,7 +1857,7 @@ Item {
                             Accessible.name:text
                             contentItem:Text {
                                 text:restore.text; textFormat:Text.PlainText; wrapMode:Text.Wrap
-                                font:restore.font; color:chat.host.ink
+                                font:restore.font; color:restore.background.ink
                                 verticalAlignment:Text.AlignVCenter; horizontalAlignment:Text.AlignHCenter
                             }
                             onActiveFocusChanged:if (activeFocus) picker.showControl(restore)

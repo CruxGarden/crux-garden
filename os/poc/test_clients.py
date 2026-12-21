@@ -133,6 +133,36 @@ fi
             self.assertTrue(probe.endswith(f'-i --entrypoint /usr/bin/python3 fixture -IB - {arch}'))
             self.assertEqual((self.kit / 'profile.py').read_bytes(), (HERE / 'check_profile.py').read_bytes())
 
+    def test_image_requires_isolated_gyro_action_check_and_current_report(self):
+        timeout = self.kit / 'timeout'
+        timeout.write_text('''#!/bin/bash
+if [[ " $* " == *" --check-media-reader "* ]]; then
+    cat >/dev/null
+    echo '%s'
+elif [[ " $* " == *" --actions "* ]]; then
+    echo "$@" > action-args
+    cat > fixture.py
+    echo "$REPORT"
+    exit "$STATUS"
+elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
+''' % json.dumps(MEDIA_REPORT))
+        timeout.chmod(0o700)
+        marker = 'gyro-offline-copies-v1'
+        for arch in ('amd64', 'arm64'):
+            for report, status, expected in [(marker, 0, 0), (marker, 37, 37), ('', 0, 1), ('old', 0, 1)]:
+                with self.subTest(arch=arch, report=report, status=status):
+                    result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
+                                            cwd=self.kit, env={**self.env, 'REPORT': report, 'STATUS': str(status)},
+                                            capture_output=True)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    args = (self.kit / 'action-args').read_text().strip()
+                    self.assertIn(f'--arch {arch} --network=none --user greetd -i ', args)
+                    self.assertIn('QT_QPA_PLATFORM=offscreen', args)
+                    self.assertTrue(args.endswith('/usr/bin/python3 fixture -IB - /usr/libexec/crux-home/gyro '
+                                                  '--lmstudio --actions --reduce-motion --image-check'))
+                    self.assertEqual((self.kit / 'fixture.py').read_bytes(),
+                                     (HERE.parents[1] / 'apps/home-desktop/tests/local-chat.py').read_bytes())
+
     def test_media_failure_stops_final_image_check(self):
         timeout = self.kit / 'timeout'
         timeout.write_text('''#!/bin/bash
