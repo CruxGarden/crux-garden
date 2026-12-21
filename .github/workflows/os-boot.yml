@@ -47,6 +47,8 @@ jobs:
           run-id: ${{ env.BUILD }}
           name: installer-${{ matrix.arch }}
           path: ${{ runner.temp }}/kit
+      - name: Check boot assertions
+        run: /usr/bin/python3 -IB os/release/test_installed_home.py
       - name: Verify media, install and boot without network access
         env:
           CHECK_RUNNER: ${{ runner.environment }}
