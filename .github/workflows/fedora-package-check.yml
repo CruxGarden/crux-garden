@@ -1,4 +1,4 @@
-name: Verify Fedora Home packages
+name: Verify Fedora Home packages after isolating download fixtures
 on:
   push:
     branches: [codex/home-growth]
