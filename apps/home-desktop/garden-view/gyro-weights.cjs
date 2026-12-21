@@ -142,12 +142,18 @@ const privateOwner = (info) =>
   (info.uid === BigInt(process.getuid()) && !(info.mode & 0o077n));
 const same = (a, b) => a && b && a.dev === b.dev && a.ino === b.ino;
 const unchanged = (a, b) =>
-  same(a, b) && a.ctimeNs === b.ctimeNs && a.size === b.size;
+  same(a, b) &&
+  a.ctimeNs === b.ctimeNs &&
+  a.mtimeNs === b.mtimeNs &&
+  a.size === b.size &&
+  a.mode === b.mode &&
+  a.uid === b.uid &&
+  a.nlink === b.nlink;
 // The native owner holds the profile lock. Its only staging names use
 // randomUUID() v4. Never sweep the profile or follow a link after a crash.
 const staging =
   /^\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.part$/;
-async function interrupted(root, info, signal, saved) {
+async function interrupted(root, info, signal, saved, cleanup) {
   let reclaimable = 0;
   for await (const entry of await fs.opendir(root)) {
     signal?.throwIfAborted();
@@ -163,10 +169,10 @@ async function interrupted(root, info, signal, saved) {
       );
       if (match) {
         if (!saved.has(match.id)) saved.set(match.id, []);
-        if (signal) saved.get(match.id).push({ file, info: leftover });
+        if (cleanup) saved.get(match.id).push({ file, info: leftover });
         continue;
       }
-      if (signal) {
+      if (cleanup) {
         check(same(info, await stat(root)));
         check(unchanged(leftover, await regular(file)));
         signal.throwIfAborted();
@@ -208,7 +214,7 @@ async function syncDirectory(directory, expected) {
 
 // A matching size is only a hint for the menu. Reopen without following a
 // link and hash the bytes on disk every time, including after downloading.
-async function verified(file, info, entry, signal, callback, accept) {
+async function verified(file, info, entry, signal, callback, accept, mismatch) {
   if (!info || info.size !== BigInt(entry.bytes)) return false;
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
   const handle = await fs.open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
@@ -232,8 +238,12 @@ async function verified(file, info, entry, signal, callback, accept) {
       report(bytes);
     }
     check(unchanged(info, await regular(file)));
-    if (hash.digest('hex') !== entry.sha256) return false;
     signal.throwIfAborted();
+    const digest = hash.digest('hex');
+    if (digest !== entry.sha256) {
+      mismatch?.(digest);
+      return false;
+    }
     await accept(handle);
     return true;
   } finally {
@@ -242,9 +252,18 @@ async function verified(file, info, entry, signal, callback, accept) {
 }
 
 function createWeights(directory) {
-  const damaged = new Set();
+  const damaged = new Map();
+  let repairs = new Map();
+  function matches(proof, root, info, file) {
+    return (
+      proof &&
+      proof.root === root &&
+      same(proof.info, info) &&
+      unchanged(proof.file, file)
+    );
+  }
   let busy = false;
-  async function location(create, signal) {
+  async function location(create, signal, cleanup = false) {
     check(typeof directory === 'string' && path.isAbsolute(directory));
     check((await stat(path.resolve(directory)))?.isDirectory());
     const root = path.join(await fs.realpath(directory), 'gyro-models');
@@ -258,13 +277,18 @@ function createWeights(directory) {
     const info = await stat(root);
     check(!info || (info.isDirectory() && privateOwner(info)));
     const saved = new Map();
-    const reclaimable = info ? await interrupted(root, info, signal, saved) : 0;
+    const reclaimable = info
+      ? await interrupted(root, info, signal, saved, cleanup)
+      : 0;
     const disk = await fs.statfs(info ? root : directory, { bigint: true });
     const freeBytes = Number(disk.bavail * disk.bsize);
     return { root, info, freeBytes, reclaimable, saved };
   }
 
   async function inspect() {
+    const choices = new Map();
+    repairs = choices;
+    check(!busy, 'A model is already being prepared.');
     try {
       const { root, info, freeBytes, reclaimable, saved } =
         await location(false);
@@ -272,14 +296,21 @@ function createWeights(directory) {
       for (const entry of catalog) {
         const { id, name, bytes } = entry;
         const file = info && (await regular(path.join(root, filename(entry))));
-        const installed = file?.size === BigInt(bytes) && !damaged.has(id);
+        const proof = damaged.get(id);
+        const failed = matches(proof, root, info, file);
+        const installed = file?.size === BigInt(bytes) && !failed;
+        const canInstall = freeBytes + reclaimable >= bytes + reserve;
+        const repair =
+          failed && !saved.has(id) && !canInstall ? randomUUID() : undefined;
+        if (repair) choices.set(repair, proof);
         models.push({
           id,
           name,
           bytes,
           installed,
           recoverable: !installed && saved.has(id),
-          canInstall: freeBytes + reclaimable >= bytes + reserve,
+          canInstall,
+          ...(repair && { repair }),
         });
       }
       return { models, freeBytes, ramBytes: os.totalmem() };
@@ -290,6 +321,7 @@ function createWeights(directory) {
 
   async function prepare({ model, download, signal, onProgress, onVerified }) {
     check(!busy, 'A model is already being prepared.');
+    repairs = new Map();
     const entry = catalog.find((item) => item.id === model);
     check(entry, 'Choose a supported local model.');
     busy = true;
@@ -300,6 +332,7 @@ function createWeights(directory) {
       const { root, info, freeBytes, saved } = await location(
         download === true,
         stop,
+        true,
       );
       const file = path.join(root, filename(entry));
       const previous = info && (await regular(file));
@@ -320,9 +353,29 @@ function createWeights(directory) {
           );
         }
       }
-      if (await verified(file, previous, entry, stop, onProgress, use))
+      damaged.delete(model);
+      let failedDigest;
+      if (
+        await verified(
+          file,
+          previous,
+          entry,
+          stop,
+          onProgress,
+          use,
+          (digest) => {
+            failedDigest = digest;
+          },
+        )
+      )
         return file;
-      if (previous) damaged.add(model);
+      if (failedDigest)
+        damaged.set(model, {
+          root,
+          info,
+          file: previous,
+          digest: failedDigest,
+        });
       async function promote(temp, staged, recovered = false) {
         return verified(
           temp,
@@ -369,7 +422,7 @@ function createWeights(directory) {
       check(
         download === true,
         previous
-          ? 'The local model failed verification. Download it again.'
+          ? 'The local model failed verification. Choose Retry to review your options.'
           : 'Download this model before starting it.',
       );
       check(
@@ -408,7 +461,80 @@ function createWeights(directory) {
       busy = false;
     }
   }
-  return { inspect, prepare };
+  async function removeDamaged({
+    model,
+    repair,
+    signal,
+    onProgress,
+    beforeRemove,
+  }) {
+    check(!busy, 'A model is already being prepared.');
+    const proof = repairs.get(repair);
+    repairs = new Map();
+    const entry = catalog.find((item) => item.id === model);
+    check(
+      entry &&
+        proof &&
+        proof === damaged.get(model) &&
+        typeof beforeRemove === 'function',
+      'Review local model storage again.',
+    );
+    busy = true;
+    try {
+      const stop = signal ?? AbortSignal.timeout(60 * 60 * 1000);
+      stop.throwIfAborted();
+      const file = path.join(proof.root, filename(entry));
+      // Read-only inventory. Never clear interrupted transfers on this path.
+      async function recheck() {
+        const { root, info, freeBytes, reclaimable, saved } = await location(
+          false,
+          stop,
+        );
+        check(
+          !saved.has(model) && freeBytes + reclaimable < entry.bytes + reserve,
+        );
+        check(root === proof.root && same(info, proof.info));
+        const current = await stat(root);
+        check(current?.isDirectory() && privateOwner(current));
+        check(matches(proof, root, current, await regular(file)));
+        stop.throwIfAborted();
+      }
+      await recheck();
+      let failedDigest;
+      await verified(
+        file,
+        proof.file,
+        entry,
+        stop,
+        onProgress,
+        () => {},
+        (digest) => {
+          failedDigest = digest;
+        },
+      );
+      // A valid or changed digest supersedes the earlier failure even on a
+      // filesystem that did not report a metadata change.
+      if (failedDigest !== proof.digest) {
+        damaged.delete(model);
+        throw new WeightError('The model changed. Review it again.');
+      }
+      await recheck();
+      check(beforeRemove() === undefined);
+      stop.throwIfAborted();
+      await fs.unlink(file);
+      damaged.delete(model);
+      await syncDirectory(proof.root, proof.info);
+    } catch (error) {
+      if (signal?.aborted) throw new WeightError('Model removal canceled.');
+      if (error instanceof WeightError) throw error;
+      throw new WeightError(
+        'Could not confirm removal. Check local model storage again.',
+      );
+    } finally {
+      busy = false;
+    }
+  }
+  return { inspect, prepare, removeDamaged };
 }
 
 module.exports = { createWeights, WeightError };

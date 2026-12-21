@@ -136,7 +136,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         press(Qt::Key_Left);
         if (!files.deviceLocal()) {
             if (chat->property("deviceLocal").toBool() || picker->property("visible").toBool() ||
-                files.chat({{"id",1},{"op","localSetup"}})) return 232;
+                files.chat({{"id",1},{"op","localSetup"}}) ||
+                files.chat({{"id",2},{"op","removeDamaged"}})) return 232;
 #ifdef HOME_DEVICE
             press(Qt::Key_Back);
             if (view.property("reading").toBool() || !view.property("engaged").toBool()) return 237;

@@ -66,6 +66,42 @@
         if (!wait([&]{return downloading(4);})) return 204;
         press(Qt::Key_Back);
         if (!wait([&]{return closed() && parts().isEmpty();}) || events()!="D" || files.localModel()) return 205;
+        // The isolated owner reports a full disk while a generated model
+        // exists. A size match alone cannot authorize its removal.
+        QFile broken(storage.filePath("qwen2.5-0.5b-instruct-q4_k_m.gguf"));
+        if (!broken.open(QIODevice::NewOnly|QIODevice::WriteOnly) ||
+            !broken.setPermissions(QFile::ReadOwner|QFile::WriteOwner) ||
+            broken.write(QByteArray(15,'?'))!=15) return 221;
+        broken.close();
+        if (!open() || !select("Use installed model")) return 222;
+        press(Qt::Key_Select);
+        if (!wait([&]{return idle() && focused("gyroLocalBack") &&
+                 !chat->property("warning").toString().isEmpty();}) || !broken.exists()) return 223;
+        press(Qt::Key_Down);
+        if (!focused("gyroLocalRetry") || !select("Remove damaged copy…")) return 224;
+        for (int key:{Qt::Key_Back,Qt::Key_Select,Qt::Key_Return}) {
+            press(Qt::Key_Select);
+            if (!wait([&]{return focused("gyroLocalBack") &&
+                    window->activeFocusItem()->property("text")=="Keep copy";})) return 225;
+            if (key!=Qt::Key_Return) {
+                press(key);
+                if (!wait([&]{return focused("gyroPrepareLocal0");}) || !broken.exists() ||
+                    !idle() || events()!="D") return 226;
+                continue;
+            }
+            for (int i=0; i<6 && !focused("gyroConfirmRemoveDamaged"); ++i) press(Qt::Key_Down);
+            if (!focused("gyroConfirmRemoveDamaged")) return 227;
+            press(key,true);
+            if (!idle() || !broken.exists()) return 228;
+            press(key);
+        }
+        if (!wait([&]{return idle() && focused("gyroLocalBack") && !broken.exists();}) ||
+            !chat->property("warning").toString().isEmpty() || files.localModel() || events()!="D")
+            return 229;
+        press(Qt::Key_Back);
+        press(Qt::Key_Back);
+        if (!wait(closed)) return 230;
+        std::puts("local-setup-repair-v1");
         // Size alone may offer a recovery, but a failed check must leave
         // the worker stopped and wait for another review before a request.
         QFile damaged(storage.filePath(".12345678-1234-4123-8123-123456789abc.part"));

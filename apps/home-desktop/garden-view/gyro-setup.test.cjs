@@ -190,3 +190,91 @@ test('a recovered setup is offline only and needs a new review before retrying a
   assert.ok((await chat({ ...activate, download: false })).models);
   assert.deepEqual(activity, ['reuse', 'started']);
 });
+
+test('repair needs the reviewed damaged copy and never authorizes a download', async (t) => {
+  let permission = 'drafts';
+  const { chat, activity, managedLocal } = await fixture(t, () => permission);
+  const remove = {
+    op: 'removeDamaged',
+    model,
+    repair: 'test-ticket',
+    confirm: true,
+  };
+  const weights = managedLocal.weights;
+  const inspectInventory = weights.inspect;
+  let damaged = true;
+  weights.inspect = async () => {
+    const info = await inspectInventory();
+    if (damaged)
+      Object.assign(info.models[0], {
+        repair: remove.repair,
+        canInstall: false,
+      });
+    return info;
+  };
+  weights.removeDamaged = async ({
+    beforeRemove,
+    model: id,
+    repair,
+    onProgress,
+  }) => {
+    assert.equal(id, model);
+    assert.equal(repair, remove.repair);
+    onProgress({ stage: 'verify', bytes: 100, total: 100 });
+    beforeRemove();
+    activity.push('removed');
+    damaged = false;
+  };
+  assert.ok((await chat(remove)).error);
+  for (const change of [
+    { model: 'different' },
+    { repair: 'stale' },
+    { repair: undefined },
+    { download: true },
+    { confirm: 1 },
+    { path: 'other' },
+    { provider: 'managed' },
+  ]) {
+    await chat(inspect);
+    assert.ok((await chat({ ...remove, ...change })).error);
+    assert.ok((await chat(remove)).error);
+  }
+  await chat(inspect);
+  await chat({ op: 'off' });
+  assert.ok((await chat(remove)).error);
+  await chat(inspect);
+  assert.ok((await chat(activate)).error);
+  await chat(inspect);
+  const realNow = Date.now;
+  t.mock.method(Date, 'now', () => realNow() + 301000);
+  assert.ok((await chat(remove)).error);
+  t.mock.restoreAll();
+  await chat(inspect);
+  assert.ok(
+    (
+      await chat(remove, () => {
+        permission = 'off';
+      })
+    ).error,
+  );
+  permission = 'drafts';
+  await chat(inspect);
+  const cancelled = await chat({ ...remove, id: 28 }, () => {
+    void chat({ op: 'cancel', target: 28 });
+  });
+  assert.match(cancelled.error, /Stopped/);
+  assert.ok((await chat(remove)).error);
+  assert.deepEqual(activity, []);
+  await chat(inspect);
+  const events = [];
+  const result = await chat(remove, (event) =>
+    events.push(event.progress.stage),
+  );
+  assert.equal(result.setup.models[0].canInstall, true);
+  assert.deepEqual(events, ['verify']);
+  assert.deepEqual(activity, ['removed']);
+  assert.ok((await chat(remove)).error);
+  await chat(inspect);
+  assert.ok((await chat(activate)).models);
+  assert.deepEqual(activity, ['removed', 'download', 'started']);
+});

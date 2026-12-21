@@ -29,6 +29,7 @@ Item {
     property string idleNotice:""
     onInGyroChanged:if (!inGyro) {
         saved.close()
+        if (settingUpLocal) sheet.close()
         if (operation==="proposeAction") discardRequest()
         if (review.visible && !changingFiles) review.close()
         if (deviceSession && !openingNote) disconnectModel()
@@ -86,6 +87,9 @@ Item {
     // a download, and a late reply cannot select a model after dismissal.
     property bool settingUpLocal:false
     property var localInventory:null
+    property var localRepair:null
+    onLocalInventoryChanged:localRepair=null
+    onDeviceLocalChanged:if (!deviceLocal && settingUpLocal) sheet.close()
     property var preparing:null
     property var localProgress:null
     function localSize(bytes) {
@@ -115,9 +119,15 @@ Item {
         Qt.callLater(picker.focusSetup)
     }
     function prepareLocal(index) {
-        if (!deviceLocal || !settingUpLocal || !inGyro || !sheet.visible || busy) return
+        if (!deviceLocal || !settingUpLocal || !inGyro || !sheet.opened || busy || localRepair) return
         const item=localInventory?.models[index]
-        if (!item?.id || !(item.installed || item.recoverable || item.canInstall)) return
+        if (!item?.id) return
+        if (item.repair) {
+            localRepair={index,id:item.id,name:item.name,repair:item.repair}
+            picker.focusSetup()
+            return
+        }
+        if (!(item.installed || item.recoverable || item.canInstall)) return
         preparing=item
         localProgress=null
         if (!request({op:"prepareLocal",model:item.id,confirm:true,download:!(item.installed || item.recoverable)}))
@@ -125,10 +135,24 @@ Item {
         picker.contentY=0
         Qt.callLater(picker.focusSetup)
     }
+    function removeDamaged() {
+        if (!deviceLocal || !settingUpLocal || !inGyro || !sheet.opened || busy || !localRepair) return
+        const item=localInventory?.models[localRepair.index]
+        if (!item?.repair || item.id!==localRepair.id || item.repair!==localRepair.repair) return
+        // Consume the review before sending. Only a fresh inventory can
+        // offer another removal or a separately approved download.
+        localInventory=null
+        preparing=item
+        localProgress=null
+        if (!request({op:"removeDamaged",model:item.id,repair:item.repair,confirm:true}))
+            preparing=null
+        picker.contentY=0
+        Qt.callLater(picker.focusSetup)
+    }
     function localReply(packet,previous) {
         if (!settingUpLocal || !deviceLocal || !inGyro || !sheet.visible || sheet.exit.running) return
         if (packet.error) warning=packet.error
-        else if (previous==="localSetup") {
+        else if (previous==="localSetup" || previous==="removeDamaged") {
             if (packet.setup?.models?.length) localInventory=packet.setup
             else warning="No models are available for this device."
         } else if (preparing && packet.models?.length===1 && packet.models[0]===preparing.id) {
@@ -457,7 +481,7 @@ Item {
             return
         }
         if (packet.id!==pending || !busy) return
-        if (operation==="prepareLocal" && packet.progress && !packet.done) {
+        if ((operation==="prepareLocal" || operation==="removeDamaged") && packet.progress && !packet.done) {
             localProgress=packet.progress
             return
         }
@@ -503,7 +527,7 @@ Item {
             trashReply(packet,previous)
             return
         }
-        if (previous==="localSetup" || previous==="prepareLocal") {
+        if (previous==="localSetup" || previous==="prepareLocal" || previous==="removeDamaged") {
             localReply(packet,previous)
             return
         }
@@ -1469,6 +1493,16 @@ Item {
             }
             function leaveSetup() {
                 if (chat.busy) { sheet.close(); return }
+                if (chat.localRepair) {
+                    const option=localModels.itemAt(chat.localRepair.index)
+                    chat.localRepair=null
+                    localOptions.forceLayout()
+                    if (option?.button.enabled) {
+                        option.button.forceActiveFocus(Qt.TabFocusReason)
+                        showControl(option.button)
+                    } else focusSetup()
+                    return
+                }
                 chat.clearLocalSetup()
                 chat.warning=""
                 contentY=0
@@ -1539,7 +1573,7 @@ Item {
                 let controls=[]
                 if (reviewButtons) controls=managementControls()
                 else if (chat.settingUpLocal) {
-                    controls.push(localBack)
+                    controls.push(localBack,confirmRemoval)
                     for (let i=0;i<localModels.count;i++) {
                         const option=localModels.itemAt(i)
                         controls.push(option?.button)
@@ -1578,7 +1612,8 @@ Item {
                 Note {
                     font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
                     service:chat.cloud && !body.exporting && !chat.sharing && !chat.confirming && !chat.viewingTrash && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
-                    text:chat.settingUpLocal ? "Set up local AI" :
+                    text:chat.localRepair ? "Remove damaged copy?" :
+                        chat.settingUpLocal ? "Set up local AI" :
                         body.exporting ? (chat.exportedName ? "Saved to Library" :
                         chat.exportExtension===".pdf" ? "Save as PDF" : "Save as PowerPoint") :
                         chat.reviewingFiles ? "Files from this answer" :
@@ -1619,21 +1654,37 @@ Item {
                     onClicked:chat.setupLocal()
                 }
                 Column {
+                    id:localOptions
                     visible:chat.settingUpLocal
                     width:parent.width; spacing:12
                     Choice {
                         id:localBack; objectName:"gyroLocalBack"
-                        width:parent.width; visible:!chat.busy; text:"Back"
+                        width:parent.width; visible:!chat.busy; text:chat.localRepair ? "Keep copy" : "Back"
+                        Accessible.description:repairNotice.text
                         onActiveFocusChanged:if (activeFocus) picker.contentY=0
                         onClicked:picker.leaveSetup()
                     }
                     Note {
-                        visible:!!chat.localInventory && !chat.busy
+                        id:repairNotice; objectName:"gyroLocalRepairNotice"
+                        visible:!!chat.localRepair
+                        text:chat.localRepair ? "There’s too little space for a replacement. Remove only the damaged copy of "+
+                            chat.localRepair.name+"? You can choose whether to download it again." : ""
+                    }
+                    Choice {
+                        id:confirmRemoval; objectName:"gyroConfirmRemoveDamaged"
+                        visible:!!chat.localRepair
+                        width:parent.width; text:"Remove damaged copy"
+                        Accessible.description:repairNotice.text
+                        onActiveFocusChanged:if (activeFocus) picker.showControl(confirmRemoval)
+                        onClicked:chat.removeDamaged()
+                    }
+                    Note {
+                        visible:!!chat.localInventory && !chat.busy && !chat.localRepair
                         text:chat.localInventory ? chat.localSize(chat.localInventory.freeBytes)+" free storage  ·  "+
                             chat.localSize(chat.localInventory.ramBytes)+" RAM" : ""
                     }
                     Note {
-                        visible:!!chat.localInventory && !chat.busy
+                        visible:!!chat.localInventory && !chat.busy && !chat.localRepair
                         text:"Download a model from Hugging Face or use one already installed. Gyro runs it on this device and works offline. Your messages stay here."
                     }
                     Repeater {
@@ -1641,6 +1692,7 @@ Item {
                         model:chat.busy ? [] : chat.localInventory?.models || []
                         delegate:Column {
                             id:localOption
+                            visible:!chat.localRepair
                             required property var modelData
                             required property int index
                             property alias button:prepare
@@ -1655,10 +1707,12 @@ Item {
                             Choice {
                                 id:prepare; objectName:"gyroPrepareLocal"+localOption.index
                                 width:parent.width
-                                enabled:!!localOption.modelData.installed || !!localOption.modelData.recoverable || !!localOption.modelData.canInstall
-                                text:localOption.modelData.installed ? "Use installed model" :
+                                enabled:!!localOption.modelData.repair || !!localOption.modelData.installed ||
+                                    !!localOption.modelData.recoverable || !!localOption.modelData.canInstall
+                                text:localOption.modelData.repair ? "Remove damaged copy…" :
+                                     localOption.modelData.installed ? "Use installed model" :
                                      localOption.modelData.recoverable ? "Verify saved download" :
-                                     enabled ? "Download and use" : "Unavailable on this device"
+                                     enabled ? "Download and use" : "Not enough storage"
                                 Accessible.name:text+" "+localLabel.text
                                 onActiveFocusChanged:if (activeFocus) picker.showControl(prepare)
                                 onClicked:chat.prepareLocal(localOption.index)
@@ -1667,7 +1721,7 @@ Item {
                     }
                     Choice {
                         id:localRetry; objectName:"gyroLocalRetry"
-                        visible:!chat.busy && (!chat.localInventory ||
+                        visible:!chat.busy && !chat.localRepair && (!chat.localInventory ||
                             chat.localInventory.models.some(item=>!item.installed && !item.recoverable && !item.canInstall))
                         width:parent.width; text:chat.localInventory ? "Check again" : "Retry"
                         onActiveFocusChanged:if (activeFocus) picker.showControl(localRetry)
@@ -1685,7 +1739,8 @@ Item {
                         text:progress?.stage==="start" ? "Starting the model…" :
                             progress?.stage==="verify" ? "Verifying the model…" :
                             progress?.stage==="download" ? "Downloading  "+chat.localSize(progress.bytes)+
-                                " of "+chat.localSize(progress.total) : "Preparing the model…"
+                                " of "+chat.localSize(progress.total) :
+                            chat.operation==="removeDamaged" ? "Checking the damaged copy…" : "Preparing the model…"
                     }
                 }
                 Row {

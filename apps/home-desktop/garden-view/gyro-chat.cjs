@@ -112,6 +112,9 @@ function chatSession(
   }
   async function execute(packet, emit, job) {
     const { op, provider, model, topicId, revision } = packet;
+    // Any intervening request retires the previous setup review.
+    const reviewed = setup;
+    setup = undefined;
     const signal = job.signal;
     // Stop and expiry must release the TV even if a provider ignores abort.
     // Race only discovery and inference. SQLite writes settle normally and
@@ -164,8 +167,6 @@ function chatSession(
     noteDraft = undefined;
     const seenTrash = selection?.trash;
     if (selection) selection.trash = undefined;
-    const reviewed = setup;
-    setup = undefined;
     const priorDraft =
       tagDraft && !tagDraft.signal.aborted ? tagDraft.draft : undefined;
     tagDraft = undefined;
@@ -542,7 +543,11 @@ function chatSession(
       );
       return { accounts: await serial(() => store.accounts.list()) };
     }
-    if (op === 'localSetup' || op === 'prepareLocal') {
+    if (
+      op === 'localSetup' ||
+      op === 'prepareLocal' ||
+      op === 'removeDamaged'
+    ) {
       check(
         managed && !selection?.cloud && !selection?.model,
         'Disconnect before setting up local AI on this device.',
@@ -550,16 +555,66 @@ function chatSession(
       await releaseEngine();
       selection = undefined;
       valid(job);
-      if (op === 'localSetup') {
+      async function inventory() {
         const info = await managed.weights.inspect();
         valid(job);
-        setup = { models: info.models, until: performance.now() + 300000 };
+        check(!job.dismissed, 'Stopped.');
+        setup = {
+          models: info.models,
+          until: performance.now() + idleMs,
+          wallUntil: Date.now() + idleMs,
+        };
         return { setup: info };
       }
+      if (op === 'localSetup') return inventory();
       const option = reviewed?.models.find((item) => item.id === model);
-      check(
+      const current = () =>
         option &&
-          performance.now() < reviewed.until &&
+        performance.now() < reviewed.until &&
+        Date.now() < reviewed.wallUntil;
+      const onProgress = (progress) => {
+        valid(job);
+        emit({ progress });
+      };
+      if (op === 'removeDamaged') {
+        const message = 'Check the damaged model again before removing it.';
+        check(
+          current() &&
+            packet.confirm === true &&
+            typeof option.repair === 'string' &&
+            option.repair.length > 0 &&
+            option.repair === packet.repair &&
+            !option.installed &&
+            !option.recoverable &&
+            !option.canInstall &&
+            Object.keys(packet).every((key) =>
+              ['id', 'op', 'model', 'confirm', 'repair'].includes(key),
+            ),
+          message,
+        );
+        try {
+          await managed.weights.removeDamaged({
+            model,
+            repair: option.repair,
+            signal,
+            onProgress,
+            beforeRemove() {
+              valid(job);
+              check(current(), message);
+              job.committing = true;
+            },
+          });
+        } catch {
+          valid(job);
+          throw new Notice(message);
+        }
+        valid(job);
+        check(!job.dismissed, 'Stopped.');
+        return inventory();
+      }
+      check(
+        current() &&
+          !option.repair &&
           packet.confirm === true &&
           packet.download === !(option.installed || option.recoverable) &&
           (option.installed || option.recoverable || option.canInstall) &&
@@ -576,10 +631,6 @@ function chatSession(
         'The local AI engine is missing. Update Crux Garden OS and try again.',
       );
       const engine = managed.createEngine();
-      const onProgress = (progress) => {
-        valid(job);
-        emit({ progress });
-      };
       try {
         let started = false;
         await managed.weights.prepare({

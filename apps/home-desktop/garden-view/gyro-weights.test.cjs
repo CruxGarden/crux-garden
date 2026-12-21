@@ -502,3 +502,197 @@ test(
     assert.equal(f.requests.length, 1);
   },
 );
+
+async function damagedFixture(t) {
+  const f = await fixture(t);
+  await fs.mkdir(f.root, { mode: 0o700 });
+  await fs.writeFile(f.file, Buffer.alloc(bytes.length), { mode: 0o600 });
+  f.disk.bavail = 0n;
+  const before = (await f.inspect()).models[0];
+  assert(before.installed && !before.canInstall && !before.repair);
+  await assert.rejects(f.prepare({ model }), /failed verification/);
+  const [small, large] = (await f.inspect()).models;
+  assert(!small.installed && !small.canInstall && !small.recoverable);
+  assert(!large.repair);
+  assert.match(small.repair, /^[a-f0-9-]{36}$/);
+  return { ...f, repair: small.repair };
+}
+
+test('low space allows a separate offline recheck and removal of only the damaged copy', async (t) => {
+  const f = await damagedFixture(t);
+  const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+  await fs.writeFile(part, 'keep', { mode: 0o600 });
+  const events = [];
+  await f.removeDamaged({
+    model,
+    repair: f.repair,
+    beforeRemove: () => {},
+    onProgress: (e) => events.push([e.stage, e.bytes]),
+  });
+  assert.deepEqual(events, [
+    ['verify', 0],
+    ['verify', bytes.length],
+  ]);
+  assert.deepEqual(await fs.readdir(f.root), [basename(part)]);
+  assert.equal(f.requests.length, 0);
+  const item = (await f.inspect()).models[0];
+  assert(!item.installed && !item.repair);
+});
+
+const removal = (f, options = {}) =>
+  f.removeDamaged({ model, repair: f.repair, beforeRemove() {}, ...options });
+
+test('inventory, preparation, denied access and cancellation retire removal choices', async (t) => {
+  const f = await damagedFixture(t);
+  const review = async () => (await f.inspect()).models[0].repair;
+  const repair = await review();
+  assert.notEqual(repair, f.repair);
+  await assert.rejects(removal(f), f.WeightError);
+  await assert.rejects(f.prepare({ model }), /failed verification/);
+  await assert.rejects(removal(f, { repair }), f.WeightError);
+  const abort = new AbortController();
+  for (const options of [
+    { model: 'qwen2.5-1.5b' },
+    { beforeRemove: undefined },
+    {
+      beforeRemove() {
+        throw Error('denied');
+      },
+    },
+    {
+      signal: abort.signal,
+      onProgress(e) {
+        if (e.bytes) abort.abort();
+      },
+    },
+  ]) {
+    f.repair = await review();
+    await assert.rejects(removal(f, options), f.WeightError);
+    await assert.rejects(removal(f), f.WeightError);
+    assert.deepEqual(await fs.readFile(f.file), Buffer.alloc(bytes.length));
+  }
+  assert.equal(f.requests.length, 0);
+});
+
+test('room for a normal install or a complete staging file prevents removal', async (t) => {
+  const f = await damagedFixture(t);
+  f.disk.bavail = 2n ** 21n;
+  await assert.rejects(removal(f), f.WeightError);
+  assert(!(await f.inspect()).models[0].repair);
+  f.disk.bavail = 0n;
+  f.repair = (await f.inspect()).models[0].repair;
+  assert(f.repair);
+  const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+  await fs.writeFile(part, bytes, { mode: 0o600 });
+  await assert.rejects(removal(f), f.WeightError);
+  assert(!(await f.inspect()).models[0].repair);
+  assert.deepEqual(await fs.readFile(part), bytes);
+  assert.deepEqual(await fs.readFile(f.file), Buffer.alloc(bytes.length));
+  assert.equal(f.requests.length, 0);
+});
+
+test(
+  'a changed file, link, or redirected model directory cannot inherit a failed digest',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    for (const change of [
+      'replace',
+      'rewrite',
+      'link',
+      'redirect',
+      'private',
+    ]) {
+      const f = await damagedFixture(t);
+      const other = join(f.dir, 'other');
+      if (change === 'replace') {
+        await fs.rename(f.file, other);
+        await fs.writeFile(f.file, Buffer.alloc(bytes.length), { mode: 0o600 });
+      }
+      if (change === 'rewrite') await fs.writeFile(f.file, bytes);
+      if (change === 'link') await fs.link(f.file, other);
+      if (change === 'redirect') {
+        await fs.rename(f.root, other);
+        await fs.symlink(other, f.root);
+      }
+      if (change === 'private') await fs.chmod(f.root, 0o755);
+      await assert.rejects(removal(f), f.WeightError);
+      assert.deepEqual(
+        await fs.readFile(f.file),
+        change === 'rewrite' ? bytes : Buffer.alloc(bytes.length),
+      );
+      if (['replace', 'rewrite'].includes(change)) {
+        const item = (await f.inspect()).models[0];
+        assert(item.installed && !item.repair);
+      }
+    }
+  },
+);
+
+test('size alone and incomplete verification cannot authorize removal', async (t) => {
+  const f = await fixture(t);
+  await fs.mkdir(f.root, { mode: 0o700 });
+  f.disk.bavail = 0n;
+  await fs.writeFile(f.file, 'short', { mode: 0o600 });
+  await assert.rejects(f.prepare({ model }), /failed verification/);
+  assert(!(await f.inspect()).models[0].repair);
+  await fs.writeFile(f.file, Buffer.alloc(bytes.length));
+  await assert.rejects(
+    f.prepare({
+      model,
+      onProgress() {
+        throw Error('read failed');
+      },
+    }),
+    f.WeightError,
+  );
+  assert(!(await f.inspect()).models[0].repair);
+});
+
+test('the second digest rejects repaired or different bytes even with indistinguishable metadata', async (t) => {
+  for (const contents of [bytes, Buffer.alloc(bytes.length, 1)]) {
+    const f = await damagedFixture(t);
+    const original = await fs.lstat(f.file, { bigint: true });
+    await fs.writeFile(f.file, contents);
+    f.io.lstat = (name, options) =>
+      name === f.file ? original : fs.lstat(name, options);
+    f.io.open = async (name, ...args) => {
+      const handle = await fs.open(name, ...args);
+      if (name === f.file) handle.stat = async () => original;
+      return handle;
+    };
+    await assert.rejects(removal(f), f.WeightError);
+    assert.deepEqual(await fs.readFile(f.file), contents);
+    assert(!(await f.inspect()).models[0].repair);
+  }
+});
+
+test(
+  'an unlink failure needs a new choice and a failed directory flush leaves inventory usable',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const f = await damagedFixture(t);
+    f.io.unlink = async () => {
+      throw Error('busy');
+    };
+    await assert.rejects(removal(f), f.WeightError);
+    f.io.unlink = fs.unlink;
+    await assert.rejects(removal(f), f.WeightError);
+    f.repair = (await f.inspect()).models[0].repair;
+    let flushed = false;
+    f.io.open = async (name, ...args) => {
+      const handle = await fs.open(name, ...args);
+      if (name === f.root)
+        handle.sync = async () => {
+          assert.deepEqual(await fs.readdir(f.root), []);
+          flushed = true;
+          throw Error('flush failed');
+        };
+      return handle;
+    };
+    await assert.rejects(removal(f), f.WeightError);
+    assert(flushed);
+    const item = (await f.inspect()).models[0];
+    assert(!item.installed && !item.repair);
+    assert.equal(f.requests.length, 0);
+  },
+);

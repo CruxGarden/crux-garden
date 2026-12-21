@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Local AI setup.** A damaged model can occupy the space needed to replace it. [Setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) now offers separate choices to remove that copy and download another. A simulated full disk passed the remote control test on Mac. Actual model setup on Fedora remains open.
+
 **December 21 · First boot on a direct disk.** [Administrator setup](os/poc/README.md#check-first-boot-on-a-direct-disk) now checks whether the password was already saved before asking again. Home waits for setup to succeed. Simulated interruptions passed. Both architectures still need a full boot test.
 
 **December 21 · Recovering after a power cut.** The [updater](os/poc/README.md#check-update-recovery) now frees space left by interrupted layer downloads before retrying. The [TV launcher](os/poc/README.md#check-the-tv-profile) refuses to open a library in a public home directory. Both changes need a real Fedora upgrade test before release.
@@ -785,9 +787,11 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 ### First hardware journey
 
+**Photos by capture year.** Keep Atlas `year:` tied to file modification. Give owners an explicit way to find photos by their recorded capture year, including after the original export disappears. Keep unknown dates separate. The [export test](apps/home-desktop/garden-view/export-atlas.test.cjs) includes a 2021 photo modified in 2023. Verify private searches stay local and respect current access.
+
 **Administrator setup.** Test the [direct disk](os/poc/README.md#check-first-boot-on-a-direct-disk) before and after saving the first password. Check the same account survives. A failed setup must keep the TV session closed. Separately check that installation from USB skips this prompt and uses the administrator chosen in the installer.
 
-**Damaged model and limited space.** A broken installed model can leave too little room for a replacement. Reproduce with tiny generated files and simulated storage limits. Keep the verified model and all user files intact. Any removal of a damaged copy needs explicit consent and a fresh check of the file and its contents. A new download needs separate approval.
+**Damaged model and limited space.** The [device test](apps/home-desktop/tests/SetupRecoveryCheck.inc) now verifies that Back, Keep copy and a held key preserve the damaged model. A separate confirmation removes only a rechecked copy. No download follows until approved. Repeat with a disposable Fedora device profile on each architecture. Verify that a saved download takes priority and that a changed or uncertain file stays in place.
 
 **Interrupted OS download.** Interrupt a large layer in a disposable VM with limited free space. Reboot, check for updates and retry. Verify that only unfinished layers need downloading again and that the updater still requires 6 GiB free. Check the original TV files after reboot and after rollback. Record this separately from interrupting an install after staging has begun.
 

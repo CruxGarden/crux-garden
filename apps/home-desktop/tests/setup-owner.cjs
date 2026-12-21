@@ -59,7 +59,18 @@ vm.runInNewContext(source + '\nmodule.pins = catalog;', {
   AbortSignal,
   require(id) {
     if (id === 'node:https') return network;
-    assert(['node:fs/promises', 'node:os', 'node:path', 'node:crypto'].includes(id));
+    if (id === 'node:fs/promises') {
+      // Only the isolated device check sees this small simulated disk.
+      const installed = join(profile, 'gyro-models', model + '-instruct-q4_k_m.gguf');
+      return {
+        ...fs.promises,
+        statfs: async () => ({
+          bavail: fs.existsSync(installed) ? 0n : 1000000n,
+          bsize: 4096n,
+        }),
+      };
+    }
+    assert(['node:os', 'node:path', 'node:crypto'].includes(id));
     return require(id);
   },
 });

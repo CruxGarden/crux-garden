@@ -605,7 +605,7 @@ public:
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
         const QString op=packet.value("op").toString();
-        if ((op=="localSetup" || op=="prepareLocal") && !deviceLocal()) return false;
+        if ((op=="localSetup" || op=="prepareLocal" || op=="removeDamaged") && !deviceLocal()) return false;
         if (deviceCloud() && (op=="accounts" || packet.value("provider")=="chatgpt" ||
                               packet.contains("registrationId") || packet.value("createFiles").toBool())) return false;
         if (op=="connect" || op=="off" || op=="models") {
