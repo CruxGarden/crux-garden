@@ -548,7 +548,8 @@ In Files, a date search such as `year:2002` can show the first 96 items while th
 Use the filter button beside the search field. The same text can combine several filters. Use `#field-notes` by itself in Atlas to explore a tag as a graph.
 
 - `type:folder`, `type:note`, `type:file` or an extension such as `type:csv` narrows the results.
-- `1986` looks for those digits in titles. Open filters and choose **Modified in 1986** to switch to `year:1986`. The reverse choice is **Title contains 1986**. The modification year can differ from when a photograph was taken.
+- `1986` searches titles. In filters, choose **Modified in 1986** for `year:1986` or **Captured in 1986** for `captured:1986`. Choose **Title contains 1986** to switch back.
+- `captured:2021 year:2023` finds photos and videos taken in 2021 and modified in 2023. Capture uses the recorded date shown in **Meta**, in local time. Home can recover this date from a matching Google Photos export metadata file. Items without a recorded capture date stay out of the results. The search works offline after you remove the export.
 - `after:2026-01-01 before:2026-02-01` covers January in local time. The first date is inclusive. The second is exclusive. Use the imported modification date when available and the record update otherwise.
 - `type:md #field-notes text:garden` searches inside tagged Markdown files. Put `text:` last. Everything after it is one literal phrase, ignoring case.
 

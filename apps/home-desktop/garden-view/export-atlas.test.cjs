@@ -164,18 +164,48 @@ test('Atlas and Files recover each disconnected downloaded folder after Home res
   assert.equal(fs.existsSync(volume), false);
   home = await startHome(runtime, profile);
   // Search immediately after reopening, before visiting Files or history.
-  // Atlas filters by modification year. Takeout captured the photo in 2021.
+  // Takeout recorded capture in 2021 and modification in 2023. The iCloud
+  // photo has the same name and a 2025 modification date, but no capture date.
   const photos = copied.filter((row) => row.title === 'Dawn.png');
-  const all = await navigate('map', { query: 'Dawn type:png' });
+  const takeout = photos.find((row) => row.folder === 'takeout');
+  const icloud = photos.find((row) => row.folder === 'icloud-photos');
+  async function searchAtlas(query, options) {
+    const { hits } = await navigate('map', { query, ...options });
+    assert.ok(hits, 'Expected Atlas search results for ' + query);
+    return hits;
+  }
+  const ids = (hits) => hits.items.map((item) => item.id);
   assert.deepEqual(
-    all.hits.items.map((item) => item.id).sort(),
+    ids(await searchAtlas('Dawn type:png')).sort(),
     photos.map((row) => row.id).sort(),
   );
-  const dated = await navigate('map', { query: 'Dawn type:png year:2023' });
-  assert.deepEqual(
-    dated.hits.items.map((item) => item.id),
-    [photos.find((row) => row.folder === 'takeout').id],
-  );
+  assert.deepEqual(ids(await searchAtlas('Dawn type:png year:2023')), [
+    takeout.id,
+  ]);
+  assert.equal((await searchAtlas('Dawn type:png year:2021')).total, 0);
+  const captured = await searchAtlas('captured:2021');
+  assert.deepEqual(ids(captured), [takeout.id]);
+  assert.deepEqual(captured.matchFields, ['captured']);
+  assert.equal((await searchAtlas('captured:2023')).total, 0);
+  assert.equal((await searchAtlas('captured:2025')).total, 0);
+  assert.match((await searchAtlas('captured:202')).hint, /captured:YYYY/);
+  const combined = await searchAtlas('Dawn type:png captured:2021 year:2023', {
+    secondPane: true,
+    within: takeout.within,
+  });
+  assert.deepEqual(ids(combined), [takeout.id]);
+  assert.deepEqual(combined.matchFields, [
+    'title',
+    'modified',
+    'captured',
+    'type',
+  ]);
+  assert.equal((await searchAtlas('captured:2021 year:2025')).total, 0);
+  const outside = await searchAtlas('captured:2021', {
+    secondPane: true,
+    within: icloud.within,
+  });
+  assert.equal(outside.total, 0);
   const receipts = new Map();
   for (let index = 0; index < downloads.length; index++) {
     const { receipt, total } = await files('transferHistory', { index });

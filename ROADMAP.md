@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Finding imported photos.** [Atlas and Files](apps/home-desktop/README.md#search-in-atlas-and-files) now distinguish when a photo was taken from when its file changed. The installed Mac test found a photo offline by capture year after removing the split export and restarting the service. Both Fedora targets still need this check.
+
 **December 21 · Local AI setup.** A damaged model can occupy the space needed to replace it. [Setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) now offers separate choices to remove that copy and download another. A simulated full disk passed the remote control test on Mac. Actual model setup on Fedora remains open.
 
 **December 21 · First boot on a direct disk.** [Administrator setup](os/poc/README.md#check-first-boot-on-a-direct-disk) now checks whether the password was already saved before asking again. Home waits for setup to succeed. Simulated interruptions passed. Both architectures still need a full boot test.
@@ -787,7 +789,7 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 ### First hardware journey
 
-**Photos by capture year.** Keep Atlas `year:` tied to file modification. Give owners an explicit way to find photos by their recorded capture year, including after the original export disappears. Keep unknown dates separate. The [export test](apps/home-desktop/garden-view/export-atlas.test.cjs) includes a 2021 photo modified in 2023. Verify private searches stay local and respect current access.
+**Photos by capture year.** The [export test](apps/home-desktop/garden-view/export-atlas.test.cjs) finds a 2021 photo modified in 2023 and excludes an identically named photo without a recorded capture date. The [image check](os/poc/check-image) now requires the TV controls to find the split export photo in private Atlas and exit without changing the ordinary route or history length. Repeat on both Fedora targets with the actual remote.
 
 **Administrator setup.** Test the [direct disk](os/poc/README.md#check-first-boot-on-a-direct-disk) before and after saving the first password. Check the same account survives. A failed setup must keep the TV session closed. Separately check that installation from USB skips this prompt and uses the administrator chosen in the installer.
 

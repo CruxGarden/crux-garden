@@ -8,9 +8,21 @@ C.Button {
     required property var host
     required property var field
     width:36; height:36
-    property bool filtering: /(?:^|\s)(?:type:|year:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(field.text.trim())
+    property bool filtering: /(?:^|\s)(?:type:|year:|captured:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(field.text.trim())
     property bool atlasSearch:false
-    readonly property string year: /^(?:year:)?[0-9]{4}$/i.test(field.text.trim()) ? field.text.trim().slice(-4) : ""
+    readonly property string year: /^(?:year:|captured:)?[0-9]{4}$/i.test(field.text.trim()) ? field.text.trim().slice(-4) : ""
+    readonly property var yearOptions: {
+        if (!year) {
+            const now=new Date().getFullYear()
+            return [["Modified year","year:"+now],["Capture year","captured:"+now]]
+        }
+        const input=field.text.trim().toLowerCase()
+        const choices=[]
+        if (input!==year) choices.push(["Title contains "+year,"@title"])
+        if (!input.startsWith("year:")) choices.push(["Modified in "+year,"@year"])
+        if (!input.startsWith("captured:")) choices.push(["Captured in "+year,"@captured"])
+        return choices
+    }
     Accessible.name:"Search filters"
     C.ToolTip.text:"Search filters"; C.ToolTip.visible:hovered; C.ToolTip.delay:620
     readonly property bool showing:panel.visible
@@ -19,7 +31,10 @@ C.Button {
         if (atlasSearch) host.beginSearch()
         panel.open()
     }
-    Keys.onReturnPressed:click()
+    KeyNavigation.left:field
+    Keys.onReturnPressed:event=>{if (!event.isAutoRepeat) click()}
+    Keys.onEnterPressed:event=>{if (!event.isAutoRepeat) click()}
+    Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) click()}
     padding:8
     background:ControlFrost {
         mood:button.host.finishColors; bright:false; hovered:button.hovered
@@ -43,9 +58,9 @@ C.Button {
             field.forceActiveFocus(Qt.OtherFocusReason)
             return
         }
-        if (value==="@year" || value==="@title") {
+        if (value==="@year" || value==="@captured" || value==="@title") {
             panel.close()
-            field.text=(value==="@year" ? "year:" : "")+year
+            field.text=(value==="@title" ? "" : value.slice(1)+":")+year
             field.forceActiveFocus(Qt.OtherFocusReason)
             return
         }
@@ -59,7 +74,8 @@ C.Button {
         field.text=!value ? "" : content && pos>=0 ? input : tip+end
         field.forceActiveFocus(Qt.OtherFocusReason)
         field.cursorPosition=content ? field.text.length : Math.min(tip.length,field.text.length)
-        if (value.includes("-") || value.startsWith("year:")) field.select(prefix.length+value.indexOf(":")+1,tip.length)
+        if (/^(?:year|captured|before|after):/.test(value))
+            field.select(prefix.length+value.indexOf(":")+1,tip.length)
     }
     C.Popup {
         id:panel
@@ -67,6 +83,7 @@ C.Button {
         anchors.centerIn:parent
         width:Math.min(348,parent.width-24); height:Math.min(body.implicitHeight+32,parent.height-24)
         padding:16; modal:true; focus:true
+        onOpened:options.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
         background:Rectangle {
             color:button.host.mood.panel; radius:button.host.mood.radius
             border.color:button.host.mood.rule
@@ -74,6 +91,8 @@ C.Button {
         enter:RouteTransition { entering:true; instant:button.host.immediate }
         exit:RouteTransition { entering:false; instant:button.host.immediate }
         contentItem:Flickable {
+            id:view
+            Keys.onBackPressed:event=>{if (!event.isAutoRepeat) panel.close()}
             Shortcut {
                 sequences:(button.atlasSearch ? button.host.navigation : button.host.fileInspector)?.backKeys || [StandardKey.Back]
                 enabled:panel.visible
@@ -85,11 +104,10 @@ C.Button {
             Column {
                 id:body; width:parent.width; spacing:4
                 Repeater {
+                    id:options
                     model:(button.atlasSearch && !button.host.awaitingRevision && button.host.searchFolder?.id ?
                           [["Here in "+button.host.searchFolder.title,"@here"],["Everywhere I can access","@all"]] : [])
-                          .concat(button.year ?
-                              [button.field.text.trim().length===4 ? ["Modified in "+button.year,"@year"] : ["Title contains "+button.year,"@title"]]
-                              : [["Modified year","year:"+new Date().getFullYear()]])
+                          .concat(button.yearOptions)
                           .concat([["Notes","type:note"],["Folders","type:folder"],["Imported files","type:file"],
                            ["File extension","type:"],["Tag","#"],
                            ["Modified since","after:"+Qt.formatDate(new Date(),"yyyy-MM-dd")],
@@ -98,13 +116,23 @@ C.Button {
                     delegate:C.Button {
                         id:option
                         required property var modelData
+                        required property int index
+                        objectName:modelData[1]==="@captured" ? "captureYearChoice" : ""
                         width:body.width; height:40; horizontalPadding:14
                         readonly property bool scopeChoice:modelData[1]==="@here" || modelData[1]==="@all"
                         readonly property bool current:scopeChoice && (modelData[1]==="@here")===!!button.host.within
                         Accessible.name:modelData[0]
                         Accessible.checked:current
                         onClicked:button.insert(modelData[1])
-                        Keys.onReturnPressed:click()
+                        Keys.onReturnPressed:event=>{if (!event.isAutoRepeat) click()}
+                        Keys.onEnterPressed:event=>{if (!event.isAutoRepeat) click()}
+                        Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) click()}
+                        Keys.onUpPressed:options.itemAt(index-1)?.forceActiveFocus(Qt.BacktabFocusReason)
+                        Keys.onDownPressed:options.itemAt(index+1)?.forceActiveFocus(Qt.TabFocusReason)
+                        onActiveFocusChanged:if (activeFocus) {
+                            if (y<view.contentY) view.contentY=y
+                            else if (y+height>view.contentY+view.height) view.contentY=y+height-view.height
+                        }
                         background:ControlFrost {
                             mood:button.host.finishColors; bright:false; hovered:option.hovered
                             pressed:option.down; keyboard:option.visualFocus; chosen:option.current

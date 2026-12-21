@@ -18,6 +18,10 @@ const {
   searchTables,
 } = require('./library-search.cjs');
 const { searchRange, visitAnchors, pageOf } = require('./map-window.cjs');
+// Keep a UTC instant in the authorized projection. The owner's current
+// time zone sets the year at search time. Reject strings and JSON booleans.
+const captureTime = (meta) =>
+  `CASE WHEN json_type(${meta},'$.files.captured')='integer' THEN json_extract(${meta},'$.files.captured') END`;
 const pageSize = 24;
 const searchRangeSize = 131072;
 const budget = 144;
@@ -55,7 +59,7 @@ async function atlasPages(
     await run(`CREATE TABLE ${schema}.atlas_nodes(
     seq INTEGER PRIMARY KEY, version INTEGER DEFAULT 0, modified REAL, garden INTEGER,
     file TEXT, title TEXT NOT NULL, id TEXT NOT NULL, parent TEXT, tags TEXT NOT NULL DEFAULT '[]',
-    fallback REAL, note INTEGER AS (file IS 'note.txt'), original INTEGER AS (file IS 'original'))`);
+    fallback REAL, captured REAL, note INTEGER AS (file IS 'note.txt'), original INTEGER AS (file IS 'original'))`);
     await run(
       `INSERT INTO atlas_nodes(id,parent,title,garden,file,fallback)
     SELECT value->>'id',value->>'parentId',value->>'title',value->>'garden',NULL,
@@ -69,11 +73,12 @@ async function atlasPages(
     // Keep 64-bit rowids as decimal strings across the JS boundary.
     const members = async (range, params) =>
       run(
-        `INSERT INTO atlas_nodes(id,parent,title,garden,file,tags,modified,fallback)
+        `INSERT INTO atlas_nodes(id,parent,title,garden,file,tags,modified,fallback,captured)
     SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),
       CASE WHEN json_type(c.meta,'$.tags')='array' THEN json_extract(c.meta,'$.tags') ELSE '[]' END,
       json_extract(c.meta,'$.files.modified'),
-      CASE WHEN json_extract(c.meta,'$.files.modified') IS NULL THEN unixepoch(c.updated,'subsec')*1000 END
+      CASE WHEN json_extract(c.meta,'$.files.modified') IS NULL THEN unixepoch(c.updated,'subsec')*1000 END,
+      ${captureTime('c.meta')}
     FROM cruxes c NOT INDEXED CROSS JOIN dimensions d INDEXED BY idx_dimensions_target ON d.target_id=c.id
     WHERE c.author_id=? AND c.home_id=? AND c.deleted IS NULL
       AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
@@ -139,8 +144,12 @@ async function atlasPages(
       [home, home],
     );
     await checkpoint?.();
-    // Only reachable originals need the two shelf indexes. Growth rows
-    // below are versions and cannot participate in either index.
+    // Index only reachable originals. Libraries without capture metadata
+    // need no per-file entries in the capture index.
+    await run(
+      `CREATE INDEX ${schema}.atlas_capture ON atlas_nodes(captured) WHERE ${originals} AND captured IS NOT NULL`,
+    );
+    await checkpoint?.();
     await run(
       `CREATE INDEX ${schema}.atlas_suffix ON atlas_nodes(${suffix}) WHERE ${originals}`,
     );
@@ -249,13 +258,12 @@ async function atlasPages(
     return through < last;
   }
   async function ready(query) {
-    if (
-      through >= last ||
-      !query ||
-      (query.startsWith('#') && !advanced(query)) ||
-      /^type:[.]?[a-z0-9_-]+$/.test(query)
-    )
-      return;
+    if (through >= last || !query) return;
+    // A capture date is ready as soon as the authorized projection is.
+    // Only queries with title terms can depend on the background index.
+    if (advanced(query)) {
+      if (!filters(query).matchFields?.includes('title')) return;
+    } else if (query.startsWith('#')) return;
     while (await indexSlice()) {
       if (background) return { done: through, total: last };
     }
@@ -1078,7 +1086,7 @@ async function atlasPages(
       `SELECT n.title,n.note,n.version,n.garden,n.tags,n.parent,p.title location,
         c.created,c.updated,substr(c.description,1,480) description,
         json_extract(c.meta,'$.files.file') file,json_extract(c.meta,'$.files.size') size,
-        json_extract(c.meta,'$.files.captured') captured,json_extract(c.meta,'$.files.album') album,
+        n.captured,json_extract(c.meta,'$.files.album') album,
         json_extract(c.meta,'$.files.tracks') tracks,
         json_extract(c.meta,'$.files.part') part,
         json_extract(c.meta,'$.files.modified') modified,json_extract(c.meta,'$.files.type') type,
@@ -1155,9 +1163,10 @@ async function atlasPages(
     if (!persistent || !Number.isSafeInteger(boundary)) return false;
     const before = (await db.get('SELECT max(seq) n FROM atlas_nodes')).n;
     const inserted = await run(
-      `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback)
+      `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback,captured)
       SELECT c.id,d.source_id,c.title,c.kind='garden',json_extract(c.meta,'$.files.file'),json_extract(c.meta,'$.files.modified'),
-      CASE WHEN json_extract(c.meta,'$.files.modified') IS NULL THEN unixepoch(c.updated,'subsec')*1000 END
+      CASE WHEN json_extract(c.meta,'$.files.modified') IS NULL THEN unixepoch(c.updated,'subsec')*1000 END,
+      ${captureTime('c.meta')}
       FROM cruxes c CROSS JOIN dimensions d ON d.target_id=c.id
       WHERE c.rowid>? AND c.author_id=? AND c.home_id=? AND c.deleted IS NULL
         AND c.kind IN ('garden','page') AND d.home_id=? AND d.deleted IS NULL
@@ -1287,9 +1296,10 @@ async function atlasPages(
     if (op === 'create') {
       parents.add(ids[0]);
       const inserted = await run(
-        `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback)
+        `INSERT INTO atlas_nodes(id,parent,title,garden,file,modified,fallback,captured)
          SELECT id,?,title,kind='garden',json_extract(meta,'$.files.file'),json_extract(meta,'$.files.modified'),
-         CASE WHEN json_extract(meta,'$.files.modified') IS NULL THEN unixepoch(updated,'subsec')*1000 END
+         CASE WHEN json_extract(meta,'$.files.modified') IS NULL THEN unixepoch(updated,'subsec')*1000 END,
+         ${captureTime('meta')}
          FROM cruxes WHERE id=? AND kind IN ('garden','page')`,
         [ids[0], focus],
       );

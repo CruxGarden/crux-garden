@@ -2261,7 +2261,7 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
     authorId: settings['cruxgarden:local:authorId'],
   };
   const shell = await installHome(db, scope, root, settings);
-  async function add(name, modified) {
+  async function add(name, modified, captured) {
     const id = randomUUID();
     await db.createCrux({
       ...scope,
@@ -2274,16 +2274,16 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
         files:
           modified === undefined
             ? { file: 'note.txt' }
-            : { file: 'original', modified },
+            : { file: 'original', modified, captured },
       },
     });
     return id;
   }
   const boundary = new Date(1987, 0, 1).getTime();
-  const photo = await add('Last.JPG', boundary - 0.25);
-  const first = await add('First.jpg', boundary);
+  const photo = await add('Last.JPG', boundary - 0.25, boundary);
+  const first = await add('First.jpg', boundary, boundary - 1);
   const special = await add('岩.℗.A_B', boundary);
-  await add('Other.axb', boundary);
+  await add('Other.axb', boundary, String(boundary));
   await add('Not an original.a_b');
   await add('Compound.a_b.txt', boundary);
   await add('Missing dotA_B', boundary);
@@ -2298,6 +2298,11 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
     atlas.searchWindow(q, 0, false, [], within, second, true);
   const ids = (page) => page.items.map((row) => row.id);
   assert.deepEqual(await atlas.shelfCount(' YEAR:1986 '), { total: 2 });
+  assert.deepEqual(await find('captured:1987'), [photo]);
+  assert.deepEqual(await find('captured:1986 captured:1987'), []);
+  assert.deepEqual(await find('captured:1986 after:1987-01-01'), [first]);
+  assert.deepEqual(await find('captured:1987 before:1987-01-01'), [photo]);
+  assert.match((await calendar('captured:1987:1')).hint, /YYYY/);
   assert.equal(await atlas.shelfCount('year:1986 type:pdf'), undefined);
   assert.equal(await atlas.shelfCount('year:invalid'), undefined);
   assert.deepEqual(ids(await calendar('year:1986')), [photo, note]);
@@ -2367,6 +2372,7 @@ test('Atlas uses local calendar boundaries, original times and fresh note dates 
     atlas,
   );
   const expected = ids(dayHits);
+  assert.deepEqual((await list({ query: 'CAPTURED:1986' })).shelf.ids, [first]);
   assert.deepEqual(ids(await calendar(query)), expected);
   assert.deepEqual((await list({ query })).shelf.ids, expected);
   assert.deepEqual((await list({ query, sort: true })).shelf.ids, expected);
@@ -6806,7 +6812,7 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
     homeId: home,
   };
   const shell = await installHome(db, scope, home, settings);
-  const add = async (id, parent, title, folder = false) =>
+  const add = async (id, parent, title, folder = false, captured) =>
     db.createCrux({
       ...scope,
       id,
@@ -6814,7 +6820,7 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
       gardenId: parent,
       title,
       kind: folder ? 'garden' : 'page',
-      meta: folder ? {} : { files: { file: 'original' } },
+      meta: folder ? {} : { files: { file: 'original', captured } },
     });
   const uuid = require('node:crypto').randomUUID;
   const album = uuid(),
@@ -6908,6 +6914,7 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
     'atlas_original_seq',
     'atlas_live_dates',
     'atlas_fixed_dates',
+    'atlas_capture',
   ]) {
     await db.run('DROP INDEX main.' + name);
     assert.equal(
@@ -6926,7 +6933,7 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   const nested = uuid(),
     other = uuid();
   await add(nested, album, 'Nested', true);
-  await add(other, nested, 'Beach 2.csv');
+  await add(other, nested, 'Beach 2.csv', false, new Date(1991, 5, 1).getTime());
   assert.equal(await db.get('SELECT * FROM home_atlas_cache'), undefined);
   assert.equal(
     await atlas.update([{ op: 'migrate' }], album, { firstNewRow: before }),
@@ -6934,6 +6941,9 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   );
   assert.equal((await atlas.searchWindow('type:file', 0)).total, 2);
   assert.equal((await atlas.detail(album)).descendants, 3);
+  const captured = async () =>
+    (await atlas.search('captured:1991', 0)).items.map((row) => row.id);
+  assert.deepEqual(await captured(), [other]);
   const indexed = async () =>
     (await db.get('SELECT seq FROM home_atlas_progress')).seq;
   const partial = await indexed();
@@ -6942,6 +6952,7 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   atlas = await open();
   assert.equal(await indexed(), partial);
   assert.equal(atlas.count, count + 2);
+  assert.deepEqual(await captured(), [other]);
   // A date read before the title worker catches up cannot advance it.
   // This older original has no stored file timestamp.
   const dated = () =>
@@ -6983,18 +6994,21 @@ test('a large Atlas resumes title indexing and never reuses an invalid snapshot'
   db = await LocalGraphRuntime.open(file);
   atlas = await open();
   assert.equal(await atlas.visible(photo), false);
+  assert.deepEqual(await captured(), []);
   assert.equal((await dated()).total, 0);
   assert.equal((await atlas.searchWindow('type:file', 0)).total, 0);
   assert.equal((await atlas.searchWindow('Beach', 0)).total, 0);
   await db.setCruxTrashed(album, false);
   atlas = await open();
   assert.equal(await atlas.visible(other), true);
+  assert.deepEqual(await captured(), [other]);
   await db.run('DROP TRIGGER atlas_changed_dimensions_DELETE');
   await db.run("DELETE FROM dimensions WHERE target_id=? AND type='garden'", [
     nested,
   ]);
   atlas = await open();
   assert.equal(await atlas.visible(other), false);
+  assert.deepEqual(await captured(), []);
   assert.equal((await atlas.searchWindow('type:file', 0)).total, 1);
   const denied = await atlasPages(
     db,

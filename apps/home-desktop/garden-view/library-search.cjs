@@ -2,7 +2,7 @@
 // local calendar days. Only the part after text: searches file contents.
 const advanced = (text) =>
   typeof text === 'string' &&
-  /(?:^|\s)(?:type:|year:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
+  /(?:^|\s)(?:type:|year:|captured:|before:|after:|text:|#[a-z0-9-]+(?=\s))|\s#[a-z0-9-]+$/i.test(
     text.trim(),
   );
 
@@ -73,14 +73,23 @@ function filters(query, { countOnly = false } = {}) {
         }
         extension = kind;
       } else return { hint: 'Try type:note, type:folder or type:pdf' };
-    } else if (part.startsWith('year:')) {
-      const year = part.slice(5);
+    } else if (/^(year|captured):/.test(part)) {
+      const key = part.slice(0, part.indexOf(':'));
+      const year = part.slice(key.length + 1);
       if (!/^\d{4}$/.test(year))
-        return { hint: 'Use year:YYYY, for example year:1986' };
+        return { hint: `Use ${key}:YYYY, for example ${key}:1986` };
       const begin = midnight(year + '-01-01');
       const end = new Date(begin);
       end.setFullYear(Number(year) + 1, 0, 1);
       end.setHours(0, 0, 0, 0);
+      if (key === 'captured') {
+        // Only a recorded date qualifies. Never substitute the file date or
+        // feed these bounds into the modification calendar.
+        conditions.push('n.original=1 AND n.captured>=? AND n.captured<?');
+        args.push(begin, end.getTime());
+        fields.add('captured');
+        continue;
+      }
       // Historical years can reject newer items at the first comparison.
       // Keep the upper bound exclusive for fractional timestamps.
       conditions.push(`${modified}<? AND ${modified}>=?`);
@@ -145,7 +154,7 @@ function filters(query, { countOnly = false } = {}) {
       "(n.note=1 OR (n.original=1 AND json_extract(c.meta,'$.files.size')<=131072))",
     );
   if (conditions.length > 32) return { hint: 'Use fewer filters' };
-  const matchFields = ['title', 'modified', 'tag', 'type', 'contents'].filter(
+  const matchFields = ['title', 'modified', 'captured', 'tag', 'type', 'contents'].filter(
     (field) => fields.has(field),
   );
   return {
@@ -164,7 +173,9 @@ function filters(query, { countOnly = false } = {}) {
           ? ' INDEXED BY ' + (extension ? 'atlas_suffix' : 'atlas_original_seq')
           : '') +
         ' ON n.seq=atlas_names.rowid'
-      : 'atlas_nodes n',
+      : fields.has('captured')
+        ? 'atlas_nodes n INDEXED BY atlas_capture'
+        : 'atlas_nodes n',
     seq: titleFiles ? 'atlas_names.rowid' : 'n.seq',
     titleFiles,
     extension,

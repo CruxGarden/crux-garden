@@ -70,7 +70,7 @@ Rectangle {
     readonly property string category: item.version ? "Saved version" : item.note ? "Note" :
         item.garden ? (item.role ? "Collection" : "Folder") : item.role ? "App" : item.type || "Crux"
     function dateText(value) {
-        if (!value) return ""
+        if (value == null || value === "") return ""
         const dt=new Date(value)
         return isNaN(dt.getTime()) ? "" : Qt.formatDateTime(dt,"MMM d, yyyy  ·  h:mm AP")
     }

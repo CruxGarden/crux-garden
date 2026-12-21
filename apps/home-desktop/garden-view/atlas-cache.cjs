@@ -17,6 +17,7 @@ const nodeIndexes = [
   'atlas_suffix',
   'atlas_live_dates',
   'atlas_fixed_dates',
+  'atlas_capture',
 ];
 const guards = new Map();
 const legacy = new Map();
@@ -65,7 +66,7 @@ async function prepareCache(
   ])
     await db.run('DROP TABLE IF EXISTS temp.' + table);
   if (!persistent) return { schema };
-  const key = JSON.stringify([6, scope.authorId, scope.homeId, builtins]);
+  const key = JSON.stringify([7, scope.authorId, scope.homeId, builtins]);
   await db.run(
     'CREATE TABLE IF NOT EXISTS home_atlas_cache(id INTEGER PRIMARY KEY, owner TEXT, nodes INTEGER, originals INTEGER)',
   );

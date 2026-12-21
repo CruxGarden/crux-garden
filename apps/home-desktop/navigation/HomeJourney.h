@@ -2192,7 +2192,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size();
         };
         if (!partsDir.isValid() ||
-            !addPartFile("01/river.jpg.json",R"({"title":"river.jpg","photoTakenTime":{"timestamp":"123"}})") ||
+            !addPartFile("01/river.jpg.json",R"({"title":"river.jpg","photoTakenTime":{"timestamp":"993600000"}})") ||
             !addPartFile("01/sky.jpg.json",R"({"title":"sky.jpg","photoTakenTime":{"timestamp":"123"}})") ||
             !addPartFile("01/pond.jpg.json",R"({"title":"pond.jpg","photoTakenTime":{"timestamp":["123"]}})") ||
             !addPartFile("01/sky.jpg","first") || !addPartFile("02/sky.jpg","second") ||
@@ -2334,6 +2334,52 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
                 QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
                 return !oldMap && !oldPane && nav.page().value("status")=="ready";
             }) || !settled(0)) return 244;
+            // Only the split export has a capture date in 2001. Find that
+            // original without carrying the query into ordinary navigation.
+            {
+                const auto route=nav.route();
+                const auto history=nav.count();
+                if (!call("openMap",{true,"",true})) return 245;
+                QPointer<QQuickItem> browser=window->findChild<QQuickItem *>("homeMap");
+                if (!browser || !nav.privateAtlas() ||
+                    !wait([&]{return revealed(browser)==1 && browser->property("available").toBool();})) return 245;
+                auto *field=browser->findChild<QQuickItem *>("mapSearch");
+                auto *filters=browser->findChild<QQuickItem *>("atlasFilters");
+                auto *close=browser->findChild<QQuickItem *>("atlasClose");
+                if (!field || !filters || !close || !filters->isVisible()) return 245;
+                field->setProperty("text","2001");
+                filters->forceActiveFocus(Qt::TabFocusReason);
+                key(Qt::Key_Return);
+                const auto choice=[&] {
+                    auto *item=window->activeFocusItem();
+                    return item && item->property("modelData").isValid();
+                };
+                if (!wait(choice)) return 245;
+                for (int step=0;step<4 && choice() &&
+                     window->activeFocusItem()->objectName()!="captureYearChoice";++step)
+                    key(Qt::Key_Down);
+                if (!choice() || window->activeFocusItem()->objectName()!="captureYearChoice") return 245;
+                key(Qt::Key_Select);
+                auto recovered=engine.newQObject(browser);
+                if (!wait([&]{
+                    const auto hits=recovered.property("hits");
+                    return !filters->property("showing").toBool() &&
+                        hits.property("query").toString()=="captured:2001" &&
+                        hits.property("total").toInt()==1 &&
+                        hits.property("items").property(0).property("id").toString()==exports.last().id &&
+                        recovered.property("matchReason").toString()=="Captured";
+                })) return 245;
+                bool cleared=false;
+                QObject observer;
+                QObject::connect(&files,&FileSession::navigationReply,&observer,[&](const QJsonObject &packet) {
+                    if (packet["result"].toObject()["cleared"].toBool()) cleared=true;
+                });
+                if (!QMetaObject::invokeMethod(close,"click") || !wait([&]{
+                    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+                    return cleared && !browser && !nav.privateAtlas() && view.property("headerEnabled").toBool();
+                }) || nav.route()!=route || nav.count()!=history) return 245;
+                observed.insert("offline-capture-year",true);
+            }
             for (const auto &copy : exports) {
                 if (!call("openMap",{true})) return 245;
                 auto *browser=window->findChild<QObject *>("homeMap");

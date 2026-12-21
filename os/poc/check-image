@@ -36,6 +36,7 @@ if (report.get("media-reader") != ["Pool.png", "Pool.jpg", "Pool.webp", "River.w
         or report.get("text-readers") != ["Field.docx", "Damaged.docx", "Notes.txt", "Light.js",
                                           "Water.xlsx", "Sky.pptx", "Sprout.odt", "Sprout.ods", "Sprout.odp"]
         or report.get("offline-atlas-recovery") != 7
+        or report.get("offline-capture-year") is not True
         or report.get("offline-receipt-recovery") is not True
         or report.get("interrupted-export-recovery") is not True
         or report.get("offline-cloud-folders") is not True
