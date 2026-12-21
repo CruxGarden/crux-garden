@@ -9,7 +9,8 @@ const {
 } = require('../../../tools/home-runtime/dropbox-fixture.cjs');
 const { config, state } = fixture();
 const dropbox = signInFixture();
-const brook = dropbox.file('brook', 'Brook.txt', 'Light on the water.');
+const brookBytes = Buffer.from('Light on the water.');
+const brook = dropbox.file('brook', 'Brook.txt', brookBytes);
 dropbox.page('fixture-page', [brook]);
 if (
   process.argv[3] !== 'off' ||
@@ -68,36 +69,53 @@ async function dropboxRequest(url, options) {
 const proof = (provider) => path.join(process.argv[2], 'fixture-' + provider);
 const offline = path.join(process.argv[2], 'fixture-offline');
 if (fs.existsSync(offline)) fs.appendFileSync(offline, 'R');
+// Interrupt each provider once. On OneDrive recovery the first login
+// also returns a different account, then the original on explicit retry.
+const recovering = fs.existsSync(proof('onedrive'));
+const retryDropbox = fs.existsSync(proof('dropbox'));
+function stall(reply, bytes) {
+  const partial = new Readable({ read() {} });
+  partial.push(bytes.subarray(0, 8));
+  return Object.assign(partial, {
+    headers: reply.headers,
+    statusCode: reply.statusCode,
+  });
+}
 let attempt = 0;
 require('node:https').request = (url, options, resolve) => {
   if (fs.existsSync(offline)) {
     fs.appendFileSync(offline, '!');
     throw Error('Provider requested while offline');
   }
-  if (url.startsWith('https://test.files.1drv.com/'))
-    fs.appendFileSync(proof('onedrive'), '1');
-  if (url === 'https://content.dropboxapi.com/2/files/download')
-    fs.appendFileSync(proof('dropbox'), '1');
+  const content = url.startsWith('https://test.files.1drv.com/');
+  const dropboxContent =
+    url === 'https://content.dropboxapi.com/2/files/download';
+  if (content) fs.appendFileSync(proof('onedrive'), '1');
+  if (dropboxContent) fs.appendFileSync(proof('dropbox'), '1');
   const req = new EventEmitter();
   req.end = async (body) => {
     try {
-      if (
-        url.startsWith('https://api.dropboxapi.com/') ||
-        url === 'https://content.dropboxapi.com/2/files/download'
-      )
-        return resolve(await dropboxRequest(url, { ...options, body }));
+      if (url.startsWith('https://api.dropboxapi.com/') || dropboxContent) {
+        const reply = await dropboxRequest(url, { ...options, body });
+        if (dropboxContent && !retryDropbox)
+          return resolve(stall(reply, brookBytes));
+        return resolve(reply);
+      }
       if (url.endsWith('/devicecode')) {
         ++attempt;
-        state.user = attempt === 5 ? 'another-user' : 'test-user';
+        state.user =
+          attempt === (recovering ? 1 : 5) ? 'another-user' : 'test-user';
       }
-      if (url.endsWith('/token') && attempt === 2)
+      if (!recovering && url.endsWith('/token') && attempt === 2)
         return resolve(json({ error: 'expired_token' }, 400));
       if (
         attempt === 4 &&
         url.startsWith('https://graph.microsoft.com/v1.0/me/drives?')
       )
         await afterCancel(options.signal);
-      resolve(await config.request(url, { ...options, body }));
+      const reply = await config.request(url, { ...options, body });
+      if (content && !recovering) return resolve(stall(reply, state.bytes));
+      resolve(reply);
     } catch {
       req.emit('error', Error('Unexpected fixture request'));
     }

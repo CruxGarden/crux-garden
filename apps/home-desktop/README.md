@@ -724,13 +724,15 @@ service and [simulated replies](tests/migrate-provider.cjs). It leaves a
 sign-in during a pending request, checks that private codes disappear and
 tries a different account on a locked OneDrive review.
 
-Expect a final message that both providers copied once and opened offline.
-Each review lists one generated file before any download. Confirming copies
-it once. Reviewing the same item again must preserve its ID without a second
-download. After disconnect, the check restarts the service, refuses all
-provider requests and reads both files from Home. Back clears the text.
-Verify real phone approval and QR scanning separately with registered test
-builds.
+Each review lists one generated file. After approval, the check stops the
+service when eight bytes have reached disk. The new service must hide the
+name and disable Resume until the original account reconnects. It also
+tries a different OneDrive account. Holding OK must leave the transfer
+paused. Pressing OK again on Resume downloads a fresh copy. A second scan
+must keep its ID and download nothing. After disconnect, the check restarts
+the service again, refuses all provider requests and reads both files from
+Home. Back clears the text. Verify real phone approval and QR scanning
+separately with registered test builds.
 
 ### Migrate on desktop
 

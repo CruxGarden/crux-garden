@@ -43,6 +43,9 @@ function checkAutomatic(job, stat) {
 }
 const key = 'files:migrate:1';
 const draftKey = 'files:dropbox:review:1';
+// The receipt transaction matches the plain job ID in draftKey. Bind the
+// physical directory separately and pair the two across interrupted writes.
+const draftStageKey = draftKey + ':stage';
 const needsSpace = (error) =>
   ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes(error?.code);
 function requireSpace(job) {
@@ -53,10 +56,26 @@ function requireSpace(job) {
 }
 // A killed process can leave a reviewed inventory in the private staging area.
 // A confirmed transfer owns its page until resume or explicit cancellation.
+async function clearDraft(db) {
+  await db.removeSetting(draftKey);
+  await db.removeSetting(draftStageKey);
+}
 async function discardDraft(db, profile, id, pending) {
   if (!id) return;
-  if (id !== pending?.job) cleanup(profile, { job: id });
-  await db.removeSetting(draftKey);
+  if (id !== pending?.job) {
+    const row = await db.get('SELECT value FROM settings WHERE key=?', [
+      draftStageKey,
+    ]);
+    // A name alone never authorizes removal. Leave a busy or replaced
+    // folder for a later startup to retry against the original identity.
+    if (
+      typeof row?.value === 'string' &&
+      row.value.startsWith(id + ':') &&
+      !retireCloud(profile, id, row.value.slice(id.length + 1))
+    )
+      return;
+  }
+  await clearDraft(db);
 }
 // Reusing a path after a pause does not guarantee it still refers to the
 // selected folder. Bind every ancestor of a reviewed file, including the
@@ -505,7 +524,7 @@ async function inspect(
   }
   function flush() {
     indexChanges();
-    stage ??= staging(profile, job);
+    if (remote || !stage) stage = staging(profile, job);
     hashes.push(writePage(stage, 'page-' + hashes.length, entries));
     if (!remote && !job.uploaded) fileEnds.push(job.count);
     entries = [];
@@ -679,8 +698,7 @@ async function inspect(
     if (updates) {
       await updates.finish();
       if (remote) {
-        stage ??= staging(profile, job);
-        job.cloud.staging = await incoming.identity(stage, true);
+        stage = staging(profile, job);
         job.cloud.physical = updates.physical;
         // Keep names out of per-entry checkpoints. Hold the immutable
         // outcomes beside the inventory until all new copies verify.
@@ -752,7 +770,8 @@ async function inspect(
     }
     return job;
   } catch (error) {
-    if (stage) cleanup(profile, job);
+    // inspectCloud owns any cloud cleanup, including a failed review.
+    if (stage && !remote) cleanup(profile, job);
     throw error;
   } finally {
     if (updates) await updates.drop();
@@ -765,10 +784,17 @@ function staging(dir, job, create = true) {
   let base = fs.realpathSync(dir);
   for (const part of ['staging', job.job]) {
     base = path.join(base, part);
-    if (create && !fs.existsSync(base)) fs.mkdirSync(base, { mode: 0o700 });
+    if (create && !job.cloud?.staging && !fs.existsSync(base))
+      fs.mkdirSync(base, { mode: 0o700 });
     if (!fs.lstatSync(base).isDirectory() || fs.realpathSync(base) !== base)
       throw Error('Invalid staging folder.');
   }
+  if (
+    job.cloud?.staging &&
+    incoming.statIdentity(fs.lstatSync(base, { bigint: true }), true) !==
+      job.cloud.staging
+  )
+    throw Error('Invalid staging folder.');
   return base;
 }
 function cleanup(dir, job) {
@@ -781,10 +807,12 @@ function retireCloud(dir, job, identity) {
   try {
     const stage = staging(dir, { job }, false);
     const stat = fs.lstatSync(stage, { bigint: true });
-    if (incoming.statIdentity(stat, true) !== identity) return;
+    if (incoming.statIdentity(stat, true) !== identity) return false;
     fs.rmSync(stage, { recursive: true, force: true });
-  } catch {
-    // Missing, replaced or busy. Only a matching receipt may retry on open.
+    return true;
+  } catch (error) {
+    // A busy folder must never prevent opening the local library.
+    return error.code === 'ENOENT';
   }
 }
 function cleanupSettled(dir, job) {
@@ -1403,6 +1431,9 @@ async function finishCloud(db, scope, dir, job, checkSession, candidates) {
     receipt(scope, job, false, candidates),
   );
   cleanupSettled(dir, job);
+  // Empty reviews skip the normal handoff to a resumable checkpoint.
+  // Their receipt already retired draftKey. A stale digest is inert.
+  if (!job.count) await db.removeSetting(draftStageKey).catch(() => {});
 }
 
 // The frozen Atlas projection cannot authorize parents just created by
@@ -1602,7 +1633,7 @@ async function transfer({
   if (job.cloud && !job.cloud.ready) {
     await db.putSetting(key, JSON.stringify(job));
     onCloudCheckpoint?.();
-    await db.removeSetting(draftKey);
+    await clearDraft(db);
     try {
       await prepareCloud(
         job,
@@ -1855,13 +1886,20 @@ async function inspectCloud(
     options.scope,
   );
   const id = randomUUID();
-  await options.db.putSetting(draftKey, id);
+  const stage = staging(profile, { job: id });
+  const identity = incoming.statIdentity(
+    fs.lstatSync(stage, { bigint: true }),
+    true,
+  );
   try {
+    await options.db.putSetting(draftKey, id);
+    await options.db.putSetting(draftStageKey, id + ':' + identity);
+    page.checkpoint.staging = identity;
     const folder = path.join(
-      staging(profile, { job: id }),
+      staging(profile, { job: id, cloud: page.checkpoint }),
       label(page.checkpoint),
     );
-    await fs.promises.mkdir(folder, { mode: 0o700 });
+    fs.mkdirSync(folder, { mode: 0o700 });
     return await inspect(
       profile,
       [pathToFileURL(folder).href],
@@ -1874,7 +1912,7 @@ async function inspectCloud(
       { ...options, remote: { ...page, id, client } },
     );
   } catch (error) {
-    await discardDraft(options.db, profile, id);
+    if (retireCloud(profile, id, identity)) await clearDraft(options.db);
     throw error;
   }
 }

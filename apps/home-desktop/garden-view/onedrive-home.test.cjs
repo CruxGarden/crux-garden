@@ -192,6 +192,23 @@ test('Review one personal folder, confirm bytes, import, reopen offline and rech
   }
 });
 
+test('OneDrive requires Resume after a restart even when the old approval has a fresh shelf revision', async (t) => {
+  const { send, state, connect, inspect, approve, restart } = await setup(t);
+  await connect();
+  const approval = approve(await inspect());
+  const paused = await send('migrate', approval, AbortSignal.abort());
+  assert.equal(paused.migration.started, true);
+  assert.equal(state.downloads, 0);
+  await restart();
+  await connect();
+  const replay = await send('migrate', approval);
+  assert.match(replay.error, /Resume/);
+  assert.equal(state.downloads, 0);
+  assert.equal((await send('read')).migration.started, true);
+  assert.ifError((await send('migrate')).error);
+  assert.equal(state.downloads, 1);
+});
+
 test('OneDrive pause and restart require the original folder and reject changed bytes', async (t) => {
   const { send, state, connect, inspect, approve, restart } = await setup(t);
   await connect();

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · A download interrupted by a restart.** On Mac, both simulated TV providers recovered with one verified copy per file. Old approvals cannot restart a paused download. Cleanup now checks the original temporary folder before removing it. Registered accounts and Fedora remain untested.
+
 **December 21 · Reviewed downloads.** With simulated OneDrive and Dropbox accounts, the installed Mac device test now confirms a second scan downloads nothing and both originals still open offline after restart. Public sign-in and a Fedora install remain unverified.
 
 **December 21 · PDF controls.** On installed Mac builds, simulated remote keys turned pages, zoomed, scrolled and returned to Files or Gyro. Revoking access blocked a pending page. Both Fedora checks now require these results. No installer has been generated.
@@ -759,7 +761,7 @@ Daniel's December 19 release goal is a Home installation that a household can us
 
 ### First hardware journey
 
-**After provider approval.** The [isolated TV test](apps/home-desktop/README.md#check-tv-sign-in-offline) now covers download, rescan, disconnect and offline reopening for personal OneDrive and Dropbox. Next interrupt an actual transfer in this test. Check account identity and wait for explicit Resume. Repeat with registered apps on hardware when available.
+**After provider approval.** The [isolated TV test](apps/home-desktop/README.md#check-tv-sign-in-offline) interrupted Dropbox and personal OneDrive during download. Each waited for the original account and explicit Resume. Both reopened offline without duplicate files after a second scan. Repeat with registered apps on hardware and confirm Back and OK on the actual remote.
 
 **Offline PDFs.** [Files and Gyro](apps/home-desktop/README.md#reading-imported-documents) passed the two-page remote test on Mac with the source removed. Repeat on both Fedora architectures and a real remote. Check that holding Back leaves the reader open and a fresh press returns to the same folder or conversation.
 

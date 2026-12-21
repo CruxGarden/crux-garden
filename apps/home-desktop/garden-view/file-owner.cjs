@@ -1982,6 +1982,14 @@ async function openFiles(
           if (job.cloud) {
             const name = migration.label(job.cloud);
             requireOk(!msg.browser && client && !msg.value?.watch);
+            // Resume carries no approval payload. A delayed first confirmation
+            // must never restart a paused transfer, even on a fresh shelf.
+            // Drive's oversized exports require their own separate approval.
+            if (pending && !job.cloud.sizeReview)
+              requireOk(
+                msg.value == null,
+                'Choose Resume to continue the paused transfer.',
+              );
             if (!pending && job.cloud.reviewNew)
               requireOk(
                 msg.value?.reviewNew === job.cloud.reviewNew,

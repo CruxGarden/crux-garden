@@ -3,6 +3,21 @@
     struct Example { QString title, text, counter, id; };
     Example brook{"Brook.txt","Light on the water.",profile.filePath("fixture-dropbox"),{}};
     Example fern{"Fern.txt","A morning under the fern.",profile.filePath("fixture-onedrive"),{}};
+    const auto restartFiles=[&]{
+        QPointer<QObject> oldPane(pane),oldMap(atlas);
+        if (!files.interruptTestService(profile)) return false;
+        nav.retry();
+        if (!wait([&]{
+            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            return !oldMap && !oldPane && nav.page().value("status")=="ready";
+        }) || !settled(0) || !call("openFiles",{""})) return false;
+        atlas=window->findChild<QObject *>("homeMap");
+        pane=window->findChild<QObject *>("homeFiles");
+        manager=pane?pane->findChild<QObject *>("fileManager"):nullptr;
+        if (!manager || !wait(idle)) return false;
+        ui=engine.newQObject(manager);
+        return true;
+    };
     const auto uniqueId=[&](const Example &file){
         QString id;
         for (const auto &entry:ui.property("rows").toVariant().toList()) {
@@ -14,25 +29,47 @@
         return id;
     };
     const auto reviewReady=[&]{return readyDialog() && ui.property("reviewConnected").toBool();};
-    // Exercise the same approval button and byte budget a person uses.
-    // A second review must find the original without downloading it again.
-    const auto copyAndRescan=[&](Example &file,auto rescan){
-        const auto approve=[&]{
-            return migrationButton("confirmMigration") && wait([&]{
-                return watchClosed() && !ui.property("importing").toBool() && ui.property("job").isNull();
-            });
+    // Kill the service only after eight bytes reached private staging.
+    // No partial original may reach the Library, even on a later login.
+    const auto job=[&]{return ui.property("job");};
+    const auto pending=[&](const Example &file,const QString &partial){
+        return job().property("started").toBool() && !ui.property("importing").toBool() &&
+            uniqueId(file).isEmpty() && QFileInfo(file.counter).size()==1 && QFileInfo(partial).size()==8;
+    };
+    const auto locked=[&](const Example &file,const QString &partial){
+        const auto cloud=job().property("cloud");
+        return pending(file,partial) && ui.property("reviewLocked").toBool() &&
+            job().property("names").property("length").toInt()==0 &&
+            !cloud.property("review").isString() && !cloud.property("issue").isObject() &&
+            !migrationButton("confirmMigration");
+    };
+    const auto interruptAndResume=[&](Example &file,auto reconnect,auto rescan){
+        const auto closed=[&]{
+            return watchClosed() && !ui.property("importing").toBool() && job().isNull();
         };
-        const auto review=ui.property("job");
-        const auto once=[&]{return QFileInfo(file.counter).size()==1;};
-        if (!reviewReady() || review.property("count").toInt()!=1 ||
-            review.property("names").property(0).toString()!=file.title ||
-            review.property("bytes").toInt()!=file.text.toUtf8().size() ||
-            QFileInfo::exists(file.counter) || !approve() || !once()) return false;
+        const auto reviewId=job().property("cloud").property("review").toString();
+        const auto partial=profile.filePath("staging/"+reviewId+"/download.partial");
+        if (!reviewReady() || reviewId.isEmpty() || job().property("started").toBool() ||
+            job().property("count").toInt()!=1 || job().property("names").property(0).toString()!=file.title ||
+            job().property("bytes").toInt()!=file.text.toUtf8().size() || QFileInfo::exists(file.counter) ||
+            !migrationButton("confirmMigration") ||
+            !wait([&]{return QFileInfo(partial).size()==8 && ui.property("importing").toBool();})) return false;
+        if (!restartFiles() || !wait(readyDialog) || !locked(file,partial) || !reconnect(partial) ||
+            !wait(reviewReady) || job().property("cloud").property("review").toString()!=reviewId) return false;
+        auto *resume=manager->findChild<QQuickItem *>("confirmMigration");
+        if (!resume || !wait([&]{return resume->isVisible() && resume->hasActiveFocus();})) return false;
+        // A held button from the preceding screen cannot authorize Resume.
+        QKeyEvent held(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier,{},true);
+        QCoreApplication::sendEvent(window,&held);
+        if (!held.isAccepted() || !pending(file,partial) || !idle()) return false;
+        key(Qt::Key_Return);
+        if (!wait(closed) || QFileInfo::exists(partial) || QFileInfo(file.counter).size()!=2) return false;
         file.id=uniqueId(file);
         if (file.id.isEmpty() || !openWatch() || !wait(readyDialog) || !rescan() || !wait(reviewReady)) return false;
-        const auto repeat=ui.property("job");
-        return repeat.property("count").strictlyEquals(QJSValue(0)) && repeat.property("incoming").property("unchanged").toInt()==1 &&
-            approve() && uniqueId(file)==file.id && once() && openWatch() && wait(readyDialog);
+        return job().property("count").strictlyEquals(QJSValue(0)) &&
+            job().property("incoming").property("unchanged").toInt()==1 &&
+            migrationButton("confirmMigration") && wait(closed) && uniqueId(file)==file.id &&
+            QFileInfo(file.counter).size()==2 && openWatch() && wait(readyDialog);
     };
     {
         if (!openWatch() || !wait(readyDialog)) return 141;
@@ -75,7 +112,16 @@
         if (!begin("test-auth-code") || !migrationButton("dropboxSubmit") ||
             !wait([&]{return dropboxState("connected");}) || !blank()) return 146;
         const auto rescan=[&]{return pressDropbox("Review Dropbox");};
-        if (!rescan() || !wait(reviewReady) || !copyAndRescan(brook,rescan)) return 148;
+        const auto reconnect=[&](const QString &){
+            if (!dropboxState("available") || !pressDropbox("Connect Dropbox")) return false;
+            auto *field=manager->findChild<QQuickItem *>("reviewDropboxCode");
+            auto *image=manager->findChild<QQuickItem *>("reviewDropboxQr");
+            return field && image && wait([&]{return dropboxState("waiting") && field->isVisible() && image->isVisible();}) &&
+                field->property("text").toString().isEmpty() && field->setProperty("text","test-auth-code") &&
+                migrationButton("reviewDropboxSubmit") && wait([&]{return dropboxState("connected");}) &&
+                !image->isVisible() && field->property("text").toString().isEmpty() && ui.property("dropboxPrompt").isNull();
+        };
+        if (!rescan() || !wait(reviewReady) || !interruptAndResume(brook,reconnect,rescan)) return 148;
         if (!pressDropbox("Disconnect Dropbox") || !wait([&]{return dropboxState("available");})) return 147;
         qInfo()<<"Dropbox QR exit, abandoned approval and fresh sign-in passed with simulated Dropbox replies";
     }
@@ -132,28 +178,24 @@
             !wait([&]{return stateIs("connected") && ui.property("reviewConnected").toBool();}) ||
             !clear() || ui.property("job").property("names").property(0).toString()!="Fern.txt") return 159;
         qInfo()<<"OneDrive sign-in exit, expiry and original account review passed with simulated Microsoft replies";
-        if (!copyAndRescan(fern,[&]{return migrationButton("oneDriveSource") &&
+        const auto reconnect=[&](const QString &partial){
+            return stateIs("available") && start(true) && wait([&]{return stateIs("connected");}) &&
+                clear() && locked(fern,partial) && migrationButton("reviewOneDriveDisconnect") &&
+                wait([&]{return stateIs("available");}) && start(true) && wait(reviewReady) && clear();
+        };
+        if (!interruptAndResume(fern,reconnect,[&]{return migrationButton("oneDriveSource") &&
                 migrationButton("oneDriveReview");})) return 160;
+        qInfo()<<"Interrupted downloads waited for remote Resume and OneDrive refused another account";
         if (!migrationButton("oneDriveSource") || !migrationButton("oneDriveDisconnect") ||
             !wait([&]{return stateIs("available") && clear();})) return 163;
 
         QFile offline(profile.filePath("fixture-offline"));
         if (!offline.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return 164;
         offline.close();
-        QPointer<QObject> oldPane(pane),oldMap(atlas);
-        if (!files.interruptTestService(profile)) return 165;
-        nav.retry();
-        if (!wait([&]{
-            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
-            return !oldMap && !oldPane && nav.page().value("status")=="ready";
-        }) || !settled(0) || !call("openFiles",{""})) return 166;
-        pane=window->findChild<QObject *>("homeFiles");
-        manager=pane?pane->findChild<QObject *>("fileManager"):nullptr;
-        if (!manager || !wait(idle)) return 167;
-        ui=engine.newQObject(manager);
+        if (!restartFiles()) return 165;
         if (!stateIs("available") || ui.property("dropboxState").toString()!="available") return 168;
         for (const auto &file:{brook,fern}) {
-            if (uniqueId(file)!=file.id || QFileInfo(file.counter).size()!=1) return 169;
+            if (uniqueId(file)!=file.id || QFileInfo(file.counter).size()!=2) return 169;
             ui.property("openDestination").callWithInstance(ui,{file.id});
             auto *body=pane->findChild<QQuickItem *>("fileReaderText");
             if (!body || !wait([&]{return body->isVisible() && body->property("text").toString()==file.text &&

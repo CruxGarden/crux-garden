@@ -3285,6 +3285,14 @@ Item {
         enter: RouteTransition { entering: true; instant: host.immediate }
         exit: RouteTransition { entering: false; instant: host.immediate }
         id:review;objectName:"migrationReview";modal:true;focus:true;width:Math.min(440,ui.width-28)
+        // A returning account can unlock an already approved transfer.
+        // Wait for the refreshed shelf and buttons before moving focus.
+        // New downloads and changed budgets still need a separate review.
+        readonly property bool canResumeCloud:opened && !!ui.job?.started && ui.reviewConnected &&
+            !ui.oversized && !ui.busy && !ui.importing && !stopping && !ui.notice
+        onCanResumeCloudChanged:if (canResumeCloud) Qt.callLater(function() {
+            if (review.canResumeCloud && confirmMigration.visible) review.focusReview()
+        })
         readonly property bool refreshReceipt:opened && ui.activity?.organizable===true && !organizer.shown && !ui.copyCheck
         onAboutToHide:{
             if(ui.reviewingDropbox) ui.abandonDropbox()

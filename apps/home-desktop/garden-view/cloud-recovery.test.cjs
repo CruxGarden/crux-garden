@@ -94,6 +94,7 @@ async function interrupt(dir, boundary) {
   const { send } = await open(dir, client);
   const plan = await send('inspect', { folder: 'drive' });
   assert.ifError(plan.error);
+  if (boundary === 'review') process.exit(76);
   const job = plan.migration;
   const paused = await send('migrate', {
     approve: job.cloud.review,
@@ -206,6 +207,85 @@ if (process.argv[2] === '--interrupt') {
       db.close();
     }
   }
+
+  test('an interrupted review skips replacements and links, then retires only its original folder', async (t) => {
+    const { dir, stage, reopen } = scenario(t, 'review');
+    const original = stage + '-original';
+    const other = stage + '-other';
+    fs.renameSync(stage, original);
+    fs.mkdirSync(stage);
+    fs.writeFileSync(join(stage, 'unrelated'), 'keep');
+    const offline = async () => {
+      const send = await reopen();
+      assert.equal((await send('read')).migration, null);
+      assert.equal(cursorCount(dir), 0);
+    };
+    await offline();
+    fs.renameSync(stage, other);
+    fs.symlinkSync(other, stage, 'junction');
+    await offline();
+    assert.ok(fs.lstatSync(stage).isSymbolicLink());
+    fs.unlinkSync(stage);
+    fs.renameSync(original, stage);
+    await offline();
+    assert.equal(fs.existsSync(stage), false);
+    assert.equal(fs.readFileSync(join(other, 'unrelated'), 'utf8'), 'keep');
+  });
+
+  test('a busy abandoned review cannot block offline startup', async (t) => {
+    const { stage, reopen } = scenario(t, 'review');
+    const remove = fs.rmSync;
+    const stub = t.mock.method(fs, 'rmSync', (path, ...args) => {
+      if (path === stage) throw Object.assign(Error('busy'), { code: 'EBUSY' });
+      return remove(path, ...args);
+    });
+    const first = await reopen();
+    assert.equal((await first('read')).migration, null);
+    assert.ok(fs.existsSync(stage));
+    stub.mock.restore();
+    const second = await reopen();
+    assert.equal((await second('read')).migration, null);
+    assert.equal(fs.existsSync(stage), false);
+  });
+
+  test('an unpaired draft ID cannot authorize removal', async (t) => {
+    const { dir, stage, reopen } = scenario(t, 'review');
+    const db = await require(api).LocalGraphRuntime.open(join(dir, 'files.db'));
+    try {
+      await db.removeSetting(require('./migrate.cjs').draftKey + ':stage');
+    } finally {
+      await db.close();
+    }
+    const send = await reopen();
+    assert.equal((await send('read')).migration, null);
+    assert.ok(fs.existsSync(stage));
+  });
+
+  test('review failure leaves a substituted folder alone', async (t) => {
+    const { reopen } = profile(t);
+    const drive = streamingDrive();
+    const send = await reopen(drive.client);
+    const write = fs.writeFileSync;
+    let marker;
+    const stub = t.mock.method(fs, 'writeFileSync', (path, ...args) => {
+      if (typeof path === 'string' && basename(path) === 'links') {
+        const stage = join(path, '..');
+        fs.renameSync(stage, stage + '-original');
+        fs.mkdirSync(stage);
+        marker = join(stage, 'unrelated');
+        write(marker, 'keep');
+        throw full('ENOSPC');
+      }
+      return write(path, ...args);
+    });
+    const result = await send('inspect', { folder: 'drive' });
+    stub.mock.restore();
+    assert.match(result.error, /space.*review/i);
+    assert.equal(result.migration, null);
+    assert.deepEqual(drive.reads, []);
+    await reopen();
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'keep');
+  });
 
   // Fault only the active private transfer. Never consume real free space.
   function full(code) {
