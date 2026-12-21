@@ -165,7 +165,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         std::puts("local-setup-ready-v1");
         return 0;
     }
-    if (QCoreApplication::arguments().contains("--check-local-chat")) {
+    if (QCoreApplication::arguments().contains("--check-local-chat") ||
+        QCoreApplication::arguments().contains("--check-topic-reopen")) {
         // tests/local-chat.py starts the loopback fixture first. A real model
         // requires an explicit matching local ID and synthetic prompts. This check
         // always uses the disposable navigation profile, never personal data.
@@ -207,6 +208,52 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             qWarning()<<"Expected remote focus on"<<name<<"but reached"<<window->activeFocusItem();
             return false;
         };
+        if (options.contains("--check-topic-reopen")) {
+            QFile proof(profile.filePath("topic-proof.json"));
+            if (!proof.open(QIODevice::ReadOnly)) return 201;
+            const auto identity=QJsonDocument::fromJson(proof.readAll()).object();
+            const auto matches=[&](const QJSValue &item) {
+                return item.property("name").toString()=="Iris journal" &&
+                    item.property("id").toString()==identity.value("id").toString() &&
+                    item.property("revision").toString()==identity.value("revision").toString();
+            };
+            auto *reader=window->findChild<QObject *>("gyroSavedReader");
+            auto *body=window->findChild<QQuickItem *>("gyroSavedText");
+            auto *list=window->findChild<QQuickItem *>("gyroSavedTitles");
+            const auto disconnected=[&] {
+                return !files.localModel() && !files.cloudModel() && !local.property("active").toBool() &&
+                    !local.property("busy").toBool() && local.property("topicKey").toString()=="/";
+            };
+            if (!reader || !body || !list || !wait([&]{return local.property("remoteConversation").toBool();}) ||
+                !disconnected() || reader->property("visible").toBool()) return 202;
+            auto saved=engine.newQObject(reader);
+            const auto blank=[&] {
+                return saved.property("selected").isNull() && body->property("text").toString().isEmpty();
+            };
+            if (!blank() || saved.property("titles").property("length").toInt()!=0) return 203;
+            remoteKey(Qt::Key_Right);
+            if (!wait([&]{return reader->property("opened").toBool() && list->hasActiveFocus() &&
+                                  !local.property("busy").toBool();})) {
+                qWarning()<<"Saved chat list did not open" << reader->property("opened") << list->hasActiveFocus()
+                          << list->property("count") << view.property("editingText").toBool();
+                return 204;
+            }
+            const auto titles=saved.property("titles");
+            if (!blank() || titles.property("length").toInt()!=1 || !matches(titles.property(0)) ||
+                !titles.property(0).property("turns").isUndefined()) return 205;
+            remoteKey(Qt::Key_Select);
+            if (!wait([&]{return body->isVisible() && disconnected();}) || !matches(saved.property("selected")) ||
+                body->property("text").toString()!=QStringLiteral(
+                    "You\nWhich flower?\n\nGyro\nA blue iris.\n\nYou\nWhere?\n\nGyro\nBy the pond.")) return 206;
+            remoteKey(Qt::Key_Back);
+            if (!wait([&]{return list->hasActiveFocus();}) || !blank()) return 207;
+            remoteKey(Qt::Key_Back);
+            if (!wait([&]{return !reader->property("visible").toBool();}) ||
+                !disconnected() || !blank() || saved.property("titles").property("length").toInt()!=0)
+                return 208;
+            std::puts("gyro-offline-topic-v1");
+            return 0;
+        }
 #endif
         // Inspect the account disclosure and back out before any network
         // operation. Neither supported path should arm itself on entry.
@@ -604,6 +651,21 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             const auto restored=chat->property("topicKey").toString();
             if (restored==conversation || restored.section('/',0,0)!=conversation.section('/',0,0) ||
                 window->property("focusReply")!=followUp) return 255;
+#ifdef HOME_DEVICE
+            if (options.contains("--check-topic-seed")) {
+                if (!invoke("rename",{view.property("topic"),QStringLiteral("Iris journal")}) ||
+                    !finished()) return 209;
+                const auto topic=view.property("topic");
+                const auto id=topic.property("id").toString(), revision=topic.property("revision").toString();
+                if (topic.property("name").toString()!="Iris journal" || id.isEmpty() ||
+                    id!=restored.section('/',0,0) || revision.isEmpty() || revision==restored.section('/',1,1) ||
+                    topic.property("turns").property("length").toInt()!=4) return 210;
+                QFile proof(profile.filePath("topic-proof.json"));
+                const auto bytes=QJsonDocument(QJsonObject{{"id",id},{"revision",revision}}).toJson(QJsonDocument::Compact);
+                if (!proof.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
+                    proof.write(bytes)!=bytes.size() || !proof.flush()) return 211;
+            }
+#endif
             qInfo()<<"Gyro private conversation Trash, reconnect and restore passed";
             qInfo()<<"Gyro review, cancellation, local planning, verified groups, Undo, creation, move, tag, untag, edit, favorites, rename, Trash, restore, copy, duplicate selection and private Atlas Back passed";
             return 0;

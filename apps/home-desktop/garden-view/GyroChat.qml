@@ -28,6 +28,7 @@ Item {
     property bool openingNote:false
     property string idleNotice:""
     onInGyroChanged:if (!inGyro) {
+        saved.close()
         if (operation==="proposeAction") discardRequest()
         if (review.visible && !changingFiles) review.close()
         if (deviceSession && !openingNote) disconnectModel()
@@ -59,7 +60,7 @@ Item {
     readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
-    readonly property bool choosing: sheet.visible || search.visible || review.visible
+    readonly property bool choosing: sheet.visible || search.visible || review.visible || saved.visible
     readonly property bool streaming: busy && operation==="send"
     readonly property bool disabledByHost: host.args.includes("--ai-off")
     property string question: ""
@@ -473,6 +474,11 @@ Item {
         requestedFiles=false
         pending=0
         operation=""
+        if (previous==="savedTopics" || previous==="savedTopic") {
+            if (saved.visible && inGyro && !active && !disabledByHost)
+                saved.receive(packet,previous)
+            return
+        }
         // Expiry can arrive during any operation. Retire the native connection
         // and all outstanding UI choices before routing an ordinary reply.
         if (deviceSession && packet.deviceSessionEnded===true) {
@@ -636,6 +642,7 @@ Item {
         }
         function onGyroDraftsRevoked() { chat.retireChoices() }
         function onFailed() {
+            saved.close()
             if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
                 const lostSetup=chat.settingUpLocal
                 chat.reset()
@@ -1241,7 +1248,7 @@ Item {
     Choice {
         id:connectModel; objectName:"gyroModel"
         service:chat.active && !chat.busy && chat.provider!=="managed" ? chat.provider : ""
-        width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
+        width: 228; height:40; y:0; x:chat.active || savedButton.visible ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.operation==="stopping" ? "Stopping…" :
               chat.busy ? "Connecting…" :
               chat.createNext ? "Files on · API billing" :
@@ -1264,6 +1271,137 @@ Item {
         onClicked:{
             if (chat.createNext) chat.createNext=false
             else chat.beginSearch("")
+        }
+    }
+    Choice {
+        id:savedButton; objectName:"gyroSavedChats"
+        visible:!chat.active && !chat.disabledByHost && !chat.host.showingDemo
+        enabled:!chat.busy && !chat.choosing
+        x:276; width:144; text:"Saved chats"
+        onClicked:{
+            chat.host.clearInput()
+            saved.open()
+            if (!chat.request({op:"savedTopics"})) saved.notice="Home is unavailable."
+        }
+    }
+    Shortcut {
+        sequence:"Right"; autoRepeat:false
+        enabled:chat.remoteConversation && !chat.busy && (chat.active || savedButton.visible) &&
+            !chat.host.editingText && !chat.host.historyOpen
+        onActivated:{
+            if (!chat.active) { savedButton.click(); return }
+            if (!chat.host.reading) chat.host.changeView(true)
+            chat.host.showHistory(true)
+        }
+    }
+    Shortcut {
+        sequence:"Select"; autoRepeat:false
+        enabled:chat.remoteConversation && chat.active && !chat.busy &&
+            !chat.host.editingText && chat.host.historyOpen
+        onActivated:chat.host.selectTopic(chat.host.historyCursor)
+    }
+    // Keep this read-only surface separate from the demo, model composer
+    // and per-topic sharing decisions. Never restore a selection on entry.
+    C.Popup {
+        id:saved; objectName:"gyroSavedReader"
+        property var titles:[]
+        property var selected:null
+        property string notice:""
+        x:(chat.width-width)/2; y:chat.height+10
+        width:Math.min(580,chat.parent.width-24)
+        height:Math.min(420,chat.parent.height-chat.y-y-12); padding:20
+        modal:true; focus:true
+        closePolicy:C.Popup.CloseOnPressOutside
+        enter:RouteTransition { entering:true }
+        exit:RouteTransition { entering:false }
+        background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        function focusList() {
+            if (selected) savedText.reset()
+            else if (titles.length) savedList.forceActiveFocus(Qt.TabFocusReason)
+            else returnButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function receive(packet,op) {
+            if (packet.error) notice="Reopen Saved chats to check this conversation."
+            else if (op==="savedTopics") {
+                titles=packet.topics
+                savedList.currentIndex=titles.length ? 0 : -1
+                if (!titles.length) notice="No saved conversations yet."
+            } else selected=packet.topic
+            if (opened) focusList()
+        }
+        function back() {
+            if (!selected) { close(); return }
+            selected=null
+            focusList()
+        }
+        function read(index) {
+            const item=titles[index]
+            if (!item || chat.busy || selected) return
+            savedList.currentIndex=index
+            notice=""
+            if (!chat.request({op:"savedTopic",topicId:item.id,revision:item.revision}))
+                notice="Home is unavailable."
+        }
+        onOpened:focusList()
+        onAboutToHide:{
+            if (chat.operation==="savedTopic" || chat.operation==="savedTopics") chat.discardRequest()
+            selected=null
+            titles=[]
+            notice=""
+        }
+        contentItem:Item {
+            Keys.onPressed:event=>{
+                if ([Qt.Key_Back,Qt.Key_Escape,Qt.Key_Backspace].includes(event.key)) {
+                    event.accepted=true
+                    if (!event.isAutoRepeat) saved.back()
+                }
+            }
+            Note {
+                x:0; y:6; width:parent.width-122; maximumLineCount:1
+                color:chat.host.ink; font.pixelSize:chat.host.sky.topicTitle
+                text:saved.selected?.name || "Saved chats"
+            }
+            Choice {
+                id:returnButton; x:parent.width-width; width:110
+                text:saved.selected ? "Back" : "Close"
+                onClicked:saved.back()
+            }
+            Note {
+                visible:!saved.selected
+                y:54; text:saved.notice || (chat.busy ? "Opening…" : "Saved on this Home. No AI connection needed.")
+            }
+            ListView {
+                id:savedList; objectName:"gyroSavedTitles"
+                visible:!saved.selected
+                y:96; width:parent.width; height:parent.height-y
+                clip:true; spacing:6; boundsBehavior:Flickable.StopAtBounds
+                model:saved.titles
+                Keys.onPressed:event=>{
+                    if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) {
+                        event.accepted=true
+                        if (!event.isAutoRepeat) saved.read(currentIndex)
+                    }
+                }
+                delegate:Choice {
+                    required property var modelData
+                    required property int index
+                    width:savedList.width
+                    focusPolicy:Qt.NoFocus
+                    checked:savedList.currentIndex===index
+                    text:modelData.name
+                    onClicked:saved.read(index)
+                }
+                C.ScrollBar.vertical:C.ScrollBar {}
+            }
+            HomeText {
+                id:savedText; objectName:"gyroSavedText"
+                visible:!!saved.selected
+                y:56; width:parent.width; height:parent.height-y
+                text:saved.selected ? saved.selected.turns.map((line,i)=>(i%2 ? "Gyro" : "You")+"\n"+line).join("\n\n") : ""
+                ink:chat.host.ink; family:outfitFamily; textSize:chat.host.sky.chatText
+                background:Rectangle { color:chat.host.finishColors.inset; radius:chat.host.sky.displayRadius }
+                onBackRequested:saved.back()
+            }
         }
     }
     component Note: ServiceLabel {

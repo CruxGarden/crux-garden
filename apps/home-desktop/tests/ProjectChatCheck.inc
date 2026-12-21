@@ -63,9 +63,14 @@
     auto reopen=[&](const QString &reply) {
         auto titles=view.property("topics");
         auto item=titles.property(1);
-        return item.property("id").toString()==original &&
-            item.property("turns").property("length").toInt()==0 &&
-            invoke("openTopic",{item}) && finished() &&
+        if (item.property("id").toString()!=original ||
+            item.property("turns").property("length").toInt()!=0) return false;
+        remoteKey(Qt::Key_Right);
+        if (!wait([&]{return view.property("historyOpen").toBool();})) return false;
+        remoteKey(Qt::Key_Down);
+        if (view.property("historyCursor").toInt()!=1) return false;
+        remoteKey(Qt::Key_Select);
+        return finished() && !view.property("historyOpen").toBool() &&
             window->property("focusReply")==reply;
     };
     auto review=[&](const QString &question,const QString &button) {

@@ -58,6 +58,8 @@ python3 -IB apps/home-desktop/tests/local-chat.py /usr/libexec/crux-home/gyro --
 
 The [device test](../../apps/home-desktop/tests/DuplicateReaderCheck.inc) starts a new service after removing two generated export folders. It checks remote selection of two files named `Brief.txt`, refusal of an ambiguous pair, loss of permissions, tagging and Undo. Atlas must show both folders and reopen the selected original. The PDF test revokes access while page two is pending. After restoring permission it opens a new preview and goes back to the same conversation. The image check requires both `gyro-offline-copies-v1` and `gyro-offline-pdf-v1` and a successful exit. The fixture counts model requests to catch any extra calls during private file operations. Actual inference, TV input and provider access need separate testing.
 
+The same run must report `gyro-offline-topic-v1`. The first Home process restores and renames a generated conversation, then exits. The runner waits for the service lock to clear and moves only the disposable profile to the second process. With the model unavailable, Right opens [Saved chats](../../apps/home-desktop/README.md#recover-a-conversation). Select must recover the original identity, revision, name and four messages. Back must clear the messages and then the titles. Any model request during recovery fails the check. This exercises a complete application restart within one container. Reboot the actual OS separately.
+
 ### Check the TV profile
 
 The console uses its existing home at `/var/lib/greetd`. The [directory rules](update/crux-os.conf) give only that user access. The [session](session) starts Home with a private file creation mask. Keep the existing Qt data location so upgrades can find the same library.

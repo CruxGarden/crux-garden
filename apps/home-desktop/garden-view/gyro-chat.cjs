@@ -133,6 +133,18 @@ function chatSession(
         valid(job);
         return task();
       });
+    // The disconnected reader never selects a model or loads the last
+    // transcript by default. Pin the item the person actually selected.
+    if (op === 'savedTopics' || op === 'savedTopic') {
+      check(!selection?.model && !selection?.cloud);
+      const result = await serial(async () => {
+        if (op === 'savedTopics') return { topics: await store.titles() };
+        check(typeof topicId === 'string' && typeof revision === 'string');
+        return { topic: await store.read(topicId, revision) };
+      });
+      valid(job);
+      return result;
+    }
     const transport = selection?.engine ?? external;
     const inference = async (task) => {
       try {

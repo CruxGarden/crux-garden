@@ -25,6 +25,7 @@
 #include "garden-view/HomeCheck.h"
 #include "navigation/HomeJourney.h"
 #ifdef HOME_DEVICE
+#include "tests/ColdChat.h"
 #include "tests/DuplicateExports.h"
 #endif
 #include "navigation/GardenNavigation.h"
@@ -56,7 +57,24 @@ bool reducedMotion() { return false; }
 
 int main(int argc, char **argv) {
     // Validate before Qt consumes arguments or another probe selects a profile.
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    bool topicSeed=false, topicReopen=false;
+#endif
     for (int i=1; i<argc; ++i) {
+        if (!std::strncmp(argv[i],"--check-topic-",14)) {
+#if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+            QStringList flags;
+            for (int j=1; j<argc; ++j) flags.append(QString::fromLocal8Bit(argv[j]));
+            if (flags.last()=="--reduce-motion") flags.removeLast();
+            topicSeed=flags==QStringList{"--check-home-navigation","--check-local-chat","--silent",
+                                         "--check-gyro-actions","--check-lmstudio","--check-topic-seed"};
+            topicReopen=flags==QStringList{"--check-home-navigation","--check-topic-reopen",
+                                           "--silent","--ai-local-only"};
+            if ((!topicSeed && !topicReopen) || qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
+#else
+            return 48;
+#endif
+        }
         if (std::strcmp(argv[i],"--check-startup")) continue;
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
         if (qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 48;
@@ -214,6 +232,7 @@ int main(int argc, char **argv) {
         }
     }
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
+    if ((topicSeed || topicReopen) && !args.contains("--check-home-navigation")) return 48;
     const bool checkingStartup = args.contains("--check-startup");
     QString startupNote;
 #endif
@@ -304,7 +323,13 @@ int main(int argc, char **argv) {
     const bool checkingNavigation=args.contains("--check-home-navigation");
     std::unique_ptr<QTemporaryDir> disposable;
     if (checkingNavigation) {
-        disposable=std::make_unique<QTemporaryDir>();
+#ifdef HOME_DEVICE
+        if (topicSeed || topicReopen) {
+            disposable=coldChatProfile(topicReopen);
+            if (!disposable) return 48;
+        } else
+#endif
+            disposable=std::make_unique<QTemporaryDir>();
         if (!personal || !disposable->isValid()) return 48;
 #ifdef HOME_SETUP_CHECK
         QFile marker(disposable->filePath("setup-check"));
@@ -367,7 +392,16 @@ int main(int argc, char **argv) {
 #ifdef HOME_SERVICE
     if (checkingNavigation) {
         GardenActivity activity(window);
-        return checkHomeNavigation(engine, window, *navigation, session, *disposable);
+        const int result=checkHomeNavigation(engine, window, *navigation, session, *disposable);
+#ifdef HOME_DEVICE
+        if (!result && topicSeed) {
+            const QFileInfo proof(disposable->filePath("topic-proof.json"));
+            if (!proof.isFile() || proof.isSymLink() || proof.size()<=0) return 49;
+            // The runner waits for FileSession teardown and process exit before moving the fixture.
+            disposable->setAutoRemove(false);
+        }
+#endif
+        return result;
     }
 #endif
     if (args.contains("--check-demo")) return checkDemo(engine, window) ? 0 : 18;

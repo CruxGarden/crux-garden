@@ -262,6 +262,29 @@ test('device expiry rejects a completed answer still in the SQLite queue', async
   assert.deepEqual(saved, [[send.prompt, 'New answer']]);
 });
 
+test('offline saved chats list titles and open only the selected revision', async (t) => {
+  let access = 'drafts';
+  const { chat, restart, mock } = await session(t, () => access);
+  await choose(chat);
+  const { topic } = await chat(send);
+  const list = { op: 'savedTopics' };
+  const read = { op: 'savedTopic', ...ref(topic) };
+  assert.ok((await chat(list)).error);
+  await restart();
+  assert.deepEqual(await chat(list), {
+    topics: [{ id: topic.id, name: topic.name, revision: topic.revision }],
+  });
+  assert.ok((await chat({ ...read, revision: undefined })).error);
+  assert.ok((await chat({ ...read, revision: 'stale' })).error);
+  assert.deepEqual(await chat(read), { topic });
+  assert.ok((await chat({ ...send, ...ref(topic) })).error);
+  access = 'off';
+  for (const request of [list, read])
+    assert.deepEqual(await chat(request), { error: 'AI is off for this session.' });
+  assert.equal(mock.discoverModels.mock.callCount(), 1);
+  assert.equal(mock.streamChat.mock.callCount(), 1);
+});
+
 test('named conversations stream, resume, rename and delete across Home restarts', async (t) => {
   const { chat, restart, mock } = await session(t);
   assert.deepEqual(await chat(history), empty);
@@ -315,6 +338,8 @@ test('named conversations stream, resume, rename and delete across Home restarts
   await restart();
   assert.deepEqual(await chat(history), empty);
   assert.ok((await chat({ ...history, topicId: more.topic.id })).error);
+  assert.deepEqual(await chat({ op: 'savedTopics' }), { topics: [] });
+  assert.ok((await chat({ op: 'savedTopic', ...ref(more.topic) })).error);
 });
 
 test('a named topic survives local and private API restarts, but sharing consent and model choices do not', async (t) => {
@@ -336,6 +361,8 @@ test('a named topic survives local and private API restarts, but sharing consent
   };
   async function reconnect(topic) {
     await restart({ personalOpenAI: { client } });
+    const read = { op: 'savedTopic', ...ref(topic) };
+    assert.deepEqual(await chat(read), { topic });
     const saved = await chat({ ...history, topicId: topic.id });
     assert.deepEqual(saved.topic, topic);
     const packet = {
@@ -349,7 +376,9 @@ test('a named topic survives local and private API restarts, but sharing consent
     assert.match((await chat(approved)).error, /Choose an installed model/);
     assert.ok((await chat({ op: 'connect', ...api })).error);
     assert.deepEqual((await chat(discover)).models, [api.model]);
+    assert.ok((await chat(read)).error);
     assert.ok((await chat({ op: 'connect', ...api })).cloud);
+    assert.ok((await chat({ op: 'savedTopics' })).error);
     assert.match((await chat(packet)).error, /Approve sharing/);
     assert.match(
       (await chat({ ...approved, confirm: false })).error,
@@ -608,6 +637,8 @@ test('a conversation belonging to another profile cannot be listed, opened, sent
       ]),
   });
   assert.deepEqual(await chat(history), empty);
+  assert.deepEqual(await chat({ op: 'savedTopics' }), { topics: [] });
+  assert.ok((await chat({ op: 'savedTopic', ...ref(topic) })).error);
   await choose(chat);
   for (const op of ['history', 'send', 'rename', 'delete']) {
     const reply = await chat({

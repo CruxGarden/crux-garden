@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Saved chats.** [Gyro](apps/home-desktop/README.md#recover-a-conversation) can now show a saved conversation without connecting a model. The Mac test reopened it after a complete app restart. Both OS builds now require that check. Rebooting on Fedora and testing real providers remain open.
+
 **December 21 · Slow startup.** [Retry](docs/adr/0104-home-installation.md#retry-in-the-same-desktop-session) now waits for the original reply when Home is still opening. A late reply recovered the saved note on Mac. A service that never answered could not confirm an update. The [new startup checks](os/poc/README.md#check-update-recovery) still need to run in the actual Fedora images.
 
 **December 21 · Recovering Home.** Select on the TV remote and Return on a keyboard now retry a failed start. The [installed Mac test](os/poc/README.md#check-update-recovery) recovered the same note twice with AI off. The [updater](docs/projects/os/preview.md#if-home-fails-after-an-update) rechecks the running OS before staging or rolling back and refuses an unconfirmed rollback. System changes were simulated. There is no new ISO yet.
@@ -776,6 +778,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Saved chats after a reboot.** Save one named local chat and one separately approved project chat. Quit and reboot offline. Verify that neither model reconnects. On TV press Right, choose each title with Select and check the last complete messages. Back must clear the messages and then the list. Repeat with AI Off and confirm that neither is available. Reconnect a project and verify that reading a title sends nothing and sharing still requires approval. The [two-process test](os/poc/README.md#choose-the-right-file-with-gyro) exercises the local case before installation.
 
 **Startup permissions.** Verify the [readiness directory](os/poc/check_readiness.py) on x86 and ARM. In a disposable VM, delay the directory while Home starts. Check that a healthy page reports success after another frame, that a stopped service cannot report late success and that the owner can still open a saved item.
 

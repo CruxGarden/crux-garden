@@ -97,6 +97,57 @@ class Readiness(unittest.TestCase):
         self.assertEqual(marker.read_bytes(), b'existing')
 
 
+class ColdConversation(unittest.TestCase):
+    def setUp(self):
+        script = HERE.parents[1] / 'apps/home-desktop/tests/local-chat.py'
+        spec = importlib.util.spec_from_file_location('chat_fixture', script)
+        self.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.runner)
+
+    def test_never_reopen_a_locked_or_unproven_profile(self):
+        for fault in ('lock', 'symlink', 'missing'):
+            def seed(*args, cwd, **kwargs):
+                folder = cwd / 'topic-seed-abcdef'
+                folder.mkdir(mode=0o700)
+                proof = folder / 'topic-proof.json'
+                if fault == 'lock':
+                    proof.write_text('{}')
+                    (folder / 'owner.lock').touch()
+                if fault == 'symlink':
+                    (folder / 'other').write_text('{}')
+                    proof.symlink_to('other')
+
+            with self.subTest(fault=fault), patch.object(self.runner, 'subprocess') as commands:
+                commands.run.side_effect = seed
+                with self.assertRaisesRegex(RuntimeError, 'closed named topic'):
+                    self.runner.check_cold_topic(['fixture'], SimpleNamespace())
+                commands.Popen.assert_not_called()
+
+    def test_refuse_to_mix_two_profiles(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            seed = Path(scratch) / 'topic-seed-abcdef'
+            target = Path(scratch) / 'topic-reopen-abcdef'
+            for folder in (seed, target):
+                folder.mkdir(mode=0o700)
+                (folder / 'data').write_text(folder.name)
+            (target / 'transfer-ready').touch()
+            with self.assertRaisesRegex(RuntimeError, 'Unexpected contents'):
+                self.runner.transfer(Path(scratch), seed, SimpleNamespace(poll=lambda: None))
+            for folder in (seed, target):
+                self.assertEqual((folder / 'data').read_text(), folder.name)
+            self.assertFalse((target / 'transfer-done').exists())
+
+    def test_both_discovery_and_chat_fail_and_count_when_offline(self):
+        server = SimpleNamespace(cold=True, cold_requests=0)
+        with patch.object(self.runner.Fixture, 'send_error') as error:
+            handler = object.__new__(self.runner.Fixture)
+            handler.server = server
+            handler.do_GET()
+            handler.do_POST()
+            self.assertEqual(error.call_args_list, [call(503), call(503)])
+            self.assertEqual(server.cold_requests, 2)
+
+
 class Clients(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -258,11 +309,13 @@ elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; fi
         copies = 'gyro-offline-copies-v1'
         pdf = 'gyro-offline-pdf-v1'
         project = 'gyro-project-controls-v1'
-        complete = f'{project}\n{pdf}\n{copies}'
+        topic = 'gyro-offline-topic-v1'
+        complete = f'{project}\n{pdf}\n{copies}\n{topic}'
         for arch in ('amd64', 'arm64'):
             for report, status, expected in [(complete, 0, 0), (complete, 37, 37),
-                                             (f'{pdf}\n{copies}', 0, 1), (f'{project}\n{copies}', 0, 1),
-                                             (f'{project}\n{pdf}', 0, 1), ('', 0, 1), ('old', 0, 1)]:
+                                             (f'{pdf}\n{copies}\n{topic}', 0, 1), (f'{project}\n{copies}\n{topic}', 0, 1),
+                                             (f'{project}\n{pdf}\n{topic}', 0, 1), (f'{project}\n{pdf}\n{copies}', 0, 1),
+                                             (complete+'0', 0, 1), ('', 0, 1), ('old', 0, 1)]:
                 with self.subTest(arch=arch, report=report, status=status):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                             cwd=self.kit, env={**self.env, 'REPORT': report, 'STATUS': str(status)},

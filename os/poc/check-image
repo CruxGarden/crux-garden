@@ -99,3 +99,7 @@ if ! grep -Fxq gyro-offline-pdf-v1 <<< "$actions"; then
   echo "Home did not verify PDF navigation and access removal in Gyro" >&2
   exit 1
 fi
+if ! grep -Fxq gyro-offline-topic-v1 <<< "$actions"; then
+  echo "Home did not reopen a named conversation offline after a full restart" >&2
+  exit 1
+fi

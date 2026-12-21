@@ -1,7 +1,11 @@
 """Run an installed Home against a disposable Ollama-compatible fixture."""
 import argparse
 import json
+import os
+from pathlib import Path
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -29,6 +33,9 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.server.cold:
+            self.server.cold_requests += 1
+            return self.send_error(503)
         if self.path != self.server.discovery:
             return self.send_error(404)
         self.send_response(200)
@@ -41,6 +48,9 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(models).encode())
 
     def do_POST(self):
+        if self.server.cold:
+            self.server.cold_requests += 1
+            return self.send_error(503)
         self.server.attempts += 1
         size = int(self.headers.get('Content-Length', 0))
         if self.path != '/v1/chat/completions' or not 0 < size < 4096:
@@ -85,6 +95,63 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(b'data: [DONE]\n\n')
 
 
+def profile(scratch, phase):
+    matches = list(scratch.glob(f'topic-{phase}-??????'))
+    if not matches:
+        return None
+    path, = matches
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise RuntimeError('Expected a fresh private topic fixture')
+    return path
+
+
+def transfer(scratch, seed, process):
+    deadline = time.monotonic() + 30
+    while process.poll() is None and time.monotonic() < deadline:
+        target = profile(scratch, 'reopen')
+        if target:
+            ready = target / 'transfer-ready'
+            if ready.exists():
+                info = ready.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_size or list(target.iterdir()) != [ready]:
+                    raise RuntimeError('Unexpected contents in fresh topic fixture')
+                ready.unlink()
+                for item in list(seed.iterdir()):
+                    item.rename(target / item.name)
+                seed.rmdir()
+                (target / 'transfer-done').touch(mode=0o600, exist_ok=False)
+                return
+        time.sleep(0.02)
+    raise RuntimeError('Second Home process did not request the closed fixture')
+
+
+def check_cold_topic(command, server):
+    # Keep the fixture port reserved but refuse discovery and inference after
+    # the first process exits. Neither Qt launch accepts a profile path.
+    deadline = time.monotonic() + 450
+    executable = os.path.abspath(command[0])
+    motion = ['--reduce-motion'] if '--reduce-motion' in command else []
+    reopen = [executable, '--check-home-navigation', '--check-topic-reopen', '--silent', '--ai-local-only', *motion]
+    with tempfile.TemporaryDirectory(prefix='crux-topic-') as root:
+        scratch = Path(root)
+        subprocess.run([executable, *command[1:]], cwd=scratch, check=True, timeout=420)
+        server.cold = True
+        seed = profile(scratch, 'seed')
+        if (not seed or os.path.lexists(seed / 'owner.lock') or not (seed / 'topic-proof.json').is_file()
+                or (seed / 'topic-proof.json').is_symlink()):
+            raise RuntimeError('First Home process did not leave a closed named topic')
+        with subprocess.Popen(reopen, cwd=scratch, stdout=subprocess.PIPE, text=True) as process:
+            try:
+                transfer(scratch, seed, process)
+                output, _ = process.communicate(timeout=max(0, deadline - time.monotonic()))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+            if process.returncode or 'gyro-offline-topic-v1' not in output.splitlines():
+                raise RuntimeError(f'Home did not recover the offline topic (exit {process.returncode})')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('executable')
@@ -93,15 +160,15 @@ if __name__ == '__main__':
     parser.add_argument('--screenshots', action='store_true')
     parser.add_argument('--actions', action='store_true', help='Review local Gyro changes and open Atlas')
     parser.add_argument('--image-check', action='store_true',
-                        help='Allow extra time for the isolated device action test under emulation')
+                        help='Run device actions, then reopen the named conversation in a second offline Home process')
     parser.add_argument('--review-import', action='store_true')
     parser.add_argument('--review-pages', action='store_true')
     parser.add_argument('--review-stopped', action='store_true', help='Stop after a missing original and review the verified copies')
     parser.add_argument('--reply-files', action='store_true',
                         help='Export a sample answer to PDF and PowerPoint in the working directory')
     args = parser.parse_args()
-    if args.image_check and not (args.lmstudio and args.actions):
-        parser.error('The image check requires --lmstudio --actions')
+    if args.image_check and (not (args.lmstudio and args.actions) or args.screenshots or 'CRUX_OS_SESSION' in os.environ):
+        parser.error('The image check requires an isolated --lmstudio --actions run without screenshots')
     if args.review_stopped:
         args.review_import = True
     if args.actions and (args.review_import or args.review_pages or args.reply_files):
@@ -123,6 +190,8 @@ if __name__ == '__main__':
         command.append('--check-stopped-import')
     if args.lmstudio:
         command.append('--check-lmstudio')
+    if args.image_check:
+        command.append('--check-topic-seed')
     if args.reduce_motion:
         command.append('--reduce-motion')
     if args.screenshots:
@@ -141,9 +210,14 @@ if __name__ == '__main__':
         server.actions = args.actions
         server.plans = 0
         server.attempts = 0
+        server.cold = False
+        server.cold_requests = 0
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            subprocess.run(command, check=True, timeout=450 if args.image_check else 90)
+            if args.image_check:
+                check_cold_topic(command, server)
+            else:
+                subprocess.run(command, check=True, timeout=90)
             if len(server.turns) != (2 if args.reply_files else 4):
                 raise RuntimeError('Unexpected number of chat turns')
             if server.plans != int(args.actions):
@@ -156,3 +230,7 @@ if __name__ == '__main__':
                 raise RuntimeError('Unexpected number of filename requests')
         finally:
             server.shutdown()
+        if args.image_check:
+            if server.cold_requests:
+                raise RuntimeError('Provider request during offline topic recovery')
+            print('gyro-offline-topic-v1')
