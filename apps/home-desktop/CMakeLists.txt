@@ -188,6 +188,16 @@ if(HOME_MIGRATE_CHECK)
     HOME_ONEDRIVE_CLIENT_ID="00000000-0000-0000-0000-000000000001"
     HOME_MIGRATE_CHECK="${CMAKE_CURRENT_SOURCE_DIR}/tests/migrate-provider.cjs")
 endif()
+option(HOME_SETUP_CHECK "Build only the isolated local setup recovery test" OFF)
+if(HOME_SETUP_CHECK)
+  if(NOT HOME_DEVICE OR NOT HOME_SERVICE OR HOME_PROJECT_CHECK OR HOME_MIGRATE_CHECK OR
+     NOT HOME_ONEDRIVE_CLIENT_ID STREQUAL "" OR NOT HOME_DROPBOX_APP_KEY STREQUAL "" OR
+     NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/setup-owner.cjs")
+    message(FATAL_ERROR "Setup recovery requires local TV test sources and an unregistered service")
+  endif()
+  target_compile_definitions(crux-home PRIVATE
+    HOME_SETUP_CHECK="${CMAKE_CURRENT_SOURCE_DIR}/tests/setup-owner.cjs")
+endif()
 set(HOME_GARDEN_TRIAL "" CACHE PATH "Isolated directory from tests/seed-garden.cjs")
 if(HOME_GARDEN_TRIAL)
   if(NOT HOME_SERVICE OR HOME_DEVICE OR NOT HOME_GARDEN_TRIAL MATCHES "/Garden-Trial-[a-zA-Z0-9]+$"

@@ -822,6 +822,7 @@ function launchPolicy([access, role, dropbox = '', drive, oneDrive, cloud]) {
 }
 module.exports = {
   startHome,
+  serve,
   launchPolicy,
   connectDrive: require('./drive-transport.cjs').connectDrive,
   connectDropbox: require('./dropbox-transport.cjs').connectDropbox,

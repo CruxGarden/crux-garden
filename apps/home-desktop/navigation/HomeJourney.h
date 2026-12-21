@@ -80,6 +80,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+#ifdef HOME_SETUP_CHECK
+#include "../tests/SetupRecoveryCheck.inc"
+#endif
 #ifdef HOME_DEVICE
     // Exercise both entry points with the installed-session bridge disabled.
     if (QCoreApplication::arguments().contains("--check-wifi")) {
@@ -115,29 +118,31 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     // Never click a download or contact an already running model server.
     if (QCoreApplication::arguments().contains("--check-local-setup")) {
         if (files.cloudAvailable()) return 231;
-        auto *chat=window->findChild<QObject *>("gyroChat");
+        auto *chat=window->findChild<QQuickItem *>("gyroChat");
         auto *picker=window->findChild<QObject *>("gyroModelPicker");
-        auto click=[&](const QString &name) {
-            auto find=[&](auto &self,QQuickItem *item)->QQuickItem *{
-                if (!item->isVisible() || !item->isEnabled()) return nullptr;
-                if (item->objectName()==name) return item;
-                for (auto *child:item->childItems()) if (auto *found=self(self,child)) return found;
-                return nullptr;
-            };
-            QQuickItem *button=nullptr;
-            return wait([&]{return (button=find(find,window->contentItem()))!=nullptr;}) &&
-                   QMetaObject::invokeMethod(button,"click");
+        const auto press=[&](int code) {
+            for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
+                QKeyEvent event(type,code,Qt::NoModifier);
+                QCoreApplication::sendEvent(window,&event);
+            }
+        };
+        const auto focused=[&](const QString &name){
+            auto *item=window->activeFocusItem();
+            return item && item->isVisible() && item->objectName()==name;
         };
         if (!chat || !picker || !call("enter") || !call("changeView",{true})) return 231;
+        if (!wait([&]{return chat->isVisible() && chat->isEnabled();})) return 231;
+        press(Qt::Key_Left);
         if (!files.deviceLocal()) {
-            if (chat->property("deviceLocal").toBool() ||
+            if (chat->property("deviceLocal").toBool() || picker->property("visible").toBool() ||
                 files.chat({{"id",1},{"op","localSetup"}})) return 232;
             std::puts("local-setup-disabled-v1");
             return 0;
         }
-        if (!click("gyroModel") || !wait([&]{return picker->property("opened").toBool();})) return 233;
+        if (!wait([&]{return picker->property("opened").toBool() && focused("gyroLocalSetup");})) return 233;
         capture("DeviceAI.png",20);
-        if (!click("gyroLocalSetup") || !wait([&]{return !chat->property("busy").toBool();})) return 234;
+        press(Qt::Key_Select);
+        if (!wait([&]{return !chat->property("busy").toBool() && focused("gyroLocalBack");})) return 234;
         const auto info=engine.newQObject(chat).property("localInventory").toVariant().toMap();
         if (info.value("models").toList().size()!=2 || info.value("ramBytes").toDouble()<=0 ||
             chat->property("active").toBool() || !chat->property("warning").toString().isEmpty()) {
@@ -145,7 +150,10 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             return 235;
         }
         capture("LocalSetup.png",20);
-        if (!click("gyroLocalBack") || chat->property("settingUpLocal").toBool() ||
+        press(Qt::Key_Back);
+        if (chat->property("settingUpLocal").toBool() || !focused("gyroLocalSetup")) return 236;
+        press(Qt::Key_Back);
+        if (!wait([&]{return !picker->property("visible").toBool();}) ||
             files.localModel() || files.cloudModel()) return 236;
         std::puts("local-setup-ready-v1");
         return 0;

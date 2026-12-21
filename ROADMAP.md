@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Local AI setup.** The TV remote can now open setup and retry after an interruption. The installed Mac test recovered a complete simulated model offline and reopened the named chat. Both Fedora builds and a real model still need testing before an installer is ready.
+
 **December 21 · Paused transfers.** A disconnected owner can now choose **Resume later** and leave Files. With simulated providers, the installed device app on Mac kept the partial transfer, stopped offline on request and skipped completed files on the next scan. Fedora and real sign-in are still pending.
 
 **December 21 · Console setup.** Both OS builds now require the finished image to prove Wi-Fi navigation, AI Off and local setup independently. The installed Mac build passed. Running those checks on Fedora is still pending.
@@ -764,6 +766,8 @@ Daniel's December 19 release goal is a Home installation that a household can us
 - **Reference library.** Search a downloaded Wikipedia edition through [Kiwix](#search-offline-wikipedia-with-gyro). Offer direct article reading, cited Gyro answers and useful results with AI off and internet disconnected.
 
 ### First hardware journey
+
+**Recover local AI.** In [device setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device), check Left, Select and Back from both conversation views. Interrupt a download and confirm that resuming needs approval. After a completed download, reboot offline, verify the saved model and reopen a named chat with its last response. A damaged file must never launch or trigger an automatic download. The simulated worker passed on Mac. Repeat on each architecture with a real model, a physical remote and a cold boot.
 
 **Leave a paused import.** Interrupt a transfer, restart without a network, choose **Resume later** and check that Home responds. Return to Files and verify the same review without filenames. Repeat with **Keep completed copies** and **Stop import**. Compare the [offline check](apps/home-desktop/README.md#check-tv-sign-in-offline) with the receipt. The receipt counts one transfer while **Check local copies** covers every linked copy from that source. Reconnect the original account and confirm a new review skips completed files. Both motion settings passed with simulated accounts on Mac.
 

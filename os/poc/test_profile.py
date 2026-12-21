@@ -56,6 +56,8 @@ class ProfileTests(unittest.TestCase):
              patch.object(probe.subprocess, 'run', return_value=SimpleNamespace(stdout='', stderr='')) as help_cmd, \
              patch.object(os, 'geteuid', return_value=42), patch.object(os, 'umask') as umask, \
              patch.object(probe, 'prepare', return_value=self.home) as prepare, \
+             patch.object(probe, 'check_model_storage') as storage, \
+             patch.object(probe, 'check_model_worker') as worker, \
              patch.object(os, 'execve') as launch:
             probe.main('arm64')
             console.assert_called_once_with(Path('/usr'), 0)
@@ -63,6 +65,8 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(help_cmd.call_args.args[0], ['/usr/bin/llama-server', '--help'])
             umask.assert_called_once_with(0o077)
             prepare.assert_called_once_with(Path(account.pw_dir), 42)
+            storage.assert_called_once_with(self.home)
+            worker.assert_called_once_with()
             binary, args, env = launch.call_args.args
             self.assertEqual(binary, '/usr/libexec/crux-home/gyro')
             self.assertEqual(args, [binary, '--check-home-service'])
@@ -75,6 +79,24 @@ class ProfileTests(unittest.TestCase):
                 with patch.object(os, 'geteuid', return_value=uid), self.assertRaises(SystemExit):
                     probe.main('arm64')
             launch.assert_called_once()
+
+    def test_model_storage_handles_read_only_recovery_and_rejects_failed_directory_flush(self):
+        probe.check_model_storage(self.home)
+        self.assertEqual(list(self.home.iterdir()), [])
+        with patch.object(os, 'fsync', side_effect=[None, None, OSError('directory flush')]), \
+             self.assertRaisesRegex(OSError, 'directory flush'):
+            probe.check_model_storage(self.home)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_worker_checks_anonymous_file_and_unix_socket_without_a_model(self):
+        if hasattr(os, 'memfd_create') and Path('/proc/self/fd').is_dir():
+            probe.check_model_worker()
+        else:
+            # Mac development hosts have Unix sockets but no Linux memfd.
+            with tempfile.TemporaryFile() as sample, \
+                 patch.object(os, 'memfd_create', create=True, return_value=os.dup(sample.fileno())), \
+                 patch.object(Path, 'read_bytes', return_value=b'probe'):
+                probe.check_model_worker()
 
     def test_loader_checks_both_architectures_and_rejects_missing_or_mixed_libraries(self):
         for arch, suffix, code in [('arm64', 'arm64', 183), ('amd64', 'x64', 62)]:

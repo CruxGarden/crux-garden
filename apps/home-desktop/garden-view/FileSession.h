@@ -316,6 +316,9 @@ public:
         if (!profile.isValid() || directory!=profile.path() ||
             qEnvironmentVariableIsSet("CRUX_OS_SESSION") || !args.contains("--check-home-navigation") ||
             !(args.contains("--check-startup") ||
+#ifdef HOME_SETUP_CHECK
+              args.contains("--check-setup-recovery") ||
+#endif
 #ifdef HOME_MIGRATE_CHECK
               (args.contains("--check-migrate-connections") && args.contains("--ai-off") && args.contains("--silent")) ||
 #endif
@@ -513,6 +516,8 @@ public:
         launchArgs.prepend(QStringLiteral("--require=" HOME_PROJECT_CHECK));
 #elif defined(HOME_MIGRATE_CHECK)
         launchArgs.prepend(QStringLiteral("--require=" HOME_MIGRATE_CHECK));
+#elif defined(HOME_SETUP_CHECK)
+        launchArgs.insert(1,QStringLiteral(HOME_SETUP_CHECK));
 #endif
         child.start(node,launchArgs);
 #else

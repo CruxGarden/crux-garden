@@ -2,9 +2,11 @@
 import os
 from pathlib import Path
 import pwd
+import socket
 import stat
 import subprocess
 import sys
+import tempfile
 
 
 def check_console(usr, owner):
@@ -70,6 +72,44 @@ def prepare(home, uid):
     return parent
 
 
+def check_model_storage(directory):
+    # The recovered download is reopened read-only. Check the same flush
+    # and rename operations as gyro-weights before trusting this filesystem.
+    with tempfile.TemporaryDirectory(dir=directory) as scratch:
+        root = Path(scratch) / 'gyro-models'
+        root.mkdir(mode=0o700)
+        part = root / 'probe.part'
+        installed = root / 'probe'
+        part.write_bytes(b'probe')
+        with part.open('rb') as saved:
+            os.fsync(saved.fileno())
+            part.rename(installed)
+            for folder in (root, root.parent):
+                fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            if not os.path.samestat(os.fstat(saved.fileno()), installed.stat()):
+                raise ValueError('Model file changed during installation')
+
+
+def check_model_worker():
+    # The server opens inherited descriptors through procfs. The session
+    # also needs a private Unix socket. Never listen or launch a model.
+    fd = os.memfd_create('gyro-check', 0)
+    try:
+        os.write(fd, b'probe')
+        os.lseek(fd, 0, os.SEEK_SET)
+        if Path(f'/proc/self/fd/{fd}').read_bytes() != b'probe':
+            raise ValueError('Cannot reopen the local worker descriptor')
+    finally:
+        os.close(fd)
+    with tempfile.TemporaryDirectory(prefix='gyro-', dir='/tmp') as root:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+            channel.bind(str(Path(root) / 'gyro.sock'))
+
+
 def main(arch):
     uid = os.geteuid()
     account = pwd.getpwuid(uid)
@@ -87,6 +127,8 @@ def main(arch):
     check_model_help(help_text.stdout + '\n' + help_text.stderr)
     os.umask(0o077)
     directory = prepare(Path(account.pw_dir), uid)
+    check_model_storage(directory)
+    check_model_worker()
     # QTemporaryDir creates a fresh private child here. The service probe
     # creates Home-v1 inside it and reads back the note with a second owner.
     executable = '/usr/libexec/crux-home/gyro'

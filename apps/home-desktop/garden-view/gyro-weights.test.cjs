@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { join, basename } = require('node:path');
+const { join, basename, dirname } = require('node:path');
 const { createHash } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { EventEmitter } = require('node:events');
@@ -28,6 +28,7 @@ async function fixture(t) {
   const requests = [],
     responses = [];
   const disk = { bavail: 2n ** 21n, bsize: 4096n };
+  const io = { ...fs, statfs: async () => disk };
   const transport = {
     get(url, options, accept) {
       requests.push({ url, options });
@@ -54,8 +55,7 @@ async function fixture(t) {
       AbortSignal,
       require(id) {
         if (id === 'node:https') return transport;
-        if (id === 'node:fs/promises')
-          return { ...fs, statfs: async () => disk };
+        if (id === 'node:fs/promises') return io;
         assert(['node:os', 'node:path', 'node:crypto'].includes(id));
         return require(id);
       },
@@ -73,6 +73,7 @@ async function fixture(t) {
     root,
     file,
     disk,
+    io,
     pins,
     requests,
     responses,
@@ -291,6 +292,25 @@ test('an explicit prepare recovers only private UUID-v4 staging files after a cr
   assert.equal(f.requests.length, 0);
 });
 
+test('cleanup leaves a replacement at an interrupted path untouched', async (t) => {
+  const f = await fixture(t);
+  await fs.mkdir(f.root, { mode: 0o700 });
+  const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+  await fs.writeFile(part, 'part', { mode: 0o600 });
+  f.io.lstat = async (name, ...args) => {
+    const info = await fs.lstat(name, ...args);
+    if (name === part) {
+      f.io.lstat = fs.lstat;
+      await fs.rename(part, part + '.old');
+      await fs.writeFile(part, bytes, { mode: 0o600 });
+    }
+    return info;
+  };
+  await assert.rejects(f.prepare({ model, download: true }), f.WeightError);
+  assert.deepEqual(await fs.readFile(part), bytes);
+  assert.equal(f.requests.length, 0);
+});
+
 test('the larger model selects its own revision and lowercase Qwen filename', async (t) => {
   const f = await fixture(t);
   f.responses.push({ statusCode: 503, headers: {} });
@@ -368,6 +388,67 @@ test('a full staging file survives restart for a fresh offline verification even
   assert((await f.inspect()).models[0].installed);
   assert.equal(f.requests.length, 0);
 });
+
+test('a bad candidate cannot discard another complete offline download of the same size', async (t) => {
+  const f = await fixture(t);
+  await fs.mkdir(f.root, { mode: 0o700 });
+  for (const digit of ['1', '2']) {
+    const name = '.01234567-1234-4abc-8def-0123456789a' + digit + '.part';
+    await fs.writeFile(join(f.root, name), bytes, { mode: 0o600 });
+  }
+  // The directory order is filesystem-specific. Damage the first entry.
+  const dir = await fs.opendir(f.root);
+  const first = await dir.read();
+  await dir.close();
+  await fs.writeFile(join(f.root, first.name), Buffer.alloc(bytes.length));
+  f.disk.bavail = 0n;
+  assert((await f.inspect()).models[0].recoverable);
+  await f.prepare({ model, download: false });
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+  assert.equal(f.requests.length, 0);
+});
+
+test(
+  'recovery syncs saved bytes and published names before launch and can retry a failed flush offline',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const f = await fixture(t);
+    await fs.mkdir(f.root, { mode: 0o700 });
+    const part = join(f.root, '.01234567-1234-4abc-8def-0123456789ab.part');
+    await fs.writeFile(part, bytes, { mode: 0o600 });
+    const events = [];
+    let failed = false;
+    f.io.open = async (name, ...args) => {
+      const handle = await fs.open(name, ...args);
+      const sync = handle.sync.bind(handle);
+      handle.sync = async () => {
+        if (name === f.root) {
+          assert.deepEqual(await fs.readFile(f.file), bytes);
+          if (!failed) {
+            failed = true;
+            throw Error('Flush failed');
+          }
+        }
+        await sync();
+        events.push(name);
+      };
+      return handle;
+    };
+    const start = () =>
+      f.prepare({
+        model,
+        download: false,
+        onVerified: () => events.push('start'),
+      });
+    await assert.rejects(start(), f.WeightError);
+    assert.deepEqual(events, [part]);
+    assert.equal(await start(), f.file);
+    assert(events.includes(f.root));
+    assert(events.includes(dirname(f.root)));
+    assert.equal(events.at(-1), 'start');
+    assert.equal(f.requests.length, 0);
+  },
+);
 
 test('a corrupt interrupted model cannot replace an existing file or silently start a new download', async (t) => {
   const f = await fixture(t);

@@ -18,11 +18,13 @@ The finished image must run three setup checks with external networking disabled
 | --- | --- |
 | `--check-wifi --ai-off` | Wi-Fi opens from Settings and the system menu. Back returns to each starting point. |
 | `--check-local-setup --ai-off` | The local setup control stays hidden and the service request is refused. |
-| `--check-local-setup --ai-local-only` | Local setup shows the model choices and memory capacity. Back exits without starting a model. |
+| `--check-local-setup --ai-local-only` | Left opens the model menu. Select reaches the choices and memory capacity. Back exits without starting a model. |
 
 Each result has its own marker. A missing result stops the image check even if Home exits successfully. The [profile check](check_profile.py) also verifies the session launcher, Home executable and Wi-Fi and USB helper files. It checks Python syntax and the system bus library without opening a connection. Verify the actual radio, authentication, mounted drive and model speed on hardware.
 
 The [payload check](check) compares the installed API, workers, browser files and notices with the build inputs. The [image check](check_profile.py) reads the architecture and resolves shared libraries for Home, the Plasma plugin and the SQLite module. It checks the local model launch options without starting a model. A failed library check, a missing flag or an extra SQLite module stops both installer paths.
+
+As the console user, the profile check also writes a tiny test file, reopens it read-only, renames it and flushes both directories. It checks that the local worker can reopen an anonymous file through Linux procfs and bind a private Unix socket. It removes the temporary files without listening for connections or downloading a model. The [separate recovery test](../../apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) simulates the model and must stay out of the image.
 
 Run the following outside a live TV session using the installed executable.
 

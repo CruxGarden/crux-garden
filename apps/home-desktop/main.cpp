@@ -55,6 +55,15 @@ bool reducedMotion() { return false; }
 #endif
 
 int main(int argc, char **argv) {
+#ifdef HOME_SETUP_CHECK
+    if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-setup-recovery") ||
+        std::strcmp(argv[3],"--ai-local-only") || std::strcmp(argv[4],"--silent") ||
+        (argc==6 && std::strcmp(argv[5],"--reduce-motion"))) return 40;
+#else
+    for (int i=1; i<argc; ++i)
+        if (!std::strcmp(argv[i],"--check-setup-recovery")) return 40;
+#endif
 #ifdef HOME_MIGRATE_CHECK
     if ((argc!=5 && argc!=6) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
         std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-migrate-connections") ||
@@ -281,6 +290,12 @@ int main(int argc, char **argv) {
     if (checkingNavigation) {
         disposable=std::make_unique<QTemporaryDir>();
         if (!personal || !disposable->isValid()) return 48;
+#ifdef HOME_SETUP_CHECK
+        QFile marker(disposable->filePath("setup-check"));
+        if (!marker.open(QIODevice::WriteOnly|QIODevice::NewOnly) ||
+            marker.write("isolated")!=8 || !marker.flush()) return 48;
+        marker.close();
+#endif
 #ifdef HOME_DEVICE
         if (args.contains("--check-local-chat") && args.contains("--check-gyro-actions") &&
             args.contains("--check-lmstudio") && args.filter("--check-local-model=").isEmpty() &&

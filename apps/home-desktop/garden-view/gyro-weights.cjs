@@ -156,16 +156,20 @@ async function interrupted(root, info, signal, saved) {
     const leftover = await stat(file);
     if (leftover?.isFile() && leftover.nlink === 1n && privateOwner(leftover)) {
       // A crash after the last write may have left a complete download.
-      // Reserve at most one candidate per size. Only a full hash can identify it.
+      // Size cannot tell a good download from a damaged one. Never reclaim
+      // another candidate just because the first was seen earlier.
       const match = catalog.find(
         (item) => BigInt(item.bytes) === leftover.size,
       );
-      if (match && !saved.has(match.id)) {
-        saved.set(match.id, { file, info: leftover });
+      if (match) {
+        if (!saved.has(match.id)) saved.set(match.id, []);
+        if (signal) saved.get(match.id).push({ file, info: leftover });
         continue;
       }
       if (signal) {
         check(same(info, await stat(root)));
+        check(unchanged(leftover, await regular(file)));
+        signal.throwIfAborted();
         await fs.unlink(file);
       } else {
         // The menu only estimates recoverable space. After owner approval,
@@ -183,6 +187,23 @@ async function regular(file) {
   const info = await stat(file);
   check(!info || (info.isFile() && info.nlink === 1n && privateOwner(info)));
   return info;
+}
+
+// Persist both the model name and a newly created gyro-models directory.
+// An earlier rename may have succeeded even if its directory flush failed.
+async function syncDirectory(directory, expected) {
+  if (process.platform === 'win32') return;
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants;
+  const handle = await fs.open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  try {
+    if (expected) {
+      const opened = await handle.stat({ bigint: true });
+      check(same(expected, opened) && privateOwner(opened));
+    }
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 
 // A matching size is only a hint for the menu. Reopen without following a
@@ -284,8 +305,11 @@ function createWeights(directory) {
       const previous = info && (await regular(file));
       // The process gets the same open, read-only descriptor we hashed.
       // No second path lookup to choose the worker's input.
-      async function use(handle) {
+      async function use(handle, expected = previous) {
+        await syncDirectory(root, info);
+        await syncDirectory(path.dirname(root));
         check(same(info, await stat(root)));
+        check(unchanged(expected, await regular(file)));
         stop.throwIfAborted();
         damaged.delete(model);
         try {
@@ -299,7 +323,7 @@ function createWeights(directory) {
       if (await verified(file, previous, entry, stop, onProgress, use))
         return file;
       if (previous) damaged.add(model);
-      async function promote(temp, staged) {
+      async function promote(temp, staged, recovered = false) {
         return verified(
           temp,
           staged,
@@ -307,6 +331,8 @@ function createWeights(directory) {
           stop,
           onProgress,
           async (handle) => {
+            // An interrupted download may have missed transfer's final sync.
+            if (recovered && process.platform !== 'win32') await handle.sync();
             check(same(info, await stat(root)));
             const target = await regular(file);
             check(previous ? unchanged(previous, target) : !target);
@@ -320,13 +346,13 @@ function createWeights(directory) {
                 published.size === staged.size &&
                 published.mtimeNs === staged.mtimeNs,
             );
-            await use(handle);
+            await use(handle, published);
           },
         );
       }
-      const candidate = saved.get(model);
-      if (candidate) {
-        if (await promote(candidate.file, candidate.info)) return file;
+      const candidates = saved.get(model);
+      for (const candidate of candidates ?? []) {
+        if (await promote(candidate.file, candidate.info, true)) return file;
         // A failed digest retires only that part. Cancellation leaves it for retry.
         check(
           same(info, await stat(root)) &&
@@ -334,6 +360,8 @@ function createWeights(directory) {
         );
         stop.throwIfAborted();
         await fs.unlink(candidate.file);
+      }
+      if (candidates) {
         throw new WeightError(
           'The saved download failed verification. Review the download again.',
         );

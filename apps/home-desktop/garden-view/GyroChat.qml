@@ -637,8 +637,15 @@ Item {
         function onGyroDraftsRevoked() { chat.retireChoices() }
         function onFailed() {
             if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
+                const lostSetup=chat.settingUpLocal
                 chat.reset()
                 chat.warning="Home disconnected. Reconnect and choose a model."
+                // A modal setup screen would hide Home's Retry action.
+                // Clear the pending selection before the exit animation.
+                if (lostSetup) {
+                    sheet.close()
+                    if (chat.inGyro) chat.host.leave()
+                }
             }
         }
     }
@@ -1212,8 +1219,17 @@ Item {
             horizontalAlignment: Text.AlignHCenter
         }
     }
+    // Left opens the model controls from either TV conversation view.
+    // Keep cursor movement and history navigation with their own controls.
+    Shortcut {
+        sequence:"Left"; autoRepeat:false
+        enabled:chat.deviceLocal && chat.visible && chat.enabled && chat.inGyro &&
+            !chat.busy && !chat.host.editingText && !chat.host.historyOpen &&
+            !chat.host.filesOpen && !chat.host.mapOpen && !chat.host.menuOpen
+        onActivated:connectModel.click()
+    }
     Choice {
-        objectName:"gyroModel"
+        id:connectModel; objectName:"gyroModel"
         service:chat.active && !chat.busy && chat.provider!=="managed" ? chat.provider : ""
         width: 228; height:40; y:0; x:chat.active ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.operation==="stopping" ? "Stopping…" :
@@ -1349,6 +1365,11 @@ Item {
                 if (chat.settingUpLocal && [Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
                     event.accepted=true
                     if (!event.isAutoRepeat) leaveSetup()
+                    return
+                }
+                if (chat.deviceLocal && body.start && event.key===Qt.Key_Back) {
+                    event.accepted=true
+                    if (!event.isAutoRepeat) sheet.close()
                     return
                 }
                 const reviewButtons=trash || body.manage || !!chat.sharing
