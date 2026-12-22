@@ -1,4 +1,5 @@
 import { useHomeRead } from './useHomeRead';
+import { ApplianceReview } from './ApplianceReview';
 import { useEffect, useRef, useState } from 'react';
 
 type Devices = {
@@ -14,6 +15,7 @@ type Devices = {
     edit: boolean;
     manage?: boolean;
     calendar?: boolean;
+    appliances?: { ids: string[]; until: number };
   }[];
 };
 export function Connections({ token }: { token: string }) {
@@ -25,23 +27,37 @@ export function Connections({ token }: { token: string }) {
   const [host, choose] = useState('');
   const [manage, organize] = useState(false);
   const [edit, allow] = useState(false);
-  const [review, reviewCalendar] = useState<string>();
+  const [review, setReview] = useState<{
+    id: string;
+    area: 'calendar' | 'appliances';
+  }>();
   useEffect(() => {
-    if (!state?.pending || busy) return;
+    if (!state || busy) return;
+    // Refresh temporary grants while the panel is open. Other tabs can end
+    // the Home Assistant session, and access can expire during a review.
+    const until = Math.min(
+      ...state.devices.map((d) => d.appliances?.until ?? Infinity),
+    );
+    if (!state.pending && !Number.isFinite(until)) return;
     const control = new AbortController();
-    const timer = setInterval(async () => {
-      try {
-        const response = await fetch('/api/devices', {
-          headers: { Authorization: 'Bearer ' + token },
-          signal: control.signal,
-        });
-        if (!response.ok) return;
-        const current: Devices = await response.json();
-        if (!current.pending && !control.signal.aborted) set(current);
-      } catch {
-        /* Keep the invitation visible until reconnection or cancellation. */
-      }
-    }, 2000);
+    const timer = setInterval(
+      async () => {
+        try {
+          const response = await fetch('/api/devices', {
+            headers: { Authorization: 'Bearer ' + token },
+            signal: control.signal,
+          });
+          if (!response.ok) return;
+          const current: Devices = await response.json();
+          if (!current.pending && !control.signal.aborted) set(current);
+        } catch {
+          /* Preserve the current controls while offline. */
+        }
+      },
+      state.pending
+        ? 2000
+        : Math.max(1000, Math.min(15000, until - Date.now())),
+    );
     return () => {
       clearInterval(timer);
       control.abort();
@@ -50,7 +66,7 @@ export function Connections({ token }: { token: string }) {
   async function request(body?: { op: string; [key: string]: unknown }) {
     wait(true);
     report('');
-    reviewCalendar(undefined);
+    setReview(undefined);
     try {
       const res = await fetch('/api/devices', {
         method: body ? 'POST' : 'GET',
@@ -59,6 +75,7 @@ export function Connections({ token }: { token: string }) {
           'Content-Type': 'application/json',
         },
         body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw Error();
       const data: Devices = await res.json();
@@ -67,15 +84,29 @@ export function Connections({ token }: { token: string }) {
         const device = data.devices.find((d) => d.id === body.id);
         if (!device || (device.calendar === true) !== body.enabled)
           throw Error();
+      } else if (body?.op === 'appliances') {
+        const device = data.devices.find((d) => d.id === body.id);
+        const actual = device?.appliances?.ids ?? [];
+        if (
+          !device ||
+          !Array.isArray(body.ids) ||
+          body.ids.length !== actual.length ||
+          !body.ids.every((id) => actual.includes(id))
+        )
+          throw Error();
       }
       set(data);
       choose(data.host || data.hosts[0] || '');
     } catch {
-      if (body?.op === 'calendar') {
+      if (body?.op === 'calendar' || body?.op === 'appliances') {
         // A dropped response may still mean access changed. Read it back
         // before offering another action, without resending the change.
         set(undefined);
-        report('Couldn’t confirm Calendar access. Reconnect to check.');
+        report(
+          body.op === 'calendar'
+            ? 'Couldn’t confirm Calendar access. Reconnect to check.'
+            : 'Couldn’t confirm appliance access. Reconnect and review the current selection.',
+        );
       } else {
         report('Couldn’t update devices. Check your network and try again.');
       }
@@ -101,7 +132,7 @@ export function Connections({ token }: { token: string }) {
         aria-label="Devices"
         onClose={() => {
           set(undefined);
-          reviewCalendar(undefined);
+          setReview(undefined);
         }}
       >
         <div className="actions">
@@ -134,15 +165,58 @@ export function Connections({ token }: { token: string }) {
                 ? d.name + ' · ' + d.id.slice(0, 8)
                 : d.name;
               return (
-                <section key={d.id} aria-label={name}>
+                <section
+                  key={d.id}
+                  aria-label={name}
+                  style={{ maxHeight: 'none' }}
+                >
                   <strong>{name}</strong>
                   <p role="status">
                     Files ·{' '}
                     {d.manage ? 'Organize' : d.edit ? 'Edit' : 'Read only'}
                     <br />
                     Calendar · {d.calendar ? 'Shared' : 'Private'}
+                    <br />
+                    Appliances ·{' '}
+                    {d.appliances
+                      ? 'Shared until ' +
+                        new Date(d.appliances.until).toLocaleTimeString([], {
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })
+                      : 'Private'}
                   </p>
-                  {review === d.id && !d.calendar ? (
+                  {d.appliances && (
+                    <details>
+                      <summary>
+                        Shared appliances ({d.appliances.ids.length})
+                      </summary>
+                      <ul>
+                        {d.appliances.ids.map((id) => (
+                          <li key={id}>{id}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {review?.id === d.id &&
+                  review.area === 'appliances' &&
+                  !d.appliances ? (
+                    <ApplianceReview
+                      token={token}
+                      name={name}
+                      approve={(ids, revision) =>
+                        void request({
+                          op: 'appliances',
+                          id: d.id,
+                          ids,
+                          revision,
+                        })
+                      }
+                      cancel={() => setReview(undefined)}
+                    />
+                  ) : review?.id === d.id &&
+                    review.area === 'calendar' &&
+                    !d.calendar ? (
                     <>
                       <p>
                         Allow {name} to view and change all Calendar entries and
@@ -157,7 +231,7 @@ export function Connections({ token }: { token: string }) {
                       >
                         Allow Calendar
                       </button>{' '}
-                      <button onClick={() => reviewCalendar(undefined)}>
+                      <button onClick={() => setReview(undefined)}>
                         Cancel
                       </button>
                     </>
@@ -179,9 +253,30 @@ export function Connections({ token }: { token: string }) {
                       ) : (
                         <button
                           className="primary"
-                          onClick={() => reviewCalendar(d.id)}
+                          onClick={() =>
+                            setReview({ id: d.id, area: 'calendar' })
+                          }
                         >
                           Share Calendar
+                        </button>
+                      )}{' '}
+                      {d.appliances ? (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            request({ op: 'appliances', id: d.id, ids: [] })
+                          }
+                        >
+                          Stop sharing appliances
+                        </button>
+                      ) : (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            setReview({ id: d.id, area: 'appliances' })
+                          }
+                        >
+                          Share appliances
                         </button>
                       )}{' '}
                       <button

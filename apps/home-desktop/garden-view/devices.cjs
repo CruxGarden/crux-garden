@@ -68,6 +68,7 @@ async function devices(
   { homeId, authorId },
   localOnly = false,
   devicesChanged = () => {},
+  appliances,
 ) {
   const file = join(directory, 'paired-devices.json');
   const hosts = () => (localOnly ? ['127.0.0.1'] : addresses());
@@ -94,13 +95,15 @@ async function devices(
         saved.devices.every(
           (d) =>
             d &&
-            typeof d.id === 'string' &&
+            typeof d.id === 'string' && d.id.length > 0 &&
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
             (d.calendar === undefined || typeof d.calendar === 'boolean') &&
             /^[a-f0-9]{64}$/.test(d.hash),
         ) &&
+        new Set(saved.devices.map((d) => d.id)).size === saved.devices.length &&
+        new Set(saved.devices.map((d) => d.hash)).size === saved.devices.length &&
         typeof saved.host === 'string' &&
         Number.isInteger(saved.port) &&
         saved.port > 0 &&
@@ -123,6 +126,7 @@ async function devices(
     devicesChanged();
   }
   function stop() {
+    appliances?.clear();
     clearTimeout(expiry);
     invite = null;
     const old = live;
@@ -197,6 +201,7 @@ async function devices(
           edit: device.edit,
           manage: device.edit && device.manage === true,
           allowed,
+          appliances: appliances?.lookup(device.id),
           // Replacing the grant invalidates in-flight Calendar requests even
           // if the same phone is granted calendar access again immediately.
           calendarAllowed: () =>
@@ -263,6 +268,14 @@ async function devices(
     } else if (input?.op === 'stop') {
       persist(null);
       stop();
+    } else if (input?.op === 'appliances') {
+      if (
+        !appliances ||
+        !live ||
+        !state?.devices.some((d) => d.id === input.id)
+      )
+        throw Error();
+      appliances.share(input);
     } else if (input?.op === 'calendar') {
       const device = state?.devices.find((d) => d.id === input.id);
       if (!device || typeof input.enabled !== 'boolean') throw Error();
@@ -277,8 +290,10 @@ async function devices(
     } else if (input?.op === 'revoke') {
       if (!state) throw Error();
       const remaining = state.devices.filter((d) => d.id !== input.id);
-      if (remaining.length) persist({ ...state, devices: remaining });
-      else {
+      if (remaining.length) {
+        persist({ ...state, devices: remaining });
+        appliances?.revoke(input.id);
+      } else {
         persist(null);
         stop();
       }
@@ -304,6 +319,7 @@ async function devices(
           edit,
           manage,
           ...(calendar === true ? { calendar: true } : {}),
+          ...appliances?.summary(id),
         })) || [],
     };
   }

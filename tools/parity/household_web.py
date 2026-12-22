@@ -14,7 +14,7 @@ def observe(work):
     # replace dependencies while another platform is running its own trial.
     run("node", "tools/home-runtime/build.mjs", kit / "src")
     output = run("node", "--test", "--test-reporter=tap",
-                 "--test-name-pattern=^Gyro speech|^Calendar",
+                 "--test-name-pattern=^Gyro speech|^Calendar|^Appliance access",
                  "tools/home-runtime/browser.test.cjs",
                  HOME_RUNTIME=str(kit / "src/runtime"))
     observed = {}

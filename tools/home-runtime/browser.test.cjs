@@ -866,9 +866,8 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   assert.deepEqual(errors, []);
 });
 
-test('Calendar and Smart Home keep reminders and verify device changes in served Home', async (t) => {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'home-household-ui-'));
-  const rows = [
+function householdRows() {
+  return [
     {
       entity_id: 'light.study',
       state: 'off',
@@ -899,6 +898,11 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
       attributes: { friendly_name: 'Bedroom' },
     },
   ];
+}
+
+test('Calendar and Smart Home keep reminders and verify device changes in served Home', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-household-ui-'));
+  const rows = householdRows();
   const writes = [];
   // Ignore the first lamp switch. Later ignore only one Evening change.
   let applySwitches = false,
@@ -1093,29 +1097,8 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   assert.deepEqual(errors, []);
 });
 
-test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
-  let home, browser;
-  t.after(async () => {
-    await browser?.close();
-    await home?.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  home = await startHome(process.env.HOME_RUNTIME, dir, {
-    loopbackPairing: true,
-  });
-  browser = await chromium.launch();
-  const page = await browser.newPage({
-    ...interactive,
-    reducedMotion: 'reduce',
-  });
-  page.setDefaultTimeout(10000);
-  const press = (name) =>
-    page.getByRole('button', { name, exact: true }).click();
-  await page.goto(home.url);
-  await press('Devices');
-  assert.equal(await page.getByText('Share Calendar').count(), 0);
-  await press('Create pairing code');
+async function pairPhone(page) {
+  await page.getByRole('button', { name: 'Create pairing code' }).click();
   const [, host, port, pin, code] = (
     await page.getByLabel('Pairing code').inputValue()
   ).split(':');
@@ -1159,6 +1142,32 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   const pair = await phone('/api/pair', code, {});
   assert.equal(pair.status, 200);
   const { token } = JSON.parse(pair.body);
+  return { phone, token };
+}
+
+test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
+  let home, browser;
+  t.after(async () => {
+    await browser?.close();
+    await home?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  browser = await chromium.launch();
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto(home.url);
+  await press('Devices');
+  assert.equal(await page.getByText('Share Calendar').count(), 0);
+  const { phone, token } = await pairPhone(page);
   const calendar = (data = { op: 'list' }) => phone('/api/agenda', token, data);
   const denied = { status: 403, body: '' };
   const device = page.getByRole('region', { name: 'My phone' });
@@ -1393,4 +1402,151 @@ test('Gyro speech requires on-device recognition, a local review and a separate 
       }),
   );
   assert.deepEqual(errors, []);
+});
+
+test('Appliance access requires one-hour owner approval and keeps Files on revocation', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-appliance-pair-'));
+  const rows = householdRows();
+  for (let i = 1; i <= 16; i++)
+    rows.push({
+      entity_id: 'light.garden_' + i,
+      state: 'off',
+      attributes: { friendly_name: 'Garden ' + i },
+    });
+  const writes = [];
+  const service = require('node:http').createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer fixture-only')
+      return res.writeHead(401).end();
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const data = JSON.parse(body);
+      writes.push([req.url, data]);
+      if (
+        req.url === '/api/services/light/turn_on' &&
+        data.entity_id === 'light.study'
+      )
+        rows[0].state = 'on';
+      return res.end('[]');
+    }
+    res.end(
+      JSON.stringify(
+        req.url === '/api/states'
+          ? rows
+          : rows.find((row) => req.url === '/api/states/' + row.entity_id),
+      ),
+    );
+  });
+  let home, browser;
+  t.after(async () => {
+    await browser?.close();
+    await home?.close();
+    service.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+  home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  browser = await chromium.launch();
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await page.goto(home.url);
+  await press('Smart Home');
+  await dialog
+    .getByLabel('Local address')
+    .fill('http://127.0.0.1:' + service.address().port);
+  await dialog.getByLabel('Access token').fill('fixture-only');
+  await press('Check lights and thermostats');
+  await dialog.getByText('Hall', { exact: true }).waitFor();
+  await press('Back');
+  await press('Devices');
+  const { phone, token } = await pairPhone(page);
+  const lights = (data = { op: 'status' }) => phone('/api/lights', token, data);
+  const denied = { status: 403, body: '' };
+  await press('Share appliances');
+  const review = page.getByRole('button', { name: 'Review (0)' });
+  await review.waitFor();
+  assert.ok(await review.isDisabled());
+  await dialog.getByLabel('light.study').check();
+  await press('Next');
+  await dialog.getByLabel('Find an appliance').fill('hall');
+  await dialog.getByLabel('climate.hall').check();
+  await press('Review (2)');
+  await dialog.getByText(/control these appliances for one hour/).waitFor();
+  await dialog.getByText('Lamp · light.study').waitFor();
+  await dialog.getByText('Hall · climate.hall').waitFor();
+  const refused = await lights();
+  assert.deepEqual(refused, denied);
+  const before = Date.now();
+  await press('Allow for 1 hour');
+  await dialog.getByText(/Appliances · Shared until/).waitFor();
+  const reply = await lights();
+  assert.equal(reply.status, 200);
+  const {
+    lights: lamps,
+    thermostats,
+    revision,
+    until,
+  } = JSON.parse(reply.body);
+  assert.equal(typeof revision, 'string');
+  assert.ok(until >= before + 3600000 && until <= Date.now() + 3600000);
+  assert.deepEqual(
+    lamps.map((row) => row.id),
+    ['light.study'],
+  );
+  assert.deepEqual(
+    thermostats.map((row) => row.id),
+    ['climate.hall'],
+  );
+  const forbidden = await lights({
+    op: 'setLight',
+    id: 'light.den',
+    on: true,
+    revision,
+  });
+  assert.deepEqual(forbidden, denied);
+  const accepted = await lights({
+    op: 'setLight',
+    id: 'light.study',
+    on: true,
+    revision,
+  });
+  assert.equal(accepted.status, 200);
+  const { applied } = JSON.parse(accepted.body);
+  assert.equal(applied, 1);
+  assert.deepEqual(writes, [
+    ['/api/services/light/turn_on', { entity_id: 'light.study' }],
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByText('Shared appliances (2)').click();
+  await dialog.getByText('light.study', { exact: true }).waitFor();
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await press('Stop sharing appliances');
+  await dialog.getByText(/Appliances · Private/).waitFor();
+  const revoked = await lights();
+  const files = await phone('/api/shelf', token);
+  assert.deepEqual(revoked, denied);
+  assert.equal(files.status, 200);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        'appliance-access': [
+          refused.status,
+          lamps.map((row) => row.id),
+          thermostats.map((row) => row.id),
+          forbidden.status,
+          applied,
+          revoked.status,
+          files.status,
+        ],
+      }),
+  );
 });

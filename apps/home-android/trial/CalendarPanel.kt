@@ -2,7 +2,6 @@ package garden.crux.home
 
 import android.app.*
 import android.text.InputFilter
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -10,43 +9,17 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
-import kotlin.math.roundToInt
 
 /** A short-lived view of Home's calendar. Home owns the schedule, clock and separate grant. */
 internal class CalendarPanel(
-    private val host: Activity,
-    private val owner: HomeLink,
-    private val style: LightingStyle,
+    host: Activity,
+    owner: HomeLink,
+    style: LightingStyle,
     close: () -> Unit
-) : LinearLayout(host) {
-    private val full = LayoutParams.MATCH_PARENT
-    private val wrap = LayoutParams.WRAP_CONTENT
-    private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
-    private fun label(value: String, size: Int = 16) = TextView(host).apply {
-        text = value
-        textSize = size.toFloat()
-        setTextColor(style.ink)
-        gravity = Gravity.CENTER_VERTICAL
-    }
-    private fun control(name: String, click: () -> Unit) = Button(host).apply {
-        text = name
-        isAllCaps = false
-        setTextColor(style.ink)
-        background = Plasma.fill(style.rest, dp(24).toFloat())
-        minWidth = 0
-        minHeight = dp(48)
-        setPadding(dp(10), 0, dp(10), 0)
-        setOnClickListener { click() }
-    }
-    private fun weight() = LayoutParams(0, wrap, 1f).apply { marginEnd = dp(5) }
-    private val notice = label("").apply {
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-    }
+) : HouseholdPanel(host, owner, style, "Calendar", close) {
     private val newItem = control("New") { compose() }
     private val upcoming = control("Upcoming") { showHistory(false) }
     private val history = control("History") { showHistory(true) }
-    private val refresh = control("Refresh") { request() }
     private val list = ListView(host)
     private var agenda: JSONObject? = null
     private var inHistory = false
@@ -57,22 +30,6 @@ internal class CalendarPanel(
     private val dialogs = mutableSetOf<Dialog>()
 
     init {
-        orientation = VERTICAL
-        setPadding(dp(14), dp(14), dp(14), dp(14))
-        val panel = LinearLayout(host).apply {
-            orientation = VERTICAL
-            background = Plasma.fill(style.frost, dp(30).toFloat())
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-        }
-        addView(panel, full, full)
-        panel.addView(LinearLayout(host).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label("Calendar", 23), weight())
-            addView(refresh)
-            addView(Space(host), dp(5), 1)
-            addView(control("Close", close))
-        }, full, wrap)
-        panel.addView(Space(host), full, dp(12))
         panel.addView(LinearLayout(host).apply {
             addView(upcoming, weight())
             addView(history, weight())
@@ -83,7 +40,9 @@ internal class CalendarPanel(
         showHistory(false)
     }
 
-    fun resume() {
+    override fun refreshData() = request()
+
+    override fun resume() {
         active = true
         request()
     }
@@ -99,7 +58,7 @@ internal class CalendarPanel(
         controls()
     }
 
-    fun clear() {
+    override fun clear() {
         active = false
         serial++
         removeCallbacks(poll)

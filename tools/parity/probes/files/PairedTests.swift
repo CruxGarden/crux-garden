@@ -86,6 +86,54 @@ final class NavigationTests: XCTestCase {
     XCTAssertFalse(app.buttons["New schedule"].exists)
     try tap("Done")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
+    // Appliance access is independent of both Files and Calendar. A target
+    // draft is only a local preview until the user presses Set.
+    try tap("Home options")
+    try tap("Smart Home")
+    let privateControls = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "allow Smart Home")).firstMatch
+    XCTAssertTrue(privateControls.waitForExistence(timeout: 10))
+    let study = app.staticTexts["Study"]
+    let hall = app.staticTexts["Hall"]
+    XCTAssertFalse(study.exists)
+    XCTAssertFalse(hall.exists)
+    _ = try await step("appliances")
+    try tap("Refresh Smart Home")
+    XCTAssertTrue(hall.waitForExistence(timeout: 10))
+    XCTAssertTrue(study.exists)
+    XCTAssertFalse(app.staticTexts["Private"].exists)
+    XCTAssertFalse(app.buttons["Turn on Private"].exists)
+    XCTAssertTrue(app.staticTexts["Target 68°F"].exists)
+    // Leaving the app must discard an unconfirmed target. On resume the
+    // phone reads a fresh grant instead of resubmitting a pending change.
+    try tap("Raise Hall")
+    XCTAssertTrue(app.buttons["Set 69°F"].waitForExistence(timeout: 5))
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(app.buttons["Set 68°F"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Set 69°F"].exists)
+    try tap("Turn on Study")
+    XCTAssertTrue(app.buttons["Turn off Study"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["applianceNotice"].label, "Light verified on.")
+    try tap("Raise Hall")
+    try tap("Raise Hall")
+    XCTAssertTrue(app.staticTexts["Target 68°F"].exists)
+    let smartHome = XCTAttachment(screenshot: app.screenshot())
+    smartHome.name = "appliances"
+    smartHome.lifetime = .keepAlways
+    add(smartHome)
+    try tap("Set 70°F")
+    XCTAssertTrue(app.staticTexts["Target 70°F"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["applianceNotice"].label, "Target verified at 70°F.")
+    _ = try await step("unplug")
+    try tap("Refresh Smart Home")
+    XCTAssertTrue(privateControls.waitForExistence(timeout: 10))
+    XCTAssertFalse(study.exists)
+    XCTAssertFalse(hall.exists)
+    XCTAssertFalse(app.staticTexts["Target 70°F"].exists)
+    XCTAssertFalse(app.buttons["Turn off Study"].exists)
+    try tap("Done")
+    XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
     // Following a connection, even through Meta, preserves the group.
     try tap("Observatory")
     try tap("Graph")

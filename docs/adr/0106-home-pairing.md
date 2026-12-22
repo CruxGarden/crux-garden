@@ -16,11 +16,17 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
-**December 22 · Optional grant.** The loopback owner can grant or withdraw Calendar after pairing. The choice is per device. Existing and newly paired phones start without it, even with permission to organize Files. Calendar access covers reading and changing every schedule plus reading its history in that profile. A phone with read-only Files can still manage Calendar when explicitly allowed. Invitations cannot pre-authorize this. There is no phone access to Home Assistant, its credentials or its device commands.
+**December 22 · Optional grant.** The loopback owner can grant or withdraw Calendar after pairing. The choice is per device. Existing and newly paired phones start without it, even with permission to organize Files. Calendar access covers reading and changing every schedule plus reading its history in that profile. A phone with read-only Files can still manage Calendar when explicitly allowed. Invitations cannot pre-authorize this. Calendar confers no access to appliances.
 
 Only the owner can call the Calendar grant operation in Devices. Persist the choice with the existing scoped device record. A paired POST to `/api/agenda` needs the same live grant at admission, when dequeued, after reading the schedule and at response time. Replacing the device record invalidates the earlier Calendar request even on immediate reapproval. Check the occurrence on acknowledgements and cancellations. Concurrent operations serialize through Home. An already submitted write may complete. The phone must refresh after an ambiguous result and never automatically replay a write.
 
-Revocation blocks further reads at Home. It cannot recall previously delivered information. The open phone Calendar rechecks every 15 seconds, clears on denial and discards its local snapshot when hidden. A refusal from Calendar alone does not imply that Files has been revoked. A separate Files request still checks the device. Stop all devices or revoke the device itself to withdraw both permissions.
+Revocation blocks further reads at Home. It cannot recall previously delivered information. The open phone Calendar rechecks every 15 seconds, clears on denial and discards its local snapshot when hidden. A refusal from Calendar alone does not imply that Files has been revoked. A separate Files request still checks the device. Stop all devices or revoke the device itself to withdraw all permissions.
+
+## Selected appliances on a personal phone
+
+**December 22 · Manual controls.** Only the local browser owner can [share appliances](../../apps/home-desktop/README.md#pair-a-personal-phone) after pairing. Each [grant](../../apps/home-desktop/garden-view/appliance-grants.cjs) names one paired device and up to 16 controllable Home Assistant entity IDs. A phone can request a filtered snapshot, refresh, set a selected light or thermostat, or run Evening on selected lamps and retry its own failures. A later switch cancels an earlier pending retry for that lamp. Home keeps the server address, token, connection management and other devices private. The independent Qt session cannot be delegated.
+
+Give physical controls a shorter lifetime than Files or Calendar. Keep the grant in memory for at most an hour. Polls never extend it. Bind reviews to the exact grant and inventory revision. Replacing a grant, reconnecting Home Assistant, stopping pairing or restarting Home invalidates earlier reviews. Phone access uses the existing pinned connection and a separate permission check before the request, each control call and the response. Revocation aborts outstanding checks. Home cannot reverse a change that already reached the device. After an uncertain result refresh the observed state rather than sending the command again.
 
 ## Reading grants in Atlas
 

@@ -1,0 +1,260 @@
+import SwiftUI
+
+enum SmartHomeIssue: Error { case stale }
+
+struct SharedDevices: Decodable {
+  struct Lamp: Decodable, Identifiable {
+    let id, name, state: String
+    let failed: Bool
+    var available: Bool { state == "on" || state == "off" }
+  }
+
+  struct Thermostat: Decodable, Identifiable {
+    let id, name, state, unit: String
+    let current, target, min, max, step: Double?
+    let adjustable, failed: Bool
+
+    func reading(_ value: Double?) -> String {
+      guard let value, unit == "°C" || unit == "°F" else { return "Unavailable" }
+      return value.formatted(.number.precision(.fractionLength(0...3))) + unit
+    }
+
+    func permits(_ value: Double) -> Bool {
+      guard adjustable, state == "heat" || state == "cool", unit == "°C" || unit == "°F",
+        let min, let max, let step, min < max, step > 0, value >= min, value <= max
+      else { return false }
+      let steps = (value - min) / step
+      return abs(steps - steps.rounded()) < 1e-7
+    }
+  }
+
+  let revision: String
+  let until: Int64
+  let connected: Bool
+  let lights: [Lamp]
+  let thermostats: [Thermostat]
+  let failedIds: [String]
+  let applied: Int
+  var expiry: Date { Date(timeIntervalSince1970: Double(until) / 1000) }
+}
+
+// Only Home connects to Home Assistant. Every change carries the exact
+// revision that the user saw when they pressed the action.
+private enum ApplianceChange {
+  case light(String, Bool)
+  case temperature(String, Double, String)
+  case evening([String])
+  case retry
+
+  var packet: [String: Any] {
+    switch self {
+    case let .light(id, on): return ["op": "setLight", "id": id, "on": on]
+    case let .temperature(id, target, _): return ["op": "temperature", "id": id, "target": target]
+    case let .evening(ids): return ["op": "evening", "ids": ids]
+    case .retry: return ["op": "retry"]
+    }
+  }
+
+  func receipt(_ result: SharedDevices) -> String {
+    let uncertain = "Change unconfirmed. Refresh to check the device."
+    switch self {
+    case let .light(id, on):
+      guard result.applied == 1, let lamp = result.lights.first(where: { $0.id == id }),
+        !lamp.failed, lamp.state == (on ? "on" : "off")
+      else { return uncertain }
+      return "Light verified \(lamp.state)."
+    case let .temperature(id, target, unit):
+      guard result.applied == 1, let zone = result.thermostats.first(where: { $0.id == id }),
+        !zone.failed, zone.unit == unit, let observed = zone.target, abs(observed - target) < 1e-7
+      else { return uncertain }
+      return "Target verified at \(zone.reading(observed))."
+    case .evening, .retry:
+      return "\(result.applied) verified. \(result.failedIds.count) unconfirmed."
+    }
+  }
+}
+
+struct PairedSmartHome: View {
+  let style: LightingStyle
+  let request: ([String: Any]) async throws -> SharedDevices?
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @State private var devices: SharedDevices?
+  @State private var targets: [String: Double] = [:]
+  @State private var evening: Set<String> = []
+  @State private var notice = ""
+  @State private var pending: Task<Void, Never>?
+  @State private var polling = false
+  private var busy: Bool { pending != nil && !polling }
+  private var ink: Color { style.color(\.ink) }
+  private let denied = "In Home, open Devices and allow Smart Home for this phone."
+
+  private func clear(_ message: String = "") {
+    pending?.cancel()
+    pending = nil
+    polling = false
+    devices = nil
+    targets = [:]
+    evening = []
+    notice = message
+  }
+
+  private func send(_ change: ApplianceChange? = nil, revision: String? = nil, poll: Bool = false) {
+    guard phase == .active, !busy, !(poll && polling) else { return }
+    var packet: [String: Any] = ["op": poll ? "status" : "refresh"]
+    if let change {
+      guard let devices, devices.revision == revision, devices.expiry > Date() else {
+        clear("Access changed. Refresh Smart Home to review the devices.")
+        return
+      }
+      packet = change.packet
+      packet["revision"] = devices.revision
+    }
+    // A foreground request can supersede a status read, never another write.
+    pending?.cancel()
+    polling = poll
+    if !poll { notice = "" }
+    pending = Task { @MainActor in
+      defer { if !Task.isCancelled { pending = nil; polling = false } }
+      do {
+        let response = try await request(packet)
+        guard !Task.isCancelled else { return }
+        guard let response, response.connected, !response.revision.isEmpty,
+          response.expiry > Date()
+        else {
+          clear(change == nil ? denied : "Change unconfirmed. " + denied)
+          return
+        }
+        if response.revision != devices?.revision || !poll {
+          targets = [:]
+          evening = []
+          notice = change?.receipt(response) ?? ""
+        }
+        devices = response
+      } catch {
+        guard !Task.isCancelled else { return }
+        if error is SmartHomeIssue {
+          clear("Controls changed. Refresh Smart Home and review the settings before trying again.")
+        } else {
+          // The write may have arrived. Clear the stale controls and only
+          // offer a fresh read. No action is queued or replayed.
+          clear(change == nil
+            ? "Home is unavailable. Check your connection and refresh."
+            : "Change unconfirmed. Refresh to check the device.")
+        }
+      }
+    }
+  }
+
+  private func thermostat(_ zone: SharedDevices.Thermostat, revision: String) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(zone.name).font(.headline)
+      Text(zone.state.replacingOccurrences(of: "_", with: " ").capitalized
+        + " · Current " + zone.reading(zone.current)).font(.subheadline)
+      Text("Target " + zone.reading(zone.target))
+      if zone.failed { Text("Target unconfirmed. Refresh to check.").font(.footnote) }
+      if let target = zone.target, let step = zone.step, zone.permits(target) {
+        let draft = targets[zone.id] ?? target
+        HStack {
+          Button { targets[zone.id] = draft - step } label: { Image(systemName: "minus") }
+            .accessibilityLabel("Lower " + zone.name).disabled(!zone.permits(draft - step))
+          Button("Set " + zone.reading(draft)) {
+            send(.temperature(zone.id, draft, zone.unit), revision: revision)
+          }.disabled(draft == target || !zone.permits(draft))
+          Button { targets[zone.id] = draft + step } label: { Image(systemName: "plus") }
+            .accessibilityLabel("Raise " + zone.name).disabled(!zone.permits(draft + step))
+        }.buttonStyle(PlasmaButton(style: style))
+      } else {
+        Text("Read only").font(.footnote)
+      }
+    }
+    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+    .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
+  }
+
+  private func light(_ lamp: SharedDevices.Lamp, revision: String) -> some View {
+    let on = lamp.state == "on"
+    let selected = evening.contains(lamp.id)
+    return VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        VStack(alignment: .leading) {
+          Text(lamp.name).font(.headline)
+          Text(lamp.state.capitalized).font(.subheadline)
+        }
+        Spacer()
+        if lamp.available {
+          Button(on ? "Turn off" : "Turn on") {
+            send(.light(lamp.id, !on), revision: revision)
+          }.accessibilityLabel((on ? "Turn off " : "Turn on ") + lamp.name)
+            .buttonStyle(PlasmaButton(style: style))
+        }
+      }
+      if lamp.failed { Text("Unconfirmed. Refresh to check.").font(.footnote) }
+      Toggle("Include in Evening", isOn: Binding(
+        get: { evening.contains(lamp.id) },
+        set: { include in
+          if include && evening.count < 16 { evening.insert(lamp.id) }
+          else { evening.remove(lamp.id) }
+        }))
+        .accessibilityLabel("Include " + lamp.name + " in Evening")
+        .disabled(!lamp.available || (!selected && evening.count >= 16))
+        .tint(style.color(\.action))
+    }.padding(16).background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
+  }
+
+  @ViewBuilder private func controls(_ snapshot: SharedDevices) -> some View {
+    Text("Access until " + snapshot.expiry.formatted(date: .abbreviated, time: .shortened))
+      .font(.footnote)
+    ForEach(snapshot.thermostats) { zone in thermostat(zone, revision: snapshot.revision) }
+    ForEach(snapshot.lights) { lamp in light(lamp, revision: snapshot.revision) }
+    if !snapshot.lights.isEmpty {
+      Text("Evening turns on selected lights with warm white and 35% brightness where supported.")
+        .font(.footnote)
+      Button("Run Evening (\(evening.count))") {
+        send(.evening(evening.sorted()), revision: snapshot.revision)
+      }.buttonStyle(PlasmaButton(style: style)).disabled(evening.isEmpty)
+      if !snapshot.failedIds.isEmpty {
+        Button("Retry failed lights") { send(.retry, revision: snapshot.revision) }
+          .buttonStyle(PlasmaButton(style: style))
+      }
+    } else if snapshot.thermostats.isEmpty {
+      Text("No shared devices are available.")
+    }
+  }
+
+  var body: some View {
+    VStack(spacing: 12) {
+      HStack {
+        Button("Done") { clear(); dismiss() }.frame(minHeight: 44)
+        Spacer()
+        if busy { ProgressView() }
+        Button { send() } label: {
+          Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+        }.accessibilityLabel("Refresh Smart Home").disabled(busy)
+      }.buttonStyle(.plain)
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 16) {
+          Text("Smart Home").font(.largeTitle.bold())
+          if !notice.isEmpty { Text(notice).accessibilityIdentifier("applianceNotice") }
+          if let devices { controls(devices) }
+        }.disabled(busy)
+      }
+    }
+    .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
+    .preferredColorScheme(style.name == "Daylight" ? .light : .dark)
+    .onChange(of: phase, initial: true) {
+      clear()
+      if phase == .active { send() }
+    }
+    .onDisappear { clear() }
+    .task(id: devices?.until) {
+      guard let expiry = devices?.expiry else { return }
+      while !Task.isCancelled {
+        let remaining = expiry.timeIntervalSinceNow
+        if remaining <= 0 { clear(denied); return }
+        do { try await Task.sleep(for: .seconds(min(15, remaining))) } catch { return }
+        if expiry > Date() { send(poll: true) }
+      }
+    }
+  }
+}

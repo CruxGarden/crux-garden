@@ -67,6 +67,9 @@ const unreachable =
   'Could not reach Home Assistant. Check the address and connection.';
 
 function request(connection, path, body, signal, limit = 256 * 1024) {
+  signal.throwIfAborted();
+  if (connection.allowed && !connection.allowed())
+    throw new Notice('Access ended.');
   const { host, port, secure, token } = connection;
   const payload = body && JSON.stringify(body);
   return new Promise((resolve, reject) => {
@@ -444,42 +447,59 @@ function createLights({ requireReview = false } = {}) {
   let session,
     active,
     revision = 0;
-  function snapshot() {
-    const failedIds = session ? [...session.failed] : [];
+  const grants = require('./appliance-grants.cjs').applianceGrants();
+  function share({ id, ids, revision: seen }) {
+    if (
+      !requireReview ||
+      !Array.isArray(ids) ||
+      (ids.length && (!session || active || seen !== revision))
+    )
+      throw Error();
+    grants.share(id, ids, session);
+  }
+  function snapshot(scope, applied = 0) {
+    const failed = scope?.failed ?? session?.failed;
+    const visible = (row) => !scope || scope.selected.has(row.id);
+    const failedIds = failed ? [...failed] : [];
     return {
       connected: !!session,
-      ...(requireReview ? { revision } : {}),
-      lights: Array.from(
-        session?.lights.values() || [],
-        ({ id, name, state, failed }) => ({
+      ...(scope
+        ? { revision: scope.revision(revision), until: scope.until }
+        : requireReview
+          ? { revision }
+          : {}),
+      lights: Array.from(session?.lights.values() || [])
+        .filter(visible)
+        .map(({ id, name, state, failed: single }) => ({
           id,
           name,
           state,
-          failed: !!failed || session.failed.has(id),
-        }),
-      ),
-      thermostats: Array.from(session?.thermostats.values() || [], (row) => ({
-        ...row,
-      })),
+          failed: !!single || failed.has(id),
+        })),
+      thermostats: Array.from(session?.thermostats.values() || [])
+        .filter(visible)
+        .map((row) => ({ ...row })),
       failedIds,
-      applied: session?.applied || 0,
+      applied: scope ? applied : session?.applied || 0,
     };
   }
-  async function run(packet) {
+  async function run(packet, scope) {
+    if (scope && !scope.permits(packet)) throw new Notice('Access ended.');
     const op = packet?.op;
-    if (op === 'status') return snapshot();
+    if (op === 'status') return snapshot(scope);
     // Tabs share a single browser connection. Never apply a target reviewed
     // on another connection or before a refresh, even for the same entity ID.
     if (
       requireReview &&
       ['temperature', 'setLight', 'retry', 'evening'].includes(op) &&
-      packet.revision !== revision
+      packet.revision !== (scope ? scope.revision(revision) : revision)
     )
       throw new Notice(
         'Devices changed. Refresh and review the settings again.',
         'SELECTION',
       );
     if (op === 'disconnect') {
+      grants.clear();
       revision++;
       session = undefined;
       active?.abort();
@@ -489,7 +509,11 @@ function createLights({ requireReview = false } = {}) {
     if (active) throw new Notice('Wait for the light check to finish.', 'BUSY');
     const job = new AbortController();
     active = job;
-    const signal = AbortSignal.any([job.signal, AbortSignal.timeout(12000)]);
+    const signal = AbortSignal.any([
+      job.signal,
+      AbortSignal.timeout(12000),
+      ...(scope ? [scope.controller.signal] : []),
+    ]);
     try {
       if (op === 'refresh') {
         const current = session;
@@ -522,9 +546,10 @@ function createLights({ requireReview = false } = {}) {
         current.lights = lights;
         current.thermostats = thermostats;
         current.applied = 0;
-        return snapshot();
+        return snapshot(scope);
       }
       if (op === 'inspect') {
+        grants.clear();
         session = undefined;
         const server = localServer(packet.endpoint);
         if (!server)
@@ -561,15 +586,32 @@ function createLights({ requireReview = false } = {}) {
         throw new Notice('Unknown Home Assistant action.', 'ACTION');
       if (!session)
         throw new Notice('Connect to Home Assistant first.', 'DISCONNECTED');
-      const current = session;
+      // An operation may span multiple reads and writes. Work on a snapshot
+      // and check the same grant immediately before every service request.
+      const current = scope
+        ? {
+            ...session,
+            lights: new Map(session.lights),
+            thermostats: new Map(session.thermostats),
+            failed: new Set(scope.failed),
+            connection: { ...session.connection, allowed: scope.allowed },
+          }
+        : session;
       if (op === 'setLight' || op === 'temperature') {
         if (op === 'setLight')
           await controlLight(current, packet.id, packet.on, signal);
         else
           await controlTemperature(current, packet.id, packet.target, signal);
         job.signal.throwIfAborted();
+        if (scope) scope.controller.signal.throwIfAborted();
+        session.lights = current.lights;
+        session.thermostats = current.thermostats;
+        if (op === 'setLight') {
+          grants.forgetFailures([packet.id]);
+          session.failed.delete(packet.id);
+        }
         revision++;
-        return snapshot();
+        return snapshot(scope, current.applied);
       }
       const ids = op === 'retry' ? [...current.failed] : packet.ids;
       if (op === 'retry' && !ids.length)
@@ -617,10 +659,17 @@ function createLights({ requireReview = false } = {}) {
       );
       job.signal.throwIfAborted();
       revision++;
-      current.failed = failed;
-      current.lights = lights;
-      current.applied = requested - failed.size;
-      return snapshot();
+      if (scope) scope.controller.signal.throwIfAborted();
+      // A later lamp decision supersedes earlier retry intents everywhere.
+      grants.forgetFailures(ids);
+      for (const id of ids) session.failed.delete(id);
+      if (scope) scope.failed = failed;
+      else {
+        session.failed = failed;
+        session.applied = requested - failed.size;
+      }
+      session.lights = lights;
+      return snapshot(scope, requested - failed.size);
     } catch (error) {
       if (job.signal.aborted)
         throw new Notice('Home Assistant disconnected.', 'DISCONNECTED');
@@ -630,7 +679,16 @@ function createLights({ requireReview = false } = {}) {
       if (active === job) active = undefined;
     }
   }
-  return { run };
+  return {
+    run,
+    appliances: {
+      share,
+      revoke: grants.revoke,
+      clear: grants.clear,
+      lookup: grants.lookup,
+      summary: grants.summary,
+    },
+  };
 }
 
 module.exports = { createLights };

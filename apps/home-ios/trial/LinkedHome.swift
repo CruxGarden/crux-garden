@@ -80,6 +80,7 @@ private struct Link: Codable {
       case 400 where path == "/api/agenda":
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
           ?? CalendarIssue(error: "Check the schedule and try again.")
+      case 400 where path == "/api/lights": throw SmartHomeIssue.stale
       case 403: throw LinkError.access
       case 409: throw LinkError.conflict
       default: throw LinkError.rejected
@@ -203,7 +204,11 @@ struct LinkedHome: View {
   private var active: Color { style.color(\.action) }
   private var ink: Color { mode == 1 && browsing && interruption == nil ? Color.white : style.color(\.ink) }
   @State private var searching = false
-  @State private var calendarOpen = false
+  private enum Household: String, Identifiable {
+    case calendar, appliances
+    var id: String { rawValue }
+  }
+  @State private var household: Household?
   private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
   private var route: String {
     if let interruption { return interruption == .offline ? "offline" : "revoked" }
@@ -638,7 +643,7 @@ struct LinkedHome: View {
       notice = "Couldn’t remove this pairing. Unlock the phone and try again."
       return
     }
-    calendarOpen = false
+    household = nil
     link = nil
     data = nil
     notice = ""
@@ -710,13 +715,14 @@ struct LinkedHome: View {
       if busy { ProgressView() }
       if interruption == nil && link != nil && browsing {
         Button {
-          calendarOpen = true
+          household = .calendar
         } label: {
           Image(systemName: "calendar").frame(width: 44, height: 44).background(glass, in: Circle())
         }
         .foregroundStyle(style.color(\.ink)).accessibilityLabel("Calendar").buttonStyle(.plain)
         .disabled(busy)
         Menu {
+          Button("Smart Home", systemImage: "house") { household = .appliances }
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: $mood) {
               ForEach(["dawn", "day", "twilight", "night", "midnight"], id: \.self) { key in
@@ -790,15 +796,24 @@ struct LinkedHome: View {
       style.color(\.ink)
     ).buttonStyle(PlasmaButton(style: style))
       .interactiveDismissDisabled(!op.isEmpty || busy)
-      .sheet(isPresented: $calendarOpen) {
+      .sheet(item: $household) { area in
         if let link, interruption == nil {
-          PairedCalendar(style: style) { packet in
-            do { return try await link.call("/api/agenda", body: packet) }
-            catch LinkError.access { return nil } // Separate owner grant. Keep Files paired.
+          // Each area has its own grant. A denial here never unpairs Files.
+          switch area {
+          case .calendar:
+            PairedCalendar(style: style) { packet in
+              do { return try await link.call("/api/agenda", body: packet) }
+              catch LinkError.access { return nil }
+            }
+          case .appliances:
+            PairedSmartHome(style: style) { packet in
+              do { return try await link.call("/api/lights", body: packet) }
+              catch LinkError.access { return nil }
+            }
           }
         }
       }
-      .onChange(of: link?.token) { calendarOpen = false }
+      .onChange(of: link?.token) { household = nil }
       .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
   }
 }

@@ -438,3 +438,328 @@ test('Home Assistant tokens and permitted lights remain separate in native and b
     for (const token of [local, browser]) assert.ok(!bytes.includes(token));
   }
 });
+
+async function sharedHome(t) {
+  const owner = await fixture(t);
+  const { web, dir } = owner;
+  const paired = await pairPhone(web, false);
+  const second = await pairPhone(web);
+  const devices = (await web('devices')).devices;
+  const rows = [
+    {
+      entity_id: 'light.study',
+      state: 'off',
+      attributes: { friendly_name: 'Study' },
+    },
+    {
+      entity_id: 'light.table',
+      state: 'off',
+      attributes: { friendly_name: 'Table' },
+    },
+    {
+      entity_id: 'light.private',
+      state: 'off',
+      attributes: { friendly_name: 'Nursery' },
+    },
+    {
+      entity_id: 'climate.hall',
+      state: 'heat',
+      attributes: {
+        friendly_name: 'Hall',
+        temperature: 68,
+        current_temperature: 66,
+        temperature_unit: '°F',
+        min_temp: 55,
+        max_temp: 80,
+        target_temp_step: 1,
+        supported_features: 1,
+      },
+    },
+  ];
+  const secret = randomBytes(28).toString('hex');
+  const writes = [],
+    ignore = new Set();
+  let beforeRead;
+  const server = http.createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer ' + secret)
+      return res.writeHead(401).end();
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const packet = JSON.parse(body);
+      writes.push(packet);
+      const row = rows.find((r) => r.entity_id === packet.entity_id);
+      if (!ignore.has(packet.entity_id)) {
+        if (req.url.endsWith('set_temperature'))
+          row.attributes.temperature = packet.temperature;
+        else row.state = req.url.endsWith('turn_off') ? 'off' : 'on';
+      }
+      return res.end('[]');
+    }
+    if (beforeRead) {
+      const callback = beforeRead;
+      beforeRead = undefined;
+      await callback();
+    }
+    res.end(
+      JSON.stringify(
+        req.url === '/api/states'
+          ? rows
+          : rows.find((row) => req.url === '/api/states/' + row.entity_id),
+      ),
+    );
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const inspect = () =>
+    web('lights', {
+      op: 'inspect',
+      token: secret,
+      endpoint: 'http://127.0.0.1:' + server.address().port,
+    });
+  await inspect();
+  async function share(ids, index = 0) {
+    const { revision } = await web('lights', status);
+    const result = await web('devices', {
+      op: 'appliances',
+      id: devices[index].id,
+      ids,
+      revision,
+    });
+    assert.ok(
+      !fs
+        .readFileSync(join(dir, 'paired-devices.json'), 'utf8')
+        .includes('appliances'),
+    );
+    return result.devices[index].appliances;
+  }
+  const call = (packet = status, phone = paired) =>
+    phone.call('/api/lights', phone.token, packet);
+  async function ok(packet, phone) {
+    const response = await call(packet, phone);
+    assert.equal(response.status, 200, response.body);
+    for (const forbidden of [secret, 'Nursery', 'light.private', '127.0.0.1'])
+      assert.ok(!response.body.includes(forbidden));
+    return JSON.parse(response.body);
+  }
+  return {
+    ...owner,
+    devices,
+    paired,
+    second,
+    call,
+    ok,
+    share,
+    inspect,
+    rows,
+    writes,
+    ignore,
+    interrupt: (fn) => {
+      beforeRead = fn;
+    },
+  };
+}
+
+test('selected controls require their own live approval and do not grant management rights', async (t) => {
+  const {
+    paired,
+    second,
+    call,
+    ok,
+    web,
+    request,
+    devices,
+    share,
+    writes,
+    inspect,
+    restart,
+  } = await sharedHome(t);
+  const denied = { status: 403, body: '' };
+  const id = devices[0].id;
+  const light = 'light.study',
+    zone = 'climate.hall';
+  const grant = {
+    op: 'appliances',
+    id,
+    ids: [light],
+    revision: (await web('lights', status)).revision,
+  };
+  await web('devices', { op: 'calendar', id, enabled: true });
+  assert.deepEqual(await call(), denied);
+  assert.deepEqual(
+    await paired.call('/api/devices', paired.token, grant),
+    denied,
+  );
+  for (const bad of [
+    { id: 'unknown' },
+    { revision: -1 },
+    { ids: ['light.absent'] },
+    { ids: [light, light] },
+    { ids: null },
+  ])
+    assert.equal((await request('devices', { ...grant, ...bad })).status, 400);
+  assert.deepEqual(await call(), denied);
+  const approval = await share([light, zone]);
+  const initial = await ok({ op: 'refresh' });
+  const revision = initial.revision;
+  assert.equal(typeof revision, 'string');
+  assert.equal((await ok()).revision, revision);
+  assert.deepEqual(
+    initial.lights.map((row) => row.id),
+    [light],
+  );
+  assert.deepEqual(
+    initial.thermostats.map((row) => row.id),
+    [zone],
+  );
+  assert.equal(initial.until, approval.until);
+  assert.deepEqual(await call(status, second), denied);
+  for (const packet of [
+    { op: 'disconnect' },
+    { op: 'inspect' },
+    { op: 'setLight', id: 'light.private', on: true },
+    { op: 'evening', ids: [light, 'light.table'] },
+    { op: 'temperature', id: 'climate.hidden', target: 70 },
+  ])
+    assert.deepEqual(await call({ ...packet, revision }), denied);
+  assert.deepEqual(writes, []);
+  assert.equal(
+    (await ok({ op: 'setLight', revision, id: light, on: true })).applied,
+    1,
+  );
+  const temperature = { op: 'temperature', revision, id: zone, target: 70 };
+  assert.equal((await call(temperature)).status, 400);
+  const fresh = (await ok()).revision;
+  const set = await ok({ ...temperature, revision: fresh });
+  assert.equal(set.thermostats[0].target, 70);
+  assert.equal((await web('lights', status)).thermostats[0].target, 70);
+  assert.deepEqual(writes, [
+    { entity_id: light },
+    { entity_id: zone, temperature: 70 },
+  ]);
+  await share([]);
+  assert.deepEqual(await call(), denied);
+  assert.equal(
+    (await paired.call('/api/agenda', paired.token, list)).status,
+    200,
+  );
+  await share([zone]);
+  assert.equal(
+    (await call({ ...temperature, revision: set.revision })).status,
+    400,
+  );
+  await inspect();
+  assert.deepEqual(await call(), denied);
+  await share([zone]);
+  await web('lights', { op: 'disconnect' });
+  assert.deepEqual(await call(), denied);
+  await inspect();
+  await share([zone]);
+  await restart();
+  await inspect();
+  assert.deepEqual(await call(), denied);
+  await share([zone]);
+  await web('devices', { op: 'revoke', id });
+  assert.deepEqual(await call(), denied);
+  assert.equal(writes.length, 2);
+});
+
+test('revocation while Home rechecks a thermostat prevents the pending write and response', async (t) => {
+  const { share, ok, call, interrupt, writes } = await sharedHome(t);
+  const id = 'climate.hall';
+  await share([id]);
+  const { revision } = await ok();
+  let revoke;
+  interrupt(() => (revoke = share([])));
+  assert.deepEqual(
+    await call({ op: 'temperature', id, target: 70, revision }),
+    { status: 403, body: '' },
+  );
+  assert.ok(revoke);
+  await revoke;
+  assert.deepEqual(writes, []);
+  assert.deepEqual(await call(), { status: 403, body: '' });
+});
+
+test('Evening retry belongs to the requesting client and a later switch cancels its intent', async (t) => {
+  const { web, second, share, ok, call, writes, ignore } = await sharedHome(t);
+  const a = 'light.study',
+    b = 'light.table';
+  await share([a, b]);
+  await share([a, b], 1);
+  ignore.add(b);
+  const first = await ok({
+    op: 'evening',
+    ids: [a, b],
+    revision: (await ok()).revision,
+  });
+  assert.deepEqual(first.failedIds, [b]);
+  assert.deepEqual((await ok(status, second)).failedIds, []);
+  assert.deepEqual((await web('lights', status)).failedIds, []);
+  ignore.clear();
+  const retry = await ok({ op: 'retry', revision: first.revision });
+  assert.deepEqual(retry.failedIds, []);
+  assert.deepEqual(
+    writes.map((w) => w.entity_id),
+    [a, b, b],
+  );
+  await ok({ op: 'setLight', id: b, on: false, revision: retry.revision });
+  ignore.add(b);
+  const again = await ok({
+    op: 'evening',
+    ids: [b],
+    revision: (await ok()).revision,
+  });
+  assert.deepEqual(again.failedIds, [b]);
+  ignore.clear();
+  await ok(
+    {
+      op: 'setLight',
+      id: b,
+      on: false,
+      revision: (await ok(status, second)).revision,
+    },
+    second,
+  );
+  const count = writes.length;
+  const original = await ok();
+  assert.deepEqual(original.failedIds, []);
+  assert.equal(
+    (await call({ op: 'retry', revision: original.revision })).status,
+    400,
+  );
+  assert.equal(writes.length, count);
+  assert.equal(original.lights.find((l) => l.id === b).state, 'off');
+});
+
+test('one-hour appliance permissions expire and cannot be extended by a poll', () => {
+  let now = 100;
+  const grants = require('./appliance-grants.cjs').applianceGrants({
+    now: () => now,
+  });
+  const lights = new Map(
+    Array.from({ length: 17 }, (_, i) => ['light.' + i, { state: 'on' }]),
+  );
+  const session = { lights, thermostats: new Map() };
+  assert.throws(() => grants.share('one', [...lights.keys()], session));
+  lights.set('light.unavailable', { state: 'unavailable' });
+  session.thermostats.set('climate.readonly', { adjustable: false });
+  for (const id of ['light.unavailable', 'climate.readonly'])
+    assert.throws(() => grants.share('one', ['light.0', id], session));
+  grants.share('one', ['light.0'], session);
+  const old = grants.lookup('one');
+  now += 3599999;
+  assert.ok(old.allowed());
+  assert.equal(old.until, 3600100);
+  now++;
+  assert.equal(old.allowed(), false);
+  assert.equal(old.controller.signal.aborted, true);
+  assert.deepEqual(grants.summary('one'), {});
+  grants.share('one', ['light.0'], session);
+  assert.equal(old.allowed(), false);
+  grants.clear();
+});

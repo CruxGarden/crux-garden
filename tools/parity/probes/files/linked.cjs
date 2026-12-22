@@ -11,6 +11,62 @@ async function main() {
   const launch = () =>
     startHome(process.argv[2], process.argv[3], { loopbackPairing: true });
   let home = await launch();
+  const rows = [
+    {
+      entity_id: 'light.study',
+      state: 'off',
+      attributes: { friendly_name: 'Study' },
+    },
+    {
+      entity_id: 'climate.hall',
+      state: 'heat',
+      attributes: {
+        friendly_name: 'Hall',
+        temperature_unit: '°F',
+        temperature: 68,
+        current_temperature: 66,
+        min_temp: 55,
+        max_temp: 80,
+        target_temp_step: 1,
+        supported_features: 1,
+      },
+    },
+    {
+      entity_id: 'light.private',
+      state: 'off',
+      attributes: { friendly_name: 'Private' },
+    },
+  ];
+  const writes = [];
+  const appliances = createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer fixture-only')
+      return res.writeHead(401).end();
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const packet = JSON.parse(body);
+      writes.push([req.url, packet]);
+      if (
+        req.url === '/api/services/light/turn_on' &&
+        packet.entity_id === rows[0].entity_id
+      )
+        rows[0].state = 'on';
+      if (
+        req.url === '/api/services/climate/set_temperature' &&
+        packet.entity_id === rows[1].entity_id
+      )
+        rows[1].attributes.temperature = packet.temperature;
+      return res.end('[]');
+    }
+    res.end(
+      JSON.stringify(
+        req.url === '/api/states'
+          ? rows
+          : rows.find((row) => req.url === '/api/states/' + row.entity_id),
+      ),
+    );
+  });
   const control = createServer({ requestTimeout: 10000, headersTimeout: 5000 });
   try {
     async function api(path, body) {
@@ -170,6 +226,46 @@ async function main() {
         },
       ],
       [
+        'appliances',
+        async () => {
+          await new Promise((resolve, reject) =>
+            appliances.once('error', reject).listen(0, '127.0.0.1', resolve),
+          );
+          const { revision } = await api('lights', {
+            op: 'inspect',
+            token: 'fixture-only',
+            endpoint: 'http://127.0.0.1:' + appliances.address().port,
+          });
+          const {
+            devices: [phone],
+          } = await api('devices');
+          assert.ok(!phone.calendar && !phone.appliances);
+          await api('devices', {
+            op: 'appliances',
+            id: phone.id,
+            ids: ['light.study', 'climate.hall'],
+            revision,
+          });
+        },
+      ],
+      [
+        'unplug',
+        async () => {
+          assert.deepEqual(writes, [
+            ['/api/services/light/turn_on', { entity_id: 'light.study' }],
+            [
+              '/api/services/climate/set_temperature',
+              { entity_id: 'climate.hall', temperature: 70 },
+            ],
+          ]);
+          const {
+            devices: [phone],
+          } = await api('devices');
+          assert.ok(phone.appliances);
+          await api('devices', { op: 'appliances', id: phone.id, ids: [] });
+        },
+      ],
+      [
         'pause',
         async () => {
           await home.close();
@@ -252,6 +348,8 @@ async function main() {
       throw Error('Trial interrupted');
     }
   } finally {
+    appliances.close();
+    appliances.closeAllConnections();
     control.close();
     control.closeAllConnections();
     await home?.close();

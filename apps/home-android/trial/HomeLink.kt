@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.*
 import org.json.JSONObject
 
-/** A phone receives a single library grant. Each request is pinned before any token is sent. */
+/** Requests are pinned before sending the device token. Home checks the grant for each route. */
 class HomeLink(private val address:String, private val pin:String, private val token:String, val edit:Boolean, val manage:Boolean=false) {
     companion object {
         private const val alias="garden.crux.paired"
@@ -81,7 +81,10 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 conn.requestMethod="POST"
                 conn.doOutput=true
                 conn.setRequestProperty("Content-Type","application/json")
-                conn.outputStream.use{it.write(body.toString().toByteArray())}
+                val bytes=body.toString().toByteArray()
+                // Stream appliance requests once. A buffered POST can be retried after a lost response.
+                if(path=="/api/lights")conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use{it.write(bytes)}
             }
             if(conn.responseCode!=200)throw Failure(conn.responseCode)
             return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})

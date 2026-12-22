@@ -33,7 +33,7 @@ npm run --silent parity -- check --feature household --target desktop --level lo
 npm run --silent parity -- check --feature household --target web --level ui --strict
 ```
 
-The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. These remain separate from the automated Parity matrix.
+The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). The five checks cover schedule history, observed controls, speech review, Calendar access and appliance sharing. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. These remain separate from the automated Parity matrix.
 
 ## Open the dashboard
 
@@ -432,6 +432,8 @@ that key, codes, build output and diagnostic logs private. The control
 server is absent from the app.
 
 Before testing Files recovery, open Calendar with Files alone. Expect a refusal. Grant Calendar from the fixture, complete Water herbs and create then cancel a reminder. Check history. Revoke Calendar with the history visible and refresh. The entries and controls must disappear. Files must remain usable.
+
+Then open Smart Home and confirm refusal. The loopback owner shares only Study and Hall. Switch Study on and set Hall from 68°F to 70°F. Confirm the readings. The fixture rejects any extra writes or changes to the private lamp. Stop sharing, check that the controls disappear and continue the Files recovery test. Use only the disposable Home profile and simulated appliances.
 
 1. Background the phone with an unsaved Note, return and confirm the
    draft survives in the same process. Complete the conflict and tag checks.
