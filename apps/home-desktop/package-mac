@@ -37,13 +37,7 @@ for extra in "$app/Contents/PlugIns/multimedia/libffmpegmediaplugin.dylib" \
   "$app/Contents/Frameworks/"{libavcodec,libavdevice,libavfilter,libavformat,libavutil,libpostproc,libswresample,libswscale}.*.dylib; do
   if [[ -e "$extra" ]]; then mv "$extra" "$out/excluded/"; fi
 done
-mkdir "$out/Gyro.iconset"
-magick -size 1024x1024 xc:none -fill '#071b17' -draw 'roundrectangle 48,48 976,976 205,205' \
-  \( "$build/scene/mark.png" -resize 732x732 \) -gravity center -compose over -composite "$out/icon.png"
-for n in 16 32 128 256 512; do
-  magick "$out/icon.png" -resize "${n}x${n}" "$out/Gyro.iconset/icon_${n}x${n}.png"
-  magick "$out/icon.png" -resize "$((2*n))x$((2*n))" "$out/Gyro.iconset/icon_${n}x${n}@2x.png"
-done
+xcrun swift "$root/apps/home-desktop/mac-icon.swift" "$build/scene/mark.png" "$out/Gyro.iconset"
 iconutil -c icns -o "$resources/Gyro.icns" "$out/Gyro.iconset"
 plutil -replace NSLocalNetworkUsageDescription -string "Connect your paired personal devices to your local Crux Garden library." "$app/Contents/Info.plist"
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"

@@ -14,13 +14,22 @@ TARGETS = {
 }
 
 
+def package_targets(channel):
+    # Exercise the newer Apple silicon runner without changing the signing host.
+    if channel == "preview":
+        return TARGETS
+    if channel == "internal":
+        return {("macos-26" if host == "macos-15" else host): package
+                for host, package in TARGETS.items()}
+    raise ValueError("Invalid channel")
+
+
 def package_runners(channel):
     # The Intel DMG gets its own runner, never an entry in the update manifest.
+    hosts = list(package_targets(channel))
     if channel == "internal":
-        return [*TARGETS, "macos-15-intel"]
-    if channel == "preview":
-        return list(TARGETS)
-    raise ValueError("Invalid channel")
+        hosts.append("macos-15-intel")
+    return hosts
 
 
 def digest(path):
@@ -59,11 +68,10 @@ def include_qt(folder, output, platform, version):
 def assemble(inputs, output, revision, version, channel):
     if not re.fullmatch("[0-9a-f]{40}", revision) or not re.fullmatch(r"0\.1\.[1-9]\d*", version):
         raise ValueError("Invalid release identity")
-    if channel not in ("internal", "preview"):
-        raise ValueError("Invalid channel")
+    targets = package_targets(channel)
     output.mkdir()
     packages, qt = {}, {}
-    for runner, (target, ext) in TARGETS.items():
+    for runner, (target, ext) in targets.items():
         folder = inputs / f"Home-preview-{runner}"
         package, = folder.glob(f"*.{ext}")
         if package.is_symlink() or not package.stat().st_size:

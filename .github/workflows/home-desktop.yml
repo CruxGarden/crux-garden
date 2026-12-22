@@ -103,14 +103,14 @@ jobs:
         run: |
           # Exercise the real Darwin directory exchange, including process death.
           python3 -B -m unittest discover -s apps/home-desktop -p test_mac_recovery.py
-          command -v magick || brew install imagemagick
           python3 -m venv sdk
           sdk/bin/pip install aqtinstall==3.3.0
           sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
           case "$MAC_HOST" in
-            macos-15) arch=arm64; node_arch=arm64 ;;
+            macos-15) test "$HOME_CHANNEL" = preview; arch=arm64; node_arch=arm64 ;;
+            macos-26) test "$HOME_CHANNEL" = internal; arch=arm64; node_arch=arm64 ;;
             macos-15-intel) test "$HOME_CHANNEL" = internal; arch=x86_64; node_arch=x64 ;;
             *) exit 1 ;;
           esac

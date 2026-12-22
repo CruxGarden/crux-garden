@@ -39,7 +39,7 @@ The offline tests use signed [alpha.7](https://github.com/CruxGarden/crux-garden
 
 Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
 
-On Mac use Homebrew openssl@3, zstd and ImageMagick. Configure with `-DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DOPENSSL_USE_STATIC_LIBS=TRUE` and make Qt's bin directory available. Run `apps/os-installer/package-mac "$out/installer" "$out/dmg"` for local testing. To use a temporary Developer ID keychain instead, pass `--installer`, the certificate path, the build folder and a new output folder to [with-developer-id](../home-desktop/with-developer-id). Supply the password through MAC_CERT_PASSWORD. Pass --screenshot to the app from an empty scratch folder to save Installer.png after signature verification. Add --verify-local to exercise an existing, correctly named x86 ISO in that folder.
+On Mac use Xcode tools and Homebrew openssl@3 and zstd. Configure with `-DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DOPENSSL_USE_STATIC_LIBS=TRUE` and make Qt's bin directory available. Run `apps/os-installer/package-mac "$out/installer" "$out/dmg"` for local testing. To use a temporary Developer ID keychain instead, pass `--installer`, the certificate path, the build folder and a new output folder to [with-developer-id](../home-desktop/with-developer-id). Supply the password through MAC_CERT_PASSWORD. Pass --screenshot to the app from an empty scratch folder to save Installer.png after signature verification. Add --verify-local to exercise an existing, correctly named x86 ISO in that folder.
 
 ## Windows setup checks
 
