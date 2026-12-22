@@ -26,6 +26,26 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
 - On the device, **Wi-Fi** opens network setup. **Play demo** uses sample content and is hidden when motion is paused or reduced.
 
+## Smart Home
+
+Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local browser. Use a Home Assistant server you trust.
+
+1. Enter its local address with scheme and port, such as `https://192.168.1.10:8123`. Use a numeric private address or localhost. Prefer HTTPS with a trusted certificate. HTTP carries the token in clear text.
+2. Enter a Home Assistant access token in the password field and select **Check lights and thermostats**. Keep tokens out of chat. Each client holds its own connection in the Home service until **Disconnect** or Home shuts down. Closing a browser tab alone leaves the browser connection available to the same Home profile.
+3. Use each light's switch or select up to 16 lamps and run **Evening**. Compatible lamps use 35% brightness and warm white. Home checks the resulting states. **Retry failed lights** targets just those that failed the scene. **Refresh** checks for changes.
+4. For a thermostat, compare the measured temperature with its target. In Qt use **−** or **+**, then **Set**. On the web enter a target, then select **Set**. Only single-target heating or cooling is supported. The thermostat must report usable limits. Home checks the temperature unit and re-reads the result. A verified target means the thermostat accepted the setting. The room can take time to reach it.
+
+**Through Gyro.** In the Qt conversation, type or use system dictation in **Message Gyro**, then send “Gyro, set the temperature to 70 degrees”. A named request such as “Set the Hall thermostat to 21°C” also works. Review the device and unit and press **Set** for the intended thermostat. An unspecified unit uses the displayed device scale. A mismatched explicit scale or invalid target blocks the change. Back cancels. Home interprets the request locally even with AI off. There is no always-listening wake word. The demo microphone is a visual preview.
+
+## Calendar
+
+Use **Apps → Calendar → New** or **Calendar → New reminder, task or event** in the local browser. Enter a title and local date and time. Select a reminder, task or event. Choose once, daily or weekly, optionally restricted to weekdays or weekends. Select what to do after downtime before saving.
+
+- **Show latest** brings forward one missed occurrence. **Skip** skips an occurrence more than one minute late. **Snooze** defers it by ten minutes while preserving the original cadence.
+- Home checks for due items while the UI is running. The count appears on Home or the browser Calendar control. Use **Complete** for tasks, **Dismiss** for a due reminder or event, or cancel a series. **Activity** shows the latest state of each retained occurrence.
+- The local profile stores up to 256 active schedules and 200 recent occurrences. Schedules survive restart. Delivery is in the app. No background push, arbitrary scripts or unattended device changes are enabled.
+- The Qt and local browser clients share this profile. Pairing a phone for Files alone grants neither schedule nor smart device access.
+
 ## One Home installation
 
 The upper left shows where you are. **Library › Observatory** becomes **Observatory › First light** when you open that note. Select the left name to go up one level. Select the frosted name or press **Alt+Down** to jump to Home, Library, Apps or a Garden higher in the path. Back and Forward retrace visits independently of the current path. If your mouse has Back and Forward buttons, use them to follow the same history as the keyboard. Back closes an open Files filter first. During the idle animation the first press only wakes Home. Modified clicks and presses while dragging keep their usual behavior.

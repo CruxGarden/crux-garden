@@ -31,6 +31,7 @@ Item {
     property string idleNotice:""
     onInGyroChanged:if (!inGyro) {
         wiki.close()
+        temperatureHelp.close()
         saved.close()
         if (settingUpLocal) sheet.close()
         if (operation==="proposeAction") discardRequest()
@@ -64,7 +65,7 @@ Item {
     readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
-    readonly property bool choosing: wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
+    readonly property bool choosing: temperatureHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
     readonly property bool streaming: busy && operation==="send"
     readonly property bool disabledByHost: host.args.includes("--ai-off")
     property string question: ""
@@ -1049,6 +1050,37 @@ Item {
                     KeyNavigation.left:decline
                     onClicked:review.planning ? review.suggest() : chat.request({op:"confirmAction",token:review.item.token,confirm:true})
                 }
+            }
+        }
+    }
+    // A manual request stays local even with AI off. Household owns the
+    // connected devices and requires confirmation before any change.
+    signal requestTemperature(real target, string unit, string name)
+    function offerTemperature(line) {
+        const request=GyroRequests.temperature(line)
+        if (!request) return false
+        if (request.invalid) temperatureHelp.open()
+        else requestTemperature(request.target,request.unit,request.name)
+        return true
+    }
+    C.Popup {
+        id:temperatureHelp; objectName:"gyroTemperatureHelp"
+        parent:chat.parent
+        width:Math.min(parent.width-24,440)
+        x:(parent.width-width)/2; y:(parent.height-height)/2
+        padding:22; modal:true; focus:true
+        enter:RouteTransition { entering:true }
+        exit:RouteTransition { entering:false }
+        background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        onOpened:temperatureBack.forceActiveFocus(Qt.TabFocusReason)
+        contentItem:Column {
+            spacing:16
+            Note { text:"Try “Set the temperature to 70 degrees” or “Set the bedroom thermostat to 21°C”. You’ll review the change first." }
+            Choice {
+                id:temperatureBack
+                width:parent.width; text:"Back to Gyro"
+                Keys.onBackPressed:temperatureHelp.close()
+                onClicked:temperatureHelp.close()
             }
         }
     }

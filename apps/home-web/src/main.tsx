@@ -1,3 +1,4 @@
+import { Household } from "./Household";
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
 import { Plasma, type Light } from './Plasma';
@@ -320,6 +321,7 @@ function App() {
       <header>
         <span>Crux Garden</span>
         <LightingPicker mode={mode} onChange={setMode} />
+        {garden && <Household token={key} />}
         {garden && <Connections token={key} />}
       </header>
       {dropStatus && (

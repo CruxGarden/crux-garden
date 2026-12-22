@@ -1,0 +1,263 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join, resolve } = require('node:path');
+const { createAgenda } = require('./agenda.cjs');
+
+const friday = new Date(2026, 0, 2, 9).getTime();
+const minute = 60_000;
+const reminder = {
+  op: 'add',
+  kind: 'reminder',
+  title: 'Water the ferns',
+  at: friday,
+};
+const list = { op: 'list' },
+  tick = { op: 'tick' };
+
+function fixture() {
+  const rows = new Map();
+  let stamp = friday - minute,
+    writes = 0,
+    fail = false;
+  const db = {
+    async get(sql, [key]) {
+      await new Promise((resolve) => setImmediate(resolve));
+      return rows.has(key) ? { value: rows.get(key) } : undefined;
+    },
+    async putSetting(key, value) {
+      if (fail) throw Error('Disk full');
+      writes++;
+      rows.set(key, value);
+    },
+  };
+  const open = (profile = 'home') =>
+    createAgenda({ db, profile, now: () => stamp }).run;
+  return {
+    open,
+    run: open(),
+    rows,
+    writes: () => writes,
+    at: (time) => (stamp = time),
+    fail: (value) => (fail = value),
+  };
+}
+
+test('real local API persists the schedule and a single due receipt across restarts', async (t) => {
+  const { LocalGraphRuntime } = require(
+    resolve(process.env.FILES_API || '../api/build/local-runtime'),
+  );
+  const dir = fs.mkdtempSync(join(tmpdir(), 'agenda-'));
+  let db;
+  t.after(async () => {
+    await db?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  async function open(time) {
+    await db?.close();
+    db = db
+      ? await LocalGraphRuntime.open(join(dir, 'files.db'))
+      : await LocalGraphRuntime.create(join(dir, 'files.db'));
+    await db.enterLocalGarden();
+    return createAgenda({ db, profile: 'owner', now: () => time }).run;
+  }
+  const initial = await open(friday - minute);
+  const {
+    items: [item],
+  } = await initial(reminder);
+  assert.equal(item.due, false);
+  const due = await (await open(friday))(tick);
+  assert.equal(due.due[0].id, item.id);
+  assert.equal(due.history.length, 1);
+  const reopened = await open(friday + minute);
+  assert.deepEqual(await reopened(list), due);
+  const response = await reopened({ op: 'dismiss', id: item.id });
+  assert.deepEqual(response.due, []);
+  assert.equal(response.history.length, 1);
+  assert.equal(response.history[0].state, 'dismissed');
+  assert.deepEqual(await (await open(friday + 2 * minute))(tick), response);
+});
+
+test('polls avoid writes, concurrent actions serialize and data is isolated per Home', async () => {
+  const { run, open, writes, at } = fixture();
+  assert.deepEqual(await run(tick), { items: [], due: [], history: [] });
+  assert.equal(writes(), 0);
+  await Promise.all(
+    ['task', 'reminder', 'event'].map((kind, index) =>
+      run({ ...reminder, kind, at: friday + index * minute }),
+    ),
+  );
+  const { items } = await run(list);
+  assert.deepEqual(
+    items.map((i) => i.kind),
+    ['task', 'reminder', 'event'],
+  );
+  assert.equal(writes(), 3);
+  at(friday + 3 * minute);
+  const results = await Promise.all([run(tick), run(list), run(tick)]);
+  for (const result of results) {
+    assert.equal(result.history.length, 3);
+    assert.equal(result.due.length, 3);
+  }
+  assert.equal(writes(), 4);
+  const other = open('second');
+  assert.deepEqual(await other(list), { items: [], due: [], history: [] });
+  await assert.rejects(other({ op: 'cancel', id: items[0].id }), /changed/);
+  assert.equal(writes(), 4);
+  results[0].items[0].title = 'Not saved';
+  at(friday - 10 * minute);
+  assert.deepEqual(await run(list), results[1]);
+  assert.equal(writes(), 4);
+});
+
+test('snooze survives restart, keeps the original occurrence and cannot advance the next one twice', async () => {
+  const { run, open, at } = fixture();
+  const {
+    items: [{ id, occurrence }],
+  } = await run({
+    ...reminder,
+    kind: 'task',
+    repeat: 'daily',
+    condition: 'weekdays',
+  });
+  const snooze = { op: 'snooze', id, occurrence, at: friday + 5 * minute };
+  await assert.rejects(run(snooze), /due item/);
+  at(friday);
+  await run(tick);
+  await assert.rejects(run({ ...snooze, at: friday }), /future time/);
+  const waiting = await run(snooze);
+  assert.equal(waiting.due.length, 0);
+  assert.equal(waiting.history[0].state, 'snoozed');
+  assert.equal(waiting.items[0].at, snooze.at);
+  const resume = open();
+  at(friday + 4 * minute);
+  assert.deepEqual(await resume(list), waiting);
+  at(snooze.at);
+  const {
+    due: [item],
+    history,
+  } = await resume(tick);
+  assert.equal(item.occurrence, friday);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].state, 'due');
+  const complete = { op: 'complete', id, occurrence };
+  const next = await resume(complete);
+  assert.equal(next.history[0].state, 'completed');
+  assert.equal(next.items[0].at, new Date(2026, 0, 5, 9).getTime());
+  await assert.rejects(resume(complete), /changed/);
+  assert.deepEqual(await resume(tick), next);
+  const cancelled = await resume({ op: 'cancel', id });
+  assert.equal(cancelled.items.length, 0);
+  assert.deepEqual(
+    cancelled.history.map((row) => row.state),
+    ['cancelled', 'completed'],
+  );
+});
+
+test('catch up only the latest eligible day, skip late occurrences, keep already delivered items', async () => {
+  const { run, at } = fixture();
+  const missed = { ...reminder, repeat: 'daily', condition: 'weekends' };
+  const {
+    items: [weekend],
+  } = await run(missed);
+  assert.equal(weekend.at, new Date(2026, 0, 3, 9).getTime());
+  await run({ ...reminder, kind: 'event', repeat: 'weekly', missed: 'skip' });
+  await run({ ...reminder, kind: 'task', missed: 'skip' });
+  at(new Date(2036, 0, 9, 12).getTime());
+  const batch = await run(tick);
+  assert.equal(batch.due.length, 1);
+  assert.equal(batch.due[0].at, new Date(2036, 0, 6, 9).getTime());
+  assert.equal(batch.items[1].at, new Date(2036, 0, 11, 9).getTime());
+  assert.equal(batch.history.filter((r) => r.state === 'skipped').length, 2);
+  at(new Date(2036, 0, 11, 9, 1).getTime());
+  const again = await run(tick);
+  assert.equal(again.due.length, 2);
+  assert.equal(again.due[0].at, batch.due[0].at);
+  assert.equal(again.history.length, 4);
+});
+
+test('local recurrences recover the intended wall clock after daylight saving transitions', async (t) => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = 'America/New_York';
+  const { at, run } = fixture();
+  at(new Date(2026, 2, 7, 2, 30).getTime());
+  const {
+    due: [{ id }],
+  } = await run({
+    ...reminder,
+    at: new Date(2026, 2, 7, 2, 30).getTime(),
+    repeat: 'daily',
+  });
+  const gap = await run({ op: 'dismiss', id });
+  assert.equal(gap.items[0].at, new Date(2026, 2, 8, 3, 30).getTime());
+  at(gap.items[0].at);
+  const next = await run({ op: 'dismiss', id });
+  assert.equal(next.items[0].at, new Date(2026, 2, 9, 2, 30).getTime());
+});
+
+test('declines unsupported actions, invalid times and unusable conditions without changing state', async () => {
+  const { run, writes } = fixture();
+  for (const extra of [
+    { op: 'open' },
+    { op: 'constructor' },
+    { op: '__proto__' },
+    { script: 'run' },
+    { url: 'https://example.com' },
+    { at: -1 },
+    { at: 'today' },
+    { at: 1.5 },
+    { at: NaN },
+    { title: '  ' },
+    { title: 'a'.repeat(161) },
+    { title: 'x\ny' },
+    { kind: 'command' },
+    { condition: 'rain' },
+    { missed: 'all' },
+    { repeat: 'hourly' },
+    { condition: 'weekends' },
+    { repeat: 'weekly', condition: 'weekends' },
+  ])
+    await assert.rejects(
+      run({ ...reminder, ...extra }),
+      (e) => e.safeMessage === e.message,
+    );
+  assert.equal(writes(), 0);
+});
+
+test('a failed write never acknowledges a reminder and corrupt settings are not replaced', async () => {
+  const { run, at, fail, rows, writes } = fixture();
+  const {
+    items: [{ id }],
+  } = await run(reminder);
+  at(friday);
+  fail(true);
+  await assert.rejects(run({ op: 'complete', id }), /Disk full/);
+  fail(false);
+  const live = await run(list);
+  assert.equal(live.due[0].id, id);
+  assert.equal(live.history[0].state, 'due');
+  const [key] = rows.keys();
+  rows.set(key, JSON.stringify({ profile: 'other', items: [], history: [] }));
+  await assert.rejects(run(reminder), /could not be read/);
+  assert.equal(writes(), 2);
+});
+
+test('bounded history does not remove older pending reminders', async () => {
+  const { run, at } = fixture();
+  at(friday);
+  for (let i = 0; i < 256; i++) await run(reminder);
+  await assert.rejects(run(reminder), /Finish or cancel/);
+  const state = await run(tick);
+  assert.equal(state.history.length, 200);
+  assert.equal(state.due.length, 256);
+  const first = state.items[0].id;
+  const updated = await run({ op: 'dismiss', id: first });
+  assert.equal(updated.history[0].id, first);
+  assert.equal(updated.history.length, 200);
+  assert.equal(updated.items.length, 255);
+});

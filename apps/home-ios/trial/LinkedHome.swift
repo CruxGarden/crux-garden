@@ -183,12 +183,6 @@ private struct Saved: Decodable {
   let focus: String?
 }
 
-// Keep identifiers and viewport state, never a cached page or write revision.
-private struct Visit: Equatable {
-  let id, query, lastFile: String
-  let page, mode, group: Int
-}
-
 private struct PlasmaButton: ButtonStyle {
   let style: LightingStyle
   func makeBody(configuration: Configuration) -> some View {
@@ -227,7 +221,7 @@ struct LinkedHome: View {
   @State private var notice = ""
   private enum Connection { case offline, revoked }
   @State private var interruption: Connection?
-  @State private var retryVisit: Visit?
+  @State private var retryVisit: HomeVisit?
   @State private var graphStart = 0
   @State private var term = ""
   @State private var query = ""
@@ -235,23 +229,19 @@ struct LinkedHome: View {
   @State private var bin: Bin?
   @State private var confirming = false
   @State private var lastFile = ""
-  @State private var trail: [Visit] = []
-  private var location: Visit? {
+  @State private var history = HomeHistory()
+  private var location: HomeVisit? {
     guard let data else { return nil }
-    return Visit(
+    return HomeVisit(
       id: data.focus, query: query, lastFile: lastFile, page: data.shelf?.start ?? 0, mode: mode,
       group: graphStart)
   }
-  private func remember(_ visit: Visit?) {
-    guard let visit, visit != location, trail.last != visit else { return }
-    trail = Array(trail.suffix(49)) + [visit]
-  }
-  private func back() {
-    guard let target = trail.last, let link else { return }
+  private func revisit(forward: Bool) {
+    guard let target = forward ? history.forward : history.back, let previous = location, let link else { return }
     perform {
       try await read(link, target.id, target.page, target.query, target.mode, target.group)
       if target.mode != 0 { lastFile = target.lastFile }
-      trail.removeLast()
+      if let current = location { history.arrived(from: previous, at: current, forward: forward) }
     }
   }
 
@@ -267,7 +257,12 @@ struct LinkedHome: View {
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
-            trail.removeAll()
+            history = HomeHistory()
+            graphStart = 0
+            lastFile = ""
+            term = ""
+            query = ""
+            searching = false
             retryVisit = nil
           } else if let location {
             retryVisit = location
@@ -313,7 +308,7 @@ struct LinkedHome: View {
     let previous = location
     perform {
       try await read(link, id, start, filter, view, group)
-      if follow { remember(previous) }
+      if follow { history.follow(from: previous, to: location) }
     }
   }
   private func folders(_ item: Shelf.Row, _ id: String, _ start: Int = 0) {
@@ -347,7 +342,7 @@ struct LinkedHome: View {
       data = nil
       let created = action == "create" || action == "folder"
       try await read(link, created ? saved.focus ?? id : action == "trash" ? parent ?? "" : id)
-      if created { remember(previous) }
+      if created { history.follow(from: previous, to: location) }
     }
   }
   @ViewBuilder private func editor(_ item: Shelf.Row, _ revision: String) -> some View {
@@ -643,7 +638,7 @@ struct LinkedHome: View {
     data = nil
     notice = ""
     code = ""
-    trail.removeAll()
+    history = HomeHistory()
     graphStart = 0
     lastFile = ""
     term = ""
@@ -694,10 +689,17 @@ struct LinkedHome: View {
         Label("Home", systemImage: "chevron.left")
       }
       .accessibilityLabel("Close").disabled(!op.isEmpty || busy)
-      if interruption == nil && browsing && !trail.isEmpty {
-        Button(action: back) {
-          Image(systemName: "arrow.uturn.backward").frame(minWidth: 44, minHeight: 44)
-        }.accessibilityLabel("Back").accessibilityIdentifier("linkedBack").disabled(busy)
+      if interruption == nil && browsing {
+        if history.back != nil {
+          Button { revisit(forward: false) } label: {
+            Image(systemName: "arrow.backward").frame(minWidth: 44, minHeight: 44)
+          }.accessibilityLabel("Back").accessibilityIdentifier("linkedBack").disabled(busy)
+        }
+        if history.forward != nil {
+          Button { revisit(forward: true) } label: {
+            Image(systemName: "arrow.forward").frame(minWidth: 44, minHeight: 44)
+          }.accessibilityLabel("Forward").accessibilityIdentifier("linkedForward").disabled(busy)
+        }
       }
       Spacer()
       if busy { ProgressView() }

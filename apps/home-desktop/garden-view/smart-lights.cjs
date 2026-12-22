@@ -1,0 +1,608 @@
+// Native Home and its local browser use separate instances. No disk state,
+// discovery, redirects, OS proxies or caller-supplied service names. The
+// token lives in this instance until disconnect, replacement or shutdown.
+const http = require('node:http');
+const https = require('node:https');
+const { isIP } = require('node:net');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const inspectLimit = 8 * 1024 * 1024;
+const entityId = /^(?:light|climate)\.[a-z0-9_]{1,120}$/;
+const modes = new Set([
+  'brightness',
+  'color_temp',
+  'hs',
+  'xy',
+  'rgb',
+  'rgbw',
+  'rgbww',
+  'white',
+]);
+
+function localServer(endpoint) {
+  // Validate the raw authority first. URL() also accepts numeric aliases,
+  // embedded credentials and dot-segments which are not part of this UI.
+  if (typeof endpoint !== 'string' || endpoint.length > 128) return;
+  const match =
+    /^(https?):\/\/(localhost|[0-9.]+|\[[0-9a-f:]+\])(?::([1-9][0-9]{0,4}))?\/?$/i.exec(
+      endpoint,
+    );
+  if (!match) return;
+  const secure = match[1].toLowerCase() === 'https';
+  const port = match[3] ? Number(match[3]) : secure ? 443 : 80;
+  if (port > 65535) return;
+  let host = match[2].toLowerCase();
+  if (host === 'localhost') host = '127.0.0.1';
+  if (host.startsWith('[')) {
+    host = host.slice(1, -1);
+    if (
+      isIP(host) !== 6 ||
+      !(host === '::1' || /^f[cd][0-9a-f]{2}:/.test(host))
+    )
+      return;
+  } else {
+    if (isIP(host) !== 4) return;
+    const [a, b] = host.split('.').map(Number);
+    if (!(
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ))
+      return;
+  }
+  return { host, port, secure };
+}
+
+class Notice extends Error {
+  constructor(message, code = 'REPLY') {
+    super(message);
+    this.code = 'LIGHTS_' + code;
+    this.safeMessage = message;
+  }
+}
+const unreachable =
+  'Could not reach Home Assistant. Check the address and connection.';
+
+function request(connection, path, body, signal, limit = 256 * 1024) {
+  const { host, port, secure, token } = connection;
+  const payload = body && JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = (secure ? https : http).request(
+      {
+        host,
+        port,
+        path,
+        agent: false,
+        rejectUnauthorized: true,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+        method: payload ? 'POST' : 'GET',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          Accept: 'application/json',
+          ...(payload && {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          }),
+        },
+      },
+      (res) => {
+        res.on('error', () => reject(new Notice(unreachable, 'UNREACHABLE')));
+        if (res.statusCode !== 200) {
+          const denied = res.statusCode === 401 || res.statusCode === 403;
+          reject(
+            new Notice(
+              denied ? 'Check your Home Assistant access token.' : unreachable,
+              denied ? 'TOKEN' : 'UNREACHABLE',
+            ),
+          );
+          res.destroy();
+          return;
+        }
+        let size = 0;
+        const chunks = [];
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size > limit) {
+            reject(new Notice('The Home Assistant reply is too large.'));
+            res.destroy();
+          } else chunks.push(chunk);
+        });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch {
+            reject(new Notice('Expected a Home Assistant response.'));
+          }
+        });
+      },
+    );
+    req.on('error', () => reject(new Notice(unreachable, 'UNREACHABLE')));
+    req.end(payload);
+  });
+}
+
+function stateOf(row) {
+  return ['on', 'off', 'unavailable'].includes(row?.state)
+    ? row.state
+    : 'unknown';
+}
+
+function evening(id, attributes) {
+  const data = { entity_id: id };
+  const supported = attributes?.supported_color_modes;
+  if (!Array.isArray(supported) || !supported.some((mode) => modes.has(mode)))
+    return data;
+  data.brightness_pct = 35;
+  if (supported.includes('color_temp')) {
+    const min = attributes.min_color_temp_kelvin ?? 1000;
+    const max = attributes.max_color_temp_kelvin ?? 40000;
+    if (
+      Number.isInteger(min) &&
+      Number.isInteger(max) &&
+      min >= 1000 &&
+      min <= max &&
+      max <= 40000
+    )
+      data.color_temp_kelvin = Math.max(min, Math.min(2700, max));
+  }
+  return data;
+}
+
+function label(row, token) {
+  const friendly = row.attributes?.friendly_name;
+  const name =
+    typeof friendly === 'string' && !friendly.includes(token)
+      ? friendly
+          .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
+          .replace(/\s+/gu, ' ')
+          .trim()
+          .slice(0, 96)
+      : '';
+  return name && !name.includes(token) ? name : row.entity_id;
+}
+
+// Climate values are normally in Home Assistant's configured units. Read
+// only the unit from config, never retain the location or other metadata.
+async function temperatureUnit(connection, signal) {
+  try {
+    const config = await request(connection, '/api/config', null, signal);
+    return config?.unit_system?.temperature;
+  } catch {
+    // Missing or inaccessible units leave the thermostat read-only.
+    signal.throwIfAborted();
+    return undefined;
+  }
+}
+
+function thermostat(id, name, row, configuredUnit) {
+  const attrs = row?.attributes || {};
+  const state = [
+    'heat',
+    'cool',
+    'off',
+    'auto',
+    'heat_cool',
+    'fan_only',
+    'dry',
+    'unavailable',
+  ].includes(row?.state)
+    ? row.state
+    : 'unknown';
+  const scale = attrs.temperature_unit ?? configuredUnit;
+  const unit = ['°C', '°F'].includes(scale) ? scale : '';
+  const number = (v) => (Number.isFinite(v) ? v : null);
+  const min = number(attrs.min_temp);
+  const max = number(attrs.max_temp);
+  const current = number(attrs.current_temperature);
+  const target = number(attrs.temperature);
+  const step =
+    attrs.target_temp_step === undefined ? 1 : number(attrs.target_temp_step);
+  const flags = attrs.supported_features;
+  // Home Assistant flags 1 and 2 mean single target and target range.
+  // Never infer support from a displayed reading or switch HVAC modes.
+  const adjustable =
+    !!unit &&
+    (state === 'heat' || state === 'cool') &&
+    (attrs.hvac_modes === undefined ||
+      (Array.isArray(attrs.hvac_modes) && attrs.hvac_modes.includes(state))) &&
+    Number.isSafeInteger(flags) &&
+    flags >= 0 &&
+    (flags & 3) === 1 &&
+    attrs.target_temp_low == null &&
+    attrs.target_temp_high == null &&
+    min !== null &&
+    max !== null &&
+    min < max &&
+    target !== null &&
+    target >= min &&
+    target <= max &&
+    step !== null &&
+    step > 0 &&
+    step <= max - min;
+  return {
+    id,
+    name,
+    state,
+    current,
+    target,
+    min,
+    max,
+    step,
+    unit,
+    adjustable,
+    failed: false,
+  };
+}
+
+async function inventory(rows, connection, signal) {
+  if (!Array.isArray(rows))
+    throw new Notice('Expected a Home Assistant device list.');
+  const { token } = connection;
+  const missingUnit = rows.some(
+    (row) =>
+      typeof row?.entity_id === 'string' &&
+      row.entity_id.startsWith('climate.') &&
+      entityId.test(row.entity_id) &&
+      row.attributes?.temperature_unit == null,
+  );
+  const unit = missingUnit ? await temperatureUnit(connection, signal) : undefined;
+  const lights = new Map();
+  const thermostats = new Map();
+  for (const row of rows) {
+    const id = row?.entity_id;
+    if (typeof id !== 'string' || !entityId.test(id)) continue;
+    if (token.length >= 8 && id.includes(token)) continue;
+    const name = label(row, token);
+    if (id.startsWith('climate.')) {
+      if (thermostats.has(id) || thermostats.size === 64)
+        throw new Notice(
+          'Check the Home Assistant thermostat list. Up to 64 unique thermostats are supported.',
+        );
+      thermostats.set(id, thermostat(id, name, row, unit));
+    } else {
+      if (lights.has(id) || lights.size === 512)
+        throw new Notice(
+          'Check the Home Assistant light list. Up to 512 unique lights are supported.',
+        );
+      lights.set(id, {
+        id,
+        name,
+        state: stateOf(row),
+        data: evening(id, row.attributes),
+      });
+    }
+  }
+  return { lights, thermostats };
+}
+
+function matches(row, data) {
+  if (row.state !== 'on') return false;
+  const { brightness, color_temp_kelvin: kelvin } = row.attributes || {};
+  // Some integrations round device levels. If they expose the readings,
+  // a lamp that was already on at the wrong setting hasn't succeeded yet.
+  if (
+    data.brightness_pct &&
+    Number.isFinite(brightness) &&
+    Math.abs(brightness - 89) > 5
+  )
+    return false;
+  if (
+    data.color_temp_kelvin &&
+    Number.isFinite(kelvin) &&
+    Math.abs(kelvin - data.color_temp_kelvin) > 100
+  )
+    return false;
+  return true;
+}
+
+async function read(connection, id, signal) {
+  const row = await request(connection, '/api/states/' + id, null, signal);
+  if (row?.entity_id !== id)
+    throw new Notice(
+      'Device changed. Refresh Home Assistant first.',
+      'SELECTION',
+    );
+  return row;
+}
+
+async function apply(connection, service, data, signal, observe) {
+  let accepted = false;
+  try {
+    const reply = await request(
+      connection,
+      '/api/services/' + service,
+      data,
+      signal,
+    );
+    accepted = Array.isArray(reply);
+  } catch {
+    // Even a timed-out write can reach the device. Do not repeat it.
+  }
+  // Ignore unrelated state changes in the service response.
+  for (const wait of [0, 250, 600]) {
+    try {
+      if (wait) await delay(wait, undefined, { signal });
+      const row = await read(connection, data.entity_id, signal);
+      const verified = await observe(row);
+      if (!accepted || verified) return accepted && verified;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function controlLight(session, id, on, signal) {
+  const light = session.lights.get(id);
+  if (!light?.data || typeof on !== 'boolean')
+    throw new Notice('Choose an available light and On or Off.', 'SELECTION');
+  const before = await read(session.connection, id, signal);
+  if (!['on', 'off'].includes(before.state))
+    throw new Notice(
+      'Light unavailable. Refresh Home Assistant first.',
+      'SELECTION',
+    );
+  const next = {
+    ...light,
+    state: 'unknown',
+    data: evening(id, before.attributes),
+  };
+  const ok = await apply(
+    session.connection,
+    on ? 'light/turn_on' : 'light/turn_off',
+    { entity_id: id },
+    signal,
+    (row) => {
+      next.state = stateOf(row);
+      return next.state === (on ? 'on' : 'off');
+    },
+  );
+  // An individual request supersedes this light's prior evening intent.
+  // In particular Retry must never turn a manually switched-off light on.
+  session.failed.delete(id);
+  session.lights.set(id, { ...next, failed: !ok });
+  session.applied = ok ? 1 : 0;
+}
+
+function sameControl(a, b) {
+  return (
+    b.adjustable &&
+    a.state === b.state &&
+    a.unit === b.unit &&
+    a.min === b.min &&
+    a.max === b.max &&
+    a.step === b.step
+  );
+}
+
+async function controlTemperature(session, id, target, signal) {
+  const device = session.thermostats.get(id);
+  if (
+    !device?.adjustable ||
+    !Number.isFinite(target) ||
+    target < device.min ||
+    target > device.max
+  )
+    throw new Notice(
+      'Choose an adjustable thermostat and a temperature in range.',
+      'SELECTION',
+    );
+  const steps = (target - device.min) / device.step;
+  if (
+    !Number.isSafeInteger(Math.round(steps)) ||
+    Math.abs(steps - Math.round(steps)) > 1e-7
+  )
+    throw new Notice(
+      'Choose a temperature on the thermostat scale.',
+      'SELECTION',
+    );
+  // Re-read the scale on each observation. A unit change invalidates the
+  // reviewed target, even when the numeric ranges happen to overlap.
+  async function observed(row) {
+    const unit = row.attributes?.temperature_unit == null
+      ? await temperatureUnit(session.connection, signal)
+      : undefined;
+    return thermostat(id, label(row, session.connection.token), row, unit);
+  }
+  const fresh = await observed(await read(session.connection, id, signal));
+  if (
+    !sameControl(device, fresh) ||
+    fresh.name !== device.name ||
+    fresh.target !== device.target
+  )
+    throw new Notice(
+      'Thermostat changed. Refresh Home Assistant first.',
+      'SELECTION',
+    );
+  let next = thermostat(id, device.name);
+  const ok = await apply(
+    session.connection,
+    'climate/set_temperature',
+    { entity_id: id, temperature: target },
+    signal,
+    async (row) => {
+      next = await observed(row);
+      return (
+        sameControl(fresh, next) &&
+        next.name === fresh.name &&
+        next.target !== null &&
+        Math.abs(next.target - target) < 1e-7
+      );
+    },
+  );
+  session.thermostats.set(id, { ...next, failed: !ok });
+  session.applied = ok ? 1 : 0;
+}
+
+function createLights() {
+  let session, active;
+  function snapshot() {
+    const failedIds = session ? [...session.failed] : [];
+    return {
+      connected: !!session,
+      lights: Array.from(
+        session?.lights.values() || [],
+        ({ id, name, state, failed }) => ({
+          id,
+          name,
+          state,
+          failed: !!failed || session.failed.has(id),
+        }),
+      ),
+      thermostats: Array.from(session?.thermostats.values() || [], (row) => ({
+        ...row,
+      })),
+      failedIds,
+      applied: session?.applied || 0,
+    };
+  }
+  async function run(packet) {
+    const op = packet?.op;
+    if (op === 'status') return snapshot();
+    if (op === 'disconnect') {
+      session = undefined;
+      active?.abort();
+      active = undefined;
+      return snapshot();
+    }
+    if (active) throw new Notice('Wait for the light check to finish.', 'BUSY');
+    const job = new AbortController();
+    active = job;
+    const signal = AbortSignal.any([job.signal, AbortSignal.timeout(12000)]);
+    try {
+      if (op === 'refresh') {
+        const current = session;
+        if (!current)
+          throw new Notice('Connect to Home Assistant first.', 'DISCONNECTED');
+        const rows = await request(
+          current.connection,
+          '/api/states',
+          null,
+          signal,
+          inspectLimit,
+        );
+        const { lights, thermostats } = await inventory(
+          rows,
+          current.connection,
+          signal,
+        );
+        // Keep failures visible while a device is missing. No writes to a
+        // vanished entity until it appears in another inspection or refresh.
+        for (const id of current.failed) {
+          if (!lights.has(id))
+            lights.set(id, {
+              id,
+              name: current.lights.get(id).name,
+              state: 'unavailable',
+            });
+        }
+        signal.throwIfAborted();
+        current.lights = lights;
+        current.thermostats = thermostats;
+        current.applied = 0;
+        return snapshot();
+      }
+      if (op === 'inspect') {
+        session = undefined;
+        const server = localServer(packet.endpoint);
+        if (!server)
+          throw new Notice(
+            'Use a local IP address with http:// or https:// and an optional port.',
+            'ADDRESS',
+          );
+        const token = packet.token;
+        if (
+          typeof token !== 'string' ||
+          token.length > 4096 ||
+          !/^[a-zA-Z0-9._~+/-]+=*$/.test(token)
+        )
+          throw new Notice('Enter your Home Assistant access token.', 'TOKEN');
+        const connection = { ...server, token };
+        const rows = await request(
+          connection,
+          '/api/states',
+          null,
+          signal,
+          inspectLimit,
+        );
+        const { lights, thermostats } = await inventory(rows, connection, signal);
+        signal.throwIfAborted();
+        session = { connection, lights, thermostats, failed: new Set() };
+        return snapshot();
+      }
+      if (!['evening', 'retry', 'setLight', 'temperature'].includes(op))
+        throw new Notice('Unknown Home Assistant action.', 'ACTION');
+      if (!session)
+        throw new Notice('Connect to Home Assistant first.', 'DISCONNECTED');
+      const current = session;
+      if (op === 'setLight' || op === 'temperature') {
+        if (op === 'setLight')
+          await controlLight(current, packet.id, packet.on, signal);
+        else
+          await controlTemperature(current, packet.id, packet.target, signal);
+        job.signal.throwIfAborted();
+        return snapshot();
+      }
+      const ids = op === 'retry' ? [...current.failed] : packet.ids;
+      if (op === 'retry' && !ids.length)
+        throw new Notice('No failed lights to retry.', 'SELECTION');
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 16 ||
+        new Set(ids).size !== ids.length ||
+        ![...ids].every((id) => current.lights.has(id))
+      )
+        throw new Notice(
+          'Choose 1 to 16 different lights from this connection.',
+          'SELECTION',
+        );
+      // Publish one consistent snapshot after all selected lamps settle.
+      const lights = new Map(current.lights);
+      const queue = [...ids];
+      const failed = new Set(queue);
+      const requested = queue.length;
+      async function worker() {
+        while (queue.length && !signal.aborted) {
+          const id = queue.shift();
+          const light = { ...current.lights.get(id), failed: false };
+          if (!light.data) continue;
+          light.state = 'unknown';
+          lights.set(id, light);
+          if (
+            await apply(
+              current.connection,
+              'light/turn_on',
+              light.data,
+              signal,
+              (row) => {
+                light.state = stateOf(row);
+                return matches(row, light.data);
+              },
+            )
+          )
+            failed.delete(id);
+        }
+      }
+      await Promise.all(
+        Array.from({ length: Math.min(queue.length, 4) }, worker),
+      );
+      job.signal.throwIfAborted();
+      current.failed = failed;
+      current.lights = lights;
+      current.applied = requested - failed.size;
+      return snapshot();
+    } catch (error) {
+      if (job.signal.aborted)
+        throw new Notice('Home Assistant disconnected.', 'DISCONNECTED');
+      if (error instanceof Notice) throw error;
+      throw new Notice(unreachable, 'UNREACHABLE');
+    } finally {
+      if (active === job) active = undefined;
+    }
+  }
+  return { run };
+}
+
+module.exports = { createLights };

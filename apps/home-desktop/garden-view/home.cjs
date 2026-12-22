@@ -421,6 +421,27 @@ async function startHome(
       }
     });
   }
+  // Both transports belong to the same signed-in local owner. Paired Files
+  // grants never include the household agenda or access to physical devices.
+  const lights = !demo && owner.profile && require('./smart-lights.cjs').createLights();
+  const browserLights = lights && require('./smart-lights.cjs').createLights();
+  async function household(area, value, transport = lights) {
+    if (!lights || !value || typeof value.op !== 'string')
+      return { error: 'Open your Home profile first.' };
+    try {
+      if (area === 'agenda') {
+        const result = await betweenItems(() => owner.agenda.run(value));
+        if (value.op === 'tick') return { count: result.due.length };
+        return result;
+      }
+      if (area === 'lights') return await transport.run(value);
+    } catch (error) {
+      return { error: error?.safeMessage || (area === 'lights'
+        ? 'Check the Home Assistant address, access token and connection.'
+        : 'Could not update the schedule. Please try again.') };
+    }
+    return { error: 'Unsupported action.' };
+  }
   const key = randomBytes(32).toString('hex');
   let origin;
   let uploading = false;
@@ -462,6 +483,8 @@ async function startHome(
     }
     if (
       ![
+        '/api/agenda',
+        '/api/lights',
         '/api/devices',
         '/api/drop',
         '/api/files',
@@ -622,6 +645,12 @@ async function startHome(
       }
     } else if (req.method !== 'GET') return send(405);
     try {
+      if (path === '/api/agenda' || path === '/api/lights') {
+        if (phone || !lights) return send(403);
+        if (req.method !== 'POST') return send(405);
+        const result = await household(path.slice(5),input,browserLights);
+        return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
       if (path === '/api/devices') {
         try {
           return send(
@@ -752,6 +781,10 @@ async function startHome(
       // web request or AI response can register an executable or URL.
       // Companion requests use string IDs outside Atlas's numeric series.
       // Return only an active owner-managed mount, never its private URL.
+      if (packet.op === 'household' && packet.v === 1 && !packet.browser &&
+          typeof packet.id === 'string' && /^household-[0-9]{1,12}$/.test(packet.id)) {
+        return household(packet.area, packet.value).then(result => ({v:1,id:packet.id,result}));
+      }
       if (packet.op === 'mountedLibrary')
         return betweenItems(async () => {
           const { id, app } = packet;
@@ -850,6 +883,7 @@ async function startHome(
       }),
     async close() {
       closedIndex = true;
+      if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
       clearInterval(timer);
       connection?.disconnect();

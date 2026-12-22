@@ -1,0 +1,74 @@
+import QtQuick
+import QtTest
+import "Palettes.js" as Palette
+
+Item {
+    id:root
+    width:960; height:540
+    property bool systemStill:true
+    property bool television:false
+    property bool linked:true
+    property string outfitFamily:"Helvetica"
+    property var finishColors:Palette.surfaces(Palette.solar(0),0,0,0)
+    property var sky:Palette.daylight
+    property color ink:finishColors.nightSelectedInk
+    property color quietInk:finishColors.nightAccent
+    property var changes:[]
+    signal householdReply(string serial,var result)
+    function household(serial,area,data) {
+        if (!["tick","status","list"].includes(data.op)) changes.push(data)
+        Qt.callLater(()=>householdReply(serial,area==="lights" ? {
+            connected:true,applied:1,failedIds:[],lights:[{id:"light.a",name:"Lamp",state:"off"}],
+            thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
+                target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
+        }:{items:[],due:[],history:[]}))
+        return true
+    }
+    Household { id:panel; host:root; session:root }
+    TestCase {
+        name:"Household";when:windowShown
+        function ready(){ tryCompare(panel,"opened",true); tryCompare(panel,"busy",false) }
+        function cleanup(){panel.close();tryCompare(panel,"visible",false);root.changes=[]}
+        function test_named(){
+            panel.review(70,"","Hall")
+            ready()
+            compare(root.changes.length,0)
+            verify(!findChild(panel.contentItem,"setTemperature_climate.Den").enabled)
+            const control=findChild(panel.contentItem,"setTemperature_climate.Hall")
+            compare(control.text,"Set 70°F")
+            control.click()
+            compare(root.changes[0],{op:"temperature",id:"climate.Hall",target:70})
+            ready()
+        }
+        function test_unitsAndLimits(){
+            panel.review(70,"°C","")
+            ready()
+            verify(!findChild(panel.contentItem,"setTemperature_climate.Den").enabled)
+            panel.proposal={target:99,unit:"",name:""}
+            verify(!findChild(panel.contentItem,"setTemperature_climate.Den").enabled)
+            compare(root.changes.length,0)
+        }
+        function test_switch(){
+            panel.present("smartHome")
+            ready()
+            findChild(panel.contentItem,"switch_light.a").click()
+            compare(root.changes[0],{op:"setLight",id:"light.a",on:true})
+            ready()
+        }
+        function test_agenda(){
+            panel.present("calendar")
+            ready()
+            findChild(panel.contentItem,"newSchedule").click()
+            findChild(panel.contentItem,"scheduleTitle").text="Garden"
+            findChild(panel.contentItem,"scheduleTime").text="2030-02-30 15:10"
+            findChild(panel.contentItem,"saveSchedule").click()
+            compare(root.changes.length,0)
+            findChild(panel.contentItem,"scheduleTime").text="2030-02-28 15:10"
+            findChild(panel.contentItem,"saveSchedule").click()
+            compare(root.changes.length,1)
+            compare(root.changes[0].title,"Garden")
+            compare(root.changes[0].at,new Date(2030,1,28,15,10).getTime())
+            ready()
+        }
+    }
+}

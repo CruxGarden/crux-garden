@@ -17,6 +17,27 @@ function asksAboutFiles(text) {
     return /^(?:(?:my|a|the) )?(?:new )?(?:files?|folders?|notes?)(?: (?:and|or) (?:files?|folders?|notes?))?$/i.test(target)
 }
 
+// Only direct requests from the composer can open a thermostat review.
+// Keep malformed setpoints local too. Never guess a unit, device or range.
+function temperature(line) {
+    const words = withoutPrefix(line.trim().replace(/\s+/g, " ")).replace(/[.?!]$/, "").replace(/,? please$/i, "")
+    const command = /^(?:set|change|adjust) (?:(?:the|my) )?(.*)$/i.exec(words)
+    if (!command || !/\b(?:temperature|thermostat)\b/i.test(command[1])) return null
+    const invalid = { invalid: true }
+    if (words.length > 240 || /[\r\n]/.test(line.trim()) || /\b(?:and|or|then|if|when)\b/i.test(command[1])) return invalid
+    const parts = command[1].split(/ to /i)
+    if (parts.length !== 2) return invalid
+    const device = /^(?:(.+) )?(?:temperature|thermostat)(?: (?:in|for|on) (?:the )?(.+))?$/i.exec(parts[0])
+    const value = /^(-?\d{1,3}(?:\.\d{1,2})?) *(?:°|degrees?)? *(fahrenheit|celsius|[fc])?(?: (?:in|for|on) (?:the )?(.+))?$/i.exec(parts[1])
+    if (!device || !value) return invalid
+    const names = [device[1], device[2], value[3]].filter(Boolean)
+    if (names.length > 1) return invalid
+    const name = (names[0] || "").replace(/^["“](.+)["”]$/, "$1")
+    if (name.length > 96 || /[",;:?!“”<>]/.test(name)) return invalid
+    const unit = value[2] ? "°" + value[2][0].toUpperCase() : ""
+    return { target: Number(value[1]), unit, name }
+}
+
 function route(line, cloud) {
     const words = withoutPrefix(line.trim().replace(/\s+/g, " "))
     if (!cloud && asksAboutFiles(line)) return { kind: "chat" }
@@ -33,4 +54,4 @@ function route(line, cloud) {
     return { kind: "chat" }
 }
 
-if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route }
+if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature }

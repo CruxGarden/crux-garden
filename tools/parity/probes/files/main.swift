@@ -21,6 +21,34 @@ if args[1] == "tags" {
     local.select(args[2])
     local.atlasMode = .meta
     let info = local.metadata
+    var history = HomeHistory()
+    let graph = HomeVisit(id: info.parent!.id, query: "#mist", lastFile: info.parent!.id,
+                          page: 96, mode: 1, group: 6)
+    let meta = HomeVisit(id: local.selection, query: "", lastFile: info.parent!.id,
+                         page: 0, mode: 2, group: 0)
+    let files = HomeVisit(id: local.selection, query: "", lastFile: local.selection,
+                          page: 0, mode: 0, group: 0)
+    history.follow(from: graph, to: meta)
+    precondition(history.back == graph && history.forward == nil)
+    history.arrived(from: meta, at: graph, forward: false)
+    precondition(history.forward == meta && history.back == nil)
+    history.arrived(from: graph, at: meta, forward: true)
+    precondition(history.back == graph && history.forward == nil)
+    history.arrived(from: meta, at: graph, forward: false)
+    history.follow(from: graph, to: files)
+    precondition(history.forward == nil && history.back == graph)
+    history = HomeHistory()
+    for page in 0..<55 {
+        let visit = HomeVisit(id: graph.id, query: "", lastFile: graph.id,
+                              page: page * 24, mode: 1, group: 0)
+        history.follow(from: visit, to: meta)
+    }
+    for page in (5..<55).reversed() {
+        let target = history.back!
+        precondition(target.page == page * 24)
+        history.arrived(from: meta, at: target, forward: false)
+    }
+    precondition(history.back == nil)
     local.atlasMode = .graph
     print([info.item.id, info.parent!.id, local.selection, local.neighborhood.first!.id].joined(separator:"\t"))
 } else if args[1] == "find" {

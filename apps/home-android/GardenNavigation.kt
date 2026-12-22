@@ -150,3 +150,38 @@ class GardenNavigation(entries: List<GardenItem>) {
         items[id] = items.getValue(id).copy(parent = parent)
     }
 }
+
+/** A paired route contains no file content, credentials or write revision. */
+data class HomeVisit(val id: String, val page: Int, val query: String, val mode: String,
+                     val group: Int, val file: String)
+
+class HomeHistory {
+    private val past = ArrayDeque<HomeVisit>()
+    private val future = ArrayDeque<HomeVisit>()
+    val back get() = past.lastOrNull()
+    val forward get() = future.lastOrNull()
+
+    private fun push(visit: HomeVisit, stack: ArrayDeque<HomeVisit>) {
+        if (stack.lastOrNull() == visit) return
+        if (stack.size >= 50) stack.removeFirst()
+        stack.addLast(visit)
+    }
+
+    fun follow(previous: HomeVisit?, current: HomeVisit?) {
+        if (previous == null || current == null || previous == current) return
+        future.clear()
+        push(previous, past)
+    }
+
+    // Only consume an entry after Home resolves it. Offline retries leave both stacks intact.
+    fun arrived(previous: HomeVisit, current: HomeVisit, forward: Boolean) {
+        val source = if (forward) future else past
+        if (source.removeLastOrNull() == null) return
+        if (previous != current) push(previous, if (forward) past else future)
+    }
+
+    fun clear() {
+        past.clear()
+        future.clear()
+    }
+}

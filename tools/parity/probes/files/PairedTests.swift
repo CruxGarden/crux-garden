@@ -32,7 +32,11 @@ final class NavigationTests: XCTestCase {
       let invitation = try await step(action)
       code.typeText(invitation)
       try tap("Pair device")
-      XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 18))
+      // Cold simulator startup can overlap the first TLS connection. Wait for
+      // a visible owner-backed row, without replaying the single-use invite.
+      guard app.buttons["Dewdrop"].waitForExistence(timeout: 45) else {
+        throw NSError(domain: "Initial paired shelf", code: 1)
+      }
     }
     try await pair("invite")
     let library = XCTAttachment(screenshot: app.screenshot())
@@ -58,6 +62,10 @@ final class NavigationTests: XCTestCase {
     try tap("Next group")
     XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
     try tap("linkedBack")
+    try tap("linkedForward")
+    XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["linkedForward"].exists)
+    try tap("linkedBack")
     try tap("linkedBack")
     XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
     try tap("linkedBack")
@@ -65,7 +73,10 @@ final class NavigationTests: XCTestCase {
     XCTAssertTrue(app.buttons["Trail 7"].exists)
     try tap("linkedBack")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["linkedForward"].exists)
     try tap("Dewdrop")
+    XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["linkedForward"].exists)
     try tap("Edit note")
     let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
     XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -173,9 +184,9 @@ final class NavigationTests: XCTestCase {
     sunrise.name = "dawn"
     sunrise.lifetime = .keepAlways
     add(sunrise)
+    // An offline attempt must not consume Forward or cache a private page.
     _ = try await step("pause")
-    try tap("Home options")
-    try tap("Refresh")
+    try tap("linkedForward")
     XCTAssertTrue(app.buttons["Retry connection"].waitForExistence(timeout: 20))
     let offline = XCTAttachment(screenshot: app.screenshot())
     offline.name = "offline"
@@ -185,9 +196,13 @@ final class NavigationTests: XCTestCase {
     try tap("Retry connection")
     XCTAssertTrue(app.buttons["Clear"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Dewdrop"].exists)
+    try tap("linkedForward")
+    XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["In Library"].exists)
     try tap("Home options")
     try tap("Forget on this phone")
     try await pair("second")
+    XCTAssertFalse(app.buttons["linkedForward"].exists)
     try tap("Dewdrop")
     try tap("Edit note")
     XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -220,6 +235,7 @@ final class NavigationTests: XCTestCase {
       XCTAssertFalse(app.staticTexts["Dewdrop"].exists)
       XCTAssertFalse(app.buttons["Dewdrop"].exists)
       XCTAssertFalse(app.buttons["linkedBack"].exists)
+      XCTAssertFalse(app.buttons["linkedForward"].exists)
       XCTAssertFalse(app.buttons["Open in Files"].exists)
       XCTAssertFalse(app.buttons["Retry connection"].exists)
     }

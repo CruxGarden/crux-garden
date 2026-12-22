@@ -607,3 +607,36 @@ article,
     width: 31cqw;
   }
 }
+header {
+  flex-wrap: wrap;
+}
+.household fieldset {
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+.household .actions {
+  flex-wrap: wrap;
+}
+.household summary {
+  cursor: pointer;
+  padding: 0.75rem 0;
+}
+.household section {
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: var(--corner);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.household select {
+  display: block;
+  max-width: 100%;
+}
+.household label {
+  margin-block: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.household input:not([type='checkbox']) {
+  width: 100%;
+}

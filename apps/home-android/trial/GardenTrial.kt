@@ -75,7 +75,7 @@ class GardenTrial : Activity() {
             if(!pending)when{
                 interruption!=null -> finish()
                 directory!=null || bin!=null -> {directory=null;bin=null;showLive()}
-                visits.isNotEmpty() -> goBack()
+                visits.back != null -> revisit(false)
                 filter.isNotEmpty() -> exchange{readLive(liveId)}
                 liveMode!="Files" -> exchange{readLive(lastFile)}
                 else -> {
@@ -381,22 +381,14 @@ class GardenTrial : Activity() {
     private var lastFile=""
     private var directory:JSONObject?=null
     private var bin:JSONObject?=null
-    // Resolve routes again on the owner. A history entry never holds content,
-    // a credential or the revision that would authorize a write.
-    private data class Visit(val id:String, val page:Int, val query:String, val mode:String,
-                             val group:Int, val file:String)
-    private val visits = ArrayDeque<Visit>()
-    private fun location() = snapshot?.let { Visit(liveId,at,filter,liveMode,group,lastFile) }
-    private fun remember(previous:Visit?) {
-        if(previous==null || previous==location() || visits.lastOrNull()==previous)return
-        if(visits.size>=50)visits.removeFirst()
-        visits.addLast(previous)
-    }
-    private fun goBack() = exchange {
-        val target=visits.last()
+    private val visits = HomeHistory()
+    private fun location() = snapshot?.let { HomeVisit(liveId,at,filter,liveMode,group,lastFile) }
+    private fun revisit(forward:Boolean) = exchange {
+        val target=(if(forward) visits.forward else visits.back) ?: return@exchange
+        val previous=location() ?: return@exchange
         readLive(target.id,target.page,target.query,target.mode,restoreGroup=target.group)
         if(target.mode!="Files")lastFile=target.file
-        visits.removeLast()
+        location()?.let { visits.arrived(previous,it,forward) }
     }
     private fun readLive(id:String="",start:Int=0,query:String="",mode:String="Files",
                          follow:Boolean=false,restoreGroup:Int=0) {
@@ -417,7 +409,7 @@ class GardenTrial : Activity() {
         val count=data.optJSONObject("shelf")?.optJSONArray("ids")?.length() ?: 0
         group=if(liveId==id && at==start && restoreGroup<count)restoreGroup else 0
         filter=query;liveMode=mode;snapshot=data
-        if(follow)remember(previous)
+        if(follow)visits.follow(previous,location())
     }
 
     private fun search(){
@@ -453,7 +445,7 @@ class GardenTrial : Activity() {
             }
             filter="";at=0;liveMode="Files"
             readLive(liveId)
-            if(created)remember(previous)
+            if(created)visits.follow(previous,location())
         }
     }
     private fun connect() {
@@ -508,12 +500,21 @@ class GardenTrial : Activity() {
         val header=row().apply {
             setPadding(dp(15),0,dp(15),0)
             if(exploring){
-                if(visits.isEmpty()){
+                if(visits.back==null && visits.forward==null){
                     addView(label("Home",19,Plasma.ink).apply{setPadding(dp(12),0,0,0)})
                 }else{
-                    addView(pill("Back"){back()}.apply{
-                        background=Plasma.fill(style.rest,dp(24).toFloat())
-                    },wrap,dp(48))
+                    fun arrow(forward:Boolean) {
+                        val rtl=resources.configuration.layoutDirection==View.LAYOUT_DIRECTION_RTL
+                        addView(pill(if(forward)"Forward" else "Back"){revisit(forward)}.apply{
+                            text=if(forward != rtl)"→" else "←"
+                            textSize=22f
+                            setPadding(0,0,0,0)
+                            background=Plasma.fill(style.rest,dp(24).toFloat())
+                        },dp(48),dp(48))
+                    }
+                    if(visits.back!=null)arrow(false)
+                    if(visits.back!=null && visits.forward!=null)addView(Space(context),dp(6),1)
+                    if(visits.forward!=null)arrow(true)
                 }
                 addView(Space(context),LinearLayout.LayoutParams(0,1,1f))
                 if(liveMode=="Files")addView(pill("Search"){search()}.apply {setTextColor(Plasma.ink)},wrap,dp(48))

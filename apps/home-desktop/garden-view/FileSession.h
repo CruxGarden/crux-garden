@@ -228,6 +228,10 @@ public:
                 }
                 if (reply.object().contains("navigation")) {
                     const auto packet = reply.object()["navigation"].toObject();
+                    if (packet["id"].toString().startsWith("household-")) {
+                        emit householdReply(packet["id"].toString(),packet["result"].toObject().toVariantMap());
+                        continue;
+                    }
                     emit navigationReply(packet);
                     if (packet["result"].toObject().contains("id")) emit changed();
                     continue;
@@ -561,6 +565,11 @@ public:
                              .toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size();
     }
+    Q_INVOKABLE bool household(const QString &id,const QString &area,const QVariantMap &value) {
+        if (expectedProfile.isEmpty() || !requireProfile || !id.startsWith("household-")) return false;
+        return navigate({{"v",1},{"op","household"},{"id",id},{"area",area},
+                         {"value",QJsonObject::fromVariantMap(value)}});
+    }
     bool cloudAvailable() const {
 #ifdef HOME_SERVICE
         const auto args=QCoreApplication::arguments();
@@ -747,6 +756,7 @@ signals:
 #endif
     void modelChanged();
     void chatReply(QVariantMap packet);
+    void householdReply(QString id,QVariantMap result);
     void navigationReply(QJsonObject packet);
     void shelfCounted(QVariantMap reply);
     void revisionChanged();

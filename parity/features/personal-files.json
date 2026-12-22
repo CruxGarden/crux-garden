@@ -37,7 +37,7 @@
       "level": "logic",
       "require": "all",
       "test": "atlas",
-      "expect": "Atlas Meta describes the selected identity. Returning to Graph keeps that selection.",
+      "expect": "Atlas Meta describes the selected identity. Returning to Graph keeps that selection. Paired phones preserve the page and group across Back and Forward, and discard Forward when a new branch opens.",
       "expected": [
         true,
         true

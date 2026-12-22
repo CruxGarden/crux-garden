@@ -16,7 +16,15 @@
 | Household | Same-profile visibility disclosed, grants, revocation, private Atlas, AI Off | Stress two separate people switching and losing access during ongoing tasks |
 | Distribution | Private Apple silicon disk image mounted and tested | Check CI for all desktop targets and both OS architectures. Validate install, update and rollback before release. Finish dependency and signing review |
 
-**After the private MVP.** Keep remote access, smart home, advanced automation, Builder, story mode, custom personas and full mobile and web parity outside these checks. A managed media server and automatic third-party player installation need their own review.
+**Expanded MVP.** Smart Home, advanced automation and full web, iOS and Android parity are required. Preserve outcomes with platform-native controls. Track [the household checks](parity/features/household.json) through Parity. Repeat the same approach for every desktop area above, including the shared Plasma experience. Verify owner permissions before enabling paired writes. A gate covering one feature says nothing about the unregistered work.
+
+| Area | Implemented | Still open |
+| --- | --- | --- |
+| [Smart Home](apps/home-desktop/README.md#smart-home) | Local Qt and browser manual switches, Evening scene and failed-only retry, thermostat setpoint and observed state. Qt Gyro opens a local review from the composer. | Physical Home Assistant and voice-input checks, paired clients, browser Gyro and native speech capture |
+| [Calendar](apps/home-desktop/README.md#calendar) | Profile schedules, day conditions, recurring reminders, tasks, events, snooze, missed delivery policy and Activity | Edit and monthly views, delivery beyond the open app, additional permitted actions, multi-client grant and revoke checks |
+| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home. | Extend Parity across owner outcomes, add explicit household grants distinct from Files, implement the remaining native and browser experiences and test on devices |
+
+**After the private MVP.** Keep remote Garden networking, Builder, story mode and custom personas outside these checks. A managed media server and automatic third-party player installation need their own review.
 
 **December 22 · Local Gyro and companion apps.** On `codex/home-library-integrations`, [local chat](apps/home-desktop/README.md#manage-files-through-gyro) now uses the effective Files access level. Ask “What can you do with my files?” to get a current answer from Home. The model never receives an automatic directory listing. File changes still need review. [Companion apps](apps/home-desktop/README.md#games-and-local-libraries) add desktop Steam search and confirmed handoff, native offline Wikipedia reading on desktop and TV, optional Jellyfin subtitles and separate live Kiwix and RetroArch folders. Existing downloads predate these changes.
 

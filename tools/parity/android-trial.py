@@ -192,6 +192,11 @@ def connected(runtime, screen):
         action('Next group')
         screen('next-tag','#mist','Wind 98')
         action('Back')
+        action('Forward')
+        returned = screen('forward-tag','#mist','Wind 98')
+        if any(n['content-desc']=='Forward' for n in returned):
+            raise ValueError('Forward still available after last visit')
+        action('Back')
         action('Back')
         screen('from-search','Trail 7','Open in Files')
         call('shell','input','keyevent','BACK')
@@ -199,8 +204,13 @@ def connected(runtime, screen):
         if not any(n['content-desc']=='Previous group' for n in returned):
             raise ValueError('Graph lost previous group control')
         action('Back')
-        screen('library-return','Library','Dewdrop')
+        root = screen('library-return','Library','Dewdrop')
+        if not any(n['content-desc']=='Forward' for n in root):
+            raise ValueError('No Forward history after Back')
         action('Dewdrop')
+        branch = screen('history-branch','Dewdrop','Edit note')
+        if any(n['content-desc']=='Forward' for n in branch):
+            raise ValueError('New branch kept obsolete Forward history')
         action('Edit note')
         call('shell','input','keyevent','MOVE_END')
         call('shell','input','text','fog')
@@ -286,18 +296,21 @@ def connected(runtime, screen):
         action('Files')
         screen('dawn','#dawn','Dewdrop')
         owner.step('pause')
-        action('Home options')
-        action('Refresh')
+        action('Forward')
         screen('offline','Home unavailable','Retry connection')
         owner.step('resume')
         action('Retry connection')
         screen('retry','#dawn','Dewdrop')
+        action('Forward')
+        screen('forward-retry','In Library','Open in Files')
         action('Home options')
         action('Forget on this phone')
         action('File actions')
         action('Connect to Home')
         pair(owner.step('second'))
-        screen('second','Library','Dewdrop')
+        fresh = screen('second','Library','Dewdrop')
+        if any(n['content-desc']=='Forward' for n in fresh):
+            raise ValueError('Previous Forward history survived pairing')
         action('Dewdrop')
         action('Edit note')
         call('shell','input','keyevent','MOVE_END')
@@ -324,7 +337,7 @@ def connected(runtime, screen):
 
         def check_revoked(name):
             lost = screen(name,'Access revoked','Pair again')
-            forbidden = {'Dewdrop','forestGolden','Back','Open in Files','Retry connection'}
+            forbidden = {'Dewdrop','forestGolden','Back','Forward','Open in Files','Retry connection'}
             if any(n[k] in forbidden for n in lost for k in ('text','content-desc')):
                 raise ValueError('Revocation left private content or history visible')
 

@@ -865,3 +865,135 @@ test('Drive exports appear in Files on the bundled web app after owner approval,
   await page.setViewportSize({ width: 390, height: 844 });
   assert.deepEqual(errors, []);
 });
+
+test('Calendar and Smart Home keep reminders and verify device changes in served Home', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-household-ui-'));
+  const rows = [
+    {
+      entity_id: 'light.study',
+      state: 'off',
+      attributes: { friendly_name: 'Lamp' },
+    },
+    {
+      entity_id: 'light.den',
+      state: 'off',
+      attributes: { friendly_name: 'Lamp' },
+    },
+    {
+      entity_id: 'climate.hall',
+      state: 'heat',
+      attributes: {
+        friendly_name: 'Hall',
+        temperature_unit: '°C',
+        current_temperature: 19,
+        temperature: 20,
+        min_temp: 16,
+        max_temp: 28,
+        target_temp_step: 0.5,
+        supported_features: 1,
+      },
+    },
+    {
+      entity_id: 'climate.bedroom',
+      state: 'off',
+      attributes: { friendly_name: 'Bedroom' },
+    },
+  ];
+  const writes = [];
+  // This fixture accepts every service request but only applies the thermostat.
+  const service = require('node:http').createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer fixture-only')
+      return res.writeHead(401).end();
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const data = JSON.parse(body);
+      writes.push([req.url, data]);
+      if (req.url === '/api/services/climate/set_temperature')
+        rows[2].attributes.temperature = data.temperature;
+      return res.end('[]');
+    }
+    const state =
+      req.url === '/api/states'
+        ? rows
+        : rows.find((row) => req.url === '/api/states/' + row.entity_id);
+    res.end(JSON.stringify(state));
+  });
+  let home, browser;
+  t.after(async () => {
+    await browser?.close();
+    await home?.close();
+    service.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+  home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  browser = await chromium.launch();
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: 'UTC',
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const dialog = page.getByRole('dialog');
+  const click = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto(home.url);
+  await click('Calendar');
+  await dialog.getByText('No upcoming items.').waitFor();
+  await dialog.getByText('New reminder, task or event').click();
+  await dialog.getByLabel('Title').fill('Water the orchids');
+  await dialog
+    .getByLabel('When')
+    .fill(new Date(Date.now() - 60000).toISOString().slice(0, 16));
+  await click('Save');
+  await click('Snooze 10 min');
+  await dialog.getByText('Snooze 10 min').waitFor({ state: 'hidden' });
+  await page.reload();
+  await click('Calendar');
+  await dialog.getByText('Water the orchids').waitFor();
+  await click('Activity');
+  await dialog.getByText(/snoozed/).waitFor();
+  await click('Back');
+  await click('Smart Home');
+  await dialog
+    .getByLabel('Local address')
+    .fill('http://127.0.0.1:' + service.address().port);
+  await dialog.getByLabel('Access token').fill('fixture-only');
+  await click('Check lights and thermostats');
+  await dialog.getByText(/Current 19°C · Target 20°C/).waitFor();
+  assert.equal(await dialog.getByRole('spinbutton').count(), 1);
+  const target = dialog.getByRole('spinbutton', {
+    name: /New target for Hall/,
+  });
+  await target.fill('22.25');
+  await click('Set');
+  assert.ok(await target.evaluate((input) => input.validity.stepMismatch));
+  await target.fill('22.5');
+  assert.equal(writes.length, 0);
+  await click('Set');
+  await dialog.getByText('Target verified at 22.5°C.').waitFor();
+  await dialog.getByRole('switch', { name: 'Lamp (light.study)' }).click();
+  await dialog.getByText(/Change unconfirmed/).waitFor();
+  assert.deepEqual(writes, [
+    [
+      '/api/services/climate/set_temperature',
+      { entity_id: 'climate.hall', temperature: 22.5 },
+    ],
+    ['/api/services/light/turn_on', { entity_id: 'light.study' }],
+  ]);
+  rows[2].attributes.current_temperature = 20.5;
+  await click('Refresh');
+  await dialog.getByText(/Current 20.5°C/).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await click('Disconnect');
+  await dialog.getByLabel('Access token').waitFor();
+  assert.equal(await dialog.getByLabel('Access token').inputValue(), '');
+  assert.deepEqual(errors, []);
+});

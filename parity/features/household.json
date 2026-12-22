@@ -1,0 +1,13 @@
+{
+  "title": "Manage the household calendar, lights and thermostats",
+  "goal": "Use the Home owner to keep schedules and confirm device changes. Use an isolated Home Assistant fixture, with separate household permissions from Files.",
+  "criteria": [
+    {"id":"AC-household-1","level":"logic","require":["desktop"],"test":"due","expect":"A due reminder survives reopening exactly once. Snooze keeps the same occurrence. Dismiss removes the reminder.","expected":[1,1,0,1,0,"dismissed"]},
+    {"id":"AC-household-2","level":"logic","require":["desktop"],"test":"thermostat","expect":"Recognize the user's 70 degree request locally. Leave unspecified scale and device open until review. Send only a single confirmed target and verify it.","expected":[70,"","",0,"climate.hall",70,"heat",1]},
+    {"id":"AC-household-3","level":"logic","require":["desktop"],"test":"lights","expect":"Run Evening on two lamps, report an ignored change, retry only the failed lamp and switch the other lamp off.","expected":[["light.b"],["light.b"],"off"]},
+    {"id":"AC-household-4","level":"ui","require":[],"test":"schedule","expect":"Create a weekday task, a weekly event and a reminder. Verify snooze, activity after restart and missed-event handling."},
+    {"id":"AC-household-5","level":"ui","require":[],"test":"controls","expect":"Individually switch lights, run Evening, retry only failures and set a thermostat target with an explicit unit. Unavailable controls stay read-only."},
+    {"id":"AC-household-6","level":"ui","require":[],"test":"dictation","expect":"Enter a dictated 70 degree request in Gyro, choose between two thermostats and confirm the correct scale. Back without confirmation must leave both targets untouched."},
+    {"id":"AC-household-7","level":"pair","require":[],"test":"grant","expect":"A Files grant cannot read schedules or control devices. Grant household access separately and revoke it while the second client is open."}
+  ]
+}

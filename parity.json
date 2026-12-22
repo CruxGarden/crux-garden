@@ -9,6 +9,7 @@
         "apps/home-desktop/",
         "experiments/plasma-daylight/",
         "tools/parity/probes/home.h",
+        "tools/parity/probes/household.cjs",
         "tools/parity/probes/garden.h",
         "tools/home-runtime/home.test.cjs"
       ]
@@ -65,6 +66,13 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "household",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Node Home owner with a simulated clock and loopback lights and thermostat",
+      "command": ["node", "tools/parity/probes/household.cjs"]
+    },
     {
       "feature": "lighting",
       "level": "logic",

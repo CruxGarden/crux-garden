@@ -81,6 +81,23 @@ const auto key=[&](int code) {
     if (!wait([&]{return !view.property("filesOpen").toBool();})) return 122;
     qInfo()<<"Getting started, remote navigation, dismissal and reopening passed";
 }
+auto *household=window->findChild<QObject *>("household");
+const auto houseReady=[&] {
+    return household && household->property("opened").toBool() && !household->property("busy").toBool();
+};
+const auto dismissHouse=[&] {
+    key(Qt::Key_Escape);
+    return wait([&]{return !household->property("visible").toBool();});
+};
+if (!call("visitView",{"calendar"}) || !wait(houseReady) ||
+    !household->property("calendar").toBool() || !household->property("notice").toString().isEmpty())
+    return 123;
+capture("Calendar.png");
+if (!dismissHouse() || !call("visitView",{"smartHome"}) || !wait(houseReady) ||
+    household->property("calendar").toBool() || !household->property("notice").toString().isEmpty())
+    return 124;
+capture("SmartHome.png");
+if (!dismissHouse()) return 125;
 auto *panel=window->findChild<QObject *>("companionPanel");
 const auto opened=[&]{return panel && panel->property("opened").toBool();};
 const auto closed=[&]{return !view.property("inCompanions").toBool();};
@@ -152,6 +169,20 @@ auto *chat=window->findChild<QObject *>("gyroChat");
 auto *wiki=window->findChild<QObject *>("gyroWikipedia");
 auto *query=window->findChild<QObject *>("wikiQuery");
 QVariant matched;
+// Native dictation and input methods commit the transcript to the real composer.
+auto *composer=window->findChild<QQuickItem *>("composer");
+if (!composer) return 126;
+const QString command="Gyro, set the temperature to 70 degrees";
+composer->forceActiveFocus();
+QInputMethodEvent transcription;
+transcription.setCommitString(command);
+QCoreApplication::sendEvent(composer,&transcription);
+if (composer->property("text").toString()!=command || !call("submitTurn") ||
+    !composer->property("text").toString().isEmpty() || !wait(houseReady) || household->property("calendar").toBool() ||
+    engine.newQObject(household).property("proposal").property("target").toInt()!=70) return 126;
+capture("GyroTemperature.png");
+if (!dismissHouse()) return 127;
+qInfo()<<"Calendar, Smart Home and local temperature review passed";
 if (!chat || !wiki || !query || !QMetaObject::invokeMethod(chat,"offerWikipedia",Q_RETURN_ARG(QVariant,matched),
     Q_ARG(QVariant,QVariant("Gyro, search Wikipedia for bioluminescence"))) || !matched.toBool() ||
     !wait([&]{return wiki->property("opened").toBool();}) ||

@@ -3034,6 +3034,7 @@ async function openFiles(
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.
       profile,
+      agenda: profile && require('./agenda.cjs').createAgenda({db,profile}),
       conversations:
         profile &&
         require('./gyro-chat.cjs').conversationStore(

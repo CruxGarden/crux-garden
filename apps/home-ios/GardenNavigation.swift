@@ -176,3 +176,39 @@ struct GardenNavigation {
         items[move.id]?.parent = move.parent
     }
 }
+
+/// Paired visits contain no file content, credentials or write revision. The owner
+/// resolves the ID again before either direction consumes a history entry.
+struct HomeVisit: Equatable {
+    let id, query, lastFile: String
+    let page, mode, group: Int
+}
+
+struct HomeHistory {
+    private var past: [HomeVisit] = []
+    private var future: [HomeVisit] = []
+    var back: HomeVisit? { past.last }
+    var forward: HomeVisit? { future.last }
+
+    private static func push(_ visit: HomeVisit, onto stack: inout [HomeVisit]) {
+        guard stack.last != visit else { return }
+        if stack.count >= 50 { stack.removeFirst() }
+        stack.append(visit)
+    }
+
+    mutating func follow(from previous: HomeVisit?, to current: HomeVisit?) {
+        guard let previous, let current, previous != current else { return }
+        future.removeAll()
+        Self.push(previous, onto: &past)
+    }
+
+    mutating func arrived(from previous: HomeVisit, at current: HomeVisit, forward: Bool) {
+        if forward {
+            guard future.popLast() != nil else { return }
+            if previous != current { Self.push(previous, onto: &past) }
+        } else {
+            guard past.popLast() != nil else { return }
+            if previous != current { Self.push(previous, onto: &future) }
+        }
+    }
+}

@@ -1,5 +1,7 @@
 import garden.crux.home.GardenItem
 import garden.crux.home.GardenNavigation
+import garden.crux.home.HomeHistory
+import garden.crux.home.HomeVisit
 
 fun main(args: Array<String>) {
     val items = generateSequence(::readLine).map { line ->
@@ -18,8 +20,32 @@ fun main(args: Array<String>) {
         nav.select(args[1])
         nav.atlasMode = GardenNavigation.AtlasMode.META
         val details = nav.metadata
+        val history = HomeHistory()
+        val parent = checkNotNull(details.parent).id
+        val graph = HomeVisit(parent, 96, "#mist", "Graph", 6, parent)
+        val meta = HomeVisit(nav.selection, 0, "", "Meta", 0, parent)
+        val files = HomeVisit(nav.selection, 0, "", "Files", 0, nav.selection)
+        history.follow(graph, meta)
+        check(history.back == graph && history.forward == null)
+        history.arrived(meta, graph, false)
+        check(history.forward == meta && history.back == null)
+        history.arrived(graph, meta, true)
+        check(history.back == graph && history.forward == null)
+        history.arrived(meta, graph, false)
+        history.follow(graph, files)
+        check(history.forward == null && history.back == graph)
+        history.clear()
+        for (page in 0 until 55) history.follow(graph.copy(page = page * 24), meta)
+        for (page in 54 downTo 5) {
+            val target = checkNotNull(history.back)
+            check(target.page == page * 24)
+            history.arrived(meta, target, false)
+        }
+        check(history.back == null)
+        history.clear()
+        check(history.forward == null)
         nav.atlasMode = GardenNavigation.AtlasMode.GRAPH
-        println(listOf(details.item.id, details.parent!!.id, nav.selection, nav.neighborhood.single().id).joinToString("\t"))
+        println(listOf(details.item.id, parent, nav.selection, nav.neighborhood.single().id).joinToString("\t"))
     } else if (args[0] == "find") {
         nav.matches(args[1]).firstOrNull()?.let { note ->
             val local = GardenNavigation(items)

@@ -1,0 +1,587 @@
+import { useEffect, useRef, useState } from 'react';
+
+type Entry = {
+  id: string;
+  kind: string;
+  title: string;
+  at: number;
+  repeat: string;
+  occurrence: number;
+  due: boolean;
+  state?: string;
+};
+type Agenda = { items: Entry[]; due: Entry[]; history: Entry[] };
+type Lamp = { id: string; name: string; state: string; failed: boolean };
+type Thermostat = Lamp & {
+  current: number | null;
+  target: number | null;
+  min: number | null;
+  max: number | null;
+  step: number | null;
+  unit: '°C' | '°F' | '';
+  adjustable: boolean;
+};
+type Lights = {
+  connected: boolean;
+  lights: Lamp[];
+  thermostats: Thermostat[];
+  failedIds: string[];
+  applied: number;
+};
+type Receipt = { id?: string; text: string };
+
+function temperature(value: number | null, unit: string) {
+  return value === null ? 'Unavailable' : value + unit;
+}
+
+// A successful HTTP response can still report partial or unverified changes.
+function receipt(
+  data: Record<string, unknown>,
+  result: Lights,
+): Receipt | undefined {
+  if (data.op === 'setLight' || data.op === 'temperature') {
+    const id = String(data.id);
+    const lamp = result.lights.find((device) => device.id === id);
+    const thermostat = result.thermostats?.find((device) => device.id === id);
+    if (
+      data.op === 'setLight' &&
+      result.applied === 1 &&
+      lamp &&
+      !lamp.failed &&
+      lamp.state === (data.on ? 'on' : 'off')
+    )
+      return { id, text: 'Light verified ' + lamp.state + '.' };
+    if (
+      data.op === 'temperature' &&
+      result.applied === 1 &&
+      thermostat &&
+      !thermostat.failed &&
+      thermostat.target !== null
+    )
+      return {
+        id,
+        text:
+          'Target verified at ' +
+          temperature(thermostat.target, thermostat.unit) +
+          '.',
+      };
+    return {
+      id: lamp || thermostat ? id : undefined,
+      text: 'Change unconfirmed. Refresh to check the device.',
+    };
+  }
+  if (data.op === 'refresh') return { text: 'Device states refreshed.' };
+  if (data.op === 'evening' || data.op === 'retry')
+    return {
+      text:
+        result.applied +
+        ' verified.' +
+        (result.failedIds.length
+          ? ' ' + result.failedIds.length + ' unconfirmed.'
+          : ''),
+    };
+}
+
+function ThermostatControl({
+  device,
+  name,
+  set,
+  notice,
+}: {
+  device: Thermostat;
+  name: string;
+  set: (target: number) => void;
+  notice?: string;
+}) {
+  const { current, target, unit, min, max, step, adjustable, state } = device;
+  const editable =
+    adjustable &&
+    !!unit &&
+    min !== null &&
+    max !== null &&
+    min < max &&
+    step !== null &&
+    step > 0 &&
+    target !== null &&
+    state !== 'unavailable';
+  return (
+    <section aria-label={name}>
+      <strong>{name}</strong>
+      <p>
+        Mode {state.replaceAll('_', ' ')} · Current {temperature(current, unit)}{' '}
+        · Target {temperature(target, unit)}
+      </p>
+      {editable ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = e.currentTarget.elements.namedItem(
+              'target',
+            ) as HTMLInputElement;
+            if (input.reportValidity() && Number.isFinite(input.valueAsNumber))
+              set(input.valueAsNumber);
+          }}
+        >
+          <label>
+            New target for {name} ({min}–{max}
+            {unit})
+            <input
+              type="number"
+              name="target"
+              inputMode="decimal"
+              required
+              min={min}
+              max={max}
+              step={step}
+              defaultValue={target}
+            />
+          </label>
+          <button className="primary" type="submit">
+            Set
+          </button>
+        </form>
+      ) : (
+        <p>Read only. Home can adjust one target in heating or cooling mode.</p>
+      )}
+      {notice ? (
+        <p role="status">{notice}</p>
+      ) : (
+        device.failed && <p>Target unconfirmed. Refresh to check.</p>
+      )}
+    </section>
+  );
+}
+type Area = 'agenda' | 'lights';
+
+export function Household({ token }: { token: string }) {
+  const panel = useRef<HTMLDialogElement>(null);
+  const [area, show] = useState<Area>('agenda');
+  const [agenda, setAgenda] = useState<Agenda>();
+  const [history, seeHistory] = useState(false);
+  const [lights, setLights] = useState<Lights>();
+  const [ids, select] = useState<string[]>([]);
+  const [notice, notify] = useState<Receipt>();
+  const [pending, wait] = useState(false);
+  const [error, report] = useState('');
+  const [count, badge] = useState(0);
+  const pendingRequest = useRef(false);
+  const serial = useRef(0);
+  async function run(
+    target: Area,
+    data: Record<string, unknown>,
+    quiet = false,
+  ) {
+    if (pendingRequest.current) return;
+    const stamp = ++serial.current;
+    if (!quiet) {
+      pendingRequest.current = true;
+      wait(true);
+      report('');
+      notify(undefined);
+    }
+    try {
+      const res = await fetch('/api/' + target, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(data),
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await res.json();
+      if (stamp !== serial.current) return;
+      if (!res.ok) {
+        if (!quiet) report(result.error || 'Check your entry and try again.');
+        return;
+      }
+      if (target === 'agenda') {
+        if (data.op === 'tick') badge(result.count);
+        else {
+          setAgenda(result);
+          badge(result.due.length);
+        }
+      } else {
+        setLights(result);
+        notify(receipt(data, result));
+        select((ids) =>
+          ids.filter((id) =>
+            result.lights.some(
+              (l: Lamp) => l.id === id && l.state !== 'unavailable',
+            ),
+          ),
+        );
+      }
+      return true;
+    } catch {
+      if (!quiet)
+        report(
+          'Reconnect to Home and check the latest state before trying again.',
+        );
+    } finally {
+      if (!quiet) {
+        pendingRequest.current = false;
+        wait(false);
+      }
+    }
+  }
+  useEffect(() => {
+    const poll = () => {
+      if (!document.hidden)
+        void run('agenda', { op: panel.current?.open ? 'list' : 'tick' }, true);
+    };
+    poll();
+    const timer = setInterval(poll, 15000);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', poll);
+      serial.current++;
+    };
+  }, [token]);
+  function open(target: Area) {
+    show(target);
+    seeHistory(false);
+    if (!panel.current?.open) panel.current?.showModal();
+    void run(target, { op: target === 'agenda' ? 'list' : 'status' });
+  }
+  function act(op: string, item: Entry) {
+    void run('agenda', {
+      op,
+      id: item.id,
+      occurrence: item.occurrence,
+      ...(op === 'snooze' ? { at: Date.now() + 600000 } : {}),
+    });
+  }
+  const rows = history ? agenda?.history : agenda?.items;
+  const thermostats = lights?.thermostats ?? [];
+  const names = new Map<string, number>();
+  for (const device of [...(lights?.lights ?? []), ...thermostats])
+    names.set(
+      device.name.toLowerCase(),
+      (names.get(device.name.toLowerCase()) ?? 0) + 1,
+    );
+  const label = (device: Lamp) =>
+    (names.get(device.name.toLowerCase()) ?? 0) > 1
+      ? device.name + ' (' + device.id + ')'
+      : device.name;
+  return (
+    <>
+      <button
+        className="devices"
+        disabled={pending}
+        onClick={() => open('agenda')}
+      >
+        Calendar
+        <span aria-live="polite">{count ? ' · ' + count + ' due' : ''}</span>
+      </button>
+      <button
+        className="devices"
+        disabled={pending}
+        onClick={() => open('lights')}
+      >
+        Smart Home
+      </button>
+      <dialog
+        className="connections household"
+        ref={panel}
+        aria-labelledby="household-title"
+        onClose={() => {
+          panel.current
+            ?.querySelectorAll('form')
+            .forEach((form) => form.reset());
+          report('');
+          notify(undefined);
+        }}
+      >
+        <div className="atlas-title">
+          <h2 id="household-title">
+            {area === 'agenda' ? 'Calendar' : 'Smart Home'}
+          </h2>
+          <button onClick={() => panel.current?.close()}>Back</button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {pending && <p role="status">Checking…</p>}
+        <fieldset disabled={pending}>
+          {area === 'agenda' ? (
+            <>
+              <div className="actions">
+                <button
+                  aria-pressed={!history}
+                  onClick={() => seeHistory(false)}
+                >
+                  Agenda
+                </button>
+                <button aria-pressed={history} onClick={() => seeHistory(true)}>
+                  Activity
+                </button>
+              </div>
+              {!history && (
+                <details>
+                  <summary>New reminder, task or event</summary>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const data = new FormData(form);
+                      const at = new Date(String(data.get('at'))).getTime();
+                      if (
+                        await run('agenda', {
+                          ...Object.fromEntries(data),
+                          op: 'add',
+                          at,
+                        })
+                      ) {
+                        form.reset();
+                        form.closest('details')?.removeAttribute('open');
+                      }
+                    }}
+                  >
+                    <label>
+                      Title
+                      <input required name="title" maxLength={160} />
+                    </label>
+                    <label>
+                      Type
+                      <select name="kind">
+                        <option value="reminder">Reminder</option>
+                        <option value="task">Task</option>
+                        <option value="event">Event</option>
+                      </select>
+                    </label>
+                    <label>
+                      When
+                      <input type="datetime-local" required name="at" />
+                    </label>
+                    <label>
+                      Repeat
+                      <select name="repeat">
+                        <option value="none">Once</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                      </select>
+                    </label>
+                    <label>
+                      Days
+                      <select name="condition">
+                        <option value="always">All days</option>
+                        <option value="weekdays">Weekdays</option>
+                        <option value="weekends">Weekends</option>
+                      </select>
+                    </label>
+                    <label>
+                      If Home was off
+                      <select name="missed">
+                        <option value="latest">Show the latest reminder</option>
+                        <option value="skip">Skip after one minute</option>
+                      </select>
+                    </label>
+                    <p>
+                      Home shows a reminder in the app. Times follow this
+                      computer’s clock.
+                    </p>
+                    <button>Save</button>
+                  </form>
+                </details>
+              )}
+              {rows?.length === 0 && (
+                <p>{history ? 'No activity yet.' : 'No upcoming items.'}</p>
+              )}
+              {rows?.map((item) => (
+                <section key={item.id + '-' + item.occurrence}>
+                  <strong>{item.title}</strong>
+                  <p>
+                    {item.kind} · {new Date(item.at).toLocaleString()} ·{' '}
+                    {history
+                      ? item.state
+                      : item.due
+                        ? 'Due'
+                        : item.repeat === 'none'
+                          ? 'Once'
+                          : item.repeat}
+                  </p>
+                  {!history && (
+                    <div className="actions">
+                      {(item.due || item.kind === 'task') && (
+                        <button
+                          onClick={() =>
+                            act(
+                              item.kind === 'task' ? 'complete' : 'dismiss',
+                              item,
+                            )
+                          }
+                        >
+                          {item.kind === 'task' ? 'Complete' : 'Dismiss'}
+                        </button>
+                      )}
+                      {item.due && (
+                        <button onClick={() => act('snooze', item)}>
+                          Snooze 10 min
+                        </button>
+                      )}
+                      <button onClick={() => act('cancel', item)}>
+                        {item.repeat === 'none' ? 'Cancel' : 'Cancel series'}
+                      </button>
+                    </div>
+                  )}
+                </section>
+              ))}
+            </>
+          ) : lights?.connected ? (
+            <>
+              <div className="actions">
+                <button onClick={() => void run('lights', { op: 'refresh' })}>
+                  Refresh
+                </button>
+                <button
+                  onClick={() => void run('lights', { op: 'disconnect' })}
+                >
+                  Disconnect
+                </button>
+              </div>
+              {notice && !notice.id && <p role="status">{notice.text}</p>}
+              {thermostats.length > 0 && (
+                <>
+                  <h3>Thermostats</h3>
+                  {thermostats.map((device) => (
+                    <ThermostatControl
+                      key={device.id + '-' + device.target + '-' + device.unit}
+                      device={device}
+                      name={label(device)}
+                      notice={
+                        notice?.id === device.id ? notice.text : undefined
+                      }
+                      set={(target) =>
+                        void run('lights', {
+                          op: 'temperature',
+                          id: device.id,
+                          target,
+                        })
+                      }
+                    />
+                  ))}
+                </>
+              )}
+              {lights.lights.length > 0 ? (
+                <>
+                  <h3>Lights</h3>
+                  <p>
+                    Evening turns on selected lights. Compatible lamps use 35%
+                    brightness and warm white.
+                  </p>
+                  {lights.failedIds.length > 0 && (
+                    <button onClick={() => void run('lights', { op: 'retry' })}>
+                      Retry failed lights
+                    </button>
+                  )}
+                  {lights.lights.map((light) => {
+                    const name = label(light);
+                    const selected = ids.includes(light.id);
+                    const on = light.state === 'on';
+                    return (
+                      <section key={light.id} aria-label={name}>
+                        <strong>{name}</strong>
+                        <div className="actions">
+                          <span>{light.state}</span>
+                          <button
+                            role="switch"
+                            aria-label={name}
+                            aria-checked={on}
+                            disabled={!on && light.state !== 'off'}
+                            className="primary"
+                            onClick={() =>
+                              void run('lights', {
+                                op: 'setLight',
+                                id: light.id,
+                                on: !on,
+                              })
+                            }
+                          >
+                            {on ? 'Turn off' : 'Turn on'}
+                          </button>
+                        </div>
+                        {notice?.id === light.id ? (
+                          <p role="status">{notice.text}</p>
+                        ) : (
+                          light.failed && <p>Unconfirmed. Refresh to check.</p>
+                        )}
+                        <label>
+                          <input
+                            type="checkbox"
+                            aria-label={'Include ' + name + ' in Evening'}
+                            checked={selected}
+                            disabled={
+                              light.state === 'unavailable' ||
+                              (!selected && ids.length >= 16)
+                            }
+                            onChange={(e) =>
+                              select(
+                                e.target.checked
+                                  ? [...ids, light.id]
+                                  : ids.filter((id) => id !== light.id),
+                              )
+                            }
+                          />
+                          Include in Evening
+                        </label>
+                      </section>
+                    );
+                  })}
+                  <button
+                    className="primary"
+                    disabled={!ids.length}
+                    onClick={() => void run('lights', { op: 'evening', ids })}
+                  >
+                    Run Evening ({ids.length})
+                  </button>
+                </>
+              ) : (
+                !thermostats.length && <p>No lights or thermostats found.</p>
+              )}
+            </>
+          ) : (
+            <form
+              autoComplete="off"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                const data = new FormData(form);
+                form.reset();
+                void run('lights', {
+                  op: 'inspect',
+                  endpoint: data.get('endpoint'),
+                  token: data.get('token'),
+                });
+              }}
+            >
+              <p>
+                Connect Home Assistant for this Home session. Use a trusted
+                network. HTTP sends the token unencrypted.
+              </p>
+              <label>
+                Local address
+                <input
+                  name="endpoint"
+                  type="url"
+                  placeholder="https://192.168.1.10:8123"
+                  required
+                />
+              </label>
+              <label>
+                Access token
+                <input
+                  name="token"
+                  type="password"
+                  autoComplete="off"
+                  required
+                  maxLength={4096}
+                />
+              </label>
+              <button>Check lights and thermostats</button>
+            </form>
+          )}
+        </fieldset>
+      </dialog>
+    </>
+  );
+}
