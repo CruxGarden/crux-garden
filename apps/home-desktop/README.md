@@ -172,6 +172,8 @@ These are internal test packages. Public desktop distribution still needs signin
 
 The [build workflow](../../.github/workflows/home-desktop.yml) builds four release targets from a shared source kit. Internal runs also build a separate Intel Mac test image. Choose the artifact for your machine. GitHub sign-in is required and the files expire after seven days.
 
+On both Mac architectures the [mounted check](check-mac) starts the bundled API from the read-only disk image. It writes a note in a temporary profile, restarts the service and reads the same note before running the interface checks.
+
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only and verify the ad hoc signature, architecture, macOS 12 deployment target and Plasma plugin. |

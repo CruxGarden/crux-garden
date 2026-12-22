@@ -29,6 +29,13 @@ codesign --verify --deep --strict "$app"
 lipo "$bin" -verify_arch "$arch"
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
 python3 -B "$(dirname "$0")/check_mac_target.py" "$app" "$arch" 12.0
+# Test the API on the read-only disk too. It must create and reopen a
+# temporary note with the shipped runtime before any SDK test plugins load.
+test -s "$app/Contents/Resources/files/home.cjs"
+(
+  unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
+  "$bin" --check-home-service
+)
 "$bin" --check-scene
 QT_QUICK_BACKEND=software "$bin" --check-demo
 # A background Cocoa window can display the scene but cannot receive
