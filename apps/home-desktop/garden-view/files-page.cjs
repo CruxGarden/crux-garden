@@ -341,6 +341,9 @@ function filesPage(db, scope, shell, prefs, store, atlas) {
         ...(Array.isArray(meta?.tags) ? { tags: meta.tags } : {}),
         garden,
         ...(garden ? { children: c.children } : {}),
+        ...(meta?.gogBackup?.version === 1 && meta.gogBackup.id === r.id
+          ? { gogBackup: true }
+          : {}),
         ...shell.capabilities(r.id, garden),
         description,
         trashed: !!r.trashed,

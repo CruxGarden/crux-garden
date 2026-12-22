@@ -107,6 +107,9 @@ jobs:
           cp apps/home-desktop/garden-view/HomeText.qml apps/home-desktop/tests/tst_hometext.qml "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/garden-view/HomeDocument.qml apps/home-desktop/tests/tst_homedocument.qml "$RUNNER_TEMP/frost-test/"
           cp os/poc/{OsPanel.qml,WifiPanel.qml,tst_wifipanel.qml} "$RUNNER_TEMP/frost-test/"
+          cp build/scene/{RouteMotion.qml,RouteTransition.qml} "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/garden-view/{CompanionPanel.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/tests/{tst_heroic.qml,tst_jellyfinexport.qml} "$RUNNER_TEMP/frost-test/"
           QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             "$RUNNER_TEMP/Qt/6.9.3/macos/bin/qmltestrunner" -input "$RUNNER_TEMP/frost-test"
       - name: Sign and notarize

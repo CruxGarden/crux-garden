@@ -98,7 +98,12 @@ function requireResident(job, file, stat) {
   // A local original can become cloud-only between Review, Copy and Resume.
   // Provider downloads have their own verified physical staging file.
   checkAutomatic(job, stat);
-  if (job.exportMode || job.parts || (file.incoming && !file.physical))
+  if (
+    job.gog ||
+    job.exportMode ||
+    job.parts ||
+    (file.incoming && !file.physical)
+  )
     checkDownloadFile(stat);
 }
 
@@ -186,7 +191,7 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
       throw Error('Too many entries to monitor.');
     // An iCloud placeholder can be hidden even alongside visible files.
     if (
-      (job.exportMode || monitor) &&
+      (job.gog || job.exportMode || monitor) &&
       !readyForReview(checkDownloadName, part, monitor)
     )
       return;
@@ -210,7 +215,7 @@ async function* walk(root, job, prefix = '', stable = false, monitor) {
         job.empty = (job.empty || 0) + 1;
     } else if (stat.isFile()) {
       if (
-        (job.exportMode || monitor) &&
+        (job.gog || job.exportMode || monitor) &&
         !readyForReview(checkDownloadFile, stat, monitor)
       )
         return;
@@ -492,6 +497,11 @@ async function inspect(
     for (const part of root.split(path.sep)) checkDownloadName(part);
   }
   if (downloaded) job.exportMode = folder;
+  if (folder === 'gog') {
+    if (!fs.lstatSync(path.resolve(paths[0])).isDirectory() || remote)
+      throw Error('Choose a local game folder.');
+    job.gog = await require('./gog-backup.cjs').review(root);
+  }
   let foundMedia = false;
   let linkBudget = 8 * 1024 * 1024;
   const monitor = localUpdates
@@ -548,6 +558,8 @@ async function inspect(
     for await (const next of files) {
       const f = combined ? next.entry : next;
       if (service) await service();
+      if (job.gog && !job.gog.files.includes(f.path))
+        throw Error('The game folder changed. Select it again.');
       if (
         !Number.isSafeInteger(f.size) ||
         f.size < 0 ||
@@ -755,6 +767,7 @@ async function inspect(
     }
     if (!remote && job.incoming?.changed)
       Object.defineProperty(job, 'changePages', { value: changePages });
+    if (job.gog) require('./gog-backup.cjs').manifest(job);
     if (exportHash) {
       job.receipt = exportHash.digest('hex');
       job.previous = !!(await db.get('SELECT 1 FROM settings WHERE key=?', [
@@ -1270,7 +1283,9 @@ function receipt(scope, job, stopped = false, candidates) {
               ? job.gyro
                 ? 'Gyro'
                 : 'Web import'
-              : 'Local import',
+              : job.gog
+                ? 'GOG installers'
+                : 'Local import',
     stopped,
     ...(stopped && job.unconfirmed ? { unconfirmed: true } : {}),
     verified,
@@ -1325,6 +1340,7 @@ const receiptSources = new Set([
   'Folder check',
   'Gyro',
   'Web import',
+  'GOG installers',
   'Local import',
 ]);
 
@@ -1857,6 +1873,11 @@ async function transfer({
   if (job.cloud)
     await finishCloud(db, scope, dir, job, checkSession, candidates);
   else {
+    if (job.gog) {
+      // A stopped or partial transfer must never advertise a usable backup.
+      const gogBackup = require('./gog-backup.cjs').manifest(job);
+      await db.mergeCruxMeta(gogBackup.id, { gogBackup });
+    }
     await watch?.reviewed(job);
     await settle(db, scope, job, false, candidates);
     cleanup(dir, job);
@@ -1925,6 +1946,7 @@ async function inspectCloud(
   }
 }
 module.exports = {
+  checkFolder,
   needsSpace,
   label,
   reader,

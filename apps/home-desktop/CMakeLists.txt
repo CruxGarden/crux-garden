@@ -82,7 +82,7 @@ endforeach()
 option(HOME_GARDEN_VIEW "Build the standalone Garden View experiment" OFF)
 if(EXISTS "${KIT}/runtime/home.cjs")
   set(HOME_SERVICE ON)
-  target_sources(crux-home PRIVATE garden-view/AppHandoff.h)
+  target_sources(crux-home PRIVATE garden-view/AppHandoff.h garden-view/KiwixSearch.h)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/CompanionPanel.qml" "${scene}/CompanionPanel.qml" COPYONLY)
   find_package(Qt6 REQUIRED COMPONENTS Network)
   target_link_libraries(crux-home PRIVATE Qt6::Network)
@@ -147,7 +147,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
+    FILES "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
           "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
@@ -295,8 +295,14 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   target_link_libraries(home-client-check PRIVATE Qt6::Core)
   add_executable(home-library-check EXCLUDE_FROM_ALL tests/LibraryServicesCheck.cpp)
   target_link_libraries(home-library-check PRIVATE Qt6::Network)
+  add_executable(home-controller-check EXCLUDE_FROM_ALL tests/ControllerCheck.cpp)
+  target_link_libraries(home-controller-check PRIVATE Qt6::Gui)
+  add_executable(home-kiwix-check EXCLUDE_FROM_ALL tests/KiwixSearchCheck.cpp garden-view/KiwixSearch.h)
+  target_link_libraries(home-kiwix-check PRIVATE Qt6::Network Qt6::Gui)
   add_custom_target(check-companions
     COMMAND home-client-check
     COMMAND home-library-check
-    DEPENDS home-client-check home-library-check)
+    COMMAND home-kiwix-check
+    COMMAND home-controller-check
+    DEPENDS home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

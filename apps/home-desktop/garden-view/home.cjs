@@ -752,6 +752,7 @@ async function startHome(
         return betweenItems(async () => {
           const reply = await owner.navigate(packet);
           if (reply.event !== 'ready') return reply;
+          reply.offlineWikipedia = true;
           const games = ['gog', 'gogLibrary'];
           if (device) {
             const encode = require('../../../tools/home-runtime/signin-qr.cjs');

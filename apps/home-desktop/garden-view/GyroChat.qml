@@ -28,6 +28,7 @@ Item {
     property bool openingNote:false
     property string idleNotice:""
     onInGyroChanged:if (!inGyro) {
+        wiki.close()
         saved.close()
         if (settingUpLocal) sheet.close()
         if (operation==="proposeAction") discardRequest()
@@ -61,7 +62,7 @@ Item {
     readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
-    readonly property bool choosing: sheet.visible || search.visible || review.visible || saved.visible
+    readonly property bool choosing: wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
     readonly property bool streaming: busy && operation==="send"
     readonly property bool disabledByHost: host.args.includes("--ai-off")
     property string question: ""
@@ -666,6 +667,7 @@ Item {
         }
         function onGyroDraftsRevoked() { chat.retireChoices() }
         function onFailed() {
+            wiki.close()
             saved.close()
             if (chat.active || chat.busy || chat.cloud || chat.modelId || chat.settingUpLocal) {
                 const lostSetup=chat.settingUpLocal
@@ -1053,6 +1055,156 @@ Item {
             }
         }
     }
+    // Intercept an explicit offline lookup before either the demo or a
+    // connected model handles the composer. Results never join the transcript.
+    readonly property var reference:typeof kiwixSearch==="undefined" ? null : kiwixSearch
+    function offerWikipedia(line) {
+        const words=line.trim().replace(/\s+/g," ").replace(/^(?:gyro,? )?(?:(?:can|could|would) you )?(?:please )?/i,"")
+        const match=/^(?:(?:search(?: in)?|look up(?: in)?|open) (?:offline )?wikipedia|(?:offline )?wikipedia:)(?: for|:)?(?: (.*)|[.?!])?$/i.exec(words)
+                 || /^(?:search for|look up|find) (.+?) (?:on|in) (?:offline )?wikipedia[.?!]?$/i.exec(words)
+        if (!match) return false
+        wiki.present((match[1] || "").replace(/[.?!]$/,""))
+        return true
+    }
+    C.Popup {
+        id:wiki; objectName:"gyroWikipedia"
+        parent:chat.parent
+        width:Math.min(parent.width-24,600); height:Math.min(parent.height-24,446)
+        x:(parent.width-width)/2; y:(parent.height-height)/2
+        padding:22; modal:true; focus:true
+        enter:RouteTransition { entering:true }
+        exit:RouteTransition { entering:false }
+        background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        function present(term) {
+            wikiQuery.text=term
+            open()
+            if (term) submit()
+        }
+        function submit() {
+            if (chat.reference && wikiQuery.text.trim()) chat.reference.search(wikiQuery.text)
+        }
+        function focusRow(index) {
+            if (index<0) wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+            else if (index>=entries.count) wikiBack.forceActiveFocus(Qt.TabFocusReason)
+            else entries.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onOpened:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+        onAboutToHide:chat.reference?.clear()
+        onClosed:wikiQuery.clear()
+        contentItem:Item {
+            Keys.onBackPressed:event=>{if (!event.isAutoRepeat) wiki.close()}
+            Keys.onEscapePressed:event=>{if (!event.isAutoRepeat) wiki.close()}
+            Column {
+                width:parent.width; spacing:10
+                Item {
+                    width:parent.width; height:40
+                    ServiceLabel {
+                        anchors.verticalCenter:parent.verticalCenter
+                        text:"Offline Wikipedia"; service:"kiwix"
+                        color:chat.host.ink; font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
+                        width:parent.width-wikiBack.width-8
+                    }
+                    Choice {
+                        id:wikiBack; objectName:"wikiBack"
+                        anchors.right:parent.right
+                        text:"Back"; width:92
+                        onClicked:wiki.close()
+                        Keys.onDownPressed:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onUpPressed:wiki.focusRow(entries.count-1)
+                    }
+                }
+                Row {
+                    width:parent.width; spacing:8
+                    C.TextField {
+                        id:wikiQuery; objectName:"wikiQuery"
+                        width:parent.width-112; height:40
+                        leftPadding:16; rightPadding:16
+                        font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                        placeholderText:"Search this computer"; placeholderTextColor:chat.host.mint
+                        color:chat.host.ink; selectByMouse:true
+                        background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
+                        onAccepted:wiki.submit()
+                        onTextEdited:chat.reference?.clear()
+                        Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) wiki.submit()}
+                        Keys.onDownPressed:wiki.focusRow(0)
+                        KeyNavigation.up:wikiBack
+                        KeyNavigation.right:wikiSubmit
+                    }
+                    Choice {
+                        id:wikiSubmit; objectName:"wikiSubmit"
+                        text:"Search"; width:104
+                        enabled:!!chat.reference && !chat.reference.busy && !!wikiQuery.text.trim()
+                        onClicked:wiki.submit()
+                        Keys.onDownPressed:wiki.focusRow(0)
+                        KeyNavigation.up:wikiBack
+                        KeyNavigation.left:wikiQuery
+                    }
+                }
+                Text {
+                    visible:!!text; width:parent.width; textFormat:Text.PlainText
+                    text:chat.reference?.edition || ""; elide:Text.ElideRight
+                    color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                }
+                Text {
+                    width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
+                    color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    text:!chat.reference ? "Reconnect to Home to search." : chat.reference.busy ? "Checking Kiwix…" :
+                        chat.reference.notice || (!entries.count ? "Only your local Kiwix library receives this search." :
+                        chat.reference.canOpen ? "Select an article to open it in your browser." : "Offline excerpts")
+                }
+                Flickable {
+                    id:wikiScroll
+                    width:parent.width; height:Math.max(0,wiki.availableHeight-y)
+                    contentHeight:articleRows.implicitHeight; clip:true
+                    boundsBehavior:Flickable.StopAtBounds
+                    C.ScrollBar.vertical:C.ScrollBar {}
+                    Column {
+                        id:articleRows
+                        width:parent.width-12; spacing:6
+                        Repeater {
+                            id:entries; model:chat.reference?.results || []
+                            Choice {
+                                id:article
+                                required property int index
+                                required property var modelData
+                                objectName:"wikiArticle"+index
+                                width:articleRows.width; height:detail.implicitHeight+20
+                                padding:10; horizontalPadding:16
+                                Accessible.name:modelData.title
+                                Accessible.description:modelData.excerpt
+                                background:ControlFrost {
+                                    mood:chat.host.finishColors; bright:false; radius:chat.host.sky.tileRadius
+                                    resting:true; hovered:article.hovered; pressed:article.down; keyboard:article.visualFocus
+                                }
+                                contentItem:Column {
+                                    id:detail; spacing:4
+                                    Text {
+                                        text:article.modelData.title; textFormat:Text.PlainText
+                                        color:article.background.ink; width:parent.width; elide:Text.ElideRight
+                                        font.family:outfitFamily; font.pixelSize:chat.host.sky.chatText
+                                    }
+                                    Text {
+                                        text:article.modelData.excerpt; textFormat:Text.PlainText
+                                        visible:!!text; color:article.background.secondary; width:parent.width
+                                        elide:Text.ElideRight; wrapMode:Text.Wrap; maximumLineCount:3
+                                        font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                                    }
+                                }
+                                onActiveFocusChanged:if (activeFocus) {
+                                    if (y<wikiScroll.contentY) wikiScroll.contentY=y
+                                    else if (y+height>wikiScroll.contentY+wikiScroll.height)
+                                        wikiScroll.contentY=y+height-wikiScroll.height
+                                }
+                                Keys.onUpPressed:wiki.focusRow(index-1)
+                                Keys.onDownPressed:wiki.focusRow(index+1)
+                                onClicked:if (chat.reference?.canOpen) chat.reference.openArticle(index)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     C.Popup {
         id:search
         objectName:"gyroFileSearch"
@@ -1272,7 +1424,9 @@ Item {
     Choice {
         id:connectModel; objectName:"gyroModel"
         service:chat.active && !chat.busy && chat.provider!=="managed" ? chat.provider : ""
-        width: 228; height:40; y:0; x:chat.active || savedButton.visible ? 40 : (parent.width-width)/2
+        width: wikiButton.visible ? 200 : 228; height:40; y:0
+        x:wikiButton.visible ? (chat.active || savedButton.visible ? -20 : 62) :
+            chat.active || savedButton.visible ? 40 : (parent.width-width)/2
         text: chat.streaming ? "Stop response" : chat.operation==="stopping" ? "Stopping…" :
               chat.busy ? "Connecting…" :
               chat.createNext ? "Files on · API billing" :
@@ -1291,7 +1445,7 @@ Item {
         visible:chat.active
         enabled:!chat.busy
         objectName:chat.createNext?"gyroCancelFiles":""
-        x:276; width:144; text:chat.createNext?"Cancel files":"Find in Files"
+        x:wikiButton.visible ? 188 : 276; width:144; text:chat.createNext?"Cancel files":"Find in Files"
         onClicked:{
             if (chat.createNext) chat.createNext=false
             else chat.beginSearch("")
@@ -1301,19 +1455,31 @@ Item {
         id:savedButton; objectName:"gyroSavedChats"
         visible:!chat.active && !chat.disabledByHost && !chat.host.showingDemo
         enabled:!chat.busy && !chat.choosing
-        x:276; width:144; text:"Saved chats"
+        x:wikiButton.visible ? 188 : 276; width:144; text:"Saved chats"
         onClicked:{
             chat.host.clearInput()
             saved.open()
             if (!chat.request({op:"savedTopics"})) saved.notice="Home is unavailable."
         }
     }
+    Choice {
+        id:wikiButton; objectName:"gyroWikipediaButton"
+        visible:!!chat.reference && !chat.host.showingDemo
+        enabled:!chat.busy && !chat.choosing
+        x:chat.active || savedButton.visible ? 340 : 270; width:132
+        text:"Wikipedia"; service:"kiwix"
+        onClicked:wiki.present("")
+    }
     Shortcut {
         sequence:"Right"; autoRepeat:false
-        enabled:chat.remoteConversation && !chat.busy && (chat.active || savedButton.visible) &&
+        enabled:chat.remoteConversation && !chat.busy && (chat.active || savedButton.visible || wikiButton.visible) &&
             !chat.host.editingText && !chat.host.historyOpen
         onActivated:{
-            if (!chat.active) { savedButton.click(); return }
+            if (!chat.active) {
+                if (savedButton.visible) savedButton.click()
+                else wikiButton.click()
+                return
+            }
             if (!chat.host.reading) chat.host.changeView(true)
             chat.host.showHistory(true)
         }

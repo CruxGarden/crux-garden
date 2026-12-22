@@ -17,7 +17,15 @@ capture("Games.png");
 if (!wait([&]{return serviceReady("gog");})) return 81;
 key(Qt::Key_Down);
 if (panel->property("client").toString()!="gogLibrary") return 72;
+auto *backup=window->findChild<QQuickItem *>("backupInstallers");
+if (!backup || !backup->isVisible() || !backup->isEnabled()) return 85;
 capture("GOG.png");
+key(Qt::Key_Right);
+#ifndef HOME_DEVICE
+key(Qt::Key_Down);
+#endif
+if (!backup->hasActiveFocus()) return 85;
+key(Qt::Key_Left);
 #ifdef HOME_DEVICE
 auto *qr=window->findChild<QQuickItem *>("gogCode");
 if (!qr || !qr->isVisible() || qr->width()<100 ||
@@ -61,5 +69,21 @@ for (const auto role:{"films","music","books"}) {
     if (!wait([&]{return !view.property("filesOpen").toBool();})) return 80;
 }
 #endif
+if (!call("visitView",{"games"}) || !wait(opened)) return 92;
+key(Qt::Key_HomePage);
+if (!wait(closed) || !settled(0)) return 93;
+if (!call("enter") || !wait([&]{return view.property("engaged").toBool();})) return 94;
+auto *chat=window->findChild<QObject *>("gyroChat");
+auto *wiki=window->findChild<QObject *>("gyroWikipedia");
+auto *query=window->findChild<QObject *>("wikiQuery");
+QVariant matched;
+if (!chat || !wiki || !query || !QMetaObject::invokeMethod(chat,"offerWikipedia",Q_RETURN_ARG(QVariant,matched),
+    Q_ARG(QVariant,QVariant("Gyro, search Wikipedia for bioluminescence"))) || !matched.toBool() ||
+    !wait([&]{return wiki->property("opened").toBool();}) ||
+    query->property("text").toString()!="bioluminescence") return 95;
+key(Qt::Key_Escape);
+if (!wait([&]{return !wiki->property("visible").toBool();}) || !call("leave") ||
+    !wait([&]{return view.property("headerEnabled").toBool();})) return 96;
+#include "GogCheck.inc"
 qInfo()<<"Companion navigation, service marks and Back passed with AI off";
 return 0;

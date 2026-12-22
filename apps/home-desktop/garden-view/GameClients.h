@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFileInfo>
+#include "HeroicLibrary.h"
 #include <QProcess>
 #include <QUrl>
 #ifdef Q_OS_MACOS
@@ -98,13 +99,15 @@ inline bool available(const QString &id) {
 }
 
 // Success means the OS accepted the handoff. Home never owns the client.
-inline bool launch(const QString &id) {
+inline bool launch(const QString &id,const QString &game={}) {
 #ifdef HOME_DEVICE
     Q_UNUSED(id)
     return false;
 #else
     const auto target=Detail::find(id);
     if (target.isEmpty()) return false;
+    const QString url=HeroicLibrary::request(game);
+    if (!game.isEmpty() && (id!="heroic" || url.isEmpty())) return false;
     QProcess client;
     auto env=QProcessEnvironment::systemEnvironment();
     for (const auto &key:env.keys())
@@ -120,9 +123,10 @@ inline bool launch(const QString &id) {
     client.setWorkingDirectory(QFileInfo(target).absolutePath());
 #ifdef Q_OS_MACOS
     client.setProgram("/usr/bin/open");
-    client.setArguments({target});
+    client.setArguments(url.isEmpty() ? QStringList{target} : QStringList{"-a",target,url});
 #else
     client.setProgram(target);
+    if (!url.isEmpty()) client.setArguments(client.arguments()+QStringList{url});
 #endif
     return client.startDetached();
 #endif

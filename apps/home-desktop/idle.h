@@ -49,6 +49,24 @@ public:
                     wakeKey = Qt::Key_unknown;
                 return true;
             }
+#ifdef HOME_SERVICE
+            // Keep editing, text navigation, transfers and consent sheets
+            // in control of their own shortcuts. Never act while waking.
+            if (!sleeping && !key->modifiers() &&
+                (key->key()==Qt::Key_HomePage || key->key()==Qt::Key_F10 ||
+                 (key->key()==Qt::Key_Home && view->property("television").toBool())) &&
+                (view->property("inCompanions").toBool() || view->property("headerEnabled").toBool()) &&
+                !view->property("customizing").toBool() && !view->property("filesOpen").toBool() &&
+                !view->property("mapOpen").toBool()) {
+                if (type==QEvent::KeyPress && !key->isAutoRepeat()) {
+                    QMetaObject::invokeMethod(view,"activity");
+                    if (view->property("inCompanions").toBool()) QMetaObject::invokeMethod(view,"backHome");
+                    QMetaObject::invokeMethod(view,"showSection",Q_ARG(QVariant,QVariant(0)));
+                }
+                event->accept();
+                return true;
+            }
+#endif
             if (sleeping && type == QEvent::KeyPress) wakeKey = key->key();
             break;
         }

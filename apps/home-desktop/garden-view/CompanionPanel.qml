@@ -20,17 +20,18 @@ C.Popup {
     readonly property var descriptions: ({
         gog:"Discover DRM-free games. Check the game’s supported systems before you buy.",
         gogLibrary:television
-            ? "View your GOG library on your phone. Download offline installers from GOG on the computer you’ll play on."
-            : "Choose a game in your GOG library and download its offline installer. Keep all parts together in one folder.",
-        heroic:"Install and play games from your GOG library with Heroic Games Launcher.",
+            ? "View your library on your phone. Back up one installer and all its parts from a folder on a connected drive."
+            : "Download an offline installer from GOG. To back it up, choose a folder containing only that installer and all its parts.",
+        heroic:"Sign in to GOG in Heroic. Show your local game list here to play or start installation in Heroic.",
         steam:"Open the Steam client to browse your library and play installed games.",
         retroarch:"Use RetroArch to choose a core and load your own games.",
-        jellyfin:"Play from the Jellyfin library on this computer. Your Garden files stay separate.",
+        jellyfin:"Open your local media library. To add media, choose “Copy for Jellyfin” from a file’s menu in Files.",
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
     readonly property string status: appHandoff?.status || ""
     readonly property bool retry: ["failed","unavailable","missing"].includes(status)
     readonly property string helper: {
+        if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
         if (status==="failed") return "Couldn’t open "+labels[client]+". Check your installation."
@@ -45,6 +46,32 @@ C.Popup {
         return games ? "Opens the app on this computer." : "Opens in your browser."
     }
 
+    property bool backupRequested:false
+    property bool checkedGames:false
+    property var titles:[]
+    readonly property var library: {
+        const term=search.text.trim().toLowerCase()
+        return term ? titles.filter(game=>game.title.toLowerCase().includes(term)) : titles
+    }
+    readonly property var selectedGame:library[gameIndex] || null
+    Connections {
+        target:appHandoff
+        function onLibraryReady(games) {
+            if (!panel.opened || panel.client!=="heroic") return
+            panel.gameIndex=0
+            panel.titles=games
+            panel.checkedGames=true
+            if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
+            else Qt.callLater(()=>panel.reveal(empty))
+        }
+    }
+    property int gameIndex:0
+    function forgetGames() {
+        checkedGames=false
+        gameIndex=0
+        titles=[]
+        search.clear()
+    }
     property Item returnTo:null
     function present(area,source=null) {
         if (visible || !host.gardenNavPartners[area]?.length) return
@@ -57,6 +84,7 @@ C.Popup {
     function choose(i) {
         if (i<0 || i>=choices.length) return
         if (current!==i) {
+            forgetGames()
             current=i
             appHandoff.select(role,client)
             swap.replay()
@@ -80,7 +108,20 @@ C.Popup {
         if (games) choose(0)
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
     }
+    Connections {
+        target:panel.host
+        function onActiveChanged() {
+            // After an external handoff the same panel and route are still here.
+            if (panel.opened && panel.host.active && panel.status==="opened")
+                closeButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
     onClosed:{
+        forgetGames()
+        if (backupRequested) {
+            backupRequested=false
+            Qt.callLater(panel.host.backUpGog)
+        }
         appHandoff?.clear()
         if (returnTo?.visible && returnTo.enabled)
             returnTo.forceActiveFocus(Qt.BacktabFocusReason)
@@ -164,10 +205,10 @@ C.Popup {
                             Accessible.checked:chosen
                             onClicked:panel.choose(index)
                             Keys.onUpPressed:if (index) panel.choose(index-1); else closeButton.forceActiveFocus(Qt.TabFocusReason)
-                            Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else if (action.visible) action.forceActiveFocus(Qt.TabFocusReason)
+                            Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else if (action.visible) action.forceActiveFocus(Qt.TabFocusReason); else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
                             Keys.onRightPressed:{
                                 panel.choose(index)
-                                if (action.visible) action.forceActiveFocus(Qt.TabFocusReason)
+                                if (action.visible) action.forceActiveFocus(Qt.TabFocusReason); else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
                             }
                         }
                     }
@@ -209,7 +250,80 @@ C.Popup {
                             onClicked:if (panel.retry) appHandoff.select(panel.role,panel.client); else appHandoff.openSelected()
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.down:website.visible ? website : null
+                            KeyNavigation.down:website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
+                        }
+                        Choice {
+                            id:backup; objectName:"backupInstallers"
+                            visible:panel.client==="gogLibrary"
+                            enabled:panel.opened && !gardenNav?.busy && !gardenNav?.error
+                            width:parent.width; centered:true; text:"Back up installers"
+                            onClicked:{ panel.backupRequested=true; panel.close() }
+                            KeyNavigation.left:options.itemAt(panel.current)
+                            KeyNavigation.up:action.visible ? action : options.itemAt(panel.current)
+                        }
+                        Choice {
+                            id:scan; objectName:"scanHeroic"
+                            visible:panel.client==="heroic" && !panel.retry
+                            enabled:panel.opened && panel.status!=="checking"
+                            width:parent.width; centered:true
+                            text:panel.checkedGames ? "Refresh games" : "Show my GOG games"
+                            onClicked:appHandoff.loadGames()
+                            KeyNavigation.left:options.itemAt(panel.current)
+                            KeyNavigation.up:action
+                            KeyNavigation.down:search.visible ? search : null
+                        }
+                        C.TextField {
+                            id:search; objectName:"heroicFilter"
+                            visible:panel.checkedGames && panel.titles.length>0
+                            width:parent.width; height:43; leftPadding:14; rightPadding:14
+                            font.family:outfitFamily; font.pixelSize:16
+                            placeholderText:"Find a game"
+                            placeholderTextColor:panel.host.quietInk; color:panel.host.ink
+                            background:ControlFrost {
+                                mood:panel.host.finishColors; bright:false; chosen:false
+                                pressed:false; hovered:search.hovered; keyboard:search.activeFocus
+                            }
+                            onTextChanged:panel.gameIndex=0
+                            onActiveFocusChanged:if (activeFocus) panel.reveal(search)
+                            onAccepted:if (playGame.visible) playGame.forceActiveFocus(Qt.TabFocusReason)
+                            KeyNavigation.up:scan
+                            KeyNavigation.down:playGame.visible ? playGame : null
+                        }
+                        Ink {
+                            id:empty
+                            visible:panel.checkedGames
+                            width:parent.width
+                            text:panel.selectedGame ? panel.selectedGame.title+"  ·  "+(panel.gameIndex+1)+" of "+panel.library.length :
+                                panel.titles.length ? "No matching games." : "No local games found. Refresh your GOG library in Heroic, then try again."
+                        }
+                        Choice {
+                            id:playGame; objectName:"heroicPlay"
+                            visible:!!panel.selectedGame
+                            enabled:panel.opened && !panel.retry && panel.status!=="checking" && panel.status!=="changed"
+                            width:parent.width; centered:true; chosen:true
+                            text:panel.selectedGame?.installed ? "Play in Heroic" : "Install in Heroic"
+                            onClicked:if (panel.selectedGame) appHandoff.loadGames(panel.selectedGame)
+                            KeyNavigation.up:search
+                            KeyNavigation.down:previousGame.visible ? previousGame : null
+                            KeyNavigation.left:options.itemAt(panel.current)
+                        }
+                        Row {
+                            spacing:8
+                            visible:panel.library.length>1
+                            width:parent.width
+                            Choice {
+                                id:previousGame
+                                width:(parent.width-8)/2; centered:true; text:"Previous"
+                                onClicked:panel.gameIndex=(panel.gameIndex+panel.library.length-1)%panel.library.length
+                                KeyNavigation.right:nextGame
+                                KeyNavigation.up:playGame
+                            }
+                            Choice {
+                                id:nextGame
+                                width:(parent.width-8)/2; centered:true; text:"Next"
+                                onClicked:panel.gameIndex=(panel.gameIndex+1)%panel.library.length
+                                KeyNavigation.up:playGame
+                            }
                         }
                         Choice {
                             id:website; objectName:"companionWebsite"

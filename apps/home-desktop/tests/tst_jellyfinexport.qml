@@ -1,0 +1,68 @@
+// Run with JellyfinExport, ServiceLabel, ServiceMarks, ControlFrost,
+// RouteTransition, RouteMotion and the generated scene's Palettes.js.
+import QtQuick
+import QtTest
+import "Palettes.js" as Palette
+
+Item {
+    id:root
+    width:720; height:540
+    property bool systemStill:true
+    property bool immediate:true
+    property var host:root
+    property var finishColors:Palette.surfaces(Palette.solar(0),0,0,0)
+    property var theme:({ink:finishColors.nightSelectedInk, secondary:finishColors.nightAccent,
+        panel:finishColors.panel, type:Palette.daylight, family:"Helvetica", radius:24})
+    property var rows:[{id:"music",title:"song.mp3",file:"original"},
+        {id:"clip",title:"movie.mp4",file:"original"},{id:"other",title:"song.txt",file:"original"}]
+    property string revision:"one"
+    property bool busy:false
+    property bool offline:false
+    property bool importing:false
+    property bool externalChange:false
+    property string command:""
+    property var sent:null
+    function apply(op,i,v) { command=op; sent=v; busy=true }
+
+    JellyfinExport { id:panel; owner:root }
+    TestCase {
+        name:"JellyfinExport"
+        when:windowShown
+        function cleanup() {
+            root.busy=false
+            panel.close()
+            root.sent=null
+            root.revision="one"
+            root.command=""
+        }
+        function test_noImplicitConsent() {
+            panel.review([2])
+            verify(!panel.visible)
+            panel.review([0,1])
+            tryCompare(panel,"opened",true)
+            const confirm=findChild(panel.contentItem,"confirmMediaCopy")
+            verify(!confirm.visible)
+            panel.folder="file:///example"
+            verify(confirm.visible)
+            root.revision="two"
+            verify(!confirm.visible)
+            compare(root.sent,null)
+        }
+        function test_selection() {
+            panel.review([0,1])
+            tryCompare(panel,"opened",true)
+            panel.folder="file:///example"
+            const confirm=findChild(panel.contentItem,"confirmMediaCopy")
+            confirm.click()
+            compare(root.sent.ids,["music","clip"])
+            compare(root.sent.url,panel.folder)
+            compare(root.sent.consent,"copy-once")
+            verify(panel.copying)
+            verify(!confirm.visible)
+            root.busy=false
+            panel.received({copiedMedia:{folders:["Music","Videos"],name:"Saved"}})
+            verify(panel.done)
+            verify(!confirm.visible)
+        }
+    }
+}

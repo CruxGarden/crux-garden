@@ -44,6 +44,7 @@ Rectangle {
     signal dismissed()
     signal revealRequested(string identity, bool garden)
     function openMigration() { files.openMigration() }
+    function openGogBackup() { files.openGogBackup() }
     function openCollection(app) { files.openCollection(app) }
     function revealInGarden() { files.revealInGarden() }
     function openDestination(id) { files.openDestination(id) }

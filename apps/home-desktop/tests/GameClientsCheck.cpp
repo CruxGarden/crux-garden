@@ -23,6 +23,28 @@ int main(int argc,char **argv) {
     if (!fixture.isValid()) return 3;
     const auto root=QDir(fixture.path()).canonicalPath();
     if (root.isEmpty()) return 4;
+    // Heroic owns both lists. The title, ID and install flag are the only
+    // data Home receives, even if the index contains other paths or options.
+    const auto folder=root+"/heroic/";
+    if (!QDir().mkpath(folder+"gog_store") || !QDir().mkpath(folder+"store_cache")) return 21;
+    QFile games(folder+"store_cache/gog_library.json"), local(folder+"gog_store/installed.json");
+    if (!games.open(QIODevice::WriteOnly) || !local.open(QIODevice::WriteOnly)) return 22;
+    games.write(R"({"games":[
+        {"runner":"gog","app_name":"441","title":"Fern","args":"ignored"},
+        {"runner":"gog","app_name":"17","title":"Zen","executable":"ignored"},
+        {"runner":"gog","app_name":"17","title":"duplicate"},
+        {"runner":"gog","app_name":"42?arg=1","title":"bad"},
+        {"runner":"legendary","app_name":"12","title":"wrong"}
+    ]})");
+    games.close();
+    local.write(R"({"installed":[{"appName":"17","install_path":"/ignore"}]})");
+    local.close();
+    const auto list=HeroicLibrary::read(root);
+    if (list.size()!=2 || list[0].toMap()!=QVariantMap{{"id","17"},{"installed",true},{"title","Zen"}} ||
+        list[1].toMap()!=QVariantMap{{"id","441"},{"installed",false},{"title","Fern"}}) return 23;
+    if (HeroicLibrary::request("17")!="heroic://launch/gog/17" ||
+        !HeroicLibrary::request("44?arg=42").isEmpty() || !HeroicLibrary::request("../17").isEmpty()) return 24;
+    if (!games.remove() || !HeroicLibrary::read(root).isEmpty()) return 25;
     for (const auto &id:{QStringLiteral("steam"),QStringLiteral("retroarch"),QStringLiteral("heroic")}) {
         const bool steam=id=="steam", heroic=id=="heroic";
         const auto discover=[&]{ return GameClients::Detail::find(id,root); };

@@ -24,6 +24,10 @@
 #include <QShortcut>
 #include "garden-view/HomeCheck.h"
 #include "garden-view/AppHandoff.h"
+#include "garden-view/KiwixSearch.h"
+#if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+#include "navigation/LinuxGamepad.h"
+#endif
 #include "navigation/HomeJourney.h"
 #ifdef HOME_DEVICE
 #include "tests/ColdChat.h"
@@ -387,6 +391,8 @@ int main(int argc, char **argv) {
     }
     AppHandoff handoff(navigation.get(),checkingNavigation);
     context->setContextProperty("appHandoff",&handoff);
+    KiwixSearch wikipedia(navigation.get(),checkingNavigation);
+    context->setContextProperty("kiwixSearch",&wikipedia);
     context->setContextProperty("fileSession",&session);
     context->setContextProperty("fileMode",true);
     context->setContextProperty("fixedClock",false);
@@ -537,6 +543,10 @@ int main(int argc, char **argv) {
 #endif
     if (capture) return gardenCapture(window,args);
     if (!idleTour) new GardenActivity(window);
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+    if (!idleTour && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
+        !args.contains("--smoke-test")) new HomePad::Reader(window);
+#endif
     if (!args.contains("--smoke-test")) {
         auto sounds = soundscape(window);
         if (args.contains("--audio-check")) {

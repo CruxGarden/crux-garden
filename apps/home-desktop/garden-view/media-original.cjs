@@ -304,4 +304,4 @@ function mediaResume(db, profile, settings) {
   };
 }
 
-module.exports = { mediaKind, stageOriginal, mediaResume };
+module.exports = { mediaKind, stageOriginal, mediaResume, accepts };

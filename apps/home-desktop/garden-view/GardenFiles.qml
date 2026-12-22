@@ -20,11 +20,11 @@ Item {
     property bool columns:false
     readonly property string mode:trash?"List":columns?"Columns":rows[folder].layout || "Grid"
     readonly property bool linear:mode==="List" || mode==="Columns"
-    readonly property bool dialogVisible: exportLocations.visible || remotePicker.picking || camera.showing || sheet.visible || review.visible
+    readonly property bool dialogVisible: mediaCopy.visible || exportLocations.visible || remotePicker.picking || camera.showing || sheet.visible || review.visible
     readonly property bool dialogReady: exportLocations.opened || (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: !!host.homeScene?.inCompanions || exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: mediaCopy.visible || !!host.homeScene?.inCompanions || exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -261,6 +261,16 @@ Item {
     // Only a native Apps visit opens this sheet. Text sent to Gyro is
     // never interpreted as a request to choose a source.
     property bool waitingForMigration:false
+    property bool waitingForGog:false
+    function openGogBackup() {
+        if (offline || importing || sheet.visible) return
+        if (busy) { waitingForGog=true; return }
+        if (job) { review.open(); return }
+        if (host.expanded) host.showCrux(false)
+        selected()
+        setMode(small?0:1)
+        chooseExport("gog")
+    }
     function openMigration() {
         if (offline || importing || sheet.visible) return
         if (busy) { waitingForMigration=true; return }
@@ -463,12 +473,18 @@ Item {
     onVisibleChanged: {
         if (!visible) {
             waitingForMigration=false
+            waitingForGog=false
             abandonDropbox()
             if (organizer.shown) organizer.reset()
         }
         else reopenReview()
     }
-    onBusyChanged: if (!busy && waitingForMigration) Qt.callLater(function() {
+    onBusyChanged: if (!busy && (waitingForMigration || waitingForGog)) Qt.callLater(function() {
+        if (ui.waitingForGog) {
+            ui.waitingForGog=false
+            if (ui.host.homeScene?.filesOpen) ui.openGogBackup()
+            return
+        }
         if (!ui.waitingForMigration) return
         ui.waitingForMigration=false
         if (ui.host.homeScene?.filesOpen) ui.openMigration()
@@ -673,7 +689,8 @@ Item {
     function confirmCopy() {
         if(exportReport || !job || (job.cloud && !reviewConnected)) return
         if(oversized && !reviewIssue)return
-        const approval=oversized ? {approve:job.cloud.review,deferExports:oversized} :
+        const approval=job.gog && !job.started ? {approve:job.gog.review,files:job.count} :
+            oversized ? {approve:job.cloud.review,deferExports:oversized} :
             job?.cloud && !job.started ?
             {approve:job.cloud.review,preserve:job.conflicts,downloadBytes:job.bytes,reviewNew:job.cloud.reviewNew,keepLocal:keepLocal,formats:job.cloud.formats ?? [],deferExports:job.cloud.blocked ?? 0} :
             job.conflicts && !job.started ? {approve:job.folderReview.review,preserve:job.conflicts} : null
@@ -1026,6 +1043,7 @@ Item {
             }
             ui.busy=false
             if (!ui.importing) ui.pausing=false
+            if (ui.command==="jellyfinExport") { mediaCopy.received(reply); return }
             if (ui.command==="layout") {
                 const anchor=ui.changingLayout
                 ui.changingLayout=null
@@ -1332,6 +1350,7 @@ Item {
                 return
             }
             review.close()
+            if (ui.command==="restoreGog") {ui.toast("Saved verified GOG files in a new folder");return}
             if (ui.command==="export") {ui.toast("Saved a verified copy"); return}
             if (ui.command==="watchAuto") {
                 ui.toast(ui.automaticCopies ? "Automatic copies on" : "Automatic copies off. Home still checks for changes.")
@@ -1473,6 +1492,13 @@ Item {
         if(label==="Stop watching") apply("unwatch",0,null)
         if(label==="Import files") importFiles.open()
         if(label==="Import folder") importFolder.open()
+        if(label==="GOG installers") chooseExport("gog")
+        if(label==="Restore GOG backup") {
+            restoreGog.backupId=rows[i].id
+            restoreGog.atRevision=revision
+            if (television) chooseExport("restoreGog")
+            else restoreGog.open()
+        }
         if(label==="Google Photos Takeout") chooseExport("takeout")
         if(label==="Google Drive export") chooseExport("drive-export")
         if(label==="Dropbox folder") chooseExport("dropbox-export")
@@ -1483,6 +1509,7 @@ Item {
             chooseExport(label==="Choose split export"?"parts":label==="Choose export folder"?"export":"incoming")
         }
         if(label==="Export copy") exportFile.open()
+        if(label==="Copy for Jellyfin") mediaCopy.review([i])
         if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
     }
@@ -1522,7 +1549,9 @@ Item {
         if(r.file==="note.txt") choices.splice(1,0,"Edit note","Load edited copy")
         if(r.file==="note.txt" && host.embedded && host.homeScene.linked) choices.splice(2,0,"Growth")
         if(canShowAtlas) choices.splice(1,0,"Show in Atlas")
+        if(r.gogBackup) choices.splice(1,0,"Restore GOG backup")
         if(r.file) choices.push("Export copy")
+        if(mediaCopy.available && mediaCopy.eligible([subject])) choices.push("Copy for Jellyfin")
         if(!sortByName && !searching && !favorites) {
             if(index>0) choices.push("Move earlier")
             if(index>=0 && index<items.length-1) choices.push("Move later")
@@ -1542,9 +1571,27 @@ Item {
         exportLocations.refresh(true)
     }
     Native.FolderDialog {
+        id:restoreGog
+        property string backupId:""
+        property string atRevision:""
+        title:"Choose where to save a new folder of GOG installers"
+        onAccepted:saveTo(selectedFolder.toString())
+        function saveTo(location) {
+            const index=ui.rows.findIndex(row=>row.id===backupId)
+            if (index<1 || ui.revision!==atRevision || ui.busy || ui.job) {
+                ui.toast("Files changed. Choose the backup again.")
+                return
+            }
+            ui.apply("restoreGog",index,location)
+        }
+    }
+    Native.FolderDialog {
         id:exportSource
         property string kind:"export"
-        title:kind==="takeout"?"Choose the extracted Google Photos folder from Takeout":
+        readonly property bool restoring:kind==="restoreGog"
+        title:restoring?restoreGog.title:
+              kind==="gog"?"Choose a folder with one GOG installer and all its parts":
+              kind==="takeout"?"Choose the extracted Google Photos folder from Takeout":
               kind==="drive-export"?"Choose the extracted Drive folder from Google Takeout":
               kind==="dropbox-export"?"Choose a fully downloaded Dropbox folder":
               kind==="onedrive-export"?"Choose a fully downloaded OneDrive folder":
@@ -1586,7 +1633,7 @@ Item {
         }
         function back() {
             close()
-            ui.openMigration()
+            if (!exportSource.restoring) ui.openMigration()
         }
         onOpened:focusLocation()
         onClosed:volumes=[]
@@ -1599,7 +1646,7 @@ Item {
                 id:locations; width:parent.width; spacing:8
                 Ink {
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle
-                    text:exportLocations.failed ? "Folder unavailable" : "Choose a location"
+                    text:exportLocations.failed ? "Folder unavailable" : exportSource.restoring ? "Save a GOG backup copy" : "Choose a location"
                 }
                 Ink {
                     objectName:"exportLocationError"; visible:exportLocations.failed
@@ -1634,7 +1681,7 @@ Item {
                 }
                 Btn {
                     id:locationsBack; objectName:"exportLocationsBack"
-                    width:parent.width; text:"Back to Migrate"; quiet:true
+                    width:parent.width; text:exportSource.restoring?"Back to Files":"Back to Migrate"; quiet:true
                     onClicked:exportLocations.back()
                 }
             }
@@ -1712,15 +1759,16 @@ Item {
             id:remoteFolder; objectName:"remoteExportFolder"
             options:Native.FolderDialog.DontUseNativeDialog | Native.FolderDialog.ReadOnly | Native.FolderDialog.DontResolveSymlinks
             title:exportSource.title
-            acceptLabel:"OK · Review"
+            acceptLabel:exportSource.restoring?"OK · Save copy":"OK · Review"
             rejectLabel:"Back · Cancel"
             onCurrentFolderChanged:if (remotePicker.picking && !remotePicker.checked(remoteFolder,remotePicker.requested))
                 remotePicker.failed()
-            onRejected:if (!remotePicker.switching) Qt.callLater(ui.openMigration)
+            onRejected:if (!remotePicker.switching && !exportSource.restoring) Qt.callLater(ui.openMigration)
             onAccepted:{
                 const checkedUrl=remotePicker.checked(remoteFolder,selectedFolder.toString())
-                if (checkedUrl) ui.reviewSource(checkedUrl,exportSource.kind)
-                else remotePicker.failed()
+                if (!checkedUrl) remotePicker.failed()
+                else if (exportSource.restoring) restoreGog.saveTo(checkedUrl)
+                else ui.reviewSource(checkedUrl,exportSource.kind)
             }
         }
     }
@@ -1759,6 +1807,11 @@ Item {
         defaultSuffix:"json"; nameFilters:["JSON files (*.json)"]
         onAccepted:if(ui.activity?.receipt) ui.apply("saveReceipt",0,{
             index:ui.activity.index, stamp:ui.activity.stamp, url:selectedFile.toString()})
+    }
+    JellyfinExport {
+        id:mediaCopy; owner:ui
+        readonly property bool available:host.embedded && !television && !fixedClock && !ui.importing &&
+            !ui.job && !ui.offline && !!host.homeScene.gardenNavPartners?.films?.includes("jellyfin")
     }
     Native.FileDialog {
         id:exportFile; fileMode:Native.FileDialog.SaveFile
@@ -2210,13 +2263,15 @@ Item {
             id:playerLink; objectName:"collectionPlayer"
             readonly property string role:ui.collection?.role || ""
             readonly property string partner:host.embedded ? host.homeScene.gardenNavPartners?.[role]?.[0] || "" : ""
-            visible:!!partner && !ui.selecting && !ui.trash && !ui.favorites
+            readonly property bool copying:ui.selecting && mediaCopy.available && mediaCopy.eligible(ui.selection)
+            visible:copying || (!!partner && !ui.selecting && !ui.trash && !ui.favorites)
             enabled:!ui.offline && !ui.importing && !ui.busy && !host.homeScene?.inCompanions
             anchors.right:parent.right; anchors.rightMargin:pane.margin
             anchors.verticalCenter:heading.verticalCenter
-            service:partner
-            text:partner==="kiwix" ? "Kiwix" : "Jellyfin"
-            onClicked:host.homeScene.showCompanion(role,playerLink)
+            service:copying ? "jellyfin" : partner
+            text:copying ? "Copy" : partner==="kiwix" ? "Kiwix" : "Jellyfin"
+            hint:copying ? "Copy for Jellyfin" : ""
+            onClicked:if (copying) mediaCopy.review(ui.selection); else host.homeScene.showCompanion(role,playerLink)
             Keys.onBackPressed:event=>{ if (!event.isAutoRepeat) ui.back() }
             Keys.onEscapePressed:event=>{ if (!event.isAutoRepeat) ui.back() }
         }
@@ -3262,6 +3317,11 @@ Item {
                                 width:downloadedFolders.slot
                                 onClicked:ui.action("iCloud Drive")
                             }
+                            Btn {
+                                objectName:"gogFolder"; service:"gog"; text:"GOG installers"
+                                width:downloadedFolders.googleSlot
+                                onClicked:ui.action("GOG installers")
+                            }
                         }
                         Ink {
                             width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
@@ -3504,11 +3564,12 @@ Item {
             spacing:13
             readonly property bool done:!!ui.activity || !!ui.exportReport || !!ui.job?.previous || (!!ui.job?.incoming && !ui.job.cloud && !ui.job.count)
             SourceLabel {
-                service:!organizer.shown && !ui.copyCheck && !ui.activity && (ui.job?.cloud || ui.exportReport) ?
+                service:ui.job?.gog ? "gog" :
+                    !organizer.shown && !ui.copyCheck && !ui.activity && (ui.job?.cloud || ui.exportReport) ?
                     (ui.reviewingOneDrive || ui.exportReport?.oneDrive ? "onedrive" : ui.reviewingDrive || ui.exportReport?.drive ? "drive" : "dropbox") : ""
                 width:review.availableWidth; wrapMode:Text.Wrap; font.pixelSize:ui.theme.type.titleSize
                 text:organizer.shown?"Organize with Gyro":ui.copyCheck?"Local copies":ui.activity?"Transfer history":ui.exportReport?"Pending exports":ui.job?.cloud?(ui.reviewingOneDrive?"OneDrive · Crux Garden":ui.reviewingDrive?"My Drive":"Personal Dropbox"):ui.job?.previous?"Already imported":reviewBody.done?"Nothing to copy":
-                     ui.job?.started?"Import paused":ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
+                     ui.job?.started?"Import paused":ui.job?.gog?"GOG backup":ui.job?.incoming?(ui.job.incoming.initial?"First folder check":"Folder updates"):"Import"
             }
             Column {
                 id:organizer
@@ -3825,6 +3886,7 @@ Item {
                 SourceLabel {
                     service:ui.checkingCopies ? "" : activityBody.entry?.source==="Google Drive" ? "drive" :
                         activityBody.entry?.source==="OneDrive" ? "onedrive" : activityBody.entry?.source==="Dropbox" ? "dropbox" :
+                        activityBody.entry?.source==="GOG installers" ? "gog" :
                         activityBody.entry?.source==="Google Photos Takeout" ? "photos" :
                         activityBody.entry?.source==="Google Drive export" ? "google" :
                         activityBody.entry?.source?.startsWith("iCloud ") ? "apple" : ""
@@ -4156,7 +4218,14 @@ Item {
                 width:review.availableWidth; color:ui.theme.secondary
                 wrapMode:Text.WrapAnywhere
                 visible:!!text && !ui.reviewIssue && !ui.job?.started
-                text:ui.job?ui.job.names.join("   ·   "):""
+                text:ui.job?.gog ? ui.job.gog.installer+(ui.job.count>1?"\n"+(ui.job.count-1)+(ui.job.count===2?" numbered part":" numbered parts"):"") :
+                     ui.job?ui.job.names.join("   ·   "):""
+            }
+            Ink {
+                visible:!!ui.job?.gog && !ui.job.started; width:review.availableWidth; wrapMode:Text.Wrap
+                text:ui.job?.gog ? "Check the total against GOG’s "+ui.job.gog.platform+" download list. "+
+                    (ui.job.gog.platform==="Windows"?"A missing final part can’t be detected here. ":"")+
+                    "Home saves a copy without running the installer." : ""
             }
             Ink {
                 visible:!!ui.job?.parts; width:review.availableWidth; wrapMode:Text.Wrap
@@ -4282,6 +4351,7 @@ Item {
                                         (ui.keepLocal?"Keep local copies":"Finish review")) :
                      ui.job?.cloud && ui.job.started?"Resume":
                      ui.job?.space?.required>ui.job?.space?.available?"Recheck space":
+                     ui.job?.gog && !ui.job.started ? "Confirm "+ui.job.count+(ui.job.count===1?" file":" files")+" and back up" :
                      ui.job?.started?(ui.job?.follow?"Resume and watch":"Resume"):"Copy and verify"
                 onClicked:ui.confirmCopy()
             }
@@ -4364,7 +4434,7 @@ Item {
         x:(parent.width-width)/2; y:parent.height-height-84
         width:Math.min(parent.width-30,message.implicitWidth+42); height:message.implicitHeight+30
         color:ui.theme.selected;radius:20
-        Ink { id:message;anchors.centerIn:parent; width:parent.width-36;text:ui.notice||"Opening Files…";wrapMode:Text.Wrap }
+        Ink { id:message;anchors.centerIn:parent; width:parent.width-36;text:ui.notice||(ui.command==="restoreGog"?"Copying and verifying GOG files…":"Opening Files…");wrapMode:Text.Wrap }
     }
     Shortcut { sequences:[StandardKey.SelectAll]; enabled:ui.visible && ui.enabled && ui.canSelect && !ui.editing && !host.expanded;onActivated:ui.selectAll() }
     Shortcut { sequences:[StandardKey.Redo]; enabled:ui.visible && ui.enabled && ui.canRedo && !ui.selecting && !ui.editing && !host.expanded;onActivated:ui.apply("redo",ui.folder,null,-1) }

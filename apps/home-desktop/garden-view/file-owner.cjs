@@ -589,6 +589,9 @@ async function openFiles(
           ...(Array.isArray(meta?.tags) ? { tags: meta.tags } : {}),
           description: r.description || '',
           garden: r.kind === 'garden',
+          ...(meta?.gogBackup?.version === 1 && meta.gogBackup.id === r.id
+            ? { gogBackup: true }
+            : {}),
           parent: i ? parents.get(r.id) : -1,
           trashed: !!r.deleted,
           type: info.type,
@@ -733,6 +736,15 @@ async function openFiles(
         migration: job
           ? {
               count: job.count,
+              ...(job.gog
+                ? {
+                    gog: {
+                      review: job.job,
+                      platform: job.gog.platform,
+                      installer: job.gog.installer,
+                    },
+                  }
+                : {}),
               ...(job.batches ? { batches: job.batches } : {}),
               excluded: job.excluded || 0,
               bytes: job.bytes,
@@ -1297,6 +1309,37 @@ async function openFiles(
         : rights.canCreate;
     }
     async function request(msg, signal, rechecking) {
+      if (msg.op === 'jellyfinExport') {
+        try {
+          const current = () =>
+            msg.revision === revision && !pending && !staged;
+          requireOk(
+            shell &&
+              service &&
+              !msg.browser &&
+              msg.windowed === true &&
+              current(),
+          );
+          const copiedMedia =
+            await require('./jellyfin-export.cjs').exportMedia({
+              dir,
+              db,
+              scope,
+              store,
+              shell,
+              atlas: await projection(),
+              value: msg.value,
+              current,
+            });
+          return { revision, copiedMedia };
+        } catch {
+          return {
+            revision,
+            error:
+              'Could not copy this selection. Check the media, destination and free space, then try again.',
+          };
+        }
+      }
       if (msg.op === 'mediaProgress') {
         if (!msg.browser && playback) await playback.update(msg);
         return {};
@@ -1945,6 +1988,8 @@ async function openFiles(
           requireOk(!staged);
           const cloud = cloudReview;
           if (cloud) requireOk(!msg.browser && msg.id === root && client);
+          if (msg.value.folder === 'gog')
+            requireOk(!msg.browser && msg.windowed && msg.id === root);
           const watched = msg.value.folder === 'watched';
           if (watched || msg.value.folder === 'incoming')
             requireOk(!msg.browser && msg.id === root);
@@ -2036,6 +2081,15 @@ async function openFiles(
             job && byId(job.destination) >= 0 && !hidden(byId(job.destination)),
           );
           if (job.previous) throw Error('This export was already imported.');
+          if (job.gog)
+            requireOk(
+              !msg.browser &&
+                msg.windowed &&
+                (pending ||
+                  (msg.value?.approve === job.job &&
+                    msg.value?.files === job.count)),
+              'Compare the complete set with your GOG downloads before copying.',
+            );
           if (!pending && job.conflicts)
             requireOk(
               !msg.browser &&
@@ -2173,7 +2227,27 @@ async function openFiles(
           }
         } else if ((pending || staged) && msg.op !== 'edit')
           throw Error('Finish or dismiss the migration first.');
-        else if (msg.op === 'gyroAccess') {
+        else if (msg.op === 'restoreGog') {
+          const index = byId(msg.id);
+          requireOk(
+            !msg.browser &&
+              msg.windowed &&
+              index > 0 &&
+              !hidden(index) &&
+              rows[index]?.gogBackup,
+          );
+          await require('./gog-backup.cjs').restore({
+            db,
+            scope,
+            dir,
+            store,
+            id: msg.id,
+            url: msg.value,
+            authorize: () =>
+              migration.checkFolder(db, scope, root, root, msg.id),
+          });
+          return answer(msg.id);
+        } else if (msg.op === 'gyroAccess') {
           requireOk(
             levels.includes(msg.value) &&
               levels.indexOf(msg.value) <= allowedLevel(),

@@ -5,6 +5,9 @@
 #include "GameClients.h"
 #include "LibraryServices.h"
 #include <QDesktopServices>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
 #endif
 
 // Only the native shell has this object. A catalog entry can narrow the
@@ -55,6 +58,36 @@ public:
         update("unavailable");
 #endif
     }
+    Q_INVOKABLE void loadGames(const QVariantMap &selection={}) {
+#ifndef HOME_DEVICE
+        if (isolated || state=="checking" || !allowed() || role!="games" || client!="heroic") return;
+        const auto launcher=GameClients::Detail::find(client);
+        if (launcher.isEmpty()) return update("missing");
+        update("checking");
+        auto *watch=new QFutureWatcher<QVariantList>(this);
+        connect(watch,&QFutureWatcher<QVariantList>::finished,this,[this,watch,selection,launcher,request=++generation] {
+            watch->deleteLater();
+            if (request!=generation) return;
+            if (!allowed() || GameClients::Detail::find(client)!=launcher) return update("unavailable");
+            const auto games=watch->result();
+            if (selection.isEmpty()) {
+                update("ready");
+                emit libraryReady(games);
+                return;
+            }
+            // A change between listing and pressing Play requires review.
+            if (!games.contains(selection)) return update("changed");
+            update(GameClients::launch(client,selection["id"].toString()) ? "opened" : "failed");
+        });
+        QPromise<QVariantList> result;
+        watch->setFuture(result.future());
+        QThreadPool::globalInstance()->start([promise=std::move(result),launcher]() mutable {
+            promise.start();
+            promise.addResult(HeroicLibrary::games(launcher));
+            promise.finish();
+        });
+#endif
+    }
     Q_INVOKABLE void visitWebsite() {
 #ifndef HOME_DEVICE
         if (isolated || state!="missing" || role!="games" || !allowed()) return;
@@ -81,4 +114,5 @@ public:
     }
 signals:
     void changed();
+    void libraryReady(const QVariantList &games);
 };
