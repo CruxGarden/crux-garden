@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 for file in update/install update/owner make-disk prepare migrate-clients compile check-image video-sample make-iso build-arm make-arm-iso make-runner try-windows/build try-mac/build session check; do bash -n "$file"; done
 python3 -IB test_usb.py
 python3 -IB test_wifi.py
+python3 -IB test_bluetooth.py
 python3 -IB test_clients.py
 python3 -IB test_profile.py
 python3 -IB test_owner.py
@@ -42,6 +43,7 @@ if [[ $# -gt 0 ]]; then
   test -x "$dest/gyro"
   cmp usb.py "$dest/usb.py"
   cmp wifi.py "$dest/wifi.py"
+  cmp bluetooth.py "$dest/bluetooth.py"
   for f in index.js home.cjs atlas-worker.cjs office-worker.cjs provenance.json ThirdPartyNotices.txt \
     web/{home.css,home.js,index.html,mark.png,face.ttf,title.ttf}; do
     test -s "$dest/files/$f" || { echo "Missing Home service asset $f" >&2; exit 1; }

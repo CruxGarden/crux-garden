@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Bluetooth controllers](os/poc/README.md#pair-a-controller).** The TV branch now uses BlueZ for local pairing, reconnect, disconnect and removal. Home follows gamepads across reconnects. No PIN entry or general Bluetooth device manager. Test physical controllers before naming supported models. Keep owner-approved installation and actual gameplay as TV release requirements.
+
 **December 22 · TV build repairs.** The ARM SDK now includes rpm for Fedora’s pkg-config. The Windows focus fixture writes the same LF bytes as the production observer. Recheck both on CI before distributing.
 
 **December 22 · A TV is a required playback target.** [ADR 0112](docs/adr/0112-tv-clients.md) and [TV walkthrough](apps/home-desktop/README.md#from-the-couch). Games now offers Heroic for GOG, Steam and RetroArch. Films and Music connect to the Jellyfin client. Books opens local Wikipedia with a D-pad keyboard. Treat each as a trial until a person can launch, use and return with the actual TV controls. Guide and Resume now switch between Qt Home and a running test window on Fedora. Priorities are owner-approved setup from the couch, permissioned Garden libraries and controller tests with actual games and playback. Current installers predate the work.

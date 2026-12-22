@@ -23,8 +23,10 @@ class FedoraPackage(unittest.TestCase):
         (kit / 'os/poc').mkdir(parents=True)
         (kit / 'os/migrate-clients.txt').write_text('\n\n')
         for name in ('Containerfile.deps', 'session', 'check-image', 'video-sample',
-                     'check_readiness.py', 'check_profile.py'):
+                     'check_readiness.py', 'check_profile.py', 'bluetooth.py'):
             shutil.copy(POC / name, kit / 'os/poc')
+        (kit / 'os/poc/tests/bluetooth').mkdir(parents=True)
+        shutil.copy(POC / 'tests/bluetooth/check', kit / 'os/poc/tests/bluetooth')
         for arch in ('x64', 'arm64'):
             addon = kit / f'runtime/node_modules/better-sqlite3/prebuilds/linux-{arch}.node'
             addon.parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +67,10 @@ case "$1" in
       *'--lmstudio'*)
         echo gyro-project-controls-v1; echo gyro-offline-copies-v1
         echo gyro-offline-pdf-v1; echo gyro-offline-topic-v1 ;;
+      *'/opt/bluetooth.py'*)
+        [[ "$*" == *'--cap-drop=ALL --user greetd'* && "$*" != *'-v '* ]]
+        grep -q bluetooth-private-bus-v1
+        echo bluetooth-private-bus-v1 ;;
       *'python3 '*) echo "$PROFILE" ;;
       *'--check-scene'|*'--check-demo'|*'--check-device') ;;
       *) exit 91 ;;

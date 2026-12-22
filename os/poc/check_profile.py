@@ -16,7 +16,7 @@ def check_console(usr, owner):
         path = usr / 'bin' / tool
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError(f'Missing executable {tool}')
-    for name in ('session', 'gyro', 'wifi.py', 'usb.py'):
+    for name in ('session', 'gyro', 'wifi.py', 'bluetooth.py', 'usb.py'):
         path = usr / 'libexec/crux-home' / name
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:

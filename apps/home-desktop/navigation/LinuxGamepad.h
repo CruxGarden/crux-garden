@@ -5,12 +5,18 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QDir>
+#include <QFile>
 #include <QKeyEvent>
+#include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSocketNotifier>
 #include <QTimer>
 #include <QWindow>
 #include <linux/input.h>
+#include <linux/major.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <cmath>
 #include <fcntl.h>
 #include <functional>
@@ -114,50 +120,82 @@ struct Input {
     }
 };
 
+// Bluetooth pads can lack both joystick links. Classify the event node by
+// its udev record before opening it. A keyboard tag overrides either source.
+inline QMap<QString,struct stat> devices(const QDir &input,const QDir &data,
+                                        int (*inspect)(const char *,struct stat *)=::lstat) {
+    QSet<QString> links;
+    for (const auto &sub:{"by-id","by-path"}) {
+        const QDir dir(input.filePath(sub));
+        for (const auto &name:dir.entryList({"*-event-joystick"},QDir::Files|QDir::System))
+            links.insert(QFileInfo(dir.filePath(name)).canonicalFilePath());
+    }
+    QMap<QString,struct stat> result;
+    static const QRegularExpression event("^event[0-9]+\\z");
+    for (const auto &name:input.entryList({"event*"},QDir::Files|QDir::System|QDir::NoSymLinks)) {
+        if (!event.match(name).hasMatch()) continue;
+        const QString path=input.filePath(name);
+        struct stat node{};
+        if (inspect(QFile::encodeName(path).constData(),&node)<0 ||
+            !S_ISCHR(node.st_mode) || major(node.st_rdev)!=INPUT_MAJOR) continue;
+        QFile record(data.filePath(QString("c%1:%2").arg(major(node.st_rdev)).arg(minor(node.st_rdev))));
+        const auto flags=record.open(QIODevice::ReadOnly) ? record.readAll().split('\n') : QList<QByteArray>{};
+        if (flags.contains("E:ID_INPUT_KEYBOARD=1")) continue;
+        if (links.contains(path) || flags.contains("E:ID_INPUT_JOYSTICK=1")) result.insert(path,node);
+    }
+    return result;
+}
+inline bool matches(int fd,const struct stat &node) {
+    struct stat current{};
+    return ::fstat(fd,&current)==0 && current.st_dev==node.st_dev &&
+        current.st_ino==node.st_ino && current.st_rdev==node.st_rdev;
+}
+
 class Reader final : public QObject {
     QWindow *window;
     Input::Guide guide;
-    QSet<QString> paths;
+    QMap<QString,QSocketNotifier *> watches;
     static bool gamepad(int fd) {
         unsigned char bits[KEY_MAX/8+1]={};
         return ioctl(fd,EVIOCGBIT(EV_KEY,sizeof(bits)),bits)>0 &&
             (bits[BTN_GAMEPAD/8] & (1<<(BTN_GAMEPAD%8))) &&
             !(bits[KEY_A/8] & (1<<(KEY_A%8)));
     }
+    void remove(const QString &path) {
+        auto *watch=watches.take(path);
+        watch->setEnabled(false);
+        watch->deleteLater();
+    }
     void scan() {
         if (!window->isActive() && !guide) return;
-        const QDir dir("/dev/input");
-        for (const auto &sub:{"by-id","by-path"}) {
-            const QDir devices(dir.filePath(sub));
-            for (const auto &name:devices.entryList({"*-event-joystick"},QDir::Files|QDir::System)) {
-                const QString path=QFileInfo(devices.filePath(name)).canonicalFilePath();
-                if (paths.size()>=8 || paths.contains(path) ||
-                    !path.startsWith("/dev/input/event") || path.lastIndexOf('/')!=10) continue;
-                const int fd=::open(QFile::encodeName(path).constData(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
-                if (fd<0) continue;
-                if (!gamepad(fd)) { ::close(fd); continue; }
-                Input input([fd](int code) {
-                    input_absinfo state{};
-                    if (ioctl(fd,EVIOCGABS(code),&state)<0) return input_absinfo{};
-                    return state;
-                });
-                paths.insert(path);
-                auto *watch=new QSocketNotifier(fd,QSocketNotifier::Read,this);
-                connect(watch,&QObject::destroyed,[fd]{::close(fd);});
-                connect(watch,&QSocketNotifier::activated,this,[this,fd,path,watch,state=input]() mutable {
-                    input_event events[32];
-                    const auto count=::read(fd,events,sizeof(events));
-                    if (count<0 && (errno==EAGAIN || errno==EINTR)) return;
-                    if (count<=0 || count%sizeof(input_event)) {
-                        watch->setEnabled(false);
-                        paths.remove(path);
-                        watch->deleteLater();
-                        return;
-                    }
-                    for (size_t i=0;i<size_t(count)/sizeof(input_event);++i)
-                        state.dispatch(window,events[i],guide);
-                });
-            }
+        const auto pads=devices(QDir("/dev/input"),QDir("/run/udev/data"));
+        // A reconnect can reuse eventN before the old descriptor signals EOF.
+        for (const auto &path:watches.keys()) {
+            if (!pads.contains(path) || !matches(watches[path]->socket(),pads[path])) remove(path);
+        }
+        for (auto it=pads.cbegin();it!=pads.cend();++it) {
+            if (watches.size()>=8) break;
+            const auto &path=it.key();
+            if (watches.contains(path)) continue;
+            const int fd=::open(QFile::encodeName(path).constData(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
+            if (fd<0) continue;
+            if (!matches(fd,it.value()) || !gamepad(fd)) { ::close(fd); continue; }
+            Input input([fd](int code) {
+                input_absinfo state{};
+                if (ioctl(fd,EVIOCGABS(code),&state)<0) return input_absinfo{};
+                return state;
+            });
+            auto *watch=new QSocketNotifier(fd,QSocketNotifier::Read,this);
+            watches.insert(path,watch);
+            connect(watch,&QObject::destroyed,[fd]{::close(fd);});
+            connect(watch,&QSocketNotifier::activated,this,[this,fd,path,state=input]() mutable {
+                input_event events[32];
+                const auto count=::read(fd,events,sizeof(events));
+                if (count<0 && (errno==EAGAIN || errno==EINTR)) return;
+                if (count<=0 || count%sizeof(input_event)) { remove(path); return; }
+                for (size_t i=0;i<size_t(count)/sizeof(input_event);++i)
+                    state.dispatch(window,events[i],guide);
+            });
         }
     }
 public:

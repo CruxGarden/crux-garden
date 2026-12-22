@@ -24,7 +24,7 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 - **Import files** opens Migrate for review. Keep the originals backed up. For Google Takeout, extract all parts and choose the Drive or Google Photos folder that matches the source. Home warns about archives that would be imported as files and rejects an obvious whole package for a single service.
 - **Open Files** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
-- On the device, **Wi-Fi** opens network setup. **Play demo** uses sample content and is hidden when motion is paused or reduced.
+- On the device, **Wi-Fi** opens network setup. **Bluetooth** opens [gamepad pairing](../../os/poc/README.md#pair-a-controller). **Play demo** uses sample content and is hidden when motion is paused or reduced.
 
 ## Smart Home
 
@@ -557,7 +557,9 @@ This is branch work. The current team downloads predate these controls.
 
 #### From the couch
 
-This is a TV trial. The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
+This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth** with a remote, keyboard or USB controller. Put the new controller in pairing mode, select **Scan**, choose its name and confirm **Pair**. For the standalone app, use your computer’s Bluetooth settings.
+
+The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 
 - **GOG.** Choose **Apps → Games → Heroic → Open Heroic**. Sign in to GOG in Heroic and install a compatible game there. Quit Heroic completely. Choose **Show installed games**, highlight the title and press **OK**. Buying a game or backing up its installer does not install it. The GOG QR codes are optional shortcuts for shopping on a phone.
 - **Steam and RetroArch.** Choose a launcher in Games. Steam opens in controller mode. **Show installed games** checks its default library. For RetroArch, choose a core and load a game already available to that app. Use games you have permission to play.

@@ -24,6 +24,10 @@ Item {
         property string renderer: ""
         property string timing: ""
         property string powerError: ""
+        property bool bluetoothBusy: false
+        property var bluetoothResult: ({})
+        function bluetoothClear() { bluetoothResult = {} }
+        function bluetoothRequest(packet) { bluetoothResult = {state:"unavailable", devices:[]} }
         property bool wifiBusy: false
         property var wifiResult: ({})
         property var sent: []

@@ -143,7 +143,7 @@ class ProfileTests(unittest.TestCase):
             path = app / name
             path.write_text('#!/bin/bash\nexit 1\n')
             path.chmod(0o755)
-        for name in ('usb.py', 'wifi.py'):
+        for name in ('usb.py', 'wifi.py', 'bluetooth.py'):
             path = app / name
             path.write_bytes((HERE / name).read_bytes())
             path.chmod(0o644)
@@ -157,7 +157,7 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.check_console(self.root, owner + 1)
         for target, mode in ((tools / 'cage', 0o644), (app / 'session', 0o644),
-                             (app / 'wifi.py', 0o664), (app / 'usb.py', 0o666)):
+                             (app / 'bluetooth.py', 0o664), (app / 'wifi.py', 0o664), (app / 'usb.py', 0o666)):
             old = target.stat().st_mode
             target.chmod(mode)
             with self.assertRaises(ValueError):
@@ -243,7 +243,7 @@ echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DB
     def test_tv_image_has_optional_client_runtime_without_installing_apps(self):
         recipe = (HERE / 'Containerfile.deps').read_text()
         packages = recipe.split('dnf -y install', 1)[1].split(';', 1)[0].split()
-        for package in ('flatpak', 'cage', 'xorg-x11-server-Xwayland', 'dbus-broker', 'dbus-tools',
+        for package in ('bluez', 'python3-gobject-base', 'flatpak', 'cage', 'xorg-x11-server-Xwayland', 'dbus-broker', 'dbus-tools',
                         'xdg-desktop-portal', 'xdg-desktop-portal-gtk',
                         'pipewire', 'pipewire-pulseaudio', 'wireplumber'):
             self.assertIn(package, packages)

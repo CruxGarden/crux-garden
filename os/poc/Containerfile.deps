@@ -11,7 +11,7 @@ RUN set -eu; \
     dnf -y install --setopt=install_weak_deps=False --exclude='openh264*' --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' noopenh264 \
         openssl shadow-utils sudo \
         flatpak xorg-x11-server-Xwayland dbus-broker dbus-tools xdg-desktop-portal xdg-desktop-portal-gtk \
-        nodejs22 llama-cpp pocketsphinx pocketsphinx-models cage greetd procps-ng udisks2 polkit python3-dbus NetworkManager-wifi NetworkManager-tui wpa_supplicant pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtsvg qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats poppler-utils mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
+        nodejs22 llama-cpp pocketsphinx pocketsphinx-models cage greetd procps-ng udisks2 polkit bluez python3-gobject-base python3-dbus NetworkManager-wifi NetworkManager-tui wpa_supplicant pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtsvg qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats poppler-utils mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
     /usr/bin/flatpak --version; \
     LC_ALL=C grep -aq wlr_xwayland_create /usr/bin/cage; \
     for tool in Xwayland bwrap xdg-dbus-proxy dbus-update-activation-environment timeout; do \
@@ -26,7 +26,8 @@ RUN set -eu; \
     test -s /usr/share/pocketsphinx/model/en-us/en-us/mdef; \
     test -s /usr/share/pocketsphinx/model/en-us/cmudict-en-us.dict; \
     test -x /usr/bin/pgrep; \
-    python3 -I -B -c 'import dbus'; \
+    test -s /usr/lib/systemd/system/bluetooth.service; \
+    python3 -I -B -c 'import dbus.service; from gi.repository import GLib'; \
     python3 -I -S -c 'import ctypes, os, resource; os.close(os.memfd_create("check", 0))'; \
     test -x /usr/bin/pdfinfo; \
     test -x /usr/bin/pdftoppm; \

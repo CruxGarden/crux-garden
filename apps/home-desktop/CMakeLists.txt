@@ -38,7 +38,8 @@ if(HOME_DEVICE)
   target_sources(crux-home PRIVATE "${KIT}/os/poc/OsControls.h")
   target_include_directories(crux-home PRIVATE "${KIT}/os/poc")
   qt_add_resources(crux-home device PREFIX "/" BASE "${KIT}/os/poc" FILES
-    "${KIT}/os/poc/OsPanel.qml" "${KIT}/os/poc/WifiPanel.qml")
+    "${KIT}/os/poc/OsPanel.qml" "${KIT}/os/poc/WifiPanel.qml"
+    "${KIT}/os/poc/BluetoothPanel.qml")
 endif()
 set(scene "${CMAKE_CURRENT_BINARY_DIR}/scene")
 file(MAKE_DIRECTORY "${scene}")

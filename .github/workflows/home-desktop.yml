@@ -132,7 +132,7 @@ jobs:
           cp build/scene/{ControlFrost.qml,Palettes.js} apps/home-desktop/tests/tst_controlfrost.qml "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/garden-view/HomeText.qml apps/home-desktop/tests/tst_hometext.qml "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/garden-view/HomeDocument.qml apps/home-desktop/tests/tst_homedocument.qml "$RUNNER_TEMP/frost-test/"
-          cp os/poc/{OsPanel.qml,WifiPanel.qml,tst_wifipanel.qml} "$RUNNER_TEMP/frost-test/"
+          cp os/poc/{OsPanel.qml,WifiPanel.qml,BluetoothPanel.qml,tst_wifipanel.qml,tst_bluetoothpanel.qml} "$RUNNER_TEMP/frost-test/"
           cp build/scene/{RouteMotion.qml,RouteTransition.qml} "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/garden-view/{GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/tests/{tst_gyrotemperature.qml,tst_household.qml,tst_heroic.qml,tst_jellyfinexport.qml} "$RUNNER_TEMP/frost-test/"

@@ -16,6 +16,10 @@ Before launch a [short-lived helper](../../apps/home-desktop/navigation/tv-focus
 
 Some clients minimize, redirect to another instance or outlive a launcher. The trial follows the launcher lifetime. Switching windows cannot guarantee a paused game, a save, or recovery of a hung client. Those cases, controller conflicts, TV remotes and owner-approved installation from the couch still need work.
 
+## Controller pairing
+
+Use [BlueZ](https://bluez.github.io/) on the OS and keep discovery, pairing and reconnect controls inside the [TV settings](../../os/poc/README.md#pair-a-controller). The desktop app uses its host’s pairing UI. Device administration is local to the console. A Files or household grant provides no pairing method. The [input reader](../../apps/home-desktop/navigation/LinuxGamepad.h) checks udev joystick metadata as well as the usual links, verifies the live device and never changes input permissions. Check connection, usable controls in Home and in-game support separately.
+
 ## Alternatives and release checks
 
 Bundling storefronts would choose licensing, updates and accounts for the owner. Invoking arbitrary executable paths or browser handlers would allow imported content to change what runs. Replacing Home with a game would lose the session and interrupt local services.

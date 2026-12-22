@@ -6,6 +6,19 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Pair a controller
+
+On an OS build with **Bluetooth** in Settings, use a remote, keyboard or USB controller for setup.
+
+1. Open **Settings → Bluetooth** or **F12 → Bluetooth**. Choose **Turn on Bluetooth** if offered.
+2. Put one controller into Bluetooth pairing mode and select **Scan**. Wait about eight seconds. If identical names appear, take the others out of pairing mode before trying again.
+3. Choose your controller, select **Pair** and confirm. Wait for **Connected**, then try the D-pad, bottom face button and right face button in Home.
+4. To reconnect, wake the controller, choose **Refresh**, select the paired controller and choose **Connect**. Keep another input device handy before **Disconnect**. To remove a saved pairing, disconnect first and confirm **Forget controller**.
+
+This trial needs a working Bluetooth adapter, a controller recognized by Linux and a supported gamepad layout. It filters for controllers and supports pairing without a PIN. Some gamepads need their own USB receiver, updated firmware or a USB data cable. If a controller pairs but the buttons do nothing, check Home and the game separately. A Bluetooth connection alone does not verify input support, rumble, voice or the Guide button. The standalone app uses host system pairing.
+
+The [console panel](BluetoothPanel.qml) uses [BlueZ](https://bluez.github.io/) through the [unprivileged helper](bluetooth.py). Its temporary pairing agent accepts only the selected device and the current BlueZ service. No default agent, blanket trust, stored passcodes or remote pairing endpoint. Pairing belongs to the shared machine. Opening the panel reads state. Scanning and changes require local actions. [Fedora package checks](../release/check-fedora-home) exercise [a private test bus](tests/bluetooth/check) with simulated controller events. Check real hardware on cold boot, wake, reconnect, controller removal, repeated Guide presses and a return from a running game.
+
 ## Optional game and media clients on TV
 
 The [image recipe](Containerfile.deps) includes Flatpak and checks the host tools and user services. It adds no Flatpak remotes, games, storefronts or media clients. The owner chooses trusted system installations and reviews their permissions from VT2. Use `flatpak list --system --app` to check them. An installation private to the owner's account is invisible to Home. Check client availability for the CPU separately, especially on ARM.
@@ -39,13 +52,13 @@ The finished image must run three setup checks with external networking disabled
 
 | Additional flags | Required result |
 | --- | --- |
-| `--check-wifi --ai-off` | Wi-Fi opens from Settings and the system menu. Back returns to each starting point. |
+| `--check-wifi --ai-off` | Wi-Fi and Bluetooth open from Settings and the system menu without touching a radio. Back returns to each starting point. |
 | `--check-local-setup --ai-off` | The local setup control stays hidden and the service request is refused. |
 | `--check-local-setup --ai-local-only` | Left opens the model menu. Select reaches the choices and memory capacity. Back exits without starting a model. |
 
 Each result has its own marker. A missing result stops the image check even if Home exits successfully. The first successful TV open records the library fingerprint in `/var/lib/greetd/.crux-home-profile` with mode `0600`. Keep it with the [closed library backup](../../docs/projects/os/preview.md#protect-the-library). The [service](../../apps/home-desktop/garden-view/tv-profile.cjs) refuses to send a page or browser address if that library is missing or has different IDs. Qt can still create an empty directory for its lock. The first upgrade from an older build can only record the library it actually finds. Verify the original files before upgrading.
 
-The [profile check](check_profile.py) also verifies the session launcher, Home executable and Wi-Fi and USB helper files. It checks Python syntax and the system bus library without opening a connection. Verify the actual radio, authentication, mounted drive and model speed on hardware.
+The [profile check](check_profile.py) also verifies the session launcher, Home executable and Wi-Fi, Bluetooth and USB helper files. It checks Python syntax and the system bus library without opening a connection. Verify the actual radio, authentication, mounted drive and model speed on hardware.
 
 The [payload check](check) compares the installed API, workers, browser files and notices with the build inputs. The [image check](check_profile.py) reads the architecture and resolves shared libraries for Home, the Plasma plugin and the SQLite module. It checks the local model launch options without starting a model. A failed library check, a missing flag or an extra SQLite module stops both installer paths.
 

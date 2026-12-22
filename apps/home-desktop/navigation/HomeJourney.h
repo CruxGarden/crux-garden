@@ -122,7 +122,25 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !call("backHome") || wifi->isVisible() ||
             !panel->property("opened").toBool() || !call("backHome") ||
             panel->property("opened").toBool()) return 226;
-        qInfo() << "Wi-Fi settings, system menu and Back verified without network access";
+        auto *bluetooth=window->findChild<QQuickItem *>("bluetoothPanel");
+        const int bluetoothRow=view.property("bluetoothRow").toInt();
+        if (!bluetooth || bluetoothRow!=wifiRow+1 || !window->setProperty("customizing", true) ||
+            !wait([&]{return settings->opacity()==1 && settings->height()>0;})) return 227;
+        for (int i=view.property("choiceRow").toInt(); i<bluetoothRow; ++i)
+            if (!call("vertical", {1})) return 228;
+        if (view.property("choiceRow").toInt()!=bluetoothRow) return 229;
+        capture("ControllerSettings.png");
+        if (!call("activateHome") || !wait([&]{return bluetooth->isVisible() &&
+            !bluetooth->property("busy").toBool() && bluetooth->property("operation").toString()=="list" &&
+            settings->opacity()==0;})) return 230;
+        capture("DeviceBluetooth.png",20);
+        if (!call("backHome") || bluetooth->isVisible() || panel->property("opened").toBool() ||
+            !call("quitOrMenu") || !panel->property("opened").toBool() ||
+            !QMetaObject::invokeMethod(panel, "select", Q_ARG(QVariant, QVariant(5))) ||
+            !wait([&]{return bluetooth->isVisible() && !bluetooth->property("busy").toBool();}) ||
+            !call("backHome") || bluetooth->isVisible() || !panel->property("opened").toBool() ||
+            !call("backHome") || panel->property("opened").toBool()) return 231;
+        qInfo() << "Wi-Fi, Bluetooth, system menu and Back verified without radio access";
         std::puts("wifi-navigation-v1");
         return 0;
     }

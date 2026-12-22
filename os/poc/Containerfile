@@ -7,10 +7,10 @@ COPY greetd.toml /etc/greetd/config.toml
 RUN set -eu; \
   chmod 0755 /usr/libexec/crux-home/session; \
   systemd-tmpfiles --create --prefix=/var/lib/greetd /usr/lib/tmpfiles.d/crux-os.conf; \
-  printf '%s\n' 'enable NetworkManager.service' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
+  printf '%s\n' 'enable NetworkManager.service' 'enable bluetooth.service' 'enable greetd.service' 'enable crux-update.timer' 'enable crux-owner.service' 'enable crux-health.service' 'disable sshd.service' 'disable bootc-fetch-apply-updates.timer' > /usr/lib/systemd/system-preset/20-crux.preset; \
   systemctl mask boot.automount sshd.service sshd.socket bootc-fetch-apply-updates.timer; \
   test "$(readlink /etc/systemd/system/boot.automount)" = /dev/null; \
-  systemctl enable NetworkManager.service greetd.service crux-update.timer crux-owner.service crux-health.service; \
+  systemctl enable NetworkManager.service bluetooth.service greetd.service crux-update.timer crux-owner.service crux-health.service; \
   test -L /etc/systemd/system/greetd.service.requires/crux-owner.service; \
   systemctl set-default graphical.target; \
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \

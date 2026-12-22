@@ -1,9 +1,54 @@
 #include <QtGlobal>
 #include "../navigation/LinuxGamepad.h"
+#ifdef Q_OS_LINUX
+#include <QTemporaryDir>
+
+// Plain files stand in for event nodes. Never touch a real device or udev.
+static bool discovery() {
+    QTemporaryDir temp;
+    if (!temp.isValid()) return false;
+    QDir input(temp.path()),data(input.filePath("udev"));
+    if (!input.mkdir("by-id") || !input.mkdir("by-path") || !input.mkdir("udev")) return false;
+    auto write=[](const QString &path,const QByteArray &bytes={}) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size();
+    };
+    const QString pad=input.filePath("event4"),usb=input.filePath("event5");
+    const QString metadata=data.filePath("c13:68");
+    if (!write(pad) || !write(usb) || !write(input.filePath("event4junk")) ||
+        !QFile::link(usb,input.filePath("by-id/wired-event-joystick")) ||
+        !QFile::link(usb,input.filePath("by-path/second-event-joystick")) ||
+        !QFile::link(pad,input.filePath("event6"))) return false;
+    auto node=[](const char *path,struct stat *info) {
+        if (::lstat(path,info)<0) return -1;
+        if (S_ISREG(info->st_mode)) {
+            info->st_mode=S_IFCHR;
+            info->st_rdev=makedev(INPUT_MAJOR,QByteArray(path).endsWith("event5") ? 69 : 68);
+        }
+        return 0;
+    };
+    auto scan=[&]{return HomePad::devices(input,data,node);};
+    if (!HomePad::devices(input,data).isEmpty() || scan().keys()!=QStringList{usb}) return false;
+    if (!write(metadata,"E:ID_INPUT_JOYSTICK=10\n") || scan().contains(pad)) return false;
+    if (!write(metadata,"E:ID_INPUT_JOYSTICK=1\nE:ID_INPUT_KEYBOARD=1\n") ||
+        !write(data.filePath("c13:69"),"E:ID_INPUT_KEYBOARD=1\n") || !scan().isEmpty()) return false;
+    if (!write(metadata,"E:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\n")) return false;
+    if (scan().keys()!=QStringList{pad}) return false;
+    // The same event number and device number can be reused on reconnect.
+    QFile old(pad);
+    struct stat info{};
+    if (!old.open(QIODevice::ReadOnly) || ::lstat(QFile::encodeName(pad).constData(),&info)<0 ||
+        !HomePad::matches(old.handle(),info)) return false;
+    if (!QFile::rename(pad,input.filePath("unplugged")) || !scan().isEmpty() || !write(pad)) return false;
+    return scan().contains(pad) && ::lstat(QFile::encodeName(pad).constData(),&info)==0 &&
+        !HomePad::matches(old.handle(),info);
+}
+#endif
 int main(int argc,char **argv) {
 #ifdef Q_OS_LINUX
     qputenv("QT_QPA_PLATFORM","offscreen");
     QGuiApplication app(argc,argv);
+    if (!discovery()) return 13;
     HomePad::Input pad;
     if (pad.key(EV_KEY,BTN_SOUTH,1)!=Qt::Key_Return || pad.key(EV_KEY,BTN_EAST,1)!=Qt::Key_Escape ||
         pad.key(EV_KEY,BTN_MODE,1)!=Qt::Key_HomePage || pad.key(EV_KEY,BTN_START,1)!=Qt::Key_HomePage) return 1;

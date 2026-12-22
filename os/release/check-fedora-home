@@ -31,6 +31,7 @@ test ! -e payload
 
 # Keep the runtime independent of compiler packages, linkers and encoders.
 base=registry.fedoraproject.org/fedora:44
+cp os/poc/bluetooth.py "$work/sdk/"
 cat > "$work/sdk/Containerfile" <<EOF
 FROM $base
 RUN dnf -y install --setopt=install_weak_deps=False \
@@ -38,7 +39,8 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     wayland-devel wayland-protocols-devel cage xorg-x11-server-Xwayland libxcb-devel pkgconf-pkg-config rpm \
     qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel \
     qt6-qttools-devel poppler-utils ffmpeg-free woff2-tools nodejs22 \
-    gcc-c++ cmake ninja-build git patch && dnf clean all
+    greetd dbus-daemon python3-dbus python3-gobject-base gcc-c++ cmake ninja-build git patch && dnf clean all
+COPY bluetooth.py /opt/bluetooth.py
 EOF
 {
   echo "FROM $base"
@@ -50,11 +52,18 @@ EOF
 podman build --arch "$arch" -t "$sdk" "$work/sdk"
 podman build --arch "$arch" -t "$deps" "$work/deps"
 
+# Private bus and simulated controller only. No host bus, devices or bind mounts.
+timeout 75 podman run --rm --network=none --cap-drop=ALL --user greetd -i "$sdk" \
+  python3 -IB - /opt/bluetooth.py < os/poc/tests/bluetooth/check | grep -Fx bluetooth-private-bus-v1
+
 # Compile and check as the runner user, with only the unpacked kit mounted.
 podman run --rm --network=none --userns=keep-id -e HOME=/tmp/builder \
   -v "$work/src:/work:Z" -w /work "$sdk" bash -euc '
     mkdir -m700 "$HOME"
     os/poc/compile /work
+    g++ -std=c++17 -Wall -Wextra -Werror -o /tmp/check-controllers \
+      os/poc/tests/bluetooth/controller-check.cpp $(pkg-config --cflags --libs Qt6Core)
+    /tmp/check-controllers
     os/poc/tests/tv-focus/check payload/usr/libexec/crux-home/crux-tv-focus
     os/poc/check /work
   '

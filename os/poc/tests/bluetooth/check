@@ -1,0 +1,195 @@
+#!/usr/bin/env -S python3 -IB
+"""Run as greetd in a disposable Fedora container with no host mounts or network.
+
+Requires dbus-daemon, python3-dbus and python3-gobject-base. Optionally supply
+the installed helper path. Image checks can pipe this script to python3 -IB -.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import pwd
+import subprocess
+import sys
+import tempfile
+import time
+
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+RADIO = '/org/bluez/hci0'
+PAD = RADIO + '/dev_00_00_00_00_00_01'
+MOUSE = RADIO + '/dev_00_00_00_00_00_02'
+ADAPTER = 'org.bluez.Adapter1'
+DEVICE = 'org.bluez.Device1'
+AGENTS = 'org.bluez.AgentManager1'
+AGENT = 'org.bluez.Agent1'
+method = dbus.service.method
+
+
+class Fixture:
+    powered = found = paired = connected = scanning = False
+    agent = None
+
+    def __init__(self, bus, stranger):
+        self.bus = bus
+        self.stranger = stranger
+        self.events = []
+
+
+class Objects(dbus.service.Object):
+    @method('org.freedesktop.DBus.ObjectManager', in_signature='', out_signature='a{oa{sa{sv}}}')
+    def GetManagedObjects(self):
+        rows = {RADIO: {ADAPTER: {'Powered': state.powered}}}
+        if state.found:
+            rows[PAD] = {DEVICE: {'Adapter': dbus.ObjectPath(RADIO), 'Name': 'Demo pad',
+                                  'Paired': state.paired, 'Connected': state.connected,
+                                  'Appearance': dbus.UInt16(0x03c4)}}
+            rows[MOUSE] = {DEVICE: {'Adapter': dbus.ObjectPath(RADIO), 'Name': 'Mouse',
+                                    'Paired': True, 'Connected': True,
+                                    'Appearance': dbus.UInt16(0x03c2)}}
+        return rows
+
+
+class Adapter(dbus.service.Object):
+    @method('org.freedesktop.DBus.Properties', in_signature='ssv', out_signature='')
+    def Set(self, iface, prop, value):
+        assert (iface, prop) == (ADAPTER, 'Powered') and value
+        state.powered = True
+
+    @method(ADAPTER, in_signature='', out_signature='')
+    def StartDiscovery(self):
+        assert not state.scanning and state.powered
+        state.scanning = state.found = True
+        self.start = time.monotonic()
+
+    @method(ADAPTER, in_signature='', out_signature='')
+    def StopDiscovery(self):
+        assert state.scanning and 7.9 <= time.monotonic() - self.start < 14
+        state.scanning = False
+        state.events.append('released discovery')
+
+    @method(ADAPTER, in_signature='o', out_signature='')
+    def RemoveDevice(self, path):
+        assert path == PAD and state.paired and not state.connected
+        state.found = state.paired = False
+
+
+class Agents(dbus.service.Object):
+    @method(AGENTS, in_signature='os', out_signature='', sender_keyword='sender')
+    def RegisterAgent(self, path, capability, sender):
+        assert capability == 'NoInputNoOutput' and not state.agent
+        state.agent = (sender, path)
+
+    @method(AGENTS, in_signature='o', out_signature='', sender_keyword='sender')
+    def UnregisterAgent(self, path, sender):
+        assert (sender, path) == state.agent
+        state.agent = None
+        state.events.append('unregistered agent')
+
+
+class Controller(dbus.service.Object):
+    @method(DEVICE, in_signature='', out_signature='', sender_keyword='sender')
+    def Pair(self, sender):
+        assert not state.scanning and sender == state.agent[0]
+        for connection, target in [(state.bus, MOUSE), (state.stranger, PAD)]:
+            try:
+                connection.call_blocking(*state.agent, AGENT, 'RequestAuthorization',
+                                         'o', (target,), timeout=3)
+            except dbus.DBusException as error:
+                assert error.get_dbus_name() == 'org.bluez.Error.Rejected'
+            else:
+                raise AssertionError('Authorized another device or caller')
+        state.bus.call_blocking(*state.agent, AGENT, 'RequestAuthorization', 'o', (PAD,), timeout=3)
+        state.paired = True
+        state.events.append('authorized only selected controller')
+
+    @method(DEVICE, in_signature='', out_signature='')
+    def Connect(self):
+        assert state.paired and not state.agent
+        state.connected = True
+
+    @method(DEVICE, in_signature='', out_signature='')
+    def Disconnect(self):
+        assert state.paired and state.connected
+        state.connected = False
+
+
+def exercise(helper):
+    # Each action uses a fresh process, just like the Qt shell.
+    for action in ['list', 'powerOn', 'scan', 'pair', 'disconnect', 'connect', 'disconnect', 'forget']:
+        request = {'action': action}
+        if action not in ('list', 'powerOn', 'scan'):
+            request['id'] = PAD
+        output = subprocess.check_output([sys.executable, '-IB', helper], timeout=22,
+                                         input=(json.dumps(request) + '\n').encode())
+        rows = []
+        if action not in ('list', 'powerOn', 'forget'):
+            rows = [{'id': PAD, 'name': 'Demo pad', 'paired': action != 'scan',
+                     'connected': action in ('pair', 'connect')}]
+        assert json.loads(output) == {'state': 'off' if action == 'list' else 'ready',
+                                      'devices': rows}, action
+
+
+def serve(helper, address):
+    global state
+    # Use explicit private connections, even for the impostor. The production
+    # helper uses SystemBus, so its system and session addresses must both
+    # point solely to the socket we just created.
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.bus.BusConnection(address)
+    stranger = dbus.bus.BusConnection(address)
+    assert bus.get_unique_name() != stranger.get_unique_name()
+    state = Fixture(bus, stranger)
+    name = dbus.service.BusName('org.bluez', bus, do_not_queue=True)
+    endpoints = [Objects(bus, '/'), Agents(bus, '/org/bluez'),
+                 Adapter(bus, RADIO), Controller(bus, PAD)]
+    loop = GLib.MainLoop()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        task = pool.submit(exercise, helper)
+        task.add_done_callback(lambda _: GLib.idle_add(loop.quit))
+        loop.run()
+        task.result()
+    assert state.events == ['released discovery', 'authorized only selected controller',
+                            'unregistered agent']
+    for endpoint in endpoints:
+        endpoint.remove_from_connection()
+    del name
+
+
+def main():
+    if not __debug__ or os.geteuid() == 0 or pwd.getpwuid(os.geteuid()).pw_name != 'greetd':
+        sys.exit('Use the unprivileged greetd account in a disposable test image')
+    if (any(key.startswith('DBUS_') for key in os.environ)
+            or any(Path(path).exists() for path in ('/run/dbus/system_bus_socket',
+                                                     '/var/run/dbus/system_bus_socket',
+                                                     f'/run/user/{os.geteuid()}/bus'))):
+        sys.exit('Refusing to run with an existing bus')
+    helper = Path(sys.argv[1]) if len(sys.argv) == 2 else Path(__file__).resolve().parents[2] / 'bluetooth.py'
+    if len(sys.argv) > 2 or not helper.is_file():
+        sys.exit('Supply the path to bluetooth.py')
+    with tempfile.TemporaryDirectory(prefix='crux-bt-', dir='/tmp') as directory:
+        socket = Path(directory) / 'bus'
+        address = 'unix:path=' + str(socket)
+        os.environ.clear()
+        os.environ.update(PATH='/usr/bin:/bin', HOME=directory, XDG_RUNTIME_DIR=directory,
+                          DBUS_SYSTEM_BUS_ADDRESS=address, DBUS_SESSION_BUS_ADDRESS=address)
+        with subprocess.Popen(['dbus-daemon', '--session', '--nofork', '--nopidfile',
+                               '--address=' + address], stdin=subprocess.DEVNULL) as daemon:
+            try:
+                for _ in range(100):
+                    if socket.is_socket() and socket.owner() == 'greetd' and daemon.poll() is None:
+                        break
+                    time.sleep(.05)
+                else:
+                    sys.exit('Private bus did not start')
+                serve(helper, address)
+            finally:
+                daemon.terminate()
+    print('bluetooth-private-bus-v1')
+
+
+if __name__ == '__main__':
+    main()

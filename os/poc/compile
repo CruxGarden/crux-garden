@@ -27,4 +27,5 @@ if grep -E 'TypeError:|ReferenceError:' out/navigation.log; then
 fi
 install -Dm644 os/poc/usb.py "$PWD/payload/usr/libexec/crux-home/usb.py"
 install -Dm644 os/poc/wifi.py "$PWD/payload/usr/libexec/crux-home/wifi.py"
+install -Dm644 os/poc/bluetooth.py "$PWD/payload/usr/libexec/crux-home/bluetooth.py"
 os/poc/update/install "$PWD/payload"

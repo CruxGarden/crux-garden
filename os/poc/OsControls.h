@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameStats.h"
+#include "ControllerDevices.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,36 +21,76 @@ class OsControls final : public FrameStats {
     Q_PROPERTY(bool wifiBusy READ wifiBusy NOTIFY wifiBusyChanged)
     Q_PROPERTY(QVariantMap wifiResult READ wifiResult NOTIFY wifiResultChanged)
 
+    Q_PROPERTY(bool bluetoothBusy READ bluetoothBusy NOTIFY bluetoothBusyChanged)
+    Q_PROPERTY(QVariantMap bluetoothResult READ bluetoothResult NOTIFY bluetoothResultChanged)
+
     QString error;
     QProcess power;
-    QProcess *wifiTask = nullptr;
-    QByteArray wifiOutput;
-    QVariantMap wifiSnapshot;
+    // The device panels are mutually exclusive. Share a bounded private
+    // transport but never a request schema or a result.
+    enum class Radio { Wifi, Bluetooth };
+    Radio current = Radio::Wifi;
+    QProcess *radioTask = nullptr;
+    QByteArray radioOutput;
+    QVariantMap wifiSnapshot, bluetoothSnapshot;
 
 public:
     QString powerError() const { return error; }
-    bool wifiBusy() const { return wifiTask != nullptr; }
+    bool wifiBusy() const { return radioTask && current==Radio::Wifi; }
     QVariantMap wifiResult() const { return wifiSnapshot; }
 
     Q_INVOKABLE void wifiClear() {
-        if (wifiTask || !wifiSnapshot.isEmpty()) finishWifi(wifiTask, {});
+        if (wifiBusy()) finishRadio(radioTask, {});
+        else if (!wifiSnapshot.isEmpty()) { wifiSnapshot.clear(); emit wifiResultChanged(); }
     }
 
     Q_INVOKABLE void wifiRequest(const QVariantMap &fields) {
-        if (wifiBusy()) return;
-        if (!wifiInstalled()) {
-            finishWifi(nullptr, wifiUnavailable());
+        if (radioTask) return;
+        current = Radio::Wifi;
+        if (!radioInstalled("wifi.py")) {
+            finishRadio(nullptr, wifiUnavailable());
             return;
         }
         if (!wifiAllowed(fields)) {
-            finishWifi(nullptr, {{"error", "Refresh Wi-Fi and choose a network again."}});
+            finishRadio(nullptr, {{"error", "Refresh Wi-Fi and choose a network again."}});
             return;
         }
 
+        requestRadio(fields, "wifi.py", 35000);
+    }
+
+    bool bluetoothBusy() const { return radioTask && current==Radio::Bluetooth; }
+    QVariantMap bluetoothResult() const { return bluetoothSnapshot; }
+
+    Q_INVOKABLE void bluetoothClear() {
+        if (bluetoothBusy()) finishRadio(radioTask, {});
+        else if (!bluetoothSnapshot.isEmpty()) {
+            bluetoothSnapshot.clear();
+            emit bluetoothResultChanged();
+        }
+    }
+
+    Q_INVOKABLE void bluetoothRequest(const QVariantMap &fields) {
+        if (radioTask) return;
+        current = Radio::Bluetooth;
+        if (!radioInstalled("bluetooth.py"))
+            return finishRadio(nullptr, ControllerDevices::result("unavailable"));
+        if (!ControllerDevices::allowed(bluetoothSnapshot, fields))
+            return finishRadio(nullptr, ControllerDevices::result("missing"));
+        const auto action = fields.value("action").toString();
+        requestRadio(fields, "bluetooth.py",
+                     action=="pair" || action=="connect" ? 65000 : action=="scan" ? 20000 : 14000);
+    }
+
+private:
+    QVariantMap unavailable() const {
+        return current==Radio::Wifi ? wifiUnavailable() : ControllerDevices::result("unavailable");
+    }
+    void requestRadio(const QVariantMap &fields, const QString &helper, int timeout) {
         // Each request has its own pipe. Never inherit a bus address, debug
         // configuration or credentials, or put a password in the command line.
         auto *task = new QProcess(this);
-        wifiTask = task;
+        radioTask = task;
         QProcessEnvironment env;
         env.insert("LANG", "C.UTF-8");
         task->setProcessEnvironment(env);
@@ -60,35 +101,40 @@ public:
                                        QProcess::UnixProcessFlag::DisableCoreDumps);
 #endif
         connect(task, &QProcess::readyReadStandardOutput, this, [this, task] {
-            if (task == wifiTask && !readWifi(task)) finishWifi(task, wifiUnavailable());
+            if (task == radioTask && !readRadio(task)) finishRadio(task, unavailable());
         });
         connect(task, &QProcess::finished, this, [this, task](int code, QProcess::ExitStatus status) {
             task->deleteLater();
-            if (task != wifiTask) return;
-            if (status != QProcess::NormalExit || code != 0 || !readWifi(task))
-                finishWifi(task, wifiUnavailable());
-            else
-                finishWifi(task, wifiReply(QJsonDocument::fromJson(wifiOutput).object()));
+            if (task != radioTask) return;
+            if (status != QProcess::NormalExit || code != 0 || !readRadio(task))
+                finishRadio(task, unavailable());
+            else {
+                const auto reply = QJsonDocument::fromJson(radioOutput).object();
+                finishRadio(task, current==Radio::Wifi ? wifiReply(reply) : ControllerDevices::reply(reply));
+            }
         });
         connect(task, &QProcess::errorOccurred, this, [this, task](QProcess::ProcessError problem) {
             if (problem == QProcess::FailedToStart) task->deleteLater();
-            if (task == wifiTask) finishWifi(task, wifiUnavailable());
+            if (task == radioTask) finishRadio(task, unavailable());
         });
-        QTimer::singleShot(35000, task, [this, task] {
-            if (task == wifiTask)
-                finishWifi(task, {{"error", "Wi-Fi did not finish in time. Refresh to check its status."}});
+        QTimer::singleShot(timeout, task, [this, task] {
+            if (task == radioTask)
+                finishRadio(task, current==Radio::Bluetooth ? ControllerDevices::result("timeout") :
+                            QVariantMap{{"error", "Wi-Fi did not finish in time. Refresh to check its status."}});
         });
-        task->start("/usr/bin/python3", {"-I", "-B", "/usr/libexec/crux-home/wifi.py"});
-        if (task != wifiTask) return;
+        task->start("/usr/bin/python3", {"-I", "-B", "/usr/libexec/crux-home/" + helper});
+        if (task != radioTask) return;
         auto input = QJsonDocument(QJsonObject::fromVariantMap(fields)).toJson(QJsonDocument::Compact);
         const bool sent = task->write(input) == input.size();
         input.fill('\0');
         task->closeWriteChannel();
-        if (task != wifiTask) return;
-        if (!sent) finishWifi(task, wifiUnavailable());
-        else emit wifiBusyChanged();
+        if (task != radioTask) return;
+        if (!sent) finishRadio(task, unavailable());
+        else if (current==Radio::Wifi) emit wifiBusyChanged();
+        else emit bluetoothBusyChanged();
     }
 
+public:
     void attach(QQuickWindow *window) {
         FrameStats::attach(window);
         connect(&power, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
@@ -113,13 +159,15 @@ signals:
     void powerErrorChanged();
     void wifiBusyChanged();
     void wifiResultChanged();
+    void bluetoothBusyChanged();
+    void bluetoothResultChanged();
 
 private:
-    static bool wifiInstalled() {
+    static bool radioInstalled([[maybe_unused]] const QString &helper) {
 #if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
         return geteuid() != 0 && qEnvironmentVariable("CRUX_OS_SESSION") == "1" &&
                QFileInfo("/proc/self/exe").canonicalFilePath() == "/usr/libexec/crux-home/gyro" &&
-               QFileInfo("/usr/libexec/crux-home/wifi.py").isFile();
+               QFileInfo("/usr/libexec/crux-home/" + helper).isFile();
 #else
         return false;
 #endif
@@ -161,21 +209,27 @@ private:
         return false;
     }
 
-    bool readWifi(QProcess *task) {
+    bool readRadio(QProcess *task) {
         constexpr int limit = 32768;
-        wifiOutput += task->read(limit + 1 - wifiOutput.size());
-        return wifiOutput.size() <= limit;
+        radioOutput += task->read(limit + 1 - radioOutput.size());
+        return radioOutput.size() <= limit;
     }
 
-    void finishWifi(QProcess *task, const QVariantMap &snapshot) {
+    void finishRadio(QProcess *task, const QVariantMap &snapshot) {
         // Revoke this pipe before killing it. Late exits and partial output
         // from a dismissed panel cannot populate a subsequent session.
-        wifiTask = nullptr;
-        wifiOutput.clear();
-        wifiSnapshot = snapshot;
+        radioTask = nullptr;
+        radioOutput.clear();
         if (task && task->state() != QProcess::NotRunning) task->kill();
-        emit wifiResultChanged();
-        if (task) emit wifiBusyChanged();
+        if (current==Radio::Wifi) {
+            wifiSnapshot = snapshot;
+            emit wifiResultChanged();
+            if (task) emit wifiBusyChanged();
+        } else {
+            bluetoothSnapshot = snapshot;
+            emit bluetoothResultChanged();
+            if (task) emit bluetoothBusyChanged();
+        }
     }
 
     static QVariantMap wifiUnavailable() {
