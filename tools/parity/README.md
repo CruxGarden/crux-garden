@@ -22,6 +22,19 @@ checks on a Mac with the tools below. Use `npm run parity -- check` for the
 whole project. Every registered test runs against a fresh build. A planned
 case has no result. A missing required case or a failed test blocks the check.
 
+## Check Smart Home and Calendar
+
+Install the Home runtime dependencies and Chromium first. The web check prepares a fresh source kit and runs the bundled client on loopback. It uses a synthetic phone, simulated speech and test appliances. It needs no accounts or real microphone.
+
+```sh
+npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+npm run --silent parity -- check --feature household --target desktop --level logic --strict
+npm run --silent parity -- check --feature household --target web --level ui --strict
+```
+
+The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. These remain separate from the automated Parity matrix.
+
 ## Open the dashboard
 
 Download the `parity-<commit>` artifact from a [Home feature parity run](https://github.com/CruxGarden/crux-garden/actions/workflows/parity.yml).
@@ -417,6 +430,8 @@ test runner a temporary loopback control port. It accepts one sequence of
 authorized requests. Only the test runner receives the control key. Keep
 that key, codes, build output and diagnostic logs private. The control
 server is absent from the app.
+
+Before testing Files recovery, open Calendar with Files alone. Expect a refusal. Grant Calendar from the fixture, complete Water herbs and create then cancel a reminder. Check history. Revoke Calendar with the history visible and refresh. The entries and controls must disappear. Files must remain usable.
 
 1. Background the phone with an unsaved Note, return and confirm the
    draft survives in the same process. Complete the conflict and tag checks.

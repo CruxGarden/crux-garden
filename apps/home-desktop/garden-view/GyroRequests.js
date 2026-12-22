@@ -17,6 +17,22 @@ function asksAboutFiles(text) {
     return /^(?:(?:my|a|the) )?(?:new )?(?:files?|folders?|notes?)(?: (?:and|or) (?:files?|folders?|notes?))?$/i.test(target)
 }
 
+// Dictation may spell out the leading number. Normalize only a single
+// integer from zero to ninety-nine. The full grammar still has to match.
+function spokenTarget(text) {
+    const small = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ")
+    const tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
+    const words = text.toLowerCase().split(/[ -]/)
+    const units = small.indexOf(words[0])
+    if (units >= 0) return units + text.slice(words[0].length)
+    const decade = tens.indexOf(words[0])
+    if (decade < 0) return text
+    const tail = small.indexOf(words[1])
+    const compound = tail > 0 && tail < 10
+    const length = words[0].length + (compound ? 1 + words[1].length : 0)
+    return ((decade + 2) * 10 + (compound ? tail : 0)) + text.slice(length)
+}
+
 // Only direct requests from the composer can open a thermostat review.
 // Keep malformed setpoints local too. Never guess a unit, device or range.
 function temperature(line) {
@@ -28,7 +44,7 @@ function temperature(line) {
     const parts = command[1].split(/ to /i)
     if (parts.length !== 2) return invalid
     const device = /^(?:(.+) )?(?:temperature|thermostat)(?: (?:in|for|on) (?:the )?(.+))?$/i.exec(parts[0])
-    const value = /^(-?\d{1,3}(?:\.\d{1,2})?) *(?:°|degrees?)? *(fahrenheit|celsius|[fc])?(?: (?:in|for|on) (?:the )?(.+))?$/i.exec(parts[1])
+    const value = /^(-?\d{1,3}(?:\.\d{1,2})?) *(?:°|degrees?)? *(fahrenheit|celsius|[fc])?(?: (?:in|for|on) (?:the )?(.+))?$/i.exec(spokenTarget(parts[1]))
     if (!device || !value) return invalid
     const names = [device[1], device[2], value[3]].filter(Boolean)
     if (names.length > 1) return invalid

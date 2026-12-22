@@ -134,6 +134,42 @@ async function main() {
     const steps = [
       ['invite', () => invite('Trial', true)],
       [
+        'calendar',
+        async () => {
+          const { devices } = await api('devices');
+          assert.equal(devices.length, 1);
+          const [phone] = devices;
+          assert.ok(!phone.calendar);
+          await api('agenda', {
+            op: 'add',
+            kind: 'task',
+            title: 'Water herbs',
+            at: Date.now() - 1000,
+          });
+          await api('devices', { op: 'calendar', id: phone.id, enabled: true });
+        },
+      ],
+      [
+        'unshare',
+        async () => {
+          const { history } = await api('agenda', { op: 'list' });
+          assert.ok(
+            history.some(
+              (h) => h.title === 'Water herbs' && h.state === 'completed',
+            ),
+          );
+          const {
+            devices: [phone],
+          } = await api('devices');
+          assert.equal(phone.calendar, true);
+          await api('devices', {
+            op: 'calendar',
+            id: phone.id,
+            enabled: false,
+          });
+        },
+      ],
+      [
         'pause',
         async () => {
           await home.close();

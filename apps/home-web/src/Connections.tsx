@@ -8,7 +8,13 @@ type Devices = {
   pending: boolean;
   pairAgain?: boolean;
   code?: string;
-  devices: { id: string; name: string; edit: boolean; manage?: boolean }[];
+  devices: {
+    id: string;
+    name: string;
+    edit: boolean;
+    manage?: boolean;
+    calendar?: boolean;
+  }[];
 };
 export function Connections({ token }: { token: string }) {
   const panel = useRef<HTMLDialogElement>(null);
@@ -19,6 +25,7 @@ export function Connections({ token }: { token: string }) {
   const [host, choose] = useState('');
   const [manage, organize] = useState(false);
   const [edit, allow] = useState(false);
+  const [review, reviewCalendar] = useState<string>();
   useEffect(() => {
     if (!state?.pending || busy) return;
     const control = new AbortController();
@@ -40,9 +47,10 @@ export function Connections({ token }: { token: string }) {
       control.abort();
     };
   }, [state, busy, token]);
-  async function request(body?: object) {
+  async function request(body?: { op: string; [key: string]: unknown }) {
     wait(true);
     report('');
+    reviewCalendar(undefined);
     try {
       const res = await fetch('/api/devices', {
         method: body ? 'POST' : 'GET',
@@ -54,10 +62,23 @@ export function Connections({ token }: { token: string }) {
       });
       if (!res.ok) throw Error();
       const data: Devices = await res.json();
+      if (!panel.current?.open) return;
+      if (body?.op === 'calendar') {
+        const device = data.devices.find((d) => d.id === body.id);
+        if (!device || (device.calendar === true) !== body.enabled)
+          throw Error();
+      }
       set(data);
       choose(data.host || data.hosts[0] || '');
     } catch {
-      report('Couldn’t update devices. Check your network and try again.');
+      if (body?.op === 'calendar') {
+        // A dropped response may still mean access changed. Read it back
+        // before offering another action, without resending the change.
+        set(undefined);
+        report('Couldn’t confirm Calendar access. Reconnect to check.');
+      } else {
+        report('Couldn’t update devices. Check your network and try again.');
+      }
     } finally {
       wait(false);
     }
@@ -66,6 +87,7 @@ export function Connections({ token }: { token: string }) {
     <>
       <button
         className="devices"
+        disabled={busy}
         onClick={() => {
           panel.current?.showModal();
           void request();
@@ -75,9 +97,12 @@ export function Connections({ token }: { token: string }) {
       </button>
       <dialog
         ref={panel}
-        className="connections"
+        className="connections household"
         aria-label="Devices"
-        onClose={() => set(undefined)}
+        onClose={() => {
+          set(undefined);
+          reviewCalendar(undefined);
+        }}
       >
         <div className="actions">
           <h2>Paired devices</h2>
@@ -101,17 +126,74 @@ export function Connections({ token }: { token: string }) {
                 each phone again to restore access.
               </p>
             )}
-            {state.devices.map((d) => (
-              <div key={d.id} className="actions">
-                <span>
-                  {d.name} ·{' '}
-                  {d.manage ? 'Organize' : d.edit ? 'Edit' : 'Read only'}
-                </span>
-                <button onClick={() => request({ op: 'revoke', id: d.id })}>
-                  Revoke
-                </button>
-              </div>
-            ))}
+            {state.devices.map((d) => {
+              const duplicate = state.devices.some(
+                (other) => other.id !== d.id && other.name === d.name,
+              );
+              const name = duplicate
+                ? d.name + ' · ' + d.id.slice(0, 8)
+                : d.name;
+              return (
+                <section key={d.id} aria-label={name}>
+                  <strong>{name}</strong>
+                  <p role="status">
+                    Files ·{' '}
+                    {d.manage ? 'Organize' : d.edit ? 'Edit' : 'Read only'}
+                    <br />
+                    Calendar · {d.calendar ? 'Shared' : 'Private'}
+                  </p>
+                  {review === d.id && !d.calendar ? (
+                    <>
+                      <p>
+                        Allow {name} to view and change all Calendar entries and
+                        view their history? This gives no control over
+                        appliances.
+                      </p>
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          request({ op: 'calendar', id: d.id, enabled: true })
+                        }
+                      >
+                        Allow Calendar
+                      </button>{' '}
+                      <button onClick={() => reviewCalendar(undefined)}>
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {d.calendar ? (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            request({
+                              op: 'calendar',
+                              id: d.id,
+                              enabled: false,
+                            })
+                          }
+                        >
+                          Stop sharing Calendar
+                        </button>
+                      ) : (
+                        <button
+                          className="primary"
+                          onClick={() => reviewCalendar(d.id)}
+                        >
+                          Share Calendar
+                        </button>
+                      )}{' '}
+                      <button
+                        onClick={() => request({ op: 'revoke', id: d.id })}
+                      >
+                        Revoke device
+                      </button>
+                    </>
+                  )}
+                </section>
+              );
+            })}
             {state.host && !state.active && (
               <p>
                 This address is unavailable. Disconnect all devices before

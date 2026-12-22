@@ -1,4 +1,4 @@
-// Exercise the real native dispatcher, owner HTTP server, and Files-only
+// Exercise the real native dispatcher, owner HTTP server, and scoped
 // pairing transport. Every listener and asset is local to this test.
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -76,7 +76,7 @@ async function fixture(t) {
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
   async function web(area, packet) {
-    const result = await request(area, packet);
+    const result = await request(area, packet, packet ? {} : { method: 'GET' });
     assert.equal(result.status, 200);
     return result.body;
   }
@@ -173,14 +173,14 @@ test('household endpoints require an owner, same origin and correct request shap
   assert.equal((await native('lights', status)).connected, false);
 });
 
-test('a paired Files management grant excludes owner-only household actions', async (t) => {
-  const { web, request } = await fixture(t);
+async function pairPhone(web, edit = true) {
   const invite = await web('devices', {
     op: 'invite',
     host: '127.0.0.1',
     name: 'Test phone',
-    edit: true,
-    manage: true,
+    edit,
+    manage: edit,
+    calendar: true, // Attempts to include Calendar at invitation must be ignored.
   });
   const [, host, port, pin, code] = invite.code.split(':');
   assert.equal(host, '127.0.0.1');
@@ -223,7 +223,13 @@ test('a paired Files management grant excludes owner-only household actions', as
   const response = await call('/api/pair', code, {});
   assert.equal(response.status, 200);
   const { token, manage } = JSON.parse(response.body);
-  assert.equal(manage, true);
+  assert.equal(manage, edit);
+  return { call, token };
+}
+
+test('a paired Files management grant excludes owner-only household actions', async (t) => {
+  const { web, request } = await fixture(t);
+  const { call, token } = await pairPhone(web);
   assert.equal((await call('/api/shelf', token)).status, 200);
   for (const [area, value] of [
     ['agenda', list],
@@ -235,6 +241,93 @@ test('a paired Files management grant excludes owner-only household actions', as
     });
     assert.equal((await request(area, value, { token })).status, 401);
   }
+});
+
+test('Calendar is a separate, persistent per-phone grant and cannot manage peers, Files or appliances', async (t) => {
+  const { web, native, request, restart } = await fixture(t);
+  const { call, token } = await pairPhone(web, false);
+  const second = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  const grant = { op: 'calendar', id: phone.id, enabled: true };
+  const denied = { status: 403, body: '' };
+  const agenda = (body = list) => call('/api/agenda', token, body);
+  assert.deepEqual(await agenda(), denied);
+  assert.deepEqual(await call('/api/devices', token, grant), denied);
+  for (const args of [{ enabled: 'true' }, { id: 'missing' }])
+    assert.equal((await request('devices', { ...grant, ...args })).status, 400);
+  assert.deepEqual(await agenda(), denied);
+  assert.equal((await web('devices', grant)).devices[0].calendar, true);
+  await restart();
+  assert.equal((await web('devices')).devices[0].calendar, true);
+  assert.deepEqual(
+    await second.call('/api/agenda', second.token, list),
+    denied,
+  );
+  assert.deepEqual(await call('/api/devices', token, grant), denied);
+  assert.deepEqual(
+    await call('/api/lights', token, {
+      op: 'temperature',
+      id: 'climate.hall',
+      target: 70,
+    }),
+    denied,
+  );
+  assert.deepEqual(await call('/api/shelf', token, { op: 'create' }), denied);
+  assert.deepEqual(await call('/api/agenda', token), denied);
+  const result = await agenda({
+    op: 'add',
+    kind: 'task',
+    title: 'Water herbs',
+    at: Date.now() - 1000,
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(JSON.parse(result.body), await native('agenda', list));
+  const [{ id, occurrence }] = JSON.parse(result.body).due;
+  assert.equal((await agenda({ op: 'complete', id })).status, 400);
+  const complete = { op: 'complete', id, occurrence };
+  const both = await Promise.all([agenda(complete), agenda(complete)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 400]);
+  assert.equal((await web('agenda', list)).history.length, 1);
+  await web('devices', { ...grant, enabled: false });
+  assert.deepEqual(await agenda(), denied);
+  assert.equal((await call('/api/shelf', token)).status, 200);
+  await restart();
+  assert.deepEqual(await agenda(), denied);
+  await web('devices', grant);
+  await web('devices', { op: 'revoke', id: phone.id });
+  assert.deepEqual(await agenda(), denied);
+  assert.deepEqual(await call('/api/shelf', token), denied);
+});
+
+test('withdrawing Calendar during a storage read blocks a queued write even after immediate re-grant', async (t) => {
+  const { web, native } = await fixture(t);
+  const { call, token } = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  const grant = (enabled) =>
+    web('devices', { op: 'calendar', id: phone.id, enabled });
+  await grant(true);
+  const prototype = require(runtime).LocalGraphRuntime.prototype;
+  const get = prototype.get;
+  let interrupted = false;
+  t.mock.method(prototype, 'get', async function (sql, args) {
+    const row = await get.call(this, sql, args);
+    if (String(args?.[0]).startsWith('home:agenda:1:') && !interrupted) {
+      interrupted = true;
+      await grant(false);
+      await grant(true);
+    }
+    return row;
+  });
+  const pending = await call('/api/agenda', token, {
+    op: 'add',
+    at: Date.now(),
+    kind: 'task',
+    title: 'Expired request',
+  });
+  assert.ok(interrupted);
+  assert.deepEqual(pending, { status: 403, body: '' });
+  assert.deepEqual((await native('agenda', list)).items, []);
+  assert.equal((await call('/api/agenda', token, list)).status, 200);
 });
 
 test('Home Assistant tokens and permitted lights remain separate in native and browser sessions', async (t) => {
@@ -297,13 +390,32 @@ test('Home Assistant tokens and permitted lights remain separate in native and b
   assert.equal((await web('lights', status)).connected, false);
   check(await native('lights', inspect(local)), 'light.native');
   assert.equal((await web('lights', status)).connected, false);
-  check(await web('lights', inspect(browser)), 'light.browser');
+  const seen = await web('lights', inspect(browser));
+  check(seen, 'light.browser');
+  const current = await web('lights', inspect(browser));
+  assert.notEqual(seen.revision, current.revision);
+  for (const revision of [undefined, seen.revision]) {
+    const stale = await request('lights', {
+      ...select('light.browser'),
+      revision,
+    });
+    assert.equal(stale.status, 400);
+    assert.match(stale.body.error, /Refresh and review/);
+  }
   assert.ok((await native('lights', select('light.browser'))).error);
-  assert.equal((await request('lights', select('light.native'))).status, 400);
+  assert.equal(
+    (
+      await request('lights', {
+        ...select('light.native'),
+        revision: current.revision,
+      })
+    ).status,
+    400,
+  );
   assert.deepEqual(writes, []);
   const [nativeResult, browserResult] = await Promise.all([
     native('lights', select('light.native')),
-    web('lights', select('light.browser')),
+    web('lights', { ...select('light.browser'), revision: current.revision }),
   ]);
   check(nativeResult, 'light.native');
   check(browserResult, 'light.browser');

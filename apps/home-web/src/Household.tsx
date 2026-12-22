@@ -1,3 +1,4 @@
+import { GyroTemperature } from './GyroTemperature';
 import { useEffect, useRef, useState } from 'react';
 
 type Entry = {
@@ -12,7 +13,7 @@ type Entry = {
 };
 type Agenda = { items: Entry[]; due: Entry[]; history: Entry[] };
 type Lamp = { id: string; name: string; state: string; failed: boolean };
-type Thermostat = Lamp & {
+export type Thermostat = Lamp & {
   current: number | null;
   target: number | null;
   min: number | null;
@@ -22,6 +23,7 @@ type Thermostat = Lamp & {
   adjustable: boolean;
 };
 type Lights = {
+  revision: number;
   connected: boolean;
   lights: Lamp[];
   thermostats: Thermostat[];
@@ -155,6 +157,7 @@ type Area = 'agenda' | 'lights';
 
 export function Household({ token }: { token: string }) {
   const panel = useRef<HTMLDialogElement>(null);
+  const [visible, setVisible] = useState(false);
   const [area, show] = useState<Area>('agenda');
   const [agenda, setAgenda] = useState<Agenda>();
   const [history, seeHistory] = useState(false);
@@ -186,7 +189,9 @@ export function Household({ token }: { token: string }) {
           Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify(
+          target === 'lights' ? { ...data, revision: lights?.revision } : data,
+        ),
         signal: AbortSignal.timeout(20000),
       });
       const result = await res.json();
@@ -240,6 +245,7 @@ export function Household({ token }: { token: string }) {
     };
   }, [token]);
   function open(target: Area) {
+    setVisible(true);
     show(target);
     seeHistory(false);
     if (!panel.current?.open) panel.current?.showModal();
@@ -287,6 +293,7 @@ export function Household({ token }: { token: string }) {
         ref={panel}
         aria-labelledby="household-title"
         onClose={() => {
+          setVisible(false);
           panel.current
             ?.querySelectorAll('form')
             .forEach((form) => form.reset());
@@ -443,6 +450,15 @@ export function Household({ token }: { token: string }) {
               {thermostats.length > 0 && (
                 <>
                   <h3>Thermostats</h3>
+                  {visible && !pending && (
+                    <GyroTemperature
+                      devices={thermostats}
+                      label={label}
+                      set={(id, target) =>
+                        void run('lights', { op: 'temperature', id, target })
+                      }
+                    />
+                  )}
                   {thermostats.map((device) => (
                     <ThermostatControl
                       key={device.id + '-' + device.target + '-' + device.unit}

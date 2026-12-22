@@ -21,6 +21,7 @@
       "paths": [
         "apps/home-web/",
         "tools/parity/probes/react.tsx",
+        "tools/parity/household_web.py",
         "tools/parity/probes/files/browser.cjs",
         "tools/home-runtime/browser.test.cjs"
       ]
@@ -66,6 +67,13 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "household",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled owner web app in Chromium with synthetic speech, paired phone and loopback Home Assistant",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
     {
       "feature": "household",
       "level": "logic",

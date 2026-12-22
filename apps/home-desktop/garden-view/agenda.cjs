@@ -194,7 +194,8 @@ function createAgenda({ db, profile, now = Date.now }) {
     'Home profile unavailable.',
   );
   const key = 'home:agenda:1:' + profile;
-  async function execute(input) {
+  async function execute(input, allowed) {
+    check(allowed(), 'Calendar access ended.');
     check(
       input &&
         typeof input.op === 'string' &&
@@ -206,6 +207,9 @@ function createAgenda({ db, profile, now = Date.now }) {
     const stamp = now();
     check(time(stamp), 'Invalid clock.');
     const row = await db.get('SELECT value FROM settings WHERE key=?', [key]);
+    // Revocation runs independently while the storage owner is busy.
+    // No asynchronous work between this check and submitting the write.
+    check(allowed(), 'Calendar access ended.');
     const state = row
       ? JSON.parse(row.value)
       : { profile, items: [], history: [] };
@@ -239,8 +243,8 @@ function createAgenda({ db, profile, now = Date.now }) {
   // Concurrent timer and button calls on the same owner must not race.
   let tail = Promise.resolve();
   return {
-    run(input) {
-      const result = tail.then(() => execute(input));
+    run(input, allowed = () => true) {
+      const result = tail.then(() => execute(input, allowed));
       tail = result.catch(() => {});
       return result;
     },

@@ -900,7 +900,9 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
     },
   ];
   const writes = [];
-  // This fixture accepts every service request but only applies the thermostat.
+  // Ignore the first lamp switch. Later ignore only one Evening change.
+  let applySwitches = false,
+    ignoreDen = true;
   const service = require('node:http').createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer fixture-only')
       return res.writeHead(401).end();
@@ -912,6 +914,9 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
       writes.push([req.url, data]);
       if (req.url === '/api/services/climate/set_temperature')
         rows[2].attributes.temperature = data.temperature;
+      else if (applySwitches && !(ignoreDen && data.entity_id === 'light.den'))
+        rows.find((r) => r.entity_id === data.entity_id).state =
+          req.url.endsWith('/turn_on') ? 'on' : 'off';
       return res.end('[]');
     }
     const state =
@@ -954,11 +959,72 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   await click('Save');
   await click('Snooze 10 min');
   await dialog.getByText('Snooze 10 min').waitFor({ state: 'hidden' });
-  await page.reload();
+  async function addSchedule(kind, title, when, repeat, days, missed) {
+    await dialog.getByText('New reminder, task or event').click();
+    await dialog.getByLabel('Title').fill(title);
+    await dialog.getByRole('combobox', { name: 'Type' }).selectOption(kind);
+    await dialog.getByLabel('When').fill(when.toISOString().slice(0, 16));
+    await dialog.getByLabel('Repeat').selectOption(repeat);
+    await dialog.getByRole('combobox', { name: 'Days' }).selectOption(days);
+    await dialog.getByLabel('If Home was off').selectOption(missed);
+    const reply = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/api/agenda') &&
+        r.request().postDataJSON().op === 'add',
+    );
+    await click('Save');
+    const result = await (await reply).json();
+    await dialog.getByLabel('Title').waitFor({ state: 'hidden' });
+    return result;
+  }
+  const tomorrow = new Date(Date.now() + 86400000);
+  await addSchedule(
+    'task',
+    'Check seedlings',
+    tomorrow,
+    'daily',
+    'weekdays',
+    'latest',
+  );
+  await addSchedule(
+    'event',
+    'Garden club',
+    tomorrow,
+    'weekly',
+    'always',
+    'latest',
+  );
+  const stored = await addSchedule(
+    'reminder',
+    'Old reminder',
+    new Date(Date.now() - 300000),
+    'none',
+    'always',
+    'skip',
+  );
+  await page.goto('about:blank');
+  await home.close();
+  home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  await page.goto(home.url);
   await click('Calendar');
   await dialog.getByText('Water the orchids').waitFor();
+  await dialog.getByText('Check seedlings').waitFor();
+  await dialog.getByText('Garden club').waitFor();
   await click('Activity');
   await dialog.getByText(/snoozed/).waitFor();
+  await dialog.getByText(/skipped/).waitFor();
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        schedule: [
+          stored.items.find((item) => item.kind === 'task').condition,
+          stored.items.find((item) => item.kind === 'event').repeat,
+          stored.history.map((item) => item.state),
+        ],
+      }),
+  );
   await click('Back');
   await click('Smart Home');
   await dialog
@@ -987,6 +1053,35 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
     ],
     ['/api/services/light/turn_on', { entity_id: 'light.study' }],
   ]);
+  applySwitches = true;
+  for (const lamp of ['study', 'den'])
+    await dialog
+      .getByLabel('Include Lamp (light.' + lamp + ') in Evening')
+      .check();
+  await click('Run Evening (2)');
+  await dialog.getByText('1 verified. 1 unconfirmed.').waitFor();
+  const retried = writes.length;
+  ignoreDen = false;
+  await click('Retry failed lights');
+  await dialog.getByText('1 verified.', { exact: true }).waitFor();
+  const retryIds = writes
+    .slice(retried)
+    .map(([, payload]) => payload.entity_id);
+  assert.deepEqual(retryIds, ['light.den']);
+  await dialog.getByRole('switch', { name: 'Lamp (light.study)' }).click();
+  await dialog.getByText('Light verified off.').waitFor();
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        controls: [
+          rows[2].attributes.temperature,
+          retryIds,
+          rows[0].state,
+          rows[1].state,
+          await dialog.getByRole('spinbutton').count(),
+        ],
+      }),
+  );
   rows[2].attributes.current_temperature = 20.5;
   await click('Refresh');
   await dialog.getByText(/Current 20.5°C/).waitFor();
@@ -995,5 +1090,307 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   await click('Disconnect');
   await dialog.getByLabel('Access token').waitFor();
   assert.equal(await dialog.getByLabel('Access token').inputValue(), '');
+  assert.deepEqual(errors, []);
+});
+
+test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
+  let home, browser;
+  t.after(async () => {
+    await browser?.close();
+    await home?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  browser = await chromium.launch();
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await page.goto(home.url);
+  await press('Devices');
+  assert.equal(await page.getByText('Share Calendar').count(), 0);
+  await press('Create pairing code');
+  const [, host, port, pin, code] = (
+    await page.getByLabel('Pairing code').inputValue()
+  ).split(':');
+  assert.equal(host, '127.0.0.1');
+  // Only the simulated phone has the pairing token, never the owner session.
+  const phone = (path, token, data) =>
+    new Promise((resolve, reject) => {
+      const req = require('node:https').request(
+        {
+          host,
+          port,
+          path,
+          method: data ? 'POST' : 'GET',
+          agent: false,
+          rejectUnauthorized: false,
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+          },
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (part) => (body += part));
+          res.on('end', () => resolve({ status: res.statusCode, body }));
+        },
+      );
+      req.on('error', reject);
+      req.on('socket', (s) =>
+        s.once('secureConnect', () => {
+          if (
+            require('node:crypto')
+              .createHash('sha256')
+              .update(s.getPeerCertificate().raw)
+              .digest('hex') !== pin
+          )
+            return req.destroy(Error('Unexpected phone fixture certificate'));
+          req.end(data ? JSON.stringify(data) : undefined);
+        }),
+      );
+    });
+  const pair = await phone('/api/pair', code, {});
+  assert.equal(pair.status, 200);
+  const { token } = JSON.parse(pair.body);
+  const calendar = (data = { op: 'list' }) => phone('/api/agenda', token, data);
+  const denied = { status: 403, body: '' };
+  const device = page.getByRole('region', { name: 'My phone' });
+  await device.getByText(/Calendar · Private/).waitFor();
+  await press('Share Calendar');
+  await device
+    .getByText(/all Calendar entries.*history.*no control over appliances/)
+    .waitFor();
+  await press('Cancel');
+  const refused = await calendar();
+  assert.deepEqual(refused, denied);
+  await press('Share Calendar');
+  await press('Allow Calendar');
+  await device.getByText(/Calendar · Shared/).waitFor();
+  assert.equal(
+    (
+      await calendar({
+        op: 'add',
+        kind: 'event',
+        title: 'Dinner',
+        at: Date.now() + 3600000,
+      })
+    ).status,
+    200,
+  );
+  const title = JSON.parse((await calendar()).body).items[0].title;
+  assert.equal(title, 'Dinner');
+  const appliances = await phone('/api/lights', token, { op: 'status' });
+  assert.deepEqual(appliances, denied);
+  await press('Done');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('Devices');
+  await device.getByText(/Calendar · Shared/).waitFor();
+  assert.ok(
+    await page
+      .getByRole('dialog')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+
+  // Lose only the reply. Recovery must read the grant instead of replaying a write.
+  const methods = [];
+  await page.route('**/api/devices', async (route) => {
+    methods.push(route.request().method());
+    if (methods.length !== 1) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await press('Stop sharing Calendar');
+  await press('Retry connection');
+  await device.getByText(/Calendar · Private/).waitFor();
+  assert.deepEqual(methods, ['POST', 'GET']);
+  const revoked = await calendar();
+  const files = await phone('/api/shelf', token);
+  assert.deepEqual(revoked, denied);
+  assert.equal(files.status, 200);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        'calendar-access': [
+          refused.status,
+          title,
+          appliances.status,
+          revoked.status,
+          files.status,
+          methods,
+        ],
+      }),
+  );
+});
+
+test('Gyro speech requires on-device recognition, a local review and a separate confirmation', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-voice-ui-'));
+  const rows = ['Office', 'Hall'].map((name) => ({
+    entity_id: 'climate.' + name.toLowerCase(),
+    state: 'heat',
+    attributes: {
+      friendly_name: name,
+      temperature_unit: '°F',
+      current_temperature: 66,
+      temperature: 68,
+      min_temp: 55,
+      max_temp: 80,
+      target_temp_step: 1,
+      supported_features: 1,
+    },
+  }));
+  const writes = [];
+  const server = require('node:http').createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer fixture-only')
+      return res.writeHead(401).end();
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const data = JSON.parse(body);
+      writes.push([req.url, data]);
+      rows.find((d) => d.entity_id === data.entity_id).attributes.temperature =
+        data.temperature;
+      return res.end('[]');
+    }
+    res.end(
+      JSON.stringify(
+        req.url === '/api/states'
+          ? rows
+          : rows.find((d) => req.url === '/api/states/' + d.entity_id),
+      ),
+    );
+  });
+  let home, browser;
+  t.after(async () => {
+    await browser?.close();
+    await home?.close();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  home = await startHome(process.env.HOME_RUNTIME, dir, {
+    loopbackPairing: true,
+  });
+  browser = await chromium.launch();
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  // No microphone, real recognition service or actual appliances.
+  await page.addInitScript(() => {
+    window.starts = [];
+    window.SpeechRecognition = class {
+      processLocally = false;
+      static async available(options) {
+        return options.processLocally &&
+          options.langs[0] === 'en-US' &&
+          window.ready
+          ? 'available'
+          : 'downloadable';
+      }
+      start() {
+        window.starts.push(this.processLocally);
+        window.recorder = this;
+      }
+      abort() {
+        this.aborted = true;
+      }
+    };
+    window.hear = () =>
+      window.recorder.onresult({
+        results: [
+          {
+            isFinal: true,
+            0: { transcript: 'Gyro, set the temperature to seventy degrees.' },
+          },
+        ],
+      });
+  });
+  const dialog = page.getByRole('dialog');
+  const click = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const expand = () =>
+    dialog.getByText('Ask Gyro to set the temperature').click();
+  const field = dialog.getByLabel('Temperature request');
+  await page.goto(home.url);
+  await click('Smart Home');
+  await dialog
+    .getByLabel('Local address')
+    .fill('http://127.0.0.1:' + server.address().port);
+  await dialog.getByLabel('Access token').fill('fixture-only');
+  await click('Check lights and thermostats');
+  await expand();
+  await click('Speak');
+  await dialog.getByText(/speech is unavailable/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.starts), []);
+  await field.fill('Set Hall thermostat to 70°C');
+  await click('Review');
+  await dialog.getByText(/Check the thermostat name/).waitFor();
+  await page.evaluate(() => {
+    window.ready = true;
+  });
+  await click('Speak');
+  await click('Stop listening');
+  assert.ok(await page.evaluate(() => window.recorder.aborted));
+  await page.evaluate(() => window.hear());
+  assert.equal(await field.inputValue(), '');
+  await click('Speak');
+  await page.evaluate(() => window.recorder.onerror({ error: 'not-allowed' }));
+  await dialog.getByText(/Check microphone access/).waitFor();
+  await click('Speak');
+  await page.evaluate(() => window.hear());
+  await click('Review');
+  await dialog.getByText('Set Office to 70°F').waitFor();
+  await click('Cancel');
+  assert.equal(writes.length, 0);
+  await click('Speak');
+  await click('Back');
+  await page.waitForFunction(() => window.recorder.aborted);
+  await page.evaluate(() => window.hear());
+  await click('Smart Home');
+  await expand();
+  assert.equal(await field.inputValue(), '');
+  await click('Speak');
+  await page.evaluate(() => window.hear());
+  await click('Review');
+  const before = writes.length;
+  assert.equal(before, 0);
+  await click('Set Hall to 70°F');
+  await dialog.getByText('Target verified at 70°F.').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.starts), [
+    true,
+    true,
+    true,
+    true,
+    true,
+  ]);
+  assert.deepEqual(writes, [
+    [
+      '/api/services/climate/set_temperature',
+      { entity_id: 'climate.hall', temperature: 70 },
+    ],
+  ]);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        dictation: [
+          await page.evaluate(() => window.starts.every(Boolean)),
+          before,
+          writes[0][1].entity_id,
+          writes[0][1].temperature,
+          writes.length,
+        ],
+      }),
+  );
   assert.deepEqual(errors, []);
 });

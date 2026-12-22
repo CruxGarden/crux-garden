@@ -34,7 +34,7 @@ final class NavigationTests: XCTestCase {
       try tap("Pair device")
       // Cold simulator startup can overlap the first TLS connection. Wait for
       // a visible owner-backed row, without replaying the single-use invite.
-      guard app.buttons["Dewdrop"].waitForExistence(timeout: 45) else {
+      guard app.buttons["Dewdrop"].waitForExistence(timeout: 90) else {
         throw NSError(domain: "Initial paired shelf", code: 1)
       }
     }
@@ -43,6 +43,49 @@ final class NavigationTests: XCTestCase {
     library.name = "library"
     library.lifetime = .keepAlways
     add(library)
+    // Files access alone never authorizes Calendar. Exercise revocation
+    // while Activity is open, then continue with the original Files grant.
+    try tap("Calendar")
+    let denied = app.staticTexts["calendarNotice"]
+    XCTAssertTrue(denied.waitForExistence(timeout: 10))
+    XCTAssertTrue(denied.label.contains("allow Calendar"))
+    XCTAssertFalse(app.buttons["New schedule"].exists)
+    _ = try await step("calendar")
+    try tap("Refresh Calendar")
+    let task = app.staticTexts["Water herbs"]
+    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Snooze 10 min"].exists)
+    let calendar = XCTAttachment(screenshot: app.screenshot())
+    calendar.name = "calendar"
+    calendar.lifetime = .keepAlways
+    add(calendar)
+    try tap("Complete")
+    XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 10))
+    try tap("New schedule")
+    let scheduleTitle = app.textFields["Title"]
+    XCTAssertTrue(scheduleTitle.waitForExistence(timeout: 8))
+    scheduleTitle.tap()
+    scheduleTitle.typeText("Prune roses\n")
+    try tap("Save schedule")
+    let reminder = app.staticTexts["Prune roses"]
+    XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+    try tap("Cancel Prune roses")
+    try tap("Cancel schedule")
+    XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 10))
+    try tap("Activity")
+    let completed = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Completed ·")).firstMatch
+    XCTAssertTrue(completed.waitForExistence(timeout: 8))
+    XCTAssertTrue(task.exists)
+    _ = try await step("unshare")
+    try tap("Refresh Calendar")
+    XCTAssertTrue(denied.waitForExistence(timeout: 10))
+    XCTAssertTrue(denied.label.contains("allow Calendar"))
+    XCTAssertFalse(task.exists)
+    XCTAssertFalse(completed.exists)
+    XCTAssertFalse(app.buttons["New schedule"].exists)
+    try tap("Done")
+    XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
     // Following a connection, even through Meta, preserves the group.
     try tap("Observatory")
     try tap("Graph")
@@ -148,7 +191,7 @@ final class NavigationTests: XCTestCase {
     try tap("Zoom in")
     let deadline = Date().addingTimeInterval(4)
     while Date() < deadline && match.frame.midY >= start - 8 {
-      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+      try await Task.sleep(for: .milliseconds(100))
     }
     let zoom = XCTAttachment(screenshot: app.screenshot())
     zoom.name = "zoom"

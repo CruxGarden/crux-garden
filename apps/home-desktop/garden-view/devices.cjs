@@ -98,6 +98,7 @@ async function devices(
             typeof d.name === 'string' &&
             typeof d.edit === 'boolean' &&
             (d.manage === undefined || typeof d.manage === 'boolean') &&
+            (d.calendar === undefined || typeof d.calendar === 'boolean') &&
             /^[a-f0-9]{64}$/.test(d.hash),
         ) &&
         typeof saved.host === 'string' &&
@@ -196,6 +197,12 @@ async function devices(
           edit: device.edit,
           manage: device.edit && device.manage === true,
           allowed,
+          // Replacing the grant invalidates in-flight Calendar requests even
+          // if the same phone is granted calendar access again immediately.
+          calendarAllowed: () =>
+            live === server &&
+            device.calendar === true &&
+            state?.devices.includes(device),
         }).catch(() => res.destroy());
       },
     );
@@ -256,6 +263,17 @@ async function devices(
     } else if (input?.op === 'stop') {
       persist(null);
       stop();
+    } else if (input?.op === 'calendar') {
+      const device = state?.devices.find((d) => d.id === input.id);
+      if (!device || typeof input.enabled !== 'boolean') throw Error();
+      if ((device.calendar === true) !== input.enabled) {
+        persist({
+          ...state,
+          devices: state.devices.map((d) =>
+            d === device ? { ...d, calendar: input.enabled } : d,
+          ),
+        });
+      }
     } else if (input?.op === 'revoke') {
       if (!state) throw Error();
       const remaining = state.devices.filter((d) => d.id !== input.id);
@@ -280,11 +298,12 @@ async function devices(
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:
-        state?.devices.map(({ id, name, edit, manage }) => ({
+        state?.devices.map(({ id, name, edit, manage, calendar }) => ({
           id,
           name,
           edit,
           manage,
+          ...(calendar === true ? { calendar: true } : {}),
         })) || [],
     };
   }

@@ -77,6 +77,9 @@ private struct Link: Codable {
       }
       switch (response as? HTTPURLResponse)?.statusCode {
       case 200: return try JSONDecoder().decode(T.self, from: bytes)
+      case 400 where path == "/api/agenda":
+        throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
+          ?? CalendarIssue(error: "Check the schedule and try again.")
       case 403: throw LinkError.access
       case 409: throw LinkError.conflict
       default: throw LinkError.rejected
@@ -183,7 +186,7 @@ private struct Saved: Decodable {
   let focus: String?
 }
 
-private struct PlasmaButton: ButtonStyle {
+struct PlasmaButton: ButtonStyle {
   let style: LightingStyle
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.body).padding(.horizontal, 16).frame(minHeight: 44)
@@ -200,6 +203,7 @@ struct LinkedHome: View {
   private var active: Color { style.color(\.action) }
   private var ink: Color { mode == 1 && browsing && interruption == nil ? Color.white : style.color(\.ink) }
   @State private var searching = false
+  @State private var calendarOpen = false
   private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
   private var route: String {
     if let interruption { return interruption == .offline ? "offline" : "revoked" }
@@ -634,6 +638,7 @@ struct LinkedHome: View {
       notice = "Couldn’t remove this pairing. Unlock the phone and try again."
       return
     }
+    calendarOpen = false
     link = nil
     data = nil
     notice = ""
@@ -704,6 +709,13 @@ struct LinkedHome: View {
       Spacer()
       if busy { ProgressView() }
       if interruption == nil && link != nil && browsing {
+        Button {
+          calendarOpen = true
+        } label: {
+          Image(systemName: "calendar").frame(width: 44, height: 44).background(glass, in: Circle())
+        }
+        .foregroundStyle(style.color(\.ink)).accessibilityLabel("Calendar").buttonStyle(.plain)
+        .disabled(busy)
         Menu {
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: $mood) {
@@ -778,6 +790,15 @@ struct LinkedHome: View {
       style.color(\.ink)
     ).buttonStyle(PlasmaButton(style: style))
       .interactiveDismissDisabled(!op.isEmpty || busy)
+      .sheet(isPresented: $calendarOpen) {
+        if let link, interruption == nil {
+          PairedCalendar(style: style) { packet in
+            do { return try await link.call("/api/agenda", body: packet) }
+            catch LinkError.access { return nil } // Separate owner grant. Keep Files paired.
+          }
+        }
+      }
+      .onChange(of: link?.token) { calendarOpen = false }
       .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
   }
 }

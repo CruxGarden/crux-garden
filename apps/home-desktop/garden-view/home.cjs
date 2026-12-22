@@ -421,16 +421,16 @@ async function startHome(
       }
     });
   }
-  // Both transports belong to the same signed-in local owner. Paired Files
-  // grants never include the household agenda or access to physical devices.
+  // Keep both Home Assistant sessions owner-only. A separate Calendar
+  // grant exposes the shared schedule, never the physical controls.
   const lights = !demo && owner.profile && require('./smart-lights.cjs').createLights();
-  const browserLights = lights && require('./smart-lights.cjs').createLights();
-  async function household(area, value, transport = lights) {
+  const browserLights = lights && require('./smart-lights.cjs').createLights({ requireReview: true });
+  async function household(area, value, transport = lights, calendarAllowed) {
     if (!lights || !value || typeof value.op !== 'string')
       return { error: 'Open your Home profile first.' };
     try {
       if (area === 'agenda') {
-        const result = await betweenItems(() => owner.agenda.run(value));
+        const result = await betweenItems(() => owner.agenda.run(value, calendarAllowed));
         if (value.op === 'tick') return { count: result.due.length };
         return result;
       }
@@ -446,10 +446,13 @@ async function startHome(
   let origin;
   let uploading = false;
   async function handle(req, res, phone) {
+    const path = req.url.split('?')[0];
+    const calendar = phone && path === '/api/agenda';
+    const allowed = calendar ? phone.calendarAllowed : phone?.allowed;
     function send(status, body = '', type = 'text/plain') {
       // A grant may have changed while the owner was resolving a shelf,
       // Trash page or graph. Recheck immediately before writing any bytes.
-      if (phone && !phone.allowed()) {
+      if (phone && !allowed()) {
         status = 403;
         body = '';
       }
@@ -472,13 +475,13 @@ async function startHome(
       return send(403);
     if (!phone && req.method === 'GET' && assets.has(req.url))
       return send(200, ...assets.get(req.url));
-    const path = req.url.split('?')[0];
     if (phone) {
       const read =
         req.method === 'GET' &&
         (path === '/api/atlas' ||
           (phone.manage && ['/api/trash', '/api/destinations'].includes(path)));
-      if (!phone.allowed() || (path !== '/api/shelf' && !read))
+      const schedule = calendar && req.method === 'POST';
+      if (!allowed() || (path !== '/api/shelf' && !read && !schedule))
         return send(403);
     }
     if (
@@ -646,9 +649,11 @@ async function startHome(
     } else if (req.method !== 'GET') return send(405);
     try {
       if (path === '/api/agenda' || path === '/api/lights') {
-        if (phone || !lights) return send(403);
+        if (!lights || (phone && (!calendar || !allowed()))) return send(403);
         if (req.method !== 'POST') return send(405);
-        const result = await household(path.slice(5),input,browserLights);
+        if (calendar && !['list', 'add'].includes(input.op) &&
+            !Number.isSafeInteger(input.occurrence)) return send(400);
+        const result = await household(path.slice(5), input, browserLights, allowed);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
       }
       if (path === '/api/devices') {

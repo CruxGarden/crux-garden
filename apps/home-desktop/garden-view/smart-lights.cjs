@@ -43,12 +43,14 @@ function localServer(endpoint) {
   } else {
     if (isIP(host) !== 4) return;
     const [a, b] = host.split('.').map(Number);
-    if (!(
-      a === 127 ||
-      a === 10 ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ))
+    if (
+      !(
+        a === 127 ||
+        a === 10 ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168)
+      )
+    )
       return;
   }
   return { host, port, secure };
@@ -246,7 +248,9 @@ async function inventory(rows, connection, signal) {
       entityId.test(row.entity_id) &&
       row.attributes?.temperature_unit == null,
   );
-  const unit = missingUnit ? await temperatureUnit(connection, signal) : undefined;
+  const unit = missingUnit
+    ? await temperatureUnit(connection, signal)
+    : undefined;
   const lights = new Map();
   const thermostats = new Map();
   for (const row of rows) {
@@ -400,9 +404,10 @@ async function controlTemperature(session, id, target, signal) {
   // Re-read the scale on each observation. A unit change invalidates the
   // reviewed target, even when the numeric ranges happen to overlap.
   async function observed(row) {
-    const unit = row.attributes?.temperature_unit == null
-      ? await temperatureUnit(session.connection, signal)
-      : undefined;
+    const unit =
+      row.attributes?.temperature_unit == null
+        ? await temperatureUnit(session.connection, signal)
+        : undefined;
     return thermostat(id, label(row, session.connection.token), row, unit);
   }
   const fresh = await observed(await read(session.connection, id, signal));
@@ -435,12 +440,15 @@ async function controlTemperature(session, id, target, signal) {
   session.applied = ok ? 1 : 0;
 }
 
-function createLights() {
-  let session, active;
+function createLights({ requireReview = false } = {}) {
+  let session,
+    active,
+    revision = 0;
   function snapshot() {
     const failedIds = session ? [...session.failed] : [];
     return {
       connected: !!session,
+      ...(requireReview ? { revision } : {}),
       lights: Array.from(
         session?.lights.values() || [],
         ({ id, name, state, failed }) => ({
@@ -460,7 +468,19 @@ function createLights() {
   async function run(packet) {
     const op = packet?.op;
     if (op === 'status') return snapshot();
+    // Tabs share a single browser connection. Never apply a target reviewed
+    // on another connection or before a refresh, even for the same entity ID.
+    if (
+      requireReview &&
+      ['temperature', 'setLight', 'retry', 'evening'].includes(op) &&
+      packet.revision !== revision
+    )
+      throw new Notice(
+        'Devices changed. Refresh and review the settings again.',
+        'SELECTION',
+      );
     if (op === 'disconnect') {
+      revision++;
       session = undefined;
       active?.abort();
       active = undefined;
@@ -498,6 +518,7 @@ function createLights() {
             });
         }
         signal.throwIfAborted();
+        revision++;
         current.lights = lights;
         current.thermostats = thermostats;
         current.applied = 0;
@@ -526,8 +547,13 @@ function createLights() {
           signal,
           inspectLimit,
         );
-        const { lights, thermostats } = await inventory(rows, connection, signal);
+        const { lights, thermostats } = await inventory(
+          rows,
+          connection,
+          signal,
+        );
         signal.throwIfAborted();
+        revision++;
         session = { connection, lights, thermostats, failed: new Set() };
         return snapshot();
       }
@@ -542,6 +568,7 @@ function createLights() {
         else
           await controlTemperature(current, packet.id, packet.target, signal);
         job.signal.throwIfAborted();
+        revision++;
         return snapshot();
       }
       const ids = op === 'retry' ? [...current.failed] : packet.ids;
@@ -589,6 +616,7 @@ function createLights() {
         Array.from({ length: Math.min(queue.length, 4) }, worker),
       );
       job.signal.throwIfAborted();
+      revision++;
       current.failed = failed;
       current.lights = lights;
       current.applied = requested - failed.size;

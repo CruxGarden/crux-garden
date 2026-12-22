@@ -25,8 +25,8 @@ class GardenTrial : Activity() {
     private val style get() = styles.getValue(if(connected) lighting else "night")
     private val textInk get() = if(connected && exploring && liveMode=="Graph")Plasma.ink else style.ink
     private var hero = false
-    override fun onResume(){super.onResume();scene?.onResume()}
-    override fun onPause(){scene?.onPause();super.onPause()}
+    override fun onResume(){super.onResume();scene?.onResume();calendar?.resume()}
+    override fun onPause(){calendar?.clear();scene?.onPause();super.onPause()}
     private lateinit var stage: FrameLayout
     private val density get() = resources.displayMetrics.density
     private fun dp(value: Int) = (density * value).roundToInt()
@@ -70,7 +70,27 @@ class GardenTrial : Activity() {
     @Deprecated("Trial uses legacy back dispatch on API 35")
     override fun onBackPressed() = back()
 
+    private var calendar: CalendarPanel? = null
+    private fun openCalendar() {
+        val owner = link ?: return
+        if(pending || !exploring || calendar != null) return
+        hero = false
+        scene?.layoutScene(false,stage.paddingTop)
+        stage.removeAllViews()
+        calendar = CalendarPanel(this,owner,style,::closeCalendar).also {
+            stage.addView(it,full,full)
+            it.resume()
+        }
+    }
+    private fun closeCalendar() {
+        calendar?.clear()
+        calendar = null
+        // Check the Files grant separately on return, even after a Calendar refusal.
+        exchange { readLive(liveId,at,filter,liveMode,restoreGroup=group) }
+    }
+
     private fun back() {
+        if(calendar!=null){closeCalendar();return}
         if(connected){
             if(!pending)when{
                 interruption!=null -> finish()
@@ -522,6 +542,7 @@ class GardenTrial : Activity() {
                 options.background=Plasma.fill(style.rest,dp(24).toFloat())
                 options.action("Home options"){
                     PopupMenu(this@GardenTrial,options).apply{
+                        menu.add("Calendar").setOnMenuItemClickListener {openCalendar();true}
                         val lights=menu.addSubMenu("Lighting")
                         for((key,choice) in styles){
                             lights.add(choice.name).setOnMenuItemClickListener {
