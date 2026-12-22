@@ -8,7 +8,10 @@ RUN set -eu; \
     if [ "$(rpm --eval '%{_arch}')" = x86_64 ]; then extra=mesa-vulkan-drivers; fi; \
     dnf -y install --setopt=install_weak_deps=False --exclude='openh264*' --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' noopenh264 \
         openssl shadow-utils sudo \
-        nodejs22 llama-cpp cage greetd procps-ng udisks2 polkit python3-dbus NetworkManager-wifi NetworkManager-tui wpa_supplicant pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtsvg qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats poppler-utils mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
+        nodejs22 llama-cpp pocketsphinx pocketsphinx-models cage greetd procps-ng udisks2 polkit python3-dbus NetworkManager-wifi NetworkManager-tui wpa_supplicant pipewire pipewire-pulseaudio wireplumber qt6-qtdeclarative qt6-qtwayland qt6-qtsvg qt6-qtmultimedia qt6-qtshadertools qt6-qtbase-gui qt6-qtbase qt6-qtimageformats poppler-utils mesa-dri-drivers mesa-libEGL mesa-libGL libinput libxkbcommon google-noto-sans-fonts $extra; \
+    test -x /usr/bin/pocketsphinx; \
+    test -s /usr/share/pocketsphinx/model/en-us/en-us/mdef; \
+    test -s /usr/share/pocketsphinx/model/en-us/cmudict-en-us.dict; \
     test -x /usr/bin/pgrep; \
     python3 -I -B -c 'import dbus'; \
     python3 -I -S -c 'import ctypes, os, resource; os.close(os.memfd_create("check", 0))'; \

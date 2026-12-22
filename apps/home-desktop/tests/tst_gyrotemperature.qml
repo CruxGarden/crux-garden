@@ -25,6 +25,10 @@ Item {
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
         if (!["tick","status","list"].includes(data.op)) changes.push(data)
+        if (data.op==="timer") {
+            Qt.callLater(()=>householdReply(serial,{items:[{id:"single",kind:"reminder",title:"1-hour timer",timerSeconds:data.seconds,at:Date.now()+1000*data.seconds,repeat:"none"}],due:[],history:[]}))
+            return true
+        }
         Qt.callLater(()=>householdReply(serial,connected ? {
             connected:true,applied:1,failedIds:[],lights:[],
             thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
@@ -33,15 +37,107 @@ Item {
         return true
     }
     Household { id:panel; host:root; session:root }
+    QtObject {
+        id:microphone
+        property bool busy:false
+        property int starts:0
+        property string status:"Listening…"
+        signal requested()
+        signal completed(string text,string problem)
+        function start(){++starts;busy=true}
+        function cancel(){busy=false}
+        function deliver(text,error){busy=false;completed(text,error)}
+    }
     GyroChat {
+        speech:root.engaged ? microphone : null
         id:chat
         host:root
+        onRequestTimer:seconds=>panel.startTimer(seconds)
         onRequestTemperature:(target,unit,name)=>panel.review(target,unit,name)
     }
     TestCase {
         name:"GyroTemperature"; when:windowShown
         function ready(){tryCompare(panel,"opened",true);tryCompare(panel,"busy",false)}
         function cleanup(){panel.close();tryCompare(panel,"visible",false);root.changes=[];root.connected=true}
+        function startVoice(){
+            const count=microphone.starts
+            microphone.requested()
+            const dialog=findChild(chat,"gyroSpeech")
+            verify(dialog)
+            tryCompare(dialog,"opened",true)
+            compare(microphone.starts,count)
+            findChild(dialog.contentItem,"speechStart").click()
+            compare(microphone.starts,count+1)
+            verify(microphone.busy)
+            return dialog
+        }
+        function test_voiceTimer(){
+            const dialog=startVoice()
+            microphone.deliver("Gyro, set a one-hour timer","")
+            compare(root.changes.length,0)
+            const confirm=findChild(dialog.contentItem,"speechReview")
+            compare(confirm.text,"Start timer · 1 hour")
+            confirm.click()
+            ready()
+            compare(root.changes.length,1)
+            compare(root.changes[0].op,"timer")
+            compare(root.changes[0].seconds,3600)
+            compare(panel.countdown(panel.timerAt),"Timer · 1:00:00")
+            panel.updateTimer(0)
+        }
+        function test_typedTimer(){
+            verify(chat.offerTimer("Set a timer for 60 minutes"))
+            const dialog=findChild(chat,"gyroSpeech")
+            tryCompare(dialog,"opened",true)
+            compare(findChild(dialog.contentItem,"speechReview").text,"Start timer · 60 minutes")
+            verify(!findChild(dialog.contentItem,"speechStart").visible)
+            findChild(dialog.contentItem,"speechBack").click()
+            tryCompare(dialog,"visible",false)
+            compare(root.changes.length,0)
+        }
+        function test_voiceReview(){
+            const dialog=startVoice()
+            microphone.deliver("Gyro, set the temperature to seventy degrees.","")
+            compare(root.changes.length,0)
+            verify(!panel.visible)
+            const review=findChild(dialog.contentItem,"speechReview")
+            verify(review.visible)
+            review.click()
+            ready()
+            compare(panel.proposal.target,70)
+            compare(root.changes.length,0)
+            findChild(panel.contentItem,"setTemperature_climate.Hall").click()
+            compare(root.changes.length,1)
+            compare(root.changes[0].target,70)
+        }
+        function test_voiceCancel(){
+            const dialog=startVoice()
+            findChild(dialog.contentItem,"speechStart").click()
+            verify(!microphone.busy)
+            findChild(dialog.contentItem,"speechStart").click()
+            verify(microphone.busy)
+            root.engaged=false
+            tryCompare(dialog,"visible",false)
+            verify(!microphone.busy)
+            microphone.deliver("Set the thermostat to 70","")
+            verify(!panel.visible)
+            compare(dialog.transcript,"")
+            compare(root.changes.length,0)
+            root.engaged=true
+        }
+        function test_voiceDeclined(){
+            const dialog=startVoice()
+            microphone.deliver("","Microphone access denied")
+            const review=findChild(dialog.contentItem,"speechReview")
+            verify(!review.visible)
+            compare(dialog.problem,"Microphone access denied")
+            findChild(dialog.contentItem,"speechStart").click()
+            microphone.deliver("Set the temperature to 70 or 80","")
+            verify(!review.visible)
+            findChild(dialog.contentItem,"speechBack").click()
+            tryCompare(dialog,"visible",false)
+            compare(root.changes.length,0)
+        }
         function test_noConnection(){
             root.connected=false
             verify(chat.offerTemperature("Gyro, set the temperature to 70 degrees"))

@@ -43,6 +43,10 @@ plutil -replace NSLocalNetworkUsageDescription -string "Connect your paired pers
 plutil -replace CFBundleIconFile -string Gyro "$app/Contents/Info.plist"
 python3 -B "$root/experiments/home-audit/sources/bundle.py" Home macos \
   "$app" "${CMAKE_PREFIX_PATH:?Set the Qt SDK prefix}/sbom" "$out/qt"
+if /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist" >/dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$app/Contents/Info.plist" >/dev/null
+  speech_entitlements="$root/apps/home-desktop/speech/Home.entitlements"
+fi
 source "$(dirname "$0")/sign-bundle"
 if [[ -f "$resources/files/home.cjs" ]]; then
   "$app/Contents/MacOS/Crux Garden Home" --check-home-service

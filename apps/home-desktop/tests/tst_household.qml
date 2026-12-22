@@ -7,6 +7,7 @@ Item {
     width:960; height:540
     property bool systemStill:true
     property bool television:false
+    readonly property var activeFocusItem:Window.window?.activeFocusItem
     property bool linked:true
     property string outfitFamily:"Helvetica"
     property var finishColors:Palette.surfaces(Palette.solar(0),0,0,0)
@@ -14,6 +15,8 @@ Item {
     property color ink:finishColors.nightSelectedInk
     property color quietInk:finishColors.nightAccent
     property var changes:[]
+    property var schedules:[]
+    property string editError:""
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
         if (!["tick","status","list"].includes(data.op)) changes.push(data)
@@ -21,14 +24,92 @@ Item {
             connected:true,applied:1,failedIds:[],lights:[{id:"light.a",name:"Lamp",state:"off"}],
             thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
                 target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
-        }:{items:[],due:[],history:[]}))
+        }:data.op==="edit" && editError ? {error:editError}:{items:schedules,due:[],history:[]}))
         return true
     }
     Household { id:panel; host:root; session:root }
     TestCase {
         name:"Household";when:windowShown
         function ready(){ tryCompare(panel,"opened",true); tryCompare(panel,"busy",false) }
-        function cleanup(){panel.close();tryCompare(panel,"visible",false);root.changes=[]}
+        function cleanup(){
+            panel.close();tryCompare(panel,"visible",false)
+            root.changes=[];root.schedules=[];root.editError="";root.television=false
+        }
+        function control(name) { return findChild(panel.contentItem,name) }
+        function openEdit() {
+            const at=new Date(2030,1,28,15,10,34,123).getTime()
+            root.schedules=[{id:"plant",kind:"task",title:"Thyme",due:false,at,occurrence:at-600000,
+                repeat:"daily",condition:"weekdays",missed:"skip",revision:3}]
+            panel.present("calendar")
+            ready()
+            control("editSchedule_plant").forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Select)
+            tryCompare(panel,"adding",true)
+            return root.schedules[0]
+        }
+        function test_renameSnoozeWithRemote() {
+            root.television=true
+            const item=openEdit()
+            compare(root.changes.length,0)
+            compare(control("scheduleTime").text,"2030-02-28 15:10")
+            compare(control("scheduleKind").visible,false)
+            compare(control("scheduleRepeat").index,1)
+            compare(control("scheduleDays").index,1)
+            compare(control("scheduleMissed").index,1)
+            control("scheduleTitle").text="Basil"
+            compare(root.activeFocusItem,control("scheduleTitle"))
+            for (let i=0;i<5;++i) keyClick(Qt.Key_Down)
+            compare(root.activeFocusItem,control("saveSchedule"))
+            compare(root.changes.length,0)
+            keyClick(Qt.Key_Select)
+            ready()
+            compare(root.changes,[{op:"edit",id:item.id,occurrence:item.occurrence,revision:3,title:"Basil",
+                repeat:"daily",condition:"weekdays",missed:"skip"}])
+            compare(panel.adding,false)
+            compare(panel.editing,null)
+            compare(root.activeFocusItem,control("householdBack"))
+        }
+        function test_editTimeAndOptions() {
+            const item=openEdit()
+            control("scheduleTime").text="2030-02-30 10:45"
+            control("saveSchedule").click()
+            compare(root.changes.length,0)
+            const next=new Date(new Date().getFullYear()+1,2,1,10,45)
+            control("scheduleTime").text=Qt.formatDateTime(next,"yyyy-MM-dd hh:mm")
+            control("scheduleRepeat").click()
+            control("scheduleDays").click()
+            control("scheduleDays").click()
+            control("scheduleMissed").click()
+            control("saveSchedule").click()
+            ready()
+            compare(root.changes,[{op:"edit",id:item.id,occurrence:item.occurrence,revision:3,title:"Thyme",
+                at:next.getTime(),repeat:"weekly",condition:"always",missed:"latest"}])
+        }
+        function test_staleEditRequiresRefresh() {
+            const item=openEdit()
+            control("scheduleTitle").text="Draft"
+            root.schedules=[Object.assign({},item,{revision:4,title:"Saved elsewhere"})]
+            root.editError="The schedule changed. Refresh and try again."
+            panel.refreshDue()
+            control("saveSchedule").click()
+            ready()
+            compare(root.changes[0].revision,3)
+            compare(panel.notice,root.editError)
+            verify(!control("saveSchedule").enabled)
+            compare(control("householdBack").text,"Refresh")
+            compare(root.activeFocusItem,control("householdBack"))
+            control("householdBack").click()
+            ready()
+            control("editSchedule_plant").click()
+            compare(control("scheduleTitle").text,"Saved elsewhere")
+            control("householdBack").click()
+            ready()
+            compare(root.changes.length,1)
+            control("newSchedule").click()
+            compare(control("scheduleTitle").text,"")
+            verify(control("scheduleKind").visible)
+            compare(control("scheduleRepeat").index,0)
+        }
         function test_named(){
             panel.review(70,"","Hall")
             ready()

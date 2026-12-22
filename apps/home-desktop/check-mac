@@ -28,6 +28,9 @@ bin="$app/Contents/MacOS/Crux Garden Home"
 codesign --verify --deep --strict "$app"
 lipo "$bin" -verify_arch "$arch"
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
+for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+  test -n "$(plutil -extract "$key" raw "$app/Contents/Info.plist")"
+done
 python3 -B "$(dirname "$0")/check_mac_target.py" "$app" "$arch" 12.0
 # Test the API on the read-only disk too. It must create and reopen a
 # temporary note with the shipped runtime before any SDK test plugins load.

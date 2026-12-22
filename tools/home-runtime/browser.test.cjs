@@ -990,7 +990,7 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
     'weekdays',
     'latest',
   );
-  await addSchedule(
+  const originalEvent = await addSchedule(
     'event',
     'Garden club',
     tomorrow,
@@ -998,6 +998,21 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
     'always',
     'latest',
   );
+  await dialog.getByText('Ask Gyro to set a timer').click();
+  await dialog.getByLabel('Timer request').fill('Gyro, set a one-hour timer');
+  await click('Review');
+  assert.equal(await dialog.getByRole('timer').count(), 0);
+  await click('Start timer · 1 hour');
+  await dialog.getByRole('timer').waitFor();
+  await click('Edit Garden club');
+  await dialog.getByLabel('Title').fill('Discard this');
+  await click('Discard changes');
+  await click('Edit Garden club');
+  assert.equal(await dialog.getByLabel('Title').inputValue(), 'Garden club');
+  await dialog.getByLabel('Title').fill('Garden club meeting');
+  await dialog.getByLabel('Repeat').selectOption('daily');
+  await click('Save changes');
+  await dialog.getByText('Garden club meeting', { exact: true }).waitFor();
   const stored = await addSchedule(
     'reminder',
     'Old reminder',
@@ -1015,7 +1030,25 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   await click('Calendar');
   await dialog.getByText('Water the orchids').waitFor();
   await dialog.getByText('Check seedlings').waitFor();
-  await dialog.getByText('Garden club').waitFor();
+  await dialog.getByText('Garden club meeting', { exact: true }).waitFor();
+  await dialog.getByText('1-hour timer', { exact: true }).waitFor();
+  assert.match(
+    await dialog.getByRole('timer').innerText(),
+    /^(01:00:00|00:59:\d\d)$/,
+  );
+  await click('Edit Garden club meeting');
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        'calendar-edit': [
+          await dialog.getByLabel('Title').inputValue(),
+          await dialog.getByLabel('Repeat').inputValue(),
+          (await dialog.getByLabel('When').inputValue()) ===
+            tomorrow.toISOString().slice(0, 16),
+        ],
+      }),
+  );
+  await click('Discard changes');
   await click('Activity');
   await dialog.getByText(/snoozed/).waitFor();
   await dialog.getByText(/skipped/).waitFor();
@@ -1024,7 +1057,7 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
       JSON.stringify({
         schedule: [
           stored.items.find((item) => item.kind === 'task').condition,
-          stored.items.find((item) => item.kind === 'event').repeat,
+          originalEvent.items.find((item) => item.kind === 'event').repeat,
           stored.history.map((item) => item.state),
         ],
       }),

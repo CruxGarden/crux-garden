@@ -6,8 +6,9 @@ struct CalendarIssue: Error, Decodable {
 
 struct HomeAgenda: Decodable {
   struct Item: Decodable, Identifiable {
-    let id, title, kind, condition: String
+    let id, title, kind, condition, missed: String
     let at, occurrence: Int64
+    let revision: Int64?
     let due: Bool
     let `repeat`: String
   }
@@ -22,6 +23,7 @@ struct HomeAgenda: Decodable {
 }
 
 private struct ScheduleDraft {
+  let original: HomeAgenda.Item?
   var title = ""
   var kind = "reminder"
   var date = Date().addingTimeInterval(3600)
@@ -29,14 +31,37 @@ private struct ScheduleDraft {
   var condition = "always"
   var missed = "latest"
 
+  init(_ original: HomeAgenda.Item? = nil) {
+    self.original = original
+    guard let original else { return }
+    title = original.title
+    kind = original.kind
+    date = Date(timeIntervalSince1970: Double(original.at) / 1000)
+    frequency = original.repeat
+    condition = original.condition
+    missed = original.missed
+  }
+
   var trimmed: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
   var valid: Bool { !trimmed.isEmpty && title.utf16.count <= 160 }
   var packet: [String: Any] {
-    [
-      "op": "add", "title": trimmed, "kind": kind,
-      "at": Int64(date.timeIntervalSince1970 / 60) * 60_000,
-      "repeat": frequency, "condition": condition, "missed": missed,
+    var fields: [String: Any] = [
+      "title": trimmed, "repeat": frequency, "condition": condition, "missed": missed,
     ]
+    let minute = Int64(date.timeIntervalSince1970 / 60)
+    if let original {
+      fields["op"] = "edit"
+      fields["id"] = original.id
+      fields["occurrence"] = original.occurrence
+      fields["revision"] = original.revision
+      // A rename must not round a snooze or reset the series anchor.
+      if minute != original.at / 60_000 { fields["at"] = minute * 60_000 }
+    } else {
+      fields["op"] = "add"
+      fields["kind"] = kind
+      fields["at"] = minute * 60_000
+    }
+    return fields
   }
 }
 
@@ -49,7 +74,7 @@ struct PairedCalendar: View {
   @Environment(\.scenePhase) private var phase
   @State private var agenda: HomeAgenda?
   @State private var draft = ScheduleDraft()
-  @State private var adding = false
+  @State private var editing = false
   @State private var history = false
   @State private var cancellation: HomeAgenda.Item?
   @State private var notice = ""
@@ -64,7 +89,7 @@ struct PairedCalendar: View {
     agenda = nil
     cancellation = nil
     notice = ""
-    adding = false
+    editing = false
     history = false
     draft = ScheduleDraft()
   }
@@ -88,7 +113,7 @@ struct PairedCalendar: View {
         }
         agenda = response
         if write {
-          adding = false
+          editing = false
           draft = ScheduleDraft()
         }
       } catch {
@@ -109,6 +134,7 @@ struct PairedCalendar: View {
 
   private func act(_ op: String, on item: HomeAgenda.Item) {
     var packet: [String: Any] = ["op": op, "id": item.id, "occurrence": item.occurrence]
+    if let revision = item.revision { packet["revision"] = revision }
     if op == "snooze" { packet["at"] = Int64(Date().timeIntervalSince1970 * 1000) + 600_000 }
     send(packet)
   }
@@ -118,15 +144,32 @@ struct PairedCalendar: View {
       .formatted(date: .abbreviated, time: .shortened)
   }
 
+  private var stale: Bool {
+    guard let original = draft.original else { return false }
+    guard let latest = agenda?.items.first(where: { $0.id == original.id }) else { return true }
+    return original.revision == nil || original.revision != latest.revision
+      || original.occurrence != latest.occurrence
+  }
+
+  private func begin(_ item: HomeAgenda.Item? = nil) {
+    draft = ScheduleDraft(item)
+    editing = true
+    history = false
+    notice = ""
+  }
+
   @ViewBuilder private var editor: some View {
+    if stale { Text("This schedule changed in Home. Cancel and reopen it to see the latest version.") }
     TextField("Title", text: $draft.title)
       .submitLabel(.done).padding(14).background(style.color(\.field), in: Capsule())
     if draft.title.utf16.count > 160 { Text("Use up to 160 characters.").font(.footnote) }
-    Picker("Type", selection: $draft.kind) {
-      Text("Reminder").tag("reminder")
-      Text("Task").tag("task")
-      Text("Event").tag("event")
-    }.pickerStyle(.segmented)
+    if draft.original == nil {
+      Picker("Type", selection: $draft.kind) {
+        Text("Reminder").tag("reminder")
+        Text("Task").tag("task")
+        Text("Event").tag("event")
+      }.pickerStyle(.segmented)
+    }
     DatePicker("When", selection: $draft.date)
     LabeledContent("Repeat") {
       Picker("Repeat", selection: $draft.frequency) {
@@ -150,8 +193,10 @@ struct PairedCalendar: View {
     }
     Text("Times are shown on this phone. Repeating schedules follow Home’s time zone.")
       .font(.footnote)
-    Button("Save schedule") { send(draft.packet) }
-      .buttonStyle(PlasmaButton(style: style)).disabled(!draft.valid)
+    Button(draft.original == nil ? "Save schedule" : "Save changes") {
+      guard draft.valid && !stale else { return }
+      send(draft.packet)
+    }.buttonStyle(PlasmaButton(style: style)).disabled(!draft.valid || stale)
   }
 
   private func row(_ item: HomeAgenda.Item) -> some View {
@@ -180,6 +225,11 @@ struct PairedCalendar: View {
       Button("Dismiss") { act("dismiss", on: item) }
     }
     if item.due { Button("Snooze 10 min") { act("snooze", on: item) } }
+    if item.revision != nil {
+      Button { begin(item) } label: {
+        Image(systemName: "pencil")
+      }.accessibilityLabel("Edit " + item.title)
+    }
     Button { cancellation = item } label: {
       Image(systemName: "trash")
     }.accessibilityLabel("Cancel " + item.title)
@@ -208,18 +258,18 @@ struct PairedCalendar: View {
   var body: some View {
     VStack(spacing: 12) {
       HStack(spacing: 12) {
-        Button(adding ? "Cancel" : "Done") {
-          if adding { adding = false; notice = ""; draft = ScheduleDraft() }
+        Button(editing ? "Cancel" : "Done") {
+          if editing { editing = false; notice = ""; draft = ScheduleDraft() }
           else { clear(); dismiss() }
         }.frame(minHeight: 44)
         Spacer()
         if pending != nil && !polling { ProgressView() }
-        if !adding {
+        if !editing {
           Button { send() } label: {
             Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
           }.accessibilityLabel("Refresh Calendar").disabled(pending != nil && !polling)
           if agenda != nil {
-            Button { adding = true; draft = ScheduleDraft(); history = false; notice = "" } label: {
+            Button { begin() } label: {
               Image(systemName: "plus").frame(width: 44, height: 44)
             }.accessibilityLabel("New schedule").disabled(pending != nil && !polling)
           }
@@ -227,13 +277,14 @@ struct PairedCalendar: View {
       }.buttonStyle(.plain)
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
-          Text(adding ? "New schedule" : "Calendar").font(.largeTitle.bold())
+          Text(editing ? (draft.original == nil ? "New schedule" : "Edit " + draft.kind) : "Calendar")
+            .font(.largeTitle.bold())
           if !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
           if let agenda {
-            if adding { editor } else { timeline(agenda) }
+            if editing { editor } else { timeline(agenda) }
           }
         }.disabled(pending != nil && !polling)
-      }.scrollDismissesKeyboard(.interactively)
+      }.id(editing).scrollDismissesKeyboard(.interactively)
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
     .preferredColorScheme(style.name == "Daylight" ? .light : .dark)

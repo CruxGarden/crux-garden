@@ -1,4 +1,4 @@
-import { GyroTemperature } from './GyroTemperature';
+import { GyroRequest } from './GyroRequest';
 import { useEffect, useRef, useState } from 'react';
 
 type Entry = {
@@ -8,6 +8,10 @@ type Entry = {
   at: number;
   repeat: string;
   occurrence: number;
+  revision: number;
+  condition: string;
+  missed: string;
+  timerSeconds?: number;
   due: boolean;
   state?: string;
 };
@@ -153,6 +157,33 @@ function ThermostatControl({
     </section>
   );
 }
+function localValue(at: number) {
+  return new Date(at - new Date(at).getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+function Countdown({ at }: { at: number }) {
+  const [now, update] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => update(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [at]);
+  const seconds = Math.max(0, Math.ceil((at - now) / 1000));
+  const digits = (n: number) => String(n).padStart(2, '0');
+  return (
+    <span role="timer">
+      {seconds
+        ? [
+            Math.floor(seconds / 3600),
+            Math.floor(seconds / 60) % 60,
+            seconds % 60,
+          ]
+            .map(digits)
+            .join(':')
+        : 'Time’s up'}
+    </span>
+  );
+}
 type Area = 'agenda' | 'lights';
 
 export function Household({ token }: { token: string }) {
@@ -160,6 +191,7 @@ export function Household({ token }: { token: string }) {
   const [visible, setVisible] = useState(false);
   const [area, show] = useState<Area>('agenda');
   const [agenda, setAgenda] = useState<Agenda>();
+  const [editing, edit] = useState<Entry>();
   const [history, seeHistory] = useState(false);
   const [lights, setLights] = useState<Lights>();
   const [ids, select] = useState<string[]>([]);
@@ -256,6 +288,7 @@ export function Household({ token }: { token: string }) {
       op,
       id: item.id,
       occurrence: item.occurrence,
+      revision: item.revision,
       ...(op === 'snooze' ? { at: Date.now() + 600000 } : {}),
     });
   }
@@ -294,6 +327,7 @@ export function Household({ token }: { token: string }) {
         aria-labelledby="household-title"
         onClose={() => {
           setVisible(false);
+          edit(undefined);
           panel.current
             ?.querySelectorAll('form')
             .forEach((form) => form.reset());
@@ -312,33 +346,83 @@ export function Household({ token }: { token: string }) {
         <fieldset disabled={pending}>
           {area === 'agenda' ? (
             <>
-              <div className="actions">
-                <button
-                  aria-pressed={!history}
-                  onClick={() => seeHistory(false)}
-                >
-                  Agenda
-                </button>
-                <button aria-pressed={history} onClick={() => seeHistory(true)}>
-                  Activity
-                </button>
-              </div>
+              {!editing && (
+                <div className="actions">
+                  <button
+                    aria-pressed={!history}
+                    onClick={() => seeHistory(false)}
+                  >
+                    Agenda
+                  </button>
+                  <button
+                    aria-pressed={history}
+                    onClick={() => seeHistory(true)}
+                  >
+                    Activity
+                  </button>
+                </div>
+              )}
+              {visible && !pending && !history && !editing && (
+                <GyroRequest
+                  startTimer={(seconds) =>
+                    void run('agenda', {
+                      op: 'timer',
+                      seconds,
+                      nonce:
+                        Date.now() +
+                        '-' +
+                        crypto.getRandomValues(new Uint32Array(1))[0],
+                    })
+                  }
+                />
+              )}
               {!history && (
-                <details>
-                  <summary>New reminder, task or event</summary>
+                <details
+                  key={editing?.id ?? 'new'}
+                  open={editing ? true : undefined}
+                  onToggle={(e) => {
+                    if (editing && !e.currentTarget.open) edit(undefined);
+                  }}
+                >
+                  <summary>
+                    {editing
+                      ? 'Edit ' + editing.kind
+                      : 'New reminder, task or event'}
+                  </summary>
+                  {editing && (
+                    <p>
+                      This changes the current item and any future repeats.
+                      Earlier activity stays in Calendar.
+                    </p>
+                  )}
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
                       const form = e.currentTarget;
                       const data = new FormData(form);
-                      const at = new Date(String(data.get('at'))).getTime();
+                      const when = String(data.get('at'));
+                      const at = new Date(when).getTime();
+                      if (!Number.isFinite(at) || localValue(at) !== when) {
+                        report('Choose a valid local time.');
+                        return;
+                      }
+                      data.delete('at');
+                      const change = editing
+                        ? {
+                            op: 'edit',
+                            id: editing.id,
+                            occurrence: editing.occurrence,
+                            revision: editing.revision,
+                            ...(localValue(editing.at) === when ? {} : { at }),
+                          }
+                        : { op: 'add', at };
                       if (
                         await run('agenda', {
                           ...Object.fromEntries(data),
-                          op: 'add',
-                          at,
+                          ...change,
                         })
                       ) {
+                        edit(undefined);
                         form.reset();
                         form.closest('details')?.removeAttribute('open');
                       }
@@ -346,11 +430,21 @@ export function Household({ token }: { token: string }) {
                   >
                     <label>
                       Title
-                      <input required name="title" maxLength={160} />
+                      <input
+                        required
+                        name="title"
+                        maxLength={160}
+                        autoFocus={!!editing}
+                        defaultValue={editing?.title}
+                      />
                     </label>
                     <label>
                       Type
-                      <select name="kind">
+                      <select
+                        name="kind"
+                        disabled={!!editing}
+                        defaultValue={editing?.kind}
+                      >
                         <option value="reminder">Reminder</option>
                         <option value="task">Task</option>
                         <option value="event">Event</option>
@@ -358,11 +452,16 @@ export function Household({ token }: { token: string }) {
                     </label>
                     <label>
                       When
-                      <input type="datetime-local" required name="at" />
+                      <input
+                        type="datetime-local"
+                        required
+                        name="at"
+                        defaultValue={editing ? localValue(editing.at) : ''}
+                      />
                     </label>
                     <label>
                       Repeat
-                      <select name="repeat">
+                      <select name="repeat" defaultValue={editing?.repeat}>
                         <option value="none">Once</option>
                         <option value="daily">Daily</option>
                         <option value="weekly">Weekly</option>
@@ -370,7 +469,10 @@ export function Household({ token }: { token: string }) {
                     </label>
                     <label>
                       Days
-                      <select name="condition">
+                      <select
+                        name="condition"
+                        defaultValue={editing?.condition}
+                      >
                         <option value="always">All days</option>
                         <option value="weekdays">Weekdays</option>
                         <option value="weekends">Weekends</option>
@@ -378,7 +480,7 @@ export function Household({ token }: { token: string }) {
                     </label>
                     <label>
                       If Home was off
-                      <select name="missed">
+                      <select name="missed" defaultValue={editing?.missed}>
                         <option value="latest">Show the latest reminder</option>
                         <option value="skip">Skip after one minute</option>
                       </select>
@@ -387,52 +489,77 @@ export function Household({ token }: { token: string }) {
                       Home shows a reminder in the app. Times follow this
                       computer’s clock.
                     </p>
-                    <button>Save</button>
+                    <button>{editing ? 'Save changes' : 'Save'}</button>
+                    {editing && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          edit(undefined);
+                          report('');
+                          void run('agenda', { op: 'list' });
+                        }}
+                      >
+                        Discard changes
+                      </button>
+                    )}
                   </form>
                 </details>
               )}
               {rows?.length === 0 && (
                 <p>{history ? 'No activity yet.' : 'No upcoming items.'}</p>
               )}
-              {rows?.map((item) => (
-                <section key={item.id + '-' + item.occurrence}>
-                  <strong>{item.title}</strong>
-                  <p>
-                    {item.kind} · {new Date(item.at).toLocaleString()} ·{' '}
-                    {history
-                      ? item.state
-                      : item.due
-                        ? 'Due'
-                        : item.repeat === 'none'
-                          ? 'Once'
-                          : item.repeat}
-                  </p>
-                  {!history && (
-                    <div className="actions">
-                      {(item.due || item.kind === 'task') && (
-                        <button
-                          onClick={() =>
-                            act(
-                              item.kind === 'task' ? 'complete' : 'dismiss',
-                              item,
-                            )
-                          }
-                        >
-                          {item.kind === 'task' ? 'Complete' : 'Dismiss'}
+              {!editing &&
+                rows?.map((item) => (
+                  <section key={item.id + '-' + item.occurrence}>
+                    <strong>{item.title}</strong>{' '}
+                    {item.timerSeconds && <Countdown at={item.at} />}
+                    <p>
+                      {item.kind} · {new Date(item.at).toLocaleString()} ·{' '}
+                      {history
+                        ? item.state
+                        : item.due
+                          ? 'Due'
+                          : item.repeat === 'none'
+                            ? 'Once'
+                            : item.repeat}
+                    </p>
+                    {!history && (
+                      <div className="actions">
+                        {!item.timerSeconds && (
+                          <button
+                            aria-label={'Edit ' + item.title}
+                            onClick={() => {
+                              report('');
+                              edit(item);
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {(item.due || item.kind === 'task') && (
+                          <button
+                            onClick={() =>
+                              act(
+                                item.kind === 'task' ? 'complete' : 'dismiss',
+                                item,
+                              )
+                            }
+                          >
+                            {item.kind === 'task' ? 'Complete' : 'Dismiss'}
+                          </button>
+                        )}
+                        {item.due && (
+                          <button onClick={() => act('snooze', item)}>
+                            Snooze 10 min
+                          </button>
+                        )}
+                        <button onClick={() => act('cancel', item)}>
+                          {item.repeat === 'none' ? 'Cancel' : 'Cancel series'}
                         </button>
-                      )}
-                      {item.due && (
-                        <button onClick={() => act('snooze', item)}>
-                          Snooze 10 min
-                        </button>
-                      )}
-                      <button onClick={() => act('cancel', item)}>
-                        {item.repeat === 'none' ? 'Cancel' : 'Cancel series'}
-                      </button>
-                    </div>
-                  )}
-                </section>
-              ))}
+                      </div>
+                    )}
+                  </section>
+                ))}
             </>
           ) : lights?.connected ? (
             <>
@@ -451,7 +578,7 @@ export function Household({ token }: { token: string }) {
                 <>
                   <h3>Thermostats</h3>
                   {visible && !pending && (
-                    <GyroTemperature
+                    <GyroRequest
                       devices={thermostats}
                       label={label}
                       set={(id, target) =>

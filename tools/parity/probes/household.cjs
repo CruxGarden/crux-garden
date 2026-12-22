@@ -11,7 +11,35 @@ const {
 } = require('../../../apps/home-desktop/garden-view/smart-lights.cjs');
 const {
   temperature,
+  timerRequest,
 } = require('../../../apps/home-desktop/garden-view/GyroRequests.js');
+
+async function timer() {
+  const store = new Map();
+  const db = {
+    get: async (_, [key]) =>
+      store.has(key) ? { value: store.get(key) } : undefined,
+    putSetting: async (key, value) => store.set(key, value),
+  };
+  let now = Date.UTC(2030, 0, 1);
+  const open = () => createAgenda({ db, profile: 'timer', now: () => now }).run;
+  const { seconds } = timerRequest('Gyro, set a one-hour timer');
+  const command = { op: 'timer', seconds, nonce: '1234-1' };
+  const run = open();
+  await Promise.all([run(command), run(command)]);
+  now += 3599999;
+  const before = await open()({ op: 'tick' });
+  now++;
+  const due = await open()({ op: 'tick' });
+  const again = await open()({ op: 'tick' });
+  return [
+    seconds,
+    before.items.length,
+    before.due.length,
+    due.due.length,
+    again.history.length,
+  ];
+}
 
 async function schedule() {
   const store = new Map();
@@ -112,6 +140,7 @@ async function probe() {
     const single = await run({ op: 'setLight', id: 'light.a', on: false });
     return {
       due: await schedule(),
+      timer: await timer(),
       thermostat: [
         input.target,
         input.unit,

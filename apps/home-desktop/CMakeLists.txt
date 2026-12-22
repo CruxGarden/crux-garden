@@ -219,9 +219,28 @@ if(HOME_GARDEN_TRIAL)
   target_link_libraries(crux-home PRIVATE Qt6::Test)
   target_compile_definitions(crux-home PRIVATE HOME_GARDEN_TRIAL="${HOME_GARDEN_TRIAL}")
 endif()
+if(HOME_SERVICE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(crux-home PRIVATE speech/SpeechSession.h speech/LinuxSpeech.cpp)
+endif()
 set(runtime bin)
 if(APPLE)
   enable_language(OBJCXX)
+  if(HOME_SERVICE)
+    target_sources(crux-home PRIVATE speech/SpeechSession.h speech/MacSpeech.mm)
+    set_source_files_properties(speech/MacSpeech.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_property(TARGET crux-home PROPERTY OBJCXX_STANDARD 17)
+    target_link_libraries(crux-home PRIVATE "-framework Speech" "-framework AVFoundation" "-framework AVFAudio")
+    # Include the prompts even in unbundled development builds before deployment.
+    # Preserve Qt’s deployment target, localization and graphics metadata.
+    file(READ "${Qt6_DIR}/macos/Info.plist.app.in" homeInfo)
+    string(REPLACE "</dict>" "<key>NSMicrophoneUsageDescription</key>
+    <string>Listen to a short request when you choose Speak in Gyro.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Recognize a timer or thermostat request on this Mac for your review.</string>
+    </dict>" homeInfo "${homeInfo}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/HomeInfo.plist.in" "${homeInfo}")
+    set_property(TARGET crux-home PROPERTY MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/HomeInfo.plist.in")
+  endif()
   target_sources(crux-home PRIVATE ../gyro/native/motion.mm)
   target_link_libraries(crux-home PRIVATE "-framework AppKit" "-framework CoreFoundation" "-framework CoreGraphics" "-framework ImageIO")
   set_target_properties(crux-home PROPERTIES OUTPUT_NAME "Crux Garden Home"
@@ -310,12 +329,15 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   target_link_libraries(home-controller-check PRIVATE Qt6::Gui)
   add_executable(home-kiwix-check EXCLUDE_FROM_ALL tests/KiwixSearchCheck.cpp garden-view/KiwixSearch.h)
   target_link_libraries(home-kiwix-check PRIVATE Qt6::Network Qt6::Gui)
+  add_executable(home-speech-check EXCLUDE_FROM_ALL tests/SpeechCheck.cpp speech/SpeechSession.h)
+  target_link_libraries(home-speech-check PRIVATE Qt6::Gui)
   add_custom_target(check-companions
+    COMMAND home-speech-check
     COMMAND home-retro-check
     COMMAND home-steam-check
     COMMAND home-client-check
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

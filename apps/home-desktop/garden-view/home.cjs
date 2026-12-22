@@ -431,7 +431,10 @@ async function startHome(
     try {
       if (area === 'agenda') {
         const result = await betweenItems(() => owner.agenda.run(value, calendarAllowed));
-        if (value.op === 'tick') return { count: result.due.length };
+        if (value.op === 'tick') {
+          const timer = result.items.find(item => item.timerSeconds);
+          return { count: result.due.length, ...(timer ? { timerAt: timer.at } : {}) };
+        }
         return result;
       }
       if (area === 'lights') return await transport.run(value, scope);

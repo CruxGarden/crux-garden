@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { temperature } from '../../home-desktop/garden-view/GyroRequests.js';
+import {
+  temperature,
+  timerRequest,
+} from '../../home-desktop/garden-view/GyroRequests.js';
 import type { Thermostat } from './Household';
 
 // Only use browsers that explicitly support on-device recognition. Never
@@ -78,15 +81,16 @@ function listen(done: (text: string, message: string) => void) {
   return () => finish('', '', true);
 }
 
-export function GyroTemperature({
-  devices,
-  label,
-  set,
-}: {
-  devices: Thermostat[];
-  label: (device: Thermostat) => string;
-  set: (id: string, target: number) => void;
-}) {
+type LocalRequest =
+  | { startTimer: (seconds: number) => void }
+  | {
+      devices: Thermostat[];
+      label: (device: Thermostat) => string;
+      set: (id: string, target: number) => void;
+    };
+
+export function GyroRequest(props: LocalRequest) {
+  const timerMode = 'startTimer' in props;
   const [text, draft] = useState('');
   const [message, tell] = useState('');
   const [listening, active] = useState(false);
@@ -111,41 +115,49 @@ export function GyroTemperature({
       window.removeEventListener('pagehide', reset);
     };
   }, []);
-  const parsed = review ? temperature(text) : null;
+  const timer = review && timerMode ? timerRequest(text) : null;
+  const parsed = review && !timerMode ? temperature(text) : null;
   const request = parsed && 'target' in parsed ? parsed : null;
-  const choices = request
-    ? devices.filter((d) => {
-        if (
-          !d.adjustable ||
-          !d.unit ||
-          d.state === 'unavailable' ||
-          d.target === null ||
-          d.min === null ||
-          d.max === null ||
-          !d.step ||
-          d.step <= 0 ||
-          request.target < d.min ||
-          request.target > d.max ||
-          (request.unit && request.unit !== d.unit) ||
-          (request.name &&
-            request.name.toLowerCase() !== d.name.toLowerCase() &&
-            request.name.toLowerCase() !== d.id.toLowerCase())
-        )
-          return false;
-        const steps = (request.target - d.min) / d.step;
-        return Math.abs(steps - Math.round(steps)) <= 1e-7;
-      })
-    : [];
+  const choices =
+    request && !timerMode
+      ? props.devices.filter((d) => {
+          if (
+            !d.adjustable ||
+            !d.unit ||
+            d.state === 'unavailable' ||
+            d.target === null ||
+            d.min === null ||
+            d.max === null ||
+            !d.step ||
+            d.step <= 0 ||
+            request.target < d.min ||
+            request.target > d.max ||
+            (request.unit && request.unit !== d.unit) ||
+            (request.name &&
+              request.name.toLowerCase() !== d.name.toLowerCase() &&
+              request.name.toLowerCase() !== d.id.toLowerCase())
+          )
+            return false;
+          const steps = (request.target - d.min) / d.step;
+          return Math.abs(steps - Math.round(steps)) <= 1e-7;
+        })
+      : [];
   return (
     <details
       onToggle={(event) => {
         if (!event.currentTarget.open) reset();
       }}
     >
-      <summary>Ask Gyro to set the temperature</summary>
+      <summary>
+        {timerMode
+          ? 'Ask Gyro to set a timer'
+          : 'Ask Gyro to set the temperature'}
+      </summary>
       <p>
-        Try “Gyro, set the temperature to 70 degrees”. Speech uses on-device
-        English recognition. You’ll confirm the thermostat and unit.
+        {timerMode
+          ? 'Try “Gyro, set a one-hour timer”. Keep Home open for the alert.'
+          : 'Try “Gyro, set the temperature to 70 degrees”. You’ll confirm the thermostat and unit.'}{' '}
+        Speech uses on-device English recognition.
       </p>
       <form
         onSubmit={(event) => {
@@ -154,7 +166,7 @@ export function GyroTemperature({
         }}
       >
         <label>
-          Temperature request
+          {timerMode ? 'Timer request' : 'Temperature request'}
           <input
             required
             maxLength={240}
@@ -189,7 +201,26 @@ export function GyroTemperature({
       </form>
       <p role="status">{listening ? 'Listening…' : message}</p>
       {review &&
-        (!request ? (
+        (timerMode ? (
+          timer && 'seconds' in timer ? (
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => {
+                  reset();
+                  props.startTimer(timer.seconds);
+                }}
+              >
+                Start timer · {timer.label}
+              </button>
+              <button type="button" onClick={reset}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <p>Choose one duration from one second to 24 hours.</p>
+          )
+        ) : !request ? (
           <p>Use one temperature and one thermostat per request.</p>
         ) : choices.length === 0 ? (
           <p>Check the thermostat name, unit and available targets below.</p>
@@ -202,10 +233,10 @@ export function GyroTemperature({
                 className="primary"
                 onClick={() => {
                   reset();
-                  set(device.id, request.target);
+                  props.set(device.id, request.target);
                 }}
               >
-                Set {label(device)} to {request.target}
+                Set {props.label(device)} to {request.target}
                 {device.unit}
               </button>
             ))}

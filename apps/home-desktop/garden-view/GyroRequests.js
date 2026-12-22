@@ -33,6 +33,23 @@ function spokenTarget(text) {
     return ((decade + 2) * 10 + (compound ? tail : 0)) + text.slice(length)
 }
 
+// Only accept a single bounded duration. No inferred units or compound commands.
+function timerRequest(line) {
+    const words = withoutPrefix(line.trim().replace(/\s+/g, " ")).toLowerCase().replace(/[.?!]$/, "").replace(/,? please$/, "")
+    if (!/^(?:set|start|create) .+\btimer\b|^(?:set|start|create) timer\b/.test(words)) return null
+    const invalid = { invalid:true }
+    if (line.length > 160 || /[\n\r]/.test(line.trim())) return invalid
+    const match = /^(?:set|start|create) (?:(?:a |the )?timer for (.+)|(.+) timer)$/.exec(words)
+    if (!match) return invalid
+    const duration = (match[1] || match[2]).replace(/^(?:a|an) (hours?|minutes?|seconds?)$/, "one $1").replace(/^(?:a|an) /,"")
+    const parsed = /^(\d{1,5})[ -](hour|minute|second)s?$/.exec(spokenTarget(duration))
+    if (!parsed) return invalid
+    const amount=Number(parsed[1])
+    const seconds=amount*({hour:3600,minute:60,second:1})[parsed[2]]
+    if (seconds < 1 || seconds > 86400) return invalid
+    return {seconds, label:amount+" "+parsed[2]+(amount===1?"":"s")}
+}
+
 // Only direct requests from the composer can open a thermostat review.
 // Keep malformed setpoints local too. Never guess a unit, device or range.
 function temperature(line) {
@@ -70,4 +87,4 @@ function route(line, cloud) {
     return { kind: "chat" }
 }
 
-if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature }
+if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature, timerRequest }

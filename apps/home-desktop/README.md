@@ -37,14 +37,26 @@ Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local brows
 
 **On a phone.** [Pair a personal phone](#pair-a-personal-phone), then share selected devices from the local browser. Open **Home options → Smart Home** on iOS or Android. Switch a lamp, select lights for **Evening**, or adjust a thermostat and press **Set**. Check the result before retrying. Use **Refresh** for a new reading from Home Assistant.
 
-**Through Gyro.** In the Qt conversation, type or use system dictation in **Message Gyro**, then send “Gyro, set the temperature to 70 degrees”. A named request such as “Set the Hall thermostat to 21°C” also works. Review the device and unit and press **Set** for the intended thermostat. An unspecified unit uses the displayed device scale. A mismatched explicit scale or invalid target blocks the change. Back cancels. Home interprets the request locally even with AI off. There is no always-listening wake word. The demo microphone is a visual preview.
+**Through Gyro.** In the Qt conversation, type or use system dictation in **Message Gyro**, then send “Gyro, set the temperature to 70 degrees”. A named request such as “Set the Hall thermostat to 21°C” also works. Review the device and unit and press **Set** for the intended thermostat. An unspecified unit uses the displayed device scale. A mismatched explicit scale or invalid target blocks the change. Back cancels. Home interprets the request locally even with AI off. There is no always-listening wake word. For push-to-talk controls on supported systems, see [Gyro timers and voice](#gyro-timers-and-voice).
 
 **In the local browser**, connect Smart Home and expand **Ask Gyro to set the temperature**. Type a request, or select **Speak** and allow the microphone. Speak needs a browser with [on-device speech recognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally) and English (US) already available. Home never switches to online recognition. Stop listening, close the panel or hide the page to cancel. Listening ends after 15 seconds at most while the page is active. Check the transcript, choose **Review** and confirm the button naming the thermostat, target and unit. Cancel to leave it unchanged. Refresh and review again if another browser tab changed the devices. The ordinary switches and thermostat controls work without speech.
+
+## Gyro timers and voice
+
+In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start timer · 1 hour**. In the local browser, open **Calendar → Ask Gyro to set a timer**, enter the request, choose **Review** and confirm. Use a single whole number of seconds, minutes or hours, from one second to 24 hours. This works with AI off.
+
+Home saves the deadline when you confirm. Check the countdown or cancel in [Calendar](#calendar). **Keep Home open for the visual alert.** There is no sound or background alarm. If you quit, reopening Home restores the countdown or shows the missed reminder.
+
+For voice in the Qt conversation, open the microphone control or press **Ctrl+Shift+M**. Choose **Speak** and grant access when prompted. Ask for a timer or a thermostat change in English. Check the transcript before confirming. Stop listening or leave the conversation to cancel.
+
+- macOS uses on-device US English recognition when available. The OS image uses a small offline PocketSphinx vocabulary. Standalone Linux needs the matching executable and English model installed.
+- If local recognition is unavailable, including on Windows, type the request. The [local browser](#smart-home) has its own speech support.
 
 ## Calendar
 
 Use **Apps → Calendar → New** or **Calendar → New reminder, task or event** in the local browser. Enter a title and local date and time. Select a reminder, task or event. Choose once, daily or weekly, optionally restricted to weekdays or weekends. Select what to do after downtime before saving.
 
+- To change an active reminder, task or event, choose **Edit**. You can rename it, change its next time, repeat schedule, day condition or missed occurrence setting. If another client has already changed it, refresh and review the new version.
 - **Show latest** brings forward one missed occurrence. **Skip** skips an occurrence more than one minute late. **Snooze** defers it by ten minutes while preserving the original cadence.
 - Home checks for due items while the UI is running. The count appears on Home or the browser Calendar control. Use **Complete** for tasks, **Dismiss** for a due reminder or event, or cancel a series. **Activity** shows the latest state of each retained occurrence.
 - The local profile stores up to 256 active schedules and 200 recent occurrences. Schedules survive restart. Delivery is in the app. No background push, arbitrary scripts or unattended device changes are enabled.

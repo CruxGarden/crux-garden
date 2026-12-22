@@ -763,3 +763,49 @@ test('one-hour appliance permissions expire and cannot be extended by a poll', (
   assert.equal(old.allowed(), false);
   grants.clear();
 });
+
+test('Gyro uses one saved countdown and never turns a compound request into a timer', async (t) => {
+  const { timerRequest } = require('./GyroRequests.js');
+  for (const [line, seconds] of [
+    ['Gyro, set a one-hour timer', 3600],
+    ['set a timer for an hour', 3600],
+    ['Set a timer for 1 hour.', 3600],
+    ['Start a twenty-five minute timer', 1500],
+    ['create a 24 hour timer', 86400],
+    ['Set a 5 second timer', 5],
+  ])
+    assert.equal(timerRequest(line).seconds, seconds);
+  for (const line of [
+    'set a timer for 0 seconds',
+    'set a 25 hour timer',
+    'set a timer for 1 hour and 2 minutes',
+    'set a timer for one',
+    'start a -5 minute timer',
+  ])
+    assert.equal(timerRequest(line).invalid, true);
+  assert.equal(timerRequest('What is a timer?'), null);
+  const { native, web, restart } = await fixture(t);
+  const command = { op: 'timer', seconds: 3600, nonce: '200-1' };
+  const begin = Date.now();
+  const result = await native('agenda', command);
+  const [timer] = result.items;
+  assert.ok(timer.at >= begin + 3600000 && timer.at <= Date.now() + 3600000);
+  assert.equal(timer.title, '1-hour timer');
+  assert.ok(!('nonce' in timer));
+  await restart();
+  assert.deepEqual(await native('agenda', command), result);
+  assert.deepEqual(await web('agenda', { op: 'tick' }), {
+    count: 0,
+    timerAt: timer.at,
+  });
+  const cancelled = await web('agenda', {
+    op: 'cancel',
+    id: timer.id,
+    occurrence: timer.occurrence,
+    revision: timer.revision,
+  });
+  assert.equal(cancelled.items.length, 0);
+  assert.deepEqual(await native('agenda', command), cancelled);
+  for (const seconds of [0, 1.5, -1, 86401, '50'])
+    assert.ok((await native('agenda', { ...command, seconds })).error);
+});

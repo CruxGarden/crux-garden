@@ -277,11 +277,11 @@
 +    Household { id: household; host: win; session: fileSession }
 +    Controls.Button {
 +        id: dueNotice
-+        visible: household.dueCount>0 && win.headerEnabled && win.linked && win.shownTab===0
++        visible: (household.dueCount>0 || household.timerAt>0) && win.headerEnabled && win.linked && win.shownTab===0
 +        anchors.horizontalCenter: parent.horizontalCenter
 +        anchors.bottom: parent.bottom
 +        anchors.bottomMargin: win.height*.06
-+        text: household.dueCount+" due in Calendar"
++        text: household.timerAt ? household.countdown(household.timerAt) : household.dueCount+" due in Calendar"
 +        onClicked: win.visitView("calendar")
 +        horizontalPadding: 20; verticalPadding: 10
 +        background: ControlFrost { bright:false; resting:true; mood:win.finishColors
@@ -458,7 +458,7 @@
          const line=composer.text.trim()
 -        if (!line) return
 +        if (!line || localChat.busy || localChat.choosing) return
-+        if (linked && !showingDemo && !capture && localChat.offerTemperature(line)) { composer.clear(); return }
++        if (linked && !showingDemo && !capture && (localChat.offerTimer(line) || localChat.offerTemperature(line))) { composer.clear(); return }
 +        if (linked && !showingDemo && !capture && localChat.offerWikipedia(line)) { composer.clear(); return }
 +        if (!localChat.active && !showingDemo && !capture && /^(open files|(find|create note|create garden) .+)$/i.test(line)) {
 +            composer.clear()
@@ -1027,12 +1027,14 @@
 +        onClicked: win.visitView("settings")
      }
      MouseArea {
-@@ -1968,4 +2402,11 @@
+@@ -1968,4 +2402,13 @@
          opacity: win.overlay*win.showUI
          enabled: win.engaged && !win.menuOpen
 +        GyroChat {
 +            id:localChat
++            speech:visible && win.engaged && !win.showingDemo && !win.menuOpen ? localGyroSpeech : null
 +            host:win
++            onRequestTimer:seconds=>household.startTimer(seconds)
 +            onRequestTemperature:(target,unit,name)=>household.review(target,unit,name)
 +            visible:win.linked && !capture && !win.chatTour && !win.chatPreview && !win.voicePreview
 +            x:250; y:23; width:460; height:40
@@ -1064,13 +1066,29 @@
 +                    text: localChat.active ? "Message Gyro" : "Message Gyro   ·   Demo"; color: win.mint; font.pixelSize: win.sky.chatText
                  }
                  onAccepted: win.submitTurn()
-@@ -2235,4 +2677,5 @@
+@@ -2235,20 +2679,27 @@
              Utility {
                  x: parent.width-98; y: 4; width: 44; height: 44
-+                visible:!localChat.active
++                objectName:"gyroSpeak"
++                activeFocusOnTab:!!localChat.speech
++                keyboard:activeFocus
++                Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) localChat.openSpeech() }
++                Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) localChat.openSpeech() }
++                visible:!!localChat.speech || (!localChat.active && (!win.linked || win.showingDemo || capture || win.voicePreview))
++                enabled:!localChat.busy && !localChat.choosing
                  chosen: win.micPreview
                  Icon {
-@@ -2248,7 +2691,7 @@
+                     anchors.centerIn: parent; width: 21
+                     pathData: win.micPreview ? win.icons.controls.stop : win.icons.controls.mic
+                     inkColor: win.mint
+                 }
+                 Tap {
+-                    label: win.micPreview?"End voice preview":"Preview voice input"
+-                    onClicked: win.toggleMic()
++                    label: localChat.speech ? "Speak a timer or temperature request" : win.micPreview?"End voice preview":"Preview voice input"
++                    onClicked: localChat.speech ? localChat.openSpeech() : win.toggleMic()
+                 }
+             }
              Utility {
                  x: parent.width-51; y: 4; width: 44; height: 44
 -                enabled: composer.text.trim().length>0

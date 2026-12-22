@@ -182,7 +182,22 @@ if (composer->property("text").toString()!=command || !call("submitTurn") ||
     engine.newQObject(household).property("proposal").property("target").toInt()!=70) return 126;
 capture("GyroTemperature.png");
 if (!dismissHouse()) return 127;
-qInfo()<<"Calendar, Smart Home and local temperature review passed";
+// Exercise the actual composer and native owner without microphone access.
+composer->setProperty("text","Gyro, set a one-hour timer");
+auto *timerDialog=window->findChild<QObject *>("gyroSpeech");
+auto *confirmTimer=window->findChild<QObject *>("speechReview");
+if (!call("submitTurn") || !timerDialog || !confirmTimer ||
+    !wait([&]{return timerDialog->property("opened").toBool();}) ||
+    household->property("timerAt").toDouble()!=0 ||
+    !confirmTimer->property("text").toString().contains("1 hour")) return 128;
+const auto startedTimer=QDateTime::currentMSecsSinceEpoch();
+if (!QMetaObject::invokeMethod(confirmTimer,"click") || !wait(houseReady)) return 129;
+const auto endTimer=household->property("timerAt").toLongLong();
+if (endTimer<startedTimer+3600000 || endTimer>QDateTime::currentMSecsSinceEpoch()+3600000)
+    return 130;
+capture("GyroTimer.png");
+if (!dismissHouse()) return 131;
+qInfo()<<"Calendar, confirmed one-hour timer, Smart Home and local temperature review passed";
 if (!chat || !wiki || !query || !QMetaObject::invokeMethod(chat,"offerWikipedia",Q_RETURN_ARG(QVariant,matched),
     Q_ARG(QVariant,QVariant("Gyro, search Wikipedia for bioluminescence"))) || !matched.toBool() ||
     !wait([&]{return wiki->property("opened").toBool();}) ||

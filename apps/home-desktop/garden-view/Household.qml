@@ -12,6 +12,10 @@ C.Popup {
     property bool calendar: true
     property bool history: false
     property bool adding: false
+    property var editing: null
+    property bool needsRefresh: false
+    readonly property var repeats: ["none","daily","weekly"]
+    readonly property var conditions: ["always","weekdays","weekends"]
     property var agenda: ({})
     property var devices: ({})
     property var selected: []
@@ -26,13 +30,39 @@ C.Popup {
     readonly property real u: television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
     readonly property var lamps: devices.lights || []
     readonly property var thermostats: devices.thermostats || []
-    function present(role) {
+    property double timerAt:0
+    property double clockNow:Date.now()
+    function countdown(at) {
+        const seconds=Math.max(0,Math.ceil((at-clockNow)/1000))
+        if (!seconds) return "Time’s up"
+        const pair=n=>String(n).padStart(2,"0")
+        return "Timer · "+(seconds>=3600 ? Math.floor(seconds/3600)+":" : "")+pair(Math.floor(seconds/60)%60)+":"+pair(seconds%60)
+    }
+    function updateTimer(at) {
+        clockNow=Date.now()
+        timerAt=at || 0
+    }
+    // Keep the countdown local between owner polls. Re-read the stored deadline on wake.
+    Timer {
+        interval:1000; repeat:true
+        running:panel.timerAt>0 && panel.host.linked && (panel.timerAt>panel.clockNow || (panel.visible && panel.calendar))
+        onTriggered:{
+            const before=panel.clockNow
+            panel.clockNow=Date.now()
+            if (before<panel.timerAt && panel.clockNow>=panel.timerAt) panel.refreshDue()
+        }
+    }
+    function startTimer(seconds) {
+        if (busy || visible) return
+        present("calendar",{op:"timer",seconds,nonce:Date.now()+"-"+(serial+1)})
+    }
+    function present(role,initial) {
         if (visible) return
         calendar=role==="calendar"
         history=false; adding=false; proposal=null
         selected=[]; notice=""; devices={}; agenda={}
         open()
-        send({op:calendar?"list":"status"})
+        send(initial || {op:calendar?"list":"status"})
     }
     function review(target,unit,name) {
         present("smartHome")
@@ -50,6 +80,7 @@ C.Popup {
     }
     function send(value) {
         if (busy) return
+        pollId=""
         notice=""; action=value.op
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
@@ -58,8 +89,66 @@ C.Popup {
     }
     function handle(item,op) {
         const command={op,id:item.id,occurrence:item.occurrence}
+        if (item.revision!==undefined) command.revision=item.revision
         if (op==="snooze") command.at=Date.now()+600000
         send(command)
+    }
+    function localTime(stamp) {
+        return Qt.formatDateTime(new Date(stamp),"yyyy-MM-dd hh:mm")
+    }
+    function startSchedule(item) {
+        if (busy) return
+        notice=""; needsRefresh=false; history=false
+        // Retain the reviewed version even if a poll or another client
+        // changes the schedule before the owner presses Save.
+        editing=item ? Object.assign({},item,{displayTime:localTime(item.at)}) : null
+        title.text=item ? item.title : ""
+        when.text=item ? editing.displayTime : localTime(Date.now()+3600000)
+        kind.index=0
+        repeat.index=item ? repeats.indexOf(item.repeat) : 0
+        days.index=item ? conditions.indexOf(item.condition) : 0
+        miss.index=item && item.missed==="skip" ? 1 : 0
+        adding=true
+        scroll.contentY=0
+        title.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function endSchedule() {
+        adding=false; editing=null; needsRefresh=false
+        title.clear(); when.clear()
+        scroll.contentY=0
+        back.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function leave() {
+        if (!editing) { close(); return }
+        if (!busy) { endSchedule(); send({op:"list"}) }
+    }
+    function refreshBeforeRetry() {
+        if (!editing) return
+        needsRefresh=true
+        back.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function saveSchedule() {
+        if (!adding || busy || needsRefresh) return
+        const draft={title:title.text.trim(),repeat:repeats[repeat.index],
+            condition:conditions[days.index],missed:miss.index?"skip":"latest"}
+        if (!draft.title) { notice="Enter a title."; return }
+        if (editing) {
+            draft.op="edit"; draft.id=editing.id
+            draft.occurrence=editing.occurrence; draft.revision=editing.revision
+        } else {
+            draft.op="add"; draft.kind=kind.entries[kind.index].toLowerCase()
+        }
+        // Never round away seconds, reinterpret a DST fold or re-anchor a
+        // snooze when the displayed minute hasn't actually changed.
+        if (!editing || when.text!==editing.displayTime) {
+            const stamp=new Date(when.text.replace(" ","T"))
+            if (!Number.isFinite(stamp.getTime()) || localTime(stamp.getTime())!==when.text) {
+                notice="Enter a valid local date and time."; return
+            }
+            draft.at=stamp.getTime()
+            if (editing && draft.at<=Date.now()) { notice="Choose a future time."; return }
+        }
+        send(draft)
     }
     function refreshDue() {
         if (!host.linked || !session || busy || !host.visible) return
@@ -70,13 +159,13 @@ C.Popup {
     Timer { interval:15000; repeat:true; running:panel.host.linked; onTriggered:panel.refreshDue() }
     Timer {
         id:deadline; interval:22000
-        onTriggered:{ panel.request=""; panel.notice="No reply. Refresh before trying again." }
+        onTriggered:{ panel.request=""; panel.refreshBeforeRetry(); panel.notice="No reply. Refresh before trying again." }
     }
     Connections {
         target:panel.session
         function onHouseholdReply(id,result) {
             if (id===panel.pollId) {
-                if (result.count!==undefined) panel.dueCount=result.count
+                if (result.count!==undefined) {panel.dueCount=result.count; panel.updateTimer(result.timerAt)}
                 return
             }
             if (id!==panel.request) return
@@ -85,12 +174,15 @@ C.Popup {
             panel.request=""
             if (result.error || result.status==="error") {
                 panel.notice=result.error || "Unable to update. Refresh and try again."
+                if (op==="edit") panel.refreshBeforeRetry()
                 return
             }
             if (panel.calendar) {
                 panel.dueCount=result.due.length
+                panel.updateTimer(result.items.find(i=>i.timerSeconds)?.at)
+                if (op==="timer") panel.notice="Timer started. Keep Home open for the alert."
                 if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) panel.agenda=result
-                if (op==="add") { panel.adding=false; title.clear(); panel.notice="Saved to Calendar." }
+                if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
             } else {
                 panel.devices=result
                 panel.selected=panel.selected.filter(id=>panel.lamps.some(l=>l.id===id))
@@ -109,7 +201,7 @@ C.Popup {
     padding:20*u
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
-    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; title.clear() }
+    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
     background: Rectangle { radius:panel.host.sky.sheetRadius*panel.u; color:panel.host.finishColors.panel }
@@ -162,12 +254,12 @@ C.Popup {
         id:layout; spacing:9*panel.u
         Keys.onDownPressed:panel.stepFocus(true)
         Keys.onUpPressed:panel.stepFocus(false)
-        Keys.onBackPressed:panel.close()
-        Keys.onEscapePressed:panel.close()
+        Keys.onBackPressed:panel.leave()
+        Keys.onEscapePressed:panel.leave()
         Item {
             id:heading; width:parent.width; height:back.height
-            Copy { text:panel.calendar?"Calendar":"Smart Home"; font.pixelSize:panel.host.sky.topicTitle*panel.u; anchors.verticalCenter:parent.verticalCenter }
-            Action { id:back; anchors.right:parent.right; text:"Back"; onClicked:panel.close() }
+            Copy { text:panel.editing?"Edit "+panel.editing.kind:panel.calendar?"Calendar":"Smart Home"; font.pixelSize:panel.host.sky.topicTitle*panel.u; anchors.verticalCenter:parent.verticalCenter }
+            Action { id:back; objectName:"householdBack"; anchors.right:parent.right; text:panel.editing?(panel.needsRefresh?"Refresh":"Cancel edits"):"Back"; enabled:!panel.editing||!panel.busy; onClicked:panel.leave() }
         }
         Hint { id:message; width:parent.width; visible:!!text; text:panel.busy && panel.action!=="list"?"Checking…":panel.notice }
         Flickable {
@@ -179,39 +271,33 @@ C.Popup {
             Column {
                 id:body; width:scroll.width-8*panel.u; spacing:10*panel.u
                 Strip {
-                    width:parent.width; visible:panel.calendar
+                    width:parent.width; visible:panel.calendar && !panel.editing
                     Action { text:"Agenda"; checked:!panel.history&&!panel.adding; onClicked:{panel.history=false; panel.adding=false; panel.send({op:"list"})} }
-                    Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; onClicked:{
-                        panel.history=false; panel.adding=true
-                        when.text=Qt.formatDateTime(new Date(Date.now()+3600000),"yyyy-MM-dd hh:mm")
-                        title.forceActiveFocus()
-                    } }
+                    Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; enabled:!panel.busy; onClicked:panel.startSchedule(null) }
                     Action { text:"Activity"; checked:panel.history; onClicked:{panel.history=true; panel.adding=false; panel.send({op:"list"})} }
                 }
                 Column {
                     width:parent.width; spacing:8*panel.u; visible:panel.calendar && panel.adding
+                    enabled:!panel.busy && !panel.needsRefresh
                     Field { id:title; objectName:"scheduleTitle"; width:parent.width; placeholderText:"Title"; maximumLength:160 }
                     Hint { text:"Local date and time · YYYY-MM-DD HH:MM" }
                     Field { id:when; width:parent.width; objectName:"scheduleTime"; placeholderText:"When" }
                     Strip {
                         width:parent.width
-                        Choice { id:kind; label:"Type"; entries:["Reminder","Task","Event"] }
-                        Choice { id:repeat; label:"Repeat"; entries:["Once","Daily","Weekly"] }
-                        Choice { id:days; label:"Days"; entries:["All","Weekdays","Weekends"] }
-                        Choice { id:miss; label:"If missed"; entries:["Show latest","Skip after 1 min"] }
+                        Choice { id:kind; objectName:"scheduleKind"; visible:!panel.editing; label:"Type"; entries:["Reminder","Task","Event"] }
+                        Choice { id:repeat; objectName:"scheduleRepeat"; label:"Repeat"; entries:["Once","Daily","Weekly"] }
+                        Choice { id:days; objectName:"scheduleDays"; label:"Days"; entries:["All","Weekdays","Weekends"] }
+                        Choice { id:miss; objectName:"scheduleMissed"; label:"If missed"; entries:["Show latest","Skip after 1 min"] }
                     }
-                    Hint { width:parent.width; text:"Home shows a reminder in the app. Change a choice by selecting it." }
+                    Hint {
+                        width:parent.width
+                        text:!panel.editing?"Home shows a reminder in the app. Change a choice by selecting it.":
+                            "Changes apply to this and future occurrences."+
+                            (panel.editing.at!==panel.editing.occurrence && !panel.editing.due?" Changing the time replaces this snooze.":"")
+                    }
                     Action {
-                        text:"Save"; objectName:"saveSchedule"; enabled:!panel.busy
-                        onClicked:{
-                            const stamp=new Date(when.text.replace(" ","T"))
-                            if (!Number.isFinite(stamp.getTime()) || Qt.formatDateTime(stamp,"yyyy-MM-dd hh:mm")!==when.text) {
-                                panel.notice="Enter a valid local date and time."; return
-                            }
-                            panel.send({op:"add",kind:kind.entries[kind.index].toLowerCase(),title:title.text,at:stamp.getTime(),
-                                repeat:["none","daily","weekly"][repeat.index],condition:["always","weekdays","weekends"][days.index],
-                                missed:miss.index?"skip":"latest"})
-                        }
+                        text:panel.editing?"Save changes":"Save"; objectName:"saveSchedule"
+                        onClicked:panel.saveSchedule()
                     }
                 }
                 Hint { visible:panel.calendar && !panel.adding && !items.count; text:panel.history?"No activity yet.":"No upcoming items." }
@@ -223,10 +309,14 @@ C.Popup {
                         required property var modelData
                         width:body.width; spacing:5*panel.u
                         Copy { width:parent.width; text:row.modelData.title }
-                        Hint { width:parent.width; text:row.modelData.kind+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP")+" · "+
+                        Hint { width:parent.width; text:row.modelData.timerSeconds ? panel.countdown(row.modelData.at) : row.modelData.kind+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP")+" · "+
                             (panel.history?row.modelData.state:row.modelData.due?"Due":row.modelData.repeat==="none"?"Once":row.modelData.repeat) }
                         Strip {
                             width:parent.width; visible:!panel.history
+                            Action { text:"Edit"; objectName:"editSchedule_"+row.modelData.id
+                                visible:row.modelData.revision!==undefined && !row.modelData.timerSeconds
+                                enabled:!panel.busy
+                                onClicked:panel.startSchedule(row.modelData) }
                             Action { text:row.modelData.kind==="task"?"Complete":"Dismiss"; visible:row.modelData.due || row.modelData.kind==="task"
                                 onClicked:panel.handle(row.modelData,row.modelData.kind==="task"?"complete":"dismiss") }
                             Action { text:"Snooze 10 min"; visible:!!row.modelData.due; onClicked:panel.handle(row.modelData,"snooze") }

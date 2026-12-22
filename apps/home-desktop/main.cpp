@@ -22,6 +22,14 @@
 #include "demo-check.h"
 #ifdef HOME_SERVICE
 #include <QShortcut>
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include "speech/SpeechSession.h"
+#ifdef Q_OS_MACOS
+#include "speech/MacSpeech.h"
+#else
+#include "speech/LinuxSpeech.h"
+#endif
+#endif
 #include "garden-view/HomeCheck.h"
 #include "garden-view/AppHandoff.h"
 #include "garden-view/KiwixSearch.h"
@@ -205,6 +213,16 @@ int main(int argc, char **argv) {
     std::unique_ptr<QTemporaryDir> testProfile;
     std::unique_ptr<GardenNavigation> navigation;
 #endif
+    QObject *speechSource = nullptr;
+#if defined(HOME_SERVICE) && defined(Q_OS_MACOS)
+    MacSpeech recognizer;
+    SpeechSession speech(recognizer);
+    speechSource = &speech;
+#elif defined(HOME_SERVICE) && defined(Q_OS_LINUX)
+    LinuxSpeech recognizer;
+    SpeechSession speech(recognizer);
+    if (LinuxSpeech::available()) speechSource = &speech;
+#endif
     QQmlApplicationEngine engine;
     const auto bin = app.applicationDirPath();
 #if defined(HOME_DEVICE) && !defined(Q_OS_MACOS)
@@ -218,6 +236,7 @@ int main(int argc, char **argv) {
 #endif
     auto context = engine.rootContext();
     context->setContextProperty("frameStats", &controls);
+    context->setContextProperty("localGyroSpeech", speechSource);
     QFile catalog(":/persona.json");
     if (!catalog.open(QFile::ReadOnly)) return 1;
     const auto data = QJsonDocument::fromJson(catalog.readAll()).toVariant().toMap();

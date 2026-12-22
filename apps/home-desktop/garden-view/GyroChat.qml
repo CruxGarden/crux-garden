@@ -32,6 +32,7 @@ Item {
     onInGyroChanged:if (!inGyro) {
         wiki.close()
         temperatureHelp.close()
+        voice.close()
         saved.close()
         if (settingUpLocal) sheet.close()
         if (operation==="proposeAction") discardRequest()
@@ -65,7 +66,7 @@ Item {
     readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
-    readonly property bool choosing: temperatureHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
+    readonly property bool choosing: voice.visible || temperatureHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
     readonly property bool streaming: busy && operation==="send"
     readonly property bool disabledByHost: host.args.includes("--ai-off")
     property string question: ""
@@ -1055,6 +1056,115 @@ Item {
     }
     // A manual request stays local even with AI off. Household owns the
     // connected devices and requires confirmation before any change.
+    property var speech: null
+    signal requestTimer(int seconds)
+    function offerTimer(line) {
+        const timer=GyroRequests.timerRequest(line)
+        if (!timer) return false
+        voice.typed=true
+        voice.transcript=line
+        if (timer.invalid) voice.problem="Use one duration between one second and 24 hours. Try “Set a one-hour timer”."
+        voice.open()
+        return true
+    }
+    Shortcut {
+        sequence:"Ctrl+Shift+M"; autoRepeat:false
+        enabled:!!chat.speech && !chat.busy && !chat.choosing
+        onActivated:chat.openSpeech()
+    }
+    Connections {
+        target:chat.speech
+        function onRequested() { chat.openSpeech() }
+    }
+    function openSpeech() {
+        if (busy || choosing || !speech || !inGyro || !host.linked) return
+        voice.source=speech
+        voice.open()
+    }
+    onSpeechChanged: if (voice.visible && !voice.typed && voice.source!==speech) voice.close()
+    onVisibleChanged: if (!visible && voice.visible) voice.close()
+    C.Popup {
+        id:voice; objectName:"gyroSpeech"
+        parent:chat.parent
+        width:Math.min(parent.width-24,460)
+        x:(parent.width-width)/2; y:(parent.height-height)/2
+        padding:22; modal:true; focus:true
+        enter:RouteTransition { entering:true }
+        exit:RouteTransition { entering:false }
+        background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        property var source:null
+        property bool typed:false
+        property string transcript:""
+        readonly property var timer:GyroRequests.timerRequest(transcript)
+        property string problem:""
+        readonly property bool listening:!!source && source.busy
+        onOpened:(typed ? voiceBack : speak).forceActiveFocus(Qt.TabFocusReason)
+        onAboutToHide:{
+            const current=source
+            source=null
+            if (current) current.cancel()
+            transcript=""
+            problem=""
+            typed=false
+        }
+        Connections {
+            target:voice.source
+            function onCompleted(text,error) {
+                if (!voice.visible || !voice.source) return
+                voice.transcript=text
+                const proposal=GyroRequests.timerRequest(text) || GyroRequests.temperature(text)
+                voice.problem=error || (!proposal || proposal.invalid ? "Try “Set a one-hour timer” or “Set the temperature to 70 degrees”." : "")
+                // Keep focus away from confirmation. A repeated remote key must never set a target.
+                voiceBack.forceActiveFocus(Qt.TabFocusReason)
+            }
+        }
+        contentItem:Column {
+            spacing:14
+            Note { text:voice.typed ? "Timer" : "Speak to Gyro"; font.pixelSize:chat.host.sky.chatText }
+            Note {
+                text:voice.listening ? voice.source.status :
+                    voice.transcript ? "“"+voice.transcript+"”" :
+                    "Ask for a timer or temperature in English. Speech stays on this device. Review the result before starting a timer or changing a thermostat."
+                maximumLineCount:5; elide:Text.ElideRight
+            }
+            Note { visible:!!voice.problem; text:voice.problem }
+            Choice {
+                id:speak; objectName:"speechStart"; width:parent.width; visible:!voice.typed
+                KeyNavigation.down:voiceReview.visible ? voiceReview : voiceBack
+                text:voice.listening ? "Stop listening" : voice.transcript || voice.problem ? "Try again" : "Speak"
+                Keys.onBackPressed:voice.close()
+                onClicked:{
+                    if (!voice.source) return
+                    voice.problem=""
+                    voice.transcript=""
+                    if (voice.listening) voice.source.cancel()
+                    else voice.source.start()
+                }
+            }
+            Choice {
+                id:voiceReview; objectName:"speechReview"; width:parent.width
+                KeyNavigation.down:voiceBack
+                KeyNavigation.up:speak.visible ? speak : voiceBack
+                visible:!voice.listening && !!voice.transcript && !voice.problem
+                text:voice.timer && !voice.timer.invalid ? "Start timer · "+voice.timer.label : "Review temperature"
+                Keys.onBackPressed:voice.close()
+                onClicked:{
+                    const text=voice.transcript
+                    const timer=voice.timer
+                    voice.close()
+                    if (timer && !timer.invalid) chat.requestTimer(timer.seconds)
+                    else chat.offerTemperature(text)
+                }
+            }
+            Choice {
+                id:voiceBack; objectName:"speechBack"; width:parent.width
+                KeyNavigation.up:voiceReview.visible ? voiceReview : speak.visible ? speak : null
+                text:"Back to Gyro"
+                Keys.onBackPressed:voice.close()
+                onClicked:voice.close()
+            }
+        }
+    }
     signal requestTemperature(real target, string unit, string name)
     function offerTemperature(line) {
         const request=GyroRequests.temperature(line)

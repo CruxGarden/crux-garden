@@ -10,14 +10,18 @@ const kinds = ['task', 'event', 'reminder'];
 const repeats = ['none', 'daily', 'weekly'];
 const conditions = ['always', 'weekdays', 'weekends'];
 const policies = ['latest', 'skip'];
+const editable = ['title', 'at', 'repeat', 'condition', 'missed'];
+const reference = ['id', 'occurrence', 'revision'];
 const actions = {
   list: [],
   tick: [],
-  add: ['kind', 'title', 'at', 'repeat', 'condition', 'missed'],
-  complete: ['id', 'occurrence'],
-  dismiss: ['id', 'occurrence'],
-  snooze: ['id', 'occurrence', 'at'],
-  cancel: ['id', 'occurrence'],
+  timer: ['seconds', 'nonce'],
+  add: ['kind', ...editable],
+  edit: [...reference, ...editable],
+  complete: reference,
+  dismiss: reference,
+  snooze: [...reference, 'at'],
+  cancel: reference,
 };
 
 function check(value, message = 'Invalid schedule.') {
@@ -30,14 +34,28 @@ const title = (value) =>
   value.length <= 160 &&
   value.trim().length &&
   !/[\p{Cc}\u2028\u2029]/u.test(value);
+const duration = (seconds) =>
+  Number.isInteger(seconds) && seconds >= 1 && seconds <= 86400;
+const timerNonce = (value) =>
+  typeof value === 'string' && /^\d{1,16}-\d{1,10}$/.test(value);
 const validItem = (s) =>
   s &&
   typeof s.id === 'string' &&
   title(s.title) &&
+  (s.timerSeconds === undefined ||
+    (duration(s.timerSeconds) &&
+      timerNonce(s.nonce) &&
+      s.kind === 'reminder' &&
+      s.repeat === 'none')) &&
   kinds.includes(s.kind) &&
   time(s.at) &&
   time(s.anchor) &&
   time(s.occurrence) &&
+  (s.revision === undefined ||
+    (Number.isSafeInteger(s.revision) && s.revision >= 0)) &&
+  (s.edited === undefined || (s.edited === true && s.revision > 0)) &&
+  (s.previous === undefined ||
+    (time(s.previous) && s.previous < s.occurrence)) &&
   repeats.includes(s.repeat) &&
   conditions.includes(s.condition) &&
   policies.includes(s.missed) &&
@@ -81,6 +99,17 @@ function slot(s, target, future) {
   return null;
 }
 
+function alignDay(s) {
+  if (!matches(s, new Date(s.occurrence))) {
+    check(
+      s.repeat === 'daily' && !s.due && s.at === s.occurrence,
+      'Choose a date that matches the day condition.',
+    );
+    s.at = s.occurrence = slot(s, s.at, true);
+    check(time(s.at));
+  }
+}
+
 function schedule(input) {
   check(title(input.title), 'Enter a title of up to 160 characters.');
   const s = {
@@ -96,15 +125,13 @@ function schedule(input) {
     missed: input.missed ?? 'latest',
   };
   check(validItem(s));
-  if (!matches(s, new Date(s.at))) {
-    check(
-      s.repeat === 'daily',
-      'Choose a date that matches the day condition.',
-    );
-    s.at = s.occurrence = slot(s, s.at, true);
-    check(time(s.at));
-  }
+  alignDay(s);
   return s;
+}
+
+function bump(s) {
+  s.revision = (s.revision ?? 0) + 1;
+  check(Number.isSafeInteger(s.revision));
 }
 
 function record(state, s, status, now) {
@@ -121,6 +148,7 @@ function record(state, s, status, now) {
     occurrence: s.occurrence,
     at: now,
     state: status,
+    ...(s.nonce ? { nonce: s.nonce } : {}),
   });
   if (state.history.length > maxHistory) state.history.length = maxHistory;
 }
@@ -128,6 +156,9 @@ function record(state, s, status, now) {
 function advance(s, now) {
   const next = slot(s, Math.max(s.occurrence, now), true);
   if (next === null) return false;
+  // A task can be completed ahead of time. Even when its receipt ages
+  // out of Activity, an edit must never schedule that occurrence again.
+  s.previous = s.occurrence;
   s.at = s.occurrence = next;
   s.due = false;
   return true;
@@ -140,6 +171,7 @@ function evaluate(state, now) {
     // another period elapses, the clock moves back or Home restarts.
     if (s.due || s.at > now) return true;
     changed = true;
+    bump(s);
     // Coalesce missed periods into the most recent eligible occurrence.
     // A snooze belongs to the original occurrence and keeps its own time.
     if (s.at === s.occurrence) {
@@ -158,12 +190,68 @@ function evaluate(state, now) {
   return changed;
 }
 
+function edit(state, s, input, now) {
+  const fields = editable.filter((field) => Object.hasOwn(input, field));
+  check(fields.length);
+  const next = { ...s };
+  for (const field of fields) next[field] = input[field];
+  // A deliberate reschedule turns a timer into an ordinary reminder.
+  if (
+    next.at !== s.at ||
+    next.repeat !== s.repeat ||
+    next.condition !== s.condition
+  )
+    delete next.timerSeconds;
+  check(title(next.title), 'Enter a title of up to 160 characters.');
+  next.title = next.title.trim();
+  check(validItem(next));
+  if (next.at !== s.at) {
+    check(next.at > now, 'Choose a future time to reschedule.');
+    next.anchor = next.occurrence = next.at;
+    next.due = false;
+  } else if (next.repeat !== s.repeat) {
+    // A snooze changes delivery time, never the series' wall clock.
+    next.anchor = s.occurrence;
+  }
+  if (
+    next.at !== s.at ||
+    next.repeat !== s.repeat ||
+    next.condition !== s.condition
+  )
+    alignDay(next);
+  if (next.occurrence !== s.occurrence) {
+    // Older schedules predate the previous-occurrence marker.
+    check(
+      next.occurrence > (s.previous ?? -1) &&
+        !state.history.some(
+          (h) => h.id === s.id && h.occurrence >= next.occurrence,
+        ),
+      'Choose a time after the last recorded occurrence.',
+    );
+  }
+  if (editable.every((key) => next[key] === s[key])) return false;
+  if (next.timerSeconds === undefined) delete s.timerSeconds;
+  Object.assign(s, next, { edited: true });
+  bump(s);
+  return true;
+}
+
 function change(state, input, now) {
   const s = state.items.find((row) => row.id === input.id);
+  // Old clients may acknowledge unedited schedules. After an edit the
+  // timestamp alone can no longer identify which title they reviewed.
+  const strict =
+    input.op === 'edit' || s?.edited || input.revision !== undefined;
   check(
-    s && (input.occurrence === undefined || input.occurrence === s.occurrence),
+    s &&
+      (strict
+        ? input.occurrence === s.occurrence &&
+          input.revision === (s.revision ?? 0)
+        : input.occurrence === undefined || input.occurrence === s.occurrence),
     'The schedule changed. Refresh and try again.',
   );
+  if (input.op === 'edit') return edit(state, s, input, now);
+  bump(s);
   if (input.op === 'snooze') {
     check(
       s.due && time(input.at) && input.at > now,
@@ -172,7 +260,7 @@ function change(state, input, now) {
     s.at = input.at;
     s.due = false;
     record(state, s, 'snoozed', now);
-    return;
+    return true;
   }
   const status = {
     complete: 'completed',
@@ -183,6 +271,7 @@ function change(state, input, now) {
   record(state, s, status, now);
   if (input.op === 'cancel' || !advance(s, now))
     state.items.splice(state.items.indexOf(s), 1);
+  return true;
 }
 
 function createAgenda({ db, profile, now = Date.now }) {
@@ -225,20 +314,58 @@ function createAgenda({ db, profile, now = Date.now }) {
       'The saved schedule could not be read.',
     );
     const poll = input.op === 'list' || input.op === 'tick';
-    const changed = evaluate(state, stamp);
-    if (input.op === 'add') {
+    let changed = evaluate(state, stamp);
+    if (input.op === 'timer') {
+      const { seconds, nonce } = input;
+      check(
+        duration(seconds) && timerNonce(nonce),
+        'Choose a duration up to 24 hours.',
+      );
+      // The same confirmation may arrive twice after a slow response or reconnect.
+      if (
+        ![...state.items, ...state.history].some((item) => item.nonce === nonce)
+      ) {
+        check(
+          state.items.length < maxItems,
+          'Finish or cancel a schedule first.',
+        );
+        const unit =
+          seconds % 3600 === 0
+            ? 'hour'
+            : seconds % 60 === 0
+              ? 'minute'
+              : 'second';
+        const count = seconds / { hour: 3600, minute: 60, second: 1 }[unit];
+        const timer = schedule({
+          kind: 'reminder',
+          title: count + '-' + unit + ' timer',
+          at: stamp + seconds * 1000,
+        });
+        state.items.push({ ...timer, timerSeconds: seconds, nonce });
+        changed = true;
+      }
+    } else if (input.op === 'add') {
       check(
         state.items.length < maxItems,
         'Finish or cancel a schedule first.',
       );
       state.items.push(schedule(input));
       evaluate(state, stamp);
-    } else if (!poll) change(state, input, stamp);
-    if (changed || !poll) await db.putSetting(key, JSON.stringify(state));
+      changed = true;
+    } else if (!poll) changed = change(state, input, stamp) || changed;
+    if (changed) await db.putSetting(key, JSON.stringify(state));
+    check(allowed(), 'Calendar access ended.');
     const items = state.items
-      .map(({ anchor, ...item }) => item)
+      .map(({ anchor, previous, edited, nonce, ...item }) => ({
+        ...item,
+        revision: item.revision ?? 0,
+      }))
       .sort((a, b) => a.at - b.at);
-    return { items, due: items.filter((s) => s.due), history: state.history };
+    return {
+      items,
+      due: items.filter((s) => s.due),
+      history: state.history.map(({ nonce, ...item }) => item),
+    };
   }
   // Concurrent timer and button calls on the same owner must not race.
   let tail = Promise.resolve();

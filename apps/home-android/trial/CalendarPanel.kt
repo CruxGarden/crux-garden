@@ -102,7 +102,7 @@ internal class CalendarPanel(
                     erase()
                     notice.text = when ((it as? HomeLink.Failure)?.status) {
                         403 -> "Allow Calendar for this phone in Devices on Home."
-                        400, 409, 422 -> "Check the schedule and refresh Calendar before trying again."
+                        400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."
                         else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
                                 else "Home unavailable. Check your connection and refresh Calendar."
                     }
@@ -179,6 +179,7 @@ internal class CalendarPanel(
         fun change(op: String) {
             val input = JSONObject().put("op", op).put("id", item.getString("id"))
                 .put("occurrence", item.getLong("occurrence"))
+            if (item.has("revision")) input.put("revision", item.getLong("revision"))
             if (op == "snooze") input.put("at", System.currentTimeMillis() + 600000)
             request(input)
         }
@@ -186,11 +187,13 @@ internal class CalendarPanel(
         if (item.getString("kind") == "task") options["Complete"] = "complete"
         else if (item.getBoolean("due")) options["Dismiss"] = "dismiss"
         if (item.getBoolean("due")) options["Snooze 10 min"] = "snooze"
+        if (item.has("revision")) options["Edit schedule"] = "edit"
         options["Cancel schedule"] = "cancel"
         present(AlertDialog.Builder(host).setTitle(title)
             .setItems(options.keys.toTypedArray()) { _, index ->
                 val op = options.values.elementAt(index)
-                if (op == "cancel") {
+                if (op == "edit") compose(item)
+                else if (op == "cancel") {
                     present(AlertDialog.Builder(host).setTitle("Cancel schedule?")
                         .setMessage(if (item.getString("repeat") == "none") title else "Stop all future occurrences of $title?")
                         .setNegativeButton("Keep", null)
@@ -199,7 +202,7 @@ internal class CalendarPanel(
             }.setNegativeButton("Back", null).create())
     }
 
-    private fun compose() {
+    private fun compose(item: JSONObject? = null) {
         val fields = LinearLayout(host).apply {
             orientation = VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(10))
@@ -210,23 +213,37 @@ internal class CalendarPanel(
             isSaveEnabled = false
             importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             filters = arrayOf(InputFilter.LengthFilter(160))
+            if (item != null) setText(item.getString("title"))
         }
         fields.addView(title)
-        fun choice(label: String, vararg labels: String): Spinner {
+        fun choice(label: String, key: String, vararg options: Pair<String, String>): () -> String {
             fields.addView(TextView(host).apply { text = label })
-            return Spinner(host).apply {
+            val spinner = Spinner(host).apply {
                 minimumHeight = dp(48)
-                contentDescription = label
-                adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, labels)
+                contentDescription = "Choose ${label.lowercase()}"
+                adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, options.map { it.second })
+                if (item != null) setSelection(options.indexOfFirst { it.first == item.getString(key) })
                 fields.addView(this, full, wrap)
             }
+            return { options[spinner.selectedItemPosition].first }
         }
-        val kind = choice("Type", "Reminder", "Task", "Event")
+        val kind = if (item == null) {
+            choice("Type", "kind", "reminder" to "Reminder", "task" to "Task", "event" to "Event")
+        } else {
+            fields.addView(TextView(host).apply {
+                text = item.getString("kind").replaceFirstChar { it.uppercase() } +
+                    " · Changes apply to this and future occurrences."
+            })
+            null
+        }
         val at = Calendar.getInstance().apply {
-            add(Calendar.MINUTE, 10)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+            if (item == null) {
+                add(Calendar.MINUTE, 10)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            } else timeInMillis = item.getLong("at")
         }
+        val originalMinute = at.timeInMillis / 60000
         fun date() = DateFormat.getDateInstance().format(at.time)
         fun time() = DateFormat.getTimeInstance(DateFormat.SHORT).format(at.time)
         val day = Button(host).apply {
@@ -249,11 +266,11 @@ internal class CalendarPanel(
             }
         }
         fields.addView(LinearLayout(host).apply { addView(day, weight()); addView(hour, weight()) })
-        val repeat = choice("Repeat", "Once", "Daily", "Weekly")
-        val condition = choice("Days", "All days", "Weekdays", "Weekends")
-        val missed = choice("If Home was off", "Show latest", "Skip after one minute")
+        val repeat = choice("Repeat", "repeat", "none" to "Once", "daily" to "Daily", "weekly" to "Weekly")
+        val condition = choice("Days", "condition", "always" to "All days", "weekdays" to "Weekdays", "weekends" to "Weekends")
+        val missed = choice("If Home was off", "missed", "latest" to "Show latest", "skip" to "Skip after one minute")
         fields.addView(TextView(host).apply { text = "Times shown on this phone. Repeats follow Home’s local time." })
-        val dialog = present(AlertDialog.Builder(host).setTitle("New schedule")
+        val dialog = present(AlertDialog.Builder(host).setTitle(if (item == null) "New schedule" else "Edit schedule")
             .setView(ScrollView(host).apply { addView(fields) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create())
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -262,12 +279,28 @@ internal class CalendarPanel(
                 title.error = "Enter a title"
                 return@setOnClickListener
             }
+            val change = JSONObject().put("title", name).put("repeat", repeat())
+                .put("condition", condition()).put("missed", missed())
+            if (item == null) {
+                change.put("op", "add").put("kind", checkNotNull(kind)()).put("at", at.timeInMillis)
+            } else {
+                // Keep the reference the user reviewed even if a poll has returned
+                // a newer revision. Home rejects stale writes, never replay them.
+                change.put("op", "edit").put("id", item.getString("id"))
+                    .put("occurrence", item.getLong("occurrence")).put("revision", item.getLong("revision"))
+                val minute = at.timeInMillis / 60000
+                // The native controls only display minutes. Preserve exact delivery
+                // times (including a snooze) if the user didn't change the date/time.
+                if (minute != originalMinute) {
+                    if (minute * 60000 <= System.currentTimeMillis()) {
+                        Toast.makeText(host, "Choose a future time to reschedule.", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    change.put("at", minute * 60000)
+                }
+            }
             dialog.dismiss()
-            request(JSONObject().put("op", "add").put("title", name).put("at", at.timeInMillis)
-                .put("kind", listOf("reminder", "task", "event")[kind.selectedItemPosition])
-                .put("repeat", listOf("none", "daily", "weekly")[repeat.selectedItemPosition])
-                .put("condition", listOf("always", "weekdays", "weekends")[condition.selectedItemPosition])
-                .put("missed", listOf("latest", "skip")[missed.selectedItemPosition]))
+            request(change)
         }
     }
 }
