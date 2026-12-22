@@ -1,0 +1,336 @@
+#!/usr/bin/python3 -I
+"""One owner-reviewed system install. No privileged command comes from Home."""
+
+import fcntl
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import socket
+import stat
+import struct
+import sys
+import textwrap
+import time
+
+CLIENTS = {'heroic': 'com.heroicgameslauncher.hgl', 'steam': 'com.valvesoftware.Steam',
+           'retroarch': 'org.libretro.RetroArch', 'jellyfin': 'org.jellyfin.JellyfinDesktop'}
+SYSTEM = Path('/var/lib/flatpak')
+URLS = {'https://dl.flathub.org/repo', 'https://dl.flathub.org/repo/'}
+DIRECTORY = Path('/run/crux-client-approval')
+LIFETIME = 180
+
+
+class Refused(Exception):
+    pass
+
+
+def require(condition, message='The system source or installation failed the safety checks.'):
+    if not condition:
+        raise Refused(message)
+
+
+def request(peer, deadline):
+    # The client must half-close. A prefix followed by another line, a partial
+    # frame, or a peer trickling bytes until expiry never starts an install.
+    data = b''
+    until = min(deadline, time.monotonic() + 2)
+    while len(data) <= 64:
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            break
+        peer.settimeout(remaining)
+        chunk = peer.recv(65 - len(data))
+        if not chunk:
+            return data
+        data += chunk
+    return b''
+
+
+def serve(listener, uid, key, recheck):
+    token = f'{key} {secrets.token_hex(16)}\n'.encode('ascii')
+    deadline = time.monotonic() + LIFETIME
+    while (remaining := deadline - time.monotonic()) > 0:
+        listener.settimeout(remaining)
+        try:
+            peer, _ = listener.accept()
+        except TimeoutError:
+            break
+        with peer:
+            try:
+                _, sender, _ = struct.unpack('3i', peer.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
+                line = request(peer, deadline) if sender == uid else b''
+                if line == b'STATUS\n' and time.monotonic() < deadline:
+                    peer.sendall(b'OFFER ' + token)
+                    continue
+                if not secrets.compare_digest(line, b'INSTALL ' + token):
+                    peer.sendall(b'DENIED\n')
+                    continue
+            except OSError:
+                continue
+            # A matching request consumes the offer even if acknowledgment
+            # fails. Never retry an ambiguous install or release a second one.
+            try:
+                recheck()
+                require(time.monotonic() < deadline)
+            except Exception:
+                peer.sendall(b'DENIED\n')
+                return False
+            peer.sendall(b'STARTED\n')
+            return True
+    return False
+
+
+def offer(key, recheck):
+    tv = pwd.getpwnam('greetd')
+    require(tv.pw_uid > 0 and tv.pw_gid > 0)
+    # /run is root-controlled. Never unlink an existing socket unless we
+    # hold the exclusive directory lock and it is our stale socket.
+    try:
+        DIRECTORY.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(DIRECTORY, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        require(info.st_uid == 0 and not info.st_mode & 0o022)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.fchown(fd, 0, tv.pw_gid)
+        os.fchmod(fd, 0o750)
+        path = DIRECTORY / 'offer'
+        if os.path.lexists(path):
+            old = path.lstat()
+            require(stat.S_ISSOCK(old.st_mode) and old.st_uid == 0 and old.st_gid == tv.pw_gid)
+            path.unlink()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(path))
+            try:
+                os.chown(path, 0, tv.pw_gid)
+                os.chmod(path, 0o660)
+                listener.listen(4)
+                print(f'Choose Install for {key} in Home within three minutes.',
+                      'Ctrl+C cancels only before TV confirmation.', flush=True)
+                return serve(listener, tv.pw_uid, key, recheck)
+            finally:
+                path.unlink()
+    finally:
+        os.close(fd)
+
+
+def trusted(path, directory=False):
+    info = path.lstat()
+    require(info.st_uid == 0 and not info.st_mode & 0o022)
+    require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+
+
+def source(installation, glib):
+    # The administrator provisions the signing keys separately. Verify both
+    # commit and summary checks and retain the exact source across the review.
+    repo = SYSTEM / 'repo'
+    for folder in (SYSTEM, repo):
+        trusted(folder, True)
+    config = repo / 'config'
+    keys = repo / 'flathub.trustedkeys.gpg'
+    for path in (config, keys):
+        trusted(path)
+        require(0 < path.stat().st_size <= 4 * 1024 * 1024)
+    require(not installation.get_is_user() and installation.get_path().get_path() == str(SYSTEM))
+    remote = installation.get_remote_by_name('flathub', None)
+    require(remote.get_name() == 'flathub' and not remote.get_disabled() and remote.get_gpg_verify())
+    url = remote.get_url()
+    require(url in URLS)
+    settings = glib.KeyFile.new()
+    settings.load_from_file(str(config), glib.KeyFileFlags.NONE)
+    group = 'remote "flathub"'
+    require(settings.get_string(group, 'url') == url)
+    require(settings.get_boolean(group, 'gpg-verify-summary'))
+    names, _ = settings.get_keys(group)
+    require(not set(names).intersection({'metalink', 'gpgkeypath', 'xa.authenticator-name'}))
+    return url, keys.read_bytes(), config.read_bytes()
+
+
+def dependency_of(operation, ref):
+    # Related extensions can depend on an already-current (skipped) runtime.
+    # Follow libflatpak's parent links, including skipped nodes, back to the
+    # one app added here. Never admit an unrelated runtime or a cycle alone.
+    pending = [operation]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        name = item.get_ref()
+        if name == ref:
+            return True
+        if name not in seen:
+            seen.add(name)
+            require(len(seen) <= 128)
+            pending.extend(item.get_related_to_ops() or ())
+    return False
+
+
+def plan(transaction, flatpak, ref):
+    operations = transaction.get_operations()
+    require(0 < len(operations) <= 128)
+    rows = []
+    seen = set()
+    for op in operations:
+        name = op.get_ref()
+        commit = op.get_commit()
+        require(op.get_operation_type() == flatpak.TransactionOperationType.INSTALL
+                and op.get_remote() == 'flathub' and not op.get_bundle_path()
+                and not op.get_is_skipped() and not op.get_requires_authentication(),
+                'Only fresh Flathub installs are supported. Review updates separately.')
+        require(name not in seen and re.fullmatch('[a-f0-9]{64}', commit))
+        seen.add(name)
+        if name == ref:
+            metadata = op.get_metadata()
+            require(metadata.get_string('Application', 'name') == ref.split('/')[1])
+            contents, _ = metadata.to_data()
+            require(0 < len(contents) <= 65536)
+        else:
+            require(re.fullmatch(r'runtime/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+', name))
+            require(dependency_of(op, ref), 'An unrelated runtime was requested.')
+            contents = ''
+        rows.append((name, commit, op.get_download_size(), op.get_installed_size(),
+                     tuple(op.get_subpaths() or ()), contents))
+    require(ref in seen)
+    return rows
+
+
+def review(key, lines):
+    # Terminal escapes, bidi controls and embedded newlines from metadata
+    # must never be able to redraw or impersonate the administrator prompt.
+    page = 0
+    for line in lines:
+        for text in textwrap.wrap(ascii(line)[1:-1], 72):
+            if page == 15:
+                if input('Enter for more, anything else cancels > '):
+                    return False
+                page = 0
+            print('  ' + text)
+            page += 1
+    print('Anyone using Home can accept this single system install for three minutes.')
+    print('No client will open automatically. Accounts and saves can be shared on this TV.')
+    confirm = 'INSTALL ' + key
+    return input(f'Type {confirm} to approve, anything else cancels > ') == confirm
+
+
+def install(key):
+    import gi
+    gi.require_version('Flatpak', '1.0')
+    from gi.repository import Flatpak, GLib
+
+    app = CLIENTS[key]
+    ref = f'app/{app}/{Flatpak.get_default_arch()}/stable'
+    try:
+        for folder in (SYSTEM, SYSTEM / 'repo'):
+            trusted(folder, True)
+        trusted(SYSTEM / 'repo' / 'config')
+        system = Flatpak.Installation.new_system(None)
+        origin = source(system, GLib)
+    except Exception:
+        raise Refused('Check the system Flathub URL, trusted keys and GPG verification '
+                      'for summaries and commits. Configure Flathub separately.') from None
+    transaction = Flatpak.Transaction.new_for_installation(system, None)
+    transaction.set_no_interaction(True)
+    transaction.set_disable_prune(True)
+    transaction.connect('add-new-remote', lambda *_: False)
+    transaction.connect('choose-remote-for-ref', lambda tx, a, b, remotes:
+                        remotes.index('flathub') if 'flathub' in remotes else -1)
+    transaction.connect('operation-error', lambda *_: False)
+    # Do not start third-party authentication on the administrator console.
+    transaction.connect('ready-pre-auth', lambda tx: all(
+        op.get_remote() == 'flathub' and not op.get_requires_authentication()
+        for op in tx.get_operations()))
+
+    def check():
+        current = Flatpak.Installation.new_system(None)
+        # Resolution can refresh signed remote metadata. Require the original
+        # URL and keyring throughout and freeze every config byte at review.
+        snapshot = source(current, GLib)
+        require(snapshot[:2] == origin[:2], 'The Flathub source or keyring changed.')
+        for folder in (SYSTEM / 'app', SYSTEM / 'app' / app):
+            if os.path.lexists(folder):
+                trusted(folder, True)
+        require(not os.path.lexists(SYSTEM / 'app' / app / 'current')
+                and not any(item.get_name() == app for item in
+                            current.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)),
+                'This app already has a system deployment. Check it in Home.')
+        return snapshot, plan(transaction, Flatpak, ref)
+
+    asked = accepted = False
+    problem = None
+
+    def ready(tx):
+        nonlocal asked, accepted, problem
+        if asked or tx != transaction:
+            return False
+        asked = True
+        try:
+            snapshot, rows = check()
+            lines = [f'System Flathub source {origin[0]}', f'New application {ref}']
+            for name, commit, download, installed, paths, metadata in rows:
+                lines.extend([name, commit, f'Download {download} bytes, installed {installed} bytes'])
+                lines.extend('Subpath ' + path for path in paths)
+                if metadata:
+                    lines.append('Application metadata and permissions')
+                    lines.extend(metadata.split('\n'))
+            require(review(key, lines), 'Approval cancelled.')
+
+            def unchanged():
+                require(check() == (snapshot, rows), 'The approved source or plan changed.')
+
+            accepted = offer(key, unchanged)
+            require(accepted, 'Approval expired or the source or install plan changed.')
+            return True
+        except Refused as error:
+            problem = error
+        except BlockingIOError:
+            problem = Refused('Another approval is active. Wait for it to finish.')
+        except (KeyboardInterrupt, EOFError):
+            problem = Refused('Approval cancelled before installation.')
+        except Exception:
+            problem = Refused('Could not confirm the plan or access the TV approval socket.')
+        return False
+
+    transaction.connect('ready', ready)
+    try:
+        require(transaction.add_install('flathub', ref, None))
+        completed = transaction.run(None)
+    except Exception:
+        if problem:
+            raise problem from None
+        if accepted:
+            raise Refused('Installation failed. Check disk space and deployment status.') from None
+        raise Refused('Cannot resolve a fresh install. Check the network, existing deployments '
+                      'and client availability for this processor.') from None
+    if problem:
+        raise problem
+    require(completed and accepted)
+    return True
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in CLIENTS:
+        sys.exit('Use sudo crux-approve-client heroic|steam|retroarch|jellyfin')
+    try:
+        require(os.geteuid() == 0 and int(os.environ.get('SUDO_UID', '0')) > 0
+                and int(os.environ['SUDO_UID']) != pwd.getpwnam('greetd').pw_uid
+                and all(os.isatty(fd) for fd in range(3))
+                and os.ttyname(0) == os.ttyname(1) == os.ttyname(2),
+                'Run with sudo from the administrator console on Ctrl+Alt+F2.')
+        os.chdir('/')
+        os.environ.clear()
+        os.environ.update(PATH='/usr/bin:/bin', HOME='/root', LANG='C.UTF-8')
+        install(sys.argv[1])
+    except Refused as error:
+        sys.exit(str(error))
+    except (Exception, KeyboardInterrupt):
+        sys.exit('No completed install confirmed. Check administrator access, the signed system '
+                 'Flathub remote, client availability and any pending approval.')
+    print('Installation finished. Check again in Home to launch the client.')
+
+
+if __name__ == '__main__':
+    main()

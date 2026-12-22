@@ -561,7 +561,9 @@ This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth
 
 Before playing, choose **Test buttons** on the Bluetooth screen. A check mark shows each button Home recognizes. You can test a USB controller here too. Test Guide before relying on it to get back from a game. Press Back twice on the controller to finish.
 
-The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
+The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). If the owner approved a new install, choose the client within three minutes, select **Check again** if needed, then **Install**. Confirm with the D-pad and OK. Back leaves an accepted install running. Choose **Open** separately once it finishes.
+
+Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 
 - **GOG.** Choose **Apps → Games → Heroic → Open Heroic**. Sign in to GOG in Heroic and install a compatible game there. Quit Heroic completely. Choose **Show installed games**, highlight the title and press **OK**. Buying a game or backing up its installer does not install it. The GOG QR codes are optional shortcuts for shopping on a phone.
 - **Steam and RetroArch.** Choose a launcher in Games. Steam opens in controller mode. **Show installed games** checks its default library. For RetroArch, choose a core and load a game already available to that app. Use games you have permission to play.

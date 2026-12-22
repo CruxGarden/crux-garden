@@ -33,6 +33,17 @@ The [image recipe](Containerfile.deps) includes Flatpak and checks the host tool
 
 Sign in as the owner on the second console (Ctrl+Alt+F2). Check `flatpak remotes --system --show-details`. If Flathub is absent and you choose to trust that source, add it once with `sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`. Review the configured remote before using it.
 
+**Approve one installation for the TV**
+
+1. On the owner console run `sudo crux-approve-client heroic` for GOG. For other clients replace `heroic` with `steam`, `retroarch` or `jellyfin`. Review the source, packages, sizes and permissions. If you agree, type the requested phrase, for example `INSTALL heroic`.
+2. Leave the command running. Switch back with Ctrl+Alt+F1. For three minutes anyone using the shared TV profile can accept this exact installation. Ctrl+C on the owner console withdraws the offer before acceptance.
+3. In **Apps → Games** choose the launcher. For Jellyfin use **Films** or **Music**. Select **Check again** if the panel was already open. Choose **Install** and confirm with the D-pad and OK. The first choice is **Cancel**.
+4. Wait for **Open** and select it to launch. Back leaves an accepted install running. If Home stops checking after ten minutes, read the result on the owner console and choose **Check again** in Home.
+
+The helper only handles fresh stable installs from the signed system Flathub source. If the client requires other changes, review them separately on the owner console. An unavailable CPU build still requires a compatible client.
+
+**Manual installation on the owner console**
+
 Run only the commands for the apps you want. Review each install prompt. Return to Home on Ctrl+Alt+F1 and select **Check again**. Never install clients as the TV user from a privileged shell.
 
 ```sh

@@ -1,6 +1,8 @@
 #include "../garden-view/TvClients.h"
+#include "../garden-view/TvApproval.h"
 #include "../garden-view/TvSession.h"
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -11,10 +13,83 @@ static bool writeFile(const QString &path,const QByteArray &contents) {
            file.open(QIODevice::WriteOnly) && file.write(contents)==contents.size();
 }
 
+#ifdef Q_OS_LINUX
+// Neither endpoint reaches the system socket. Exercise the exact framing,
+// including the write-side EOF required before the owner reads a request.
+static bool exchange(const QByteArray &command,const QByteArray &reply,const QByteArray &expected,
+                     bool cancel=false,bool stall=false) {
+    int pair[2];
+    if (::socketpair(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0,pair)!=0) return false;
+    if (TvApproval::rootPeer(pair[0])!=(::geteuid()==0)) return false;
+    QEventLoop loop;
+    TvApproval::Exchange transport;
+    int completed=0;
+    QByteArray result;
+    if (!transport.begin(pair[0],command,[&](const QByteArray &message){
+        ++completed;
+        result=message;
+        loop.quit();
+    })) return false;
+    char request[64];
+    const auto size=::read(pair[1],request,sizeof(request));
+    if (size!=command.size() || QByteArray(request,size)!=command ||
+        ::read(pair[1],request,sizeof(request))!=0) return false;
+    auto send=[&](const QByteArray &chunk) {
+        return ::send(pair[1],chunk.constData(),chunk.size(),MSG_NOSIGNAL)==chunk.size();
+    };
+    if (!send(reply.left(3))) return false;
+    QCoreApplication::processEvents();
+    if (completed || !send(reply.mid(3))) return false;
+    if (!stall) ::shutdown(pair[1],SHUT_WR);
+    if (cancel) {
+        transport.cancel();
+        QCoreApplication::processEvents();
+    } else {
+        QTimer::singleShot(3000,&loop,&QEventLoop::quit);
+        loop.exec();
+    }
+    ::close(pair[1]);
+    return completed==(cancel ? 0 : 1) && result==expected;
+}
+#endif
+
+static bool approvals() {
+    TvApproval::Offer offer;
+    const QByteArray token="0123456789abcdef0123456789abcdef";
+    const QByteArray reply="OFFER steam "+token+"\n";
+    for (const auto &key:{"steam","heroic","retroarch","jellyfin","kiwix","gog","gogLibrary","unknown"}) {
+        for (const auto &area:{"games","films","music","books"}) {
+            const auto app=QByteArray(key),role=QByteArray(area);
+            const bool valid=(role=="games" && (app=="steam" || app=="heroic" || app=="retroarch")) ||
+                ((role=="films" || role=="music") && app=="jellyfin");
+            if (offer.accept(area,key,7,"OFFER "+app+" "+token+"\n")!=valid) return false;
+        }
+    }
+    for (const auto &bad:QList<QByteArray>{"",reply.trimmed(),reply+"\n",reply+"STARTED\n",
+            "OFFER steam "+token.toUpper()+"\n","OFFER steam "+token.left(31)+"\n",
+            "OFFER heroic "+token+"\n","OFFER steam "+token+"\r\n"}) {
+        if (offer.accept("games","steam",7,bad) || offer.matches("games","steam",7)) return false;
+    }
+    if (!offer.accept("films","jellyfin",7,"OFFER jellyfin "+token+"\n") ||
+        !offer.take("music","jellyfin",7).isEmpty()) return false;
+    if (!offer.accept("games","steam",7,reply) || offer.matches("games","heroic",7) ||
+        !offer.take("games","steam",8).isEmpty() || offer.matches("games","steam",7)) return false;
+    if (!offer.accept("games","steam",9,reply)) return false;
+    const auto command=offer.take("games","steam",9);
+    if (command!="INSTALL steam "+token+"\n" || !offer.take("games","steam",9).isEmpty()) return false;
+#ifdef Q_OS_LINUX
+    if (!exchange("STATUS\n",reply,reply) || !exchange(command,"STARTED\n","STARTED\n") ||
+        !exchange(command,"DENIED\n","DENIED\n") || !exchange("STATUS\n",QByteArray(65,'x'),{}) ||
+        !exchange("STATUS\n",reply,{},true) || !exchange("STATUS\n",reply,{},false,true)) return false;
+#endif
+    return true;
+}
+
 int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
+    if (!approvals()) return 43;
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

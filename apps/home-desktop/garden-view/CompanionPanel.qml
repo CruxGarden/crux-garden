@@ -36,7 +36,11 @@ C.Popup {
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
     readonly property string status: appHandoff?.status || ""
-    readonly property bool retry: ["failed","unavailable","missing"].includes(status)
+    readonly property bool approved:television && status==="approved" && appHandoff.approvedFor(role,client)
+    readonly property bool installing:television && status==="installing"
+    readonly property bool checkInstall:television && (status==="installFailed" || (status==="approved" && !approved))
+    readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
+    property bool reviewingInstall:false
     readonly property bool running:television && status==="running"
     readonly property bool guideAvailable:television && !!appHandoff?.guideAvailable
     readonly property bool canResume:running && !!appHandoff?.canResume
@@ -56,10 +60,13 @@ C.Popup {
         if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
+        if (approved) return "The owner approved this download for the shared TV."
+        if (installing) return "Downloading and installing "+labels[client]+" on this TV…"
+        if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
         if (status==="failed") return "Couldn’t open "+labels[client]+". Check your installation."
         if (status==="missing") {
-            if (television && !store) return "Ask the owner to install the "+(client==="jellyfin" ? "Jellyfin Desktop" : labels[client])+" system Flatpak, then check again."
+            if (television && !store) return "Ask the owner to approve or install the "+(client==="jellyfin" ? "Jellyfin Desktop" : labels[client])+" system Flatpak, then check again."
             if (client==="jellyfin") return "Start your local Jellyfin server on port 8096, then try again."
             if (client==="kiwix") return "Start Kiwix Serve with a ZIM archive on port 8080, then try again."
             return "Couldn’t find "+labels[client]+" in the usual installation locations."
@@ -85,9 +92,32 @@ C.Popup {
     // Keep the selected row across the launcher handoff. The process can
     // finish before Home is active again, or after focus has already returned.
     property bool fromTitle:false
+    function reviewInstall() {
+        if (!opened || !host.active || !approved) return
+        if (!appHandoff.approvedFor(role,client)) { appHandoff.select(role,client); return }
+        reviewingInstall=true
+        view.contentY=0
+        installCancel.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function confirmInstall() {
+        if (!reviewingInstall || !opened || !host.active || !approved) return
+        reviewingInstall=false
+        if (appHandoff.approvedFor(role,client)) appHandoff.installApproved()
+        else appHandoff.select(role,client)
+        focusTV()
+    }
+    function back() {
+        if (!reviewingInstall) { close(); return }
+        reviewingInstall=false
+        focusTV()
+    }
     function focusTV() {
         if (!television || !opened || !host.active) return
-        if (running) {
+        if (installing || (!games && status==="checking")) {
+            view.contentY=0
+            view.forceActiveFocus(Qt.TabFocusReason)
+        } else if (reviewingInstall) installCancel.forceActiveFocus(Qt.TabFocusReason)
+        else if (running) {
             view.contentY=0
             // Keep OK off Back while switching windows.
             const target=canResume ? resumeButton : view
@@ -101,17 +131,23 @@ C.Popup {
         } else action.forceActiveFocus(Qt.TabFocusReason)
     }
     onRunningChanged:focusTV()
+    onApprovedChanged:if (!approved && reviewingInstall) back()
+    onInstallingChanged:if (opened && television) Qt.callLater(focusTV)
+    onClientChanged:reviewingInstall=false
+    onRoleChanged:reviewingInstall=false
     onCanResumeChanged:if (running) focusTV()
     onStatusChanged:if (television && opened) {
-        const interrupted=listing && retry
-        if (retry || status==="changed") forgetGames()
+        const interrupted=(listing && (retry || approved)) || reviewingInstall
+        reviewingInstall=false
+        if (retry || status==="changed" || approved || installing) forgetGames()
         if (interrupted || status==="failed" || status==="changed") focusTV()
+        else if (!games && view.activeFocus && status!=="checking") Qt.callLater(focusTV)
     }
     onSelectedGameChanged:coreIndex=0
     Connections {
         target:appHandoff
         function onLibraryReady(games) {
-            if (!panel.opened || !panel.hasLibrary) return
+            if (!panel.opened || !panel.hasLibrary || (television && !panel.tvReady)) return
             panel.gameIndex=0
             panel.titles=television ? games.filter(game=>game.installed===true) : games
             panel.checkedGames=true
@@ -146,7 +182,8 @@ C.Popup {
         open()
     }
     function choose(i) {
-        if (running || i<0 || i>=choices.length) return
+        if (running || installing || i<0 || i>=choices.length) return
+        reviewingInstall=false
         if (current!==i) {
             forgetGames()
             current=i
@@ -174,21 +211,29 @@ C.Popup {
     modal:true; focus:true; clip:true
     onOpened:{
         view.contentY=0
-        if (running) focusTV()
+        if (running || installing) focusTV()
         else if (games) choose(0)
-        else if (television && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
+        else if (television) focusTV()
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
     }
     Connections {
         target:panel.host
         function onActiveChanged() {
-            if (television) { panel.focusTV(); return }
+            if (television) {
+                if (!panel.host.active) panel.reviewingInstall=false
+                panel.focusTV()
+                return
+            }
             // After an external handoff the same panel and route are still here.
             if (panel.opened && panel.host.active && panel.status==="opened")
                 (homeButton.visible ? homeButton : closeButton).forceActiveFocus(Qt.TabFocusReason)
         }
     }
-    onAboutToHide:if (status==="checking" && hasLibrary) appHandoff.clear()
+    onAboutToHide:{
+        reviewingInstall=false
+        if (television ? ["checking","approved","installing"].includes(status) :
+                status==="checking" && hasLibrary) appHandoff.clear()
+    }
     onClosed:{
         forgetGames()
         if (returnHome) {
@@ -242,8 +287,8 @@ C.Popup {
         clip:true; contentWidth:width; contentHeight:body.implicitHeight
         boundsBehavior:Flickable.StopAtBounds
         C.ScrollBar.vertical:C.ScrollBar {}
-        Keys.onBackPressed:e=>{if (!e.isAutoRepeat) panel.close()}
-        Keys.onEscapePressed:e=>{if (!e.isAutoRepeat) panel.close()}
+        Keys.onBackPressed:e=>{if (!e.isAutoRepeat) panel.back()}
+        Keys.onEscapePressed:e=>{if (!e.isAutoRepeat) panel.back()}
         Column {
             id:body
             width:view.width; spacing:16
@@ -269,8 +314,39 @@ C.Popup {
                     id:closeButton; objectName:"companionBack"
                     anchors.right:parent.right
                     text:"Back"; centered:true
-                    onClicked:panel.close()
-                    KeyNavigation.down:panel.running ? resumeButton : panel.games ? options.itemAt(panel.current) : action
+                    onClicked:panel.back()
+                    KeyNavigation.down:panel.reviewingInstall ? installCancel : panel.installing ? null :
+                        panel.running ? resumeButton : panel.games ? options.itemAt(panel.current) : action
+                }
+            }
+            Column {
+                visible:panel.reviewingInstall || panel.installing
+                enabled:visible
+                width:body.width; spacing:14
+                Ink {
+                    width:parent.width; font.pixelSize:panel.host.sky.topicTitle
+                    text:panel.installing ? panel.helper : "Install "+panel.labels[panel.client]+"?"
+                }
+                Ink {
+                    width:parent.width
+                    text:panel.installing ? "When installation finishes, choose Open to start the app." :
+                        "The owner approved this third-party app. Home will download the app and its required files. Everyone using this TV can open it."
+                }
+                Choice {
+                    id:installCancel; objectName:"companionInstallCancel"
+                    visible:panel.reviewingInstall; width:parent.width; centered:true
+                    text:"Cancel"
+                    onClicked:panel.back()
+                    KeyNavigation.up:closeButton
+                    KeyNavigation.down:installConfirm
+                }
+                Choice {
+                    id:installConfirm; objectName:"companionInstallConfirm"
+                    visible:panel.reviewingInstall; width:parent.width; centered:true
+                    enabled:visible && panel.approved
+                    text:"Install "+panel.labels[panel.client]
+                    onClicked:panel.confirmInstall()
+                    KeyNavigation.up:installCancel
                 }
             }
             Column {
@@ -292,7 +368,7 @@ C.Popup {
                 }
             }
             Item {
-                visible:!panel.running
+                visible:!panel.running && !panel.reviewingInstall && !panel.installing
                 enabled:visible
                 width:body.width
                 height:Math.max(list.height,details.y+details.height)
@@ -341,7 +417,7 @@ C.Popup {
                             text:panel.labels[panel.client] || ""; width:parent.width
                             font.pixelSize:panel.host.sky.topicTitle
                         }
-                        Ink { width:parent.width; visible:!panel.listing; text:panel.descriptions[panel.client] || "" }
+                        Ink { width:parent.width; visible:!panel.listing && !panel.approved && !panel.checkInstall; text:panel.descriptions[panel.client] || "" }
                         LocalCode {
                             visible:television && panel.store && !!modules.length
                             objectName:"gogCode"
@@ -356,12 +432,15 @@ C.Popup {
                         Choice {
                             id:action; objectName:"companionOpen"
                             visible:!television || !panel.store; width:parent.width; centered:true; chosen:true
-                            text:television && panel.status==="missing" ? "Check again" : panel.running ? "Running…" :
+                            text:panel.approved ? "Install "+panel.labels[panel.client] :
+                                panel.checkInstall || (television && panel.status==="missing") ? "Check again" : panel.running ? "Running…" :
                                 panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :
                                 !television && (panel.store || !panel.games) ? "Open in browser" : "Open "+panel.labels[panel.client]
-                            enabled:panel.opened && panel.status!=="checking" && !panel.running
+                            enabled:panel.opened && (television ? panel.tvReady || panel.approved || panel.retry ||
+                                panel.status==="changed" : panel.status!=="checking")
                             onClicked:{
-                                if (panel.status==="changed") appHandoff.loadGames()
+                                if (panel.approved) panel.reviewInstall()
+                                else if (panel.status==="changed") appHandoff.loadGames()
                                 else if (panel.retry) { panel.forgetGames(); appHandoff.select(panel.role,panel.client) }
                                 else { panel.fromTitle=false; appHandoff.openSelected() }
                             }
@@ -380,7 +459,7 @@ C.Popup {
                         }
                         Choice {
                             id:scan; objectName:panel.retro ? "scanRetro" : panel.steam ? "scanSteam" : "scanHeroic"
-                            visible:panel.hasLibrary && !panel.retry && (!television || panel.status!=="changed")
+                            visible:panel.hasLibrary && !panel.retry && (!television || panel.tvReady || panel.status==="checking")
                             enabled:panel.opened && panel.status!=="checking" && !panel.running
                             width:parent.width; centered:true
                             text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam || television ? "Show installed games" : "Show my GOG games"

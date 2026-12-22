@@ -14,7 +14,13 @@ Track one client until exit and retain the pane and selection. Back never kills 
 
 Before launch a [short-lived helper](../../apps/home-desktop/navigation/tv-focus/focus.c) identifies the unique active Home window on the single-seat Cage display. It uses the [Wayland protocol](../../apps/home-desktop/navigation/tv-focus/wlr-foreign-toplevel-management-unstable-v1.xml) to switch between that window and the last active non-Home surface. This is window history on the shared TV, not proof of which process owns a window or permission to grant access to a library. No titles, identifiers or arbitrary commands cross the pipe. [Qt](../../apps/home-desktop/garden-view/TvFocus.h) offers Resume only after observed activation. If the window disappears, clear Resume. If observation fails, still allow launch and explain the full-exit fallback. Never restart a game to resume it.
 
-Some clients minimize, redirect to another instance or outlive a launcher. The trial follows the launcher lifetime. Switching windows cannot guarantee a paused game, a save, or recovery of a hung client. Those cases, controller conflicts, TV remotes and owner-approved installation from the couch still need work.
+Some clients minimize, redirect to another instance or outlive a launcher. The trial follows the launcher lifetime. Switching windows cannot guarantee a paused game, a save, or recovery of a hung client. Those cases, controller conflicts, TV remotes and controller-only owner authentication still need work.
+
+## Single installation approval
+
+The [administrator command](../../os/poc/approve-client) holds a resolved system Flatpak transaction for one fresh stable client and its required new dependencies. The owner configures the signing keys, reviews the source, refs, commits, sizes and permissions on a separate console and authorizes one offer. No persistent privileged service or password entry in Home. Existing app updates and additional remotes require separate owner action.
+
+For three minutes any process under the shared TV user can accept this exact offer. The [TV client](../../apps/home-desktop/garden-view/TvApproval.h) and helper verify local peer identities. An offer is consumed once and the helper rechecks the source and transaction before continuing. Home checks deployment before presenting a separate Open action. Home cannot supply commands, package IDs or download URLs. Pairing, Files access and Gyro confer no approval rights. The [Fedora fixture](../../os/poc/tests/tv-install/check) uses a private signed repository with inert payloads.
 
 ## Controller pairing
 

@@ -1,0 +1,84 @@
+#!/bin/bash
+# Only in the networkless, rootless Fedora SDK. Never use host Flatpak state.
+set -euo pipefail
+[[ $EUID == 0 && -f /opt/confirm && -f /opt/approve-client ]]
+[[ ! -e /run/dbus/system_bus_socket && ! -e /run/crux-client-approval ]]
+[[ ! -e /var/lib/flatpak/repo && -z $(ls -A /etc/flatpak/installations.d) ]]
+[[ -f /.dockerenv || -f /run/.containerenv || -n ${container:-} ]]
+grep -qE ' /var/lib/flatpak .* - tmpfs ' /proc/self/mountinfo
+[[ $(wc -l < /proc/net/route) == 1 ]]
+
+umask 022
+work=$(mktemp -d)
+cd "$work"
+export GNUPGHOME="$work/keys" XDG_RUNTIME_DIR="$work/run" HOME="$work/home"
+mkdir -m700 "$GNUPGHOME" "$HOME" "$XDG_RUNTIME_DIR"
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Fixture <test@example.invalid>' rsa2048 sign 0
+key=$(gpg --batch --list-keys --with-colons |awk -F: '$1=="fpr" {print $10; exit}')
+gpg --batch --export "$key" > pub.gpg
+arch=$(flatpak --default-arch)
+mkdir -p runtime/usr/share runtime/files/share runtime/export app/export app/files/share
+echo dummy > runtime/usr/share/fixture
+echo dummy > app/files/share/fixture
+printf '[Runtime]\nname=org.example.TestRuntime\nruntime=org.example.TestRuntime/%s/stable\nsdk=org.example.TestRuntime/%s/stable\n' "$arch" "$arch" > runtime/metadata
+printf '[Application]\nname=com.heroicgameslauncher.hgl\nruntime=org.example.TestRuntime/%s/stable\nsdk=org.example.TestRuntime/%s/stable\n[Context]\nshared=network;\n' "$arch" "$arch" > app/metadata
+flatpak build-export --arch="$arch" --gpg-sign="$key" --runtime repo runtime stable
+flatpak build-export --arch="$arch" --gpg-sign="$key" repo app stable
+flatpak build-update-repo --gpg-sign="$key" repo
+flatpak remote-add --system --gpg-import=pub.gpg flathub "file://$work/repo"
+
+# The application and runtime contain only text. Substitute a signed local
+# source and drive the actual owner prompt without typing any credentials.
+timeout 75 python3 -IB - <<'PY'
+from pathlib import Path
+import pwd
+import runpy
+import subprocess
+from unittest.mock import patch
+
+values = runpy.run_path('/opt/approve-client')['install'].__globals__
+values['URLS'] = {(Path.cwd() / 'repo').as_uri()}
+values['LIFETIME'] = 30
+account = pwd.getpwnam('greetd')
+assert account.pw_uid and account.pw_gid
+sock = values['DIRECTORY'] / 'offer'
+app = Path('/var/lib/flatpak/app/com.heroicgameslauncher.hgl/current/active')
+owner_review = values['review']
+reviewed = []
+def reject(key, lines):
+    reviewed.append((key, lines))
+    return False
+values['review'] = reject
+try:
+    values['install']('heroic')
+except values['Refused'] as error:
+    assert str(error) == 'Approval cancelled.'
+else:
+    raise AssertionError('Owner cancellation failed')
+(key, lines), = reviewed
+assert key == 'heroic' and 'shared=network;' in lines
+assert any(item.startswith('runtime/org.example.TestRuntime/') for item in lines)
+assert not app.exists() and not sock.exists()
+values['review'] = owner_review
+def consent(prompt):
+    return 'INSTALL heroic' if 'INSTALL heroic' in prompt else ''
+# Wait for the owner review before the unprivileged process opens the socket.
+process = subprocess.Popen(['/bin/bash', '-ec', '''
+    for i in {1..500}; do
+        if [[ -S /run/crux-client-approval/offer ]]; then exec /opt/confirm; fi
+        sleep .05
+    done
+    exit 8
+'''], cwd='/', env={'PATH':'/usr/bin:/bin', 'CRUX_PRIVATE_INSTALL_TEST':'1'},
+    user=account.pw_uid, group=account.pw_gid, extra_groups=[])
+try:
+    with patch('builtins.input', side_effect=consent):
+        assert values['install']('heroic')
+    assert process.wait(timeout=35) == 0, process.returncode
+    assert not sock.exists() and (app/'files/share/fixture').read_text() == 'dummy\n'
+finally:
+    if process.poll() is None:
+        process.kill()
+        process.wait()
+print('tv-approved-install-v1')
+PY

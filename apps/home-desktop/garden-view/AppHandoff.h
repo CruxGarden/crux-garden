@@ -2,6 +2,7 @@
 
 #include "../navigation/GardenNavigation.h"
 #ifdef HOME_DEVICE
+#include "TvApproval.h"
 #include "TvClients.h"
 #include "TvFocus.h"
 #else
@@ -49,12 +50,62 @@ class AppHandoff final : public QObject {
     QProcess player;
     QString launched;
     TvFocus focus{[this] { emit changed(); }};
+    TvApproval::Exchange probe;
+    TvApproval::Offer approval;
+    QTimer reviewDeadline;
+    bool tvChoice() const {
+        return !isolated && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
+            TvApproval::supported(role,client);
+    }
     bool tvAvailable() const {
-        if (isolated || qEnvironmentVariable("CRUX_OS_SESSION")!="1") return false;
-        if (role=="games") {
-            if (client!="heroic" && client!="steam" && client!="retroarch") return false;
-        } else if ((role!="films" && role!="music") || client!="jellyfin") return false;
-        return TvClients::available(client);
+        return tvChoice() && TvClients::available(client);
+    }
+    bool canInstall() const {
+#ifdef Q_OS_LINUX
+        return tvChoice() && launched.isEmpty() && player.state()==QProcess::NotRunning && allowed();
+#else
+        return false;
+#endif
+    }
+    void cancelReview() {
+        probe.cancel();
+        approval={};
+        reviewDeadline.stop();
+    }
+    void checkOffer() {
+        if (!canInstall()) return update("missing");
+        if (!probe.request("STATUS\n",[this,request=generation](const QByteArray &reply) {
+            if (request!=generation || state!="checking") return;
+            if (!canInstall()) return update("unavailable");
+            if (tvAvailable()) return update("ready");
+            if (!approval.accept(role,client,generation,reply)) return update("missing");
+            // The owner may withdraw the offer earlier. Only its original
+            // nonce can be consumed, and the owner checks expiry again.
+            reviewDeadline.start(180000);
+            update("approved");
+        })) return update("missing");
+        update("checking");
+    }
+    void pollInstallation(quint64 request) {
+        if (request!=generation || state!="installing") return;
+        auto *watch=new QFutureWatcher<bool>(this);
+        connect(watch,&QFutureWatcher<bool>::finished,this,[this,watch,request] {
+            watch->deleteLater();
+            if (request!=generation || state!="installing") return;
+            const bool current=canInstall();
+            if (!current || watch->result()) {
+                reviewDeadline.stop();
+                return update(current ? "ready" : "unavailable");
+            }
+            QTimer::singleShot(2000,this,[this,request]{ pollInstallation(request); });
+        });
+        QPromise<bool> job;
+        watch->setFuture(job.future());
+        QThreadPool::globalInstance()->start([job=std::move(job),key=client]() mutable {
+            job.start();
+            job.addResult(TvClients::available(key));
+            job.finish();
+        });
     }
     void openTv(const QString &game={}) {
         if (!allowed() || !tvAvailable()) return update("missing");
@@ -175,6 +226,13 @@ public:
     AppHandoff(GardenNavigation *nav,bool checking,FileSession *session=nullptr)
         : navigation(nav), files(session), isolated(checking) {
 #ifdef HOME_DEVICE
+        reviewDeadline.setSingleShot(true);
+        reviewDeadline.setTimerType(Qt::PreciseTimer);
+        connect(&reviewDeadline,&QTimer::timeout,this,[this] {
+            approval={};
+            if (state=="approved") update("missing");
+            else if (state=="installing") update("installFailed");
+        });
         TvSession::watch(&player,this,[this](bool ok) {
             const auto prior=std::exchange(launched,{});
             focus.stop();
@@ -229,6 +287,7 @@ public:
         role.clear();
         client.clear();
 #ifdef HOME_DEVICE
+        cancelReview();
         if (launched.isEmpty()) focus.stop();
 #endif
         update({});
@@ -238,6 +297,9 @@ public:
         offered.clear();
         role=app;
         client=id;
+#ifdef HOME_DEVICE
+        cancelReview();
+#endif
         if (!allowed()) return update("unavailable");
 #ifdef HOME_DEVICE
         if (!launched.isEmpty()) return update("running");
@@ -253,11 +315,48 @@ public:
             if (request==generation) update(ready && allowed() ? "ready" : "missing");
         });
 #else
-        update(tvAvailable() ? "ready" : "missing");
+        if (tvAvailable()) return update("ready");
+        checkOffer();
+#endif
+    }
+    Q_INVOKABLE bool approvedFor(const QString &app,const QString &id) const {
+#ifdef HOME_DEVICE
+        return state=="approved" && app==role && id==client &&
+            approval.matches(app,id,generation) && canInstall();
+#else
+        Q_UNUSED(app)
+        Q_UNUSED(id)
+        return false;
+#endif
+    }
+    Q_INVOKABLE void installApproved() {
+#ifdef HOME_DEVICE
+        if (state!="approved") return;
+        reviewDeadline.stop();
+        if (!approvedFor(role,client)) { approval={}; return update("installFailed"); }
+        const auto command=approval.take(role,client,generation);
+        if (tvAvailable()) return update("ready");
+        // Submit now. After confirmation keep the bounded acknowledgment
+        // socket alive even if Back abandons this view. Never resubmit.
+        const auto request=++generation;
+        auto *install=new TvApproval::Exchange(this);
+        if (command.isEmpty() || !install->request(command,[this,request,install](const QByteArray &reply) {
+            install->deleteLater();
+            if (request!=generation || state!="installing") return;
+            if (!canInstall()) return update("unavailable");
+            if (reply!="STARTED\n") return update("installFailed");
+            reviewDeadline.start(600000);
+            pollInstallation(request);
+        })) {
+            install->deleteLater();
+            return update("installFailed");
+        }
+        update("installing");
 #endif
     }
     Q_INVOKABLE void loadGames(const QVariantMap &selection={},const QString &core={}) {
-        if (isolated || state=="checking" || state=="running" || !allowed() || role!="games") return;
+        if (isolated || state=="checking" || state=="running" || state=="approved" ||
+            state=="installing" || !allowed() || role!="games") return;
 #if defined(Q_OS_MACOS) && defined(HOME_SERVICE) && !defined(HOME_DEVICE)
         if (client=="retroarch" && directRetro()) {
             if (selection.isEmpty()) return retro({},{});

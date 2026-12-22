@@ -23,10 +23,17 @@ class FedoraPackage(unittest.TestCase):
         (kit / 'os/poc').mkdir(parents=True)
         (kit / 'os/migrate-clients.txt').write_text('\n\n')
         for name in ('Containerfile.deps', 'session', 'check-image', 'video-sample',
-                     'check_readiness.py', 'check_profile.py', 'bluetooth.py'):
+                     'check_readiness.py', 'check_profile.py', 'bluetooth.py', 'approve-client'):
             shutil.copy(POC / name, kit / 'os/poc')
         (kit / 'os/poc/tests/bluetooth').mkdir(parents=True)
         shutil.copy(POC / 'tests/bluetooth/check', kit / 'os/poc/tests/bluetooth')
+        (kit / 'os/poc/tests/tv-install').mkdir()
+        for name in ('check', 'confirm.cpp'):
+            shutil.copy(POC / 'tests/tv-install' / name, kit / 'os/poc/tests/tv-install')
+        view = Path('apps/home-desktop/garden-view')
+        (kit / view).mkdir(parents=True)
+        for name in ('TvApproval.h', 'TvClients.h', 'HeroicLibrary.h', 'SteamLibrary.h'):
+            shutil.copy(POC.parents[1] / view / name, kit / view)
         for arch in ('x64', 'arm64'):
             addon = kit / f'runtime/node_modules/better-sqlite3/prebuilds/linux-{arch}.node'
             addon.parent.mkdir(parents=True, exist_ok=True)
@@ -67,6 +74,10 @@ case "$1" in
       *'--lmstudio'*)
         echo gyro-project-controls-v1; echo gyro-offline-copies-v1
         echo gyro-offline-pdf-v1; echo gyro-offline-topic-v1 ;;
+      *'bash -s -- tv-install'*)
+        [[ "$*" == *'--tmpfs /var/lib/flatpak:'* && "$*" != *'-v '* ]]
+        grep -q tv-approved-install-v1
+        echo tv-approved-install-v1 ;;
       *'/opt/bluetooth.py'*)
         [[ "$*" == *'--cap-drop=ALL --user greetd'* && "$*" != *'-v '* ]]
         grep -q bluetooth-private-bus-v1

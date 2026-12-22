@@ -7,6 +7,7 @@ for file in update/install update/owner make-disk prepare migrate-clients compil
 python3 -IB test_usb.py
 python3 -IB test_wifi.py
 python3 -IB test_bluetooth.py
+python3 -IB test_approve_client.py
 python3 -IB test_clients.py
 python3 -IB test_profile.py
 python3 -IB test_owner.py
@@ -34,6 +35,9 @@ if [[ $# -gt 0 ]]; then
   cmp update/crux_update.py "$usr/bin/crux-update"
   test -x "$usr/libexec/crux-owner"
   test -x "$usr/bin/crux-update"
+  cmp approve-client "$usr/bin/crux-approve-client"
+  test -x "$usr/bin/crux-approve-client"
+  test ! -u "$usr/bin/crux-approve-client"
   for unit in update/*.service update/*.timer; do
     cmp "$unit" "$usr/lib/systemd/system/${unit##*/}"
   done
