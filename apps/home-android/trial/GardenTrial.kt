@@ -65,6 +65,17 @@ class GardenTrial : Activity() {
         if(link!=null)connect() else render()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // A permission dialog may pause the app. Never start a microphone from a late grant.
+        if (requestCode == PhoneSpeech.PERMISSION && household != null) {
+            val allowed = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+            Toast.makeText(this, if (allowed) "Choose Ask Gyro, then Speak to start listening."
+                else "Microphone access denied. You can still type or use the manual controls.",
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onRetainNonConfigurationInstance(): Any = state
 
     @Deprecated("Trial uses legacy back dispatch on API 35")

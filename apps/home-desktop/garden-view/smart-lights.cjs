@@ -3,6 +3,7 @@
 // token lives in this instance until disconnect, replacement or shutdown.
 const http = require('node:http');
 const https = require('node:https');
+const { temperature } = require('./GyroRequests.js');
 const { isIP } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -383,8 +384,7 @@ function sameControl(a, b) {
   );
 }
 
-async function controlTemperature(session, id, target, signal) {
-  const device = session.thermostats.get(id);
+function checkTarget(device, target) {
   if (
     !device?.adjustable ||
     !Number.isFinite(target) ||
@@ -404,6 +404,39 @@ async function controlTemperature(session, id, target, signal) {
       'Choose a temperature on the thermostat scale.',
       'SELECTION',
     );
+}
+
+// Resolve a single command against the phone's visible snapshot only. A
+// review performs no I/O and grants no authority to the later write.
+function reviewTemperature(text, snapshot) {
+  const request =
+    typeof text === 'string' && text.length <= 240 && temperature(text);
+  if (!request || request.invalid)
+    throw new Notice('Ask for one temperature change.', 'SELECTION');
+  const name = request.name.toLowerCase();
+  const matches = snapshot.thermostats.filter(
+    (device) =>
+      !name ||
+      device.name.toLowerCase() === name ||
+      device.id.toLowerCase() === name,
+  );
+  if (matches.length !== 1)
+    throw new Notice('Name one shared thermostat.', 'SELECTION');
+  const [device] = matches;
+  if (request.unit && request.unit !== device.unit)
+    throw new Notice('Check the thermostat unit.', 'SELECTION');
+  checkTarget(device, request.target);
+  return {
+    id: device.id,
+    target: request.target,
+    unit: device.unit,
+    revision: snapshot.revision,
+  };
+}
+
+async function controlTemperature(session, id, target, signal) {
+  const device = session.thermostats.get(id);
+  checkTarget(device, target);
   // Re-read the scale on each observation. A unit change invalidates the
   // reviewed target, even when the numeric ranges happen to overlap.
   async function observed(row) {
@@ -491,7 +524,13 @@ function createLights({ requireReview = false } = {}) {
     // on another connection or before a refresh, even for the same entity ID.
     if (
       requireReview &&
-      ['temperature', 'setLight', 'retry', 'evening'].includes(op) &&
+      [
+        'temperature',
+        'setLight',
+        'retry',
+        'evening',
+        'reviewTemperature',
+      ].includes(op) &&
       packet.revision !== (scope ? scope.revision(revision) : revision)
     )
       throw new Notice(
@@ -507,6 +546,8 @@ function createLights({ requireReview = false } = {}) {
       return snapshot();
     }
     if (active) throw new Notice('Wait for the light check to finish.', 'BUSY');
+    if (scope && op === 'reviewTemperature')
+      return reviewTemperature(packet.text, snapshot(scope));
     const job = new AbortController();
     active = job;
     const signal = AbortSignal.any([

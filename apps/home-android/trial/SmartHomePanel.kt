@@ -12,7 +12,6 @@ import java.math.BigDecimal
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
-import kotlin.math.round
 
 /** Home chooses which devices to share. The phone never connects to Home Assistant. */
 internal class SmartHomePanel(
@@ -22,6 +21,7 @@ internal class SmartHomePanel(
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Smart Home", close) {
     private val rows = LinearLayout(host).apply { orientation = VERTICAL }
+    private val gyro = GyroRequest(host)
     private var review: AlertDialog? = null
     private var active = false
     private var busy = false
@@ -52,8 +52,7 @@ internal class SmartHomePanel(
         serial++
         removeCallbacks(poll)
         removeCallbacks(expired)
-        review?.dismiss()
-        review = null
+        closeReview()
         rows.removeAllViews()
         revision = ""
         until = 0
@@ -62,12 +61,18 @@ internal class SmartHomePanel(
         refresh.isEnabled = active
     }
 
-    private fun send(input: JSONObject) {
+    private fun closeReview() {
+        gyro.cancel()
+        review?.dismiss()
+        review = null
+    }
+
+    private fun send(input: JSONObject, proposal: ((JSONObject) -> Unit)? = null) {
         if (!active || busy) return
         val op = input.getString("op")
         val background = op == "status"
-        val write = !background && op != "refresh"
-        if (write) {
+        val write = !background && op != "refresh" && proposal == null
+        if (write || proposal != null) {
             if (until <= System.currentTimeMillis()) return expired.run()
             // A dialog retains the exact revision that was reviewed, never a newer one.
             if (input.getString("revision") != revision) return erase("Devices changed. Refresh to review.")
@@ -77,16 +82,22 @@ internal class SmartHomePanel(
         if (!background) {
             busy = true
             refresh.isEnabled = false
-            notice.text = if (write) "Checking change…" else "Checking devices…"
+            notice.text = when {
+                proposal != null -> "Reviewing with Home…"
+                write -> "Checking change…"
+                else -> "Checking devices…"
+            }
         }
         Thread {
             val result = runCatching {
                 owner.call("/api/lights", input).also {
                     check(it.get("revision") is String && it.getString("revision").isNotEmpty())
-                    it.getLong("until")
-                    it.getJSONArray("lights")
-                    it.getJSONArray("thermostats")
-                    it.getJSONArray("failedIds")
+                    if (proposal == null) {
+                        it.getLong("until")
+                        it.getJSONArray("lights")
+                        it.getJSONArray("thermostats")
+                        it.getJSONArray("failedIds")
+                    }
                 }
             }
             host.runOnUiThread {
@@ -94,6 +105,11 @@ internal class SmartHomePanel(
                 busy = false
                 refresh.isEnabled = true
                 result.onFailure {
+                    if (proposal != null && (it as? HomeLink.Failure)?.status == 400) {
+                        notice.text = "No matching target. Check the name and unit, or change it manually."
+                        post(poll)
+                        return@runOnUiThread
+                    }
                     erase(when ((it as? HomeLink.Failure)?.status) {
                         403 -> "Share devices with this phone in Devices on Home."
                         400, 409 -> "Devices changed or unavailable. Refresh and review before trying again."
@@ -101,14 +117,19 @@ internal class SmartHomePanel(
                                 else "Home unavailable. Check your connection and refresh."
                     })
                 }.onSuccess { data ->
+                    if (proposal != null) {
+                        if (until <= System.currentTimeMillis()) return@runOnUiThread expired.run()
+                        postDelayed(poll, 15000)
+                        proposal(data)
+                        return@runOnUiThread
+                    }
                     val remaining = data.getLong("until") - System.currentTimeMillis()
                     if (remaining <= 0) return@runOnUiThread expired.run()
                     removeCallbacks(expired)
                     postDelayed(expired, remaining)
                     val next = data.getString("revision")
                     if (!background || revision != next || until != data.getLong("until")) {
-                        review?.dismiss()
-                        review = null
+                        closeReview()
                         revision = next
                         until = data.getLong("until")
                         render(data, input)
@@ -125,6 +146,36 @@ internal class SmartHomePanel(
     }
 
     private fun Double.display(): String = BigDecimal.valueOf(this).stripTrailingZeros().toPlainString()
+
+    private fun askGyro(shown: List<SharedThermostat>, reviewed: String) {
+        if (!active || busy || reviewed != revision) return
+        if (until <= System.currentTimeMillis()) return expired.run()
+        val allowed = {
+            if (active && until <= System.currentTimeMillis()) expired.run()
+            active && !busy && reviewed == revision
+        }
+        gyro.show("Temperature request", "Set the temperature to 70 degrees.", allowed) { text ->
+            send(JSONObject().put("op", "reviewTemperature").put("text", text).put("revision", reviewed)) { reply ->
+                val value = (reply.opt("target") as? Number)?.toDouble() ?: Double.NaN
+                val device = reviewedThermostat(shown, reviewed, reply.opt("revision") as? String,
+                    reply.opt("id") as? String, reply.opt("unit") as? String, value)
+                if (device == null || revision != reviewed) {
+                    erase("Devices changed. Refresh and review the settings again.")
+                    return@send
+                }
+                notice.text = ""
+                val confirmation = AlertDialog.Builder(host).setTitle("Review temperature")
+                    .setMessage("Set ${device.title} to ${value.display()}${device.unit}?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Set") { dialog, _ ->
+                        if (review === dialog) send(JSONObject().put("op", "temperature")
+                            .put("revision", reviewed).put("id", device.id).put("target", value))
+                    }.show()
+                review = confirmation
+                confirmation.setOnDismissListener { if (review === confirmation) review = null }
+            }
+        }
+    }
 
     private fun render(data: JSONObject, input: JSONObject) {
         rows.removeAllViews()
@@ -169,14 +220,18 @@ internal class SmartHomePanel(
             setPadding(dp(16), dp(14), dp(16), dp(14))
             rows.addView(this, LayoutParams(full, wrap).apply { bottomMargin = dp(12) })
         }
-        for (thermostat in thermostats) {
-            val title = name(thermostat)
-            val unit = thermostat.optString("unit")
-            val mode = thermostat.optString("state")
-            val target = thermostat.optDouble("target")
-            val min = thermostat.optDouble("min")
-            val max = thermostat.optDouble("max")
-            val step = thermostat.optDouble("step")
+        val shown = thermostats.map {
+            SharedThermostat(it.getString("id"), name(it), it.optString("unit"), it.optString("state"),
+                it.optDouble("min"), it.optDouble("max"), it.optDouble("step"), it.optDouble("target"),
+                it.optBoolean("adjustable"))
+        }
+        if (shown.any { it.editable }) {
+            rows.addView(control("Ask Gyro") { askGyro(shown, reviewed) },
+                LayoutParams(full, wrap).apply { bottomMargin = dp(10) })
+        }
+        for ((index, device) in shown.withIndex()) {
+            val thermostat = thermostats[index]
+            val (_, title, unit, mode, min, max, step, target) = device
             val knownUnit = unit == "°C" || unit == "°F"
             fun reading(value: Double) = if (knownUnit && value.isFinite()) value.display() + unit else "Unavailable"
             val row = entry()
@@ -185,9 +240,7 @@ internal class SmartHomePanel(
                 " · Current " + reading(thermostat.optDouble("current"))))
             row.addView(label("Target " + reading(target), 18))
             if (thermostat.optBoolean("failed")) row.addView(label("Unconfirmed. Refresh to check."))
-            if (!thermostat.optBoolean("adjustable") || !knownUnit || mode !in listOf("heat", "cool") ||
-                !min.isFinite() || !max.isFinite() || min >= max || target !in min..max ||
-                !step.isFinite() || step <= 0 || step > max - min) {
+            if (!device.editable) {
                 row.addView(label("Read only"))
                 continue
             }
@@ -206,7 +259,7 @@ internal class SmartHomePanel(
                 dialog.setOnDismissListener { if (review === dialog) review = null }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val value = field.text.toString().replace(',', '.').toDoubleOrNull()
-                    if (value == null || value !in min..max || abs((value-min)/step - round((value-min)/step)) > 1e-7) {
+                    if (value == null || !device.allows(value)) {
                         field.error = "Use ${reading(min)} to ${reading(max)} in ${reading(step)} steps."
                     } else {
                         dialog.dismiss()

@@ -658,7 +658,7 @@ async function startHome(
         if (!lights || (phone && !allowed())) return send(403);
         if (controls && !phone.appliances.permits(input)) return send(403);
         if (req.method !== 'POST') return send(405);
-        if (calendar && !['list', 'add', 'timer'].includes(input.op) &&
+        if (calendar && !['list', 'add', 'timer', 'reviewTimer'].includes(input.op) &&
             !Number.isSafeInteger(input.occurrence)) return send(400);
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined);

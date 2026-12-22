@@ -17,6 +17,7 @@
 		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
 		107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D399 /* PairedCalendar.swift */; };
 		107888947979EA1AE8C102D7 /* PairedSmartHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39A /* PairedSmartHome.swift */; };
+		107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39B /* GyroSpeech.swift */; };
 		ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D392 /* Understory.swift */; };
 		D74E9FA3BC0ECBDD1AF3CAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F72B274597A8425C3C625A4 /* Foundation.framework */; };
 /* End PBXBuildFile section */
@@ -40,6 +41,7 @@
 		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
 		990349860A7294141878D399 /* PairedCalendar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedCalendar.swift; sourceTree = "<group>"; };
 		990349860A7294141878D39A /* PairedSmartHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedSmartHome.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39B /* GyroSpeech.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroSpeech.swift; sourceTree = "<group>"; };
 		ACA349860A7294141878D392 /* Understory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Understory.swift; sourceTree = "<group>"; };
 		6F72B274597A8425C3C625A4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		E2193B1ADB46981781C9E4A4 /* sample.json */ = {isa = PBXFileReference; includeInIndex = 1; name = sample.json; path = "../../home-desktop/garden-view/sample.json"; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 				990349860A7294141878D398 /* LinkedHome.swift */,
 				990349860A7294141878D399 /* PairedCalendar.swift */,
 				990349860A7294141878D39A /* PairedSmartHome.swift */,
+				990349860A7294141878D39B /* GyroSpeech.swift */,
 				ACA349860A7294141878D392 /* Understory.swift */,
 				E2193B1ADB46981781C9E4A4 /* sample.json */,
 				ACA349860A7294141878D393 /* lighting.json */,
@@ -214,6 +217,7 @@
 				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
 				107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */,
 				107888947979EA1AE8C102D7 /* PairedSmartHome.swift in Sources */,
+				107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */,
 				ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -302,6 +306,8 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your paired Crux Garden Home to browse and edit your files.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Listen to a timer or thermostat request only when you tap Speak.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Transcribe timer and thermostat requests on this iPhone. Only the text you choose to review goes to your paired Home.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = garden.crux.trial.GardenTrial;
@@ -356,6 +362,8 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your paired Crux Garden Home to browse and edit your files.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Listen to a timer or thermostat request only when you tap Speak.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Transcribe timer and thermostat requests on this iPhone. Only the text you choose to review goes to your paired Home.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = garden.crux.trial.GardenTrial;

@@ -1,3 +1,4 @@
+const { timerRequest } = require('./GyroRequests.js');
 const { randomUUID } = require('node:crypto');
 
 // Run through Home's storage owner. A single bounded setting commits an
@@ -15,6 +16,7 @@ const reference = ['id', 'occurrence', 'revision'];
 const actions = {
   list: [],
   tick: [],
+  reviewTimer: ['text'],
   timer: ['seconds', 'nonce'],
   add: ['kind', ...editable],
   edit: [...reference, ...editable],
@@ -293,6 +295,17 @@ function createAgenda({ db, profile, now = Date.now }) {
           (k) => k === 'op' || actions[input.op].includes(k),
         ),
     );
+    if (input.op === 'reviewTimer') {
+      // Resolve wording on the paired Home. A preview must not tick the
+      // agenda, store a transcript or start a countdown.
+      const proposal =
+        typeof input.text === 'string' && timerRequest(input.text);
+      check(
+        proposal && duration(proposal.seconds),
+        'Ask for one timer up to 24 hours.',
+      );
+      return proposal;
+    }
     const stamp = now();
     check(time(stamp), 'Invalid clock.');
     const row = await db.get('SELECT value FROM settings WHERE key=?', [key]);

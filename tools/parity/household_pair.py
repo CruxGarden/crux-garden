@@ -20,15 +20,20 @@ def observe(work, target):
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
                      GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
                      **{f'GARDEN_{client.upper()}_OUTPUT': str(work / 'trial')})
-    except (RuntimeError, subprocess.TimeoutExpired):
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
         # Preserve a source line for a simulator assertion without exposing
         # any log text or invitation in a public Parity report.
         log = work / 'trial/build.log'
-        match = None
+        where = ''
         if client == 'ios' and log.is_file():
             match = re.search(r'NavigationTests[.]swift:(\d+):(?:\d+:)? error:',
                               log.read_text(errors='replace'))
-        where = f' at PairedTests.swift line {match[1]}' if match else ''
+            if match:
+                where = f' at PairedTests.swift line {match[1]}'
+        if client == 'android':
+            match = re.search(r'android-trial[.]py", line ([0-9]{1,5}), in connected\b', str(error))
+            if match:
+                where = f' at android-trial.py line {match[1]}'
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()
                if line.startswith('HOUSEHOLD_PAIR ')]

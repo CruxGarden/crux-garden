@@ -139,7 +139,7 @@ discard the trial after testing. The emulator is removed either way.
 The separate trial does not count as a required Android UI runner. It needs
 a local SDK and covers part of the navigation contract. Promotion to a
 Garden, resizing, full 3D interactions, hardware performance, system file
-access and integration with the household owner remain open.
+access and testing on household hardware remain open. The [paired trial](#connected-native-checks) exercises a disposable Home owner.
 
 ### Compact iOS trial
 
@@ -306,7 +306,7 @@ npm run --silent parity -- check --feature household --level pair --target 'ios-
 npm run --silent parity -- check --feature household --level pair --target 'android->desktop' --strict
 ```
 
-Each check reads actual task and timer history, grant status, the final thermostat and light readings, and the order of writes from the [test owner](probes/files/linked.cjs). A test must also finish the Files and Atlas journey. The report excludes invitations, logs and screenshots. These are simulated appliances and phones.
+Each check pauses on both Gyro previews to confirm that no timer has started and no thermostat write has occurred. It reads actual task and timer history, grant status, the final thermostat and light readings, and the order of writes from the [test owner](probes/files/linked.cjs). A test must also finish the Files and Atlas journey. The report excludes invitations, logs and screenshots. These are simulated appliances and phones.
 
 For local diagnosis with screenshots, use a freshly built Home runtime with its target SQLite addon installed. Choose new output directories each time.
 
@@ -438,9 +438,9 @@ authorized requests. Only the test runner receives the control key. Keep
 that key, codes, build output and diagnostic logs private. The control
 server is absent from the app.
 
-Before testing Files recovery, open Calendar with Files alone. Expect a refusal. Grant Calendar from the fixture, complete Water herbs and create a reminder. Rename it, check the new name and cancel it. Start a one-hour timer, stop it, let a short timer expire and dismiss it. Check history. Revoke Calendar with the history visible and refresh. The entries and controls must disappear. Files must remain usable.
+Before testing Files recovery, open Calendar with Files alone. Expect a refusal. Grant Calendar from the fixture, complete Water herbs and create a reminder. Rename it, check the new name and cancel it. Type “Gyro, set a one-hour timer” in Ask Gyro. Review it and check that the owner still has no timer. Confirm, then stop it. Start a short timer manually, let it expire and dismiss it. Check history. Revoke Calendar with the history visible and refresh. The entries and controls must disappear. Files must remain usable.
 
-Then open Smart Home and confirm refusal. The loopback owner shares Study, Den and Hall. Switch Study on and set Hall from 68°F to 70°F. Run Evening on both lamps. Den initially stays off despite an HTTP success. Retry only Den. The fixture checks for exactly five writes and no change to the private lamp. Only the disposable owner advances its clock to the grant deadline. Check that Refresh removes the controls, grant access again, then withdraw it manually. Continue the Files recovery test. Use only the disposable Home profile and simulated appliances.
+Then open Smart Home and confirm refusal. The loopback owner shares Study, Den and Hall. Switch Study on. Type “Gyro, set the temperature to 70 degrees”. Pause at the proposal and check that Hall is still set to 68°F. Confirm and verify the 70°F target. Both tests use typed input and leave microphone access untested. Run Evening on both lamps. Den initially stays off despite an HTTP success. Retry only Den. The fixture checks for exactly five writes and no change to the private lamp. Only the disposable owner advances its clock to the grant deadline. Check that Refresh removes the controls, grant access again, then withdraw it manually. Continue the Files recovery test. Use only the disposable Home profile and simulated appliances.
 
 1. Background the phone with an unsaved Note, return and confirm the
    draft survives in the same process. Complete the conflict and tag checks.

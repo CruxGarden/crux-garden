@@ -804,9 +804,17 @@ struct LinkedHome: View {
             PairedCalendar(style: style) { packet in
               do { return try await link.call("/api/agenda", body: packet) }
               catch LinkError.access { return nil }
+            } review: { text in
+              let packet = ["op": "reviewTimer", "text": text]
+              do { return try await link.call("/api/agenda", body: packet) }
+              catch LinkError.access { return nil }
             }
           case .appliances:
             PairedSmartHome(style: style) { packet in
+              do { return try await link.call("/api/lights", body: packet) }
+              catch LinkError.access { return nil }
+            } review: { text, revision in
+              let packet = ["op": "reviewTemperature", "text": text, "revision": revision]
               do { return try await link.call("/api/lights", body: packet) }
               catch LinkError.access { return nil }
             }

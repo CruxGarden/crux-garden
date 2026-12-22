@@ -23,14 +23,27 @@ struct HomeAgenda: Decodable {
   let history: [Record]
 }
 
+struct TimerReview: Decodable {
+  let seconds: Int
+  var valid: Bool { (1...86_400).contains(seconds) }
+
+  // Confirm the exact numeric duration being submitted, never a server label.
+  var duration: String {
+    [(seconds / 3600, "hour"), (seconds / 60 % 60, "minute"), (seconds % 60, "second")]
+      .compactMap { count, unit in
+        count == 0 ? nil : "\(count) " + unit + (count == 1 ? "" : "s")
+      }.joined(separator: " ")
+  }
+}
+
 private struct TimerDraft {
   var amount = 1
   var unit = 60
   var limit: Int { unit == 3600 ? 24 : 60 }
-  var packet: [String: Any] {
+  static func packet(seconds: Int) -> [String: Any] {
     let now = Int64(Date().timeIntervalSince1970 * 1000)
     return [
-      "op": "timer", "seconds": amount * unit,
+      "op": "timer", "seconds": seconds,
       "nonce": "\(now)-\(UInt32.random(in: .min ... .max))",
     ]
   }
@@ -84,11 +97,14 @@ private struct ScheduleDraft {
 struct PairedCalendar: View {
   let style: LightingStyle
   let request: ([String: Any]) async throws -> HomeAgenda?
+  let review: (String) async throws -> TimerReview?
+  @StateObject private var speech = GyroSpeech()
+  @State private var proposal: TimerReview?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var agenda: HomeAgenda?
   @State private var draft = ScheduleDraft()
-  private enum Screen { case agenda, schedule, timer }
+  private enum Screen { case agenda, schedule, timer, gyro }
   @State private var screen = Screen.agenda
   @State private var timer = TimerDraft()
   @State private var history = false
@@ -110,6 +126,8 @@ struct PairedCalendar: View {
   }
 
   private func closeEditor() {
+    speech.reset()
+    proposal = nil
     screen = .agenda
     timer = TimerDraft()
     draft = ScheduleDraft()
@@ -176,6 +194,61 @@ struct PairedCalendar: View {
     notice = ""
   }
 
+  private func requestReview() {
+    let words = speech.text
+    guard phase == .active, screen == .gyro, agenda != nil, !speech.active,
+      words.utf16.count <= 240, !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      pending == nil || polling else { return }
+    pending?.cancel()
+    polling = false
+    notice = ""
+    pending = Task { @MainActor in
+      defer { if !Task.isCancelled { pending = nil } }
+      do {
+        let result = try await review(words)
+        guard !Task.isCancelled, screen == .gyro else { return }
+        guard let result else {
+          clear()
+          notice = "In Home, open Devices and allow Calendar for this phone."
+          return
+        }
+        guard result.valid else { notice = "Choose a timer from 1 second to 24 hours."; return }
+        proposal = result
+      } catch {
+        guard !Task.isCancelled else { return }
+        if error is CalendarIssue {
+          notice = "Ask for one timer from 1 second to 24 hours."
+        } else {
+          clear()
+          notice = "Home is unavailable. Check your connection and refresh."
+        }
+      }
+    }
+  }
+
+  private var gyro: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let proposal {
+        Text("Start a timer for " + proposal.duration + "?").font(.headline)
+        Text("Home keeps the timer running. Check Calendar in the app when it’s due.")
+          .font(.footnote)
+        Button("Confirm timer") {
+          guard screen == .gyro, agenda != nil, proposal.valid else { return }
+          send(TimerDraft.packet(seconds: proposal.seconds))
+        }
+      } else {
+        GyroRequestEditor(
+          style: style, speech: speech, prompt: "Timer request", example: "Set a one-hour timer.",
+          speak: {
+            guard phase == .active, screen == .gyro, agenda != nil else { return }
+            speech.start()
+          },
+          review: requestReview, cancel: nil)
+      }
+    }.buttonStyle(PlasmaButton(style: style)).padding(16)
+      .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
+  }
+
   @ViewBuilder private var timerEditor: some View {
     Text("New timer").font(.largeTitle.bold())
     Picker("Unit", selection: $timer.unit) {
@@ -192,7 +265,7 @@ struct PairedCalendar: View {
       .font(.footnote)
     Button("Start timer") {
       guard (1...timer.limit).contains(timer.amount) else { return }
-      send(timer.packet)
+      send(TimerDraft.packet(seconds: timer.amount * timer.unit))
     }.buttonStyle(PlasmaButton(style: style))
   }
 
@@ -319,9 +392,14 @@ struct PairedCalendar: View {
           if screen != .agenda { closeEditor(); notice = "" }
           else { clear(); dismiss() }
         }.frame(minHeight: 44)
+          .disabled(screen == .gyro && pending != nil && !polling)
         Spacer()
         if pending != nil && !polling { ProgressView() }
         if screen == .agenda {
+          if agenda != nil {
+            Button("Ask Gyro") { screen = .gyro; history = false; notice = "" }
+              .frame(minHeight: 44).disabled(pending != nil && !polling)
+          }
           Button { send() } label: {
             Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
           }.accessibilityLabel("Refresh Calendar").disabled(pending != nil && !polling)
@@ -344,6 +422,7 @@ struct PairedCalendar: View {
             case .agenda: timeline(agenda)
             case .schedule: editor
             case .timer: timerEditor
+            case .gyro: gyro
             }
           }
         }.disabled(pending != nil && !polling)

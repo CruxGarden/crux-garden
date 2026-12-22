@@ -13,7 +13,8 @@ class HouseholdPairTests(unittest.TestCase):
         feature = json.loads((root / 'parity/features/household.json').read_text())
         directions = {'ios->desktop', 'android->desktop'}
         checks = [item for item in feature['criteria'] if item['level'] == 'pair']
-        self.assertEqual({item['test'] for item in checks}, {'grant', 'scene-retry'})
+        self.assertEqual({item['test'] for item in checks},
+                         {'grant', 'scene-retry', 'timer-review', 'gyro-review'})
         for check in checks:
             self.assertEqual(set(check['require']), directions)
             self.assertIn('expected', check)
@@ -40,3 +41,13 @@ class HouseholdPairTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '^android paired trial failed') as error:
             observe(work, 'android->desktop')
         self.assertNotIn('private build log', str(error.exception))
+
+        # Report the source location at the failing step, never the input,
+        # screenshot path, temporary directory or pairing credentials.
+        run.side_effect = ['', '', RuntimeError(
+            '  File "/ignored/android-trial.py", line 204, in connected\n'
+            '  File "/ignored/android-trial.py", line 151, in action\nprivate message')]
+        with self.assertRaisesRegex(RuntimeError, 'at android-trial.py line 204') as error:
+            observe(work, 'android->desktop')
+        self.assertNotIn('private message', str(error.exception))
+        self.assertNotIn('/ignored/', str(error.exception))

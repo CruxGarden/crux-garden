@@ -20,6 +20,8 @@ internal class CalendarPanel(
     style: LightingStyle,
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
+    private val gyro = GyroRequest(host)
+    private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
     private val newTimer = control("Timer") { chooseTimer() }
     private val upcoming = control("Upcoming") { showHistory(false) }
@@ -55,6 +57,7 @@ internal class CalendarPanel(
         panel.addView(LinearLayout(host).apply {
             addView(newItem, weight())
             addView(newTimer, weight())
+            addView(ask, weight())
         }, full, wrap)
         panel.addView(notice, full, wrap)
         panel.addView(list, LayoutParams(full, 0, 1f))
@@ -70,6 +73,7 @@ internal class CalendarPanel(
 
     // Destroy any cached row views and open pickers too, including on access loss mid-edit.
     private fun erase() {
+        gyro.cancel()
         removeCallbacks(countdown)
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()
@@ -90,38 +94,54 @@ internal class CalendarPanel(
 
     private fun controls() {
         refresh.isEnabled = active && !writing
-        for (button in listOf(newItem, newTimer, history, upcoming))
+        for (button in listOf(newItem, newTimer, ask, history, upcoming))
             button.isEnabled = agenda != null && !writing
         list.isEnabled = !writing
+    }
+
+    private fun schedulePoll() {
+        val delay = (agenda?.let(::nextTimer) ?: 0L) - System.currentTimeMillis()
+        postDelayed(poll, if (delay in 1..14999) delay + 100 else 15000)
     }
 
     private fun request(input: JSONObject = JSONObject().put("op", "list")) {
         if (!active || writing) return
         removeCallbacks(poll)
         val ticket = ++serial
-        val mutation = input.getString("op") != "list"
-        writing = mutation
+        val op = input.getString("op")
+        val preview = op == "reviewTimer"
+        val mutation = !preview && op != "list"
+        writing = preview || mutation
         controls()
-        if (mutation) notice.text = "Saving…"
+        if (preview) notice.text = "Reviewing with Home…"
+        else if (writing) notice.text = "Saving…"
         else if (agenda == null) notice.text = "Checking Calendar…"
         Thread {
             val result = runCatching {
                 owner.call("/api/agenda", input).also {
-                    it.getJSONArray("items")
-                    it.getJSONArray("history")
-                    it.getJSONArray("due")
+                    if (!preview) {
+                        it.getJSONArray("items")
+                        it.getJSONArray("history")
+                        it.getJSONArray("due")
+                    }
                 }
             }
             host.runOnUiThread {
                 if (!active || serial != ticket || host.isFinishing || host.isDestroyed) return@runOnUiThread
                 writing = false
+                if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
+                    controls()
+                    schedulePoll()
+                    val seconds = reviewedSeconds(result.getOrNull()?.opt("seconds"))
+                    if (seconds == null) notice.text = "Try a timer from 1 second to 24 hours, or use Timer."
+                    else confirmTimer(seconds)
+                    return@runOnUiThread
+                }
                 result.onSuccess {
                     agenda = it
                     controls()
                     if (mutation) showHistory(false) else render()
-                    val deadline = nextTimer(it)
-                    val delay = deadline - System.currentTimeMillis()
-                    postDelayed(poll, if (delay in 1..14999) delay + 100 else 15000)
+                    schedulePoll()
                 }.onFailure {
                     erase()
                     notice.text = when ((it as? HomeLink.Failure)?.status) {
@@ -307,9 +327,30 @@ internal class CalendarPanel(
                 return@setOnClickListener
             }
             dialog.dismiss()
-            val nonce = "${System.currentTimeMillis()}-${Random.nextInt(1_000_000_000)}"
-            request(JSONObject().put("op", "timer").put("seconds", duration).put("nonce", nonce))
+            startTimer(duration)
         }
+    }
+
+    private fun askTimer() {
+        gyro.show("Timer request", "Set a one-hour timer.", { active && agenda != null && !writing }) { text ->
+            request(JSONObject().put("op", "reviewTimer").put("text", text))
+        }
+    }
+
+    private fun confirmTimer(seconds: Int) {
+        notice.text = ""
+        present(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
+            .setMessage("Visual alert while Calendar is open. No sound or background alarm.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Start timer") { dialog, _ ->
+                if (dialog in dialogs) startTimer(seconds)
+            }.create())
+    }
+
+    private fun startTimer(seconds: Int) {
+        if (!active || agenda == null || seconds !in 1..86400) return
+        val nonce = "${System.currentTimeMillis()}-${Random.nextInt(1_000_000_000)}"
+        request(JSONObject().put("op", "timer").put("seconds", seconds).put("nonce", nonce))
     }
 
     private fun compose(item: JSONObject? = null) {

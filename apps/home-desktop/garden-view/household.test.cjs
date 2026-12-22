@@ -668,6 +668,112 @@ test('selected controls require their own live approval and do not grant managem
   assert.equal(writes.length, 2);
 });
 
+test('phone temperature review resolves only shared thermostats and needs separate confirmation', async (t) => {
+  const { rows, web, share, call, ok, second, writes } = await sharedHome(t);
+  const id = 'climate.hall';
+  const hall = rows.find((row) => row.entity_id === id);
+  // A real second thermostat must be invisible both to the resolver and
+  // to the error returned when the user asks for it by name.
+  rows.push({
+    ...hall,
+    entity_id: 'climate.loft',
+    attributes: { ...hall.attributes, friendly_name: 'Loft' },
+  });
+  const owner = await web('lights', { op: 'refresh' });
+  assert.equal(owner.thermostats.length, 2);
+  await share([id, 'climate.loft']);
+  const both = {
+    op: 'reviewTemperature',
+    text: 'Gyro, set the temperature to 70 degrees',
+    revision: (await ok()).revision,
+  };
+  assert.equal((await call(both)).status, 400);
+  assert.deepEqual(
+    await ok({ ...both, text: 'Set the Loft thermostat to 69 degrees' }),
+    { id: 'climate.loft', target: 69, unit: '°F', revision: both.revision },
+  );
+  assert.deepEqual(writes, []);
+  await share([id]);
+  const { revision } = await ok();
+  const request = { ...both, revision };
+  // Even a phone with permission to manage Files cannot borrow this grant.
+  assert.deepEqual(await call(request, second), { status: 403, body: '' });
+  const proposal = await ok(request);
+  assert.deepEqual(proposal, { id, target: 70, unit: '°F', revision });
+  assert.equal((await ok()).revision, revision);
+  const named = (name) =>
+    call({ ...request, text: 'Set the ' + name + ' thermostat to 70 degrees' });
+  const hidden = await named('Loft');
+  assert.ok([400, 403].includes(hidden.status));
+  assert.doesNotMatch(hidden.body, /loft/i);
+  assert.deepEqual(hidden, await named('Attic'));
+  for (const text of [
+    null,
+    70,
+    '',
+    'Set a timer for 70 seconds',
+    'Set the thermostat to 70 then open Files',
+    'Set the temperature to 54 degrees',
+    'Set the temperature to 81 degrees',
+    'Set the temperature to 70.5 degrees',
+    'Set the temperature to 70 Celsius',
+  ]) {
+    const reply = await call({ ...request, text });
+    assert.equal(reply.status, 400);
+    assert.doesNotMatch(reply.body, /loft/i);
+  }
+  assert.equal(hall.attributes.temperature, 68);
+  assert.deepEqual(writes, []);
+  const confirmed = await ok({
+    op: 'temperature',
+    id: proposal.id,
+    target: proposal.target,
+    revision: proposal.revision,
+  });
+  assert.equal(confirmed.applied, 1);
+  assert.deepEqual(writes, [{ entity_id: id, temperature: 70 }]);
+});
+
+test('refresh, revocation and a new grant invalidate previous phone temperature reviews', async (t) => {
+  const { share, call, ok, writes } = await sharedHome(t);
+  const id = 'climate.hall';
+  const request = {
+    op: 'reviewTemperature',
+    text: 'Set the Hall thermostat to 70 degrees Fahrenheit',
+  };
+  const denied = { status: 403, body: '' };
+  assert.deepEqual(await call(request), denied);
+  await share([id]);
+  const { revision } = await ok();
+  const stale = { ...request, revision };
+  await ok({ op: 'refresh' });
+  assert.equal((await call(stale)).status, 400);
+  assert.equal((await call(request)).status, 400);
+  const review = { ...request, revision: (await ok()).revision };
+  const result = await ok(review);
+  const confirm = {
+    op: 'temperature',
+    id,
+    target: result.target,
+    revision: result.revision,
+  };
+  await share([]);
+  assert.deepEqual(await call(review), denied);
+  assert.deepEqual(await call(confirm), denied);
+  await share([id]);
+  assert.equal((await call(review)).status, 400);
+  assert.equal((await call(confirm)).status, 400);
+  const fresh = (await ok()).revision;
+  assert.notEqual(fresh, result.revision);
+  assert.deepEqual(await ok({ ...request, revision: fresh }), {
+    id,
+    target: 70,
+    unit: '°F',
+    revision: fresh,
+  });
+  assert.deepEqual(writes, []);
+});
+
 test('revocation while Home rechecks a thermostat prevents the pending write and response', async (t) => {
   const { share, ok, call, interrupt, writes } = await sharedHome(t);
   const id = 'climate.hall';
@@ -820,6 +926,36 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   const post = (body) => call('/api/agenda', token, body);
   const hour = { op: 'timer', seconds: 3600, nonce: '921-1' };
   const denied = { status: 403, body: '' };
+  const review = { op: 'reviewTimer', text: 'Gyro, set a one-hour timer' };
+  assert.deepEqual(await post(hour), denied);
+  assert.deepEqual(await post(review), denied);
+  await share(true);
+  for (const text of [
+    null,
+    'Set a timer for ten',
+    'Set a timer for 25 hours',
+    'Set a timer for an hour and turn on Study',
+    'Set the temperature to 70 degrees',
+  ]) {
+    assert.equal((await post({ ...review, text })).status, 400);
+  }
+  assert.equal(
+    (await post({ ...review, ...hour, op: 'reviewTimer' })).status,
+    400,
+  );
+  const preview = await post(review);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(JSON.parse(preview.body), {
+    seconds: 3600,
+    label: '1 hour',
+  });
+  assert.deepEqual(await web('agenda', list), {
+    items: [],
+    due: [],
+    history: [],
+  });
+  await share(false);
+  assert.deepEqual(await post(review), denied);
   assert.deepEqual(await post(hour), denied);
   await share(true);
   assert.equal((await post({ ...hour, seconds: 0 })).status, 400);
@@ -858,4 +994,64 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   assert.equal((await tick()).timers.length, 1);
   assert.equal((await tick()).timerAt, short.items[0].at);
   assert.deepEqual(await call('/api/lights', token, status), denied);
+});
+
+test('nearby timers survive concurrent phone, browser and desktop checks and a restart', async (t) => {
+  // Advance only Calendar. TLS, device authorization and the machine's
+  // clock must continue using real time throughout this integration test.
+  let now = Date.now();
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => now }),
+  );
+  const { web, native, restart } = await fixture(t);
+  const { call, token } = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  await web('devices', { op: 'calendar', id: phone.id, enabled: true });
+  const post = (packet) => call('/api/agenda', token, packet);
+  const hour = { op: 'timer', seconds: 3600, nonce: '302-1' };
+  const next = { ...hour, seconds: 3601, nonce: '302-2' };
+  const [received] = await Promise.all([
+    post(hour),
+    native('agenda', next),
+    web('agenda', hour),
+  ]);
+  assert.equal(received.status, 200);
+  const before = await web('agenda', list);
+  assert.deepEqual(
+    before.items.map((item) => item.at - now),
+    [3600000, 3601000],
+  );
+  now += 3600000;
+  const [view, tick, paired] = await Promise.all([
+    web('agenda', list),
+    native('agenda', { op: 'tick' }),
+    post(list),
+  ]);
+  assert.equal(tick.count, 1);
+  assert.equal(view.history.length, 1);
+  assert.equal(paired.status, 200);
+  assert.deepEqual(JSON.parse(paired.body), view);
+  const [{ id, occurrence, revision }] = view.due;
+  const dismiss = { op: 'dismiss', id, occurrence, revision };
+  const replies = await Promise.all([post(dismiss), post(dismiss)]);
+  assert.deepEqual(replies.map((r) => r.status).sort(), [200, 400]);
+  await restart();
+  now += 1000;
+  // A delayed retry from the client that lost the first response must
+  // not restart the dismissed timer or acknowledge its neighbor.
+  const replay = await post(hour);
+  assert.equal(replay.status, 200);
+  const after = JSON.parse(replay.body);
+  assert.deepEqual(
+    after.items.map((item) => item.id),
+    [before.items[1].id],
+  );
+  assert.deepEqual(after.due, after.items);
+  assert.deepEqual(
+    after.history.map((h) => h.state),
+    ['due', 'dismissed'],
+  );
+  assert.deepEqual(await native('agenda', list), after);
 });

@@ -74,9 +74,27 @@ private enum ApplianceChange {
   }
 }
 
+struct TemperatureReview: Decodable {
+  let id, unit, revision: String
+  let target: Double
+
+  func match(_ snapshot: SharedDevices) -> SharedDevices.Thermostat? {
+    guard snapshot.connected, snapshot.expiry > Date(), !revision.isEmpty,
+      snapshot.revision == revision,
+      let zone = snapshot.thermostats.first(where: { $0.id == id }),
+      zone.unit == unit, zone.permits(target), zone.target != nil
+    else { return nil }
+    return zone
+  }
+}
+
 struct PairedSmartHome: View {
   let style: LightingStyle
   let request: ([String: Any]) async throws -> SharedDevices?
+  let review: (String, String) async throws -> TemperatureReview?
+  @StateObject private var speech = GyroSpeech()
+  @State private var asking = false
+  @State private var proposal: TemperatureReview?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var devices: SharedDevices?
@@ -89,7 +107,14 @@ struct PairedSmartHome: View {
   private var ink: Color { style.color(\.ink) }
   private let denied = "In Home, open Devices and allow Smart Home for this phone."
 
+  private func closeRequest() {
+    asking = false
+    proposal = nil
+    speech.reset()
+  }
+
   private func clear(_ message: String = "") {
+    closeRequest()
     pending?.cancel()
     pending = nil
     polling = false
@@ -113,7 +138,7 @@ struct PairedSmartHome: View {
     // A foreground request can supersede a status read, never another write.
     pending?.cancel()
     polling = poll
-    if !poll { notice = "" }
+    if !poll { closeRequest(); notice = "" }
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil; polling = false } }
       do {
@@ -126,6 +151,7 @@ struct PairedSmartHome: View {
           return
         }
         if response.revision != devices?.revision || !poll {
+          closeRequest()
           targets = [:]
           evening = []
           notice = change?.receipt(response) ?? ""
@@ -144,6 +170,65 @@ struct PairedSmartHome: View {
         }
       }
     }
+  }
+
+  // A review can only return a proposed setting. Even a valid response
+  // must pass through the separate confirmation button below.
+  private func requestReview(_ snapshot: SharedDevices) {
+    let words = speech.text
+    guard phase == .active, !busy, asking, !speech.active, words.utf16.count <= 240,
+      !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      snapshot.expiry > Date(), devices?.revision == snapshot.revision
+    else { return }
+    notice = ""
+    pending?.cancel()
+    polling = false
+    pending = Task { @MainActor in
+      defer { if !Task.isCancelled { pending = nil } }
+      do {
+        let result = try await review(words, snapshot.revision)
+        guard !Task.isCancelled else { return }
+        guard let result else { clear(denied); return }
+        guard let devices, result.revision == snapshot.revision, result.match(devices) != nil
+        else { clear("Refresh Smart Home to review the latest settings."); return }
+        proposal = result
+      } catch {
+        guard !Task.isCancelled else { return }
+        if error is SmartHomeIssue {
+          notice = "Check the thermostat name and temperature, or refresh Smart Home."
+        } else { clear("Home is unavailable. Refresh to check your connection.") }
+      }
+    }
+  }
+
+  private func gyro(_ snapshot: SharedDevices) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let proposal, let zone = proposal.match(snapshot) {
+        Text("Set " + zone.name + " to " + zone.reading(proposal.target) + "?").font(.headline)
+        Text("Current target " + zone.reading(zone.target))
+        HStack {
+          Button("Confirm") {
+            guard let current = devices, proposal.match(current) != nil else {
+              clear("Refresh Smart Home to review the latest settings.")
+              return
+            }
+            send(.temperature(zone.id, proposal.target, zone.unit), revision: proposal.revision)
+          }.accessibilityLabel("Confirm " + zone.name + " " + zone.reading(proposal.target))
+          Button("Cancel") { closeRequest() }
+        }
+      } else {
+        GyroRequestEditor(
+          style: style, speech: speech, prompt: "Temperature request",
+          example: "Set the temperature to 70 degrees.",
+          speak: {
+            guard phase == .active, snapshot.expiry > Date(),
+              devices?.revision == snapshot.revision else { return }
+            speech.start()
+          },
+          review: { requestReview(snapshot) }, cancel: closeRequest)
+      }
+    }.buttonStyle(PlasmaButton(style: style)).padding(16)
+      .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
   }
 
   private func thermostat(_ zone: SharedDevices.Thermostat, revision: String) -> some View {
@@ -228,6 +313,10 @@ struct PairedSmartHome: View {
         Button("Done") { clear(); dismiss() }.frame(minHeight: 44)
         Spacer()
         if busy { ProgressView() }
+        if !asking, devices?.thermostats.contains(where: { $0.adjustable }) == true {
+          Button("Ask Gyro") { notice = ""; asking = true }
+            .frame(minHeight: 44).disabled(busy)
+        }
         Button { send() } label: {
           Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
         }.accessibilityLabel("Refresh Smart Home").disabled(busy)
@@ -236,9 +325,12 @@ struct PairedSmartHome: View {
         LazyVStack(alignment: .leading, spacing: 16) {
           Text("Smart Home").font(.largeTitle.bold())
           if !notice.isEmpty { Text(notice).accessibilityIdentifier("applianceNotice") }
-          if let devices { controls(devices) }
+          if let devices {
+            if asking { gyro(devices) }
+            controls(devices)
+          }
         }.disabled(busy)
-      }
+      }.id(asking).scrollDismissesKeyboard(.interactively)
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
     .preferredColorScheme(style.name == "Daylight" ? .light : .dark)

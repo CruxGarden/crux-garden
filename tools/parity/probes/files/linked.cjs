@@ -224,6 +224,15 @@ async function main() {
         },
       ],
       [
+        'timer-preview',
+        async () => {
+          const { items, history } = await api('agenda', { op: 'list' });
+          observed.beforeStart = items.filter((i) => i.timerSeconds).length;
+          assert.equal(observed.beforeStart, 0);
+          assert.ok(!history.some((h) => h.title === '1-hour timer'));
+        },
+      ],
+      [
         'unshare',
         async () => {
           const { history } = await api('agenda', { op: 'list' });
@@ -235,11 +244,10 @@ async function main() {
           const {
             devices: [phone],
           } = await api('devices');
-          assert.ok(
-            history.some(
-              (h) => h.title === '1-hour timer' && h.state === 'cancelled',
-            ),
-          );
+          observed.hours = history
+            .filter((h) => h.title === '1-hour timer')
+            .map((h) => h.state);
+          assert.deepEqual(observed.hours, ['cancelled']);
           observed.history = history.map((h) => h.state).sort();
           assert.equal(phone.calendar, true);
           await api('devices', {
@@ -271,6 +279,19 @@ async function main() {
             ids: ['light.study', 'light.den', 'climate.hall'],
             revision,
           });
+        },
+      ],
+      [
+        'preview',
+        async () => {
+          // Both clients pause on the Gyro proposal before pressing Set.
+          observed.preview = [
+            rows[1].attributes.temperature,
+            writes.filter(
+              ([path]) => path === '/api/services/climate/set_temperature',
+            ).length,
+          ];
+          assert.deepEqual(observed.preview, [68, 0]);
         },
       ],
       [
@@ -423,6 +444,11 @@ async function main() {
                 observed.expired,
                 observed.withdrawn,
                 observed.history,
+              ],
+              'timer-review': [observed.beforeStart, observed.hours],
+              'gyro-review': [
+                ...observed.preview,
+                rows[1].attributes.temperature,
               ],
               'scene-retry': [
                 rows[1].attributes.temperature,

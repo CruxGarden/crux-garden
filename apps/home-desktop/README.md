@@ -37,6 +37,8 @@ Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local brows
 
 **On a phone.** [Pair a personal phone](#pair-a-personal-phone), then share selected devices from the local browser. Open **Home options → Smart Home** on iOS or Android. Switch a lamp, select lights for **Evening**, or adjust a thermostat and press **Set**. Check the result before retrying. Use **Refresh** for a new reading from Home Assistant.
 
+**Ask Gyro on a phone.** In Smart Home, select **Ask Gyro** and enter “Gyro, set the temperature to 70 degrees”. If several thermostats are shared, name one, for example “Set the Hall thermostat to 70°F”. Tap **Review**. Check the room, target and scale, then confirm or cancel. You can still use the manual controls without microphone access.
+
 **Through Gyro.** In the Qt conversation, type or use system dictation in **Message Gyro**, then send “Gyro, set the temperature to 70 degrees”. A named request such as “Set the Hall thermostat to 21°C” also works. Review the device and unit and press **Set** for the intended thermostat. An unspecified unit uses the displayed device scale. A mismatched explicit scale or invalid target blocks the change. Back cancels. Home interprets the request locally even with AI off. There is no always-listening wake word. For push-to-talk controls on supported systems, see [Gyro timers and voice](#gyro-timers-and-voice).
 
 **In the local browser**, connect Smart Home and expand **Ask Gyro to set the temperature**. Type a request, or select **Speak** and allow the microphone. Speak needs a browser with [on-device speech recognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally) and English (US) already available. Home never switches to online recognition. Stop listening, close the panel or hide the page to cancel. Listening ends after 15 seconds at most while the page is active. Check the transcript, choose **Review** and confirm the button naming the thermostat, target and unit. Cancel to leave it unchanged. Refresh and review again if another browser tab changed the devices. The ordinary switches and thermostat controls work without speech.
@@ -50,6 +52,10 @@ Home saves the deadline when you confirm. Check the countdown or stop it in [Cal
 - Desktop and TV play one soft chime if Home is visible with sound on when the timer comes due. You can leave Calendar. Muting Home silences the chime. Overdue timers do not chime again on startup.
 - In the local browser, choose **Calendar → Timer sound** to enable the chime for this tab until reload. Keep the tab visible. Browser sound starts off so opening another tab does not automatically duplicate alerts.
 - On a [paired phone](#pair-a-personal-phone) with Calendar access, open Calendar. Choose **New timer** on iOS or **Timer** on Android, set the duration and press **Start timer**. Stop it early or dismiss it when due. Phone alerts are visual in Calendar. Keep Home running and the phone connected.
+
+**Ask Gyro on a phone.** Open **Calendar → Ask Gyro** and enter “Gyro, set a one-hour timer”. Choose **Review**, check the duration and confirm to start. Cancelling the preview leaves the schedule unchanged. Calendar and Smart Home [require separate grants](#pair-a-personal-phone).
+
+In either phone view, type or choose **Speak** if the phone has on-device English recognition. Allow access when prompted, then tap **Speak** again to start. Check or edit the words. Only **Review** sends text to the paired Home. Home parses the request locally without using an AI provider. The app sends no microphone recording to Home. If local recognition is unavailable, type instead.
 
 For voice in the Qt conversation, open the microphone control or press **Ctrl+Shift+M**. Choose **Speak** and grant access when prompted. Ask for a timer or a thermostat change in English. Check the transcript before confirming. Stop listening or leave the conversation to cancel.
 

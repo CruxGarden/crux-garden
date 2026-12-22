@@ -30,6 +30,12 @@ Revocation blocks further reads at Home. It cannot recall previously delivered i
 
 Give physical controls a shorter lifetime than Files or Calendar. Keep the grant in memory for at most an hour. Polls never extend it. Bind reviews to the exact grant and inventory revision. Replacing a grant, reconnecting Home Assistant, stopping pairing or restarting Home invalidates earlier reviews. Phone access uses the existing pinned connection and a separate permission check before the request, each control call and the response. Revocation aborts outstanding checks. Home cannot reverse a change that already reached the device. After an uncertain result refresh the observed state rather than sending the command again.
 
+## Phone requests through Gyro
+
+**December 22 · Review and confirm.** The phone can use [iOS](../../apps/home-ios/trial/GyroSpeech.swift) or [Android](../../apps/home-android/trial/PhoneSpeech.kt) on-device English speech to fill an editable field. Never automatically send a transcript, start listening on permission grant or fall back to cloud speech. Typing and manual controls remain available.
+
+Review sends only the request text and any required revision over the paired connection. Use the [shared grammar](../../apps/home-desktop/garden-view/GyroRequests.js) on Home. The Calendar operation `reviewTimer` returns a duration without advancing the schedule. Smart Home's `reviewTemperature` resolves a single shared thermostat from the current grant and revision without contacting Home Assistant. Private and unknown names produce the same refusal. Neither review stores a transcript or grants permission. Confirm with the ordinary timer or thermostat operation, which checks access again. A Files grant alone authorizes neither path.
+
 ## Reading grants in Atlas
 
 **December 19 · Qt preview.** Only an explicit request from the private desktop pipe for the current installation's Settings identity and library revision can expose the paired-device list in [Meta](../../apps/home-desktop/README.md#meta-in-atlas). The owner checks visibility first. The [inspector](../../apps/home-desktop/garden-view/devices.cjs) returns at most 16 names and access levels plus sharing and re-pairing status. It never sends device IDs, host addresses, invitations, pins or credentials. The list is local. Reading it does not contact a phone, start a listener or change a grant.
