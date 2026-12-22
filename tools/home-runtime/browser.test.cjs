@@ -6,7 +6,7 @@ const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
 const fs = require('node:fs'),
   assert = require('node:assert/strict');
 
-// Keep normal motion and the full CSS viewport for these interaction tests.
+// Keep each test’s motion setting and full CSS viewport for interaction checks.
 // Software WebGL on headless runners can spend an action timeout drawing
 // full-resolution Plasma. The separate scene test retains native resolution.
 const interactive = { deviceScaleFactor: 0.35 };
@@ -410,7 +410,11 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   assert.ifError(copy.error);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  // Reduced motion still paints Plasma before the first click and on scroll.
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
   page.setDefaultTimeout(7000);
   let posts = 0;
   page.on('request', (r) => {

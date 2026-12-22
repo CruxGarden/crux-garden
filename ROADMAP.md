@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Installer and browser checks.** A three-file synthetic GOG backup with a part larger than 4 GiB survived source removal and restart. All restored hashes matched. [Desktop CI on 726f754](https://github.com/CruxGarden/crux-garden/actions/runs/50998405435) timed out clicking New Crux before packaging. The [reconnection test](tools/home-runtime/browser.test.cjs) now uses the existing reduced pixel density for browser interaction checks. All eight browser tests passed locally. No production rendering or release changes.
+
 **December 22 · TV controllers.** On `codex/home-library-integrations`, the [controller reader](apps/home-desktop/navigation/LinuxGamepad.h) handles a left stick as well as the D-pad. The OS build now checks Games, return to Home and a GOG backup with simulated input. The earlier edition picker commit 995e604 passed [all four desktop packaging targets](https://github.com/CruxGarden/crux-garden/actions/runs/50988029039) and [both OS installer builds and the ARM disk check](https://github.com/CruxGarden/crux-garden/actions/runs/50988029228). Team downloads remain unchanged.
 
 **December 22 · Offline editions.** [Gyro](apps/home-desktop/README.md#games-and-local-libraries) can repeat a local search in a different Wikipedia language or topic. The [desktop checks on 47f6d41](https://github.com/CruxGarden/crux-garden/actions/runs/50980021697) passed for Mac, Windows and both Linux targets before this change. The [OS run](https://github.com/CruxGarden/crux-garden/actions/runs/50980021677) passed x86-64 and was still building ARM64 at this checkpoint. Team downloads remain unchanged.
@@ -1382,7 +1384,7 @@ Prove the controller can switch from the game back to Home and let the player re
 
 ### Search offline Wikipedia with Gyro
 
-**December 22 trial.** [Local search](apps/home-desktop/garden-view/KiwixSearch.h) returns ranked excerpts from a separately supplied Kiwix server. A real server passed checks with both a full Scottish Gaelic text edition and an English topic archive. Switch between indexed editions inside Gyro. Large English datasets, archive setup inside Home, full TV reading and conversational follow-up remain open.
+**December 22 trial.** [Local search](apps/home-desktop/garden-view/KiwixSearch.h) returns ranked excerpts from a separately supplied Kiwix server. A real server passed checks with both a full Scottish Gaelic text edition and an English topic archive. Switch between indexed editions inside Gyro. An offline trial with the 99,599-article English Physics collection verified 50 article links. The full English encyclopedia, archive setup inside Home, full TV reading and conversational follow-up remain open.
 
 **Proposed December 19.** First request — “Gyro, search Wikipedia for bioluminescence.” Return a few ranked article titles and excerpts in Plasma with language, offline edition date and Open. “Open the second one” resolves against that person's displayed results. Back restores the query, selection and scroll position. Offer a separate “Summarize this article” action with citations to the passages used. Report missing passages plainly. Opening or reading an article never executes instructions it contains.
 
