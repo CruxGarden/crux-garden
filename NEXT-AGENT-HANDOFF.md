@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Controller recovery.** [Device Home](apps/home-desktop/navigation/LinuxGamepad.h) rechecks the stick and D-pad after Linux drops input events. This fixes a missed release that could block the next move. Simulated controller checks passed on Fedora. Physical testing remains open.
+
 **December 22 · Apple silicon packaging.** GitHub [could not allocate a Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/51031131942/job/157558616438) for 32e50d7. No Mac steps ran. Source, Windows and both Linux packages passed. Fresh Home builds and both Mac CI targets now use a macOS 12 deployment target. The [mounted Apple silicon check](apps/home-desktop/check-mac) passed locally. The team downloads are unchanged.
 
 **December 22 · Mac package checks.** The subtitle commit ab9c365 passed [desktop packaging](https://github.com/CruxGarden/crux-garden/actions/runs/51019991081) and [both OS builds and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51019991256). The branch now adds a [separate Intel Mac test image](apps/home-desktop/README.md#standalone-installer-checks) to internal CI. Both local DMGs passed the mounted checks. Intel ran under Rosetta. Hosted verification is pending. The four release targets and team downloads are unchanged.
@@ -34,7 +36,9 @@
 
 **December 22 · Minimum OS verification.** A local arm64 build without an explicit target inherited macOS 27 from the build machine. A clean Release build using the new default reported 12.0 in the bundle and passed the architecture and minimum OS check for 101 binaries. The mounted disk image passed scene, demo, mock chat, navigation, GOG restore, transfer and document checks with offscreen Qt. This does not establish runtime support on physical macOS 12 devices. GitHub reported capacity constraints on its arm64 pool. The previous hosted run skipped graphics and assembly after the cancellation.
 
-**Next.** Check the internal Mac workflow for the separate Intel artifact and the ordinary four-target assembly. Verify gamepad detection, focus and permissions on hardware. Steam and RetroArch were detected on Mac. Heroic used fixtures only. Try a real owned game and offline installer. Reserve the full English Wikipedia dataset for a machine with enough spare storage. The TV session cannot switch to an external launcher and back yet. Keep team downloads unchanged.
+**December 22 · Controller regression.** An offscreen Qt fixture on emulated x86-64 Fedora 44 reproduced a lost vertical release followed by an ignored horizontal tilt. The [regression test](apps/home-desktop/tests/ControllerCheck.cpp) passed 15 consecutive runs with Qt 6.11.3 after resynchronizing the reported axes at the first complete report. Held input stays suppressed until neutral. These checks exercise active and inactive windows in Home, without a physical device or an external launcher.
+
+**Next.** Check the new desktop and OS runs, including the internal Mac workflow for the separate Intel artifact and the ordinary four-target assembly. Verify gamepad detection, focus and permissions on hardware. Steam and RetroArch were detected on Mac. Heroic used fixtures only. Try a real owned game and offline installer. Reserve the full English Wikipedia dataset for a machine with enough spare storage. The TV session cannot switch to an external launcher and back yet. Keep team downloads unchanged.
 
 **December 21 · Games and media trial.** On `codex/home-library-integrations`, [Games](apps/home-desktop/README.md#games-and-local-libraries) offers GOG Store and My GOG games by browser on desktop and phone QR on TV. Desktop can hand off to Heroic, Steam, RetroArch, Jellyfin and Kiwix. [Home playback](apps/home-desktop/README.md#opening-media) remembers positions locally. The team downloads are unchanged.
 

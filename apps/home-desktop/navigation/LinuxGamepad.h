@@ -13,6 +13,8 @@
 #include <linux/input.h>
 #include <cmath>
 #include <fcntl.h>
+#include <functional>
+#include <utility>
 #include <unistd.h>
 
 namespace HomePad {
@@ -49,13 +51,28 @@ struct Stick {
     }
 };
 struct Input {
+    using ReadAxis=std::function<input_absinfo(int)>;
+    ReadAxis readAxis;
     Stick stick;
     int horizontal=0, vertical=0;
     bool dropped=false;
+
+    explicit Input(ReadAxis read={}) : readAxis(std::move(read)) { synchronize(); }
+    // evdev reports changes only. After an overrun a missed release can
+    // otherwise leave a stale axis blocking travel in the other direction.
+    void synchronize() {
+        stick={};
+        horizontal=vertical=0;
+        if (!readAxis) return;
+        const auto x=readAxis(ABS_X),y=readAxis(ABS_Y);
+        if (x.maximum>x.minimum && y.maximum>y.minimum) stick.configure(x,y);
+        horizontal=readAxis(ABS_HAT0X).value;
+        vertical=readAxis(ABS_HAT0Y).value;
+    }
     int key(int type, int code, int value) {
         if (type==EV_SYN && code==SYN_DROPPED) { dropped=true; horizontal=vertical=0; }
         if (type==EV_SYN && code==SYN_REPORT) {
-            if (dropped) { dropped=false; stick.armed=false; return 0; }
+            if (dropped) { dropped=false; synchronize(); return 0; }
             return stick.report();
         }
         if (dropped) return 0;
@@ -112,11 +129,11 @@ class Reader final : public QObject {
                 const int fd=::open(QFile::encodeName(path).constData(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
                 if (fd<0) continue;
                 if (!gamepad(fd)) { ::close(fd); continue; }
-                Input input;
-                input_absinfo x{},y{};
-                if (ioctl(fd,EVIOCGABS(ABS_X),&x)==0 && ioctl(fd,EVIOCGABS(ABS_Y),&y)==0 &&
-                    x.maximum>x.minimum && y.maximum>y.minimum)
-                    input.stick.configure(x,y);
+                Input input([fd](int code) {
+                    input_absinfo state{};
+                    if (ioctl(fd,EVIOCGABS(code),&state)<0) return input_absinfo{};
+                    return state;
+                });
                 paths.insert(path);
                 auto *watch=new QSocketNotifier(fd,QSocketNotifier::Read,this);
                 connect(watch,&QObject::destroyed,[fd]{::close(fd);});

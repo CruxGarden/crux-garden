@@ -27,6 +27,26 @@ int main(int argc,char **argv) {
     pad.stick.configure(axis,axis);
     if (tilt(255,127) || tilt(127,127) || tilt(255,127)!=Qt::Key_Right ||
         tilt(127,127) || tilt(127,255)!=Qt::Key_Down) return 6;
+    // The stick was held down before input overflowed. Its release was
+    // lost. The next horizontal tilt produces only an X event.
+    int held=255,hat=0;
+    HomePad::Input recovered([&](int code) {
+        input_absinfo info{};
+        info.maximum=255;
+        info.value=code==ABS_X ? 127 : code==ABS_Y ? held : code==ABS_HAT0X ? hat : 0;
+        return info;
+    });
+    held=127; hat=1;
+    if (recovered.key(EV_SYN,SYN_DROPPED,0) || recovered.key(EV_ABS,ABS_Y,127) ||
+        recovered.key(EV_KEY,BTN_MODE,1) || recovered.key(EV_SYN,SYN_REPORT,0) ||
+        recovered.key(EV_ABS,ABS_HAT0X,1) || recovered.key(EV_ABS,ABS_X,255) ||
+        recovered.key(EV_SYN,SYN_REPORT,0)!=Qt::Key_Right) return 9;
+    // An already held direction is never a fresh navigation command.
+    held=255;
+    if (recovered.key(EV_SYN,SYN_DROPPED,0) || recovered.key(EV_SYN,SYN_REPORT,0) ||
+        recovered.key(EV_SYN,SYN_REPORT,0) || recovered.key(EV_ABS,ABS_Y,127) ||
+        recovered.key(EV_SYN,SYN_REPORT,0) || recovered.key(EV_ABS,ABS_Y,0) ||
+        recovered.key(EV_SYN,SYN_REPORT,0)!=Qt::Key_Up) return 10;
     struct Window : QWindow {
         QList<int> events;
         void keyPressEvent(QKeyEvent *e) override { events.append(e->key()); }

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Controller recovery.** [Device Home](apps/home-desktop/navigation/LinuxGamepad.h) rechecks the stick and D-pad after Linux drops input events. This fixes a missed release that could block the next move. Simulated controller checks passed on Fedora. Physical testing remains open.
+
 **December 22 · Apple silicon packaging.** GitHub [could not allocate a Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/51031131942/job/157558616438) for 32e50d7. No Mac steps ran. Source, Windows and both Linux packages passed. Fresh Home builds and both Mac CI targets now use a macOS 12 deployment target. The [mounted Apple silicon check](apps/home-desktop/check-mac) passed locally. The team downloads are unchanged.
 
 **December 22 · Mac package checks.** The subtitle commit ab9c365 passed [desktop packaging](https://github.com/CruxGarden/crux-garden/actions/runs/51019991081) and [both OS builds and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51019991256). The branch now adds a [separate Intel Mac test image](apps/home-desktop/README.md#standalone-installer-checks) to internal CI. Both local DMGs passed the mounted checks. Intel ran under Rosetta. Hosted verification is pending. The four release targets and team downloads are unchanged.
