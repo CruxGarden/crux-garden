@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Mac package checks.** The subtitle commit ab9c365 passed [desktop packaging](https://github.com/CruxGarden/crux-garden/actions/runs/51019991081) and [both OS builds and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51019991256). The branch now adds a [separate Intel Mac test image](apps/home-desktop/README.md#standalone-installer-checks) to internal CI. Both local DMGs passed the mounted checks. Intel ran under Rosetta. Hosted verification is pending. The four release targets and team downloads are unchanged.
+
 **December 22 · Jellyfin subtitles.** Desktop [Copy for Jellyfin](apps/home-desktop/README.md#games-and-local-libraries) includes SRT and WebVTT tracks only when selected with the matching video. A local server recognized both languages and kept different playback positions for two test profiles. Before this change, the browser fix on 71e7ec3 passed [all desktop packages](https://github.com/CruxGarden/crux-garden/actions/runs/51007943080) and [both OS images and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51007943028). Team downloads remain unchanged.
 
 **December 22 · Installer and browser checks.** A three-file synthetic GOG backup with a part larger than 4 GiB survived source removal and restart. All restored hashes matched. [Desktop CI on 726f754](https://github.com/CruxGarden/crux-garden/actions/runs/50998405435) timed out clicking New Crux before packaging. The [reconnection test](tools/home-runtime/browser.test.cjs) now uses the existing reduced pixel density for browser interaction checks. All eight browser tests passed locally. No production rendering or release changes.

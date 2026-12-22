@@ -160,7 +160,7 @@ FILES_API="$HOME_RUNTIME" node --test apps/home-desktop/garden-view/*.test.cjs
 Mac and Windows packaging uses Python 3.11+ and [pinned Qt sources and notices](../../experiments/home-audit/sources/README.md#packaged-notices-and-sources). Set `CRUX_QT_ARCHIVES` for an offline build.
 
 - **macOS** · Set CMAKE_PREFIX_PATH to the Qt macos directory and add its bin folder to PATH. Use a native Node build. On Apple silicon, specify `-DCMAKE_OSX_ARCHITECTURES=arm64` when configuring if CMake runs under Rosetta. Packaging checks that the UI, Plasma and SQLite support the bundled Node architecture. With ImageMagick and Xcode tools run `apps/home-desktop/package-mac "$out/build" "$out/installer"`. For a local development build copy Crux Garden Home into a scratch directory. The local build is ad hoc signed.
-  - For the separate Intel test DMG use a clean build directory, the universal Qt 6.9.3 SDK and the x64 Node 22.19.0 distribution on PATH. Set `-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0`. Otherwise newer SDKs can produce a valid x86-64 executable requiring a newer OS than the intended computers run. Check the minimum OS in Info.plist and all Mach-O files, then test the installed disk image. Rosetta checks cannot establish graphics performance on an Intel Mac.
+  - For the separate Intel test DMG use a clean build directory, the universal Qt 6.9.3 SDK and the x64 Node 22.19.0 distribution on PATH. Set `-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0`. Otherwise newer SDKs can produce a valid x86-64 executable requiring a newer OS than the intended computers run. Check the minimum OS in Info.plist and all Mach-O files, then test the installed disk image. From the repository root, set `HOME_VERSION` to the value in the build directory’s `VERSION` file and `HOME_CHANNEL` to `internal`. With an empty output directory, run [the mounted checks](check-mac) as `apps/home-desktop/check-mac "$out/installer" "$out/results" x86_64`. Leave port 1234 free for the isolated chat test. Rosetta checks cannot establish graphics performance on an Intel Mac.
 - **Fedora 44** · Install rpm-build, then run `(cd "$out/build" && cpack -G RPM)`. Install the RPM with DNF. The package uses system Qt. Launch Crux Garden Home from the desktop menu or run `crux-home`.
 - **Windows x64** · Use the Linux-generated source kit with MSVC, Ninja, Qt and Inno Setup as shown in the [packaging workflow](../../.github/workflows/home-desktop.yml). The setup targets the current user. It installs the x64 Visual C++ release runtime DLLs [alongside the executable](https://learn.microsoft.com/en-us/cpp/windows/choosing-a-deployment-method). Rebuild and redistribute Home to update these private DLLs. Include them in the dependency review. Verify on Windows with OpenGL 3.3 support before sharing.
 
@@ -170,11 +170,12 @@ These are internal test packages. Public desktop distribution still needs signin
 
 ## Standalone installer checks
 
-The [build workflow](../../.github/workflows/home-desktop.yml) builds a shared source kit and packages four internal targets. Choose the artifact for your machine. GitHub sign-in is required and the files expire after seven days.
+The [build workflow](../../.github/workflows/home-desktop.yml) builds four release targets from a shared source kit. Internal runs also build a separate Intel Mac test image. Choose the artifact for your machine. GitHub sign-in is required and the files expire after seven days.
 
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only, verify the ad hoc signature, architecture and Plasma plugin. |
+| Home-test-macOS-x86_64 | Intel Mac test DMG. Check the macOS 12 minimum across the bundle, then run the mounted app under Rosetta on Apple silicon. Excluded from release assembly and updates. |
 | Home-preview-windows-2025 | Windows x64 setup. Build 0.1.0 and the candidate from the same revision with different executable versions. Install, upgrade, roll back and uninstall. Each install must match its setup version, registry entry and compiled executable hash, then pass the scene check. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |
@@ -185,7 +186,7 @@ The platform artifacts include `payload.txt` for dependency review. It lists fil
 
 Each package archive includes the source commit in `SOURCE` and the installer checksum in `SHA256SUMS`. After extraction, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Fedora. In Windows PowerShell compare `Get-FileHash *.exe` to `Get-Content SHA256SUMS`. The hashes detect corruption. They do not authenticate a public release. Do not disable platform security to install these builds.
 
-The combined Home-release artifact contains the prepared app source, checksums, Home.json and one installer per platform. Each CI run has a distinct 0.1.N version. Missing packages, mismatched revisions, different release channels and altered package bytes stop assembly. Run `python3 -B -m unittest discover -s apps/home-desktop` with Python 3.11 or later for the offline tests.
+The combined Home-release artifact contains the prepared app source, checksums, Home.json and four installers. The Intel Mac test image is available separately on internal runs. Each CI run has a distinct 0.1.N version. Missing packages, mismatched revisions, different release channels and altered package bytes stop assembly. Run `python3 -B -m unittest discover -s apps/home-desktop` with Python 3.11 or later for the offline tests.
 
 ## Installing a published preview
 

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Inspect and run the mounted copy, never a binary from the build tree.
+set -euo pipefail
+installer=$1
+dist=$2
+arch=$3
+case "$HOME_CHANNEL:$arch" in
+  internal:x86_64|internal:arm64|preview:arm64) ;;
+  *) echo "Unsupported Mac package channel or architecture" >&2; exit 1 ;;
+esac
+mount=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/check-home.XXXXXX")
+hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$installer/Crux-Garden-Home.dmg"
+trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
+app="$mount/Crux Garden Home.app"
+bin="$app/Contents/MacOS/Crux Garden Home"
+codesign --verify --deep --strict "$app"
+lipo "$bin" -verify_arch "$arch"
+test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
+if [[ $arch == x86_64 ]]; then
+  python3 -B "$(dirname "$0")/check_mac_target.py" "$app" "$arch" 12.0
+fi
+"$bin" --check-scene
+QT_QUICK_BACKEND=software "$bin" --check-demo
+# A background Cocoa window can display the scene but cannot receive
+# shortcuts. Only ad hoc candidates may load the SDK offscreen test plugin.
+export QT_QUICK_BACKEND=software
+if [[ $HOME_CHANNEL == internal ]]; then
+  export QT_QPA_PLATFORM_PLUGIN_PATH="$CMAKE_PREFIX_PATH/plugins/platforms"
+  export QT_QPA_PLATFORM=offscreen
+  python3 -B "$(dirname "$0")/tests/local-chat.py" "$bin" --lmstudio --review-pages
+  "$bin" --check-home-navigation --check-companions --ai-off --silent
+fi
+"$bin" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
+test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
+(cd "$app" && find Contents -type f | LC_ALL=C sort) > "$dist/payload.txt"
+grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' "$dist/payload.txt"
+grep -qx 'Contents/PlugIns/imageformats/libqsvg.dylib' "$dist/payload.txt"
+if grep -E '/(libffmpegmediaplugin|libavcodec|libavutil|libavformat|libswscale|libswresample)\.' "$dist/payload.txt"; then exit 1; fi
+test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"
+if [[ $HOME_CHANNEL == preview ]]; then spctl --assess --type execute "$app"; fi
+cmp "$app/Contents/Resources/licenses/Qt-Third-Party-Notices.txt" "$installer/qt/Qt-Third-Party-Notices.txt"
+cp -R "$installer/qt" "$dist/"
+cp "$installer/Crux-Garden-Home.dmg" "$dist/Crux-Garden-Home-macOS-$arch.dmg"

@@ -59,6 +59,15 @@ class ReleaseTest(unittest.TestCase):
             expected, name = line.split("  ")
             self.assertEqual(expected, digest(self.out / name))
 
+    def test_separate_intel_test_cannot_enter_the_release(self):
+        trial = self.root / "Home-test-macOS-x86_64"
+        trial.mkdir()
+        (trial / "Crux-Garden-Home-macOS-x86_64.dmg").write_bytes(b"test only")
+        self.build()
+        self.assertFalse(list(self.out.glob("*macOS-x86_64*")))
+        data = json.loads((self.out / "Home.json").read_text())
+        self.assertNotIn("macOS-x86_64", data["packages"])
+
     def test_changed_package(self):
         next(self.mac.glob("*.dmg")).write_bytes(b"changed")
         self.assertRaisesRegex(ValueError, "Checksum", self.build)

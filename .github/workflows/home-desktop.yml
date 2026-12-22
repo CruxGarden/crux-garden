@@ -127,39 +127,8 @@ jobs:
       - name: Check mounted app
         if: runner.os == 'macOS'
         run: |
-          mkdir "$RUNNER_TEMP/check-dmg"
-          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/check-dmg" installer/*.dmg
-          trap 'hdiutil detach "$RUNNER_TEMP/check-dmg"' EXIT
-          app="$RUNNER_TEMP/check-dmg/Crux Garden Home.app"
-          codesign --verify --deep --strict "$app"
-          "$app/Contents/MacOS/Crux Garden Home" --check-scene
-          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-demo
-          # A background Cocoa window can display the scene but cannot receive
-          # Qt window shortcuts. Exercise the packaged app on Cocoa first.
-          # Only ad hoc candidates may load the SDK's offscreen test plugin.
-          if [[ "$HOME_CHANNEL" = internal ]]; then
-            export QT_QPA_PLATFORM_PLUGIN_PATH="$RUNNER_TEMP/Qt/6.9.3/macos/plugins/platforms"
-            export QT_QPA_PLATFORM=offscreen
-            # The hosted Mac has no hardware GL. Use the same software path
-            # for chat interactions as the navigation test below.
-            QT_QUICK_BACKEND=software \
-              python3 -B apps/home-desktop/tests/local-chat.py "$app/Contents/MacOS/Crux Garden Home" --lmstudio --review-pages
-            QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-companions --ai-off --silent
-          fi
-          QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
-          test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
-          (cd "$app" && find Contents -type f | LC_ALL=C sort) > dist/payload.txt
-          grep -qx 'Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib' dist/payload.txt
-          grep -qx 'Contents/PlugIns/imageformats/libqsvg.dylib' dist/payload.txt
-          if grep -E '/(libffmpegmediaplugin|libavcodec|libavutil|libavformat|libswscale|libswresample)\.' dist/payload.txt; then exit 1; fi
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$HOME_VERSION"
-          test -s "$app/Contents/Resources/licenses/LGPL-3.0.txt"
-          if [[ "$HOME_CHANNEL" = preview ]]; then spctl --assess --type execute "$app"; fi
-          arch=$(uname -m)
-          lipo "$app/Contents/MacOS/Crux Garden Home" -verify_arch "$arch"
-          cmp "$app/Contents/Resources/licenses/Qt-Third-Party-Notices.txt" installer/qt/Qt-Third-Party-Notices.txt
-          cp -R installer/qt dist/
-          cp installer/*.dmg "dist/Crux-Garden-Home-macOS-$arch.dmg"
+          export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
+          apps/home-desktop/check-mac installer dist arm64
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
       - name: Windows per-user installer
@@ -243,6 +212,43 @@ jobs:
         with:
           name: Home-preview-${{ matrix.os }}
           path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+      # Intel is a separate test artifact. Do not sign, publish or add it
+      # to Home.json. Reuse the universal Qt SDK and checked source archives.
+      - name: Select Intel Node for the second test image
+        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'internal'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          architecture: x64
+      - name: Exercise the Intel disk image under Rosetta
+        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'internal'
+        run: |
+          export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
+          export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
+          test "$(node -p process.arch)" = x64
+          cmake -S apps/home-desktop -B intel-build -G Ninja -DKIT="$PWD/kit" \
+            -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DHOME_NODE="$(command -v node)"
+          cmake --build intel-build --target crux-home --parallel 3
+          CRUX_QT_ARCHIVES="$PWD/installer/qt" apps/home-desktop/package-mac intel-build intel-installer
+          mkdir intel-dist
+          apps/home-desktop/check-mac intel-installer intel-dist x86_64
+          python3 experiments/home-audit/qt_inventory.py --report intel-dist/payload.txt "$CMAKE_PREFIX_PATH/sbom" > intel-dist/qt-inventory.csv
+          cp intel-build/VERSION intel-dist/
+          cd intel-dist
+          printf '%s\n' "$HOME_CHANNEL" > CHANNEL
+          printf '%s\n' "$GITHUB_SHA" > SOURCE
+          shasum -a 256 *.dmg > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - name: Retain the Intel test separately
+        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'internal'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Home-test-macOS-x86_64
+          path: intel-dist/*
           if-no-files-found: error
           retention-days: 7
 
