@@ -8,7 +8,11 @@ C.Popup {
     signal importHere()
     property string app:"jellyfin"
     readonly property bool jellyfin:app==="jellyfin"
-    readonly property string destination:jellyfin ? "Jellyfin" : "another player"
+    readonly property string destination:destinations[app]
+    readonly property var destinations:({jellyfin:"Jellyfin", player:"Other player", kiwix:"Kiwix", retroarch:"RetroArch"})
+    readonly property string instructions:app==="kiwix" ? "Open a ZIM file from Archives in Kiwix. For search in Gyro, load the edition in Kiwix Serve." :
+        app==="retroarch" ? "In RetroArch, choose Load Content and open a game in Games with a compatible core." :
+        "Add the shared folders as libraries in Jellyfin. New imports appear on the next scan."
     required property var owner
     readonly property var theme:owner.theme
     property string version:""
@@ -78,21 +82,25 @@ C.Popup {
     }
     component Choice:C.Button {
         id:item
+        property string service:""
         implicitHeight:44
         background:ControlFrost {
             bright:false; mood:panel.owner.host.finishColors
             pressed:item.down; keyboard:item.visualFocus; hovered:item.hovered
             chosen:item.highlighted; resting:true
         }
-        contentItem:CopyText {
+        contentItem:ServiceLabel {
+            service:item.service
+            font.family:panel.theme.family; font.pixelSize:16
             horizontalAlignment:Text.AlignHCenter
             verticalAlignment:Text.AlignVCenter
             text:item.text; color:item.background.ink
             fontSizeMode:Text.HorizontalFit; minimumPixelSize:12
         }
         onActiveFocusChanged:if (activeFocus && panel.opened) {
-            if (y<view.contentY) view.contentY=y
-            if (y+height>view.contentY+view.height) view.contentY=y+height-view.height
+            const top=mapToItem(body,0,0).y
+            if (top<view.contentY) view.contentY=top
+            if (top+height>view.contentY+view.height) view.contentY=top+height-view.height
         }
         Keys.onReturnPressed:e=>{if (!e.isAutoRepeat) click()}
     }
@@ -111,18 +119,18 @@ C.Popup {
                 color:panel.theme.ink
                 text:"Library access"
             }
-            Row {
-                width:parent.width; spacing:8
-                Choice {
-                    width:(body.width-parent.spacing)/2
-                    text:"Jellyfin"; highlighted:panel.jellyfin
-                    onClicked:if (!highlighted) panel.selectApp("jellyfin")
-                }
-                Choice {
-                    objectName:"otherPlayer"
-                    width:(body.width-parent.spacing)/2
-                    text:"Other player"; highlighted:!panel.jellyfin
-                    onClicked:if (!highlighted) panel.selectApp("player")
+            Grid {
+                width:parent.width; spacing:8; columns:2
+                Repeater {
+                    model:["jellyfin","player","kiwix","retroarch"]
+                    delegate:Choice {
+                        required property string modelData
+                        objectName:modelData==="player" ? "otherPlayer" : "library_"+modelData
+                        width:(body.width-parent.spacing)/2
+                        service:modelData==="player" ? "" : modelData
+                        text:panel.destinations[modelData]; highlighted:panel.app===modelData
+                        onClicked:if (!highlighted) panel.selectApp(modelData)
+                    }
                 }
             }
             CopyText {
@@ -131,28 +139,32 @@ C.Popup {
                     panel.owner.busy ? "Checking library access…" :
                     panel.active ? (panel.status?.title ? panel.status?.folders.join(" and ")+" from “"+panel.status?.title+"”" :
                         "The shared folder is unavailable.") :
-                    "Share existing and future media in “"+panel.title+"” and its subfolders. The library is read-only. No second collection is stored.")
+                    "Share matching files now and in the future in “"+panel.title+"” and its subfolders. The library is read-only. No second collection is stored.")
             }
             CopyText {
                 width:parent.width; visible:panel.ready
                 color:panel.theme.secondary
-                text:!panel.active ? "Anyone with the private address on this computer can read these files." :
-                    !panel.jellyfin && panel.status?.url ? "Connect a WebDAV player on this computer with the private address. Keep Home open during playback." :
+                text:!panel.active ? (panel.app==="kiwix" ? "Single-file ZIM archives. " :
+                        panel.app==="retroarch" ? "Uncompressed NES, Game Boy and Game Boy Color files. " :
+                        panel.selected.includes("Subtitles") ? "Matching SRT and WebVTT subtitles only. " : "") +
+                        "Anyone with the private address on this computer can read these files." :
+                    panel.app==="player" && panel.status?.url ? "Connect a WebDAV player on this computer with the private address. Keep Home open during playback." :
                     panel.status?.mountFailed ? "Couldn’t mount the folder. Retry or use the private WebDAV address below." :
-                    panel.status?.path ? "Add the shared subfolders below as libraries in Jellyfin. Keep Home open. New imports appear on the next scan." :
+                    panel.status?.path ? panel.instructions+" Keep Home open." :
                     !panel.status?.url ? "Restore the folder or stop sharing and connect again." :
-                    panel.status?.canMount ? "Mount this folder, then add it in Jellyfin. Home will remount it at startup." :
-                    "Mount the private WebDAV address on this computer. Add its subfolders to Jellyfin and enable regular scans. Keep Home open."
+                    panel.status?.canMount ? "Mount this folder for "+panel.destination+". Home will remount it at startup." :
+                    "Mount the private WebDAV address on this computer. "+panel.instructions+" Keep Home open."
             }
             Repeater {
                 model:panel.ready && !panel.active ? panel.status?.available : []
                 delegate:Choice {
                     required property string modelData
                     objectName:"share"+modelData
+                    visible:modelData!=="Subtitles" || panel.selected.includes("Videos")
                     width:body.width
                     highlighted:panel.selected.includes(modelData)
                     text:(highlighted ? "✓  " : "")+modelData
-                    onClicked:panel.selected=highlighted ? panel.selected.filter(f=>f!==modelData) : panel.selected.concat([modelData])
+                    onClicked:panel.selected=highlighted ? panel.selected.filter(f=>f!==modelData && !(modelData==="Videos" && f==="Subtitles")) : panel.selected.concat([modelData])
                 }
             }
             Choice {

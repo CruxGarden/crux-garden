@@ -11,6 +11,8 @@ C.Popup {
     readonly property var choices: host.gardenNavPartners[role] || []
     readonly property string client: choices[current] || ""
     readonly property bool games: role==="games"
+    readonly property bool steam: client==="steam"
+    readonly property bool hasLibrary: steam || client==="heroic"
     readonly property bool store: client==="gog" || client==="gogLibrary"
     readonly property bool narrow: availableWidth<550
     readonly property var labels: ({
@@ -23,8 +25,8 @@ C.Popup {
             ? "View your library on your phone. Back up one installer and all its parts from a folder on a connected drive."
             : "Download an offline installer from GOG. To back it up, choose a folder containing only that installer and all its parts.",
         heroic:"Sign in to GOG in Heroic. Show your local game list here to play or start installation in Heroic.",
-        steam:"Open the Steam client to browse your library and play installed games.",
-        retroarch:"Use RetroArch to choose a core and load your own games.",
+        steam:"Show games installed in your default Steam library. For other drives, open Steam.",
+        retroarch:"In Files, open a folder and choose More actions → Library access → RetroArch. In RetroArch, use Load Content to open a game from that folder.",
         jellyfin:"In Files, open a folder and choose More actions → Library access to share current and future media.",
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
@@ -57,7 +59,7 @@ C.Popup {
     Connections {
         target:appHandoff
         function onLibraryReady(games) {
-            if (!panel.opened || panel.client!=="heroic") return
+            if (!panel.opened || !panel.hasLibrary) return
             panel.gameIndex=0
             panel.titles=games
             panel.checkedGames=true
@@ -244,10 +246,14 @@ C.Popup {
                         Choice {
                             id:action; objectName:"companionOpen"
                             visible:!television; width:parent.width; centered:true; chosen:true
-                            text:panel.retry ? "Try again" : panel.status==="checking" ? "Checking…" :
+                            text:panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :
                                 panel.store || !panel.games ? "Open in browser" : "Open "+panel.labels[panel.client]
                             enabled:panel.status!=="checking" && panel.opened
-                            onClicked:if (panel.retry) appHandoff.select(panel.role,panel.client); else appHandoff.openSelected()
+                            onClicked:{
+                                if (panel.status==="changed") appHandoff.loadGames()
+                                else if (panel.retry) { panel.forgetGames(); appHandoff.select(panel.role,panel.client) }
+                                else appHandoff.openSelected()
+                            }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.down:website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
@@ -262,19 +268,20 @@ C.Popup {
                             KeyNavigation.up:action.visible ? action : options.itemAt(panel.current)
                         }
                         Choice {
-                            id:scan; objectName:"scanHeroic"
-                            visible:panel.client==="heroic" && !panel.retry
+                            id:scan; objectName:panel.steam ? "scanSteam" : "scanHeroic"
+                            visible:panel.hasLibrary && !panel.retry && !television
                             enabled:panel.opened && panel.status!=="checking"
                             width:parent.width; centered:true
-                            text:panel.checkedGames ? "Refresh games" : "Show my GOG games"
+                            text:panel.checkedGames ? "Refresh games" : panel.steam ? "Show installed games" : "Show my GOG games"
                             onClicked:appHandoff.loadGames()
                             KeyNavigation.left:options.itemAt(panel.current)
                             KeyNavigation.up:action
                             KeyNavigation.down:search.visible ? search : null
                         }
                         C.TextField {
-                            id:search; objectName:"heroicFilter"
+                            id:search; objectName:panel.steam ? "steamFilter" : "heroicFilter"
                             visible:panel.checkedGames && panel.titles.length>0
+                            enabled:panel.status!=="checking"
                             width:parent.width; height:43; leftPadding:14; rightPadding:14
                             font.family:outfitFamily; font.pixelSize:16
                             placeholderText:"Find a game"
@@ -293,15 +300,19 @@ C.Popup {
                             id:empty
                             visible:panel.checkedGames
                             width:parent.width
-                            text:panel.selectedGame ? panel.selectedGame.title+"  ·  "+(panel.gameIndex+1)+" of "+panel.library.length :
-                                panel.titles.length ? "No matching games." : "No local games found. Refresh your GOG library in Heroic, then try again."
+                            text:panel.selectedGame ? panel.selectedGame.title+
+                                (panel.steam ? "  ·  App "+panel.selectedGame.id : "")+
+                                "  ·  "+(panel.gameIndex+1)+" of "+panel.library.length :
+                                panel.titles.length ? "No matching games." :
+                                panel.steam ? "No complete installations found. Check your library in Steam." :
+                                "No local games found. Refresh your GOG library in Heroic, then try again."
                         }
                         Choice {
-                            id:playGame; objectName:"heroicPlay"
+                            id:playGame; objectName:panel.steam ? "steamPlay" : "heroicPlay"
                             visible:!!panel.selectedGame
                             enabled:panel.opened && !panel.retry && panel.status!=="checking" && panel.status!=="changed"
                             width:parent.width; centered:true; chosen:true
-                            text:panel.selectedGame?.installed ? "Play in Heroic" : "Install in Heroic"
+                            text:panel.steam ? "Play in Steam" : panel.selectedGame?.installed ? "Play in Heroic" : "Install in Heroic"
                             onClicked:if (panel.selectedGame) appHandoff.loadGames(panel.selectedGame)
                             KeyNavigation.up:search
                             KeyNavigation.down:previousGame.visible ? previousGame : null
@@ -310,6 +321,7 @@ C.Popup {
                         Row {
                             spacing:8
                             visible:panel.library.length>1
+                            enabled:panel.status!=="checking"
                             width:parent.width
                             Choice {
                                 id:previousGame

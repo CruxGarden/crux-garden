@@ -18,6 +18,7 @@ class AppHandoff final : public QObject {
     GardenNavigation *navigation;
     bool isolated;
     QString role, client, state;
+    QVariantList offered;
     quint64 generation = 0;
 
     bool allowed() const {
@@ -36,12 +37,14 @@ public:
     QString status() const { return state; }
     Q_INVOKABLE void clear() {
         ++generation;
+        offered.clear();
         role.clear();
         client.clear();
         update({});
     }
     Q_INVOKABLE void select(const QString &app,const QString &id) {
         ++generation;
+        offered.clear();
         role=app;
         client=id;
         if (!allowed()) return update("unavailable");
@@ -60,7 +63,9 @@ public:
     }
     Q_INVOKABLE void loadGames(const QVariantMap &selection={}) {
 #ifndef HOME_DEVICE
-        if (isolated || state=="checking" || !allowed() || role!="games" || client!="heroic") return;
+        if (isolated || state=="checking" || !allowed() || role!="games" ||
+            (client!="heroic" && client!="steam")) return;
+        if (!selection.isEmpty() && !offered.contains(selection)) return update("changed");
         const auto launcher=GameClients::Detail::find(client);
         if (launcher.isEmpty()) return update("missing");
         update("checking");
@@ -71,6 +76,7 @@ public:
             if (!allowed() || GameClients::Detail::find(client)!=launcher) return update("unavailable");
             const auto games=watch->result();
             if (selection.isEmpty()) {
+                offered=games;
                 update("ready");
                 emit libraryReady(games);
                 return;
@@ -81,9 +87,9 @@ public:
         });
         QPromise<QVariantList> result;
         watch->setFuture(result.future());
-        QThreadPool::globalInstance()->start([promise=std::move(result),launcher]() mutable {
+        QThreadPool::globalInstance()->start([promise=std::move(result),launcher,steam=client=="steam"]() mutable {
             promise.start();
-            promise.addResult(HeroicLibrary::games(launcher));
+            promise.addResult(steam ? SteamLibrary::games(launcher) : HeroicLibrary::games(launcher));
             promise.finish();
         });
 #endif

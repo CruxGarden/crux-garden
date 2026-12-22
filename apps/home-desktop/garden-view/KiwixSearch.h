@@ -1,5 +1,6 @@
 #pragma once
 
+#include "KiwixText.h"
 #include <QDate>
 #include <QDesktopServices>
 #include <QNetworkAccessManager>
@@ -148,6 +149,8 @@ class KiwixSearch final : public QObject {
     Q_PROPERTY(QString edition READ edition NOTIFY changed)
     Q_PROPERTY(QVariantList choices READ choices NOTIFY choicesChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
+    Q_PROPERTY(int reading READ reading NOTIFY changed)
+    Q_PROPERTY(QVariantList paragraphs READ paragraphs NOTIFY textChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canOpen READ canOpen CONSTANT)
     std::function<bool()> allowed;
@@ -181,6 +184,8 @@ class KiwixSearch final : public QObject {
     }
     QList<Wikipedia::Hit> hits;
     QString message;
+    int selected=-1;
+    QVariantList textRows;
     int port=8080;
     quint64 generation=0;
     friend struct KiwixCheck;
@@ -192,7 +197,7 @@ class KiwixSearch final : public QObject {
         return url;
     }
     void finish(const QString &text) { message=text; emit changed(); }
-    void get(const QUrl &url,std::function<void(const QByteArray &)> accept) {
+    void get(const QUrl &url,std::function<void(const QByteArray &)> accept,bool article=false) {
         if (!allowed()) { clear(); finish("Reconnect to Home to search."); return; }
         QNetworkRequest req(url);
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
@@ -202,13 +207,13 @@ class KiwixSearch final : public QObject {
         req.setRawHeader("Accept-Encoding","identity");
         auto *reply=network.get(req);
         current=reply;
-        constexpr qint64 limit=128*1024;
+        const qint64 limit=article ? 2*1024*1024 : 128*1024;
         reply->setReadBufferSize(limit+1);
-        connect(reply,&QNetworkReply::readyRead,reply,[reply] {
+        connect(reply,&QNetworkReply::readyRead,reply,[reply,limit] {
             if (reply->bytesAvailable()>limit) reply->abort();
         });
         QTimer::singleShot(5000,reply,[reply]{ if (!reply->isFinished()) reply->abort(); });
-        connect(reply,&QNetworkReply::finished,this,[this,reply,accept=std::move(accept),rev=generation] {
+        connect(reply,&QNetworkReply::finished,this,[this,reply,limit,article,accept=std::move(accept),rev=generation] {
             reply->deleteLater();
             if (generation!=rev) return;
             current.clear();
@@ -216,8 +221,17 @@ class KiwixSearch final : public QObject {
             if (reply->error()!=QNetworkReply::NoError ||
                 reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 ||
                 reply->bytesAvailable()>limit) {
-                finish("Check Kiwix Serve on this computer, port 8080, and try again.");
+                finish(article ? "This article is unavailable or exceeds 2 MiB." :
+                    "Check Kiwix Serve on this computer, port 8080, and try again.");
                 return;
+            }
+            if (article) {
+                const auto mime=reply->rawHeader("Content-Type").split(';').first().trimmed().toLower();
+                const auto tag=reply->rawHeader("ETag");
+                if (mime!="text/html" || (!tag.isEmpty() && !tag.startsWith("\""+book.id.toUtf8()+"/"))) {
+                    finish("The article or edition changed. Search again.");
+                    return;
+                }
             }
             accept(reply->read(limit));
         });
@@ -246,6 +260,8 @@ public:
     QString notice() const { return message; }
     QString edition() const { return book.label; }
     bool busy() const { return current; }
+    int reading() const { return selected; }
+    QVariantList paragraphs() const { return textRows; }
     bool canOpen() const {
 #ifdef HOME_DEVICE
         return false;
@@ -271,10 +287,17 @@ public:
         updateCatalog({});
         edit();
     }
-    Q_INVOKABLE void edit() {
+    Q_INVOKABLE void closeArticle() {
+        selected=-1;
+        textRows.clear();
+        emit textChanged();
         ++generation;
         if (current) current->abort();
         current.clear();
+        finish({});
+    }
+    Q_INVOKABLE void edit() {
+        closeArticle();
         if (!hits.isEmpty()) {
             hits.clear();
             emit resultsChanged();
@@ -309,6 +332,23 @@ public:
             });
         });
     }
+    Q_INVOKABLE void readArticle(int index) {
+        if (busy() || selected>=0 || index<0 || index>=hits.size()) return;
+        selected=index;
+        message.clear();
+        get(catalog(),[this,index](const QByteArray &body) {
+            if (!refresh(body)) return;
+            // Only the selected result can supply an entry path. Request
+            // original ZIM bytes without the browser's injected navigation.
+            const auto archive=book.path.mid(QStringLiteral("/content/").size());
+            const auto entry=hits[index].path.mid(book.path.size());
+            get(local("/raw/"+archive+"/content"+entry),[this](const QByteArray &bytes) {
+                textRows=Wikipedia::prose(bytes);
+                emit textChanged();
+                finish(textRows.isEmpty() ? "No readable paragraphs in this article." : QString{});
+            },true);
+        });
+    }
     Q_INVOKABLE void openArticle(int index) {
 #ifndef HOME_DEVICE
         if (busy() || index<0 || index>=hits.size()) return;
@@ -322,6 +362,7 @@ public:
 #endif
     }
 signals:
+    void textChanged();
     void resultsChanged();
     void choicesChanged();
     void changed();

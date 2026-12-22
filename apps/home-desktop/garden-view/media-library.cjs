@@ -3,6 +3,7 @@ const { extname } = require('node:path');
 const { applications, candidate, mediaType } = require('./media-types.cjs');
 const { originals } = require('./library-search.cjs');
 const { listen } = require('./library-dav.cjs');
+const captions = require('./library-subtitles.cjs');
 
 function check(ok) {
   if (!ok) throw Error('Unavailable library.');
@@ -43,7 +44,9 @@ async function mediaLibrary({
   check(types && /^[a-z]+$/.test(app));
   const table = 'temp.library_' + app;
   const groups = Object.keys(types);
-  const canMount = process.platform === 'darwin' && app === 'jellyfin';
+  const canMount =
+    process.platform === 'darwin' &&
+    ['jellyfin', 'kiwix', 'retroarch'].includes(app);
   let grant, listener, rendered, building, mount, mounting;
   async function connect() {
     if (mounting) return mounting;
@@ -54,6 +57,7 @@ async function mediaLibrary({
       const next = await require('./library-mount.cjs').mountLibrary(
         directory,
         active.url,
+        app,
       );
       if (listener === active) mount = next;
       else await next.stop();
@@ -65,6 +69,16 @@ async function mediaLibrary({
       mounting = undefined;
     }
   }
+  const permitted = (folders) =>
+    !folders.includes('Subtitles') ||
+    (app === 'jellyfin' && folders.includes('Videos'));
+  function start(g) {
+    // Subtitles are a permission, never a mount point.
+    return listen(
+      { ...g, folders: g.folders.filter((f) => f !== 'Subtitles') },
+      () => view(g),
+    );
+  }
   function valid(g) {
     return (
       g?.profile === profile &&
@@ -73,6 +87,7 @@ async function mediaLibrary({
       Array.isArray(g.folders) &&
       g.folders.length > 0 &&
       g.folders.every((f) => groups.includes(f)) &&
+      permitted(g.folders) &&
       /^[a-f0-9]{64}$/.test(g.token) &&
       Number.isInteger(g.port) &&
       g.port >= 1024 &&
@@ -103,6 +118,63 @@ async function mediaLibrary({
     check(entry);
     return entry;
   }
+  // Pair after every video has been indexed, including when the sidecar
+  // was imported first or the matching video falls on another page.
+  async function pairTracks(g, schedule) {
+    let after = 0;
+    for (;;) {
+      const count = await schedule(async () => {
+        const rows = await db.all(
+          'SELECT seq,id,title,parent FROM temp.library_caption_candidates WHERE seq>? ORDER BY seq LIMIT 16',
+          [after],
+        );
+        for (const row of rows) {
+          after = row.seq;
+          const options = captions.matches(row.title);
+          const videos = await db.all(
+            'SELECT id,stem,name FROM ' +
+              table +
+              " WHERE parent=? AND stem IN (SELECT value FROM json_each(?)) AND folder='Videos' AND video IS NULL LIMIT 2",
+            [row.parent, options.map((o) => o.stem)],
+          );
+          if (videos.length !== 1) continue;
+          const [video] = videos;
+          const { suffix, mime } = options.find((o) => o.stem === video.stem);
+          const entry = await original(row.id).catch(() => null);
+          if (!(await captions.verified(entry, mime, store).catch(() => false)))
+            continue;
+          const name =
+            video.name.slice(0, -extname(video.name).length) + suffix;
+          const tag = createHash('sha256')
+            .update(row.id + entry.fingerprint)
+            .digest('hex')
+            .slice(0, 16);
+          // Two identically named tracks are ambiguous. Hide both.
+          await db.run(
+            'INSERT INTO ' +
+              table +
+              " (folder,name,id,mime,size,time,tag,video,parent) VALUES ('Videos',?,?,?,?,?,?,?,?)" +
+              ' ON CONFLICT(folder,name) DO UPDATE SET id=NULL',
+            [
+              name,
+              row.id,
+              mime,
+              entry.size,
+              g.created,
+              tag,
+              video.id,
+              row.parent,
+            ],
+          );
+        }
+        return rows.length;
+      });
+      if (count < 16) break;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await schedule(() => db.run('DROP TABLE temp.library_caption_candidates'));
+  }
+
   // Build only a name index, never a second media tree. Yield the single
   // owner queue between pages and abandon the index if a writer commits.
   async function index(g, version, schedule) {
@@ -110,21 +182,31 @@ async function mediaLibrary({
     if (building?.version === version && building.grant === g)
       return building.promise;
     async function build() {
+      const tracks = g.folders.includes('Subtitles');
       await schedule(async () => {
         check(await folder(g.root));
         await db.run('DROP TABLE IF EXISTS ' + table);
         await db.run(
           'CREATE TABLE ' +
             table +
-            '(folder TEXT,name TEXT,id TEXT,mime TEXT,size INTEGER,time INTEGER,tag TEXT,PRIMARY KEY(folder,name)) WITHOUT ROWID',
+            '(folder TEXT,name TEXT,id TEXT,mime TEXT,size INTEGER,time INTEGER,tag TEXT,parent TEXT,stem TEXT,video TEXT,PRIMARY KEY(folder,name)) WITHOUT ROWID',
         );
+        if (tracks) {
+          await db.run(
+            'CREATE INDEX temp.library_video_pairs ON library_jellyfin(parent,stem)',
+          );
+          await db.run('DROP TABLE IF EXISTS temp.library_caption_candidates');
+          await db.run(
+            'CREATE TABLE temp.library_caption_candidates(seq INTEGER PRIMARY KEY,id TEXT,title TEXT,parent TEXT)',
+          );
+        }
       });
       let after = 0;
       while (true) {
         const count = await schedule(async () => {
           const atlas = await projection();
           const batch = await db.all(
-            'SELECT seq,id,title FROM atlas_nodes WHERE ' +
+            'SELECT seq,id,title,parent FROM atlas_nodes WHERE ' +
               originals +
               ' AND seq>? ORDER BY seq LIMIT 128',
             [after],
@@ -134,7 +216,10 @@ async function mediaLibrary({
           const candidates = new Map();
           for (const row of batch) {
             const mime = candidate(row.title);
-            const group = g.folders.find((f) => types[f].includes(mime));
+            const group =
+              tracks && /[.](srt|vtt)$/i.test(row.title)
+                ? 'Subtitles'
+                : g.folders.find((f) => types[f].includes(mime));
             if (group && shell.capabilities(row.id, false).modifiable)
               candidates.set(row.id, { ...row, mime, group });
           }
@@ -147,7 +232,8 @@ async function mediaLibrary({
             "SELECT id,json_extract(meta,'$.files') AS info,updated FROM cruxes WHERE id IN (SELECT value FROM json_each(?)) AND deleted IS NULL",
             [allowed.map((r) => r.member)],
           );
-          const items = [];
+          const items = [],
+            queued = [];
           for (const source of sources) {
             const row = candidates.get(source.id);
             const { mime, group } = row;
@@ -158,6 +244,11 @@ async function mediaLibrary({
               meta.size < 12
             )
               continue;
+            if (group === 'Subtitles') {
+              if (meta.size <= captions.limit)
+                queued.push([row.seq, row.id, row.title, row.parent]);
+              continue;
+            }
             // Older Cruxes have no recorded type. Inspect their actual bytes.
             if (meta.mimeType === undefined) {
               const entry = await original(row.id);
@@ -184,13 +275,21 @@ async function mediaLibrary({
               meta.size,
               Date.parse(source.updated) || g.created,
               tag,
+              tracks && group === 'Videos' ? row.parent : null,
+              tracks && group === 'Videos' ? captions.stem(row.title) : null,
+              null,
             ]);
           }
+          if (queued.length)
+            await db.run(
+              'INSERT INTO temp.library_caption_candidates SELECT value->>0,value->>1,value->>2,value->>3 FROM json_each(?)',
+              [queued],
+            );
           if (items.length)
             await db.run(
               'INSERT INTO ' +
                 table +
-                ' SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6 FROM json_each(?)',
+                ' SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9 FROM json_each(?)',
               [items],
             );
           return batch.length;
@@ -198,6 +297,7 @@ async function mediaLibrary({
         if (count < 128) break;
         await new Promise((resolve) => setImmediate(resolve));
       }
+      if (tracks) await pairTracks(g, schedule);
       rendered = version;
     }
     const work = (building = { grant: g, version, promise: build() });
@@ -229,7 +329,7 @@ async function mediaLibrary({
             db.all(
               'SELECT name,mime,size,time,tag FROM ' +
                 table +
-                ' WHERE folder=? AND name>? ORDER BY name LIMIT 128',
+                ' WHERE folder=? AND id IS NOT NULL AND name>? ORDER BY name LIMIT 128',
               [group, after],
             ),
           );
@@ -245,7 +345,7 @@ async function mediaLibrary({
             'SELECT * FROM ' + table + ' WHERE folder=? AND name=?',
             [group, name],
           );
-          if (!row) return;
+          if (!row?.id) return;
           const atlas = await projection();
           if (
             !(await folder(g.root)) ||
@@ -253,6 +353,17 @@ async function mediaLibrary({
           )
             return;
           const entry = await original(row.id);
+          if (row.video) {
+            if (
+              !g.folders.includes('Subtitles') ||
+              entry.size !== row.size ||
+              !(await atlas.visibleWithin(row.video, g.root))
+            )
+              return;
+            const data = await captions.verified(entry, row.mime, store);
+            if (data) return { ...row, entry, data };
+            return;
+          }
           if (
             entry.size !== row.size ||
             (await mediaType(
@@ -268,6 +379,11 @@ async function mediaLibrary({
         });
       },
       async *stream(item, start, end) {
+        if (item.video) {
+          current();
+          yield item.data.subarray(start, end + 1);
+          return;
+        }
         let seen = version;
         for await (const bytes of store.mediaRange(item.entry, start, end)) {
           check(grant === g);
@@ -293,7 +409,7 @@ async function mediaLibrary({
     const saved = JSON.parse(settings[key] || 'null');
     if (valid(saved)) {
       grant = saved;
-      listener = await listen(saved, () => view(saved));
+      listener = await start(saved);
       if (saved.mount && canMount) void connect().catch(() => {});
     }
   } catch {
@@ -321,6 +437,8 @@ async function mediaLibrary({
       if (value.action === 'revoke') {
         await db.removeSetting(key);
         await stop(false);
+        if (app === 'jellyfin')
+          await db.run('DROP TABLE IF EXISTS temp.library_caption_candidates');
         await db.run('DROP TABLE IF EXISTS ' + table);
       } else if (value.action === 'share') {
         const folders = groups.filter((f) => value.folders?.includes(f));
@@ -329,6 +447,7 @@ async function mediaLibrary({
             Array.isArray(value.folders) &&
             folders.length &&
             folders.length === value.folders.length &&
+            permitted(folders) &&
             value.consent === 'current-and-future' &&
             (await folder(id)),
         );
@@ -339,7 +458,7 @@ async function mediaLibrary({
           created: Date.now(),
           token: randomBytes(32).toString('hex'),
         };
-        const next = await listen(g, () => view(g));
+        const next = await start(g);
         g.port = next.port;
         try {
           await db.putSetting(key, JSON.stringify(g));

@@ -104,7 +104,20 @@ async function connect(box) {
       console.log('Tracks after scan', n);
       return tracks;
     },
-    video: async () => (await items('Video', 1))[0],
+    video: async () => {
+      const video = (await items('Video', 1))[0];
+      await eventually(async () => {
+        const { Items } = await request(
+          'Items?Recursive=true&Ids=' + video.Id + '&Fields=MediaStreams',
+        );
+        const tracks = Items[0]?.MediaStreams?.filter(
+          (s) => s.Type === 'Subtitle' && s.IsExternal,
+        );
+        return tracks?.length === 2;
+      });
+      console.log('Jellyfin detected both external subtitle tracks.');
+      return video;
+    },
     stream: (kind, item) =>
       request(kind + '/' + item.Id + '/stream?static=true', undefined, true),
   };
@@ -172,11 +185,26 @@ async function main() {
     await start();
     const audio = await add('Leaves & waves.wav');
     const video = await add('Reflection.mp4', true);
+    const tracks = {
+      'Reflection.en.srt':
+        '1\n00:00:01,000 --> 00:00:03,000\nA quiet stream.\n',
+      'Reflection.fr.vtt':
+        'WEBVTT\n\n00:01.000 --> 00:03.000\nUn ruisseau paisible.\n',
+    };
+    const urls = [];
+    for (const [name, text] of Object.entries(tracks)) {
+      const path = join(dir, name);
+      await fs.writeFile(path, text);
+      urls.push(pathToFileURL(path).href);
+    }
+    await send('inspect', { urls, folder: false });
+    await send('migrate');
+    for (const url of urls) await fs.unlink(new URL(url));
     const app = 'jellyfin';
     await send('mediaLibrary', {
       app,
       action: 'share',
-      folders: ['Music', 'Videos'],
+      folders: ['Music', 'Videos', 'Subtitles'],
       consent: 'current-and-future',
     });
     mount = (await send('mediaLibrary', { app, action: 'mount' })).path;
@@ -188,6 +216,18 @@ async function main() {
       async () =>
         (await send('mediaLibrary', { app, action: 'status' })).path === mount,
     );
+    const mountedVideos = join(mount, 'Videos');
+    const mountedNames = await fs.readdir(mountedVideos);
+    const stem = mountedNames.find((f) => f.endsWith('.mp4')).slice(0, -4);
+    for (const [name, text] of Object.entries(tracks)) {
+      assert.equal(
+        await fs.readFile(
+          join(mountedVideos, stem + name.slice('Reflection'.length)),
+          'utf8',
+        ),
+        text,
+      );
+    }
     box = (
       await exec('docker', [
         'run',
@@ -243,9 +283,9 @@ async function main() {
       method: 'PROPFIND',
       headers: { Depth: '1' },
     });
-    const path = (await files.text()).match(
-      /<D:href>([^<]+[.]mp4)<[/]D:href>/,
-    )?.[1];
+    const listing = await files.text();
+    assert.doesNotMatch(listing, /[.](srt|vtt)</i);
+    const path = listing.match(/<D:href>([^<]+[.]mp4)<[/]D:href>/)?.[1];
     assert.ok(path);
     const stream = new URL(path, second.url);
     assert.ok(stream.href.startsWith(second.url));

@@ -366,7 +366,9 @@ To check recovery offline, configure a separate disposable Release build with th
 
 ### Manage Files through Gyro
 
-Connect a model and enable **Search and drafts** in Files for changes. Try these requests one at a time.
+Connect a model. In **Files → More actions → Gyro in Files**, choose **Search and drafts** to allow changes. With a local model, ask “What can you do with my files?” Home answers from the current permission and saves the answer with the conversation. Local chat gets the current capabilities, with no file list, titles or file contents added to the prompt. Search matches titles. Opening a match shows you the item without sending it to the model.
+
+Try these requests one at a time.
 
 - “Open Atlas”, “Open Migrate” or “Show Pond in Atlas”. A named jump opens a private view.
 - “New folder Pond”, “New note Iris: Look for the first flowers.” or “Edit note Iris: Two flowers opened.”
@@ -495,22 +497,28 @@ This is branch work. The current team downloads predate these controls.
 
 **Use your Heroic library on desktop.** Refresh your GOG library in Heroic, then open **Games → Heroic → Show my GOG games**. Find a title and choose **Install in Heroic** or **Play in Heroic**. Heroic handles the request. The list comes from Heroic's local cache and can be out of date. Installed games and installer backups are independent.
 
+**Play an installed Steam game on desktop.** Choose **Games → Steam → Show installed games**. Search for a title, choose it and press **Play in Steam**. Home checks the installation again before handing the numeric ID to Steam. This list covers complete installations in the default Steam library and can include utilities. Open Steam for additional drives or downloads.
+
 **Make a separate copy only when needed.** For ongoing access use [live media libraries](#live-media-libraries). In Files, select original audio or video files and choose **Copy for Jellyfin**. You can copy up to 128 files at once, including subtitles. Pick a destination with room for a second copy. Add the new Music and Videos subfolders to Jellyfin as Music and Home Videos and Photos, respectively. Check server read permissions, who can see each library and whether metadata lookups are enabled. Only the selected files are copied. Future imports, edits and deletions do not carry over.
 
 **Include subtitles.** Select the video and the subtitle files together in the same folder. For `Glade.mp4`, examples include `Glade.srt`, `Glade.eng.srt` and `Glade.fr.forced.vtt`. Use UTF-8 SRT or WebVTT up to 4 MiB per track. A language code of two or three letters and a forced or SDH label are optional. If two videos could match, copy each video with its tracks separately. Selecting a video alone leaves its separate subtitles behind.
 
-**Look up an article offline.** Start Kiwix Serve locally with an indexed Wikipedia archive, for example `kiwix-serve -i 127.0.0.1 -p 8080 --blockexternal path/to/wikipedia.zim`. In Gyro choose **Wikipedia** or enter “Gyro, search Wikipedia for bioluminescence.” Search works with AI off. The query goes to the local service and results stay outside the conversation. Desktop can open the article in a browser. TV shows excerpts. Supply your own archive and server.
+**Look up an article offline.** Start Kiwix Serve locally with an indexed Wikipedia archive, for example `kiwix-serve -i 127.0.0.1 -p 8080 --blockexternal path/to/wikipedia.zim`. In Gyro choose **Wikipedia** or enter “Gyro, search Wikipedia for bioluminescence.” Search works with AI off. The query goes to the local service and results stay outside the conversation. Select a result to read the text in Home on desktop or TV. Back returns to the same result. The reader skips illustrations and tables and limits input to 2 MiB and output to 512 text blocks. Desktop also offers **Open in browser**. Supply your own archive and server.
 
 When Kiwix lists several indexed Wikipedia archives, choose **Editions** after a search to run the same words against a different language or topic. The dialog remembers your choice while open. Editing clears the old results without sending keystrokes. Closing the dialog resets the choice. Home considers the first 24 catalog entries for Wikipedia and starts with the most recent indexed English edition when present. If the chosen archive disappears, Home asks you to search again.
 
 #### Live media libraries
 
-1. Open the folder you want to share in **Files → More actions → Library access**. Choose **Jellyfin** or **Other player**, select **Music**, **Videos** or both, then confirm. This includes subfolders and future imports. Each destination gets one independent folder. For a more selective library, start with an empty folder.
-2. For Jellyfin on macOS, choose **Mount folder** and copy the folder path. Home remembers the mount for the next launch. On other desktop systems use a read-only WebDAV mount with the private address on the same computer. A compatible player can also read its own WebDAV address directly.
+1. Open the folder you want to share in **Files → More actions → Library access**. Choose a destination and the types you want it to see, then confirm. Jellyfin and Other player accept Music and Videos. For Jellyfin you can also select **Subtitles** after selecting Videos. Home includes UTF-8 SRT and WebVTT tracks up to 1 MiB that match just one video in the same folder. This includes subfolders and future imports. Each destination gets one independent folder. For a more selective library, start with an empty folder.
+2. For Jellyfin, Kiwix or RetroArch on macOS, choose **Mount folder** and copy the folder path. Home remembers the mount for the next launch. On other desktop systems use a read-only WebDAV mount with the private address on the same computer. A compatible player can also read its own WebDAV address directly.
 3. Give the Jellyfin server access to the mounted Music and Videos subfolders. Choose **Music** and **Home Videos and Photos** respectively. Check viewer access, disable third-party lookups for personal footage and enable scheduled scans. Keep Home open while scanning or playing. [Jellyfin storage guidance](https://jellyfin.org/docs/general/administration/storage/) explains why scanning an unavailable mount can remove entries.
 4. Choose **Import files here**, drop files into that folder, or move existing originals there. The virtual library updates automatically. Run a Jellyfin scan to see changes immediately. Moving items out or using Trash removes access. Restore brings them back. **Stop sharing** disconnects that destination without deleting originals.
 
-The private address grants read access to anyone who has it on this computer. Keep it out of chat and screenshots. Player caches, thumbnails and transcodes can still use disk space. The [type registry](garden-view/media-types.cjs) covers WAV, MP3, AAC, M4A, FLAC, Ogg audio, Opus, MP4, MOV, MKV and WebM. Live sharing excludes external subtitles and artwork. The desktop trial does not install Jellyfin or enable a TV or network share.
+**Kiwix** shares single-file ZIM editions in **Archives**. Open an edition in Kiwix or supply its mounted path to Kiwix Serve for Gyro searches. Load newly added editions in the server when ready.
+
+**RetroArch** shares uncompressed iNES 1.0, Game Boy and Game Boy Color files in **Games**. Choose **Load Content** in RetroArch and use a compatible core. Rescan to update playlists. Home checks header fields and sizes. It does not install cores, provide games or guarantee compatibility.
+
+The private address grants read access to anyone who has it on this computer. Keep it out of chat and screenshots. Player caches, thumbnails and transcodes can still use disk space. The [type registry](garden-view/media-types.cjs) covers WAV, MP3, AAC, M4A, FLAC, Ogg audio, Opus, MP4, MOV, MKV and WebM. Artwork and unmatched subtitles stay private. The desktop trial does not install Jellyfin or enable a TV or network share.
 
 **Repeat the integration check on a Mac.** Use a built Home runtime with Node 22, FFmpeg with libx264 and Docker Desktop. Preload the test image, then run from the repository root.
 
@@ -520,6 +528,8 @@ HOME_RUNTIME=/absolute/path/to/kit/runtime node apps/home-desktop/tests/jellyfin
 ```
 
 The [test](tests/jellyfin-live.cjs) generates its own media, mounts a temporary profile, restarts Home and runs a disposable local server with external networking disabled. It needs no account or personal library.
+
+To exercise the [live archive check](tests/kiwix-live.cjs) on macOS, set `HOME_RUNTIME` to the built runtime, `KIWIX_SERVE` to the absolute path to Kiwix Serve and `KIWIX_ARCHIVE` to the indexed English Wikipedia Knots ZIM. Run `node apps/home-desktop/tests/kiwix-live.cjs`. It searches for Bowline from the mounted edition and checks bytes on an independent Games mount using synthetic data.
 
 For a local service build, run `cmake --build build --target check-companions` to exercise desktop discovery and local protocol fixtures. Run the Home executable with `--check-home-navigation --check-companions --ai-off --silent` to check the installed scene in a temporary profile. The check suppresses external launches and discovery. On Linux device builds, the [scene check](tests/CompanionCheck.inc) sends synthetic controller events through the active window, including the GOG review confirmation. The [OS build](../../os/poc/compile) runs it with a temporary profile. Physical controller discovery and input permissions still need a hardware check. Add `--screenshots` to capture the current version in a scratch directory.
 

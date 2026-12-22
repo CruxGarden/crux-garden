@@ -298,3 +298,88 @@ test('revocation disconnects a slow reader and denies later range requests', asy
   assert.ok(total < original.length);
   await assert.rejects(fetch(movie, { headers: { Range: 'bytes=500-900' } }));
 });
+
+test('Kiwix and RetroArch get separate live views of matching originals only', async (t) => {
+  const { root, add, act, send, restart } = await fixture(t);
+  const share = async (app, folder, action = 'share') =>
+    (
+      await act('mediaLibrary', root, {
+        app,
+        action,
+        folders: [folder],
+        consent: 'current-and-future',
+      })
+    ).mediaLibrary;
+  const { url: games } = await share('retroarch', 'Games');
+  const { url: books } = await share('kiwix', 'Archives');
+  assert.notEqual(games, books);
+  assert.deepEqual(await list(games), [games + 'Games/']);
+  assert.deepEqual(await list(books), [books + 'Archives/']);
+  assert.ok(
+    (
+      await send('mediaLibrary', root, {
+        app: 'kiwix',
+        action: 'share',
+        folders: ['Games'],
+        consent: 'current-and-future',
+      })
+    ).error,
+  );
+  const nes = Buffer.alloc(16 + 16384);
+  nes.set([78, 69, 83, 26, 1]);
+  const game = Buffer.alloc(32768);
+  game[0x14d] = 231;
+  const color = Buffer.from(game);
+  color[0x143] = 128;
+  color[0x14d] = 103;
+  const archive = Buffer.alloc(512);
+  archive.writeUInt32LE(0x044d495a);
+  archive.writeUInt16LE(6, 4);
+  for (const [at, value] of [
+    [24, 2],
+    [28, 1],
+    [32, 312],
+    [48, 328],
+    [56, 80],
+    [72, 496],
+  ])
+    archive.writeUInt32LE(value, at);
+  const invalid = Buffer.from(archive);
+  invalid.writeUInt32LE(500, 48);
+  await add(root, {
+    'Knots.zim': archive,
+    'Rejected.zim': invalid,
+    'Split.zimaa': archive,
+    'Wrong.nes': archive,
+    'Test.nes': nes,
+    'Cut.nes': nes.subarray(0, 1024),
+    'Basic.gb': game,
+    'Color.gbc': color,
+    'Invalid.gbc': game,
+    'Not.gb': Buffer.alloc(32768),
+    'Other.wav': song,
+  });
+  const content = await list(games + 'Games/');
+  assert.equal(content.length, 3);
+  for (const [ext, bytes] of [
+    ['.nes', nes],
+    ['.gb', game],
+    ['.gbc', color],
+  ]) {
+    const response = await fetch(content.find((u) => u.endsWith(ext)));
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  }
+  const editions = await list(books + 'Archives/');
+  assert.equal(editions.length, 1);
+  assert.match(editions[0], /Knots/);
+  assert.deepEqual(
+    Buffer.from(await (await fetch(editions[0])).arrayBuffer()),
+    archive,
+  );
+  await restart();
+  assert.equal((await list(games + 'Games/')).length, 3);
+  await share('retroarch', 'Games', 'revoke');
+  await assert.rejects(fetch(games));
+  assert.equal((await list(books + 'Archives/')).length, 1);
+});

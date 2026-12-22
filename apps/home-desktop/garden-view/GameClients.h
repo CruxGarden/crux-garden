@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 #include "HeroicLibrary.h"
+#include "SteamLibrary.h"
 #include <QProcess>
 #include <QUrl>
 #ifdef Q_OS_MACOS
@@ -106,8 +107,9 @@ inline bool launch(const QString &id,const QString &game={}) {
 #else
     const auto target=Detail::find(id);
     if (target.isEmpty()) return false;
-    const QString url=HeroicLibrary::request(game);
-    if (!game.isEmpty() && (id!="heroic" || url.isEmpty())) return false;
+    const auto url=id=="steam" ? SteamLibrary::request(game) :
+        id=="heroic" ? HeroicLibrary::request(game) : QString();
+    if (!game.isEmpty() && url.isEmpty()) return false;
     QProcess client;
     auto env=QProcessEnvironment::systemEnvironment();
     for (const auto &key:env.keys())

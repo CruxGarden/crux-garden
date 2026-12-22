@@ -13,7 +13,7 @@ Item {
     property var sky:Palette.daylight
     property color ink:finishColors.nightSelectedInk
     property color quietInk:finishColors.nightAccent
-    property var gardenNavPartners:({games:["gog","gogLibrary","heroic"]})
+    property var gardenNavPartners:({games:["gog","gogLibrary","heroic","steam"]})
     property var gardenNav:({busy:false,error:""})
     property int requests:0
     property string played:""
@@ -32,6 +32,41 @@ Item {
     TestCase {
         name:"Heroic"
         when:windowShown
+        function init() {
+            root.requests=0
+            root.played=""
+        }
+        function cleanup() {
+            panel.close()
+            tryCompare(panel,"visible",false)
+            root.appHandoff.status="ready"
+        }
+        function test_steamScanAndPlay() {
+            panel.present("games")
+            tryCompare(panel,"opened",true)
+            panel.choose(3)
+            compare(root.requests,0)
+            const scan=findChild(panel.contentItem,"scanSteam")
+            const search=findChild(panel.contentItem,"steamFilter")
+            const play=findChild(panel.contentItem,"steamPlay")
+            verify(scan.visible)
+            verify(!play.visible)
+            scan.click()
+            compare(root.requests,1)
+            tryCompare(search,"activeFocus",true)
+            search.text="zen"
+            compare(play.text,"Play in Steam")
+            compare(root.played,"")
+            root.appHandoff.status="changed"
+            verify(!play.enabled)
+            root.appHandoff.status="ready"
+            play.click()
+            compare(root.played,"17")
+            panel.choose(2)
+            compare(panel.titles.length,0)
+            compare(search.text,"")
+            verify(!play.visible)
+        }
         function test_explicitActions() {
             panel.present("games")
             tryCompare(panel,"opened",true)

@@ -21,8 +21,14 @@ async function privateDirectory(path) {
     throw Error('Unavailable directory.');
 }
 
-async function mountLibrary(directory, url) {
-  const parent = (await fs.realpath(directory)) + '-Jellyfin';
+const mountNames = new Map([
+  ['jellyfin', 'Jellyfin'],
+  ['kiwix', 'Kiwix'],
+  ['retroarch', 'RetroArch'],
+]);
+async function mountLibrary(directory, url, app) {
+  if (!mountNames.has(app)) throw Error('Unavailable application.');
+  const parent = (await fs.realpath(directory)) + '-' + mountNames.get(app);
   await privateDirectory(parent);
   const path = join(parent, 'Media');
   await privateDirectory(path);

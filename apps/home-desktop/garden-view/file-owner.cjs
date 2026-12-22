@@ -3043,6 +3043,12 @@ async function openFiles(
           shell.ids.gyro,
         ),
       gyroFiles: {
+        // Disclose only the effective mode, never a row or the owner's revision.
+        chatAccess() {
+          if (!profile || access() === 'off') return 'off';
+          if (!canFind()) return 'busy';
+          return canOrganize() ? 'drafts' : 'search';
+        },
         async plan(intent, ticket, picks) {
           if (!canOrganize()) return;
           const expected = revision;

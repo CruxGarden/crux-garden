@@ -1149,3 +1149,68 @@ test(
     );
   },
 );
+
+test('local Gyro knows the effective Files permission without receiving the library', async (t) => {
+  let ceiling = 'drafts';
+  const { home, chat, mock } = await session(t, () => ceiling);
+  await choose(chat);
+  await irisNote(home, 'Secret lily');
+  async function instructions() {
+    const result = await chat({
+      ...send,
+      prompt: 'How can you help organize my work?',
+    });
+    assert.ifError(result.error);
+    const { messages } = mock.streamChat.mock.calls.at(-1).arguments[0];
+    assert.equal(messages[0].role, 'system');
+    assert.doesNotMatch(
+      JSON.stringify(messages),
+      /Secret lily|no direct access to files or tools/i,
+    );
+    return messages[0].content;
+  }
+  const full = await instructions();
+  assert.match(full, /Plan a change/);
+  assert.match(full, /Create a note called "Ideas"/);
+  assert.match(full, /confirm/i);
+  ceiling = 'search';
+  const search = await instructions();
+  assert.match(search, /Search only/);
+  assert.doesNotMatch(search, /Plan a change/);
+  ceiling = 'drafts';
+  const page = await home.request({ op: 'read' });
+  const limited = await home.request({
+    op: 'gyroAccess',
+    id: page.rows[0].id,
+    revision: page.revision,
+    value: 'off',
+  });
+  assert.ifError(limited.error);
+  const off = await instructions();
+  assert.match(off, /Gyro in Files is Off/);
+  assert.doesNotMatch(off, /Create a note|Plan a change/);
+});
+
+test('plain local capability questions use the live setting and persist as chat, never actions', async (t) => {
+  let ceiling = 'drafts';
+  const { home, chat, mock, restart } = await session(t, () => ceiling);
+  await choose(chat);
+  const chunks = [];
+  const first = await chat(
+    { ...send, prompt: 'What can you do with my files?' },
+    (item) => chunks.push(item),
+  );
+  assert.match(first.topic.turns[1], /Plan a change/);
+  assert.deepEqual(chunks, [{ delta: first.topic.turns[1] }]);
+  ceiling = 'search';
+  const second = await chat({
+    ...send,
+    ...ref(first.topic),
+    prompt: 'Can you create a note?',
+  });
+  assert.match(second.topic.turns.at(-1), /Search only/);
+  assert.equal(mock.streamChat.mock.callCount(), 0);
+  assert.equal((await home.request({ op: 'read' })).rows.length, 1);
+  await restart();
+  assert.deepEqual((await chat(history)).topic.turns, second.topic.turns);
+});

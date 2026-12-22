@@ -70,6 +70,36 @@ Item {
             compare(root.sent.action,"revoke")
             root.rows.pop()
         }
+        function test_destinationsAndCaptions() {
+            root.rows.push({id:"folder",title:"Media",garden:true})
+            library.review(root.rows.length-1)
+            tryCompare(library,"opened",true)
+            root.busy=false
+            library.received({mediaLibrary:{available:["Music","Videos","Subtitles"]}})
+            const captions=findChild(library.contentItem,"shareSubtitles")
+            const videos=findChild(library.contentItem,"shareVideos")
+            verify(!captions.visible)
+            videos.click()
+            verify(captions.visible)
+            compare(library.selected,["Videos"])
+            captions.click()
+            compare(library.selected,["Videos","Subtitles"])
+            videos.click()
+            verify(!captions.visible)
+            compare(library.selected,[])
+            for (const app of ["kiwix","retroarch"]) {
+                findChild(library.contentItem,"library_"+app).click()
+                compare(root.sent.app,app)
+                compare(root.sent.action,"status")
+                compare(library.selected,[])
+                root.busy=false
+                const group=app==="kiwix" ? "Archives" : "Games"
+                library.received({mediaLibrary:{available:[group]}})
+                findChild(library.contentItem,"share"+group).click()
+                compare(library.selected,[group])
+            }
+            root.rows.pop()
+        }
         function test_noImplicitConsent() {
             panel.review([2])
             verify(!panel.visible)

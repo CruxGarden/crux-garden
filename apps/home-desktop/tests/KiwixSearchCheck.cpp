@@ -46,6 +46,13 @@ int main(int argc,char **argv) {
     const QByteArray matches=R"(<rss><channel><item><title>Fox &amp; hare</title>
       <link>/content/offline/A/Fox_%26_hare</link><description>A <b>forest</b> animal.</description>
       <book><title>Encyclopedia</title></book></item></channel></rss>)";
+    QByteArray content=R"(<html><head><script>hidden</script></head>
+       <body><nav><p>Skip navigation</p></nav><h2>In a forest</h2>
+       <p>Fox &amp; <a href="https://example.com">hare</a> &#x1f344;
+       <img src="file:///dummy"><script>ignore</script><sup>[1]</sup></p>
+       <table><tr><td><p>Table</p></td></tr></table><p>&lt;b&gt;plain text&lt;/b&gt;</p></body></html>)";
+    QByteArray mime="text/html; charset=utf-8";
+    QByteArray tag="\"95abf1ce-6911-47e5-90d2-12629a16902e/Z\"";
     bool redirect=false;
     QList<QByteArray> requests;
     QByteArray directory=catalog,results=matches;
@@ -55,10 +62,12 @@ int main(int argc,char **argv) {
             if (!socket->peek(4096).contains("\r\n\r\n")) return;
             const auto request=socket->readAll();
             requests.append(request.split(' ')[1]);
-            const auto response=request.startsWith("GET /catalog/") ? directory : results;
+            const bool raw=request.startsWith("GET /raw/");
+            const auto response=raw ? content : request.startsWith("GET /catalog/") ? directory : results;
+            const auto headers=raw ? "Content-Type: "+mime+"\r\nETag: "+tag+"\r\n" : QByteArray{};
             if (redirect) {
                 socket->write("HTTP/1.1 302 Found\r\nLocation: /redirected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-            } else socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "+
+            } else socket->write("HTTP/1.1 200 OK\r\n"+headers+"Connection: close\r\nContent-Length: "+
                           QByteArray::number(response.size())+"\r\n\r\n"+response);
             socket->disconnectFromHost();
         });
@@ -95,6 +104,31 @@ int main(int argc,char **argv) {
     directory=catalog;
     reader.search("fox");
     if (!wait(reader) || reader.results().size()!=1) return 8;
+    requests.clear();
+    reader.readArticle(0);
+    if (!wait(reader) || !reader.notice().isEmpty() || reader.reading()!=0 ||
+        requests.size()!=2 || requests.last()!="/raw/offline/content/A/Fox_&_hare") return 30;
+    const auto rows=reader.paragraphs();
+    if (rows.size()!=3 || !rows[0].toMap()["heading"].toBool() ||
+        rows[1].toMap()["text"].toString()!=QString::fromUtf8("Fox & hare 🍄") ||
+        rows[2].toMap()["text"].toString()!="<b>plain text</b>") return 31;
+    reader.closeArticle();
+    if (reader.reading()!=-1 || !reader.paragraphs().isEmpty() || reader.results().size()!=1) return 32;
+    mime="image/png";
+    reader.readArticle(0);
+    if (!wait(reader) || !reader.paragraphs().isEmpty() || reader.notice().isEmpty()) return 33;
+    reader.closeArticle();
+    mime="text/html";
+    tag.replace("95abf1ce","95abf1cb");
+    reader.readArticle(0);
+    if (!wait(reader) || !reader.paragraphs().isEmpty() || reader.notice().isEmpty()) return 34;
+    reader.closeArticle();
+    requests.clear();
+    reader.readArticle(0);
+    reader.closeArticle();
+    if (reader.busy() || !reader.paragraphs().isEmpty() || reader.results().size()!=1) return 35;
+    if (Wikipedia::prose(QByteArray("<p>x</p>").repeated(700)).size()>513 ||
+        !Wikipedia::prose("<script><p>ignore</p></script>").isEmpty()) return 36;
     if (nav.opened.isValid()) return 17;
     reader.openArticle(0);
     if (!wait(reader)) return 18;

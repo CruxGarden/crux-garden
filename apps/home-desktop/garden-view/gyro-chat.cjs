@@ -26,6 +26,57 @@ function conversationStore(db, profile, scope, gyroId) {
   };
 }
 
+// Home answers plain capability questions from the same permission snapshot
+// used for local chat. A title or additional instruction never matches here.
+function asksAboutFiles(text) {
+  const question = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^gyro,? /i, '')
+    .replace(/[.?!]$/, '');
+  return /^(?:what can you do (?:with|to) (?:my |the )?files|what (?:file commands|file actions|file tools) (?:do you (?:have|support)|can you use)|(?:can|could) you (?:access|manage|organize|search|open|create|make|edit|rename|move|copy|tag|trash|restore) (?:(?:my|a|the) )?(?:files?|folders?|notes?))$/i.test(
+    question,
+  );
+}
+
+function fileHelp(mode) {
+  const settings = 'Check Files → More actions → Gyro in Files.';
+  if (mode === 'off')
+    return (
+      'Gyro in Files is Off. I can navigate, but file searches and changes are disabled. ' +
+      settings
+    );
+  if (mode === 'busy')
+    return 'Files is temporarily busy. Try again when the current operation finishes.';
+  const search =
+    'I can search by title, open matches and locate items in Atlas. Try “Open my note Ideas”.';
+  if (mode === 'search')
+    return (
+      'Search only is enabled. I cannot change files in this mode. ' +
+      search +
+      ' ' +
+      settings
+    );
+  const draft =
+    'I can create notes and folders, replace note text, rename, move, copy, tag, star, trash or restore items and undo my last change. You confirm each change. Try one command at a time.\n\nCreate a note called "Ideas"\nCreate a folder called "Research"\nMove "Ideas" to "Research"\n\nYou can save an answer as a Note, PDF or editable PowerPoint from the model menu.';
+  if (mode === 'drafts')
+    return (
+      search +
+      '\n\n' +
+      draft +
+      ' For other wording, choose Plan a change there.'
+    );
+  // Never disclose the local setting to a hosted model.
+  return (
+    'Depending on Files permissions, Home supports the following actions. ' +
+    search +
+    ' ' +
+    draft +
+    ' ' +
+    settings
+  );
+}
+
 // The model only produces plain text. Strings here never become commands.
 // Tests inject a local transport at service construction, never via IPC.
 function chatSession(
@@ -934,12 +985,16 @@ function chatSession(
         { role: 'assistant', content: topic.turns[i + 1] },
       );
     }
+    const help = fileHelp(
+      selected.cloud ? undefined : (files?.chatAccess?.() ?? 'off'),
+    );
     const messages = [
       {
         role: 'system',
         content: createFiles
           ? 'You are Gyro. Use the hosted Python tool to generate requested files and cite each result as a download. Output up to eight files of up to 128 MiB each. Use simple filenames. You cannot access the user’s Library or save files there. They must choose Save themselves.'
-          : 'You are Gyro, the assistant in Crux Garden Home. Be curious, calm and concise. You can discuss this conversation. You have no direct access to files or tools in this chat. The person can save your answer locally as a Note, PDF or editable PowerPoint using the model menu. When asked for a document or presentation, write only its contents, under 12,000 characters. Use short ## headings and one section per slide. Never claim to have saved a file or acted on a request.',
+          : 'You are Gyro in Crux Garden Home. Be calm and concise. Home handles commands typed by the user. Your replies are text only. Never claim to have acted or seen library contents. Opening an item shows it to the user only. File search matches titles only. Creating arbitrary file formats is unsupported. For documents write only the contents under 12,000 characters with short ## headings and one section per slide. Use this current description even if older replies disagree: ' +
+            help,
       },
       ...recent,
       { role: 'user', content: prompt },
@@ -967,11 +1022,15 @@ function chatSession(
           .slice(0, 8);
       };
     try {
-      answer = selected.cloud
-        ? await providerReply(() =>
-            selected.cloud.stream({ ...turn, checkTurn: () => valid(job) }),
-          )
-        : await inference(() => transport.streamChat(turn));
+      if (!selected.cloud && asksAboutFiles(prompt)) {
+        answer = help;
+        turn.onText(answer);
+      } else
+        answer = selected.cloud
+          ? await providerReply(() =>
+              selected.cloud.stream({ ...turn, checkTurn: () => valid(job) }),
+            )
+          : await inference(() => transport.streamChat(turn));
     } catch (error) {
       valid(job);
       if (device && selected.cloud?.suspended) endDevice(error.message);

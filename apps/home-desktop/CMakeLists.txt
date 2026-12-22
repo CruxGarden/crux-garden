@@ -296,6 +296,8 @@ endif()
 
 # Isolated client discovery and loopback protocol tests. No real player launches.
 if(HOME_SERVICE AND NOT HOME_DEVICE)
+  add_executable(home-steam-check EXCLUDE_FROM_ALL tests/SteamLibraryCheck.cpp)
+  target_link_libraries(home-steam-check PRIVATE Qt6::Core)
   add_executable(home-client-check EXCLUDE_FROM_ALL tests/GameClientsCheck.cpp)
   target_link_libraries(home-client-check PRIVATE Qt6::Core)
   add_executable(home-library-check EXCLUDE_FROM_ALL tests/LibraryServicesCheck.cpp)
@@ -305,9 +307,10 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_executable(home-kiwix-check EXCLUDE_FROM_ALL tests/KiwixSearchCheck.cpp garden-view/KiwixSearch.h)
   target_link_libraries(home-kiwix-check PRIVATE Qt6::Network Qt6::Gui)
   add_custom_target(check-companions
+    COMMAND home-steam-check
     COMMAND home-client-check
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

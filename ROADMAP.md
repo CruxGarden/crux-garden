@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 22 · Local Gyro and companion apps.** On `codex/home-library-integrations`, [local chat](apps/home-desktop/README.md#manage-files-through-gyro) now uses the effective Files access level. Ask “What can you do with my files?” to get a current answer from Home. The model never receives an automatic directory listing. File changes still need review. [Companion apps](apps/home-desktop/README.md#games-and-local-libraries) add desktop Steam search and confirmed handoff, native offline Wikipedia reading on desktop and TV, optional Jellyfin subtitles and separate live Kiwix and RetroArch folders. Existing downloads predate these changes.
+
+Next, exercise actual Steam and RetroArch launches with user-owned games and confirm return paths on hardware. [ADR 0111](docs/adr/0111-home-media-libraries.md) defines the current read-only desktop grants. Neither server setup nor automatic rescan requests ship in this trial.
+
 **December 22 · Live media libraries.** Desktop Files now offers [Library access](apps/home-desktop/README.md#live-media-libraries). The owner selects a folder, destination and media types. New imports appear at the next player scan without an export copy. Jellyfin and a second WebDAV player have independent grants. The Mac trial mounted a read-only folder and restored it on restart. The OS and existing team downloads remain unchanged.
 
 **December 22 · Mac verification on f480c58.** [Native Intel Home](https://github.com/CruxGarden/crux-garden/actions/runs/51093689025/job/157776828781), Windows and both Fedora builds passed. GitHub had no Apple silicon runners for [Home](https://github.com/CruxGarden/crux-garden/actions/runs/51093689025) or [Installer](https://github.com/CruxGarden/crux-garden/actions/runs/51093689032). Both workflows skipped final assembly. Local four-platform checks passed for both products using each run's source kit to build the missing Mac package. The hosted checks remain incomplete. Team downloads are unchanged.

@@ -734,6 +734,9 @@ Item {
         // Only intercept the person's own input. A failed local command never
         // falls back to sending a private filename to the selected provider.
         const words=line.replace(/\s+/g," ").trim().replace(/^\s*(?:gyro,?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"")
+        // A bare capability question has no target. A titled request still
+        // goes straight to review, never to inference.
+        if (!cloud && /^(?:gyro,? )?(?:can|could) you (?:search|open|create|make|edit|rename|move|copy|tag|trash|restore) (?:(?:my|a|the) )?(?:files?|folders?|notes?)[.?!]?$/i.test(line.trim().replace(/\s+/g," "))) return false
         if (/^(?:(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(?:atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar|games|gog)|(?:go|take me) home)[.?!]?$/i.test(words) ||
             /^(?:show(?: me)?|locate) .+ in atlas[.?!]?$/i.test(words) ||
             /^(?:undo|rename|move|trash|restore|tag|untag|delete|remove|erase|purge|duplicate|copy|edit|replace|star|unstar|(?:create|make|new) (?:a )?(?:new )?(?:note|folder))\b/i.test(words)) {
@@ -1075,10 +1078,28 @@ Item {
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        closePolicy:C.Popup.CloseOnPressOutside
         property bool choosingEdition:false
+        readonly property int articleIndex:chat.reference?.reading ?? -1
+        readonly property bool reading:articleIndex>=0
+        RouteMotion { id:wikiMotion; kind:RouteMotion.Pane }
+        onReadingChanged:{
+            pageScroll.stop()
+            if (opened) wikiMotion.replay()
+            if (reading) {
+                page.positionViewAtBeginning()
+                page.forceActiveFocus(Qt.TabFocusReason)
+            }
+        }
         readonly property bool multipleEditions:(chat.reference?.choices.length || 0)>1
         onMultipleEditionsChanged:if (!multipleEditions) choosingEdition=false
         function dismiss() {
+            if (reading) {
+                const prior=articleIndex
+                chat.reference.closeArticle()
+                focusRow(prior)
+                return
+            }
             if (!choosingEdition) { close(); return }
             choosingEdition=false
             editionButton.forceActiveFocus(Qt.TabFocusReason)
@@ -1111,6 +1132,8 @@ Item {
             Keys.onBackPressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
             Keys.onEscapePressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
             Column {
+                visible:!wiki.reading
+                opacity:wikiMotion.progress; y:wikiMotion.offset
                 width:parent.width; spacing:10
                 Item {
                     width:parent.width; height:40
@@ -1188,7 +1211,7 @@ Item {
                     color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
                     text:!chat.reference ? "Reconnect to Home to search." : chat.reference.busy ? "Checking Kiwix…" :
                         wiki.choosingEdition ? "Choose a local Wikipedia edition." : chat.reference.notice || (!entries.count ? "Only your local Kiwix library receives this search." :
-                        chat.reference.canOpen ? "Select an article to open it in your browser." : "Offline excerpts")
+                        "Select an article to read offline.")
                 }
                 Flickable {
                     id:wikiScroll
@@ -1237,11 +1260,108 @@ Item {
                                 Keys.onDownPressed:wiki.focusRow(index+1)
                                 onClicked:{
                                     if (wiki.choosingEdition) wiki.pick(index)
-                                    else if (chat.reference?.canOpen) chat.reference.openArticle(index)
+                                    else chat.reference.readArticle(index)
                                 }
                             }
                         }
                     }
+                }
+            }
+            Column {
+                visible:wiki.reading
+                opacity:wikiMotion.progress; y:wikiMotion.offset
+                width:parent.width; spacing:10
+                Item {
+                    width:parent.width; height:40
+                    Choice {
+                        id:toResults; objectName:"wikiResults"
+                        width:104; text:"Results"
+                        onClicked:wiki.dismiss()
+                        KeyNavigation.down:page
+                        KeyNavigation.right:browserLink.visible ? browserLink : null
+                    }
+                    Text {
+                        anchors.verticalCenter:parent.verticalCenter
+                        x:toResults.width+10
+                        width:parent.width-x-(browserLink.visible ? browserLink.width+10 : 0)
+                        text:chat.reference?.edition || ""
+                        font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                        textFormat:Text.PlainText; color:chat.host.mint; elide:Text.ElideRight
+                    }
+                    Choice {
+                        id:browserLink; objectName:"wikiOpenBrowser"
+                        visible:!!chat.reference?.canOpen
+                        enabled:!chat.reference?.busy
+                        anchors.right:parent.right
+                        width:164; text:"Open in browser"
+                        onClicked:chat.reference.openArticle(wiki.articleIndex)
+                        KeyNavigation.down:page
+                    }
+                }
+                Item {
+                    width:parent.width; height:articleName.implicitHeight
+                    Text {
+                        id:articleName
+                        width:parent.width-proseLabel.width-10; elide:Text.ElideRight
+                        text:chat.reference?.results[wiki.articleIndex]?.title || ""
+                        textFormat:Text.PlainText; color:chat.host.ink
+                        font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
+                    }
+                    Text {
+                        id:proseLabel
+                        text:"Text only"; color:chat.host.mint
+                        anchors.right:parent.right; anchors.baseline:articleName.baseline
+                        font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    }
+                }
+                Text {
+                    width:parent.width; visible:!!text; wrapMode:Text.Wrap
+                    text:chat.reference?.busy ? "Opening…" : chat.reference?.notice || ""
+                    textFormat:Text.PlainText; color:chat.host.mint
+                    font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                }
+                ListView {
+                    id:page; objectName:"wikiText"
+                    width:parent.width; height:Math.max(0,wiki.availableHeight-y)
+                    clip:true; spacing:14; currentIndex:-1
+                    boundsBehavior:Flickable.StopAtBounds
+                    keyNavigationEnabled:false
+                    C.ScrollBar.vertical:C.ScrollBar {}
+                    model:chat.reference?.paragraphs || []
+                    delegate:Text {
+                        required property var modelData
+                        width:page.width-16
+                        text:modelData.text
+                        textFormat:Text.PlainText; wrapMode:Text.Wrap
+                        font.family:outfitFamily; font.pixelSize:modelData.heading ? chat.host.sky.topicTitle : chat.host.sky.chatText
+                        color:modelData.heading ? chat.host.mint : chat.host.ink
+                        lineHeight:1.3
+                    }
+                    NumberAnimation {
+                        id:pageScroll; target:page; property:"contentY"
+                        duration:systemStill ? 0 : chat.host.sky.tabFade*1000
+                        easing.type:Easing.OutCubic
+                    }
+                    onMovementStarted:pageScroll.stop()
+                    function scroll(delta) {
+                        const from=pageScroll.running ? pageScroll.to : contentY
+                        pageScroll.stop()
+                        const bottom=originY+Math.max(0,contentHeight-height)
+                        pageScroll.to=Math.max(originY,Math.min(bottom,from+delta))
+                        pageScroll.start()
+                    }
+                    Keys.onUpPressed:if (page.atYBeginning) toResults.forceActiveFocus(Qt.TabFocusReason); else page.scroll(-page.height/3)
+                    Keys.onDownPressed:page.scroll(page.height/3)
+                    Keys.onPressed:event=>{
+                        if (event.key===Qt.Key_PageUp) page.scroll(-page.height*0.85)
+                        else if (event.key===Qt.Key_PageDown) page.scroll(page.height*0.85)
+                        else if (event.key===Qt.Key_Home) { pageScroll.stop(); page.positionViewAtBeginning() }
+                        else if (event.key===Qt.Key_End) { pageScroll.stop(); page.positionViewAtEnd() }
+                        else return
+                        event.accepted=true
+                    }
+                    KeyNavigation.left:toResults
+                    KeyNavigation.right:browserLink.visible ? browserLink : null
                 }
             }
         }
