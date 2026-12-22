@@ -243,7 +243,8 @@ echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DB
     def test_tv_image_has_optional_client_runtime_without_installing_apps(self):
         recipe = (HERE / 'Containerfile.deps').read_text()
         packages = recipe.split('dnf -y install', 1)[1].split(';', 1)[0].split()
-        for package in ('bluez', 'python3-gobject-base', 'flatpak', 'cage', 'xorg-x11-server-Xwayland', 'dbus-broker', 'dbus-tools',
+        for package in ('bluez', 'iwlbluetooth-firmware', 'python3-dbus', 'python3-gobject-base',
+                        'flatpak', 'cage', 'xorg-x11-server-Xwayland', 'dbus-broker', 'dbus-tools',
                         'xdg-desktop-portal', 'xdg-desktop-portal-gtk',
                         'pipewire', 'pipewire-pulseaudio', 'wireplumber'):
             self.assertIn(package, packages)

@@ -2,6 +2,12 @@
 
 ## TL;DR
 
+**December 22 · [Fedora Bluetooth check](os/poc/README.md#pair-a-controller).** The release VM’s existing Fedora mirror returned both pinned 44.20261212.0 manifests with the expected digests after Quay returned 404. Keep the pins. Both 7.3.8 kernels include Bluetooth, USB, UHID and PlayStation, Nintendo and Microsoft HID drivers. Both carry the joystick uaccess rule. The base images lacked Intel ibt firmware. The OS now installs iwlbluetooth-firmware explicitly and checks BlueZ enablement, udev, firmware and target modules in the final image.
+
+**Verified.** In isolated Fedora 44 x86_64 and aarch64 containers, the private bus pairing suite ran as greetd. The image check passed against 7.3.10 and failed with simulated missing Intel firmware and a missing btusb driver. The 79 OS checks, 32 release, preview and Fedora wrapper tests and workspace verification passed.
+
+**Next.** Follow both installer jobs on this branch. On a real TV session, verify adapter discovery, controller input, reboot and return from a game. Do not infer compatibility from a successful pairing or VM boot.
+
 **December 22 · [Bluetooth controller trial](os/poc/README.md#pair-a-controller).** Settings and F12 open the panel in the OS. BlueZ handles controller pairing. The shared TV user can manage paired controllers directly. No API, AI, Files or paired phone authority. Linux also checks udev joystick records for Bluetooth controllers without USB links. The desktop app still uses host pairing.
 
 **Verified.** 92 Qt Quick cases, 79 OS checks, 32 release, preview and Fedora wrapper tests, published Parity household desktop (4), workspace verification and the companion checks passed. The installed Qt device build opened Wi-Fi and Bluetooth from both menus and returned with Back. Simulated Fedora 44 D-Bus exercised power, scan, narrow pairing authorization, connect, disconnect, reconnect and forget. The C++ validator rejected stale and malformed choices. Both Fedora architectures resolved the BlueZ packages and imports. Ten unprivileged Fedora Linux input fixture runs passed. No real controller, host radio, live bus or TV used.

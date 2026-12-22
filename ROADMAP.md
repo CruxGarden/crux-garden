@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Bluetooth on Fedora 44](os/poc/README.md#pair-a-controller).** Both OS recipes now require Intel Bluetooth firmware and check the service, joystick access rule, representative adapter firmware and target kernel modules. The simulated pairing flow passed on both architectures. Real radio and controller qualification remains open.
+
 **December 22 · [Bluetooth controllers](os/poc/README.md#pair-a-controller).** The TV branch now uses BlueZ for local pairing, reconnect, disconnect and removal. Home follows gamepads across reconnects. No PIN entry or general Bluetooth device manager. Test physical controllers before naming supported models. Keep owner-approved installation and actual gameplay as TV release requirements.
 
 **December 22 · TV build repairs.** The ARM SDK now includes rpm for Fedora’s pkg-config. The Windows focus fixture writes the same LF bytes as the production observer. Recheck both on CI before distributing.

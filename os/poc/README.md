@@ -19,6 +19,10 @@ This trial needs a working Bluetooth adapter, a controller recognized by Linux a
 
 The [console panel](BluetoothPanel.qml) uses [BlueZ](https://bluez.github.io/) through the [unprivileged helper](bluetooth.py). Its temporary pairing agent accepts only the selected device and the current BlueZ service. No default agent, blanket trust, stored passcodes or remote pairing endpoint. Pairing belongs to the shared machine. Opening the panel reads state. Scanning and changes require local actions. [Fedora package checks](../release/check-fedora-home) exercise [a private test bus](tests/bluetooth/check) with simulated controller events. Check real hardware on cold boot, wake, reconnect, controller removal, repeated Guide presses and a return from a running game.
 
+Both OS architectures install [Intel Bluetooth firmware](https://packages.fedoraproject.org/pkgs/linux-firmware/iwlbluetooth-firmware/) explicitly because weak dependencies are off. The [bootable image check](Containerfile) verifies BlueZ is enabled, the active seat can receive joystick access through udev, representative Intel, Realtek and MediaTek firmware files exist and the target kernel has Bluetooth and controller drivers. These checks cannot confirm a particular radio or button mapping.
+
+If the panel cannot find an adapter, check that Bluetooth is enabled in the machine’s firmware. For an internal PCIe Wi-Fi card, check whether its Bluetooth radio needs a separate USB connection. For a controller with a proprietary wireless receiver, plug in that receiver and try the D-pad directly.
+
 ## Optional game and media clients on TV
 
 The [image recipe](Containerfile.deps) includes Flatpak and checks the host tools and user services. It adds no Flatpak remotes, games, storefronts or media clients. The owner chooses trusted system installations and reviews their permissions from VT2. Use `flatpak list --system --app` to check them. An installation private to the owner's account is invisible to Home. Check client availability for the CPU separately, especially on ARM.

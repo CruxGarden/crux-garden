@@ -20,3 +20,13 @@ RUN set -eu; \
   for tool in bootc curl openssl passwd sudo useradd id sync install mv touch systemctl pgrep; do \
     command -v "$tool" >/dev/null || { echo "Missing system command $tool" >&2; exit 1; }; \
   done
+
+# Only the bootable images have a kernel. Check the target, never the builder.
+RUN set -eu; \
+  systemctl is-enabled --quiet bluetooth.service; \
+  grep -q 'ID_INPUT_JOYSTICK.*TAG+="uaccess"' /usr/lib/udev/rules.d/70-uaccess.rules; \
+  ls /usr/lib/firmware/intel/ibt-*.sfi* /usr/lib/firmware/rtl_bt/*_fw.bin* /usr/lib/firmware/mediatek/BT_RAM_CODE_*.bin* >/dev/null; \
+  for kernel in /usr/lib/modules/*; do \
+    modinfo -k "$(basename "$kernel")" bluetooth btusb uhid hidp btintel btrtl btmtk btbcm \
+      hid-playstation hid-nintendo hid-microsoft >/dev/null; \
+  done
