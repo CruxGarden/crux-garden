@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 22 · A TV is a required playback target.** [ADR 0112](docs/adr/0112-tv-clients.md) and [TV walkthrough](apps/home-desktop/README.md#from-the-couch). Games now offers Heroic for GOG, Steam and RetroArch. Films and Music connect to the Jellyfin client. Books opens local Wikipedia with a D-pad keyboard. Treat each as a trial until a person can launch, use and return with the actual TV controls. Priorities are owner-approved setup from the couch, a reliable Home action, permissioned Garden libraries and hardware tests. Current installers predate the work.
+**December 22 · A TV is a required playback target.** [ADR 0112](docs/adr/0112-tv-clients.md) and [TV walkthrough](apps/home-desktop/README.md#from-the-couch). Games now offers Heroic for GOG, Steam and RetroArch. Films and Music connect to the Jellyfin client. Books opens local Wikipedia with a D-pad keyboard. Treat each as a trial until a person can launch, use and return with the actual TV controls. Guide and Resume now switch between Qt Home and a running test window on Fedora. Priorities are owner-approved setup from the couch, permissioned Garden libraries and controller tests with actual games and playback. Current installers predate the work.
 
 **December 22 · Individual lights.** [Ask Gyro](apps/home-desktop/README.md#smart-home) can review “Turn on the Study light” on Qt, web and paired phones. One named light, one action, then confirmation and a fresh reading. Files access grants no appliance control. Test microphone input and the actual switches on hardware before release.
 
@@ -1416,7 +1416,7 @@ For example, a household can tell Gyro “Group trip photos by place and year, t
 
 | Environment | Proposed return path | What to prove |
 | --- | --- | --- |
-| Crux Garden OS | Reserve a remote or controller action in the system session, with a keyboard fallback. One press brings Home forward even during full-screen playback. | The [current Cage session](os/poc/session) starts Qt Home full screen. Prototype an isolated viewer controlled by Home or a session that can reliably switch surfaces. Verify input on real remotes, offer remapping when the TV intercepts Home and recover from an unresponsive client. |
+| Crux Garden OS | Reserve a remote or controller action in the system session, with a keyboard fallback. One press brings Home forward even during full-screen playback. | The [current Cage session](os/poc/session) starts Qt Home full screen. [Guide and Resume](os/poc/tests/tv-focus/check) passed repeated switches with real Wayland windows and simulated Guide presses. Verify input on real remotes, offer remapping when the TV intercepts Home and recover from an unresponsive client. |
 | Standalone Home on macOS, Windows and Linux | For a supported web client, try a separate, isolated viewer with **Return to Crux Garden** in the window frame. Let the user reveal it from full screen by keyboard, pointer or controller. | Verify sign-in, playback, accessibility and focus restoration. Keep the local API credential and filesystem bridge out of the viewer. Avoid injecting controls into third-party pages. |
 | External desktop client or browser | Label the action **Open externally**. Leave Home open at the launch point. Use the Dock, taskbar or app switcher to return. | Re-selecting Home restores focus. Do not assume control of another app's window, Back key or lifetime. |
 

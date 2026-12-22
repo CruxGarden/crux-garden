@@ -28,14 +28,33 @@ Item {
         property string status:"ready"
         signal libraryReady(var games)
         property string client:""
-        function select(role,id) { client=id;status="ready" }
-        function openSelected() { root.launched=client;status="running" }
-        function clear() {}
+        property bool canResume:false
+        property bool guideAvailable:false
+        property string runningClient:""
+        property string resumeProblem:""
+        property int resumptions:0
+        property int launches:0
+        function select(role,id) { client=id; status=runningClient ? "running" : "ready" }
+        function openSelected() {
+            launches++
+            root.launched=client
+            runningClient=client
+            status="running"
+        }
+        function clear() { client=""; status="" }
+        function resume() { resumptions++; canResume=false }
+        function exitClient() {
+            const same=client===runningClient
+            canResume=false
+            runningClient=""
+            resumeProblem=""
+            status=same ? "returned" : "ready"
+        }
         function loadGames(selected,core) {
             if (selected) {
                 root.played=selected.id
                 root.core=core
-                if (root.television) status="running"
+                if (root.television) openSelected()
                 return
             }
             root.requests++
@@ -61,11 +80,14 @@ Item {
             root.played=""
             root.launched=""
             root.installed=[]
+            root.appHandoff.resumptions=0
+            root.appHandoff.launches=0
         }
         function cleanup() {
             panel.close()
             tryCompare(panel,"visible",false)
-            root.appHandoff.status="ready"
+            root.appHandoff.exitClient()
+            root.appHandoff.guideAvailable=false
             root.active=true
             root.television=false
         }
@@ -94,7 +116,7 @@ Item {
             compare(root.launched,"heroic")
             compare(root.requests,0)
             root.active=false
-            root.appHandoff.status="returned"
+            root.appHandoff.exitClient()
             root.active=true
             focused("companionOpen")
             keyClick(Qt.Key_Left)
@@ -137,7 +159,7 @@ Item {
             compare(root.played,"5")
             root.active=false
             root.active=true
-            root.appHandoff.status="returned"
+            root.appHandoff.exitClient()
             focused("tvGames")
             compare(games.currentIndex,3)
             keyClick(Qt.Key_Back)
@@ -145,6 +167,94 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
             tryCompare(sourceTile,"activeFocus",true)
+        }
+        function test_tvGuideFromGame() {
+            const session=root.appHandoff
+            root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Pine",installed:true}]
+            tv()
+            panel.choose(3)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(root.played,"2")
+            compare(session.launches,1)
+            root.active=false
+            session.guideAvailable=true
+            verify(panel.helper.includes("Guide"))
+            session.canResume=true
+            const resume=control("companionResume")
+            verify(!resume.enabled)
+            keyClick(Qt.Key_Select)
+            compare(session.resumptions,0)
+            root.active=true
+            focused("companionResume")
+            verify(resume.remoteFocus)
+            compare(resume.text,"Resume Steam")
+            verify(!control("tvGames").visible)
+            verify(!control("companionOpen").enabled)
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            keyClick(Qt.Key_Down)
+            focused("companionResume")
+            keyClick(Qt.Key_Return)
+            compare(session.resumptions,1)
+            verify(!resume.visible)
+            keyClick(Qt.Key_Select)
+            compare(session.resumptions,1)
+            compare(session.launches,1)
+            verify(panel.opened)
+            root.active=false
+            root.active=true
+            session.canResume=true
+            focused("companionResume")
+            session.exitClient()
+            focused("tvGames")
+            compare(control("tvGames").currentIndex,1)
+            verify(!resume.visible)
+        }
+        function test_tvResumeAcrossShelves() {
+            const session=root.appHandoff
+            session.guideAvailable=true
+            tv("music")
+            keyClick(Qt.Key_Select)
+            compare(session.runningClient,"jellyfin")
+            session.canResume=true
+            focused("companionResume")
+            session.resumeProblem="Couldn’t switch windows. Try again."
+            compare(control("resumeProblem").text,session.resumeProblem)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            compare(session.client,"")
+            compare(session.status,"")
+            compare(session.runningClient,"jellyfin")
+            compare(session.canResume,true)
+            keyClick(Qt.Key_Select)
+            compare(session.resumptions,0)
+            tv()
+            focused("companionResume")
+            compare(control("companionResume").text,"Resume Jellyfin")
+            verify(!control("gogCode").visible)
+            verify(!control("companion_steam").enabled)
+            keyClick(Qt.Key_Select)
+            compare(session.resumptions,1)
+            compare(session.launches,1)
+            session.exitClient()
+            focused("companion_gog")
+            verify(control("gogCode").visible)
+            verify(!control("resumeProblem").visible)
+        }
+        function test_tvWithoutGuide() {
+            tv("films")
+            keyClick(Qt.Key_Select)
+            verify(!panel.helper.includes("Guide"))
+            verify(!control("companionResume").visible)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            compare(root.appHandoff.runningClient,"jellyfin")
+            compare(root.appHandoff.resumptions,0)
         }
         function test_tvScale(){
             const window=root.Window.window
@@ -175,7 +285,7 @@ Item {
             compare(control("companionOpen").text,"Open Jellyfin")
             keyClick(Qt.Key_Select)
             compare(root.launched,"jellyfin")
-            root.appHandoff.status="returned"
+            root.appHandoff.exitClient()
             focused("companionOpen")
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)

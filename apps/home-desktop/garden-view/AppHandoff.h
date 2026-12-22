@@ -3,7 +3,7 @@
 #include "../navigation/GardenNavigation.h"
 #ifdef HOME_DEVICE
 #include "TvClients.h"
-#include "TvSession.h"
+#include "TvFocus.h"
 #else
 #include "GameClients.h"
 #include "RetroLibrary.h"
@@ -23,6 +23,10 @@ class AppHandoff final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool directRetro READ directRetro CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(bool canResume READ canResume NOTIFY changed)
+    Q_PROPERTY(bool guideAvailable READ guideAvailable NOTIFY changed)
+    Q_PROPERTY(QString runningClient READ runningClient NOTIFY changed)
+    Q_PROPERTY(QString resumeProblem READ resumeProblem NOTIFY changed)
     GardenNavigation *navigation;
     FileSession *files;
     bool isolated;
@@ -43,6 +47,8 @@ class AppHandoff final : public QObject {
 
 #ifdef HOME_DEVICE
     QProcess player;
+    QString launched;
+    TvFocus focus{[this] { emit changed(); }};
     bool tvAvailable() const {
         if (isolated || qEnvironmentVariable("CRUX_OS_SESSION")!="1") return false;
         if (role=="games") {
@@ -66,8 +72,20 @@ class AppHandoff final : public QObject {
         player.setStandardOutputFile(QProcess::nullDevice());
         player.setStandardErrorFile(QProcess::nullDevice());
         player.setStandardInputFile(QProcess::nullDevice());
-        update("running");
-        player.start("/usr/bin/flatpak",args);
+        // Pin Home before the launcher maps a window. A stale attempt must
+        // never launch after Back, a different selection or a revoked route.
+        const auto attempt=++generation;
+        update("checking");
+        focus.prepare([this,attempt,args] {
+            if (generation!=attempt || !allowed() || !tvAvailable()) {
+                focus.stop();
+                if (generation==attempt) update("unavailable");
+                return;
+            }
+            launched=client;
+            update("running");
+            player.start("/usr/bin/flatpak",args);
+        });
     }
 #endif
 
@@ -158,16 +176,61 @@ public:
         : navigation(nav), files(session), isolated(checking) {
 #ifdef HOME_DEVICE
         TvSession::watch(&player,this,[this](bool ok) {
-            if (state=="running") update(ok ? "returned" : "failed");
+            const auto prior=std::exchange(launched,{});
+            focus.stop();
+            if (client.isEmpty()) update({});
+            else if (prior==client) update(ok ? "returned" : "failed");
+            else select(role,client);
         });
 #endif
     }
     QString status() const { return state; }
+    bool canResume() const {
+#ifdef HOME_DEVICE
+        return !launched.isEmpty() && focus.canResume();
+#else
+        return false;
+#endif
+    }
+    bool guideAvailable() const {
+#ifdef HOME_DEVICE
+        return !launched.isEmpty() && focus.available();
+#else
+        return false;
+#endif
+    }
+    QString runningClient() const {
+#ifdef HOME_DEVICE
+        return launched;
+#else
+        return {};
+#endif
+    }
+    QString resumeProblem() const {
+#ifdef HOME_DEVICE
+        return focus.notice();
+#else
+        return {};
+#endif
+    }
+    Q_INVOKABLE void resume() {
+#ifdef HOME_DEVICE
+        if (canResume()) focus.resume();
+#endif
+    }
+#ifdef HOME_DEVICE
+    void returnToHome() {
+        if (guideAvailable()) focus.home();
+    }
+#endif
     Q_INVOKABLE void clear() {
         ++generation;
         offered.clear();
         role.clear();
         client.clear();
+#ifdef HOME_DEVICE
+        if (launched.isEmpty()) focus.stop();
+#endif
         update({});
     }
     Q_INVOKABLE void select(const QString &app,const QString &id) {
@@ -176,6 +239,10 @@ public:
         role=app;
         client=id;
         if (!allowed()) return update("unavailable");
+#ifdef HOME_DEVICE
+        if (!launched.isEmpty()) return update("running");
+        focus.stop();
+#endif
         if (role=="games" && (client=="gog" || client=="gogLibrary")) return update("ready");
 #ifndef HOME_DEVICE
         if (role=="games") return update(!isolated && GameClients::available(id) ? "ready" : "missing");
@@ -186,7 +253,6 @@ public:
             if (request==generation) update(ready && allowed() ? "ready" : "missing");
         });
 #else
-        if (player.state()!=QProcess::NotRunning) return update("running");
         update(tvAvailable() ? "ready" : "missing");
 #endif
     }

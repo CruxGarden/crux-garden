@@ -553,7 +553,7 @@ This is branch work. The current team downloads predate these controls.
 - Open **Apps → Games**. Choose **GOG Store** to browse or **My GOG games** for your purchases. On desktop select **Open in browser**. On TV scan the QR code with your phone. These are public web addresses. Sign in to GOG on your own device. To keep a game, [download the offline installer](https://support.gog.com/hc/en-us/articles/360003934757-How-to-download-the-backup-installers-or-bonus-content-for-my-GOG-games) on a compatible computer. Keep all its parts together.
 - On desktop, choose **Heroic** for GOG games, **Steam** for your Steam library or **RetroArch** for your own games and emulator cores. Home looks in standard installation locations. If missing, visit the launcher's website, then use **Try again** after installing. Custom locations, portable copies and per-user Flatpaks may go undetected. Sign-in, installation and compatibility belong to the launcher. Home does not run an imported installer.
 - On desktop, open **Films** or **Music** and choose **Jellyfin**, or **Books** and choose **Kiwix**. Start the matching server on this computer first. Home checks Jellyfin on port 8096 and Kiwix Serve on 8080 at the default paths. Choose **Open in browser** to use the server's own library. Opening the server shares no Garden files. Switch back to Home and press **Back** to return to the collection.
-- With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. When Home has focus on Crux Garden OS, navigate with the D-pad or left stick on a supported Linux gamepad. Return the stick to center between moves. The bottom face button confirms, the right face button goes back, and Start or Guide returns from Games to Home. Test these bindings on your controller. They apply while Home has focus. They cannot take control of an external game.
+- With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. When Home has focus on Crux Garden OS, navigate with the D-pad or left stick on a supported Linux gamepad. Return the stick to center between moves. The bottom face button confirms, the right face button goes back, and Start or Guide returns from Games to Home. Test these bindings on your controller. Only Guide also works when a supported TV client has focus.
 
 #### From the couch
 
@@ -564,7 +564,11 @@ This is a TV trial. The owner first [sets up supported apps](../../os/poc/README
 - **Films and Music.** Open an imported item to play it directly. For a Jellyfin library, press **Up** from the first row, choose **Jellyfin** and connect to your server inside that app. This does not share any Home files.
 - **Books.** Press **Up** from the first row, then choose **Kiwix**. With an [offline Wikipedia server](#offline-wikipedia) already running, press **OK** in the empty field for letters, use the D-pad and OK to type, then **Back** and **OK** to search. Back returns from the article to results, then to Books.
 
-Inside Home, use the D-pad to navigate, OK to select and Back to return. Inside an external app, use that app’s controls. Save your game and fully quit the launcher to return to Home. A game can close while its launcher stays open. Some launchers may need a keyboard or pointing device for setup. One-button return while a game is running, controller compatibility and HDMI audio still need a booted TV test.
+Inside Home, use the D-pad to navigate, OK to select and Back to return. Inside an external app, use that app’s controls.
+
+**To come back without quitting** on the test OS, press the gamepad’s **Guide** button while playing. Choose **Resume** to switch back, or **Back** to browse Home. On the Home screen, press Guide when the Resume button is visible. You can also reopen Games, Films or Music and choose Resume. Quit the first launcher completely before starting another.
+
+Switching windows does not save or pause your game. Some launchers may also react to Guide or require a keyboard for setup. If Guide is unavailable, save and fully quit the game and launcher to return. A TV remote’s Home button may control the TV itself. These controls still need tests with real games and TVs.
 
 #### Game libraries and backups
 

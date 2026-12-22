@@ -257,6 +257,13 @@ elseif(HOME_DEVICE)
   # The update health service and boot probes identify this process by name.
   set(data "libexec/crux-home")
   set(runtime "${data}")
+  if(HOME_SERVICE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_subdirectory(navigation/tv-focus)
+    set_target_properties(crux-tv-focus PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    add_dependencies(crux-home crux-tv-focus)
+    install(TARGETS crux-tv-focus RUNTIME DESTINATION "${runtime}")
+    install(FILES navigation/tv-focus/LICENSE.wlr-protocols DESTINATION "${data}/licenses")
+  endif()
   set_target_properties(crux-home PROPERTIES OUTPUT_NAME gyro)
   set_target_properties(plasmanative PROPERTIES BUILD_WITH_INSTALL_RPATH YES INSTALL_RPATH "")
 elseif(WIN32)
@@ -319,6 +326,8 @@ endif()
 if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_executable(home-retro-check EXCLUDE_FROM_ALL tests/RetroLibraryCheck.cpp)
   target_link_libraries(home-retro-check PRIVATE Qt6::Core)
+  add_executable(home-tv-focus-check EXCLUDE_FROM_ALL tests/TvFocusCheck.cpp)
+  target_link_libraries(home-tv-focus-check PRIVATE Qt6::Core)
   add_executable(home-tv-clients-check EXCLUDE_FROM_ALL tests/TvClientsCheck.cpp)
   target_link_libraries(home-tv-clients-check PRIVATE Qt6::Core)
   add_executable(home-steam-check EXCLUDE_FROM_ALL tests/SteamLibraryCheck.cpp)
@@ -336,11 +345,12 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_custom_target(check-companions
     COMMAND home-speech-check
     COMMAND home-retro-check
+    COMMAND home-tv-focus-check
     COMMAND home-tv-clients-check
     COMMAND home-steam-check
     COMMAND home-client-check
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

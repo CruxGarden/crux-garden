@@ -1,6 +1,6 @@
 #pragma once
 // Device Home only. Use already accessible gamepads, never grab input or
-// require a privileged helper. Ignore inactive windows and repeat events.
+// require a privileged helper. Only Guide can request Home from a running client.
 #ifdef Q_OS_LINUX
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -98,9 +98,15 @@ struct Input {
         default: return 0;
         }
     }
-    void dispatch(QWindow *window,const input_event &event) {
+    using Guide = std::function<bool(bool)>;
+    void dispatch(QWindow *window,const input_event &event,const Guide &guide={}) {
         const int code=key(event.type,event.code,event.value);
-        if (!code || !window->isActive() || QGuiApplication::focusWindow()!=window) return;
+        if (!code) return;
+        const bool foreground=window->isActive() && QGuiApplication::focusWindow()==window;
+        // Guide alone can change focus in a TV client. Never forward Start,
+        // sticks, keyboard input, a held button or a dropped event to Home.
+        if (event.type==EV_KEY && event.code==BTN_MODE && guide && guide(foreground)) return;
+        if (!foreground) return;
         for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
             QKeyEvent keyEvent(type,code,Qt::NoModifier);
             QCoreApplication::sendEvent(window,&keyEvent);
@@ -110,6 +116,7 @@ struct Input {
 
 class Reader final : public QObject {
     QWindow *window;
+    Input::Guide guide;
     QSet<QString> paths;
     static bool gamepad(int fd) {
         unsigned char bits[KEY_MAX/8+1]={};
@@ -118,7 +125,7 @@ class Reader final : public QObject {
             !(bits[KEY_A/8] & (1<<(KEY_A%8)));
     }
     void scan() {
-        if (!window->isActive()) return;
+        if (!window->isActive() && !guide) return;
         const QDir dir("/dev/input");
         for (const auto &sub:{"by-id","by-path"}) {
             const QDir devices(dir.filePath(sub));
@@ -148,13 +155,13 @@ class Reader final : public QObject {
                         return;
                     }
                     for (size_t i=0;i<size_t(count)/sizeof(input_event);++i)
-                        state.dispatch(window,events[i]);
+                        state.dispatch(window,events[i],guide);
                 });
             }
         }
     }
 public:
-    explicit Reader(QWindow *target) : QObject(target),window(target) {
+    explicit Reader(QWindow *target,Input::Guide onGuide) : QObject(target),window(target),guide(std::move(onGuide)) {
         auto *timer=new QTimer(this);
         connect(timer,&QTimer::timeout,this,[this]{scan();});
         connect(window,&QWindow::activeChanged,this,[this]{scan();});

@@ -25,7 +25,9 @@ sudo flatpak install --system flathub org.jellyfin.JellyfinDesktop
 
 Check [the TV controls](../../apps/home-desktop/README.md#from-the-couch) and [client permissions](../../docs/adr/0112-tv-clients.md). A PC game can require an x86 processor, a compatibility layer, a controller or other hardware even if the launcher is available. Keep game data in the client’s own storage. Removing the application’s data may remove installed games or saves.
 
-Run `os/poc/check` to exercise the launcher with a simulated bus, including missing sockets and service timeouts. On a test TV, verify Home boots with no clients installed. With an approved client installed, check focus, remote and controller input, HDMI audio and any permission dialogs. Fully quit the client and verify Home returns to the same selection. Repeat after reboot. A client that hides its window or keeps running in the background needs its own return test.
+Run `os/poc/check` to exercise the launcher with a simulated bus, including missing sockets and service timeouts. To test window switching, use an unprivileged Fedora 44 test container with a named user, Cage, xorg-x11-server-Xwayland, libxcb-devel, CMake, GCC, G++, pkgconf, wayland-devel, wayland-protocols-devel, qt6-qtbase-devel, qt6-qtwayland and Python 3. Run [the headless check](tests/tv-focus/check) from the source tree. Supply the installed helper path as its only argument or omit it to build the helper. The check uses private software-rendered displays, temporary Wayland and X11 clients and simulated Guide presses. It also checks that a hidden client stays responsive and that closing it removes Resume.
+
+On a test TV, verify Home boots with no clients installed. With an approved client installed, check focus, remote and controller input, HDMI audio and permission dialogs. Start a game, use Guide to return, browse Home and resume twice. Check for duplicate input, unwanted overlays, lost audio or a restarted game. Repeat with Jellyfin during playback. Save and fully quit the client and verify Home restores the selection. Repeat after reboot. Test clients that hide a window or keep running separately.
 
 ## Check Home before making an installer
 
@@ -193,7 +195,7 @@ Transfer only `Home-sources.tar.gz` to the VM. Start a root Bash shell in its di
 set -euo pipefail
 dnf install -y podman skopeo lorax
 dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
-  qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
+  wayland-devel pkgconf-pkg-config qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
   ffmpeg-free woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
 w=$(mktemp -d /var/tmp/crux.XXXXXX)
 tar xzf Home-sources.tar.gz -C "$w"

@@ -201,6 +201,9 @@ int main(int argc, char **argv) {
     qmlRegisterType<PearlField>("Crux.Map",1,0,"PearlField");
 #endif
     setHomeName(app);
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+    app.setDesktopFileName(QStringLiteral("garden.crux.Home"));
+#endif
     app.setApplicationVersion(HOME_VERSION);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle("Basic");
@@ -572,7 +575,14 @@ int main(int argc, char **argv) {
     if (!idleTour) new GardenActivity(window);
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
     if (!idleTour && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
-        !args.contains("--smoke-test")) new HomePad::Reader(window);
+        !args.contains("--smoke-test")) {
+        new HomePad::Reader(window,[window,&handoff](bool foreground) {
+            if (!foreground) handoff.returnToHome();
+            else if (handoff.canResume() && window->property("resumeVisible").toBool()) handoff.resume();
+            else return false;
+            return true;
+        });
+    }
 #endif
     if (!args.contains("--smoke-test")) {
         auto sounds = soundscape(window);

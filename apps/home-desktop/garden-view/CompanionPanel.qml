@@ -38,9 +38,21 @@ C.Popup {
     readonly property string status: appHandoff?.status || ""
     readonly property bool retry: ["failed","unavailable","missing"].includes(status)
     readonly property bool running:television && status==="running"
+    readonly property bool guideAvailable:television && !!appHandoff?.guideAvailable
+    readonly property bool canResume:running && !!appHandoff?.canResume
+    // The running client belongs to the TV session, even if the viewer has
+    // closed this panel and returned through a different shelf.
+    readonly property string runningClient:running ? appHandoff.runningClient : ""
+    readonly property string runningName:labels[runningClient] || "App"
     readonly property bool tvReady:status==="ready" || status==="returned"
     readonly property bool listing:television && checkedGames && hasLibrary
     readonly property string helper: {
+        if (running) {
+            if (appHandoff.resumeProblem) return runningName+" is still running."
+            if (canResume) return "Back lets you browse Home. Quit "+runningName+" before opening another app."
+            if (guideAvailable) return runningName+" is running. Press Guide to return to Home."
+            return runningName+" is running. Quit the app to return to Home."
+        }
         if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
@@ -55,7 +67,7 @@ C.Popup {
         if (status==="opened") return "Switch back to Crux Garden to return here."
         if (store) return (television ? "Scan with your phone" : "Opens in your browser") +
             "  ·  " + (client==="gog" ? "gog.com" : "gog.com/account")
-        if (television) return "Quit "+labels[client]+" completely to return to Home."
+        if (television) return "To return to Home, press Guide if available or quit "+labels[client]+"."
         return games ? "Opens the app on this computer." : "Opens in your browser."
     }
 
@@ -73,20 +85,27 @@ C.Popup {
     // Keep the selected row across the launcher handoff. The process can
     // finish before Home is active again, or after focus has already returned.
     property bool fromTitle:false
-    function resumeTV() {
+    function focusTV() {
         if (!television || !opened || !host.active) return
-        if (status==="returned") {
-            const target=fromTitle && tvGames.visible ? tvGames : action
+        if (running) {
+            view.contentY=0
+            // Keep OK off Back while switching windows.
+            const target=canResume ? resumeButton : view
             target.forceActiveFocus(Qt.TabFocusReason)
-            reveal(target)
-        } else if (action.visible && (retry || status==="changed")) {
-            action.forceActiveFocus(Qt.TabFocusReason)
-        }
+        } else if (store) choose(current)
+        // During child exit the item tree can still report the previous
+        // view's visibility. Select the target from the session state.
+        else if (status==="returned" && fromTitle && listing) {
+            tvGames.forceActiveFocus(Qt.TabFocusReason)
+            reveal(tvGames)
+        } else action.forceActiveFocus(Qt.TabFocusReason)
     }
+    onRunningChanged:focusTV()
+    onCanResumeChanged:if (running) focusTV()
     onStatusChanged:if (television && opened) {
         const interrupted=listing && retry
         if (retry || status==="changed") forgetGames()
-        if (interrupted || status==="returned" || status==="failed" || status==="changed") resumeTV()
+        if (interrupted || status==="failed" || status==="changed") focusTV()
     }
     onSelectedGameChanged:coreIndex=0
     Connections {
@@ -149,20 +168,21 @@ C.Popup {
     x:(parent.width-width*scale)/2
     y:(parent.height-height*scale)/2
     scale:television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
-    width:Math.min(parent.width/scale-24,games ? (television ? 820 : 676) : 470)
+    width:Math.min(parent.width/scale-24,games && !running ? (television ? 820 : 676) : 470)
     height:Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
     padding:width<450 ? 16 : 24
     modal:true; focus:true; clip:true
     onOpened:{
         view.contentY=0
-        if (games) choose(0)
+        if (running) focusTV()
+        else if (games) choose(0)
         else if (television && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
     }
     Connections {
         target:panel.host
         function onActiveChanged() {
-            if (television) { panel.resumeTV(); return }
+            if (television) { panel.focusTV(); return }
             // After an external handoff the same panel and route are still here.
             if (panel.opened && panel.host.active && panel.status==="opened")
                 (homeButton.visible ? homeButton : closeButton).forceActiveFocus(Qt.TabFocusReason)
@@ -198,7 +218,7 @@ C.Popup {
         property string mark: ""
         property bool chosen:false
         property bool centered:false
-        property bool remoteFocus:visualFocus
+        property bool remoteFocus:television ? activeFocus : visualFocus
         implicitHeight:44; horizontalPadding:16
         onActiveFocusChanged:if (activeFocus) panel.reveal(button)
         Accessible.name:text
@@ -218,6 +238,7 @@ C.Popup {
     }
     contentItem:Flickable {
         id:view
+        enabled:!television || (panel.opened && panel.host.active)
         clip:true; contentWidth:width; contentHeight:body.implicitHeight
         boundsBehavior:Flickable.StopAtBounds
         C.ScrollBar.vertical:C.ScrollBar {}
@@ -232,8 +253,8 @@ C.Popup {
                     anchors.verticalCenter:parent.verticalCenter
                     width:parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0)
                     font.family:outfitFamily; font.pixelSize:panel.host.sky.eventSize
-                    color:panel.host.ink; service:panel.games ? "" : panel.client
-                    text:panel.games ? "Games" : panel.labels[panel.client] || ""
+                    color:panel.host.ink; service:panel.running ? panel.runningClient : panel.games ? "" : panel.client
+                    text:panel.running ? panel.runningName : panel.games ? "Games" : panel.labels[panel.client] || ""
                 }
                 Choice {
                     id:homeButton; objectName:"companionHome"
@@ -249,10 +270,30 @@ C.Popup {
                     anchors.right:parent.right
                     text:"Back"; centered:true
                     onClicked:panel.close()
-                    KeyNavigation.down:panel.games ? options.itemAt(panel.current) : action
+                    KeyNavigation.down:panel.running ? resumeButton : panel.games ? options.itemAt(panel.current) : action
+                }
+            }
+            Column {
+                width:body.width; spacing:14
+                visible:panel.running
+                Ink { width:parent.width; text:panel.helper }
+                Ink {
+                    objectName:"resumeProblem"; visible:!!text; width:parent.width
+                    text:panel.running ? appHandoff.resumeProblem : ""
+                    color:panel.host.quietInk
+                }
+                Choice {
+                    id:resumeButton; objectName:"companionResume"
+                    visible:panel.canResume
+                    width:parent.width; centered:true; chosen:true
+                    text:"Resume "+panel.runningName
+                    KeyNavigation.up:closeButton
+                    onClicked:if (panel.canResume && panel.opened && panel.host.active) appHandoff.resume()
                 }
             }
             Item {
+                visible:!panel.running
+                enabled:visible
                 width:body.width
                 height:Math.max(list.height,details.y+details.height)
                 Column {

@@ -143,7 +143,8 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
     auto update = new QTimer(effect);
     QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.,
             bell=QPointer<QAudioSink>(),lastCue=0]() mutable {
-        const bool quiet = window->property("muted").toBool() || !window->isVisible();
+        const bool quiet = window->property("muted").toBool() || !window->isVisible() ||
+                           window->property("clientForeground").toBool();
         const int cue = window->property("timerChimeCount").toInt();
         if (quiet && bell) {
             bell->reset();

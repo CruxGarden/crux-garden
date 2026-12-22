@@ -60,8 +60,24 @@ int main(int argc,char **argv) {
     start.type=EV_KEY; start.code=BTN_START; start.value=1;
     pad.dispatch(&home,start);
     if (!home.events.isEmpty() || !other.events.isEmpty() || !other.isActive()) return 7;
+    // Only a fresh Guide press can request Home while another client
+    // has focus. Nothing is synthesized into the game or a text control.
+    QList<bool> requests;
+    const auto guide=[&](bool active){requests.append(active);return true;};
+    auto event=start;
+    for (int code:{BTN_START,BTN_DPAD_UP,BTN_SOUTH,KEY_A,BTN_MODE}) {
+        event.code=code;
+        for (int value:{1,2,0}) {
+            event.value=value;
+            pad.dispatch(&home,event,guide);
+        }
+    }
+    if (requests!=QList<bool>{false} || !home.events.isEmpty() || !other.events.isEmpty()) return 11;
     home.requestActivate();
     QCoreApplication::processEvents();
+    event.value=1;
+    pad.dispatch(&home,event,guide);
+    if (requests!=QList<bool>{false,true} || !home.events.isEmpty()) return 12;
     pad.dispatch(&home,start);
     start.value=2;
     pad.dispatch(&home,start);

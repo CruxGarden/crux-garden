@@ -14,6 +14,8 @@ RUN set -eu; \
   test -L /etc/systemd/system/greetd.service.requires/crux-owner.service; \
   systemctl set-default graphical.target; \
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \
+  test -x /usr/libexec/crux-home/crux-tv-focus; \
+  test -s /usr/libexec/crux-home/licenses/LICENSE.wlr-protocols; \
   test -x /usr/libexec/crux-home/gyro; \
   for tool in bootc curl openssl passwd sudo useradd id sync install mv touch systemctl pgrep; do \
     command -v "$tool" >/dev/null || { echo "Missing system command $tool" >&2; exit 1; }; \
