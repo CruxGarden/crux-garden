@@ -109,21 +109,67 @@ int main(int argc,char **argv) {
     // has focus. Nothing is synthesized into the game or a text control.
     QList<bool> requests;
     const auto guide=[&](bool active){requests.append(active);return true;};
+    using HomePad::Source;
+    bool testing=true;
+    QList<quint64> devices;
+    QList<int> keys;
+    QList<Source> sources;
+    const HomePad::Input::Test test=[&](quint64 device,int key,Source source) {
+        if (!testing) return false;
+        devices.append(device);
+        keys.append(key);
+        sources.append(source);
+        return true;
+    };
     auto event=start;
     for (int code:{BTN_START,BTN_DPAD_UP,BTN_SOUTH,KEY_A,BTN_MODE}) {
         event.code=code;
         for (int value:{1,2,0}) {
             event.value=value;
-            pad.dispatch(&home,event,guide);
+            pad.dispatch(&home,event,guide,test,1);
         }
     }
-    if (requests!=QList<bool>{false} || !home.events.isEmpty() || !other.events.isEmpty()) return 11;
+    if (requests!=QList<bool>{false} || !home.events.isEmpty() || !other.events.isEmpty() ||
+        !keys.isEmpty()) return 11;
     home.requestActivate();
     QCoreApplication::processEvents();
+    // A focused controller test consumes even Guide, without invoking the
+    // client switcher or synthesizing any key events. Only fresh input counts.
+    HomePad::Input second;
+    auto send=[&](int type,int code,int value) {
+        input_event press{};
+        press.type=type; press.code=code; press.value=value;
+        second.dispatch(&home,press,guide,test,2);
+    };
+    pad.dispatch(&home,start,guide,test,1);
+    send(EV_KEY,BTN_MODE,1);
+    send(EV_KEY,BTN_MODE,2);
+    send(EV_KEY,BTN_MODE,0);
+    send(EV_KEY,KEY_A,1);
+    send(EV_SYN,SYN_DROPPED,0);
+    send(EV_KEY,BTN_START,1);
+    send(EV_SYN,SYN_REPORT,0);
+    send(EV_KEY,BTN_SOUTH,1);
+    send(EV_KEY,BTN_EAST,1);
+    send(EV_KEY,BTN_DPAD_UP,1);
+    send(EV_ABS,ABS_HAT0X,-1);
+    send(EV_ABS,ABS_HAT0X,0);
+    axis.value=127;
+    second.stick.configure(axis,axis);
+    send(EV_ABS,ABS_Y,255);
+    send(EV_SYN,SYN_REPORT,0);
+    send(EV_SYN,SYN_REPORT,0);
+    if (devices!=QList<quint64>{1,2,2,2,2,2,2} ||
+        keys!=QList<int>{Qt::Key_HomePage,Qt::Key_HomePage,Qt::Key_Return,Qt::Key_Escape,
+                         Qt::Key_Up,Qt::Key_Left,Qt::Key_Down} ||
+        sources!=QList<Source>{Source::Start,Source::Guide,Source::Face,Source::Face,
+                                Source::Dpad,Source::Dpad,Source::Stick} ||
+        requests!=QList<bool>{false} || !home.events.isEmpty() || !other.events.isEmpty()) return 14;
+    testing=false;
     event.value=1;
-    pad.dispatch(&home,event,guide);
+    pad.dispatch(&home,event,guide,test,1);
     if (requests!=QList<bool>{false,true} || !home.events.isEmpty()) return 12;
-    pad.dispatch(&home,start);
+    pad.dispatch(&home,start,guide,test,1);
     start.value=2;
     pad.dispatch(&home,start);
     start.value=0;

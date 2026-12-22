@@ -132,11 +132,6 @@ Rectangle {
         next.forceActiveFocus(Qt.TabFocusReason)
         reveal(next)
     }
-    Keys.onShortcutOverride: event => {
-        if (visible && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
-                Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Select,
-                Qt.Key_Escape, Qt.Key_Back, Qt.Key_Backspace].includes(event.key)) event.accepted = true
-    }
     Keys.onPressed: event => {
         if (!visible) return
         const key = event.key
@@ -159,6 +154,12 @@ Rectangle {
         font.pixelSize: wifi.home.sky.railLabelSize
     }
     component Action: C.Button {
+        // Only the focused item can override the Home window shortcuts.
+        Keys.onShortcutOverride: event => {
+            if (visible && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
+                    Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Select,
+                    Qt.Key_Escape, Qt.Key_Back, Qt.Key_Backspace].includes(event.key)) event.accepted = true
+        }
         id: button
         width: parent.width
         height: 42

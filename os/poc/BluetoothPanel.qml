@@ -19,9 +19,65 @@ Rectangle {
     property var selected: null
     property string reviewing: ""
     property string operation: ""
-    readonly property bool browsing: !busy && !selected
+    readonly property bool browsing: !busy && !selected && !testing
     readonly property bool inspecting: !busy && !!selected && !reviewing
 
+    // The input reader's transient identifier is unrelated to a BlueZ address.
+    // Combine observations only for the most recently used controller.
+    property bool testing: false
+    property string testDevice: ""
+    property string lastInput: ""
+    property var detected: []
+    readonly property var essentials: ["up", "down", "left", "right", "ok", "back"]
+    readonly property var inputNames: ({
+        up: "D-pad Up", down: "D-pad Down", left: "D-pad Left", right: "D-pad Right",
+        ok: "OK", back: "Back", start: "Start", guide: "Guide",
+        stickUp: "Stick up", stickDown: "Stick down", stickLeft: "Stick left", stickRight: "Stick right"
+    })
+    readonly property var remaining: essentials.filter(action => !detected.includes(action))
+    onVisibleChanged: if (!visible) stopTest()
+    Component.onDestruction: if (testing && osControls) osControls.testingPad = false
+    Timer {
+        objectName: "bluetoothTimeout"
+        running: bluetooth.testing
+        interval: 60000
+        onTriggered: bluetooth.stopTest()
+    }
+    Connections {
+        target: bluetooth.testing ? osControls : null
+        function onTestingPadChanged() {
+            if (!osControls.testingPad) bluetooth.stopTest()
+        }
+        function onPadTestInput(device, action) {
+            if (!bluetooth.testing || !device || !Object.keys(bluetooth.inputNames).includes(action)) return
+            if (device !== bluetooth.testDevice) {
+                bluetooth.testDevice = device
+                bluetooth.detected = []
+            } else if (action === "back" && bluetooth.lastInput === "back") {
+                bluetooth.stopTest()
+                return
+            }
+            bluetooth.lastInput = action
+            if (!bluetooth.detected.includes(action)) bluetooth.detected = bluetooth.detected.concat(action)
+        }
+    }
+    function startTest() {
+        if (!visible || !browsing) return
+        osControls.testingPad = true
+        if (!osControls.testingPad) return
+        testing = true
+        scroll.contentY = 0
+        backButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function stopTest() {
+        if (!testing) return
+        testing = false
+        osControls.testingPad = false
+        testDevice = ""
+        lastInput = ""
+        detected = []
+        if (visible && browsing) testButton.forceActiveFocus(Qt.TabFocusReason)
+    }
     // A review belongs to exactly one inventory. Never carry it into a refresh.
     onResultChanged: if (visible && selected) reset()
     onBusyChanged: if (visible && busy) reset()
@@ -31,12 +87,14 @@ Rectangle {
         if (!busy) request("list")
     }
     function clear() {
+        stopTest()
         selected = null
         reviewing = ""
         operation = ""
         osControls.bluetoothClear()
     }
     function reset() {
+        stopTest()
         selected = null
         reviewing = ""
         scroll.contentY = 0
@@ -57,7 +115,7 @@ Rectangle {
         backButton.forceActiveFocus(Qt.TabFocusReason)
     }
     function allowed(action) {
-        if (!visible || busy || !ready || !selected?.id) return false
+        if (!visible || testing || busy || !ready || !selected?.id) return false
         if (action === "pair") return !selected.paired
         if (!selected.paired) return false
         if (action === "disconnect") return selected.connected
@@ -77,7 +135,8 @@ Rectangle {
         osControls.bluetoothRequest(packet)
     }
     function back() {
-        if (reviewing) {
+        if (testing) stopTest()
+        else if (reviewing) {
             reviewing = ""
             scroll.contentY = 0
             backButton.forceActiveFocus(Qt.TabFocusReason)
@@ -119,7 +178,7 @@ Rectangle {
     }
 
     function controls() {
-        const items = [backButton, power, scan, refresh]
+        const items = [backButton, testButton, power, scan, refresh]
         for (let i = 0; i < rows.count; ++i) items.push(rows.itemAt(i))
         items.push(pairButton, connectButton, disconnectButton, forgetButton, cancelButton, confirmButton)
         return items.filter(item => item?.visible && item.enabled)
@@ -139,11 +198,6 @@ Rectangle {
         const index = items.findIndex(item => item.activeFocus)
         const next = items[Math.max(0, Math.min(items.length - 1, index + delta))]
         if (next) next.forceActiveFocus(Qt.TabFocusReason)
-    }
-    Keys.onShortcutOverride: event => {
-        if (visible && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
-                Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Select,
-                Qt.Key_Escape, Qt.Key_Back, Qt.Key_Backspace].includes(event.key)) event.accepted = true
     }
     Keys.onPressed: event => {
         if (!visible) return
@@ -167,6 +221,12 @@ Rectangle {
         font.pixelSize: bluetooth.home.sky.railLabelSize
     }
     component Action: C.Button {
+        // Only the focused item can override the Home window shortcuts.
+        Keys.onShortcutOverride: event => {
+            if (visible && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
+                    Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Select,
+                    Qt.Key_Escape, Qt.Key_Back, Qt.Key_Backspace].includes(event.key)) event.accepted = true
+        }
         id: button
         width: parent.width
         height: Math.max(44, contentItem.implicitHeight + 14)
@@ -190,13 +250,13 @@ Rectangle {
             width: parent.width - backButton.width - 12; height: 44
             verticalAlignment: Text.AlignVCenter
             font.pixelSize: bluetooth.home.sky.titleSize
-            text: "Bluetooth controllers"
+            text: bluetooth.testing ? "Test buttons" : "Bluetooth controllers"
         }
         Action {
             id: backButton; objectName: "bluetoothBack"
             visible: !bluetooth.reviewing
             anchors.right: parent.right; width: 108
-            text: "Back"; onClicked: bluetooth.back()
+            text: bluetooth.testing ? "Done" : "Back"; onClicked: bluetooth.back()
         }
         Flickable {
             id: scroll
@@ -209,9 +269,63 @@ Rectangle {
                 width: parent.width - 10; spacing: 10
                 Label {
                     objectName: "bluetoothStatus"
-                    visible: !bluetooth.selected
+                    visible: !bluetooth.selected && !bluetooth.testing
                     color: bluetooth.home.mint
                     text: bluetooth.status()
+                }
+                Action {
+                    id: testButton; objectName: "bluetoothTest"
+                    visible: bluetooth.browsing
+                    text: "Test buttons"; onClicked: bluetooth.startTest()
+                }
+                Column {
+                    visible: bluetooth.testing
+                    width: parent.width; spacing: 10
+                    Label {
+                        objectName: "bluetoothLastInput"
+                        color: bluetooth.home.mint
+                        font.pixelSize: bluetooth.home.sky.topicTitle
+                        text: bluetooth.lastInput ? "Last input  ·  " + bluetooth.inputNames[bluetooth.lastInput] :
+                            "Press a button on a USB or Bluetooth controller."
+                    }
+                    Grid {
+                        id: buttons
+                        width: parent.width; columns: width < 396 ? 2 : 4; spacing: 8
+                        Repeater {
+                            model: bluetooth.essentials.concat(["start", "guide"])
+                            delegate: ControlFrost {
+                                id: indicator
+                                required property string modelData
+                                objectName: "bluetoothInput_" + modelData
+                                width: (buttons.width - (buttons.columns - 1) * buttons.spacing) / buttons.columns
+                                height: 38
+                                bright: false; mood: bluetooth.home.finishColors
+                                resting: true; chosen: bluetooth.detected.includes(modelData)
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: bluetooth.inputNames[modelData] + (chosen ? " detected" : " untested")
+                                Label {
+                                    anchors.centerIn: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    color: indicator.ink
+                                    text: (indicator.chosen ? "✓  " : "") +
+                                          bluetooth.inputNames[indicator.modelData].replace("D-pad ", "")
+                                }
+                            }
+                        }
+                    }
+                    Label {
+                        objectName: "bluetoothRemaining"
+                        text: bluetooth.remaining.length ? "Try the D-pad, OK and Back. Start, Guide and the stick are optional." :
+                            "D-pad, OK and Back detected."
+                    }
+                    Label {
+                        color: bluetooth.home.mint
+                        text: bluetooth.lastInput === "back" ? "Press Back again to finish." :
+                            "Press Back twice to finish, or use OK on the remote."
+                    }
+                    Label {
+                        text: "Switching controllers resets the test. It ends after one minute."
+                    }
                 }
                 Action {
                     id: power; objectName: "bluetoothPower"

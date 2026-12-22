@@ -24,6 +24,7 @@
 #include "MediaCheck.h"
 #include "DocumentCheck.h"
 #ifdef HOME_DEVICE
+#include "OsControls.h"
 #include "../tests/ExportVolumesCheck.h"
 #include "../tests/ImportRecoveryCheck.h"
 #endif
@@ -100,6 +101,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     // Exercise both entry points with the installed-session bridge disabled.
     if (QCoreApplication::arguments().contains("--check-wifi")) {
         if (qEnvironmentVariableIsSet("CRUX_OS_SESSION")) return 220;
+        const auto pressButton=[&](int code) {
+            for (auto type : {QEvent::KeyPress,QEvent::KeyRelease}) {
+                QKeyEvent event(type,code,Qt::NoModifier);
+                QCoreApplication::sendEvent(window,&event);
+            }
+        };
         auto *panel=window->findChild<QQuickItem *>("devicePanel");
         auto *wifi=window->findChild<QQuickItem *>("wifiPanel");
         auto *settings=window->findChild<QQuickItem *>("settingsRoute");
@@ -118,9 +125,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !call("quitOrMenu") || !panel->property("opened").toBool()) return 225;
         capture("DeviceSystem.png",20);
         if (!QMetaObject::invokeMethod(panel, "select", Q_ARG(QVariant, QVariant(4))) ||
-            !wait([&]{return wifi->isVisible() && !wifi->property("busy").toBool();}) ||
-            !call("backHome") || wifi->isVisible() ||
-            !panel->property("opened").toBool() || !call("backHome") ||
+            !wait([&]{return wifi->isVisible() && !wifi->property("busy").toBool();})) return 226;
+        // An OK press must not activate both the focused button and the
+        // window-level shortcut, which would reopen or close the menu.
+        pressButton(Qt::Key_Return);
+        if (wifi->isVisible() || !panel->property("opened").toBool() || !call("backHome") ||
             panel->property("opened").toBool()) return 226;
         auto *bluetooth=window->findChild<QQuickItem *>("bluetoothPanel");
         const int bluetoothRow=view.property("bluetoothRow").toInt();
@@ -134,14 +143,33 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !bluetooth->property("busy").toBool() && bluetooth->property("operation").toString()=="list" &&
             settings->opacity()==0;})) return 230;
         capture("DeviceBluetooth.png",20);
+        // Use the ordinary remote path to enter. Simulate only the decoded
+        // controller presses so this probe never opens an input device.
+        auto *controls=qobject_cast<OsControls *>(engine.rootContext()->contextProperty("osControls").value<QObject *>());
+        if (!controls || controls->testPadButton(1,Qt::Key_Return,false,false)) return 232;
+        pressButton(Qt::Key_Down);
+        pressButton(Qt::Key_Return);
+        if (!controls->testingPad() || !bluetooth->property("testing").toBool()) return 233;
+        const auto checkInput=[&](int key, const QString &action, bool stick=false, bool guide=false) {
+            return controls->testPadButton(1,key,stick,guide) &&
+                bluetooth->property("lastInput").toString()==action && bluetooth->isVisible();
+        };
+        if (!checkInput(Qt::Key_Up,"stickUp",true) ||
+            !checkInput(Qt::Key_HomePage,"start") || !checkInput(Qt::Key_HomePage,"guide",false,true) ||
+            !checkInput(Qt::Key_Up,"up") || !checkInput(Qt::Key_Down,"down") ||
+            !checkInput(Qt::Key_Left,"left") || !checkInput(Qt::Key_Right,"right") ||
+            !checkInput(Qt::Key_Return,"ok") || !checkInput(Qt::Key_Escape,"back")) return 234;
+        capture("ControllerTest.png",20);
+        if (!controls->testPadButton(1,Qt::Key_Escape,false,false) || controls->testingPad() ||
+            !bluetooth->isVisible() || controls->testPadButton(1,Qt::Key_HomePage,false,true)) return 235;
         if (!call("backHome") || bluetooth->isVisible() || panel->property("opened").toBool() ||
             !call("quitOrMenu") || !panel->property("opened").toBool() ||
             !QMetaObject::invokeMethod(panel, "select", Q_ARG(QVariant, QVariant(5))) ||
             !wait([&]{return bluetooth->isVisible() && !bluetooth->property("busy").toBool();}) ||
             !call("backHome") || bluetooth->isVisible() || !panel->property("opened").toBool() ||
             !call("backHome") || panel->property("opened").toBool()) return 231;
-        qInfo() << "Wi-Fi, Bluetooth, system menu and Back verified without radio access";
-        std::puts("wifi-navigation-v1");
+        qInfo() << "Wi-Fi, Bluetooth, controller test, system menu and Back verified without radio access";
+        std::puts("device-controls-v2");
         return 0;
     }
 #endif

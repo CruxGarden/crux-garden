@@ -21,6 +21,8 @@ Item {
         id: osControls
         property bool bluetoothBusy: false
         property var bluetoothResult: ({})
+        property bool testingPad: false
+        signal padTestInput(string device, string action)
         property var sent: []
         function bluetoothClear() { bluetoothResult = {} }
         function bluetoothRequest(packet) {
@@ -42,6 +44,10 @@ Item {
         onCloseRequested: visible = false
         onVisibleChanged: if (!visible) clear()
     }
+    Component {
+        id: disposable
+        BluetoothPanel { home: app }
+    }
     TestCase {
         name: "BluetoothPanel"
         when: windowShown
@@ -62,6 +68,9 @@ Item {
             compare(osControls.sent, [{action:"list"}])
             verify(control("Back").activeFocus)
             verify(!control("Scan").visible)
+            verify(!control("Test").visible)
+            panel.startTest()
+            verify(!osControls.testingPad)
             osControls.finish()
         }
         function cleanup() {
@@ -70,10 +79,12 @@ Item {
             compare(osControls.bluetoothResult, {})
             compare(panel.selected, null)
             compare(panel.reviewing, "")
+            verify(!panel.testing && !osControls.testingPad)
+            compare(panel.detected, [])
             compare(app.shortcuts, 0)
         }
         function test_remotePair() {
-            for (let i=0; i<3; ++i) keyClick(Qt.Key_Down)
+            for (let i=0; i<4; ++i) keyClick(Qt.Key_Down)
             verify(control("Device0").activeFocus)
             keyClick(Qt.Key_Select)
             compare(control("Name").text, "<b>Joy</b>")
@@ -140,7 +151,7 @@ Item {
                 devices.push({id:String(i), name:"Wireless controller", paired:false, connected:i===31})
             osControls.finish("ready", devices)
             waitForRendering(panel)
-            for (let i=0; i<34; ++i) keyClick(Qt.Key_Down)
+            for (let i=0; i<35; ++i) keyClick(Qt.Key_Down)
             const last = control("Device31")
             verify(last.activeFocus)
             verify(last.mapToItem(panel, 0, last.height).y <= panel.height)
@@ -150,6 +161,101 @@ Item {
             panel.step(1)
             panel.activate()
             compare(osControls.sent[1], {action:"pair", id:"31"})
+        }
+        function test_usbWithoutRadio() {
+            osControls.finish("unavailable", [])
+            keyClick(Qt.Key_Down)
+            verify(control("Test").activeFocus)
+            keyClick(Qt.Key_Select)
+            verify(panel.testing && osControls.testingPad)
+            verify(control("Back").activeFocus)
+            verify(!control("Refresh").visible && !control("Test").visible)
+            osControls.padTestInput("1", "stickUp")
+            verify(control("LastInput").text.includes("Stick up"))
+            verify(!control("Input_up").chosen)
+            for (const action of ["up","down","left","right","ok","start","guide","back"])
+                osControls.padTestInput("1", action)
+            verify(control("Input_guide").chosen)
+            verify(control("Input_start").chosen)
+            compare(panel.remaining, [])
+            verify(control("LastInput").text.includes("Back"))
+            verify(panel.testing && osControls.testingPad)
+            osControls.padTestInput("1", "back")
+            verify(!panel.testing && !osControls.testingPad)
+            verify(panel.visible && control("Test").activeFocus)
+            compare(osControls.sent, [{action:"list"}])
+        }
+        function test_switchControllers() {
+            press("Test")
+            osControls.padTestInput("11", "ok")
+            osControls.padTestInput("11", "ok")
+            osControls.padTestInput("11", "back")
+            compare(panel.detected, ["ok", "back"])
+            osControls.padTestInput("12", "back")
+            verify(panel.testing)
+            compare(panel.detected, ["back"])
+            verify(!control("Input_ok").chosen)
+            verify(control("Input_back").chosen)
+            osControls.padTestInput("12", "up")
+            osControls.padTestInput("12", "back")
+            compare(panel.detected, ["back", "up"])
+            osControls.padTestInput("11", "unknown")
+            compare(panel.detected, ["back", "up"])
+            panel.request("scan")
+            panel.inspect(panel.devices[1])
+            panel.submit("connect")
+            compare(panel.selected, null)
+            compare(osControls.sent.length, 1)
+            keyClick(Qt.Key_Escape)
+            verify(!osControls.testingPad)
+            osControls.padTestInput("11", "down")
+            compare(panel.detected, [])
+        }
+        function test_remoteExit() {
+            for (const key of [Qt.Key_Back, Qt.Key_Return, Qt.Key_Select, Qt.Key_Space]) {
+                press("Test")
+                keyClick(Qt.Key_Down)
+                compare(panel.detected, [])
+                keyClick(key)
+                verify(panel.visible && !osControls.testingPad && !panel.testing)
+            }
+            press("Device0")
+            verify(!control("Test").visible)
+            panel.startTest()
+            verify(!osControls.testingPad)
+            compare(osControls.sent.length, 1)
+        }
+        function test_endCapture() {
+            press("Test")
+            osControls.testingPad = false
+            verify(!panel.testing)
+            press("Test")
+            panel.clear()
+            verify(!osControls.testingPad)
+            press("Test")
+            osControls.bluetoothBusy = true
+            verify(!osControls.testingPad)
+            osControls.finish()
+            press("Test")
+            panel.visible = false
+            verify(!osControls.testingPad)
+            const temp = disposable.createObject(app)
+            temp.startTest()
+            verify(osControls.testingPad)
+            temp.destroy()
+            tryCompare(osControls, "testingPad", false)
+        }
+        function test_timeout() {
+            const timer = control("Timeout")
+            compare(timer.interval, 60000)
+            timer.interval = 50
+            press("Test")
+            osControls.padTestInput("1", "start")
+            tryCompare(osControls, "testingPad", false)
+            timer.interval = 60000
+            verify(panel.visible && !panel.testing)
+            compare(panel.detected, [])
+            compare(panel.testDevice, "")
         }
         function test_discovery() {
             press("Refresh")

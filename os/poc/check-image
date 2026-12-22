@@ -66,7 +66,7 @@ check_console() {
   fi
 }
 check_console home-startup-recovery-v3 --check-startup --ai-off
-check_console wifi-navigation-v1 --check-wifi --ai-off
+check_console device-controls-v2 --check-wifi --ai-off
 check_console local-setup-disabled-v1 --check-local-setup --ai-off
 check_console local-setup-ready-v1 --check-local-setup --ai-local-only
 # Rehearse the merged startup rules on disposable mounts only. The helper

@@ -581,6 +581,9 @@ int main(int argc, char **argv) {
             else if (handoff.canResume() && window->property("resumeVisible").toBool()) handoff.resume();
             else return false;
             return true;
+        },[&controls](quint64 device,int key,HomePad::Source source) {
+            return controls.testPadButton(device,key,source==HomePad::Source::Stick,
+                                          source==HomePad::Source::Guide);
         });
     }
 #endif

@@ -24,6 +24,8 @@
 #include <unistd.h>
 
 namespace HomePad {
+enum class Source { Dpad, Stick, Face, Start, Guide };
+
 // Use the ranges reported by this device, including unsigned HID axes.
 // Wait for a centered stick before accepting a new press. A diagonal issues
 // only its dominant direction, after both axes in a report have arrived.
@@ -105,10 +107,24 @@ struct Input {
         }
     }
     using Guide = std::function<bool(bool)>;
-    void dispatch(QWindow *window,const input_event &event,const Guide &guide={}) {
+    using Test = std::function<bool(quint64,int,Source)>;
+    // Called only for a mapped press. Hats and directional buttons are both D-pad input.
+    static Source source(const input_event &event) {
+        if (event.type==EV_SYN) return Source::Stick;
+        if (event.type==EV_KEY) {
+            if (event.code==BTN_MODE) return Source::Guide;
+            if (event.code==BTN_START) return Source::Start;
+            if (event.code==BTN_SOUTH || event.code==BTN_EAST) return Source::Face;
+        }
+        return Source::Dpad;
+    }
+    void dispatch(QWindow *window,const input_event &event,const Guide &guide={},
+                  const Test &test={},quint64 device=0) {
         const int code=key(event.type,event.code,event.value);
         if (!code) return;
         const bool foreground=window->isActive() && QGuiApplication::focusWindow()==window;
+        // The focused test can consume a press before it switches clients or navigates Home.
+        if (foreground && test && test(device,code,source(event))) return;
         // Guide alone can change focus in a TV client. Never forward Start,
         // sticks, keyboard input, a held button or a dropped event to Home.
         if (event.type==EV_KEY && event.code==BTN_MODE && guide && guide(foreground)) return;
@@ -154,6 +170,8 @@ inline bool matches(int fd,const struct stat &node) {
 class Reader final : public QObject {
     QWindow *window;
     Input::Guide guide;
+    Input::Test test;
+    quint64 nextDevice=0;
     QMap<QString,QSocketNotifier *> watches;
     static bool gamepad(int fd) {
         unsigned char bits[KEY_MAX/8+1]={};
@@ -188,18 +206,21 @@ class Reader final : public QObject {
             auto *watch=new QSocketNotifier(fd,QSocketNotifier::Read,this);
             watches.insert(path,watch);
             connect(watch,&QObject::destroyed,[fd]{::close(fd);});
-            connect(watch,&QSocketNotifier::activated,this,[this,fd,path,state=input]() mutable {
+            // IDs belong only to this reader and connection, even when eventN is reused.
+            const quint64 device=++nextDevice;
+            connect(watch,&QSocketNotifier::activated,this,[this,fd,path,device,state=input]() mutable {
                 input_event events[32];
                 const auto count=::read(fd,events,sizeof(events));
                 if (count<0 && (errno==EAGAIN || errno==EINTR)) return;
                 if (count<=0 || count%sizeof(input_event)) { remove(path); return; }
                 for (size_t i=0;i<size_t(count)/sizeof(input_event);++i)
-                    state.dispatch(window,events[i],guide);
+                    state.dispatch(window,events[i],guide,test,device);
             });
         }
     }
 public:
-    explicit Reader(QWindow *target,Input::Guide onGuide) : QObject(target),window(target),guide(std::move(onGuide)) {
+    explicit Reader(QWindow *target,Input::Guide onGuide,Input::Test onTest={})
+        : QObject(target),window(target),guide(std::move(onGuide)),test(std::move(onTest)) {
         auto *timer=new QTimer(this);
         connect(timer,&QTimer::timeout,this,[this]{scan();});
         connect(window,&QWindow::activeChanged,this,[this]{scan();});

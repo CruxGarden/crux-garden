@@ -297,7 +297,7 @@ if [[ " $* " == *" --check-readiness "* ]]; then
 fi
 if [[ " $* " == *" -IB - "* ]]; then cat > profile.py; echo "$PROFILE"; exit "${PROFILE_STATUS:-43}"; fi
 if [[ " $* " == *" --check-startup "* ]]; then echo "${STARTUP-home-startup-recovery-v3}"; fi
-if [[ " $* " == *" --check-wifi "* ]]; then echo "${WIFI-wifi-navigation-v1}"; fi
+if [[ " $* " == *" --check-wifi "* ]]; then echo "${WIFI-device-controls-v2}"; fi
 if [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo "${OFF-local-setup-disabled-v1}"; fi
 if [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo "${LOCAL-local-setup-ready-v1}"; fi
 if [[ " $* " == *" --check-media-reader "* ]]; then
@@ -373,7 +373,7 @@ elif [[ " $* " == *" --actions "* ]]; then
     echo "$REPORT"
     exit "$STATUS"
 elif [[ " $* " == *" --check-startup "* ]]; then echo home-startup-recovery-v3
-elif [[ " $* " == *" --check-wifi "* ]]; then echo wifi-navigation-v1
+elif [[ " $* " == *" --check-wifi "* ]]; then echo device-controls-v2
 elif [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo local-setup-disabled-v1
 elif [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo local-setup-ready-v1
 elif [[ " $* " == *" --check-readiness "* ]]; then cat >/dev/null; echo home-ready-directory-v1; echo home-tv-upgrade-v1
@@ -409,7 +409,7 @@ elif [[ " $* " == *" -IB - "* ]]; then cat >/dev/null; echo home-tv-profile-v2; 
             for missing in ({'STARTUP': ''}, {'STARTUP': 'home-startup-recovery-v1'},
                             {'STARTUP': 'home-startup-recovery-v2'},
                             {'STARTUP': 'home-startup-recovery-v30'},
-                            {'WIFI': ''}, {'OFF': ''}, {'LOCAL': 'local-setup-disabled-v1'}):
+                            {'WIFI': ''}, {'WIFI': 'wifi-navigation-v1'}, {'OFF': ''}, {'LOCAL': 'local-setup-disabled-v1'}):
                 with self.subTest(arch=arch, missing=missing):
                     result = subprocess.run(['bash', HERE / 'check-image', arch, 'fixture'],
                                             cwd=self.kit, env={**self.env, **missing}, capture_output=True)

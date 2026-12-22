@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [TV controller check](os/poc/README.md#pair-a-controller).** Test USB or Bluetooth buttons in Settings before playing. The check distinguishes the stick, D-pad, Start and Guide. Validate real controller models separately. For owner-approved installation, evaluate a single-use approval of one resolved Flatpak transaction with administrator review outside the shared TV session. Recheck installed state before offering a separate launch action. Controller-only owner authentication remains an open design question.
+
 **December 22 · [Bluetooth on Fedora 44](os/poc/README.md#pair-a-controller).** Both OS recipes now require Intel Bluetooth firmware and check the service, joystick access rule, representative adapter firmware and target kernel modules. The simulated pairing flow passed on both architectures. Real radio and controller qualification remains open.
 
 **December 22 · [Bluetooth controllers](os/poc/README.md#pair-a-controller).** The TV branch now uses BlueZ for local pairing, reconnect, disconnect and removal. Home follows gamepads across reconnects. No PIN entry or general Bluetooth device manager. Test physical controllers before naming supported models. Keep owner-approved installation and actual gameplay as TV release requirements.

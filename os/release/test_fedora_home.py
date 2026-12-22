@@ -60,7 +60,7 @@ case "$1" in
         [[ $(cat) == frames ]]
         echo "$REPORT" ;;
       *'--check-startup'*) echo home-startup-recovery-v3 ;;
-      *'--check-wifi'*) echo wifi-navigation-v1 ;;
+      *'--check-wifi'*) echo device-controls-v2 ;;
       *'--check-local-setup --ai-off'*) echo local-setup-disabled-v1 ;;
       *'--check-local-setup --ai-local-only'*) echo local-setup-ready-v1 ;;
       *'--check-readiness'*) echo home-ready-directory-v1; echo home-tv-upgrade-v1 ;;

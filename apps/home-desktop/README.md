@@ -559,6 +559,8 @@ This is branch work. The current team downloads predate these controls.
 
 This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth** with a remote, keyboard or USB controller. Put the new controller in pairing mode, select **Scan**, choose its name and confirm **Pair**. For the standalone app, use your computer’s Bluetooth settings.
 
+Before playing, choose **Test buttons** on the Bluetooth screen. A check mark shows each button Home recognizes. You can test a USB controller here too. Test Guide before relying on it to get back from a game. Press Back twice on the controller to finish.
+
 The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 
 - **GOG.** Choose **Apps → Games → Heroic → Open Heroic**. Sign in to GOG in Heroic and install a compatible game there. Quit Heroic completely. Choose **Show installed games**, highlight the title and press **OK**. Buying a game or backing up its installer does not install it. The GOG QR codes are optional shortcuts for shopping on a phone.

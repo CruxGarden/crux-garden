@@ -24,6 +24,9 @@ class OsControls final : public FrameStats {
     Q_PROPERTY(bool bluetoothBusy READ bluetoothBusy NOTIFY bluetoothBusyChanged)
     Q_PROPERTY(QVariantMap bluetoothResult READ bluetoothResult NOTIFY bluetoothResultChanged)
 
+    Q_PROPERTY(bool testingPad READ testingPad WRITE setTestingPad NOTIFY testingPadChanged)
+
+    bool padTestActive = false;
     QString error;
     QProcess power;
     // The device panels are mutually exclusive. Share a bounded private
@@ -62,7 +65,34 @@ public:
     bool bluetoothBusy() const { return radioTask && current==Radio::Bluetooth; }
     QVariantMap bluetoothResult() const { return bluetoothSnapshot; }
 
+    bool testingPad() const { return padTestActive; }
+    void setTestingPad(bool active) {
+        if (padTestActive==active || (active && radioTask)) return;
+        padTestActive=active;
+        emit testingPadChanged();
+    }
+
+    // The reader already checked foreground focus. Keep test input out of
+    // shortcuts and Guide handling, even when this button ends the test.
+    bool testPadButton(quint64 device, int key, bool stick, bool guide) {
+        if (!padTestActive) return false;
+        QString action;
+        switch (key) {
+        case Qt::Key_Up: action=stick ? "stickUp" : "up"; break;
+        case Qt::Key_Down: action=stick ? "stickDown" : "down"; break;
+        case Qt::Key_Left: action=stick ? "stickLeft" : "left"; break;
+        case Qt::Key_Right: action=stick ? "stickRight" : "right"; break;
+        case Qt::Key_Return: action="ok"; break;
+        case Qt::Key_Escape: action="back"; break;
+        case Qt::Key_HomePage: action=guide ? "guide" : "start"; break;
+        default: return false;
+        }
+        emit padTestInput(QString::number(device),action);
+        return true;
+    }
+
     Q_INVOKABLE void bluetoothClear() {
+        setTestingPad(false);
         if (bluetoothBusy()) finishRadio(radioTask, {});
         else if (!bluetoothSnapshot.isEmpty()) {
             bluetoothSnapshot.clear();
@@ -71,7 +101,7 @@ public:
     }
 
     Q_INVOKABLE void bluetoothRequest(const QVariantMap &fields) {
-        if (radioTask) return;
+        if (radioTask || padTestActive) return;
         current = Radio::Bluetooth;
         if (!radioInstalled("bluetooth.py"))
             return finishRadio(nullptr, ControllerDevices::result("unavailable"));
@@ -161,6 +191,8 @@ signals:
     void wifiResultChanged();
     void bluetoothBusyChanged();
     void bluetoothResultChanged();
+    void testingPadChanged();
+    void padTestInput(const QString &device, const QString &action);
 
 private:
     static bool radioInstalled([[maybe_unused]] const QString &helper) {

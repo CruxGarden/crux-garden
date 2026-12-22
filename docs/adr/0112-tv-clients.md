@@ -18,7 +18,7 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Controller pairing
 
-Use [BlueZ](https://bluez.github.io/) on the OS and keep discovery, pairing and reconnect controls inside the [TV settings](../../os/poc/README.md#pair-a-controller). The desktop app uses its host’s pairing UI. Device administration is local to the console. A Files or household grant provides no pairing method. The [input reader](../../apps/home-desktop/navigation/LinuxGamepad.h) checks udev joystick metadata as well as the usual links, verifies the live device and never changes input permissions. Check connection, usable controls in Home and in-game support separately.
+Use [BlueZ](https://bluez.github.io/) on the OS and keep discovery, pairing and reconnect controls inside the [TV settings](../../os/poc/README.md#pair-a-controller). The desktop app uses its host’s pairing UI. Device administration is local to the console. A Files or household grant provides no pairing method. The [input reader](../../apps/home-desktop/navigation/LinuxGamepad.h) checks udev joystick metadata as well as the usual links, verifies the live device and never changes input permissions. Check connection, usable controls in Home and in-game support separately. The local button test consumes mapped input only while Home has focus. Its temporary per-connection identifier separates observations from different pads. It makes no claim that a controller corresponds to a particular BlueZ record. No recording, persistent identifier or global input capture.
 
 ## Alternatives and release checks
 

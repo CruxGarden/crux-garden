@@ -12,10 +12,12 @@ On an OS build with **Bluetooth** in Settings, use a remote, keyboard or USB con
 
 1. Open **Settings → Bluetooth** or **F12 → Bluetooth**. Choose **Turn on Bluetooth** if offered.
 2. Put one controller into Bluetooth pairing mode and select **Scan**. Wait about eight seconds. If identical names appear, take the others out of pairing mode before trying again.
-3. Choose your controller, select **Pair** and confirm. Wait for **Connected**, then try the D-pad, bottom face button and right face button in Home.
+3. Choose your controller, select **Pair** and confirm. Wait for **Connected**, then return to the controller list and choose **Test buttons**.
 4. To reconnect, wake the controller, choose **Refresh**, select the paired controller and choose **Connect**. Keep another input device handy before **Disconnect**. To remove a saved pairing, disconnect first and confirm **Forget controller**.
 
-This trial needs a working Bluetooth adapter, a controller recognized by Linux and a supported gamepad layout. It filters for controllers and supports pairing without a PIN. Some gamepads need their own USB receiver, updated firmware or a USB data cable. If a controller pairs but the buttons do nothing, check Home and the game separately. A Bluetooth connection alone does not verify input support, rumble, voice or the Guide button. The standalone app uses host system pairing.
+**Check buttons before playing.** Use **Test buttons** for a USB or Bluetooth controller, even if the TV has no Bluetooth adapter. Try the four D-pad directions, bottom face button (OK) and right face button (Back). Each recognized input gets a check mark. Try the left stick and Guide separately. Guide stays in the test while Home is in focus. Switching controllers or reconnecting starts a fresh check on the next press. Press Back twice on the controller or OK or Back on the remote to finish. The test closes after one minute. It checks what Home can read, not how each game maps the buttons.
+
+Bluetooth pairing needs a working Bluetooth adapter, a controller recognized by Linux and a supported gamepad layout. It filters for controllers and supports pairing without a PIN. Some gamepads need their own USB receiver, updated firmware or a USB data cable. If a controller pairs but the buttons do nothing, check Home and the game separately. A Bluetooth connection alone does not verify input support, rumble, voice or the Guide button. The standalone app uses host system pairing.
 
 The [console panel](BluetoothPanel.qml) uses [BlueZ](https://bluez.github.io/) through the [unprivileged helper](bluetooth.py). Its temporary pairing agent accepts only the selected device and the current BlueZ service. No default agent, blanket trust, stored passcodes or remote pairing endpoint. Pairing belongs to the shared machine. Opening the panel reads state. Scanning and changes require local actions. [Fedora package checks](../release/check-fedora-home) exercise [a private test bus](tests/bluetooth/check) with simulated controller events. Check real hardware on cold boot, wake, reconnect, controller removal, repeated Guide presses and a return from a running game.
 
@@ -56,7 +58,7 @@ The finished image must run three setup checks with external networking disabled
 
 | Additional flags | Required result |
 | --- | --- |
-| `--check-wifi --ai-off` | Wi-Fi and Bluetooth open from Settings and the system menu without touching a radio. Back returns to each starting point. |
+| `--check-wifi --ai-off` | Open Wi-Fi and Bluetooth from Settings and the system menu. Verify one action per OK press, simulated controller input and a clean exit without touching a radio or controller. |
 | `--check-local-setup --ai-off` | The local setup control stays hidden and the service request is refused. |
 | `--check-local-setup --ai-local-only` | Left opens the model menu. Select reaches the choices and memory capacity. Back exits without starting a model. |
 
