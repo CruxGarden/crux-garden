@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Intel Mac testing.** Both [OS builds and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51044110466) passed for 9772dbc. The [Intel Mac test](https://github.com/CruxGarden/crux-garden/actions/runs/51044110450/job/157604130279) stopped at the opening notice after the Apple silicon package passed. The [navigation test](apps/home-desktop/navigation/HomeJourney.h) now allows the first reply to arrive within its existing 30 seconds on Intel Mac. The installed UI and team downloads are unchanged. Hosted confirmation pending.
+
 **December 22 · Controller recovery.** [Device Home](apps/home-desktop/navigation/LinuxGamepad.h) rechecks the stick and D-pad after Linux drops input events. This fixes a missed release that could block the next move. Simulated controller checks passed on Fedora. Physical testing remains open.
 
 **December 22 · Apple silicon packaging.** GitHub [could not allocate a Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/51031131942/job/157558616438) for 32e50d7. No Mac steps ran. Source, Windows and both Linux packages passed. Fresh Home builds and both Mac CI targets now use a macOS 12 deployment target. The [mounted Apple silicon check](apps/home-desktop/check-mac) passed locally. The team downloads are unchanged.

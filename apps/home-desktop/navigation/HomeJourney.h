@@ -47,6 +47,15 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         deadline.start();
         while (deadline.elapsed() < 30000) {
             QCoreApplication::processEvents();
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+            // Cold Rosetta launches from the mounted image can outlast the
+            // opening notice. Keep waiting for the same hello within this
+            // check's original deadline. Never replay a navigation or edit.
+            if (nav.route().isEmpty() && nav.error()==QStringLiteral("Home is still opening")) {
+                qInfo() << "Waiting for the first Home reply" << deadline.elapsed() << "ms";
+                nav.retry();
+            }
+#endif
             if (!nav.error().isEmpty() || !call("tick", {1.0/30})) break;
             if (!nav.busy() && ready()) return true;
             QThread::msleep(5);

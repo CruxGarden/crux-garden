@@ -10,7 +10,19 @@ case "$HOME_CHANNEL:$arch" in
 esac
 mount=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/check-home.XXXXXX")
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$installer/Crux-Garden-Home.dmg"
-trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
+detach_image() {
+  # A just-exited helper can briefly keep the read-only disk busy.
+  local attempt
+  for attempt in 1 2 3; do
+    if hdiutil detach "$mount"; then
+      rmdir "$mount"
+      return
+    fi
+    if [[ $attempt != 3 ]]; then sleep 2; fi
+  done
+  return 1
+}
+trap detach_image EXIT
 app="$mount/Crux Garden Home.app"
 bin="$app/Contents/MacOS/Crux Garden Home"
 codesign --verify --deep --strict "$app"
