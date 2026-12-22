@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · A TV is a required playback target.** [ADR 0112](docs/adr/0112-tv-clients.md) and [TV walkthrough](apps/home-desktop/README.md#from-the-couch). Games now offers Heroic for GOG, Steam and RetroArch. Films and Music connect to the Jellyfin client. Books opens local Wikipedia with a D-pad keyboard. Treat each as a trial until a person can launch, use and return with the actual TV controls. Priorities are owner-approved setup from the couch, a reliable Home action, permissioned Garden libraries and hardware tests. Current installers predate the work.
+
 **December 22 · Individual lights.** [Ask Gyro](apps/home-desktop/README.md#smart-home) can review “Turn on the Study light” on Qt, web and paired phones. One named light, one action, then confirmation and a fresh reading. Files access grants no appliance control. Test microphone input and the actual switches on hardware before release.
 
 **December 22 · Ask Gyro on a paired phone.** In [Calendar](apps/home-desktop/README.md#gyro-timers-and-voice) ask for a one-hour timer. In [Smart Home](apps/home-desktop/README.md#smart-home) ask to set the temperature to 70 degrees. Review and confirm each request. On-device English speech is optional. Home checks the [separate permissions](docs/adr/0106-home-pairing.md#phone-requests-through-gyro) for each view. Validate on real phones, a physical thermostat and the TV remote before release.
@@ -1402,7 +1404,7 @@ For example, a household can tell Gyro “Group trip photos by place and year, t
 
 ### Opening Jellyfin and Kiwix from Home
 
-**December 22 trial.** Desktop collections offer [server checks](apps/home-desktop/garden-view/LibraryServices.h) and browser handoff. Local Wikipedia search, live read-only media libraries and explicit one-time copies are available on the branch. The [Linux gamepad reader](apps/home-desktop/navigation/LinuxGamepad.h) handles the D-pad, left stick and return buttons inside active Home windows only. Test physical controllers, external focus and return before enabling external apps on TV. Managed installations and crash recovery remain planned.
+**December 22 trial.** Desktop collections offer [server checks](apps/home-desktop/garden-view/LibraryServices.h) and browser handoff. Local Wikipedia search, live read-only media libraries and explicit one-time copies are available on the branch. The [Linux gamepad reader](apps/home-desktop/navigation/LinuxGamepad.h) handles the D-pad, left stick and return buttons inside active Home windows only. The [TV trial](docs/adr/0112-tv-clients.md) allows a separately installed client. Test controller input, external focus and return before release. Managed installations and crash recovery remain planned.
 
 1. **Register once.** Give each enabled app a stable, installation-owned Crux in the [Home catalog](apps/home-desktop/garden-view/home-graph.cjs). Its registration declares supported platforms, an approved client or service, readiness check, return method and supported actions. Resolve destinations on the target device. Separate the visible client from any background service.
 2. **Open by ID.** Apps, Atlas, search, saved references and eventually Gyro use the same local API action. Check current member, device, availability and launch permission on every request. Accept a registered ID and optional authorized item reference. Keep executable paths, arbitrary URLs, tokens and provider passwords out of requests. Offer Retry or owner setup when unavailable. Opening grants no file access, installs nothing and exposes no network ports.

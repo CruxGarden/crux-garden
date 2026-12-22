@@ -295,9 +295,9 @@
 +            font.family:outfitFamily; font.pixelSize:Math.max(16,win.height/34) }
 +    }
 +    CompanionPanel { id: companions; host: win }
-+    readonly property bool inCompanions: companions.visible
++    readonly property bool inCompanions: companions.visible || localChat.shelfReading
 +    readonly property var gardenNavPartners: linked ? gardenNav.destinations.companions || ({}) : ({})
-+    function showCompanion(role,source) { companions.present(role,source) }
++    function showCompanion(role,source) { if (television && role==="books") localChat.readFromShelf(source); else companions.present(role,source) }
 +    function backUpGog() {
 +        if (!linked || gardenNav.busy || gardenNav.error) return
 +        openFiles("")
@@ -321,7 +321,7 @@
      function backHome() {
 +        if(guide.visible) { guide.close(); return }
 +        if(household.visible) { household.close(); return }
-+        if(inCompanions) { companions.close(); return }
++        if(inCompanions) { localChat.shelfReading ? localChat.closeReader() : companions.close(); return }
 +        if(trail.menuVisible) { trail.closeMenu(); return }
          if(naming.visible) { naming.close(); return }
          if(menuOpen) { deviceOverlay.item.cancel(); return }
@@ -336,7 +336,7 @@
 -        if(naming.visible) naming.close()
 +        if(guide.visible) guide.close()
 +        else if(household.visible) household.close()
-+        else if(inCompanions) companions.close()
++        else if(inCompanions) localChat.shelfReading ? localChat.closeReader() : companions.close()
 +        else if(trail.menuVisible) trail.closeMenu()
 +        else if(naming.visible) naming.close()
          else if(menuOpen) deviceOverlay.item.cancel()

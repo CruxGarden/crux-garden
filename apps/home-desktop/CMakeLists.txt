@@ -319,6 +319,8 @@ endif()
 if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_executable(home-retro-check EXCLUDE_FROM_ALL tests/RetroLibraryCheck.cpp)
   target_link_libraries(home-retro-check PRIVATE Qt6::Core)
+  add_executable(home-tv-clients-check EXCLUDE_FROM_ALL tests/TvClientsCheck.cpp)
+  target_link_libraries(home-tv-clients-check PRIVATE Qt6::Core)
   add_executable(home-steam-check EXCLUDE_FROM_ALL tests/SteamLibraryCheck.cpp)
   target_link_libraries(home-steam-check PRIVATE Qt6::Core)
   add_executable(home-client-check EXCLUDE_FROM_ALL tests/GameClientsCheck.cpp)
@@ -334,10 +336,11 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_custom_target(check-companions
     COMMAND home-speech-check
     COMMAND home-retro-check
+    COMMAND home-tv-clients-check
     COMMAND home-steam-check
     COMMAND home-client-check
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

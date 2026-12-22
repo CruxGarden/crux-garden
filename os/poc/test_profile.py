@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import socket
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -181,6 +182,76 @@ class ProfileTests(unittest.TestCase):
         for missing in ('--api-key-file', '--no-slots', '--threads ', '--n-predict'):
             with self.assertRaisesRegex(ValueError, 'launcher needs'):
                 probe.check_model_help(usage.replace(missing, ''))
+
+    def test_tv_clients_use_cage_displays_and_the_existing_user_bus(self):
+        # A synthetic socket and executable stubs exercise both session branches.
+        # No login, compositor, service manager, app install or host bus is involved.
+        runtime = self.root / 'run'
+        runtime.mkdir(mode=0o700)
+        bus = socket.socket(socket.AF_UNIX)
+        self.addCleanup(bus.close)
+        bus.bind(str(runtime / 'bus'))
+        source = (HERE / 'session').read_text()
+        script = source.replace('cd /usr/libexec/crux-home', 'cd .').replace('/var/lib/greetd', str(self.home))
+        script = script.replace('/run/user/$UID', str(runtime))
+        if os.uname().sysname == 'Darwin':
+            script = script.replace('/usr/bin/stat -c %a', '/usr/bin/stat -f %Lp')
+        tools = {
+            'cage': r"""
+[[ "$*" == "-s -m last -- $PWD/session app" ]] || exit 31
+export WAYLAND_DISPLAY=wayland-7 DISPLAY=:9
+exec "$5" "$6"
+""",
+            'timeout': r"""
+[[ "$1 $2 $3" == "-k 1 2" ]] || exit 32
+shift 3
+exec "$@"
+""",
+            'dbus-update-activation-environment': 'echo "portal $*"; exit "${STATUS:-0}"',
+            'systemctl': 'echo "audio $*"; exit "${STATUS:-0}"',
+            'gyro': r"""
+[[ "$1" == --fullscreen && "$CRUX_OS_SESSION" == 1 && "$QT_QPA_PLATFORM" == wayland ]] || exit 33
+echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DBUS_SESSION_BUS_ADDRESS:-none}"
+""",
+        }
+        for name in tools:
+            script = script.replace('/usr/bin/' + name, './' + name)
+        tools['session'] = script
+        for name, body in tools.items():
+            path = self.root / name
+            path.write_text('#!/bin/bash\n' + body)
+            path.chmod(0o700)
+
+        def launch(status=0):
+            env = dict(PATH=os.defpath, HOME=str(self.home), XDG_RUNTIME_DIR=str(runtime),
+                       DBUS_SESSION_BUS_ADDRESS='unix:path=/unrelated', STATUS=str(status))
+            return subprocess.run(['./session'], cwd=self.root, env=env, capture_output=True,
+                                  text=True, check=True, timeout=5).stdout.splitlines()
+
+        home = 'home CruxGarden wayland wayland-7 :9 '
+        for status in (0, 124):
+            self.assertEqual(launch(status), [
+                'portal --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY DISPLAY=:9',
+                'audio --user --no-block start pipewire.socket pipewire-pulse.socket wireplumber.service',
+                home + 'unix:path=' + str(runtime / 'bus'),
+            ])
+        (runtime / 'bus').rename(runtime / 'other')
+        self.assertEqual(launch(), [home + 'none'])
+        (runtime / 'bus').symlink_to(runtime / 'other')
+        self.assertEqual(launch(), [home + 'none'])
+
+    def test_tv_image_has_optional_client_runtime_without_installing_apps(self):
+        recipe = (HERE / 'Containerfile.deps').read_text()
+        packages = recipe.split('dnf -y install', 1)[1].split(';', 1)[0].split()
+        for package in ('flatpak', 'cage', 'xorg-x11-server-Xwayland', 'dbus-broker', 'dbus-tools',
+                        'xdg-desktop-portal', 'xdg-desktop-portal-gtk',
+                        'pipewire', 'pipewire-pulseaudio', 'wireplumber'):
+            self.assertIn(package, packages)
+        self.assertIn('/usr/bin/flatpak --version', recipe)
+        self.assertIn('wlr_xwayland_create /usr/bin/cage', recipe)
+        self.assertIn('cruxgarden-portals.conf', recipe)
+        self.assertNotRegex(recipe + (HERE / 'session').read_text(),
+                            r'flatpak\s+(?:--\S+\s+)*(?:remote-add|install|run)\b')
 
     def test_image_provisions_and_launches_private_storage(self):
         rules = (HERE / 'update/crux-os.conf').read_text().splitlines()

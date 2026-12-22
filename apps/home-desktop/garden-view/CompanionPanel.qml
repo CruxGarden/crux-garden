@@ -12,7 +12,7 @@ C.Popup {
     readonly property string client: choices[current] || ""
     readonly property bool games: role==="games"
     readonly property bool steam: client==="steam"
-    readonly property bool retro: client==="retroarch" && !!appHandoff?.directRetro
+    readonly property bool retro: !television && client==="retroarch" && !!appHandoff?.directRetro
     readonly property bool hasLibrary: steam || client==="heroic" || retro
     readonly property bool store: client==="gog" || client==="gogLibrary"
     readonly property bool narrow: availableWidth<550
@@ -25,15 +25,21 @@ C.Popup {
         gogLibrary:television
             ? "View your library on your phone. Back up one installer and all its parts from a folder on a connected drive."
             : "Download an offline installer from GOG. To back it up, choose a folder containing only that installer and all its parts.",
-        heroic:"Sign in to GOG in Heroic. Show your local game list here to play or start installation in Heroic.",
+        heroic:television ? "Open Heroic to sign in to GOG and install games. Play installed games here." :
+            "Sign in to GOG in Heroic. Show your local game list here to play or start installation in Heroic.",
         steam:"Show games installed in your default Steam library. For other drives, open Steam.",
-        retroarch:retro ? "In Files, open a folder, choose More actions → Library access → RetroArch and mount Games. Choose a game here to play with an installed core." :
+        retroarch:television ? "In RetroArch, choose a core and Load Content. Open a game the app already has access to." :
+            retro ? "In Files, open a folder, choose More actions → Library access → RetroArch and mount Games. Choose a game here to play with an installed core." :
             "In Files, open a folder and choose More actions → Library access → RetroArch. In RetroArch, use Load Content to open a game from that folder.",
-        jellyfin:"In Files, open a folder and choose More actions → Library access to share current and future media.",
+        jellyfin:television ? "Connect to your Jellyfin server in the app. Opening Jellyfin doesn’t share your files." :
+            "In Files, open a folder and choose More actions → Library access to share current and future media.",
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
     readonly property string status: appHandoff?.status || ""
     readonly property bool retry: ["failed","unavailable","missing"].includes(status)
+    readonly property bool running:television && status==="running"
+    readonly property bool tvReady:status==="ready" || status==="returned"
+    readonly property bool listing:television && checkedGames && hasLibrary
     readonly property string helper: {
         if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
@@ -41,6 +47,7 @@ C.Popup {
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
         if (status==="failed") return "Couldn’t open "+labels[client]+". Check your installation."
         if (status==="missing") {
+            if (television && !store) return "Ask the owner to install the "+(client==="jellyfin" ? "Jellyfin Desktop" : labels[client])+" system Flatpak, then check again."
             if (client==="jellyfin") return "Start your local Jellyfin server on port 8096, then try again."
             if (client==="kiwix") return "Start Kiwix Serve with a ZIM archive on port 8080, then try again."
             return "Couldn’t find "+labels[client]+" in the usual installation locations."
@@ -48,6 +55,7 @@ C.Popup {
         if (status==="opened") return "Switch back to Crux Garden to return here."
         if (store) return (television ? "Scan with your phone" : "Opens in your browser") +
             "  ·  " + (client==="gog" ? "gog.com" : "gog.com/account")
+        if (television) return "Quit "+labels[client]+" completely to return to Home."
         return games ? "Opens the app on this computer." : "Opens in your browser."
     }
 
@@ -62,20 +70,48 @@ C.Popup {
     readonly property var cores:retro && selectedGame ? selectedGame.cores : []
     property int coreIndex:0
     property bool returnHome:false
+    // Keep the selected row across the launcher handoff. The process can
+    // finish before Home is active again, or after focus has already returned.
+    property bool fromTitle:false
+    function resumeTV() {
+        if (!television || !opened || !host.active) return
+        if (status==="returned") {
+            const target=fromTitle && tvGames.visible ? tvGames : action
+            target.forceActiveFocus(Qt.TabFocusReason)
+            reveal(target)
+        } else if (action.visible && (retry || status==="changed")) {
+            action.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
+    onStatusChanged:if (television && opened) {
+        const interrupted=listing && retry
+        if (retry || status==="changed") forgetGames()
+        if (interrupted || status==="returned" || status==="failed" || status==="changed") resumeTV()
+    }
     onSelectedGameChanged:coreIndex=0
     Connections {
         target:appHandoff
         function onLibraryReady(games) {
             if (!panel.opened || !panel.hasLibrary) return
             panel.gameIndex=0
-            panel.titles=games
+            panel.titles=television ? games.filter(game=>game.installed===true) : games
             panel.checkedGames=true
-            if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
+            if (television) {
+                tvGames.currentIndex=0
+                Qt.callLater(panel.focusGames)
+            } else if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
             else Qt.callLater(()=>panel.reveal(empty))
         }
     }
+    function focusGames() {
+        if (!opened || !listing || !tvReady) return
+        const target=tvGames.visible ? tvGames : scan
+        target.forceActiveFocus(Qt.TabFocusReason)
+        reveal(target)
+    }
     property int gameIndex:0
     function forgetGames() {
+        fromTitle=false
         checkedGames=false
         gameIndex=0
         titles=[]
@@ -91,7 +127,7 @@ C.Popup {
         open()
     }
     function choose(i) {
-        if (i<0 || i>=choices.length) return
+        if (running || i<0 || i>=choices.length) return
         if (current!==i) {
             forgetGames()
             current=i
@@ -107,19 +143,26 @@ C.Popup {
         if (pos+item.height>view.contentY+view.height) view.contentY=pos+item.height-view.height
     }
     parent:C.Overlay.overlay
-    anchors.centerIn:parent
-    width:Math.min(parent.width-24,games ? 676 : 470)
-    height:Math.min(parent.height-24,body.implicitHeight+2*padding)
+    // Popup lives outside the 960 × 540 scene. Keep its scaled bounds
+    // centered even when switching clients changes the height on a TV.
+    transformOrigin:Item.TopLeft
+    x:(parent.width-width*scale)/2
+    y:(parent.height-height*scale)/2
+    scale:television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
+    width:Math.min(parent.width/scale-24,games ? (television ? 820 : 676) : 470)
+    height:Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
     padding:width<450 ? 16 : 24
     modal:true; focus:true; clip:true
     onOpened:{
         view.contentY=0
         if (games) choose(0)
+        else if (television && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
     }
     Connections {
         target:panel.host
         function onActiveChanged() {
+            if (television) { panel.resumeTV(); return }
             // After an external handoff the same panel and route are still here.
             if (panel.opened && panel.host.active && panel.status==="opened")
                 (homeButton.visible ? homeButton : closeButton).forceActiveFocus(Qt.TabFocusReason)
@@ -155,6 +198,7 @@ C.Popup {
         property string mark: ""
         property bool chosen:false
         property bool centered:false
+        property bool remoteFocus:visualFocus
         implicitHeight:44; horizontalPadding:16
         onActiveFocusChanged:if (activeFocus) panel.reveal(button)
         Accessible.name:text
@@ -163,7 +207,7 @@ C.Popup {
         Keys.onSelectPressed:e=>{if (!e.isAutoRepeat) click()}
         background:ControlFrost {
             mood:panel.host.finishColors; bright:false; chosen:button.chosen
-            pressed:button.down; hovered:button.hovered; keyboard:button.visualFocus
+            pressed:button.down; hovered:button.hovered; keyboard:button.remoteFocus
         }
         contentItem:ServiceLabel {
             text:button.text; service:button.mark
@@ -227,7 +271,10 @@ C.Popup {
                             width:list.width
                             chosen:index===panel.current
                             Accessible.checked:chosen
-                            onClicked:panel.choose(index)
+                            onClicked:{
+                                panel.choose(index)
+                                if (television && action.visible && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
+                            }
                             Keys.onUpPressed:if (index) panel.choose(index-1); else closeButton.forceActiveFocus(Qt.TabFocusReason)
                             Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else if (action.visible) action.forceActiveFocus(Qt.TabFocusReason); else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
                             Keys.onRightPressed:{
@@ -247,17 +294,17 @@ C.Popup {
                     Column {
                         id:copy
                         x:20; y:20+swap.offset; opacity:swap.progress
-                        width:parent.width-40; spacing:14
+                        width:parent.width-40; spacing:panel.listing ? 9 : 14
                         Ink {
                             visible:panel.games
                             text:panel.labels[panel.client] || ""; width:parent.width
                             font.pixelSize:panel.host.sky.topicTitle
                         }
-                        Ink { width:parent.width; text:panel.descriptions[panel.client] || "" }
+                        Ink { width:parent.width; visible:!panel.listing; text:panel.descriptions[panel.client] || "" }
                         LocalCode {
                             visible:television && panel.store && !!modules.length
                             objectName:"gogCode"
-                            modules:television && panel.store ? gardenNav?.destinations.gameCodes?.[panel.client] || [] : []
+                            modules:television && panel.store ? gardenNav?.destinations?.gameCodes?.[panel.client] || [] : []
                             maxSize:Math.min(150,copy.width)
                         }
                         Ink {
@@ -267,14 +314,15 @@ C.Popup {
                         }
                         Choice {
                             id:action; objectName:"companionOpen"
-                            visible:!television; width:parent.width; centered:true; chosen:true
-                            text:panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :
-                                panel.store || !panel.games ? "Open in browser" : "Open "+panel.labels[panel.client]
-                            enabled:panel.status!=="checking" && panel.opened
+                            visible:!television || !panel.store; width:parent.width; centered:true; chosen:true
+                            text:television && panel.status==="missing" ? "Check again" : panel.running ? "Running…" :
+                                panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :
+                                !television && (panel.store || !panel.games) ? "Open in browser" : "Open "+panel.labels[panel.client]
+                            enabled:panel.opened && panel.status!=="checking" && !panel.running
                             onClicked:{
                                 if (panel.status==="changed") appHandoff.loadGames()
                                 else if (panel.retry) { panel.forgetGames(); appHandoff.select(panel.role,panel.client) }
-                                else appHandoff.openSelected()
+                                else { panel.fromTitle=false; appHandoff.openSelected() }
                             }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
@@ -291,18 +339,51 @@ C.Popup {
                         }
                         Choice {
                             id:scan; objectName:panel.retro ? "scanRetro" : panel.steam ? "scanSteam" : "scanHeroic"
-                            visible:panel.hasLibrary && !panel.retry && !television
-                            enabled:panel.opened && panel.status!=="checking"
+                            visible:panel.hasLibrary && !panel.retry && (!television || panel.status!=="changed")
+                            enabled:panel.opened && panel.status!=="checking" && !panel.running
                             width:parent.width; centered:true
-                            text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam ? "Show installed games" : "Show my GOG games"
+                            text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam || television ? "Show installed games" : "Show my GOG games"
                             onClicked:appHandoff.loadGames()
                             KeyNavigation.left:options.itemAt(panel.current)
                             KeyNavigation.up:action
-                            KeyNavigation.down:search.visible ? search : null
+                            KeyNavigation.down:tvGames.visible ? tvGames : search.visible ? search : null
+                        }
+                        ListView {
+                            id:tvGames; objectName:"tvGames"
+                            visible:panel.listing && count>0
+                            enabled:panel.opened && panel.tvReady
+                            width:parent.width; height:Math.min(count,3)*48
+                            clip:true; boundsBehavior:Flickable.StopAtBounds
+                            model:panel.listing ? panel.titles : []
+                            keyNavigationEnabled:false
+                            highlightMoveDuration:0; highlightResizeDuration:0
+                            C.ScrollBar.vertical:C.ScrollBar {}
+                            function play() {
+                                if (!visible || !enabled || currentIndex<0 || currentIndex>=count) return
+                                panel.fromTitle=true
+                                appHandoff.loadGames(panel.titles[currentIndex],"")
+                            }
+                            onActiveFocusChanged:if (activeFocus) panel.reveal(tvGames)
+                            Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else scan.forceActiveFocus(Qt.TabFocusReason)
+                            Keys.onDownPressed:incrementCurrentIndex()
+                            Keys.onLeftPressed:panel.choose(panel.current)
+                            Keys.onBackPressed:e=>{ if (!e.isAutoRepeat) panel.choose(panel.current) }
+                            Keys.onReturnPressed:e=>{ if (!e.isAutoRepeat) play() }
+                            Keys.onEnterPressed:e=>{ if (!e.isAutoRepeat) play() }
+                            Keys.onSelectPressed:e=>{ if (!e.isAutoRepeat) play() }
+                            delegate:Choice {
+                                required property var modelData
+                                required property int index
+                                width:tvGames.width-10; height:48
+                                focusPolicy:Qt.NoFocus
+                                remoteFocus:tvGames.activeFocus && index===tvGames.currentIndex
+                                text:"Play  ·  "+modelData.title
+                                onClicked:{ tvGames.currentIndex=index; tvGames.play() }
+                            }
                         }
                         C.TextField {
                             id:search; objectName:panel.retro ? "retroFilter" : panel.steam ? "steamFilter" : "heroicFilter"
-                            visible:panel.checkedGames && panel.titles.length>0
+                            visible:!television && panel.checkedGames && panel.titles.length>0
                             enabled:panel.status!=="checking"
                             width:parent.width; height:43; leftPadding:14; rightPadding:14
                             font.family:outfitFamily; font.pixelSize:16
@@ -320,7 +401,7 @@ C.Popup {
                         }
                         Ink {
                             id:empty
-                            visible:panel.checkedGames && panel.status!=="unmounted"
+                            visible:panel.checkedGames && panel.status!=="unmounted" && !tvGames.visible
                             width:parent.width
                             text:panel.selectedGame ? panel.selectedGame.title+
                                 (panel.steam ? "  ·  App "+panel.selectedGame.id : panel.retro ? "  ·  "+panel.selectedGame.system : "")+
@@ -328,6 +409,7 @@ C.Popup {
                                 panel.titles.length ? "No matching games." :
                                 panel.retro ? "No compatible NES or Game Boy games found in this folder." :
                                 panel.steam ? "No complete installations found. Check your library in Steam." :
+                                television ? "No installed GOG games found. Open Heroic to install a game." :
                                 "No local games found. Refresh your GOG library in Heroic, then try again."
                         }
                         Ink {
@@ -348,7 +430,7 @@ C.Popup {
                         }
                         Choice {
                             id:playGame; objectName:panel.retro ? "retroPlay" : panel.steam ? "steamPlay" : "heroicPlay"
-                            visible:!!panel.selectedGame && (!panel.retro || panel.cores.length>0)
+                            visible:!television && !!panel.selectedGame && (!panel.retro || panel.cores.length>0)
                             enabled:panel.opened && !panel.retry && panel.status!=="checking" && panel.status!=="changed"
                             width:parent.width; centered:true; chosen:true
                             text:panel.retro ? "Play in RetroArch" : panel.steam ? "Play in Steam" : panel.selectedGame?.installed ? "Play in Heroic" : "Install in Heroic"
@@ -359,7 +441,7 @@ C.Popup {
                         }
                         Row {
                             spacing:8
-                            visible:panel.library.length>1
+                            visible:!television && panel.library.length>1
                             enabled:panel.status!=="checking"
                             width:parent.width
                             Choice {

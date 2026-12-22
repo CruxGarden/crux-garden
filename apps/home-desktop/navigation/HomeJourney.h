@@ -2340,12 +2340,23 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         // pane models before looking up the imported originals by name.
         if (QCoreApplication::arguments().contains("--check-transfer-resume")) {
             QPointer<QObject> oldMap(atlas), oldPane(pane);
-            if (exports.size()!=7 || !files.interruptTestService(profile)) return 244;
+            if (exports.size()!=7) {
+                qWarning()<<"Reader restart expected seven sample originals, got"<<exports.size();
+                return 244;
+            }
+            if (!files.interruptTestService(profile)) {
+                qWarning()<<"Could not interrupt the disposable Home service after playback";
+                return 244;
+            }
             nav.retry();
             if (!wait([&]{
                 QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
                 return !oldMap && !oldPane && nav.page().value("status")=="ready";
-            }) || !settled(0)) return 244;
+            }) || !settled(0)) {
+                qWarning()<<"Reader restart did not restore Home"<<"old map"<<bool(oldMap)
+                          <<"old pane"<<bool(oldPane)<<"status"<<nav.page().value("status");
+                return 244;
+            }
             // Only the split export has a capture date in 2001. Find that
             // original without carrying the query into ordinary navigation.
             {

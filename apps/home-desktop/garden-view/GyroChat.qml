@@ -1212,6 +1212,13 @@ Item {
     // Intercept an explicit offline lookup before either the demo or a
     // connected model handles the composer. Results never join the transcript.
     readonly property var reference:typeof kiwixSearch==="undefined" ? null : kiwixSearch
+    readonly property bool shelfReading: wiki.visible && !!wiki.shelf
+    function readFromShelf(source) {
+        if (!reference || wiki.visible) return
+        wiki.shelf=source
+        wiki.present("")
+    }
+    function closeReader() { wiki.dismiss() }
     function offerWikipedia(line) {
         const words=line.trim().replace(/\s+/g," ").replace(/^(?:gyro,? )?(?:(?:can|could|would) you )?(?:please )?/i,"")
         const match=/^(?:(?:search(?: in)?|look up(?: in)?|open) (?:offline )?wikipedia|(?:offline )?wikipedia:)(?: for|:)?(?: (.*)|[.?!])?$/i.exec(words)
@@ -1222,9 +1229,13 @@ Item {
     }
     C.Popup {
         id:wiki; objectName:"gyroWikipedia"
-        parent:chat.parent
-        width:Math.min(parent.width-24,600); height:Math.min(parent.height-24,446)
-        x:(parent.width-width)/2; y:(parent.height-height)/2
+        property Item shelf:null
+        property bool typing:false
+        parent:television ? C.Overlay.overlay : chat.parent
+        transformOrigin:television ? Item.TopLeft : Item.Center
+        scale:television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
+        width:Math.min(parent.width/scale-24,600); height:Math.min(parent.height/scale-24,446)
+        x:(parent.width-width*scale)/2; y:(parent.height-height*scale)/2
         padding:22; modal:true; focus:true
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
@@ -1266,7 +1277,17 @@ Item {
         }
         readonly property bool multipleEditions:(chat.reference?.choices.length || 0)>1
         onMultipleEditionsChanged:if (!multipleEditions) choosingEdition=false
+        function editWithRemote() {
+            choosingEdition=false
+            typing=true
+            keypad.keyAt(0)
+        }
         function dismiss() {
+            if (typing) {
+                typing=false
+                wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+                return
+            }
             if (configuring) {
                 configuring=false
                 chat.reference.clear()
@@ -1307,7 +1328,12 @@ Item {
         }
         onOpened:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
         onAboutToHide:{ configuring=false; choosingEdition=false; chat.reference?.clear() }
-        onClosed:wikiQuery.clear()
+        onClosed:{
+            typing=false
+            wikiQuery.clear()
+            if (shelf?.visible && shelf.enabled) shelf.forceActiveFocus(Qt.BacktabFocusReason)
+            shelf=null
+        }
         contentItem:Item {
             Keys.onBackPressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
             Keys.onEscapePressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
@@ -1430,31 +1456,73 @@ Item {
                     width:parent.width; spacing:8
                     C.TextField {
                         id:wikiQuery; objectName:"wikiQuery"
-                        width:parent.width-112; height:40
+                        width:parent.width-(television ? 206 : 112); height:40
                         leftPadding:16; rightPadding:16
                         font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                        placeholderText:"Search this computer"; placeholderTextColor:chat.host.mint
+                        placeholderText:television ? "OK to type" : "Search this computer"; placeholderTextColor:chat.host.mint
                         color:chat.host.ink; selectByMouse:true
                         background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
-                        onAccepted:wiki.submit()
+                        function acceptQuery() {
+                            if (television && !text.trim()) wiki.editWithRemote()
+                            else wiki.submit()
+                        }
+                        onAccepted:acceptQuery()
                         onTextEdited:{ wiki.choosingEdition=false; chat.reference?.edit() }
-                        Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) wiki.submit()}
+                        Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) acceptQuery()}
                         Keys.onDownPressed:wiki.focusRow(editionButton.visible && editionButton.enabled ? -1 : 0)
                         KeyNavigation.up:wikiBack
+                        KeyNavigation.right:television ? typeButton : wikiSubmit
+                    }
+                    Choice {
+                        id:typeButton; visible:television; width:86
+                        text:wiki.typing ? "Done" : "Keys"
+                        onClicked:wiki.typing ? wiki.dismiss() : wiki.editWithRemote()
+                        KeyNavigation.up:wikiBack
+                        KeyNavigation.left:wikiQuery
                         KeyNavigation.right:wikiSubmit
+                        Keys.onDownPressed:wiki.typing ? keypad.keyAt(0) : wiki.focusRow(0)
                     }
                     Choice {
                         id:wikiSubmit; objectName:"wikiSubmit"
                         text:"Search"; width:104
                         enabled:!!chat.reference && !chat.reference.busy && !!wikiQuery.text.trim()
-                        onClicked:wiki.submit()
+                        onClicked:{ wiki.typing=false; wiki.submit() }
                         Keys.onDownPressed:wiki.focusRow(editionButton.visible && editionButton.enabled ? -1 : 0)
                         KeyNavigation.up:wikiBack
-                        KeyNavigation.left:wikiQuery
+                        KeyNavigation.left:television ? typeButton : wikiQuery
+                    }
+                }
+                Grid {
+                    id:keypad
+                    visible:wiki.typing
+                    columns:10; spacing:4
+                    width:parent.width
+                    function keyAt(n) { letters.itemAt(n)?.forceActiveFocus(Qt.TabFocusReason) }
+                    Repeater {
+                        id:letters
+                        model:wiki.typing ? "abcdefghijklmnopqrstuvwxyz0123456789".split("").concat(["_","⌫","×","OK"]) : []
+                        Choice {
+                            required property string modelData
+                            required property int index
+                            width:(keypad.width-36)/10
+                            text:modelData.toUpperCase()
+                            Accessible.name:index===36 ? "Space" : index===37 ? "Delete" : index===38 ? "Clear" : index===39 ? "Done" : text
+                            Keys.onLeftPressed:keypad.keyAt(index%10===0 ? index+9 : index-1)
+                            Keys.onRightPressed:keypad.keyAt(index%10===9 ? index-9 : index+1)
+                            Keys.onUpPressed:keypad.keyAt((index+30)%40)
+                            Keys.onDownPressed:keypad.keyAt((index+10)%40)
+                            onClicked:{
+                                if (index===39) { wiki.dismiss(); return }
+                                if (index===38) wikiQuery.clear()
+                                else if (index===37) wikiQuery.text=wikiQuery.text.slice(0,-1)
+                                else wikiQuery.text+=index===36 ? " " : modelData
+                                chat.reference?.edit()
+                            }
+                        }
                     }
                 }
                 Item {
-                    width:parent.width; visible:!!editionName.text
+                    width:parent.width; visible:!wiki.typing && !!editionName.text
                     height:editionButton.visible ? editionButton.height : editionName.implicitHeight
                     Text {
                         id:editionName
@@ -1483,12 +1551,12 @@ Item {
                 Text {
                     width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
                     color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                    text:!chat.reference ? "Reconnect to Home to search." : chat.reference.busy ? "Checking Kiwix…" :
+                    text:wiki.typing ? "Back to finish typing. Press OK in the search field to search." : !chat.reference ? "Reconnect to Home to search." : chat.reference.busy ? "Checking Kiwix…" :
                         wiki.choosingEdition ? "Choose a local Wikipedia edition." : chat.reference.notice || (!entries.count ? "Only your local Kiwix library receives this search." :
                         "Select an article to read offline.")
                 }
                 Flickable {
-                    id:wikiScroll
+                    id:wikiScroll; visible:!wiki.typing
                     width:parent.width; height:Math.max(0,wiki.availableHeight-y)
                     contentHeight:articleRows.implicitHeight; clip:true
                     boundsBehavior:Flickable.StopAtBounds

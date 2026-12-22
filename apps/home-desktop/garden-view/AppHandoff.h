@@ -1,16 +1,19 @@
 #pragma once
 
 #include "../navigation/GardenNavigation.h"
-#ifndef HOME_DEVICE
+#ifdef HOME_DEVICE
+#include "TvClients.h"
+#include "TvSession.h"
+#else
 #include "GameClients.h"
 #include "RetroLibrary.h"
 #include "LibraryServices.h"
 #include <QDesktopServices>
+#endif
 #include <QFutureWatcher>
 #include <functional>
 #include <QPromise>
 #include <QThreadPool>
-#endif
 
 class FileSession;
 
@@ -37,6 +40,36 @@ class AppHandoff final : public QObject {
         state=value;
         emit changed();
     }
+
+#ifdef HOME_DEVICE
+    QProcess player;
+    bool tvAvailable() const {
+        if (isolated || qEnvironmentVariable("CRUX_OS_SESSION")!="1") return false;
+        if (role=="games") {
+            if (client!="heroic" && client!="steam" && client!="retroarch") return false;
+        } else if ((role!="films" && role!="music") || client!="jellyfin") return false;
+        return TvClients::available(client);
+    }
+    void openTv(const QString &game={}) {
+        if (!allowed() || !tvAvailable()) return update("missing");
+        if (player.state()!=QProcess::NotRunning) return;
+        const auto args=TvClients::arguments(client,game);
+        if (args.isEmpty()) return update("failed");
+#ifdef Q_OS_LINUX
+        // Do not pass Cage's session lifetime pipe to a client or game.
+        player.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
+#endif
+        player.setWorkingDirectory("/");
+        player.setProcessEnvironment(TvSession::environment(QProcessEnvironment::systemEnvironment()));
+        // The launcher can stay alive for hours. Never buffer its output,
+        // which can include account diagnostics, in the Home process.
+        player.setStandardOutputFile(QProcess::nullDevice());
+        player.setStandardErrorFile(QProcess::nullDevice());
+        player.setStandardInputFile(QProcess::nullDevice());
+        update("running");
+        player.start("/usr/bin/flatpak",args);
+    }
+#endif
 
 #if defined(Q_OS_MACOS) && defined(HOME_SERVICE) && !defined(HOME_DEVICE)
     QString retroRevision;
@@ -122,7 +155,13 @@ public:
 #endif
     }
     AppHandoff(GardenNavigation *nav,bool checking,FileSession *session=nullptr)
-        : navigation(nav), files(session), isolated(checking) {}
+        : navigation(nav), files(session), isolated(checking) {
+#ifdef HOME_DEVICE
+        TvSession::watch(&player,this,[this](bool ok) {
+            if (state=="running") update(ok ? "returned" : "failed");
+        });
+#endif
+    }
     QString status() const { return state; }
     Q_INVOKABLE void clear() {
         ++generation;
@@ -147,13 +186,13 @@ public:
             if (request==generation) update(ready && allowed() ? "ready" : "missing");
         });
 #else
-        update("unavailable");
+        if (player.state()!=QProcess::NotRunning) return update("running");
+        update(tvAvailable() ? "ready" : "missing");
 #endif
     }
     Q_INVOKABLE void loadGames(const QVariantMap &selection={},const QString &core={}) {
-#ifndef HOME_DEVICE
-        if (isolated || state=="checking" || !allowed() || role!="games") return;
-#if defined(Q_OS_MACOS) && defined(HOME_SERVICE)
+        if (isolated || state=="checking" || state=="running" || !allowed() || role!="games") return;
+#if defined(Q_OS_MACOS) && defined(HOME_SERVICE) && !defined(HOME_DEVICE)
         if (client=="retroarch" && directRetro()) {
             if (selection.isEmpty()) return retro({},{});
             // Use the original native row. QML may convert its nested core
@@ -168,14 +207,23 @@ public:
 #endif
         if (!selection.isEmpty() && !offered.contains(selection)) return update("changed");
         if (client!="heroic" && client!="steam") return;
+#ifdef HOME_DEVICE
+        const auto launcher=client;
+        if (!tvAvailable()) return update("missing");
+#else
         const auto launcher=GameClients::Detail::find(client);
         if (launcher.isEmpty()) return update("missing");
+#endif
         update("checking");
         auto *watch=new QFutureWatcher<QVariantList>(this);
         connect(watch,&QFutureWatcher<QVariantList>::finished,this,[this,watch,selection,launcher,request=++generation] {
             watch->deleteLater();
             if (request!=generation) return;
+#ifdef HOME_DEVICE
+            if (!allowed() || !tvAvailable() || client!=launcher) return update("unavailable");
+#else
             if (!allowed() || GameClients::Detail::find(client)!=launcher) return update("unavailable");
+#endif
             const auto games=watch->result();
             if (selection.isEmpty()) {
                 offered=games;
@@ -185,16 +233,24 @@ public:
             }
             // A change between listing and pressing Play requires review.
             if (!games.contains(selection)) return update("changed");
+#ifdef HOME_DEVICE
+            if (!selection["installed"].toBool()) return update("changed");
+            openTv(selection["id"].toString());
+#else
             update(GameClients::launch(client,selection["id"].toString()) ? "opened" : "failed");
+#endif
         });
         QPromise<QVariantList> result;
         watch->setFuture(result.future());
-        QThreadPool::globalInstance()->start([promise=std::move(result),launcher,steam=client=="steam"]() mutable {
+        QThreadPool::globalInstance()->start([promise=std::move(result),launcher,id=client]() mutable {
             promise.start();
-            promise.addResult(steam ? SteamLibrary::games(launcher) : HeroicLibrary::games(launcher));
+#ifdef HOME_DEVICE
+            promise.addResult(TvClients::games(id));
+#else
+            promise.addResult(id=="steam" ? SteamLibrary::games(launcher) : HeroicLibrary::games(launcher));
+#endif
             promise.finish();
         });
-#endif
     }
     Q_INVOKABLE void visitWebsite() {
 #ifndef HOME_DEVICE
@@ -204,7 +260,9 @@ public:
 #endif
     }
     Q_INVOKABLE void openSelected() {
-#ifndef HOME_DEVICE
+#ifdef HOME_DEVICE
+        if (!isolated && (state=="ready" || state=="returned")) openTv();
+#else
         if (isolated || (state!="ready" && state!="opened" && state!="unmounted")) return;
         if (!allowed()) return update("unavailable");
         bool accepted=false;

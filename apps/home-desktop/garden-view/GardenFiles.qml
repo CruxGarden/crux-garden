@@ -2318,7 +2318,8 @@ Item {
         Btn {
             id:playerLink; objectName:"collectionPlayer"
             readonly property string role:ui.collection?.role || ""
-            readonly property string partner:host.embedded ? host.homeScene.gardenNavPartners?.[role]?.[0] || "" : ""
+            readonly property string partner:!host.embedded ? "" : television && role==="books" && gardenNav?.destinations.offlineWikipedia ?
+                "kiwix" : host.homeScene.gardenNavPartners?.[role]?.[0] || ""
             readonly property bool copying:ui.selecting && mediaCopy.available && mediaCopy.eligible(ui.selection)
             visible:copying || (!!partner && !ui.selecting && !ui.trash && !ui.favorites)
             enabled:!ui.offline && !ui.importing && !ui.busy && !host.homeScene?.inCompanions
@@ -2328,6 +2329,10 @@ Item {
             text:copying ? "Copy" : partner==="kiwix" ? "Kiwix" : "Jellyfin"
             hint:copying ? "Copy for Jellyfin" : ""
             onClicked:if (copying) mediaCopy.review(ui.selection); else host.homeScene.showCompanion(role,playerLink)
+            Keys.onDownPressed:shelf.forceActiveFocus(Qt.TabFocusReason)
+            Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) playerLink.click() }
+            Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) playerLink.click() }
+            Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) playerLink.click() }
             Keys.onBackPressed:event=>{ if (!event.isAutoRepeat) ui.back() }
             Keys.onEscapePressed:event=>{ if (!event.isAutoRepeat) ui.back() }
         }
@@ -2650,6 +2655,13 @@ Item {
             Keys.onPressed:event=>{
                 ui.keys=true
                 if (camera.handleKey(event)) return
+                // Let a remote reach the player even on an empty shelf.
+                if (television && event.key===Qt.Key_Up && !event.modifiers &&
+                        currentIndex<layoutGrid.columns && playerLink.visible && playerLink.enabled && !ui.selecting) {
+                    playerLink.forceActiveFocus(Qt.TabFocusReason)
+                    event.accepted=true
+                    return
+                }
                 if (pane.inColumns && !event.modifiers && !ui.busy && currentIndex>=0) {
                     if (event.key===Qt.Key_Left && (ui.chosen>0 || ui.searching || ui.favorites)) {
                         ui.up()

@@ -833,17 +833,20 @@ async function startHome(
           const reply = await owner.navigate(packet);
           if (reply.event !== 'ready') return reply;
           reply.offlineWikipedia = true;
-          const games = ['gog', 'gogLibrary'];
+          const games = ['gog', 'gogLibrary', 'heroic', 'steam', 'retroarch'];
           if (device) {
             const encode = require('../../../tools/home-runtime/signin-qr.cjs');
             reply.gameCodes = {
               gog: encode('https://www.gog.com/en/'),
               gogLibrary: encode('https://www.gog.com/account'),
             };
-          } else games.push('heroic', 'steam', 'retroarch');
-          reply.companions = device
-            ? { games }
-            : { games, films: ['jellyfin'], music: ['jellyfin'], books: ['kiwix'] };
+          }
+          reply.companions = {
+            games,
+            films: ['jellyfin'],
+            music: ['jellyfin'],
+            ...(!device && { books: ['kiwix'] }),
+          };
           return reply;
         });
       if (packet.op === 'atlasDevices')

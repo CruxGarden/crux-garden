@@ -22,6 +22,7 @@ const auto key=[&](int code) {
     } else {
         int button;
         switch (code) {
+        case Qt::Key_Up: button=BTN_DPAD_UP; break;
         case Qt::Key_Right: button=BTN_DPAD_RIGHT; break;
         case Qt::Key_Left: button=BTN_DPAD_LEFT; break;
         case Qt::Key_Return: button=BTN_SOUTH; break;
@@ -121,7 +122,18 @@ key(Qt::Key_Left);
 #ifdef HOME_DEVICE
 auto *qr=window->findChild<QQuickItem *>("gogCode");
 if (!qr || !qr->isVisible() || qr->width()<100 ||
-    panel->property("choices").toList().size()!=2) return 73;
+    panel->property("choices").toList().size()!=5) return 73;
+for (const auto id:{"heroic","steam","retroarch"}) {
+    key(Qt::Key_Down);
+    if (panel->property("client").toString()!=id || !wait([&]{return serviceReady(id);}) ||
+        panel->property("status").toString()!="missing" || qr->isVisible()) return 74;
+    if (QString(id)=="heroic") capture("Heroic.png");
+    key(Qt::Key_Right);
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="companionOpen") return 84;
+    key(Qt::Key_Return);
+    if (panel->property("status").toString()!="missing") return 84;
+    key(Qt::Key_Left);
+}
 #else
 auto *website=window->findChild<QQuickItem *>("companionWebsite");
 if (!website || website->isVisible()) return 83;
@@ -140,7 +152,6 @@ for (const auto id:{"heroic","steam","retroarch"}) {
 #endif
 key(Qt::Key_Escape);
 if (!wait(closed) || view.property("appIndex").toInt()!=games || !settled(2)) return 75;
-#ifndef HOME_DEVICE
 for (const auto role:{"films","music","books"}) {
     if (!call("visitView",{role})) return 76;
     if (!wait([&]{return view.property("filesOpen").toBool();})) return 82;
@@ -151,16 +162,42 @@ for (const auto role:{"films","music","books"}) {
         return link && link->isEnabled() && link->isVisible() && link->property("role").toString()==role;
     })) return 77;
     const auto client=QString(role)=="books" ? "kiwix" : "jellyfin";
-    if (!QMetaObject::invokeMethod(link,"click") || !wait(opened) ||
-        panel->property("client").toString()!=client || !wait([&]{return serviceReady(client);})) return 78;
-    capture(QString(role)+".png");
+#ifdef HOME_DEVICE
+    key(Qt::Key_Up);
+    if (!wait([&]{return link->hasActiveFocus();})) return 77;
+    key(Qt::Key_Return);
+#else
+    if (!QMetaObject::invokeMethod(link,"click")) return 78;
+#endif
+#ifdef HOME_DEVICE
+    if (QString(role)=="books") {
+        auto *field=window->findChild<QQuickItem *>("wikiQuery");
+        if (!field || !wait([&]{return field->hasActiveFocus();})) return 86;
+        key(Qt::Key_Return);
+        key(Qt::Key_Right);
+        key(Qt::Key_Return);
+        if (!wait([&]{return field->property("text").toString()=="b";})) return 87;
+        capture("TV-Books.png");
+        key(Qt::Key_Escape);
+        if (!wait([&]{return field->hasActiveFocus();})) return 88;
+    } else
+#endif
+    {
+        if (!wait(opened) ||
+            panel->property("client").toString()!=client || !wait([&]{return serviceReady(client);})) return 78;
+        capture(QString(role)+".png");
+    }
     key(Qt::Key_Escape);
     if (!wait(closed) || !view.property("filesOpen").toBool() ||
         link->property("role").toString()!=role) return 79;
+#ifdef HOME_DEVICE
+    if (!wait([&]{return link->hasActiveFocus();})) return 79;
+    key(Qt::Key_Down);
+    if (link->hasActiveFocus()) return 79;
+#endif
     key(Qt::Key_Escape);
     if (!wait([&]{return !view.property("filesOpen").toBool();})) return 80;
 }
-#endif
 if (!call("visitView",{"games"}) || !wait(opened)) return 92;
 key(Qt::Key_HomePage);
 if (!wait(closed) || !settled(0)) return 93;

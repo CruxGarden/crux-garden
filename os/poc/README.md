@@ -6,6 +6,27 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Optional game and media clients on TV
+
+The [image recipe](Containerfile.deps) includes Flatpak and checks the host tools and user services. It adds no Flatpak remotes, games, storefronts or media clients. The owner chooses trusted system installations and reviews their permissions from VT2. Use `flatpak list --system --app` to check them. An installation private to the owner's account is invisible to Home. Check client availability for the CPU separately, especially on ARM.
+
+[The session](session) keeps Home running as the unprivileged TV account. [Cage](https://github.com/cage-kiosk/cage/blob/v0.3.1/cage.1.scd) displays one app at a time. Wayland clients use its native display and X11 clients use its on-demand Xwayland display. Fedora’s Cage builds for [x86_64](https://kojipkgs.fedoraproject.org/packages/cage/0.3.1/1.fc44/data/logs/x86_64/build.log) and [aarch64](https://kojipkgs.fedoraproject.org/packages/cage/0.3.1/1.fc44/data/logs/aarch64/build.log) enable Xwayland. The launcher passes display settings to the TV user’s D-Bus and systemd services, selects the [GTK portal](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html) for Crux Garden and requests PipeWire, PulseAudio compatibility and WirePlumber. Failures leave Home usable. Keep clients separate from the owner console and retain the private TV profile.
+
+Sign in as the owner on the second console (Ctrl+Alt+F2). Check `flatpak remotes --system --show-details`. If Flathub is absent and you choose to trust that source, add it once with `sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`. Review the configured remote before using it.
+
+Run only the commands for the apps you want. Review each install prompt. Return to Home on Ctrl+Alt+F1 and select **Check again**. Never install clients as the TV user from a privileged shell.
+
+```sh
+sudo flatpak install --system flathub com.heroicgameslauncher.hgl
+sudo flatpak install --system flathub com.valvesoftware.Steam
+sudo flatpak install --system flathub org.libretro.RetroArch
+sudo flatpak install --system flathub org.jellyfin.JellyfinDesktop
+```
+
+Check [the TV controls](../../apps/home-desktop/README.md#from-the-couch) and [client permissions](../../docs/adr/0112-tv-clients.md). A PC game can require an x86 processor, a compatibility layer, a controller or other hardware even if the launcher is available. Keep game data in the client’s own storage. Removing the application’s data may remove installed games or saves.
+
+Run `os/poc/check` to exercise the launcher with a simulated bus, including missing sockets and service timeouts. On a test TV, verify Home boots with no clients installed. With an approved client installed, check focus, remote and controller input, HDMI audio and any permission dialogs. Fully quit the client and verify Home returns to the same selection. Repeat after reboot. A client that hides its window or keeps running in the background needs its own return test.
+
 ## Check Home before making an installer
 
 Both architectures use [compile](compile) to require the packaged Home service and run the installed app against fresh temporary data. A failed interrupted import, offline folder review, document read, local model setup screen or Wi-Fi navigation check stops packaging. The setup check leaves the model catalogue untouched. The [image check](check-image) then runs as `greetd` with external networking disabled. It starts the packaged API and checks that a local browser write reaches the native Files session. These checks still need a real boot to verify storage across restarts, device permissions and live accounts.

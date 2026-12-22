@@ -13,8 +13,11 @@ Item {
     property var sky:Palette.daylight
     property color ink:finishColors.nightSelectedInk
     property color quietInk:finishColors.nightAccent
-    property var gardenNavPartners:({games:["gog","gogLibrary","heroic","steam","retroarch"]})
-    property var gardenNav:({busy:false,error:""})
+    property var gardenNavPartners:({games:["gog","gogLibrary","heroic","steam","retroarch"],films:["jellyfin"],music:["jellyfin"]})
+    property var gardenNav:({busy:false,error:"",destinations:{gameCodes:{gog:["0"],gogLibrary:["1"]}}})
+    property string launched:""
+    property var installed:[]
+    Item { id:sourceTile; width:1; height:1 }
     property int requests:0
     property string played:""
     property string core:""
@@ -24,11 +27,23 @@ Item {
         property bool directRetro:true
         property string status:"ready"
         signal libraryReady(var games)
-        function select(role,id) {}
+        property string client:""
+        function select(role,id) { client=id;status="ready" }
+        function openSelected() { root.launched=client;status="running" }
         function clear() {}
         function loadGames(selected,core) {
-            if (selected) { root.played=selected.id;root.core=core;return }
+            if (selected) {
+                root.played=selected.id
+                root.core=core
+                if (root.television) status="running"
+                return
+            }
             root.requests++
+            if (root.television) {
+                status="checking"
+                Qt.callLater(()=>{status="ready";libraryReady(root.installed)})
+                return
+            }
             if (panel.retro) {
                 libraryReady([{id:"1",title:"Coral",system:"NES",cores:["Nestopia","FCEUmm"]},
                               {id:"2",title:"Fern",system:"Game Boy",cores:[]}])
@@ -44,11 +59,147 @@ Item {
         function init() {
             root.requests=0
             root.played=""
+            root.launched=""
+            root.installed=[]
         }
         function cleanup() {
             panel.close()
             tryCompare(panel,"visible",false)
             root.appHandoff.status="ready"
+            root.active=true
+            root.television=false
+        }
+        function tv(area="games") {
+            root.television=true
+            sourceTile.forceActiveFocus()
+            panel.present(area,sourceTile)
+            tryCompare(panel,"opened",true)
+        }
+        function control(name) { return findChild(panel.contentItem,name) }
+        function focused(name) { tryCompare(control(name),"activeFocus",true) }
+        function test_tvStoreAndLaunch() {
+            tv()
+            verify(control("gogCode").visible)
+            verify(!control("companionOpen").visible)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            focused("backupInstallers")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down)
+            focused("companion_heroic")
+            keyClick(Qt.Key_Select)
+            focused("companionOpen")
+            compare(root.launched,"")
+            keyClick(Qt.Key_Select)
+            compare(root.launched,"heroic")
+            compare(root.requests,0)
+            root.active=false
+            root.appHandoff.status="returned"
+            root.active=true
+            focused("companionOpen")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            focused("companion_retroarch")
+            verify(!panel.retro)
+            verify(!control("scanHeroic").visible)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            compare(root.launched,"retroarch")
+            compare(root.requests,0)
+        }
+        function test_tvInstalledGames_data(){
+            return [{tag:"Heroic",moves:2,scan:"scanHeroic"},{tag:"Steam",moves:3,scan:"scanSteam"}]
+        }
+        function test_tvInstalledGames(data) {
+            root.installed=[{id:"1",title:"A",installed:true},{id:"2",title:"B",installed:false},
+                            {id:"3",title:"C",installed:true},{id:"4",title:"D",installed:true},
+                            {id:"5",title:"E",installed:true}]
+            tv()
+            for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused(data.scan)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            const games=control("tvGames")
+            compare(games.count,4)
+            compare(root.requests,1)
+            compare(root.played,"")
+            keyClick(Qt.Key_Up)
+            focused(data.scan)
+            keyClick(Qt.Key_Down)
+            focused("tvGames")
+            for(let j=0;j<3;j++) keyClick(Qt.Key_Down)
+            compare(games.currentIndex,3)
+            compare(root.played,"")
+            keyClick(Qt.Key_Select)
+            compare(root.played,"5")
+            root.active=false
+            root.active=true
+            root.appHandoff.status="returned"
+            focused("tvGames")
+            compare(games.currentIndex,3)
+            keyClick(Qt.Key_Back)
+            focused("companion_"+panel.client)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tryCompare(sourceTile,"activeFocus",true)
+        }
+        function test_tvScale(){
+            const window=root.Window.window
+            const w=window.width, h=window.height
+            try {
+                window.width=1920
+                window.height=1080
+                tv()
+                tryCompare(panel,"scale",2)
+                const body=panel.contentItem
+                const center=body.mapToItem(panel.parent,body.width/2,body.height/2)
+                verify(Math.abs(center.x-window.width/2)<=1)
+                verify(Math.abs(center.y-window.height/2)<=1)
+            } finally {
+                window.width=w
+                window.height=h
+            }
+        }
+        function test_tvMedia() {
+            tv("films")
+            focused("companionOpen")
+            root.appHandoff.status="missing"
+            compare(control("companionOpen").text,"Check again")
+            verify(panel.helper.includes("system Flatpak"))
+            verify(!control("companionWebsite").visible)
+            keyClick(Qt.Key_Return)
+            compare(root.launched,"")
+            compare(control("companionOpen").text,"Open Jellyfin")
+            keyClick(Qt.Key_Select)
+            compare(root.launched,"jellyfin")
+            root.appHandoff.status="returned"
+            focused("companionOpen")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tryCompare(sourceTile,"activeFocus",true)
+        }
+        function test_tvEmptyAndChanged() {
+            tv()
+            panel.choose(2)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryCompare(panel,"checkedGames",true)
+            focused("scanHeroic")
+            verify(!control("tvGames").visible)
+            root.installed=[{id:"99",title:"Fresh",installed:true}]
+            keyClick(Qt.Key_Return)
+            focused("tvGames")
+            root.appHandoff.status="changed"
+            focused("companionOpen")
+            verify(!control("tvGames").visible)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            compare(root.played,"")
+            compare(root.requests,3)
         }
         function test_mountedRetro() {
             panel.present("games")

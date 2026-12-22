@@ -29,9 +29,26 @@ if [[ "$1" == --check-tv-profile ]]; then
   [[ $# == 1 && -z "${CRUX_OS_SESSION+x}" ]] || exit 1
   exec ./gyro --check-tv-profile
 fi
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=CruxGarden
 if [[ "$1" != app ]]; then
-  export XDG_SESSION_TYPE=wayland
   exec /usr/bin/cage -s -m last -- "$PWD/session" app
+fi
+# Only Cage knows the actual display names. Share these with activatable
+# portals on greetd's own PAM session bus, before Home sets its private flags.
+# Missing optional services must never prevent Home from starting or recovering.
+runtime="/run/user/$UID"
+unset DBUS_SESSION_BUS_ADDRESS
+if [[ "$XDG_RUNTIME_DIR" == "$runtime" && -d "$runtime" && -O "$runtime" && ! -L "$runtime" &&
+      -S "$runtime/bus" && -O "$runtime/bus" && ! -L "$runtime/bus" && -n "$WAYLAND_DISPLAY" ]]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+  /usr/bin/timeout -k 1 2 /usr/bin/dbus-update-activation-environment --systemd \
+    XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY "DISPLAY=${DISPLAY-}" ||
+    echo 'TV portal display setup unavailable.' >&2
+  /usr/bin/timeout -k 1 2 /usr/bin/systemctl --user --no-block start \
+    pipewire.socket pipewire-pulse.socket wireplumber.service ||
+    echo 'TV audio services unavailable.' >&2
+else
+  echo 'No TV session bus available for client apps.' >&2
 fi
 export QT_QPA_PLATFORM=wayland QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export CRUX_OS_SESSION=1
