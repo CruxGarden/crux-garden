@@ -383,3 +383,100 @@ test('Kiwix and RetroArch get separate live views of matching originals only', a
   await assert.rejects(fetch(games));
   assert.equal((await list(books + 'Archives/')).length, 1);
 });
+
+test('preview checks nested matching originals and sidecars before consent without exposing a grant', async (t) => {
+  const { root, add, act, send, manage, row, restart } = await fixture(t);
+  await act('create', root, { title: 'Films', garden: true });
+  const films = row('Films').id;
+  await act('create', films, { title: 'Clips', garden: true });
+  const clips = row('Clips').id;
+  const track = '1\n00:00:01,000 --> 00:00:03,000\nHello\n';
+  await add(root, { 'Secret.wav': song, 'Other.pdf': song });
+  await add(clips, {
+    'A.mp4': clip,
+    'Not.mp4': song,
+    'A.fr.srt': track,
+    'Different.srt': track,
+    'Other.txt': song,
+  });
+  await add(films, { 'A.en.srt': track, 'Song.wav': song });
+  const folders = ['Music', 'Videos', 'Subtitles'];
+  const value = { action: 'preview', app: 'jellyfin', folders };
+  const preview = async (folder = films) => {
+    let result;
+    do {
+      const { mediaLibrary } = await act('mediaLibrary', folder, {
+        ...value,
+        cursor: result?.cursor,
+      });
+      assert.deepEqual(Object.keys(mediaLibrary), ['preview']);
+      result = mediaLibrary.preview;
+    } while (result.cursor);
+    return result;
+  };
+  assert.ok(
+    (await send('mediaLibrary', films, value, { browser: true })).error,
+  );
+  assert.ok(
+    (await send('mediaLibrary', films, { ...value, folders: ['Subtitles'] }))
+      .error,
+  );
+  const expected = {
+    counts: { Music: 1, Videos: 1, Subtitles: 1 },
+    total: 3,
+    skipped: 3,
+    other: 1,
+    excluded: ['TXT'],
+  };
+  assert.deepEqual(await preview(), expected);
+  assert.equal((await manage('status')).url, undefined);
+  await restart();
+  assert.equal((await manage('status')).url, undefined);
+  const { url } = await manage('share', films, folders);
+  const before = await list(url + 'Videos/');
+  assert.equal(before.length, 2);
+  assert.deepEqual(await preview(root), expected);
+  assert.deepEqual(await list(url + 'Videos/'), before);
+  await add(clips, { 'New.wav': song });
+  assert.equal((await preview()).counts.Music, 2);
+  assert.equal((await list(url + 'Music/')).length, 2);
+  assert.equal((await manage('status')).url, url);
+});
+test('preview never resumes after a revision change or a different cursor', async (t) => {
+  const { root, add, act, send, manage } = await fixture(t);
+  const files = Object.fromEntries(
+    Array.from({ length: 136 }, (_, i) => [
+      'Clip-' + i + '.srt',
+      '1\n00:00:01,000 --> 00:00:03,000\nHello\n',
+    ]),
+  );
+  await add(root, files);
+  const value = {
+    app: 'jellyfin',
+    action: 'preview',
+    folders: ['Videos', 'Subtitles'],
+  };
+  const cancelled = (await act('mediaLibrary', root, value)).mediaLibrary
+    .preview.cursor;
+  assert.ok((await manage('cancelPreview')).cancelled);
+  assert.ok(
+    (await send('mediaLibrary', root, { ...value, cursor: cancelled })).error,
+  );
+  const { cursor } = (await act('mediaLibrary', root, value)).mediaLibrary
+    .preview;
+  assert.ok(cursor);
+  assert.ok(
+    (await send('mediaLibrary', root, { ...value, cursor: 'bad' })).error,
+  );
+  await act('create', root, { title: 'Another', garden: true });
+  assert.ok((await send('mediaLibrary', root, { ...value, cursor })).error);
+  let result;
+  do {
+    result = (
+      await act('mediaLibrary', root, { ...value, cursor: result?.cursor })
+    ).mediaLibrary.preview;
+  } while (result.cursor);
+  assert.equal(result.skipped, 136);
+  assert.equal(result.total, 0);
+  assert.equal((await manage('status')).url, undefined);
+});

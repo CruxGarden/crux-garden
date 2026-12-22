@@ -13,18 +13,27 @@ Item {
     property var sky:Palette.daylight
     property color ink:finishColors.nightSelectedInk
     property color quietInk:finishColors.nightAccent
-    property var gardenNavPartners:({games:["gog","gogLibrary","heroic","steam"]})
+    property var gardenNavPartners:({games:["gog","gogLibrary","heroic","steam","retroarch"]})
     property var gardenNav:({busy:false,error:""})
     property int requests:0
     property string played:""
+    property string core:""
+    property int screen:2
+    function showSection(index) { screen=index }
     property QtObject appHandoff:QtObject {
+        property bool directRetro:true
         property string status:"ready"
         signal libraryReady(var games)
         function select(role,id) {}
         function clear() {}
-        function loadGames(selected) {
-            if (selected) { root.played=selected.id; return }
+        function loadGames(selected,core) {
+            if (selected) { root.played=selected.id;root.core=core;return }
             root.requests++
+            if (panel.retro) {
+                libraryReady([{id:"1",title:"Coral",system:"NES",cores:["Nestopia","FCEUmm"]},
+                              {id:"2",title:"Fern",system:"Game Boy",cores:[]}])
+                return
+            }
             libraryReady([{id:"17",title:"Zen",installed:true},{id:"441",title:"Fern",installed:false}])
         }
     }
@@ -40,6 +49,36 @@ Item {
             panel.close()
             tryCompare(panel,"visible",false)
             root.appHandoff.status="ready"
+        }
+        function test_mountedRetro() {
+            panel.present("games")
+            tryCompare(panel,"opened",true)
+            panel.choose(4)
+            compare(root.requests,0)
+            const scan=findChild(panel.contentItem,"scanRetro")
+            const search=findChild(panel.contentItem,"retroFilter")
+            const core=findChild(panel.contentItem,"retroCore")
+            const play=findChild(panel.contentItem,"retroPlay")
+            verify(scan.visible)
+            verify(!play.visible)
+            scan.click()
+            tryCompare(search,"activeFocus",true)
+            search.text="Fern"
+            verify(!play.visible)
+            verify(!core.visible)
+            search.text="Coral"
+            verify(core.visible)
+            core.click()
+            compare(root.played,"")
+            verify(play.visible)
+            play.click()
+            compare(root.played,"1")
+            compare(root.core,"FCEUmm")
+            root.appHandoff.status="opened"
+            const home=findChild(panel.contentItem,"companionHome")
+            verify(home.visible)
+            home.click()
+            tryCompare(root,"screen",0)
         }
         function test_steamScanAndPlay() {
             panel.present("games")

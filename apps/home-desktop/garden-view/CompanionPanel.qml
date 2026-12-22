@@ -12,7 +12,8 @@ C.Popup {
     readonly property string client: choices[current] || ""
     readonly property bool games: role==="games"
     readonly property bool steam: client==="steam"
-    readonly property bool hasLibrary: steam || client==="heroic"
+    readonly property bool retro: client==="retroarch" && !!appHandoff?.directRetro
+    readonly property bool hasLibrary: steam || client==="heroic" || retro
     readonly property bool store: client==="gog" || client==="gogLibrary"
     readonly property bool narrow: availableWidth<550
     readonly property var labels: ({
@@ -26,13 +27,15 @@ C.Popup {
             : "Download an offline installer from GOG. To back it up, choose a folder containing only that installer and all its parts.",
         heroic:"Sign in to GOG in Heroic. Show your local game list here to play or start installation in Heroic.",
         steam:"Show games installed in your default Steam library. For other drives, open Steam.",
-        retroarch:"In Files, open a folder and choose More actions → Library access → RetroArch. In RetroArch, use Load Content to open a game from that folder.",
+        retroarch:retro ? "In Files, open a folder, choose More actions → Library access → RetroArch and mount Games. Choose a game here to play with an installed core." :
+            "In Files, open a folder and choose More actions → Library access → RetroArch. In RetroArch, use Load Content to open a game from that folder.",
         jellyfin:"In Files, open a folder and choose More actions → Library access to share current and future media.",
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
     readonly property string status: appHandoff?.status || ""
     readonly property bool retry: ["failed","unavailable","missing"].includes(status)
     readonly property string helper: {
+        if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
@@ -56,6 +59,10 @@ C.Popup {
         return term ? titles.filter(game=>game.title.toLowerCase().includes(term)) : titles
     }
     readonly property var selectedGame:library[gameIndex] || null
+    readonly property var cores:retro && selectedGame ? selectedGame.cores : []
+    property int coreIndex:0
+    property bool returnHome:false
+    onSelectedGameChanged:coreIndex=0
     Connections {
         target:appHandoff
         function onLibraryReady(games) {
@@ -115,11 +122,17 @@ C.Popup {
         function onActiveChanged() {
             // After an external handoff the same panel and route are still here.
             if (panel.opened && panel.host.active && panel.status==="opened")
-                closeButton.forceActiveFocus(Qt.TabFocusReason)
+                (homeButton.visible ? homeButton : closeButton).forceActiveFocus(Qt.TabFocusReason)
         }
     }
+    onAboutToHide:if (status==="checking" && hasLibrary) appHandoff.clear()
     onClosed:{
         forgetGames()
+        if (returnHome) {
+            returnHome=false
+            returnTo=null
+            Qt.callLater(()=>panel.host.showSection(0))
+        }
         if (backupRequested) {
             backupRequested=false
             Qt.callLater(panel.host.backUpGog)
@@ -173,10 +186,19 @@ C.Popup {
                 width:body.width; height:44
                 ServiceLabel {
                     anchors.verticalCenter:parent.verticalCenter
-                    width:parent.width-closeButton.width-6
+                    width:parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0)
                     font.family:outfitFamily; font.pixelSize:panel.host.sky.eventSize
                     color:panel.host.ink; service:panel.games ? "" : panel.client
                     text:panel.games ? "Games" : panel.labels[panel.client] || ""
+                }
+                Choice {
+                    id:homeButton; objectName:"companionHome"
+                    visible:panel.games && panel.status==="opened"
+                    anchors.right:closeButton.left; anchors.rightMargin:8
+                    text:"Home"; centered:true
+                    onClicked:{panel.returnHome=true;panel.close()}
+                    KeyNavigation.right:closeButton
+                    KeyNavigation.down:options.itemAt(panel.current)
                 }
                 Choice {
                     id:closeButton; objectName:"companionBack"
@@ -268,18 +290,18 @@ C.Popup {
                             KeyNavigation.up:action.visible ? action : options.itemAt(panel.current)
                         }
                         Choice {
-                            id:scan; objectName:panel.steam ? "scanSteam" : "scanHeroic"
+                            id:scan; objectName:panel.retro ? "scanRetro" : panel.steam ? "scanSteam" : "scanHeroic"
                             visible:panel.hasLibrary && !panel.retry && !television
                             enabled:panel.opened && panel.status!=="checking"
                             width:parent.width; centered:true
-                            text:panel.checkedGames ? "Refresh games" : panel.steam ? "Show installed games" : "Show my GOG games"
+                            text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam ? "Show installed games" : "Show my GOG games"
                             onClicked:appHandoff.loadGames()
                             KeyNavigation.left:options.itemAt(panel.current)
                             KeyNavigation.up:action
                             KeyNavigation.down:search.visible ? search : null
                         }
                         C.TextField {
-                            id:search; objectName:panel.steam ? "steamFilter" : "heroicFilter"
+                            id:search; objectName:panel.retro ? "retroFilter" : panel.steam ? "steamFilter" : "heroicFilter"
                             visible:panel.checkedGames && panel.titles.length>0
                             enabled:panel.status!=="checking"
                             width:parent.width; height:43; leftPadding:14; rightPadding:14
@@ -292,29 +314,46 @@ C.Popup {
                             }
                             onTextChanged:panel.gameIndex=0
                             onActiveFocusChanged:if (activeFocus) panel.reveal(search)
-                            onAccepted:if (playGame.visible) playGame.forceActiveFocus(Qt.TabFocusReason)
+                            onAccepted:if (KeyNavigation.down) KeyNavigation.down.forceActiveFocus(Qt.TabFocusReason)
                             KeyNavigation.up:scan
-                            KeyNavigation.down:playGame.visible ? playGame : null
+                            KeyNavigation.down:coreChoice.visible ? coreChoice : playGame.visible ? playGame : previousGame.visible ? previousGame : null
                         }
                         Ink {
                             id:empty
-                            visible:panel.checkedGames
+                            visible:panel.checkedGames && panel.status!=="unmounted"
                             width:parent.width
                             text:panel.selectedGame ? panel.selectedGame.title+
-                                (panel.steam ? "  ·  App "+panel.selectedGame.id : "")+
+                                (panel.steam ? "  ·  App "+panel.selectedGame.id : panel.retro ? "  ·  "+panel.selectedGame.system : "")+
                                 "  ·  "+(panel.gameIndex+1)+" of "+panel.library.length :
                                 panel.titles.length ? "No matching games." :
+                                panel.retro ? "No compatible NES or Game Boy games found in this folder." :
                                 panel.steam ? "No complete installations found. Check your library in Steam." :
                                 "No local games found. Refresh your GOG library in Heroic, then try again."
                         }
+                        Ink {
+                            visible:panel.retro && !!panel.selectedGame && panel.cores.length<2
+                            width:parent.width
+                            text:panel.cores.length ? "Core  ·  "+panel.cores[0] :
+                                "In RetroArch, install "+(panel.selectedGame?.system==="NES" ? "Nestopia or FCEUmm" :
+                                    "Gambatte or SameBoy")+" in the default cores folder. Then refresh games."
+                        }
                         Choice {
-                            id:playGame; objectName:panel.steam ? "steamPlay" : "heroicPlay"
-                            visible:!!panel.selectedGame
+                            id:coreChoice; objectName:"retroCore"
+                            visible:panel.cores.length>1; width:parent.width
+                            enabled:panel.status!=="checking"
+                            text:"Core  ·  "+(panel.cores[panel.coreIndex] || "")+"  ›"
+                            onClicked:panel.coreIndex=(panel.coreIndex+1)%panel.cores.length
+                            KeyNavigation.up:search
+                            KeyNavigation.down:playGame
+                        }
+                        Choice {
+                            id:playGame; objectName:panel.retro ? "retroPlay" : panel.steam ? "steamPlay" : "heroicPlay"
+                            visible:!!panel.selectedGame && (!panel.retro || panel.cores.length>0)
                             enabled:panel.opened && !panel.retry && panel.status!=="checking" && panel.status!=="changed"
                             width:parent.width; centered:true; chosen:true
-                            text:panel.steam ? "Play in Steam" : panel.selectedGame?.installed ? "Play in Heroic" : "Install in Heroic"
-                            onClicked:if (panel.selectedGame) appHandoff.loadGames(panel.selectedGame)
-                            KeyNavigation.up:search
+                            text:panel.retro ? "Play in RetroArch" : panel.steam ? "Play in Steam" : panel.selectedGame?.installed ? "Play in Heroic" : "Install in Heroic"
+                            onClicked:if (panel.selectedGame) appHandoff.loadGames(panel.selectedGame,panel.cores[panel.coreIndex] || "")
+                            KeyNavigation.up:coreChoice.visible ? coreChoice : search
                             KeyNavigation.down:previousGame.visible ? previousGame : null
                             KeyNavigation.left:options.itemAt(panel.current)
                         }
@@ -328,13 +367,13 @@ C.Popup {
                                 width:(parent.width-8)/2; centered:true; text:"Previous"
                                 onClicked:panel.gameIndex=(panel.gameIndex+panel.library.length-1)%panel.library.length
                                 KeyNavigation.right:nextGame
-                                KeyNavigation.up:playGame
+                                KeyNavigation.up:playGame.visible ? playGame : search
                             }
                             Choice {
                                 id:nextGame
                                 width:(parent.width-8)/2; centered:true; text:"Next"
                                 onClicked:panel.gameIndex=(panel.gameIndex+1)%panel.library.length
-                                KeyNavigation.up:playGame
+                                KeyNavigation.up:playGame.visible ? playGame : search
                             }
                         }
                         Choice {

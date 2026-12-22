@@ -750,6 +750,37 @@ async function startHome(
     navigate: (packet) => {
       // These are actions of existing installation-owned Cruxes. No file,
       // web request or AI response can register an executable or URL.
+      // Companion requests use string IDs outside Atlas's numeric series.
+      // Return only an active owner-managed mount, never its private URL.
+      if (packet.op === 'mountedLibrary')
+        return betweenItems(async () => {
+          const { id, app } = packet;
+          const reply = { v: 1, id, result: {} };
+          if (
+            process.platform !== 'darwin' ||
+            device ||
+            demo ||
+            !owner.profile ||
+            packet.browser ||
+            packet.v !== 1 ||
+            typeof id !== 'string' ||
+            id.length > 64 ||
+            !['kiwix', 'retroarch'].includes(app) ||
+            !id.startsWith(app + '-')
+          )
+            return reply;
+          const revision = owner.currentRevision();
+          const status = await owner.request({
+            op: 'mediaLibrary',
+            windowed: true,
+            revision,
+            value: { app, action: 'status' },
+          });
+          const path = status.mediaLibrary?.path;
+          if (path && owner.currentRevision() === revision)
+            reply.result = { path, revision };
+          return reply;
+        });
       if (packet.op === 'hello')
         return betweenItems(async () => {
           const reply = await owner.navigate(packet);

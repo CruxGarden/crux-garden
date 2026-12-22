@@ -42,6 +42,45 @@ const auto key=[&](int code) {
     }
 };
 #endif
+{
+    auto *guide=window->findChild<QObject *>("quickStart");
+    auto visible=[&]{return guide && guide->property("opened").toBool();};
+    if (!guide || !wait(visible)) return 115;
+    capture("Welcome.png");
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="quickStart_home")
+        return 116;
+    key(Qt::Key_Down);
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="quickStart_migrate")
+        return 117;
+    key(Qt::Key_Escape);
+    if (!wait([&]{return !view.property("menuOpen").toBool();})) return 118;
+    if (!call("visitView",{"settings"}) || !wait([&]{return view.property("customizing").toBool();}))
+        return 119;
+#ifdef HOME_DEVICE
+    const int start=view.property("settingCount").toInt();
+#else
+    const int start=view.property("settingsRows").property("length").toInt();
+#endif
+    for (int i=0;i<start;++i) key(Qt::Key_Down);
+    if (start<=0 || view.property("choiceRow").toInt()!=start) return 119;
+    key(Qt::Key_Return);
+    if (!wait(visible)) return 119;
+    key(Qt::Key_Down);
+    key(Qt::Key_Return);
+    if (!wait([&]{
+        auto *sheet=window->findChild<QObject *>("migrateSheet");
+        return !view.property("menuOpen").toBool() && view.property("filesOpen").toBool()
+            && sheet && sheet->property("opened").toBool();
+    })) return 120;
+    key(Qt::Key_Escape);
+    if (!wait([&]{
+        auto *sheet=window->findChild<QObject *>("migrateSheet");
+        return !sheet || !sheet->property("visible").toBool();
+    })) return 121;
+    key(Qt::Key_Escape);
+    if (!wait([&]{return !view.property("filesOpen").toBool();})) return 122;
+    qInfo()<<"Getting started, remote navigation, dismissal and reopening passed";
+}
 auto *panel=window->findChild<QObject *>("companionPanel");
 const auto opened=[&]{return panel && panel->property("opened").toBool();};
 const auto closed=[&]{return !view.property("inCompanions").toBool();};

@@ -100,6 +100,51 @@ Item {
             }
             root.rows.pop()
         }
+        function test_libraryPreview() {
+            root.rows.push({id:"folder",title:"Media",garden:true})
+            library.review(root.rows.length-1)
+            tryCompare(library,"opened",true)
+            root.busy=false
+            library.received({mediaLibrary:{available:["Music","Videos","Subtitles"]}})
+            const check=findChild(library.contentItem,"previewLibrary")
+            const summary=findChild(library.contentItem,"librarySummary")
+            const share=findChild(library.contentItem,"confirmLibrary")
+            verify(!check.visible)
+            findChild(library.contentItem,"shareVideos").click()
+            check.click()
+            compare(root.sent.action,"preview")
+            compare(root.sent.folders,["Videos"])
+            verify(!root.sent.consent)
+            verify(!share.enabled)
+            root.busy=false
+            library.received({mediaLibrary:{preview:{cursor:"next"}}})
+            tryVerify(()=>root.sent.cursor==="next")
+            root.busy=false
+            library.received({mediaLibrary:{preview:{counts:{Videos:5},total:5,skipped:1,other:2,excluded:["TXT"]}}})
+            verify(summary.visible)
+            verify(summary.text.includes("Videos 5"))
+            verify(summary.text.includes("1 skipped"))
+            verify(summary.text.includes("TXT"))
+            verify(share.enabled)
+            findChild(library.contentItem,"shareMusic").click()
+            verify(!summary.visible)
+            check.click()
+            root.busy=false
+            library.received({error:"failure"})
+            verify(summary.text.includes("Try again"))
+            verify(share.enabled)
+            check.click()
+            compare(check.text,"Cancel check")
+            check.click()
+            root.busy=false
+            library.received({mediaLibrary:{preview:{cursor:"cancelled"}}})
+            compare(root.sent.action,"cancelPreview")
+            root.busy=false
+            library.received({mediaLibrary:{cancelled:true}})
+            verify(share.enabled)
+            verify(!summary.visible)
+            root.rows.pop()
+        }
         function test_noImplicitConsent() {
             panel.review([2])
             verify(!panel.visible)

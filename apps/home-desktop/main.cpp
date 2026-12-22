@@ -382,16 +382,24 @@ int main(int argc, char **argv) {
             !prepareDuplicateExports(*disposable)) return 49;
 #endif
     }
+    // Decide before the owner starts. A new Home opens the optional guide
+    // once its first real route is ready. Never show it over a recovery.
+    const QString homeRoot=location+"/Home-v1";
+    const bool firstVisit=personal && (checkingNavigation ?
+        args.contains("--check-companions") : !location.isEmpty() &&
+        !QFileInfo::exists(homeRoot+"/files.db") && !QFileInfo::exists(homeRoot+"/files.version"));
+    context->setContextProperty("firstHomeVisit",firstVisit);
     FileSession session(disposable ? disposable->path() :
-        !personal || location.isEmpty() ? QString() : location+"/Home-v1");
+        !personal || location.isEmpty() ? QString() : homeRoot);
     std::unique_ptr<GardenNavigation> navigation;
     if (personal) {
         navigation=std::make_unique<GardenNavigation>(session);
         context->setContextProperty("gardenNav",navigation.get());
     }
-    AppHandoff handoff(navigation.get(),checkingNavigation);
+    AppHandoff handoff(navigation.get(),checkingNavigation,&session);
     context->setContextProperty("appHandoff",&handoff);
     KiwixSearch wikipedia(navigation.get(),checkingNavigation);
+    wikipedia.connectLibrary(session);
     context->setContextProperty("kiwixSearch",&wikipedia);
     context->setContextProperty("fileSession",&session);
     context->setContextProperty("fileMode",true);

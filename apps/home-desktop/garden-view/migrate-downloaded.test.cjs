@@ -577,3 +577,61 @@ for (const mode of ['drive-export', 'dropbox-export', 'onedrive-export']) {
     },
   );
 }
+
+test('a named Takeout review cannot sweep in unrelated services from the package', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  const parent = source({
+    'Takeout/Google Photos/Trip/Sun.jpg': 'sky',
+    'Takeout/Drive/Travel.jpg': 'notes',
+    'Takeout/Mail/Personal.mbox': 'private',
+  });
+  for (const [mode, correct, wrong] of [
+    ['takeout', 'Google Photos', 'Drive'],
+    ['drive-export', 'Drive', 'Google Photos'],
+  ]) {
+    const hint = new RegExp('Choose the ' + correct + ' folder');
+    const packageRoot = join(parent, 'Takeout');
+    for (const root of [
+      parent,
+      packageRoot,
+      join(packageRoot, wrong),
+      source({ 'archive_browser.html': 'index', 'photo.jpg': 'file' }),
+    ]) {
+      await inspect(mode, root, hint);
+      await send('migrate', undefined, /\S/);
+    }
+    assert.equal(
+      (await inspect(mode, join(packageRoot, correct))).migration.count,
+      1,
+    );
+    await send('cancel');
+  }
+  assert.equal((await send('transferHistory', { index: 0 })).total, 0);
+  // Explicitly choosing the generic export allows the complete package.
+  assert.equal((await inspect('export', parent)).migration.count, 3);
+  await send('cancel');
+});
+
+test('review flags top-level archives in downloaded folders without refusing ordinary ZIPs', async (t) => {
+  const { send, source, inspect } = await fixture(t);
+  for (const mode of [
+    'drive-export',
+    'dropbox-export',
+    'icloud-drive',
+    'onedrive-export',
+    'export',
+  ]) {
+    const root = source({
+      'Photos.ZIP': 'archive',
+      'Time.tar.gz': 'archive',
+      'Personal/notes.zip': 'archive',
+    });
+    const { migration } = await inspect(mode, root);
+    assert.equal(migration.count, 3);
+    assert.equal(
+      migration.reconciliation.archives,
+      mode === 'export' ? undefined : 2,
+    );
+    await send('cancel');
+  }
+});

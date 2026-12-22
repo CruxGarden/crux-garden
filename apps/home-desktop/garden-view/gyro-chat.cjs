@@ -26,18 +26,7 @@ function conversationStore(db, profile, scope, gyroId) {
   };
 }
 
-// Home answers plain capability questions from the same permission snapshot
-// used for local chat. A title or additional instruction never matches here.
-function asksAboutFiles(text) {
-  const question = text
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/^gyro,? /i, '')
-    .replace(/[.?!]$/, '');
-  return /^(?:what can you do (?:with|to) (?:my |the )?files|what (?:file commands|file actions|file tools) (?:do you (?:have|support)|can you use)|(?:can|could) you (?:access|manage|organize|search|open|create|make|edit|rename|move|copy|tag|trash|restore) (?:(?:my|a|the) )?(?:files?|folders?|notes?))$/i.test(
-    question,
-  );
-}
+const { asksAboutFiles } = require('./GyroRequests.js');
 
 function fileHelp(mode) {
   const settings = 'Check Files → More actions → Gyro in Files.';

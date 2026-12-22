@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Controls as C
+import QtQuick.Dialogs as Native
+import "GyroRequests.js" as GyroRequests
 
 // A model is chosen for this session only. The built-in examples, tours
 // and study preferences never become a model prompt or saved local history.
@@ -731,30 +733,22 @@ Item {
     readonly property bool changingFiles:busy && operation==="confirmAction"
     function beginPlan() { review.start() }
     function offerSearch(line) {
-        // Only intercept the person's own input. A failed local command never
-        // falls back to sending a private filename to the selected provider.
-        const words=line.replace(/\s+/g," ").trim().replace(/^\s*(?:gyro,?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"")
-        // A bare capability question has no target. A titled request still
-        // goes straight to review, never to inference.
-        if (!cloud && /^(?:gyro,? )?(?:can|could) you (?:search|open|create|make|edit|rename|move|copy|tag|trash|restore) (?:(?:my|a|the) )?(?:files?|folders?|notes?)[.?!]?$/i.test(line.trim().replace(/\s+/g," "))) return false
-        if (/^(?:(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(?:atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar|games|gog)|(?:go|take me) home)[.?!]?$/i.test(words) ||
-            /^(?:show(?: me)?|locate) .+ in atlas[.?!]?$/i.test(words) ||
-            /^(?:undo|rename|move|trash|restore|tag|untag|delete|remove|erase|purge|duplicate|copy|edit|replace|star|unstar|(?:create|make|new) (?:a )?(?:new )?(?:note|folder))\b/i.test(words)) {
+        if (!active || disabledByHost) return false
+        const route=GyroRequests.route(line,cloud)
+        if (route.kind==="review") {
             if (!request({op:"proposeAction",text:line})) {
                 actionStatus=warning || "Reconnect to Home to review this request."
                 review.open()
             }
             return true
         }
-        if (/^(?:create garden |find )/i.test(words)) {
+        if (route.kind==="files") {
             host.leave()
-            host.visitView("files",words)
+            host.visitView("files",route.words)
             return true
         }
-        const match=/^(?:(?:can|could|would) you |please )?(?:find|locate|open|show me|look for|search for) (?:me )?(?:(?:my|the|a) )?(?:file|note|document|photo|song|video)(?: named| called)? (.+?)\??$/i.exec(line)
-                 || /^(?:(?:can|could|would) you |please )?open (?:my |the )?(.+?)\??$/i.exec(line)
-        if (!match) return false
-        beginSearch(match[1].replace(/^["“]|["”]$/g,""))
+        if (route.kind!=="search") return false
+        beginSearch(route.term)
         return true
     }
     function beginSearch(term) {
@@ -1080,6 +1074,28 @@ Item {
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
         closePolicy:C.Popup.CloseOnPressOutside
         property bool choosingEdition:false
+        property bool configuring:false
+        readonly property bool serving:!!chat.reference?.running
+        onServingChanged:if (serving && configuring) {
+            configuring=false
+            wikiMotion.replay()
+            wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+        }
+        Loader {
+            id:wikiPicker
+            active:wiki.configuring && !!chat.reference?.serverInstalled
+            sourceComponent:Component {
+                Native.FileDialog {
+                    title:"Choose a Wikipedia archive"
+                    fileMode:Native.FileDialog.OpenFile
+                    nameFilters:["Kiwix archives (*.zim *.ZIM)"]
+                    onAccepted:if (wiki.opened && wiki.configuring) {
+                        chat.reference.chooseArchive(selectedFile)
+                        wikiStart.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                }
+            }
+        }
         readonly property int articleIndex:chat.reference?.reading ?? -1
         readonly property bool reading:articleIndex>=0
         RouteMotion { id:wikiMotion; kind:RouteMotion.Pane }
@@ -1094,6 +1110,13 @@ Item {
         readonly property bool multipleEditions:(chat.reference?.choices.length || 0)>1
         onMultipleEditionsChanged:if (!multipleEditions) choosingEdition=false
         function dismiss() {
+            if (configuring) {
+                configuring=false
+                chat.reference.clear()
+                wikiMotion.replay()
+                wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+                return
+            }
             if (reading) {
                 const prior=articleIndex
                 chat.reference.closeArticle()
@@ -1126,13 +1149,86 @@ Item {
             else entries.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason)
         }
         onOpened:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
-        onAboutToHide:{ choosingEdition=false; chat.reference?.clear() }
+        onAboutToHide:{ configuring=false; choosingEdition=false; chat.reference?.clear() }
         onClosed:wikiQuery.clear()
         contentItem:Item {
             Keys.onBackPressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
             Keys.onEscapePressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
             Column {
-                visible:!wiki.reading
+                visible:wiki.configuring
+                opacity:wikiMotion.progress; y:wikiMotion.offset
+                width:parent.width; spacing:12
+                Item {
+                    width:parent.width; height:40
+                    ServiceLabel {
+                        anchors.verticalCenter:parent.verticalCenter
+                        text:"Kiwix Serve"; service:"kiwix"
+                        color:chat.host.ink; font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
+                        width:parent.width-100
+                    }
+                    Choice {
+                        id:wikiCancel; objectName:"wikiCancel"
+                        anchors.right:parent.right
+                        text:chat.reference?.preparing ? "Cancel" : "Back"; width:92
+                        onClicked:wiki.dismiss()
+                    }
+                }
+                Text {
+                    width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
+                    color:chat.host.ink; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    text:chat.reference?.serverInstalled ?
+                        "Start an indexed Wikipedia archive. Other users of this computer can access it until you stop it or close Wikipedia." :
+                        "Home couldn’t find Kiwix Serve. Install Kiwix Tools, then reopen Home. If you already run a server on this computer, return to search."
+                }
+                Text {
+                    width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
+                    color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    text:chat.reference?.preparing ? "Checking your archive…" : chat.reference?.notice || chat.reference?.archive ||
+                        (chat.reference?.mounted?.length ? "Choose a mounted archive or browse this computer." :
+                        chat.reference?.serverInstalled ? "Choose a Wikipedia .zim file on this computer." :
+                        "Home checks port 8080 for an existing server.")
+                }
+                Row {
+                    width:parent.width; spacing:8; visible:!!chat.reference?.serverInstalled
+                    Choice {
+                        id:wikiBrowse; objectName:"wikiBrowse"
+                        text:"Choose file"; width:wikiStart.visible ? (parent.width-parent.spacing)/2 : parent.width
+                        enabled:!chat.reference?.preparing
+                        onClicked:wikiPicker.item?.open()
+                        KeyNavigation.right:wikiStart
+                        KeyNavigation.up:wikiCancel
+                    }
+                    Choice {
+                        id:wikiStart; objectName:"wikiStart"
+                        text:chat.reference?.preparing ? "Starting…" : "Start archive"; width:wikiBrowse.width
+                        visible:!!chat.reference?.archive
+                        enabled:visible && !chat.reference?.preparing
+                        onClicked:chat.reference.startArchive()
+                        KeyNavigation.up:wikiCancel
+                    }
+                }
+                ListView {
+                    id:wikiArchives
+                    width:parent.width; height:Math.max(0,wiki.availableHeight-y)
+                    spacing:6; clip:true; boundsBehavior:Flickable.StopAtBounds
+                    model:chat.reference?.mounted || []
+                    C.ScrollBar.vertical:C.ScrollBar {}
+                    delegate:Choice {
+                        required property int index
+                        required property string modelData
+                        objectName:"wikiArchive"+index
+                        width:wikiArchives.width-12; text:modelData
+                        enabled:!chat.reference?.preparing
+                        onActiveFocusChanged:if (activeFocus) wikiArchives.currentIndex=index
+                        onClicked:{
+                            chat.reference.chooseMounted(index)
+                            wikiStart.forceActiveFocus(Qt.TabFocusReason)
+                        }
+                    }
+                }
+            }
+            Column {
+                visible:!wiki.reading && !wiki.configuring
                 opacity:wikiMotion.progress; y:wikiMotion.offset
                 width:parent.width; spacing:10
                 Item {
@@ -1141,7 +1237,28 @@ Item {
                         anchors.verticalCenter:parent.verticalCenter
                         text:"Offline Wikipedia"; service:"kiwix"
                         color:chat.host.ink; font.family:outfitFamily; font.pixelSize:chat.host.sky.topicTitle
-                        width:parent.width-wikiBack.width-8
+                        width:parent.width-wikiBack.width-8-(wikiSetup.visible ? wikiSetup.width+8 : 0)
+                    }
+                    Choice {
+                        id:wikiSetup; objectName:"wikiSetup"
+                        anchors.right:wikiBack.left; anchors.rightMargin:8
+                        visible:!!chat.reference?.canOpen
+                        text:wiki.serving ? "Stop" : "Set up"; width:92
+                        KeyNavigation.right:wikiBack
+                        KeyNavigation.down:wikiQuery
+                        onClicked:{
+                            wiki.choosingEdition=false
+                            if (wiki.serving) {
+                                chat.reference.clear()
+                                wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+                                return
+                            }
+                            chat.reference.setup()
+                            wiki.configuring=true
+                            wikiMotion.replay()
+                            const target=wikiBrowse.visible ? wikiBrowse : wikiCancel
+                            target.forceActiveFocus(Qt.TabFocusReason)
+                        }
                     }
                     Choice {
                         id:wikiBack; objectName:"wikiBack"

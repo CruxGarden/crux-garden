@@ -3,12 +3,19 @@
 #include <QElapsedTimer>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 
-// No real client or browser. A temporary server receives only synthetic queries.
+// The child fixture is this same test binary. No third-party tool or real profile.
 class Home : public QObject {
     Q_OBJECT
 public:
     bool access=true;
+    QString mount;
+    bool navigate(const QJsonObject &request) {
+        if (request.value("op")!="mountedLibrary" || request.value("app")!="kiwix") return false;
+        emit navigationReply({{"id",request.value("id")},{"result",QJsonObject{{"path",mount}}}});
+        return true;
+    }
     QUrl opened;
     Q_INVOKABLE void capture(const QUrl &url) { opened=url; }
     bool busy() const {return false;}
@@ -18,9 +25,19 @@ public:
     }
 signals:
     void changed();
+    void navigationReply(QJsonObject);
 };
 
 struct KiwixCheck {
+    static void mockMount(KiwixSearch &reader,const QString &root) {
+        reader.mount=root;
+        reader.archives=Wikipedia::mountedArchives(root);
+    }
+    static void fixture(KiwixSearch &reader) {
+        reader.resolveServer=[] { return QCoreApplication::applicationFilePath(); };
+        reader.installation=reader.resolveServer();
+    }
+    static QPointer<QProcess> child(KiwixSearch &reader) { return reader.child; }
     static void use(KiwixSearch &reader,int port) { reader.port=port; }
 };
 
@@ -37,7 +54,12 @@ int main(int argc,char **argv) {
     QDesktopServices::setUrlHandler("http",&nav,"capture");
     KiwixSearch reader(&nav,false);
     QTcpServer server;
-    if (!server.listen(QHostAddress::LocalHost,0)) return 1;
+    const auto args=app.arguments();
+    const bool serving=args.size()>1 && args[1]=="-i";
+    if (serving && (args.size()!=9 || args[2]!="127.0.0.1" || args[3]!="-p" || args[5]!="-b" ||
+        args[6]!="-a" || args[7].toLongLong()<=0 || QFileInfo(args[8]).fileName()!="Book & Test.zim" ||
+        qEnvironmentVariableIsSet("CRUX_TEST_PRIVATE"))) return 51;
+    if (!server.listen(QHostAddress::LocalHost,serving ? args[4].toUShort() : 0)) return 1;
     KiwixCheck::use(reader,server.serverPort());
     const QByteArray catalog=R"(<feed xmlns="http://www.w3.org/2005/Atom"><entry>
       <title>Wikipedia test</title><id>urn:uuid:95abf1ce-6911-47e5-90d2-12629a16902e</id>
@@ -72,6 +94,10 @@ int main(int argc,char **argv) {
             socket->disconnectFromHost();
         });
     });
+    if (serving) {
+        QTimer::singleShot(10000,&app,&QCoreApplication::quit);
+        return app.exec();
+    }
     reader.search("fox & hare+#%25?");
     if (!wait(reader) || requests.size()!=2 ||
         requests.first()!="/catalog/v2/entries?category=wikipedia&count=24" ||
@@ -211,6 +237,66 @@ int main(int argc,char **argv) {
     KiwixCheck::use(isolated,server.serverPort());
     isolated.search("never send");
     if (!wait(isolated) || !requests.isEmpty()) return 16;
+    QTemporaryDir root;
+    if (!root.isValid() || !QDir(root.path()).mkdir("Archives")) return 37;
+    QFile file(root.filePath("Archives/Book & Test.zim"));
+    if (!file.open(QIODevice::WriteOnly)) return 38;
+    auto header=QByteArray::fromHex("5a494d040600030095abf1ce691147e590d212629a16902e");
+    file.write(header.leftJustified(80,'x'));
+    file.close();
+    const auto archive=QUrl::fromLocalFile(file.fileName());
+    if (Wikipedia::archiveId(archive)!="95abf1ce-6911-47e5-90d2-12629a16902e" ||
+        !Wikipedia::archiveId(QUrl("https://other.invalid/test.zim")).isEmpty() ||
+        !Wikipedia::archiveId(QUrl("file://other.invalid/test.zim")).isEmpty() ||
+        Wikipedia::mountedArchives(root.path())!=QStringList{"Book & Test.zim"}) return 39;
+    KiwixCheck::fixture(isolated);
+    isolated.chooseArchive(archive);
+    isolated.startArchive();
+    if (isolated.busy() || !isolated.archive().isEmpty()) return 40;
+    KiwixCheck::fixture(reader);
+    reader.clear();
+    reader.chooseArchive(archive);
+    if (!reader.canOpen()) {
+        reader.startArchive();
+        return reader.busy() || !reader.archive().isEmpty() ? 41 : 0;
+    }
+    if (reader.archive()!="Book & Test.zim" || reader.running() || reader.busy()) return 42;
+    reader.startArchive();
+    reader.clear();
+    if (!wait(reader) || reader.running() || !reader.archive().isEmpty()) return 43;
+#ifdef Q_OS_MACOS
+    nav.mount=root.path();
+    reader.connectLibrary(nav);
+    if (Wikipedia::libraryMounted(nav.mount) ||
+        Wikipedia::displayName("Knots [0123456789abcdef].zim")!="Knots.zim") return 53;
+    KiwixCheck::mockMount(reader,nav.mount);
+    reader.chooseMounted(0);
+    if (reader.archive()!="Book & Test.zim") return 44;
+    nav.mount.clear();
+    reader.startArchive();
+    if (reader.running() || !reader.archive().isEmpty() || !reader.notice().contains("changed")) return 45;
+#endif
+    qputenv("CRUX_TEST_PRIVATE","fixture");
+    reader.chooseArchive(archive);
+    reader.startArchive();
+    if (!wait(reader) || !reader.running() || !reader.edition().contains("Wikipedia test")) return 46;
+    reader.search("fox");
+    if (!wait(reader) || reader.results().size()!=1) return 47;
+    auto owned=KiwixCheck::child(reader);
+    nav.access=false;
+    emit nav.changed();
+    if (reader.running() || !reader.results().isEmpty() ||
+        (owned && owned->state()!=QProcess::NotRunning && !owned->waitForFinished(2500))) return 48;
+    nav.access=true;
+    if (!file.open(QIODevice::WriteOnly)) return 49;
+    header[8]='x';
+    file.write(header.leftJustified(80,'x'));
+    file.close();
+    reader.chooseArchive(archive);
+    reader.startArchive();
+    if (!wait(reader) || reader.running() || reader.notice().isEmpty()) return 50;
+    reader.search("never send");
+    if (reader.busy() || !requests.isEmpty()) return 52;
     return 0;
 }
 

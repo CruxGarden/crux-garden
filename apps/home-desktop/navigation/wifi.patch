@@ -21,19 +21,19 @@
          } else if (customizing) {
              if(settingsDetail) { if(step<0) settingsDetail=false; else openSetting(detailIndex); return }
 -            if(choiceRow>=settingsRows.length) {
--                choiceRow=settingsRows.length+(step<0 && !frozen ? 0 : 1)
+-                choiceRow=settingsRows.length+(step<0 && (linked || !frozen) ? 0 : 1)
 +            if(choiceRow===wifiRow) { if(step>0) openSetting(wifiRow); return }
 +            if(choiceRow>=settingCount) {
-+                choiceRow=settingCount+(step<0 && !frozen ? 0 : 1)
++                choiceRow=settingCount+(step<0 && (linked || !frozen) ? 0 : 1)
                  return
              }
 @@ -381,6 +385,6 @@
              if(settingsDetail) detailIndex=Math.max(0,Math.min(settingsRows[choiceRow].length-1,detailIndex+step))
              else {
 -                choiceRow=Math.max(0,Math.min(settingsRows.length+1,choiceRow+step))
--                if(choiceRow===settingsRows.length && frozen) choiceRow+=step
+-                if(choiceRow===settingsRows.length && !linked && frozen) choiceRow+=step
 +                choiceRow=Math.max(0,Math.min(settingCount+1,choiceRow+step))
-+                if(choiceRow===settingCount && frozen) choiceRow+=step
++                if(choiceRow===settingCount && !linked && frozen) choiceRow+=step
              }
          }
 @@ -1409,5 +1413,5 @@

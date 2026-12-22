@@ -2,6 +2,22 @@
 
 ## TL;DR
 
+**December 22 · Home MVP release checks.** The candidate lives on `codex/home-library-integrations`. Estimate progress from repeatable tasks on the same build. A passing fixture is evidence for that path only. Keep a signed public release separate from the private household trial.
+
+| Area | Verified on this branch | Still needed before calling it complete |
+| --- | --- | --- |
+| Plasma and setup | [Get started](apps/home-desktop/README.md#get-started), Settings, demo, keyboard and reduced motion | Test a fresh TV at couch distance with a physical remote and Wi-Fi |
+| Atlas and Files | Private navigation, history, folder controls, import, undo and reopen on the Mac candidate | Repeat with a large mixed library during an interrupted import on modest hardware |
+| Gyro | Shared command routing, permission-based answers, named search and confirmed edits | Exercise a small local model on the device and a real cloud account with consent |
+| Migrate | Extracted Drive and Photos source checks, retry and capacity guidance | Verify live connectors with provider IDs and a controlled account, including resume after restart |
+| Media and documents | Mounted readers, Jellyfin playback, subtitle visibility, removal and restore | Try representative household codecs and deliberate scan timing with actual playback hardware |
+| Offline reading | Desktop starts a selected Kiwix archive, text reader with Back, live Mac archive probe | Test installed server paths on Windows and Linux. TV needs an existing local server |
+| Games | GOG backup recovery, Steam and Heroic handoff checks, Mac mounted RetroArch selection | Launch an owned game, check controller input and return from each real client |
+| Household | Same-profile visibility disclosed, grants, revocation, private Atlas, AI Off | Stress two separate people switching and losing access during ongoing tasks |
+| Distribution | Private Apple silicon disk image mounted and tested | Check CI for all desktop targets and both OS architectures. Validate install, update and rollback before release. Finish dependency and signing review |
+
+**After the private MVP.** Keep remote access, smart home, advanced automation, Builder, story mode, custom personas and full mobile and web parity outside these checks. A managed media server and automatic third-party player installation need their own review.
+
 **December 22 · Local Gyro and companion apps.** On `codex/home-library-integrations`, [local chat](apps/home-desktop/README.md#manage-files-through-gyro) now uses the effective Files access level. Ask “What can you do with my files?” to get a current answer from Home. The model never receives an automatic directory listing. File changes still need review. [Companion apps](apps/home-desktop/README.md#games-and-local-libraries) add desktop Steam search and confirmed handoff, native offline Wikipedia reading on desktop and TV, optional Jellyfin subtitles and separate live Kiwix and RetroArch folders. Existing downloads predate these changes.
 
 Next, exercise actual Steam and RetroArch launches with user-owned games and confirm return paths on hardware. [ADR 0111](docs/adr/0111-home-media-libraries.md) defines the current read-only desktop grants. Neither server setup nor automatic rescan requests ship in this trial.

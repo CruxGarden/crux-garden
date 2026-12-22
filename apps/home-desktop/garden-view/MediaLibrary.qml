@@ -12,7 +12,9 @@ C.Popup {
     readonly property var destinations:({jellyfin:"Jellyfin", player:"Other player", kiwix:"Kiwix", retroarch:"RetroArch"})
     readonly property string instructions:app==="kiwix" ? "Open a ZIM file from Archives in Kiwix. For search in Gyro, load the edition in Kiwix Serve." :
         app==="retroarch" ? "In RetroArch, choose Load Content and open a game in Games with a compatible core." :
-        "Add the shared folders as libraries in Jellyfin. New imports appear on the next scan."
+        "In Jellyfin, add each folder as a library. "+
+        (status?.folders?.includes("Videos") ? "Use Home Videos and Photos for Videos. " : "")+
+        "Set a scan interval in Dashboard → Scheduled Tasks → Scan Media Library."
     required property var owner
     readonly property var theme:owner.theme
     property string version:""
@@ -22,9 +24,24 @@ C.Popup {
     property var status:null
     property var selected:[]
     property bool copied:false
+    property bool checking:false
+    property bool cancelled:false
+    property string cursor:""
+    property var preview:null
+    onSelectedChanged:preview=null
+    readonly property string summary:{
+        const p=preview
+        if (!p) return ""
+        if (p.failed) return "Couldn’t check matches. Try again."
+        const counts=Object.keys(p.counts).map(k=>k+" "+p.counts[k]).join(" · ")
+        const excluded=p.excluded.length ? " (including "+p.excluded.join(", ")+")" : ""
+        const skipped=p.skipped ? "\n"+p.skipped+" skipped. Check file formats"+((status?.folders || selected).includes("Subtitles") ? " and subtitle matches" : "")+"." : ""
+        return (p.total ? counts : "No matching files yet.")+skipped+
+            (p.other ? "\n"+p.other+" outside the selected types"+excluded+"." : "")
+    }
     readonly property bool active:!!status?.folders
     readonly property bool stale:owner.externalChange || version!==owner.revision || owner.offline
-    readonly property bool ready:!!status && !stale && !owner.busy && !owner.importing && !problem
+    readonly property bool ready:!!status && !stale && (!owner.busy || checking) && !owner.importing && !problem
 
     function review(index) {
         if (visible || owner.busy || owner.importing || owner.offline || !owner.rows[index]?.garden) return
@@ -38,7 +55,7 @@ C.Popup {
         selectApp("jellyfin")
     }
     function selectApp(key) {
-        if (owner.busy || stale) return
+        if (owner.busy || checking || stale) return
         app=key
         status=null
         selected=[]
@@ -46,15 +63,51 @@ C.Popup {
         copied=false
         owner.apply("mediaLibrary",folderIndex,{app:app,action:"status"})
     }
+    function cancelCheck() {
+        cancelled=true
+        if (owner.busy) return
+        if (!stale && cursor) {
+            cursor=""
+            owner.apply("mediaLibrary",folderIndex,{app:app,action:"cancelPreview"})
+        } else checking=false
+    }
+    function checkFiles() {
+        if (!ready || owner.busy || (!active && !selected.length)) return
+        if (!checking) cursor=""
+        checking=true
+        cancelled=false
+        preview=null
+        const value={app:app,action:"preview"}
+        if (cursor) value.cursor=cursor
+        else if (!active) value.folders=selected
+        owner.apply("mediaLibrary",folderIndex,value)
+    }
     function received(reply) {
         if (!visible) return
+        if (checking) {
+            const result=reply.mediaLibrary?.preview
+            cursor=result?.cursor || ""
+            if (cancelled) { cancelCheck(); return }
+            if (cursor && !stale) {
+                Qt.callLater(function(){
+                    if (!panel.checking || panel.cancelled) return
+                    if (panel.visible && panel.ready) panel.checkFiles()
+                    else panel.checking=false
+                })
+                return
+            }
+            checking=false
+            preview=result?.counts ? result : {failed:true}
+            return
+        }
         copied=false
+        preview=null
         status=reply.mediaLibrary || null
         if (!status) problem=reply.error || "Reopen Files and check the folder."
         if (opened) done.forceActiveFocus(Qt.TabFocusReason)
     }
     function change(action) {
-        if (!ready) return
+        if (!ready || checking || owner.busy) return
         const value={app:app,action:action}
         if (action==="share") {
             if (active || !selected.length) return
@@ -69,12 +122,12 @@ C.Popup {
     height:Math.min(parent.height-24,body.implicitHeight+2*padding)
     padding:width<380 ? 14 : 24
     focus:true; modal:true
-    closePolicy:owner.busy ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
+    closePolicy:owner.busy || checking ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
     enter:RouteTransition { entering:true; instant:panel.owner.host.immediate }
     exit:RouteTransition { entering:false; instant:panel.owner.host.immediate }
     background:Rectangle { color:panel.theme.panel; radius:panel.theme.radius }
     onOpened:done.forceActiveFocus(Qt.TabFocusReason)
-    onClosed:{status=null; copied=false; selected=[]}
+    onClosed:{status=null; copied=false; selected=[]; checking=false; preview=null; cursor=""}
     component CopyText: Text {
         color:panel.theme.ink
         font.family:panel.theme.family; font.pixelSize:16
@@ -83,6 +136,7 @@ C.Popup {
     component Choice:C.Button {
         id:item
         property string service:""
+        enabled:!panel.checking
         implicitHeight:44
         background:ControlFrost {
             bright:false; mood:panel.owner.host.finishColors
@@ -136,7 +190,7 @@ C.Popup {
             CopyText {
                 width:parent.width
                 text:panel.problem || (panel.stale ? "Files changed. Reopen library access." :
-                    panel.owner.busy ? "Checking library access…" :
+                    panel.owner.busy && !panel.checking ? "Checking library access…" :
                     panel.active ? (panel.status?.title ? panel.status?.folders.join(" and ")+" from “"+panel.status?.title+"”" :
                         "The shared folder is unavailable.") :
                     "Share matching files now and in the future in “"+panel.title+"” and its subfolders. The library is read-only. No second collection is stored.")
@@ -166,6 +220,22 @@ C.Popup {
                     text:(highlighted ? "✓  " : "")+modelData
                     onClicked:panel.selected=highlighted ? panel.selected.filter(f=>f!==modelData && !(modelData==="Videos" && f==="Subtitles")) : panel.selected.concat([modelData])
                 }
+            }
+            Choice {
+                id:checkButton
+                objectName:"previewLibrary"
+                visible:panel.ready && (panel.active ? !!panel.status?.title : panel.selected.length>0)
+                width:parent.width
+                enabled:!panel.checking || !panel.cancelled
+                text:panel.checking ? "Cancel check" : panel.preview ? "Check again" :
+                    panel.active ? "Check shared files" : "Preview matches"
+                onClicked:panel.checking ? panel.cancelCheck() : panel.checkFiles()
+            }
+            CopyText {
+                objectName:"librarySummary"
+                width:parent.width
+                visible:checkButton.visible && (!!panel.preview || panel.checking)
+                text:panel.checking ? "Checking files…" : panel.summary
             }
             Choice {
                 objectName:"confirmLibrary"

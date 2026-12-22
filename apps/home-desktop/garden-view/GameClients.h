@@ -99,6 +99,25 @@ inline bool available(const QString &id) {
 #endif
 }
 
+#if defined(Q_OS_MACOS) && !defined(HOME_DEVICE)
+// Run only the installed bundle through Launch Services. No shell, URL
+// handler or application path from the library. Start a new instance so
+// macOS delivers the core and cartridge even if the menu is already open.
+inline bool launchRetro(const QStringList &args) {
+    const auto target=Detail::find("retroarch");
+    if (target.isEmpty() || args.size()!=3 || args[0]!="-L" ||
+        !args[1].startsWith("/") || !args[2].startsWith("/")) return false;
+    QProcess client;
+    auto env=QProcessEnvironment::systemEnvironment();
+    for (const auto &key:env.keys())
+        if (key.startsWith("CRUX_",Qt::CaseInsensitive)) env.remove(key);
+    client.setProcessEnvironment(env);
+    client.setProgram("/usr/bin/open");
+    client.setArguments(QStringList{"-n","-a",target,"--args"}+args);
+    return client.startDetached();
+}
+#endif
+
 // Success means the OS accepted the handoff. Home never owns the client.
 inline bool launch(const QString &id,const QString &game={}) {
 #ifdef HOME_DEVICE

@@ -16,6 +16,16 @@ Run the [interactive Plasma demo](../../experiments/plasma-daylight/README.md#tr
 | `--weather-tour` | Preview a day and a passing storm in 24 seconds. Add `--home` to keep Home visible. |
 | `--eco` or `--hd` | Cap the forest texture at 800 or 1920 pixels wide. The default is 1280. The UI stays at window resolution. |
 
+## Get started
+
+A fresh Home offers a short guide after its first local page loads. Press **F1** or use **Settings → Get started** to return. Use the arrow keys and Enter, or a remote and Select. Back dismisses the guide.
+
+- **Explore Home** leaves you in the workspace. The globe opens Atlas.
+- **Import files** opens Migrate for review. Keep the originals backed up. For Google Takeout, extract all parts and choose the Drive or Google Photos folder that matches the source. Home warns about archives that would be imported as files and rejects an obvious whole package for a single service.
+- **Open Files** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
+- **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
+- On the device, **Wi-Fi** opens network setup. **Play demo** uses sample content and is hidden when motion is paused or reduced.
+
 ## One Home installation
 
 The upper left shows where you are. **Library › Observatory** becomes **Observatory › First light** when you open that note. Select the left name to go up one level. Select the frosted name or press **Alt+Down** to jump to Home, Library, Apps or a Garden higher in the path. Back and Forward retrace visits independently of the current path. If your mouse has Back and Forward buttons, use them to follow the same history as the keyboard. Back closes an open Files filter first. During the idle animation the first press only wakes Home. Modified clicks and presses while dragging keep their usual behavior.
@@ -503,11 +513,15 @@ This is branch work. The current team downloads predate these controls.
 
 **Include subtitles.** Select the video and the subtitle files together in the same folder. For `Glade.mp4`, examples include `Glade.srt`, `Glade.eng.srt` and `Glade.fr.forced.vtt`. Use UTF-8 SRT or WebVTT up to 4 MiB per track. A language code of two or three letters and a forced or SDH label are optional. If two videos could match, copy each video with its tracks separately. Selecting a video alone leaves its separate subtitles behind.
 
-**Look up an article offline.** Start Kiwix Serve locally with an indexed Wikipedia archive, for example `kiwix-serve -i 127.0.0.1 -p 8080 --blockexternal path/to/wikipedia.zim`. In Gyro choose **Wikipedia** or enter “Gyro, search Wikipedia for bioluminescence.” Search works with AI off. The query goes to the local service and results stay outside the conversation. Select a result to read the text in Home on desktop or TV. Back returns to the same result. The reader skips illustrations and tables and limits input to 2 MiB and output to 512 text blocks. Desktop also offers **Open in browser**. Supply your own archive and server.
+**Look up an article offline.** On desktop, install Kiwix Serve separately. In **Gyro → Wikipedia → Set up**, choose a local indexed ZIM file or select a mounted archive on macOS, then **Start archive**. Home looks for an installed executable in [known locations](garden-view/KiwixServe.h). It starts the server only for this session on a local port. Other users on the same computer could read the archive. Stop it or close Wikipedia to end the process Home started.
+
+**Existing server or TV.** Start Kiwix Serve locally with an indexed Wikipedia archive, for example `kiwix-serve -i 127.0.0.1 -p 8080 --blockexternal path/to/wikipedia.zim`. In Gyro choose **Wikipedia** or enter “Gyro, search Wikipedia for bioluminescence.” Search works with AI off. The query goes to the local service and results stay outside the conversation. Select a result to read the text in Home on desktop or TV. Back returns to the same result. The reader skips illustrations and tables and limits input to 2 MiB and output to 512 text blocks. Desktop also offers **Open in browser**. Supply your own archive and server.
 
 When Kiwix lists several indexed Wikipedia archives, choose **Editions** after a search to run the same words against a different language or topic. The dialog remembers your choice while open. Editing clears the old results without sending keystrokes. Closing the dialog resets the choice. Home considers the first 24 catalog entries for Wikipedia and starts with the most recent indexed English edition when present. If the chosen archive disappears, Home asks you to search again.
 
 #### Live media libraries
+
+**Preview matches** checks the selected types before you grant access. Cancel the check at any time. A preview neither shares the files nor starts a player. Use **Check shared files** to see current counts after granting access. Jellyfin needs its own scheduled or manual library scan to refresh the catalog.
 
 1. Open the folder you want to share in **Files → More actions → Library access**. Choose a destination and the types you want it to see, then confirm. Jellyfin and Other player accept Music and Videos. For Jellyfin you can also select **Subtitles** after selecting Videos. Home includes UTF-8 SRT and WebVTT tracks up to 1 MiB that match just one video in the same folder. This includes subfolders and future imports. Each destination gets one independent folder. For a more selective library, start with an empty folder.
 2. For Jellyfin, Kiwix or RetroArch on macOS, choose **Mount folder** and copy the folder path. Home remembers the mount for the next launch. On other desktop systems use a read-only WebDAV mount with the private address on the same computer. A compatible player can also read its own WebDAV address directly.
@@ -516,7 +530,7 @@ When Kiwix lists several indexed Wikipedia archives, choose **Editions** after a
 
 **Kiwix** shares single-file ZIM editions in **Archives**. Open an edition in Kiwix or supply its mounted path to Kiwix Serve for Gyro searches. Load newly added editions in the server when ready.
 
-**RetroArch** shares uncompressed iNES 1.0, Game Boy and Game Boy Color files in **Games**. Choose **Load Content** in RetroArch and use a compatible core. Rescan to update playlists. Home checks header fields and sizes. It does not install cores, provide games or guarantee compatibility.
+**RetroArch** shares uncompressed iNES 1.0, Game Boy and Game Boy Color files in **Games**. On macOS, mount the Games folder, open **Games → RetroArch**, choose a supported game and installed core, then confirm **Play in RetroArch**. You can also choose **Load Content** in RetroArch and use a compatible core on any supported desktop. Rescan to update playlists. Home checks header fields and sizes. It does not install cores, provide games or guarantee compatibility.
 
 The private address grants read access to anyone who has it on this computer. Keep it out of chat and screenshots. Player caches, thumbnails and transcodes can still use disk space. The [type registry](garden-view/media-types.cjs) covers WAV, MP3, AAC, M4A, FLAC, Ogg audio, Opus, MP4, MOV, MKV and WebM. Artwork and unmatched subtitles stay private. The desktop trial does not install Jellyfin or enable a TV or network share.
 

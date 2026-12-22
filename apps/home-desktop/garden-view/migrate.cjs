@@ -177,11 +177,36 @@ function readyForReview(check, value, monitor) {
   }
 }
 
+// A complete Takeout can include messages, browsing history and other
+// services. Stop a named Google import before hashing unrelated originals.
+// A folder name like "Drive" by itself is not a package signature.
+function checkGoogleRoot(mode, root, prefix, names) {
+  if (mode !== 'takeout' && mode !== 'drive-export') return;
+  if (prefix && !/^takeout\/$/i.test(prefix)) return;
+  const googlePhotos = mode === 'takeout';
+  const expected = googlePhotos ? 'Google Photos' : 'Drive';
+  const other = googlePhotos ? 'Drive' : 'Google Photos';
+  const leaf = path.basename(root);
+  const inPackage = /^takeout$/i.test(path.basename(path.dirname(root)));
+  if (
+    names.some((name) => /^archive_browser\.html$/i.test(name)) ||
+    ((prefix || /^takeout$/i.test(leaf)) &&
+      names.some((name) => /^(drive|google photos)$/i.test(name))) ||
+    (!prefix && inPackage && leaf.toLowerCase() === other.toLowerCase())
+  )
+    throw Error(
+      'Choose the ' +
+        expected +
+        ' folder inside the extracted Takeout export. The whole package may include other services.',
+    );
+}
+
 // Review one directory at a time. Collision keys are local to each parent.
 // Keep the archive and explicit selection limits in the shared engine intact.
 async function* walk(root, job, prefix = '', stable = false, monitor) {
   monitor?.signal?.throwIfAborted();
   const names = await fs.promises.readdir(path.join(root, prefix));
+  checkGoogleRoot(job.exportMode, root, prefix, names);
   const seen = new Set();
   // Receipt order must not depend on the owner's language settings.
   names.sort(stable ? undefined : (a, b) => a.localeCompare(b));
@@ -341,11 +366,20 @@ async function plan(profile, job, stage, store, service, starts) {
   let index = 0,
     payload = 0;
   const context = exportsInfo.inventory();
+  let archives = 0;
   const seen = new Set();
   for (const page of pages(job, stage)) {
     for (const [position, entry] of page.entries()) {
       context.collect(entry);
       const { file } = entry;
+      // Names alone cannot distinguish a delivery ZIP from an original
+      // archive. Warn at review without rejecting legitimate downloads.
+      if (
+        job.exportMode &&
+        file &&
+        /^[^/]+\.(?:zip|tar|tgz|tar\.gz)$/i.test(file.path)
+      )
+        archives++;
       if (batches) {
         group++;
         if (file) {
@@ -389,6 +423,7 @@ async function plan(profile, job, stage, store, service, starts) {
     }
   }
   job.reconciliation = context.finish();
+  if (archives) job.reconciliation.archives = archives;
   return context;
 }
 
@@ -581,10 +616,6 @@ async function inspect(
             : 'Extract the archives first. For multiple parts, use Choose split export.',
         );
       if (driveExport || combined || localUpdates) {
-        if (driveExport && /^archive_browser\.html$/i.test(f.path))
-          throw Error(
-            'Choose the Drive folder inside the extracted Takeout export.',
-          );
         if (
           /\.(?:gdoc|gsheet|gslides|gdraw|gform|gsite|gmap|gshortcut)$/i.test(
             f.path,

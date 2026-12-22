@@ -1,5 +1,6 @@
 // Only the composer's direct request belongs here. Parsing neither resolves
 // names nor grants access. The owner must review a proposal against live rows.
+const { withoutPrefix } = require('./GyroRequests.js');
 const destination =
   /^(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar|games|gog)$/i;
 // Unquoted titles must not contain clauses, implicit groups or second
@@ -35,9 +36,7 @@ function parseIntent(text) {
         return '\0' + (values.length - 1) + '\0';
       },
     );
-  const line = masked
-    .replace(/ +/g, ' ')
-    .replace(/^(?:gyro,? )?(?:(?:can|could|would) you )?(?:please )?/i, '');
+  const line = withoutPrefix(masked.replace(/ +/g, ' '));
   const command = line.replace(/[.?!]$/, '');
   // Undo never accepts a title, token, history index or caller-supplied scope.
   if (/^undo(?: that| last (?:gyro )?change)?$/i.test(command))
@@ -138,6 +137,9 @@ function parseIntent(text) {
       command,
     );
   if (create) {
+    // “Can you create a folder for me?” has no name. Explicitly quoted
+    // titles remain valid, including a folder literally called “for me”.
+    if (/^for me$/i.test(create[2])) return;
     const folder = create[1].toLowerCase() === 'folder';
     const parts = folder
       ? null

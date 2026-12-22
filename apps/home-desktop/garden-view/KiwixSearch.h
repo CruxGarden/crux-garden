@@ -1,6 +1,9 @@
 #pragma once
 
 #include "KiwixText.h"
+#include "KiwixServe.h"
+#include <QJsonObject>
+#include <QTcpServer>
 #include <QDate>
 #include <QDesktopServices>
 #include <QNetworkAccessManager>
@@ -153,6 +156,127 @@ class KiwixSearch final : public QObject {
     Q_PROPERTY(QVariantList paragraphs READ paragraphs NOTIFY textChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canOpen READ canOpen CONSTANT)
+    Q_PROPERTY(bool serverInstalled READ serverInstalled CONSTANT)
+    Q_PROPERTY(bool running READ running NOTIFY changed)
+    Q_PROPERTY(bool preparing READ preparing NOTIFY changed)
+    Q_PROPERTY(QString archive READ archive NOTIFY changed)
+    Q_PROPERTY(QStringList mounted READ mounted NOTIFY changed)
+    QString (*resolveServer)()=Wikipedia::installedServer;
+    QString installation;
+    QPointer<QProcess> child;
+    QString pinned, mount, mountRequest;
+    QStringList archives;
+    QUrl chosen;
+    bool starting=false, fromLibrary=false;
+    std::function<bool(const QJsonObject &)> lookup;
+    quint64 setupGeneration=0;
+
+    void shutdown() {
+        ++setupGeneration;
+        mountRequest.clear();
+        starting=false;
+        if (child) {
+            auto *owned=child.data();
+            child.clear();
+            owned->disconnect(this);
+            if (owned->state()!=QProcess::NotRunning) {
+                connect(owned,&QProcess::finished,owned,&QObject::deleteLater);
+                connect(owned,&QProcess::started,owned,&QProcess::kill);
+                owned->kill();
+            } else owned->deleteLater();
+            port=8080;
+        }
+        pinned.clear();
+    }
+    void failed(const QString &reason) {
+        shutdown();
+        resetSearch();
+        finish(reason);
+    }
+    void checkArchive() {
+        const auto library=fromLibrary ? mount : QString{};
+        Wikipedia::inspect(this,[path=chosen,library] {
+            if (!library.isEmpty() && !Wikipedia::libraryMounted(library)) return QString{};
+            return Wikipedia::archiveId(path);
+        },
+            [this,rev=setupGeneration](const QString &id) {
+                if (rev!=setupGeneration) return;
+                if (!allowed() || id.isEmpty()) {
+                    failed("Choose a readable, single-file Wikipedia ZIM archive.");
+                    return;
+                }
+                pinned=id;
+                launch();
+            });
+    }
+    void requestMount() {
+        mountRequest="kiwix-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (lookup && lookup({{"v",1},{"op","mountedLibrary"},{"app","kiwix"},{"id",mountRequest}})) {
+            QTimer::singleShot(5000,this,[this,id=mountRequest] {
+                if (mountRequest==id) receivedMount({});
+            });
+        } else receivedMount({});
+    }
+    void receivedMount(const QString &path) {
+        mountRequest.clear();
+        if (!allowed()) { clear(); return; }
+        if (starting || running()) {
+            if (path.isEmpty() || path!=mount) {
+                clear();
+                finish("Your Kiwix library changed. Open setup again.");
+            } else if (starting) checkArchive();
+            else monitorMount();
+            return;
+        }
+        mount=path;
+        if (mount.isEmpty()) return;
+        Wikipedia::inspect(this,[path] {
+            return Wikipedia::libraryMounted(path) ? Wikipedia::mountedArchives(path) : QStringList{};
+        },
+            [this,rev=setupGeneration](const QStringList &list) {
+                if (rev==setupGeneration && allowed()) { archives=list; emit changed(); }
+            });
+    }
+    void monitorMount() {
+        QTimer::singleShot(8000,this,[this,rev=setupGeneration] {
+            if (rev==setupGeneration && running() && fromLibrary) requestMount();
+        });
+    }
+    void launch() {
+        if (installation.isEmpty() || resolveServer()!=installation) {
+            failed("Kiwix Serve changed. Reopen Home to check the installation.");
+            return;
+        }
+        QTcpServer reservation;
+        if (!reservation.listen(QHostAddress::LocalHost,0)) {
+            failed("Couldn’t reserve a local port. Try again.");
+            return;
+        }
+        child=new QProcess(this);
+        port=reservation.serverPort();
+        Wikipedia::prepareServer(*child,installation,port,chosen.toLocalFile());
+        connect(child,&QProcess::errorOccurred,this,[this](QProcess::ProcessError) {
+            failed("Kiwix Serve couldn’t run. Check the archive and installation.");
+        });
+        connect(child,&QProcess::finished,this,[this] {
+            failed("Kiwix Serve stopped. Check the archive and try again.");
+        });
+        connect(child,&QProcess::started,this,[this]{ probe(); });
+        reservation.close();
+        child->start();
+    }
+    void probe() {
+        QTimer::singleShot(180,this,[this,rev=setupGeneration] {
+            if (rev!=setupGeneration || !child || !starting) return;
+            get(catalog(),[this](const QByteArray &body) {
+                if (!refresh(body)) return;
+                starting=false;
+                if (fromLibrary) monitorMount();
+                finish("Ready to search this archive.");
+            });
+        });
+    }
+
     std::function<bool()> allowed;
     QNetworkAccessManager network;
     QPointer<QNetworkReply> current;
@@ -165,6 +289,10 @@ class KiwixSearch final : public QObject {
     }
     bool refresh(const QByteArray &body) {
         const auto books=Wikipedia::editions(body);
+        if (child && (books.size()!=1 || books.first().id!=pinned || !books.first().indexed)) {
+            failed("Choose a Wikipedia archive with a full-text index.");
+            return false;
+        }
         if (book.indexed) {
             // A changed server must never retarget a typed query or a selected article.
             for (const auto &item:books) if (item.indexed && item.same(book)) {
@@ -221,7 +349,10 @@ class KiwixSearch final : public QObject {
             if (reply->error()!=QNetworkReply::NoError ||
                 reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 ||
                 reply->bytesAvailable()>limit) {
-                finish(article ? "This article is unavailable or exceeds 2 MiB." :
+                if (starting && reply->error()==QNetworkReply::ConnectionRefusedError) { probe(); return; }
+                if (child && !article) { failed("Kiwix Serve isn’t responding. Start the archive again."); return; }
+                finish(article ? "This article is unavailable or exceeds 2 MiB." : canOpen() ?
+                    "Choose Set up to open an archive, or check Kiwix Serve on port 8080." :
                     "Check Kiwix Serve on this computer, port 8080, and try again.");
                 return;
             }
@@ -245,6 +376,7 @@ class KiwixSearch final : public QObject {
 public:
     template<class Navigation>
     KiwixSearch(Navigation *nav,bool isolated) {
+        if (canOpen() && !isolated) installation=resolveServer();
         network.setProxy(QNetworkProxy::NoProxy);
         allowed=[nav=QPointer<Navigation>(nav),isolated] {
             if (isolated || !nav || nav->busy() || !nav->error().isEmpty()) return false;
@@ -253,13 +385,75 @@ public:
                    !catalog.value("ids").toMap().value("books").toString().isEmpty();
         };
         if (nav) connect(nav,&Navigation::changed,this,[this] {
-            if ((!book.id.isEmpty() || current) && !allowed()) clear();
+            if ((!book.id.isEmpty() || current || child || starting || !chosen.isEmpty() || !mount.isEmpty()) && !allowed()) clear();
         });
     }
-    ~KiwixSearch() override { if (current) current->disconnect(this); }
+    ~KiwixSearch() override {
+        if (current) current->disconnect(this);
+        shutdown();
+        for (auto *process:findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
+            if (process->state()!=QProcess::NotRunning) process->waitForFinished(500);
+    }
+    template<class Session>
+    void connectLibrary(Session &session) {
+#ifdef Q_OS_MACOS
+        lookup=[owner=QPointer<Session>(&session)](const QJsonObject &packet) {
+            return owner && owner->navigate(packet);
+        };
+        connect(&session,&Session::navigationReply,this,[this](const QJsonObject &packet) {
+            if (mountRequest.isEmpty() || packet.value("id").toString()!=mountRequest) return;
+            receivedMount(packet.value("result").toObject().value("path").toString());
+        });
+#else
+        Q_UNUSED(session)
+#endif
+    }
+    bool serverInstalled() const { return canOpen() && !installation.isEmpty(); }
+    bool running() const { return child && !starting; }
+    bool preparing() const { return starting; }
+    QString archive() const {
+        const auto name=QFileInfo(chosen.toLocalFile()).fileName();
+        return fromLibrary ? Wikipedia::displayName(name) : name;
+    }
+    QStringList mounted() const {
+        QStringList names;
+        for (const auto &name:archives) names.append(Wikipedia::displayName(name));
+        return names;
+    }
+    Q_INVOKABLE void setup() {
+        if (!allowed() || child || starting) return;
+        clear();
+        if (!serverInstalled()) return;
+        if (lookup) requestMount();
+    }
+    Q_INVOKABLE void chooseArchive(const QUrl &url) {
+        if (!serverInstalled() || !allowed() || child || starting) return;
+        fromLibrary=false;
+        chosen=url;
+        finish({});
+    }
+    Q_INVOKABLE void chooseMounted(int index) {
+        if (!serverInstalled() || !allowed() || child || starting || index<0 || index>=archives.size()) return;
+        chosen=QUrl::fromLocalFile(QDir(mount).filePath("Archives/"+archives.at(index)));
+        fromLibrary=true;
+        finish({});
+    }
+    Q_INVOKABLE void startArchive() {
+        if (!serverInstalled() || !allowed() || child || starting || chosen.isEmpty()) return;
+        starting=true;
+        mountRequest.clear();
+        ++setupGeneration;
+        resetSearch();
+        QTimer::singleShot(15000,this,[this,rev=setupGeneration] {
+            if (rev==setupGeneration && starting) failed("Kiwix Serve took too long. Check the archive and try again.");
+        });
+        if (fromLibrary) requestMount();
+        else checkArchive();
+    }
+
     QString notice() const { return message; }
     QString edition() const { return book.label; }
-    bool busy() const { return current; }
+    bool busy() const { return starting || current; }
     int reading() const { return selected; }
     QVariantList paragraphs() const { return textRows; }
     bool canOpen() const {
@@ -282,10 +476,20 @@ public:
         return rows;
     }
 
-    Q_INVOKABLE void clear() {
+private:
+    void resetSearch() {
         book={};
         updateCatalog({});
         edit();
+    }
+public:
+    Q_INVOKABLE void clear() {
+        shutdown();
+        chosen=QUrl{};
+        fromLibrary=false;
+        archives.clear();
+        mount.clear();
+        resetSearch();
     }
     Q_INVOKABLE void closeArticle() {
         selected=-1;
@@ -313,6 +517,8 @@ public:
         else search(query);
     }
     Q_INVOKABLE void search(const QString &query) {
+        if (starting) return;
+        if (!chosen.isEmpty() && !child) { finish("Start the archive in setup, or choose the existing server."); return; }
         edit();
         const auto text=query.simplified();
         if (text.isEmpty() || text.size()>160) {

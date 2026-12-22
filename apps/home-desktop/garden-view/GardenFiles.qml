@@ -457,7 +457,14 @@ Item {
     function spaceLabel(n) {
         return n>=1073741824 ? (n/1073741824).toFixed(1)+" GiB" : Math.ceil(n/1048576)+" MiB"
     }
+    function requiredSpaceLabel(bytes) {
+        if (bytes<1073741824) return spaceLabel(bytes)
+        // Round up so the suggested cleanup can meet the estimate.
+        return (Math.ceil(bytes*10/1073741824)/10).toFixed(1)+" GiB"
+    }
     property string importOp:""
+    // Remember the selected source only, never the rejected local path.
+    property string inspectingDownload:""
     readonly property bool importing: importOp!==""
     property string importStatus:""
     property var deferredImport:null
@@ -926,6 +933,8 @@ Item {
         }
         if (op==="layout") msg.layoutOnly=true
         if (op==="inspect" || op==="migrate") {
+            inspectingDownload=op==="inspect" && ["takeout","drive-export","icloud-photos",
+                "icloud-drive","dropbox-export","onedrive-export","parts"].includes(value?.folder) ? value.folder : ""
             justWatched=!!value?.watch
             importOp=op
             importStatus=op==="inspect"?"Reviewing files…":
@@ -1323,6 +1332,8 @@ Item {
                 return
             }
             if (ui.importing) return
+            const retrySource=ui.command==="inspect" ? ui.inspectingDownload : ""
+            if (retrySource) ui.inspectingDownload=""
             const cloudReview=ui.job?.cloud
             ui.job=ui.incomingReview(reply.migration)
             if (ui.command!=="read" || !dismiss.running) ui.notice=""
@@ -1335,7 +1346,9 @@ Item {
                 return
             }
             if (reply.error) {
-                if (!savingCopy && ["create","edit","rename","syncTags"].includes(ui.command)) {
+                if (retrySource && ui.visible && ui.enabled && !ui.editing) {
+                    exportLocations.recover(retrySource,reply.error)
+                } else if (!savingCopy && ["create","edit","rename","syncTags"].includes(ui.command)) {
                     ui.notice=reply.error
                     sheet.open()
                 } else ui.toast(reply.error)
@@ -1616,12 +1629,23 @@ Item {
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         property var volumes:[]
         property bool failed:false
+        property string retryKind:""
+        property string correction:""
+        property bool retryAfterClose:false
+        function recover(kind,message) {
+            failed=false
+            volumes=[]
+            retryKind=kind
+            correction=message
+            open()
+        }
         function focusLocation() {
             locationsView.contentY=0
-            const target=failed ? locationsBack : computer
+            const target=retryKind ? chooseAgain : failed ? locationsBack : computer
             target.forceActiveFocus(Qt.TabFocusReason)
         }
         function refresh(initial) {
+            retryKind=""
             failed=false
             volumes=fileSession.exportVolumes()
             if (initial && !volumes.length) { remotePicker.start(""); return }
@@ -1629,6 +1653,7 @@ Item {
             else open()
         }
         function unavailable() {
+            retryKind=""
             failed=true
             volumes=[]
             if (opened) focusLocation()
@@ -1636,10 +1661,19 @@ Item {
         }
         function back() {
             close()
-            if (!exportSource.restoring) ui.openMigration()
+            if (retryKind || !exportSource.restoring) ui.openMigration()
         }
         onOpened:focusLocation()
-        onClosed:volumes=[]
+        onClosed:{
+            const kind=retryKind
+            volumes=[]; retryKind=""; correction=""
+            if (retryAfterClose) {
+                retryAfterClose=false
+                Qt.callLater(function(){
+                    if (ui.visible && ui.enabled && !ui.offline && !ui.importing && !ui.busy) ui.chooseExport(kind)
+                })
+            }
+        }
         contentItem:Flickable {
             id:locationsView
             clip:true; contentHeight:locations.implicitHeight; boundsBehavior:Flickable.StopAtBounds
@@ -1649,16 +1683,31 @@ Item {
                 id:locations; width:parent.width; spacing:8
                 Ink {
                     width:parent.width; font.pixelSize:ui.theme.type.topicTitle
-                    text:exportLocations.failed ? "Folder unavailable" : exportSource.restoring ? "Save a GOG backup copy" : "Choose a location"
+                    text:exportLocations.retryKind ? "Check the folder" : exportLocations.failed ? "Folder unavailable" : exportSource.restoring ? "Save a GOG backup copy" : "Choose a location"
                 }
                 Ink {
                     objectName:"exportLocationError"; visible:exportLocations.failed
                     width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
                     text:"The folder moved or can’t be read. Check the drive and folder access, then refresh the list."
                 }
+                Ink {
+                    objectName:"downloadCorrection"
+                    visible:!!exportLocations.retryKind
+                    width:parent.width; wrapMode:Text.Wrap; elide:Text.ElideNone
+                    text:exportLocations.correction
+                }
+                Btn {
+                    id:chooseAgain; objectName:"retryDownloadedFolder"
+                    visible:!!exportLocations.retryKind; width:parent.width
+                    text:"Choose folder again"
+                    onClicked:{
+                        exportLocations.retryAfterClose=true
+                        exportLocations.close()
+                    }
+                }
                 Btn {
                     id:computer; objectName:"exportComputer"
-                    visible:!exportLocations.failed; width:parent.width; text:"This computer"
+                    visible:!exportLocations.failed && !exportLocations.retryKind; width:parent.width; text:"This computer"
                     onClicked:remotePicker.start("")
                 }
                 Repeater {
@@ -3285,7 +3334,7 @@ Item {
                         }
                         Ink {
                             width:parent.width; wrapMode:Text.Wrap; color:ui.theme.secondary
-                            text:"Choose a fully downloaded folder or an extracted export. No sign-in needed."+
+                            text:"Extract ZIPs first. Choose only the service folder with downloaded files. No sign-in needed."+
                                 (television ? "\n→ Open folder   ← Go up   OK Review   Back Cancel" : "")
                         }
                         Flow {
@@ -4235,6 +4284,14 @@ Item {
                     "Home saves a copy without running the installer." : ""
             }
             Ink {
+                objectName:"deliveryArchiveWarning"
+                readonly property int archives:ui.job?.reconciliation?.archives || 0
+                visible:archives>0 && !ui.job?.started && !ui.job?.previous
+                width:review.availableWidth; wrapMode:Text.Wrap
+                text:(archives===1 ? "One archive will be copied intact." : archives+" archives will be copied intact.")+
+                    " To import the files inside, cancel and extract the download first."
+            }
+            Ink {
                 visible:!!ui.job?.parts; width:review.availableWidth; wrapMode:Text.Wrap
                 text:{
                     const set=ui.job?.parts
@@ -4252,7 +4309,9 @@ Item {
                 visible:!reviewBody.done && !!ui.job?.count && !ui.oversized && !ui.reviewLocked &&
                         (!ui.job?.started || ui.job?.space?.required>ui.job?.space?.available)
                 width:review.availableWidth; wrapMode:Text.Wrap
-                text:ui.job?.cloud && ui.job.space ? ui.spaceLabel(ui.job.space.required)+" required, "+ui.spaceLabel(ui.job.space.available)+" free" :
+                readonly property real shortage:(ui.job?.space?.required || 0)-(ui.job?.space?.available || 0)
+                text:shortage>0 ? "Free at least "+ui.requiredSpaceLabel(shortage)+" more on this device to continue." :
+                     ui.job?.cloud && ui.job.space ? ui.spaceLabel(ui.job.space.required)+" required, "+ui.spaceLabel(ui.job.space.available)+" free" :
                      ui.job?.space ? ui.spaceLabel(ui.job.space.required)+" estimated including reserve, "+ui.spaceLabel(ui.job.space.available)+" free. Originals stay in place." : "Originals stay in place."
             }
             Ink {

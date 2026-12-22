@@ -87,6 +87,7 @@ endforeach()
 option(HOME_GARDEN_VIEW "Build the standalone Garden View experiment" OFF)
 if(EXISTS "${KIT}/runtime/home.cjs")
   set(HOME_SERVICE ON)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/QuickStart.qml" "${scene}/QuickStart.qml" COPYONLY)
   target_sources(crux-home PRIVATE garden-view/AppHandoff.h garden-view/KiwixSearch.h)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/CompanionPanel.qml" "${scene}/CompanionPanel.qml" COPYONLY)
   find_package(Qt6 REQUIRED COMPONENTS Network)
@@ -153,7 +154,7 @@ if(HOME_GARDEN_VIEW)
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
     FILES "${view}/MediaLibrary.qml" "${view}/JellyfinExport.qml" "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
-          "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
+          "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GyroRequests.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
 endif()
@@ -296,6 +297,8 @@ endif()
 
 # Isolated client discovery and loopback protocol tests. No real player launches.
 if(HOME_SERVICE AND NOT HOME_DEVICE)
+  add_executable(home-retro-check EXCLUDE_FROM_ALL tests/RetroLibraryCheck.cpp)
+  target_link_libraries(home-retro-check PRIVATE Qt6::Core)
   add_executable(home-steam-check EXCLUDE_FROM_ALL tests/SteamLibraryCheck.cpp)
   target_link_libraries(home-steam-check PRIVATE Qt6::Core)
   add_executable(home-client-check EXCLUDE_FROM_ALL tests/GameClientsCheck.cpp)
@@ -307,10 +310,11 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   add_executable(home-kiwix-check EXCLUDE_FROM_ALL tests/KiwixSearchCheck.cpp garden-view/KiwixSearch.h)
   target_link_libraries(home-kiwix-check PRIVATE Qt6::Network Qt6::Gui)
   add_custom_target(check-companions
+    COMMAND home-retro-check
     COMMAND home-steam-check
     COMMAND home-client-check
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()
