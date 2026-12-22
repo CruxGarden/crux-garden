@@ -94,7 +94,11 @@ jobs:
           sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
-          cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release
+          test "$(node -p process.arch)" = arm64
+          cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" \
+            -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DHOME_NODE="$(command -v node)"
           cmake --build build --target crux-home --parallel 3
           if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
       - name: Check shared controls, keyboard focus, PDF pages and Wi-Fi navigation

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Apple silicon packaging.** GitHub [could not allocate a Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/51031131942/job/157558616438) for 32e50d7. No Mac steps ran. Source, Windows and both Linux packages passed. Fresh Home builds and both Mac CI targets now use a macOS 12 deployment target. The [mounted Apple silicon check](apps/home-desktop/check-mac) passed locally. The team downloads are unchanged.
+
 **December 22 · Mac package checks.** The subtitle commit ab9c365 passed [desktop packaging](https://github.com/CruxGarden/crux-garden/actions/runs/51019991081) and [both OS builds and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51019991256). The branch now adds a [separate Intel Mac test image](apps/home-desktop/README.md#standalone-installer-checks) to internal CI. Both local DMGs passed the mounted checks. Intel ran under Rosetta. Hosted verification is pending. The four release targets and team downloads are unchanged.
 
 **December 22 · Jellyfin subtitles.** Desktop [Copy for Jellyfin](apps/home-desktop/README.md#games-and-local-libraries) includes SRT and WebVTT tracks only when selected with the matching video. A local server recognized both languages and kept different playback positions for two test profiles. Before this change, the browser fix on 71e7ec3 passed [all desktop packages](https://github.com/CruxGarden/crux-garden/actions/runs/51007943080) and [both OS images and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51007943028). Team downloads remain unchanged.

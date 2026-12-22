@@ -27,9 +27,11 @@ class MacTargetTest(unittest.TestCase):
             (contents / 'Info.plist').write_bytes(plistlib.dumps({'LSMinimumSystemVersion': '12.0'}))
             binary = plugins / 'fixture.dylib'
             binary.write_bytes(bytes.fromhex('cafebabe'))
-            with patch('check_mac_target.subprocess.check_output',
-                       side_effect=['vtool', 'platform MACOS\n minos 13.1']) as run:
-                with self.assertRaisesRegex(ValueError, 'fixture.dylib needs macOS 13.1'):
-                    check(app, 'x86_64', '12.0')
-                run.assert_called_with(['vtool', '-arch', 'x86_64', '-show-build', binary], text=True)
+            for arch in ('arm64', 'x86_64'):
+                with self.subTest(arch=arch):
+                    with patch('check_mac_target.subprocess.check_output',
+                               side_effect=['vtool', 'platform MACOS\n minos 13.1']) as run:
+                        with self.assertRaisesRegex(ValueError, 'fixture.dylib needs macOS 13.1'):
+                            check(app, arch, '12.0')
+                        run.assert_called_with(['vtool', '-arch', arch, '-show-build', binary], text=True)
             self.assertRaisesRegex(ValueError, 'bundle', check, app, 'x86_64', '13.0')
