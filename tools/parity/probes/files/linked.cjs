@@ -8,6 +8,10 @@ const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
+  // Advance only this disposable owner process, never a phone or the system clock.
+  const realNow = Date.now;
+  let offset = 0;
+  Date.now = () => realNow() + offset;
   const launch = () =>
     startHome(process.argv[2], process.argv[3], { loopbackPairing: true });
   let home = await launch();
@@ -32,12 +36,19 @@ async function main() {
       },
     },
     {
+      entity_id: 'light.den',
+      state: 'off',
+      attributes: { friendly_name: 'Den' },
+    },
+    {
       entity_id: 'light.private',
       state: 'off',
       attributes: { friendly_name: 'Private' },
     },
   ];
   const writes = [];
+  const observed = {};
+  let denAttempts = 0;
   const appliances = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer fixture-only')
       return res.writeHead(401).end();
@@ -52,6 +63,13 @@ async function main() {
         packet.entity_id === rows[0].entity_id
       )
         rows[0].state = 'on';
+      // The first Den request succeeds over HTTP but does not change the light.
+      if (
+        req.url === '/api/services/light/turn_on' &&
+        packet.entity_id === rows[2].entity_id &&
+        ++denAttempts === 2
+      )
+        rows[2].state = 'on';
       if (
         req.url === '/api/services/climate/set_temperature' &&
         packet.entity_id === rows[1].entity_id
@@ -217,6 +235,12 @@ async function main() {
           const {
             devices: [phone],
           } = await api('devices');
+          assert.ok(
+            history.some(
+              (h) => h.title === '1-hour timer' && h.state === 'cancelled',
+            ),
+          );
+          observed.history = history.map((h) => h.state).sort();
           assert.equal(phone.calendar, true);
           await api('devices', {
             op: 'calendar',
@@ -239,11 +263,63 @@ async function main() {
           const {
             devices: [phone],
           } = await api('devices');
+          observed.calendar = !!phone.calendar;
           assert.ok(!phone.calendar && !phone.appliances);
           await api('devices', {
             op: 'appliances',
             id: phone.id,
-            ids: ['light.study', 'climate.hall'],
+            ids: ['light.study', 'light.den', 'climate.hall'],
+            revision,
+          });
+        },
+      ],
+      [
+        'expire',
+        async () => {
+          const turnOn = (room) => [
+            '/api/services/light/turn_on',
+            { entity_id: 'light.' + room },
+          ];
+          assert.deepEqual(writes.slice(0, 2), [
+            turnOn('study'),
+            [
+              '/api/services/climate/set_temperature',
+              { entity_id: 'climate.hall', temperature: 70 },
+            ],
+          ]);
+          // Scene calls run concurrently. Retry may only target Den.
+          assert.deepEqual(
+            writes
+              .slice(2, 4)
+              .sort((a, b) => a[1].entity_id.localeCompare(b[1].entity_id)),
+            [turnOn('den'), turnOn('study')],
+          );
+          assert.deepEqual(writes.slice(4), [turnOn('den')]);
+          const {
+            devices: [phone],
+          } = await api('devices');
+          assert.ok(phone.appliances.until > realNow());
+          offset = phone.appliances.until - realNow();
+          try {
+            observed.expired = !!(await api('devices')).devices[0].appliances;
+            assert.equal(observed.expired, false);
+          } finally {
+            offset = 0;
+          }
+        },
+      ],
+      [
+        'regrant',
+        async () => {
+          const {
+            devices: [phone],
+          } = await api('devices');
+          assert.ok(!phone.appliances);
+          const { revision } = await api('lights', { op: 'status' });
+          await api('devices', {
+            op: 'appliances',
+            id: phone.id,
+            ids: ['light.study', 'light.den', 'climate.hall'],
             revision,
           });
         },
@@ -251,18 +327,13 @@ async function main() {
       [
         'unplug',
         async () => {
-          assert.deepEqual(writes, [
-            ['/api/services/light/turn_on', { entity_id: 'light.study' }],
-            [
-              '/api/services/climate/set_temperature',
-              { entity_id: 'climate.hall', temperature: 70 },
-            ],
-          ]);
+          assert.equal(writes.length, 5);
           const {
             devices: [phone],
           } = await api('devices');
           assert.ok(phone.appliances);
           await api('devices', { op: 'appliances', id: phone.id, ids: [] });
+          observed.withdrawn = !!(await api('devices')).devices[0].appliances;
         },
       ],
       [
@@ -343,6 +414,26 @@ async function main() {
         assert.equal(row.parent, id);
         assert.equal(row.text.toLowerCase(), 'forestgolden');
         assert.deepEqual(row.tags, ['dawn']);
+        // Only synthetic outcomes leave this fixture. Never log the invitation.
+        console.log(
+          'HOUSEHOLD_PAIR ' +
+            JSON.stringify({
+              grant: [
+                observed.calendar,
+                observed.expired,
+                observed.withdrawn,
+                observed.history,
+              ],
+              'scene-retry': [
+                rows[1].attributes.temperature,
+                rows[0].state,
+                rows[2].state,
+                rows[3].state,
+                writes.length,
+                writes.at(-1)[1].entity_id,
+              ],
+            }),
+        );
         return;
       }
       throw Error('Trial interrupted');
@@ -352,6 +443,7 @@ async function main() {
     appliances.closeAllConnections();
     control.close();
     control.closeAllConnections();
+    Date.now = realNow;
     await home?.close();
   }
 }

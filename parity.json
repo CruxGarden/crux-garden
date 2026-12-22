@@ -60,6 +60,8 @@
     "tools/parity/files.py",
     "tools/parity/files.cjs",
     "tools/parity/paired.py",
+    "tools/parity/household_pair.py",
+    "tools/parity/test_household_pair.py",
     "tools/parity/probes/files/linked.cjs",
     ".github/workflows/parity.yml"
   ],
@@ -67,6 +69,20 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "household",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "household",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
     {
       "feature": "household",
       "level": "ui",

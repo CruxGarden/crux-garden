@@ -50,6 +50,7 @@ final class NavigationTests: XCTestCase {
     XCTAssertTrue(denied.waitForExistence(timeout: 10))
     XCTAssertTrue(denied.label.contains("allow Calendar"))
     XCTAssertFalse(app.buttons["New schedule"].exists)
+    XCTAssertFalse(app.buttons["New timer"].exists)
     _ = try await step("calendar")
     try tap("Refresh Calendar")
     let task = app.staticTexts["Water herbs"]
@@ -81,19 +82,46 @@ final class NavigationTests: XCTestCase {
     try tap("Cancel Prune roses today")
     try tap("Cancel schedule")
     XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 10))
+    try tap("New timer")
+    try tap("Hours")
+    try tap("Start timer")
+    let countdown = app.staticTexts["timerCountdown"].firstMatch
+    XCTAssertTrue(app.staticTexts["1-hour timer"].waitForExistence(timeout: 10))
+    XCTAssertTrue(countdown.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Edit 1-hour timer"].exists)
+    let timer = XCTAttachment(screenshot: app.screenshot())
+    timer.name = "timer"
+    timer.lifetime = .keepAlways
+    add(timer)
+    try tap("Stop 1-hour timer")
+    XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 10))
+    XCTAssertFalse(countdown.exists)
+    // A short timer also checks delivery while the sheet stays open.
+    try tap("New timer")
+    try tap("Seconds")
+    try tap("Start timer")
+    XCTAssertTrue(app.staticTexts["1-second timer"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 20))
+    XCTAssertFalse(countdown.exists)
+    XCTAssertFalse(app.buttons["Stop 1-second timer"].exists)
+    try tap("Dismiss")
+    XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 10))
     try tap("Activity")
     let completed = app.staticTexts.matching(
       NSPredicate(format: "label BEGINSWITH %@", "Completed ·")).firstMatch
     XCTAssertTrue(completed.waitForExistence(timeout: 8))
     XCTAssertTrue(task.exists)
     XCTAssertTrue(app.staticTexts["Prune roses today"].exists)
+    XCTAssertTrue(app.staticTexts["1-hour timer"].exists)
     _ = try await step("unshare")
     try tap("Refresh Calendar")
     XCTAssertTrue(denied.waitForExistence(timeout: 10))
     XCTAssertTrue(denied.label.contains("allow Calendar"))
     XCTAssertFalse(task.exists)
     XCTAssertFalse(completed.exists)
+    XCTAssertFalse(app.staticTexts["1-hour timer"].exists)
     XCTAssertFalse(app.buttons["New schedule"].exists)
+    XCTAssertFalse(app.buttons["New timer"].exists)
     try tap("Done")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
     // Appliance access is independent of both Files and Calendar. A target
@@ -104,8 +132,10 @@ final class NavigationTests: XCTestCase {
       NSPredicate(format: "label CONTAINS %@", "allow Smart Home")).firstMatch
     XCTAssertTrue(privateControls.waitForExistence(timeout: 10))
     let study = app.staticTexts["Study"]
+    let den = app.staticTexts["Den"]
     let hall = app.staticTexts["Hall"]
     XCTAssertFalse(study.exists)
+    XCTAssertFalse(den.exists)
     XCTAssertFalse(hall.exists)
     _ = try await step("appliances")
     try tap("Refresh Smart Home")
@@ -135,10 +165,45 @@ final class NavigationTests: XCTestCase {
     try tap("Set 70°F")
     XCTAssertTrue(app.staticTexts["Target 70°F"].waitForExistence(timeout: 10))
     XCTAssertEqual(app.staticTexts["applianceNotice"].label, "Target verified at 70°F.")
+    // Den fails once. The fixture also checks the exact write sequence so
+    // retrying the already-successful Study would fail the test.
+    XCTAssertTrue(app.buttons["Turn on Den"].waitForExistence(timeout: 10))
+    for name in ["Study", "Den"] {
+      let toggle = app.switches["Include " + name + " in Evening"].firstMatch
+      XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+      if !toggle.isHittable { app.swipeUp() }
+      toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    }
+    let run = app.buttons["Run Evening (2)"]
+    if !run.isHittable { app.swipeUp() }
+    try tap("Run Evening (2)")
+    let retry = app.buttons["Retry failed lights"]
+    if !retry.waitForExistence(timeout: 3) || !retry.isHittable { app.swipeUp() }
+    XCTAssertTrue(retry.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Turn off Study"].exists)
+    XCTAssertTrue(app.buttons["Turn on Den"].exists)
+    try tap("Retry failed lights")
+    XCTAssertTrue(app.buttons["Turn off Den"].waitForExistence(timeout: 10))
+    XCTAssertFalse(retry.exists)
+    if !app.staticTexts["applianceNotice"].isHittable { app.swipeDown() }
+    XCTAssertEqual(app.staticTexts["applianceNotice"].label, "1 verified. 0 unconfirmed.")
+    _ = try await step("expire")
+    try tap("Refresh Smart Home")
+    XCTAssertTrue(privateControls.waitForExistence(timeout: 10))
+    XCTAssertFalse(study.exists)
+    XCTAssertFalse(den.exists)
+    XCTAssertFalse(hall.exists)
+    XCTAssertFalse(app.buttons["Turn off Den"].exists)
+    _ = try await step("regrant")
+    try tap("Refresh Smart Home")
+    XCTAssertTrue(app.staticTexts["Target 70°F"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Turn off Den"].exists)
+    XCTAssertTrue(app.buttons["Turn off Study"].exists)
     _ = try await step("unplug")
     try tap("Refresh Smart Home")
     XCTAssertTrue(privateControls.waitForExistence(timeout: 10))
     XCTAssertFalse(study.exists)
+    XCTAssertFalse(den.exists)
     XCTAssertFalse(hall.exists)
     XCTAssertFalse(app.staticTexts["Target 70°F"].exists)
     XCTAssertFalse(app.buttons["Turn off Study"].exists)

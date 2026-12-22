@@ -432,8 +432,9 @@ async function startHome(
       if (area === 'agenda') {
         const result = await betweenItems(() => owner.agenda.run(value, calendarAllowed));
         if (value.op === 'tick') {
-          const timer = result.items.find(item => item.timerSeconds);
-          return { count: result.due.length, ...(timer ? { timerAt: timer.at } : {}) };
+          const timers = result.items.filter(item => item.timerSeconds)
+            .map(({ id, at, due }) => ({ id, at, due }));
+          return { count: result.due.length, ...(timers.length ? { timerAt: timers[0].at, timers } : {}) };
         }
         return result;
       }
@@ -657,7 +658,7 @@ async function startHome(
         if (!lights || (phone && !allowed())) return send(403);
         if (controls && !phone.appliances.permits(input)) return send(403);
         if (req.method !== 'POST') return send(405);
-        if (calendar && !['list', 'add'].includes(input.op) &&
+        if (calendar && !['list', 'add', 'timer'].includes(input.op) &&
             !Number.isSafeInteger(input.occurrence)) return send(400);
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined);

@@ -2,6 +2,10 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSoundEffect>
+#include <QAudioSink>
+#include <QBuffer>
+#include <QMediaDevices>
+#include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QDebug>
@@ -9,6 +13,7 @@
 #include <QOpenGLFunctions>
 #include <QGuiApplication>
 #include <cstdio>
+#include <cmath>
 #include <utility>
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -88,6 +93,45 @@ static int gardenCapture(QQuickWindow *window, const QStringList &args) {
     return 0;
 }
 
+// One rounded attack with a quiet fifth and a short, fading overtone.
+// Render locally and keep the peak well below full scale, independent of
+// the ambience level. No file, audio input or persistent output stream.
+static QByteArray timerBellPcm(int rate) {
+    const int frames = rate * 3 / 2;
+    QByteArray pcm;
+    pcm.reserve(frames * 2 * sizeof(qint16));
+    for (int i=0; i<frames; ++i) {
+        const double t = double(i) / rate;
+        const double phase = 6.283185307179586 * t;
+        const double attack = 1. - std::exp(-38.*t);
+        const double fall = std::exp(-2.9*t);
+        const double tail = std::min(1., (frames-1-i)*5./rate);
+        const double note = std::sin(523.25*phase) + .26*std::sin(784.*phase)
+                          + .09*fall*std::sin(1048.*phase);
+        const qint16 sample = qint16(5100. * attack * attack * fall * tail * note);
+        const qint16 stereo[2] = {sample, sample};
+        pcm.append(reinterpret_cast<const char *>(stereo), sizeof(stereo));
+    }
+    return pcm;
+}
+
+static QAudioSink *playTimerBell(QQuickWindow *window) {
+    const auto output = QMediaDevices::defaultAudioOutput();
+    if (output.isNull()) return nullptr;
+    QAudioFormat format;
+    format.setSampleRate(output.preferredFormat().sampleRate());
+    format.setChannelCount(2);
+    format.setSampleFormat(QAudioFormat::Int16);
+    if (!output.isFormatSupported(format)) return nullptr;
+    auto sink = new QAudioSink(output, format, window);
+    auto buffer = new QBuffer(sink);
+    buffer->setData(timerBellPcm(format.sampleRate()));
+    buffer->open(QIODevice::ReadOnly);
+    sink->start(buffer);
+    QTimer::singleShot(2000, sink, &QObject::deleteLater);
+    return sink;
+}
+
 static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window) {
     auto effect = new QSoundEffect(window);
     effect->setLoopCount(QSoundEffect::Infinite);
@@ -97,10 +141,21 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
     storm->setVolume(0);
     storm->setSource(QUrl("qrc:/storm.wav"));
     auto update = new QTimer(effect);
-    QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.]() mutable {
+    QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.,
+            bell=QPointer<QAudioSink>(),lastCue=0]() mutable {
+        const bool quiet = window->property("muted").toBool() || !window->isVisible();
+        const int cue = window->property("timerChimeCount").toInt();
+        if (quiet && bell) {
+            bell->reset();
+            bell->deleteLater();
+            bell.clear();
+        }
+        if (cue != lastCue) {
+            lastCue = cue;
+            if (!quiet && !bell) bell = playTimerBell(window);
+        }
         if (effect->status()!=QSoundEffect::Ready) return;
-        const float volume = window->property("muted").toBool() || !window->isVisible()
-                            ? 0 : .68f-.38f*window->property("shot").toFloat();
+        const float volume = quiet ? 0 : .68f-.38f*window->property("shot").toFloat();
         if (!effect->isPlaying()) {
             const auto stamp = window->property("fieldTime");
             if (stamp.toDouble()<1.) window->setProperty("fieldTime",0.);

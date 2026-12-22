@@ -19,7 +19,7 @@ npm run --silent parity -- dispatch --feature weather
 Root verification includes CLI integration tests, adapter checks, and a React server render.
 It does not require Qt. Use `npm run verify:home` to run the actual desktop
 checks on a Mac with the tools below. Use `npm run parity -- check` for the
-whole project. Every registered test runs against a fresh build. A planned
+whole project, including [paired phone trials](#connected-native-checks) on a prepared Apple silicon host. Every registered test runs against a fresh build. A planned
 case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
@@ -33,7 +33,7 @@ npm run --silent parity -- check --feature household --target desktop --level lo
 npm run --silent parity -- check --feature household --target web --level ui --strict
 ```
 
-The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Six UI checks cover schedule history and editing, observed controls, speech review, Calendar access and appliance sharing. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. These remain separate from the automated Parity matrix.
+The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Seven UI checks cover schedule history and editing, observed controls, speech review, Calendar access, appliance sharing and opt-in timer sound. The audio test inspects the samples without playing them. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
 
 ## Open the dashboard
 
@@ -46,7 +46,7 @@ To generate the same report locally with the toolchains below, keep the files
 outside the checkout so they do not affect the Git status.
 
 ```sh
-npm run --silent parity -- check --json > ../checks.json
+npm run --silent parity -- check --target desktop --target web --target ios --target android --json > ../checks.json
 npm run --silent parity -- dashboard --report ../checks.json --name "Crux Garden" --out ../parity.html
 ```
 
@@ -177,11 +177,11 @@ performance measurements are included.
 ## CI and reports
 
 [Home feature parity](../../.github/workflows/parity.yml) checks relevant pull
-requests and main. It uploads the result and shows planned gaps. It has read
+requests and main. It runs single-client checks and uploads the result. The hosted runner lacks the paired test devices. The separate pair checks need fresh results on the Mac test host. It has read
 access and performs no release steps. Reproduce the report locally with
 
 ```sh
-npm run --silent parity -- check --json > /tmp/home-parity.json
+npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-parity.json
 python3 tools/parity/summary.py /tmp/home-parity.json
 ```
 
@@ -279,7 +279,7 @@ to each client.
 npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
 npm run parity -- check --feature personal-files --strict
-npm run --silent parity -- check --json > /tmp/home-parity.json
+npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-parity.json
 ```
 
 The web runner drives Chromium at phone width. The Swift and Kotlin probes
@@ -299,9 +299,16 @@ open until they run at those levels.
 
 ### Connected native checks
 
-Use a freshly built Home runtime with its target SQLite addon installed.
-Run these on the Mac test host with the same Xcode, Android SDK and Java
-setup as the sample trials. Choose new output directories each time.
+Use the same Xcode, Android SDK and Java setup as the sample trials. Install Home runtime dependencies as above. [The adapter](household_pair.py) builds a fresh Home service and boots a disposable phone. Run the two checks in sequence on the Mac test host.
+
+```sh
+npm run --silent parity -- check --feature household --level pair --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature household --level pair --target 'android->desktop' --strict
+```
+
+Each check reads actual task and timer history, grant status, the final thermostat and light readings, and the order of writes from the [test owner](probes/files/linked.cjs). A test must also finish the Files and Atlas journey. The report excludes invitations, logs and screenshots. These are simulated appliances and phones.
+
+For local diagnosis with screenshots, use a freshly built Home runtime with its target SQLite addon installed. Choose new output directories each time.
 
 ```sh
 export GARDEN_PAIRED_RUNTIME="$HOME_RUNTIME"
@@ -431,9 +438,9 @@ authorized requests. Only the test runner receives the control key. Keep
 that key, codes, build output and diagnostic logs private. The control
 server is absent from the app.
 
-Before testing Files recovery, open Calendar with Files alone. Expect a refusal. Grant Calendar from the fixture, complete Water herbs and create a reminder. Rename it, check the new name and cancel it. Check history. Revoke Calendar with the history visible and refresh. The entries and controls must disappear. Files must remain usable.
+Before testing Files recovery, open Calendar with Files alone. Expect a refusal. Grant Calendar from the fixture, complete Water herbs and create a reminder. Rename it, check the new name and cancel it. Start a one-hour timer, stop it, let a short timer expire and dismiss it. Check history. Revoke Calendar with the history visible and refresh. The entries and controls must disappear. Files must remain usable.
 
-Then open Smart Home and confirm refusal. The loopback owner shares only Study and Hall. Switch Study on and set Hall from 68°F to 70°F. Confirm the readings. The fixture rejects any extra writes or changes to the private lamp. Stop sharing, check that the controls disappear and continue the Files recovery test. Use only the disposable Home profile and simulated appliances.
+Then open Smart Home and confirm refusal. The loopback owner shares Study, Den and Hall. Switch Study on and set Hall from 68°F to 70°F. Run Evening on both lamps. Den initially stays off despite an HTTP success. Retry only Den. The fixture checks for exactly five writes and no change to the private lamp. Only the disposable owner advances its clock to the grant deadline. Check that Refresh removes the controls, grant access again, then withdraw it manually. Continue the Files recovery test. Use only the disposable Home profile and simulated appliances.
 
 1. Background the phone with an unsaved Note, return and confirm the
    draft survives in the same process. Complete the conflict and tag checks.

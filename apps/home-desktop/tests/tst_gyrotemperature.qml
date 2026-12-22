@@ -83,7 +83,7 @@ Item {
             compare(root.changes[0].op,"timer")
             compare(root.changes[0].seconds,3600)
             compare(panel.countdown(panel.timerAt),"Timer · 1:00:00")
-            panel.updateTimer(0)
+            panel.updateTimers([],Date.now(),0)
         }
         function test_typedTimer(){
             verify(chat.offerTimer("Set a timer for 60 minutes"))

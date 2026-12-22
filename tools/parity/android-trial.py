@@ -161,6 +161,15 @@ def connected(runtime, screen):
         x1,y1,x2,y2 = map(int, re.findall(r'\d+',match['bounds']))
         call('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
 
+    def wait_for_text(label):
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline:
+            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+            if any(n['text'] == label for n in nodes):
+                return nodes
+            time.sleep(.4)
+        raise ValueError(f'Missing {label}')
+
     def pair(code):
         tunnel='tcp:'+code.split(':')[2]
         call("reverse",tunnel,tunnel)
@@ -207,10 +216,33 @@ def connected(runtime, screen):
         action('Cancel schedule')
         action('History')
         screen('calendar-cancelled','ChimesEvening','Reminder · Cancelled')
+        action('Timer')
+        action('1 hour')
+        action('Start timer')
+        running = screen('calendar-hour','1-hour timer','Timer · Running')
+        if not any(re.fullmatch(r'\d+:\d\d:\d\d left', n['text']) for n in running):
+            raise ValueError('Timer countdown missing')
+        action('1-hour timer')
+        menu = wait_for_text('Stop timer')
+        if any(n['text'] == 'Edit schedule' for n in menu):
+            raise ValueError('Running timer invited an edit')
+        action('Stop timer')
+        action('Stop timer')
+        action('History')
+        screen('calendar-stopped','1-hour timer','Reminder · Cancelled')
+        action('Timer')
+        action('5 seconds')
+        action('Start timer')
+        wait_for_text('Timer · Due')
+        screen('calendar-due-timer','5-second timer','Timer · Due')
+        action('5-second timer')
+        action('Dismiss')
+        action('History')
+        screen('calendar-dismissed','5-second timer','Reminder · Dismissed')
         owner.step('unshare')
         action('Refresh')
         denied = screen('calendar-revoked','Calendar',permission)
-        if any(n['text'] in ('Water herbs','Chimes','ChimesEvening') for n in denied):
+        if any(n['text'] in ('Water herbs','Chimes','ChimesEvening','1-hour timer','5-second timer') for n in denied):
             raise ValueError('Calendar details survived revocation')
         action('Close')
         screen('calendar-return','Library','Dewdrop')
@@ -221,7 +253,7 @@ def connected(runtime, screen):
         owner.step('appliances')
         action('Refresh')
         shared = screen('appliances','Hall','Target 68°F')
-        if not {'Study','Off'} <= {n['text'] for n in shared}:
+        if not {'Turn on Study','Turn on Den'} <= {n['content-desc'] for n in shared}:
             raise ValueError('Missing shared light or initial state')
         if any('Private' in str(n) or 'light.private' in str(n) for n in shared):
             raise ValueError('Unshared appliance visible')
@@ -235,11 +267,31 @@ def connected(runtime, screen):
         call('shell','input','text','70')
         action('Set')
         screen('appliances-target','Target 70°F','Change verified.')
-        owner.step('unplug')
+        action('Include Study in Evening')
+        action('Include Den in Evening')
+        action('Run Evening (2)')
+        wait_for_text('1 verified. 1 unconfirmed.')
+        partial = screen('appliances-partial','1 verified. 1 unconfirmed.','Retry failed lights')
+        if not {'Turn off Study','Turn on Den'} <= {n['content-desc'] for n in partial}:
+            raise ValueError('Unexpected lamp state after partial Evening')
+        action('Retry failed lights')
+        wait_for_text('1 verified. 0 unconfirmed.')
+        retried = screen('appliances-retried','1 verified. 0 unconfirmed.','Den')
+        if not {'Turn off Study','Turn off Den'} <= {n['content-desc'] for n in retried}:
+            raise ValueError('Retry did not restore both lamps')
+
+        def verify_removed(step):
+            owner.step(step)
+            action('Refresh')
+            denied = screen('appliances-' + step,'Smart Home',permission)
+            if any(name in str(n) for n in denied for name in ('Hall','Study','Den','°F')):
+                raise ValueError('Shared appliance details survived ' + step)
+
+        verify_removed('expire')
+        owner.step('regrant')
         action('Refresh')
-        denied = screen('appliances-revoked','Smart Home',permission)
-        if any('Hall' in str(n) or 'Study' in str(n) or '°F' in str(n) for n in denied):
-            raise ValueError('Shared appliance details survived revocation')
+        screen('appliances-regranted','Hall','Target 70°F')
+        verify_removed('unplug')
         action('Close')
         screen('appliances-return','Library','Dewdrop')
         action('Observatory')

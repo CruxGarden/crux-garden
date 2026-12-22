@@ -56,17 +56,21 @@ jobs:
         run: |
           npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
-      - name: Run registered checks and retain planned gaps
+      - name: Run single-client checks and retain planned gaps
         run: |
           source "$RUNNER_TEMP/sdk/bin/activate"
           export QT_HOST="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$QT_HOST/bin:$PATH"
-          npm run --silent parity -- check --json > "$RUNNER_TEMP/parity.json"
+          # Paired UI trials need the local iPhone runtime and an accelerated
+          # Android emulator. Keep untested directions visible on the dashboard.
+          npm run --silent parity -- check --target desktop --target web --target ios --target android \
+            --json > "$RUNNER_TEMP/parity.json"
       - name: Show evidence by client and level
         if: always()
         run: |
           if test -s "$RUNNER_TEMP/parity.json"; then
             python3 tools/parity/summary.py "$RUNNER_TEMP/parity.json" >> "$GITHUB_STEP_SUMMARY"
+            echo 'Paired phone trials run separately on the Mac test host. See tools/parity/README.md.' >> "$GITHUB_STEP_SUMMARY"
             npm run --silent parity -- dashboard --report "$RUNNER_TEMP/parity.json" --name "Crux Garden" --out "$RUNNER_TEMP/parity.html"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

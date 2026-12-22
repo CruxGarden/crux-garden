@@ -1583,3 +1583,81 @@ test('Appliance access requires one-hour owner approval and keeps Files on revoc
       }),
   );
 });
+
+test('Calendar timer sound is opt-in, fires once outside Calendar and stays quiet on reopen', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-bell-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  // Inspect samples without opening any output device.
+  await page.addInitScript(() => {
+    window.alertsPlayed = [];
+    window.AudioContext = class {
+      sampleRate = 48000;
+      state = 'running';
+      async resume() {}
+      async close() {
+        this.state = 'closed';
+      }
+      createBuffer(numberOfChannels, length, sampleRate) {
+        return new AudioBuffer({ numberOfChannels, length, sampleRate });
+      }
+      createBufferSource() {
+        return {
+          connect() {},
+          start() {
+            const pcm = this.buffer.getChannelData(0);
+            const peak = pcm.reduce((p, s) => Math.max(p, Math.abs(s)), 0);
+            window.alertsPlayed.push([
+              pcm.length,
+              Math.abs(pcm[0]),
+              Math.abs(pcm.at(-1)),
+              peak > 0.1 && peak < 0.2,
+            ]);
+          },
+        };
+      }
+    };
+  });
+  const click = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const open = () => page.getByRole('button', { name: /^Calendar/ }).click();
+  const start = async () => {
+    await page.getByText('Ask Gyro to set a timer').click();
+    await page.getByLabel('Timer request').fill('Set a 3-second timer');
+    await click('Review');
+    await click('Start timer · 3 seconds');
+    await page.getByRole('timer').waitFor();
+    await click('Back');
+    await page.getByRole('button', { name: /Calendar.*1 due/ }).waitFor();
+  };
+  await page.goto(home.url);
+  await open();
+  const sound = page.getByRole('button', { name: 'Timer sound' });
+  assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+  await click('Timer sound');
+  await start();
+  await open();
+  await page.getByText('Time’s up').waitFor();
+  await click('Dismiss');
+  await page.getByText('No upcoming items.').waitFor();
+  await click('Timer sound');
+  await start();
+  await open();
+  await page.getByText('Time’s up').waitFor();
+  const observed = await page.evaluate(() => window.alertsPlayed);
+  assert.deepEqual(observed, [[72000, 0, 0, true]]);
+  assert.deepEqual(errors, []);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' + JSON.stringify({ 'timer-sound': observed[0] }),
+  );
+});

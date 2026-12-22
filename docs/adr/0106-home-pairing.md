@@ -20,6 +20,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 Only the owner can call the Calendar grant operation in Devices. Persist the choice with the existing scoped device record. A paired POST to `/api/agenda` needs the same live grant at admission, when dequeued, after reading the schedule and at response time. Replacing the device record invalidates the earlier Calendar request even on immediate reapproval. Check the occurrence on acknowledgements and cancellations. Concurrent operations serialize through Home. An already submitted write may complete. The phone must refresh after an ambiguous result and never automatically replay a write.
 
+A [timer](../../apps/home-desktop/README.md#gyro-timers-and-voice) is a one-time reminder under this same Calendar grant. The phone submits a duration and a request identifier. Home sets the deadline and deduplicates repeated submissions while the request is retained. No separate mobile alarm runs after Calendar closes. The client displays a countdown and reads Home at expiry. Only an observed due state can trigger a chime. Withdrawing Calendar removes access to the shared timer without cancelling it for other clients.
+
 Revocation blocks further reads at Home. It cannot recall previously delivered information. The open phone Calendar rechecks every 15 seconds, clears on denial and discards its local snapshot when hidden. A refusal from Calendar alone does not imply that Files has been revoked. A separate Files request still checks the device. Stop all devices or revoke the device itself to withdraw all permissions.
 
 ## Selected appliances on a personal phone

@@ -9,6 +9,7 @@ struct HomeAgenda: Decodable {
     let id, title, kind, condition, missed: String
     let at, occurrence: Int64
     let revision: Int64?
+    let timerSeconds: Int?
     let due: Bool
     let `repeat`: String
   }
@@ -20,6 +21,19 @@ struct HomeAgenda: Decodable {
 
   let items: [Item]
   let history: [Record]
+}
+
+private struct TimerDraft {
+  var amount = 1
+  var unit = 60
+  var limit: Int { unit == 3600 ? 24 : 60 }
+  var packet: [String: Any] {
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    return [
+      "op": "timer", "seconds": amount * unit,
+      "nonce": "\(now)-\(UInt32.random(in: .min ... .max))",
+    ]
+  }
 }
 
 private struct ScheduleDraft {
@@ -74,7 +88,9 @@ struct PairedCalendar: View {
   @Environment(\.scenePhase) private var phase
   @State private var agenda: HomeAgenda?
   @State private var draft = ScheduleDraft()
-  @State private var editing = false
+  private enum Screen { case agenda, schedule, timer }
+  @State private var screen = Screen.agenda
+  @State private var timer = TimerDraft()
   @State private var history = false
   @State private var cancellation: HomeAgenda.Item?
   @State private var notice = ""
@@ -89,8 +105,13 @@ struct PairedCalendar: View {
     agenda = nil
     cancellation = nil
     notice = ""
-    editing = false
     history = false
+    closeEditor()
+  }
+
+  private func closeEditor() {
+    screen = .agenda
+    timer = TimerDraft()
     draft = ScheduleDraft()
   }
 
@@ -112,10 +133,7 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
-        if write {
-          editing = false
-          draft = ScheduleDraft()
-        }
+        if write { closeEditor() }
       } catch {
         guard !Task.isCancelled else { return }
         if let issue = error as? CalendarIssue {
@@ -153,12 +171,33 @@ struct PairedCalendar: View {
 
   private func begin(_ item: HomeAgenda.Item? = nil) {
     draft = ScheduleDraft(item)
-    editing = true
+    screen = .schedule
     history = false
     notice = ""
   }
 
+  @ViewBuilder private var timerEditor: some View {
+    Text("New timer").font(.largeTitle.bold())
+    Picker("Unit", selection: $timer.unit) {
+      Text("Seconds").tag(1)
+      Text("Minutes").tag(60)
+      Text("Hours").tag(3600)
+    }.pickerStyle(.segmented).onChange(of: timer.unit) {
+      timer.amount = min(timer.amount, timer.limit)
+    }
+    Picker("Duration", selection: $timer.amount) {
+      ForEach(1...timer.limit, id: \.self) { value in Text(String(value)).tag(value) }
+    }.pickerStyle(.wheel)
+    Text("Home keeps the timer running. Check Calendar in the app when it’s due.")
+      .font(.footnote)
+    Button("Start timer") {
+      guard (1...timer.limit).contains(timer.amount) else { return }
+      send(timer.packet)
+    }.buttonStyle(PlasmaButton(style: style))
+  }
+
   @ViewBuilder private var editor: some View {
+    Text(draft.original == nil ? "New schedule" : "Edit " + draft.kind).font(.largeTitle.bold())
     if stale { Text("This schedule changed in Home. Cancel and reopen it to see the latest version.") }
     TextField("Title", text: $draft.title)
       .submitLabel(.done).padding(14).background(style.color(\.field), in: Capsule())
@@ -206,7 +245,15 @@ struct PairedCalendar: View {
         Spacer()
         if item.due { Label("Due", systemImage: "bell.fill").font(.subheadline) }
       }
-      Text(item.kind.capitalized + " · " + timestamp(item.at)).font(.subheadline)
+      if item.timerSeconds != nil {
+        if !item.due {
+          let end = Date(timeIntervalSince1970: Double(item.at) / 1000)
+          Text(timerInterval: Date.distantPast...end, countsDown: true)
+            .font(.title.monospacedDigit()).accessibilityIdentifier("timerCountdown")
+        }
+      } else {
+        Text(item.kind.capitalized + " · " + timestamp(item.at)).font(.subheadline)
+      }
       if item.repeat != "none" {
         Text(item.repeat.capitalized + (item.condition == "always" ? "" : " · " + item.condition))
           .font(.footnote)
@@ -225,14 +272,20 @@ struct PairedCalendar: View {
       Button("Dismiss") { act("dismiss", on: item) }
     }
     if item.due { Button("Snooze 10 min") { act("snooze", on: item) } }
-    if item.revision != nil {
-      Button { begin(item) } label: {
-        Image(systemName: "pencil")
-      }.accessibilityLabel("Edit " + item.title)
+    if item.timerSeconds != nil {
+      if !item.due {
+        Button("Stop") { act("cancel", on: item) }.accessibilityLabel("Stop " + item.title)
+      }
+    } else {
+      if item.revision != nil {
+        Button { begin(item) } label: {
+          Image(systemName: "pencil")
+        }.accessibilityLabel("Edit " + item.title)
+      }
+      Button { cancellation = item } label: {
+        Image(systemName: "trash")
+      }.accessibilityLabel("Cancel " + item.title)
     }
-    Button { cancellation = item } label: {
-      Image(systemName: "trash")
-    }.accessibilityLabel("Cancel " + item.title)
   }
 
   @ViewBuilder private func timeline(_ snapshot: HomeAgenda) -> some View {
@@ -255,20 +308,27 @@ struct PairedCalendar: View {
     }
   }
 
+  private var nextTimer: Int64? {
+    agenda?.items.first(where: { $0.timerSeconds != nil && !$0.due })?.at
+  }
+
   var body: some View {
     VStack(spacing: 12) {
       HStack(spacing: 12) {
-        Button(editing ? "Cancel" : "Done") {
-          if editing { editing = false; notice = ""; draft = ScheduleDraft() }
+        Button(screen == .agenda ? "Done" : "Cancel") {
+          if screen != .agenda { closeEditor(); notice = "" }
           else { clear(); dismiss() }
         }.frame(minHeight: 44)
         Spacer()
         if pending != nil && !polling { ProgressView() }
-        if !editing {
+        if screen == .agenda {
           Button { send() } label: {
             Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
           }.accessibilityLabel("Refresh Calendar").disabled(pending != nil && !polling)
           if agenda != nil {
+            Button { screen = .timer; history = false; notice = "" } label: {
+              Image(systemName: "timer").frame(width: 44, height: 44)
+            }.accessibilityLabel("New timer").disabled(pending != nil && !polling)
             Button { begin() } label: {
               Image(systemName: "plus").frame(width: 44, height: 44)
             }.accessibilityLabel("New schedule").disabled(pending != nil && !polling)
@@ -277,14 +337,17 @@ struct PairedCalendar: View {
       }.buttonStyle(.plain)
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
-          Text(editing ? (draft.original == nil ? "New schedule" : "Edit " + draft.kind) : "Calendar")
-            .font(.largeTitle.bold())
+          if screen == .agenda { Text("Calendar").font(.largeTitle.bold()) }
           if !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
           if let agenda {
-            if editing { editor } else { timeline(agenda) }
+            switch screen {
+            case .agenda: timeline(agenda)
+            case .schedule: editor
+            case .timer: timerEditor
+            }
           }
         }.disabled(pending != nil && !polling)
-      }.id(editing).scrollDismissesKeyboard(.interactively)
+      }.id(screen).scrollDismissesKeyboard(.interactively)
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
     .preferredColorScheme(style.name == "Daylight" ? .light : .dark)
@@ -301,6 +364,13 @@ struct PairedCalendar: View {
       if phase == .active { send() }
     }
     .onDisappear { clear() }
+    // The on-screen countdown is local. Only Home can confirm delivery.
+    .task(id: nextTimer) {
+      guard let nextTimer else { return }
+      let remaining = Date(timeIntervalSince1970: Double(nextTimer) / 1000).timeIntervalSinceNow
+      do { try await Task.sleep(for: .seconds(max(0, remaining) + 0.2)) } catch { return }
+      if !Task.isCancelled { send(quiet: true) }
+    }
     .task {
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(15)) } catch { return }

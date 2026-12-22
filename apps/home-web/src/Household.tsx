@@ -1,3 +1,4 @@
+import { useTimerBell } from './TimerBell';
 import { GyroRequest } from './GyroRequest';
 import { useEffect, useRef, useState } from 'react';
 
@@ -198,6 +199,7 @@ export function Household({ token }: { token: string }) {
   const [notice, notify] = useState<Receipt>();
   const [pending, wait] = useState(false);
   const [error, report] = useState('');
+  const bell = useTimerBell(token);
   const [count, badge] = useState(0);
   const pendingRequest = useRef(false);
   const serial = useRef(0);
@@ -233,6 +235,12 @@ export function Household({ token }: { token: string }) {
         return;
       }
       if (target === 'agenda') {
+        bell.observe(
+          result.timers ??
+            result.items?.filter((item: Entry) => item.timerSeconds) ??
+            [],
+          poll,
+        );
         if (data.op === 'tick') badge(result.count);
         else {
           setAgenda(result);
@@ -262,11 +270,11 @@ export function Household({ token }: { token: string }) {
       }
     }
   }
+  function poll() {
+    if (!document.hidden)
+      void run('agenda', { op: panel.current?.open ? 'list' : 'tick' }, true);
+  }
   useEffect(() => {
-    const poll = () => {
-      if (!document.hidden)
-        void run('agenda', { op: panel.current?.open ? 'list' : 'tick' }, true);
-    };
     poll();
     const timer = setInterval(poll, 15000);
     document.addEventListener('visibilitychange', poll);
@@ -360,6 +368,22 @@ export function Household({ token }: { token: string }) {
                   >
                     Activity
                   </button>
+                  {typeof AudioContext !== 'undefined' && (
+                    <button
+                      aria-pressed={bell.enabled}
+                      onClick={() =>
+                        void bell
+                          .toggle()
+                          .catch(() =>
+                            report(
+                              'Sound unavailable. Timer alerts will stay visual.',
+                            ),
+                          )
+                      }
+                    >
+                      Timer sound
+                    </button>
+                  )}
                 </div>
               )}
               {visible && !pending && !history && !editing && (

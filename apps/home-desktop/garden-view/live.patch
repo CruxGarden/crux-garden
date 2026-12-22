@@ -232,7 +232,7 @@
 -        if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
-@@ -519,10 +576,66 @@
+@@ -519,10 +576,71 @@
          quiet = !quiet
      }
 -    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "H"; onActivated: win.toggleHome() }
@@ -274,7 +274,12 @@
 +            else win.visitView(route)
 +        }
 +    }
-+    Household { id: household; host: win; session: fileSession }
++    property int timerChimeCount: 0
++    Household {
++        id: household; host: win; session: fileSession
++        allowTimerSounds: !win.muted && !args.includes("--silent")
++        onTimerCompleted: win.timerChimeCount++
++    }
 +    Controls.Button {
 +        id: dueNotice
 +        visible: (household.dueCount>0 || household.timerAt>0) && win.headerEnabled && win.linked && win.shownTab===0

@@ -1,6 +1,7 @@
 package garden.crux.home
 
 import android.app.*
+import android.graphics.Typeface
 import android.text.InputFilter
 import android.view.View
 import android.view.ViewGroup
@@ -9,6 +10,8 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
+import kotlin.random.Random
 
 /** A short-lived view of Home's calendar. Home owns the schedule, clock and separate grant. */
 internal class CalendarPanel(
@@ -18,22 +21,40 @@ internal class CalendarPanel(
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
     private val newItem = control("New") { compose() }
+    private val newTimer = control("Timer") { chooseTimer() }
     private val upcoming = control("Upcoming") { showHistory(false) }
     private val history = control("History") { showHistory(true) }
     private val list = ListView(host)
+    private val timerFace = Typeface.create(Typeface.DEFAULT, 500, false)
     private var agenda: JSONObject? = null
     private var inHistory = false
     private var active = false
     private var writing = false
     private var serial = 0
     private val poll = Runnable { request() }
+    // Only advance visible labels locally. The owner decides when a timer is due.
+    private val countdown = object : Runnable {
+        override fun run() {
+            if (!active || inHistory || agenda == null) return
+            for (i in 0 until list.childCount) {
+                val row = list.getChildAt(i) as LinearLayout
+                val clock = row.getChildAt(2) as TextView
+                (clock.tag as? Long)?.let { clock.text = remaining(it) }
+            }
+            postDelayed(this, 1000)
+        }
+    }
     private val dialogs = mutableSetOf<Dialog>()
 
     init {
         panel.addView(LinearLayout(host).apply {
             addView(upcoming, weight())
             addView(history, weight())
-            addView(newItem)
+        }, full, wrap)
+        panel.addView(Space(host), full, dp(6))
+        panel.addView(LinearLayout(host).apply {
+            addView(newItem, weight())
+            addView(newTimer, weight())
         }, full, wrap)
         panel.addView(notice, full, wrap)
         panel.addView(list, LayoutParams(full, 0, 1f))
@@ -49,6 +70,7 @@ internal class CalendarPanel(
 
     // Destroy any cached row views and open pickers too, including on access loss mid-edit.
     private fun erase() {
+        removeCallbacks(countdown)
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()
         agenda = null
@@ -68,7 +90,7 @@ internal class CalendarPanel(
 
     private fun controls() {
         refresh.isEnabled = active && !writing
-        for (button in listOf(newItem, history, upcoming))
+        for (button in listOf(newItem, newTimer, history, upcoming))
             button.isEnabled = agenda != null && !writing
         list.isEnabled = !writing
     }
@@ -97,7 +119,9 @@ internal class CalendarPanel(
                     agenda = it
                     controls()
                     if (mutation) showHistory(false) else render()
-                    postDelayed(poll, 15000)
+                    val deadline = nextTimer(it)
+                    val delay = deadline - System.currentTimeMillis()
+                    postDelayed(poll, if (delay in 1..14999) delay + 100 else 15000)
                 }.onFailure {
                     erase()
                     notice.text = when ((it as? HomeLink.Failure)?.status) {
@@ -121,8 +145,25 @@ internal class CalendarPanel(
         list.setSelection(0)
     }
 
+    private fun nextTimer(data: JSONObject): Long {
+        val items = data.getJSONArray("items")
+        for (i in 0 until items.length()) {
+            val item = items.getJSONObject(i)
+            if (item.has("timerSeconds") && !item.optBoolean("due")) return item.getLong("at")
+        }
+        return 0
+    }
+
+    private fun remaining(at: Long): String {
+        val seconds = (at - System.currentTimeMillis() + 999) / 1000
+        if (seconds <= 0) return "Checking with Home…"
+        return String.format(Locale.ROOT, "%d:%02d:%02d left", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
+
     private fun render() {
         val data = agenda ?: return
+        removeCallbacks(countdown)
+        if (!inHistory && nextTimer(data) > 0) postDelayed(countdown, 1000)
         val rows = data.getJSONArray(if (inHistory) "history" else "items")
         val due = data.getJSONArray("due").length()
         notice.text = when {
@@ -141,9 +182,11 @@ internal class CalendarPanel(
             override fun areAllItemsEnabled() = !inHistory
             override fun getView(i: Int, recycled: View?, parent: ViewGroup): View {
                 val row = getItem(i)
+                val timer = row.has("timerSeconds")
                 val state = when {
                     inHistory -> row.getString("state")
                     row.optBoolean("due") -> "Due"
+                    timer -> "Running"
                     row.optString("repeat") == "none" -> "Once"
                     else -> row.optString("repeat")
                 }
@@ -155,9 +198,19 @@ internal class CalendarPanel(
                     addView(label(""))
                 }
                 (line.getChildAt(0) as TextView).text = row.getString("title")
-                (line.getChildAt(1) as TextView).text = row.getString("kind").replaceFirstChar { it.uppercase() } +
-                    " · " + state.replaceFirstChar { it.uppercase() }
-                (line.getChildAt(2) as TextView).text = format.format(Date(row.getLong("at")))
+                val kind = if (timer) "Timer" else row.getString("kind").replaceFirstChar { it.uppercase() }
+                (line.getChildAt(1) as TextView).text = kind + " · " + state.replaceFirstChar { it.uppercase() }
+                val at = row.getLong("at")
+                (line.getChildAt(2) as TextView).apply {
+                    val ticking = timer && !inHistory && !row.optBoolean("due")
+                    tag = if (ticking) at else null
+                    // The row wraps its content at the user's font scale. Reset all
+                    // timer styling when ListView reuses it for a normal date.
+                    textSize = if (ticking) 24f else 16f
+                    typeface = if (ticking) timerFace else Typeface.DEFAULT
+                    fontFeatureSettings = if (ticking) "tnum" else null
+                    text = if (ticking) remaining(at) else format.format(Date(at))
+                }
                 return line
             }
         }
@@ -184,22 +237,79 @@ internal class CalendarPanel(
             request(input)
         }
         val options = linkedMapOf<String, String>()
+        val timer = item.has("timerSeconds")
+        val cancel = if (timer) "Stop timer" else "Cancel schedule"
         if (item.getString("kind") == "task") options["Complete"] = "complete"
         else if (item.getBoolean("due")) options["Dismiss"] = "dismiss"
         if (item.getBoolean("due")) options["Snooze 10 min"] = "snooze"
-        if (item.has("revision")) options["Edit schedule"] = "edit"
-        options["Cancel schedule"] = "cancel"
+        if (!timer && item.has("revision")) options["Edit schedule"] = "edit"
+        if (!timer || !item.getBoolean("due")) options[cancel] = "cancel"
         present(AlertDialog.Builder(host).setTitle(title)
             .setItems(options.keys.toTypedArray()) { _, index ->
                 val op = options.values.elementAt(index)
                 if (op == "edit") compose(item)
                 else if (op == "cancel") {
-                    present(AlertDialog.Builder(host).setTitle("Cancel schedule?")
+                    present(AlertDialog.Builder(host).setTitle("$cancel?")
                         .setMessage(if (item.getString("repeat") == "none") title else "Stop all future occurrences of $title?")
                         .setNegativeButton("Keep", null)
-                        .setPositiveButton("Cancel schedule") { _, _ -> change(op) }.create())
+                        .setPositiveButton(cancel) { _, _ -> change(op) }.create())
                 } else change(op)
             }.setNegativeButton("Back", null).create())
+    }
+
+    private fun chooseTimer() {
+        val fields = LinearLayout(host).apply {
+            orientation = VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(10))
+        }
+        val wheels = LinearLayout(host)
+        fields.addView(wheels, full, wrap)
+        fun picker(name: String, limit: Int): NumberPicker {
+            val column = LinearLayout(host).apply { orientation = VERTICAL }
+            column.addView(TextView(host).apply { text = name; gravity = android.view.Gravity.CENTER })
+            wheels.addView(column, weight())
+            return NumberPicker(host).apply {
+                contentDescription = name
+                maxValue = limit
+                wrapSelectorWheel = false
+                column.addView(this, full, wrap)
+            }
+        }
+        val hours = picker("Hours", 24)
+        val minutes = picker("Minutes", 59)
+        val seconds = picker("Seconds", 59)
+        minutes.value = 5
+        fun preset(name: String, duration: Int) = Button(host).apply {
+            text = name
+            isAllCaps = false
+            setOnClickListener {
+                wheels.clearFocus()
+                hours.value = duration / 3600
+                minutes.value = duration / 60 % 60
+                seconds.value = duration % 60
+            }
+        }
+        fields.addView(LinearLayout(host).apply {
+            addView(preset("5 seconds", 5), weight())
+            addView(preset("1 hour", 3600), weight())
+        })
+        fields.addView(TextView(host).apply {
+            text = "Visual alert while Calendar is open. No sound or background alarm."
+        })
+        val dialog = present(AlertDialog.Builder(host).setTitle("New timer")
+            .setView(ScrollView(host).apply { addView(fields) })
+            .setNegativeButton("Cancel", null).setPositiveButton("Start timer", null).create())
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            wheels.clearFocus()
+            val duration = hours.value * 3600 + minutes.value * 60 + seconds.value
+            if (duration !in 1..86400) {
+                Toast.makeText(host, "Choose a duration from 1 second to 24 hours.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            val nonce = "${System.currentTimeMillis()}-${Random.nextInt(1_000_000_000)}"
+            request(JSONObject().put("op", "timer").put("seconds", duration).put("nonce", nonce))
+        }
     }
 
     private fun compose(item: JSONObject? = null) {

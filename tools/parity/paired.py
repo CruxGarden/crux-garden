@@ -17,9 +17,12 @@ def paired_owner(runtime):
                     if line.startswith('CONTROL '):
                         _, port, key = line.split()
                         yield Owner(int(port), key)
-                        host.communicate('check\n', timeout=15)
+                        output, _ = host.communicate('check\n', timeout=15)
                         if host.returncode:
                             raise RuntimeError('Home could not verify the final note')
+                        for result in output.splitlines():
+                            if result.startswith('HOUSEHOLD_PAIR '):
+                                print(result)
                         return
                 raise RuntimeError('Missing owner')
             finally:

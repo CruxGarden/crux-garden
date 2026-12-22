@@ -1,0 +1,44 @@
+"""Run the actual mobile clients and collect only the disposable owner's observations."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from probes import run
+
+
+def observe(work, target):
+    client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
+    kit = work / 'kit'
+    run('apps/home-desktop/source-kit', kit)
+    run('node', 'tools/home-runtime/build.mjs', kit / 'src')
+    # The full trip includes private pairing codes. Keep simulator output and
+    # temporary screenshots out of the report, including when the trial fails.
+    try:
+        output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
+                     GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
+                     **{f'GARDEN_{client.upper()}_OUTPUT': str(work / 'trial')})
+    except (RuntimeError, subprocess.TimeoutExpired):
+        # Preserve a source line for a simulator assertion without exposing
+        # any log text or invitation in a public Parity report.
+        log = work / 'trial/build.log'
+        match = None
+        if client == 'ios' and log.is_file():
+            match = re.search(r'NavigationTests[.]swift:(\d+):(?:\d+:)? error:',
+                              log.read_text(errors='replace'))
+        where = f' at PairedTests.swift line {match[1]}' if match else ''
+        raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
+    records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()
+               if line.startswith('HOUSEHOLD_PAIR ')]
+    if len(records) != 1:
+        raise ValueError('Expected a single owner observation after the native trial')
+    return json.loads(records[0])
+
+
+if __name__ == '__main__':
+    request = json.load(sys.stdin)
+    with tempfile.TemporaryDirectory(prefix='paired-parity-') as scratch:
+        data = observe(Path(scratch), request['target'])
+        print(json.dumps({name: data[name] for name in request['tests']}))

@@ -31,6 +31,10 @@ C.Popup {
     readonly property var lamps: devices.lights || []
     readonly property var thermostats: devices.thermostats || []
     property double timerAt:0
+    property double nextDeadline:0
+    property var armedTimers:({})
+    property bool allowTimerSounds:false
+    signal timerCompleted()
     property double clockNow:Date.now()
     function countdown(at) {
         const seconds=Math.max(0,Math.ceil((at-clockNow)/1000))
@@ -38,18 +42,42 @@ C.Popup {
         const pair=n=>String(n).padStart(2,"0")
         return "Timer · "+(seconds>=3600 ? Math.floor(seconds/3600)+":" : "")+pair(Math.floor(seconds/60)%60)+":"+pair(seconds%60)
     }
-    function updateTimer(at) {
-        clockNow=Date.now()
-        timerAt=at || 0
+    // A clock crossing only prompts a read. Sound requires the same timer
+    // and delivery time to change from pending to due in Home's reply.
+    function updateTimers(timers,now,firstAt) {
+        const armed={}
+        let next=0, ring=false
+        for (const timer of timers) {
+            const at=timer.at
+            if (!timer.due) {
+                if (at>now || armedTimers[timer.id]===at) armed[timer.id]=at
+                if (!next || at<next) next=at
+            } else if (armedTimers[timer.id]===at && now>=at && now-at<=15000) {
+                ring=true
+            }
+        }
+        // Drop cancellations, past deliveries and silenced alerts. Keep a
+        // second pending timer armed even while an earlier alert stays visible.
+        armedTimers=armed
+        clockNow=now
+        nextDeadline=next
+        timerAt=firstAt || timers[0]?.at || 0
+        if (ring && allowTimerSounds && host.visible && host.linked) timerCompleted()
+    }
+    onAllowTimerSoundsChanged: {
+        // Turning sound on cannot revive a deadline passed while muted.
+        if (allowTimerSounds) {
+            const now=Date.now()
+            for (const id in armedTimers) if (armedTimers[id]<=now) delete armedTimers[id]
+        }
     }
     // Keep the countdown local between owner polls. Re-read the stored deadline on wake.
     Timer {
         interval:1000; repeat:true
-        running:panel.timerAt>0 && panel.host.linked && (panel.timerAt>panel.clockNow || (panel.visible && panel.calendar))
+        running:panel.timerAt>0 && panel.host.linked && (panel.nextDeadline>0 || (panel.visible && panel.calendar))
         onTriggered:{
-            const before=panel.clockNow
             panel.clockNow=Date.now()
-            if (before<panel.timerAt && panel.clockNow>=panel.timerAt) panel.refreshDue()
+            if (panel.nextDeadline>0 && panel.clockNow>=panel.nextDeadline && !panel.pollId) panel.refreshDue()
         }
     }
     function startTimer(seconds) {
@@ -156,7 +184,7 @@ C.Popup {
         pollId="household-"+(++serial)
         session.household(pollId,"agenda",{op:"tick"})
     }
-    Timer { interval:15000; repeat:true; running:panel.host.linked; onTriggered:panel.refreshDue() }
+    Timer { interval:15000; repeat:true; triggeredOnStart:true; running:panel.host.linked; onTriggered:panel.refreshDue() }
     Timer {
         id:deadline; interval:22000
         onTriggered:{ panel.request=""; panel.refreshBeforeRetry(); panel.notice="No reply. Refresh before trying again." }
@@ -165,7 +193,11 @@ C.Popup {
         target:panel.session
         function onHouseholdReply(id,result) {
             if (id===panel.pollId) {
-                if (result.count!==undefined) {panel.dueCount=result.count; panel.updateTimer(result.timerAt)}
+                panel.pollId=""
+                if (result.count!==undefined) {
+                    panel.dueCount=result.count
+                    panel.updateTimers(result.timers || [],Date.now(),result.timerAt)
+                }
                 return
             }
             if (id!==panel.request) return
@@ -179,7 +211,7 @@ C.Popup {
             }
             if (panel.calendar) {
                 panel.dueCount=result.due.length
-                panel.updateTimer(result.items.find(i=>i.timerSeconds)?.at)
+                panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now())
                 if (op==="timer") panel.notice="Timer started. Keep Home open for the alert."
                 if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) panel.agenda=result
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }

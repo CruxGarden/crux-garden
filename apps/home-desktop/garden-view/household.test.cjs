@@ -797,6 +797,7 @@ test('Gyro uses one saved countdown and never turns a compound request into a ti
   assert.deepEqual(await web('agenda', { op: 'tick' }), {
     count: 0,
     timerAt: timer.at,
+    timers: [{ id: timer.id, at: timer.at, due: false }],
   });
   const cancelled = await web('agenda', {
     op: 'cancel',
@@ -808,4 +809,53 @@ test('Gyro uses one saved countdown and never turns a compound request into a ti
   assert.deepEqual(await native('agenda', command), cancelled);
   for (const seconds of [0, 1.5, -1, 86401, '50'])
     assert.ok((await native('agenda', { ...command, seconds })).error);
+});
+
+test('a phone can start and stop timers only while Calendar is shared', async (t) => {
+  const { web, native } = await fixture(t);
+  const { call, token } = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  const share = (enabled) =>
+    web('devices', { op: 'calendar', id: phone.id, enabled });
+  const post = (body) => call('/api/agenda', token, body);
+  const hour = { op: 'timer', seconds: 3600, nonce: '921-1' };
+  const denied = { status: 403, body: '' };
+  assert.deepEqual(await post(hour), denied);
+  await share(true);
+  assert.equal((await post({ ...hour, seconds: 0 })).status, 400);
+  assert.equal((await post({ ...hour, nonce: '' })).status, 400);
+  const first = await post(hour);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await post(hour), first);
+  const [timer] = JSON.parse(first.body).items;
+  const short = await native('agenda', {
+    op: 'timer',
+    seconds: 300,
+    nonce: '921-2',
+  });
+  const tick = () => native('agenda', { op: 'tick' });
+  assert.equal(short.items.length, 2);
+  assert.deepEqual(
+    (await tick()).timers,
+    short.items.map(({ id, at, due }) => ({ id, at, due })),
+  );
+  const stop = {
+    op: 'cancel',
+    id: timer.id,
+    occurrence: timer.occurrence,
+    revision: timer.revision,
+  };
+  assert.equal(
+    (await post({ ...stop, occurrence: timer.occurrence + 100 })).status,
+    400,
+  );
+  await share(false);
+  assert.deepEqual(await post(stop), denied);
+  assert.deepEqual(await post({ ...hour, nonce: '921-3' }), denied);
+  assert.equal((await tick()).timers.length, 2);
+  await share(true);
+  assert.equal((await post(stop)).status, 200);
+  assert.equal((await tick()).timers.length, 1);
+  assert.equal((await tick()).timerAt, short.items[0].at);
+  assert.deepEqual(await call('/api/lights', token, status), denied);
 });
