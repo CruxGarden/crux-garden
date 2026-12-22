@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Jellyfin subtitles.** Desktop [Copy for Jellyfin](apps/home-desktop/README.md#games-and-local-libraries) includes SRT and WebVTT tracks only when selected with the matching video. A local server recognized both languages and kept different playback positions for two test profiles. Before this change, the browser fix on 71e7ec3 passed [all desktop packages](https://github.com/CruxGarden/crux-garden/actions/runs/51007943080) and [both OS images and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51007943028). Team downloads remain unchanged.
+
 **December 22 · Installer and browser checks.** A three-file synthetic GOG backup with a part larger than 4 GiB survived source removal and restart. All restored hashes matched. [Desktop CI on 726f754](https://github.com/CruxGarden/crux-garden/actions/runs/50998405435) timed out clicking New Crux before packaging. The [reconnection test](tools/home-runtime/browser.test.cjs) now uses the existing reduced pixel density for browser interaction checks. All eight browser tests passed locally. No production rendering or release changes.
 
 **December 22 · TV controllers.** On `codex/home-library-integrations`, the [controller reader](apps/home-desktop/navigation/LinuxGamepad.h) handles a left stick as well as the D-pad. The OS build now checks Games, return to Home and a GOG backup with simulated input. The earlier edition picker commit 995e604 passed [all four desktop packaging targets](https://github.com/CruxGarden/crux-garden/actions/runs/50988029039) and [both OS installer builds and the ARM disk check](https://github.com/CruxGarden/crux-garden/actions/runs/50988029228). Team downloads remain unchanged.
@@ -1403,7 +1405,7 @@ Prove the controller can switch from the game back to Home and let the player re
 
 ### Share Garden media with Jellyfin
 
-**December 22 trial.** [Copy for Jellyfin](apps/home-desktop/garden-view/JellyfinExport.qml) exports a one-time selection of desktop audio and video files. A local Jellyfin server scanned and streamed two test originals. Ongoing sharing below remains proposed.
+**December 22 trial.** [Copy for Jellyfin](apps/home-desktop/garden-view/JellyfinExport.qml) exports a one-time selection of desktop audio and video files. A local Jellyfin server scanned and streamed two test originals. [Subtitle pairing](apps/home-desktop/garden-view/jellyfin-export.cjs) checks the selected video, same folder, unambiguous name, size, UTF-8 and a timed cue before publishing the copy. A separate test verified subtitle delivery, byte-range seeking and independent server resume positions. Full-screen remote testing, playback in Home with external subtitles and ongoing sharing remain open.
 
 **Next.** Let the owner select a folder or a [named collection](docs/adr/0108-atlas-collections.md) such as Family movies. Show exactly which Jellyfin library and audience will receive it. Keep sharing opt-in and separate from launching an app or giving Gyro search access. Do not infer consent from media type, a tag or a filename. A share of a growing set must clearly include future additions.
 

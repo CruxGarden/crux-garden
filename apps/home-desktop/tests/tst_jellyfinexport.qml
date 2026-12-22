@@ -14,7 +14,10 @@ Item {
     property var theme:({ink:finishColors.nightSelectedInk, secondary:finishColors.nightAccent,
         panel:finishColors.panel, type:Palette.daylight, family:"Helvetica", radius:24})
     property var rows:[{id:"music",title:"song.mp3",file:"original"},
-        {id:"clip",title:"movie.mp4",file:"original"},{id:"other",title:"song.txt",file:"original"}]
+        {id:"clip",title:"movie.mp4",file:"original"},{id:"other",title:"song.txt",file:"original"},
+        {id:"captions",title:"Movie.eng.sdh.srt",file:"original"},
+        {id:"unrelated",title:"other.vtt",file:"original"},
+        {id:"elsewhere",title:"movie.vtt",file:"original",parent:1}]
     property string revision:"one"
     property bool busy:false
     property bool offline:false
@@ -47,6 +50,17 @@ Item {
             root.revision="two"
             verify(!confirm.visible)
             compare(root.sent,null)
+        }
+        function test_selectedTracks() {
+            verify(!panel.eligible([3]))
+            verify(!panel.eligible([0,3]))
+            verify(!panel.eligible([1,4]))
+            verify(!panel.eligible([1,5]))
+            panel.review([3,1])
+            tryCompare(panel,"opened",true)
+            panel.folder="file:///example"
+            findChild(panel.contentItem,"confirmMediaCopy").click()
+            compare(root.sent.ids,["captions","clip"])
         }
         function test_selection() {
             panel.review([0,1])

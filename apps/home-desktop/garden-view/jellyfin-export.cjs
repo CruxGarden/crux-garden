@@ -46,6 +46,61 @@ function verifyMedia(file, title, size) {
   }
 }
 
+// Only attach explicitly selected tracks from the same Atlas folder. Derive
+// the exported name from the actual sanitized (possibly numbered) video.
+function pairTracks(items) {
+  const videos = items.filter((i) => i.kind === 'video');
+  const stem = (name) => name.slice(0, -extname(name).length);
+  const key = (name) => name.normalize('NFC').toLowerCase();
+  for (const track of items.filter((i) => i.kind === 'subtitle')) {
+    const name = key(track.title);
+    const matches = videos.filter((video) => {
+      const base = key(stem(video.title));
+      return (
+        video.parent &&
+        video.parent === track.parent &&
+        name.startsWith(base) &&
+        /^(?:\.[a-z]{2,3})?(?:\.(?:forced|sdh))?\.(srt|vtt)$/.test(
+          name.slice(base.length),
+        )
+      );
+    });
+    ensure(matches.length === 1);
+    const [video] = matches;
+    const suffix = name.slice(key(stem(video.title)).length);
+    const target = stem(video.parts[1]) + suffix;
+    // Jellyfin can also recognize a shorter prefix as the track's video.
+    ensure(
+      !videos.some(
+        (v) =>
+          v !== video && key(target).startsWith(key(stem(v.parts[1])) + '.'),
+      ),
+    );
+    track.parts = ['Videos', target];
+  }
+}
+
+function verifyTrack(file, title, size) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const data = Buffer.alloc(size);
+    ensure(fs.readSync(fd, data) === size);
+    const text = new TextDecoder('utf-8', { fatal: true })
+      .decode(data)
+      .replace(/\r\n?/g, '\n');
+    ensure(!/[\x00-\x08\x0b-\x1f\x7f]/.test(text));
+    const time =
+      extname(title).toLowerCase() === '.vtt'
+        ? /^(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3} +--> +(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3}(?: [^\n]*)?\n[^\n]*\S/m
+        : /^\d+ *\n\d{2,}:[0-5]\d:[0-5]\d,\d{3} +--> +\d{2,}:[0-5]\d:[0-5]\d,\d{3} *\n[^\n]*\S/m;
+    if (extname(title).toLowerCase() === '.vtt')
+      ensure(/^WEBVTT(?:[ \t]|\n)/.test(text));
+    ensure(time.test(text));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function exportMedia({
   dir,
   db,
@@ -75,13 +130,19 @@ async function exportMedia({
   for (const id of ids) {
     ensure(await visible(id));
     const row = await db.get(
-      'SELECT title,meta FROM cruxes WHERE id=? AND deleted IS NULL AND author_id=? AND home_id=?',
+      `SELECT c.title,c.meta,a.parent FROM cruxes c JOIN atlas_nodes a ON a.id=c.id
+       WHERE c.id=? AND c.deleted IS NULL AND c.author_id=? AND c.home_id=?`,
       [id, scope.authorId, scope.homeId],
     );
     const info = JSON.parse(row?.meta || '{}').files;
     ensure(info?.file === 'original' && info.size >= 12);
-    const kind = mediaKind(row.title);
-    ensure(kind === 'audio' || kind === 'video');
+    const track = /\.(srt|vtt)$/i.test(row.title);
+    const kind = track ? 'subtitle' : mediaKind(row.title);
+    ensure(
+      track
+        ? info.size <= 4 * 1024 * 1024
+        : kind === 'audio' || kind === 'video',
+    );
     const head = await db.fileContentHead(id);
     const { entry } = await db.lookupFileContent(
       { cruxId: id, path: 'original', expected: head },
@@ -94,10 +155,15 @@ async function exportMedia({
       id,
       head,
       entry,
-      parts: [folder, filename(row.title, names)],
-      verify: (file) => verifyMedia(file, row.title, entry.size),
+      kind,
+      title: row.title,
+      parent: row.parent,
+      parts: track ? null : [folder, filename(row.title, names)],
+      verify: (file) =>
+        (track ? verifyTrack : verifyMedia)(file, row.title, entry.size),
     });
   }
+  pairTracks(items);
   async function check() {
     for (const { id, head } of items) {
       if (!(await visible(id))) return false;

@@ -19,10 +19,18 @@ C.Popup {
     readonly property bool stale:owner.externalChange || version!==owner.revision || owner.offline
     readonly property bool done:!!receipt || !!problem || stale
     function eligible(indexes) {
-        return indexes.length>0 && indexes.length<=128 && indexes.every(i=>{
+        if (!indexes.length || indexes.length>128) return false
+        const videos=indexes.map(i=>owner.rows[i]).filter(r=>r && /\.(mp4|mov|webm|mkv)$/i.test(r.title))
+        return indexes.every(i=>{
             const r=owner.rows[i]
-            return r?.file==="original" && !r.trashed && r.modifiable!==false &&
-                /\.(mp3|aac|m4a|wav|flac|opus|ogg|oga|mp4|mov|webm|mkv)$/i.test(r.title)
+            if (r?.file!=="original" || r.trashed || r.modifiable===false) return false
+            if (/\.(mp3|aac|m4a|wav|flac|opus|ogg|oga|mp4|mov|webm|mkv)$/i.test(r.title)) return true
+            const name=r.title.normalize().toLowerCase()
+            return videos.filter(v=>{
+                const base=v.title.slice(0,v.title.lastIndexOf(".")).normalize().toLowerCase()
+                return v.parent===r.parent && name.startsWith(base) &&
+                    /^(?:\.[a-z]{2,3})?(?:\.(?:forced|sdh))?\.(srt|vtt)$/.test(name.slice(base.length))
+            }).length===1
         })
     }
     function review(indexes) {
