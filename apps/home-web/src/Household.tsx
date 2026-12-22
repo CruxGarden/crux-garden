@@ -17,7 +17,7 @@ type Entry = {
   state?: string;
 };
 type Agenda = { items: Entry[]; due: Entry[]; history: Entry[] };
-type Lamp = { id: string; name: string; state: string; failed: boolean };
+export type Lamp = { id: string; name: string; state: string; failed: boolean };
 export type Thermostat = Lamp & {
   current: number | null;
   target: number | null;
@@ -598,18 +598,24 @@ export function Household({ token }: { token: string }) {
                 </button>
               </div>
               {notice && !notice.id && <p role="status">{notice.text}</p>}
+              {visible &&
+                !pending &&
+                (thermostats.length > 0 || lights.lights.length > 0) && (
+                  <GyroRequest
+                    devices={thermostats}
+                    lamps={lights.lights}
+                    label={label}
+                    switchLamp={(id, on) =>
+                      void run('lights', { op: 'setLight', id, on })
+                    }
+                    set={(id, target) =>
+                      void run('lights', { op: 'temperature', id, target })
+                    }
+                  />
+                )}
               {thermostats.length > 0 && (
                 <>
                   <h3>Thermostats</h3>
-                  {visible && !pending && (
-                    <GyroRequest
-                      devices={thermostats}
-                      label={label}
-                      set={(id, target) =>
-                        void run('lights', { op: 'temperature', id, target })
-                      }
-                    />
-                  )}
                   {thermostats.map((device) => (
                     <ThermostatControl
                       key={device.id + '-' + device.target + '-' + device.unit}

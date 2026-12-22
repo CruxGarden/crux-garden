@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  lightRequest,
+  resolveLight,
   temperature,
   timerRequest,
 } from '../../home-desktop/garden-view/GyroRequests.js';
-import type { Thermostat } from './Household';
+import type { Lamp, Thermostat } from './Household';
 
 // Only use browsers that explicitly support on-device recognition. Never
 // request a download, fall back to a cloud recognizer or start on page load.
@@ -85,7 +87,9 @@ type LocalRequest =
   | { startTimer: (seconds: number) => void }
   | {
       devices: Thermostat[];
-      label: (device: Thermostat) => string;
+      lamps: Lamp[];
+      switchLamp: (id: string, on: boolean) => void;
+      label: (device: Lamp) => string;
       set: (id: string, target: number) => void;
     };
 
@@ -116,6 +120,11 @@ export function GyroRequest(props: LocalRequest) {
     };
   }, []);
   const timer = review && timerMode ? timerRequest(text) : null;
+  const light = review && !timerMode ? lightRequest(text) : null;
+  const lamp =
+    !timerMode && light && 'on' in light
+      ? resolveLight(light, props.lamps)
+      : null;
   const parsed = review && !timerMode ? temperature(text) : null;
   const request = parsed && 'target' in parsed ? parsed : null;
   const choices =
@@ -149,14 +158,21 @@ export function GyroRequest(props: LocalRequest) {
       }}
     >
       <summary>
-        {timerMode
-          ? 'Ask Gyro to set a timer'
-          : 'Ask Gyro to set the temperature'}
+        {timerMode ? 'Ask Gyro to set a timer' : 'Ask Gyro about Smart Home'}
       </summary>
       <p>
         {timerMode
           ? 'Try “Gyro, set a one-hour timer”. Keep Home open for the alert.'
-          : 'Try “Gyro, set the temperature to 70 degrees”. You’ll confirm the thermostat and unit.'}{' '}
+          : [
+              props.lamps.length
+                ? 'Try “Turn on the Study light”. Use the name of one light below.'
+                : '',
+              props.devices.length
+                ? 'For a thermostat, try “Set the temperature to 70 degrees”.'
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}{' '}
         Speech uses on-device English recognition.
       </p>
       <form
@@ -166,7 +182,7 @@ export function GyroRequest(props: LocalRequest) {
         }}
       >
         <label>
-          {timerMode ? 'Timer request' : 'Temperature request'}
+          {timerMode ? 'Timer request' : 'Smart Home request'}
           <input
             required
             maxLength={240}
@@ -220,8 +236,28 @@ export function GyroRequest(props: LocalRequest) {
           ) : (
             <p>Choose one duration from one second to 24 hours.</p>
           )
+        ) : light ? (
+          lamp && 'on' in light ? (
+            <div className="actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  reset();
+                  props.switchLamp(lamp.id, light.on);
+                }}
+              >
+                Turn {light.on ? 'on' : 'off'} {props.label(lamp)}
+              </button>
+              <button type="button" onClick={reset}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <p>Name one available light and say on or off.</p>
+          )
         ) : !request ? (
-          <p>Use one temperature and one thermostat per request.</p>
+          <p>Ask for one light or one thermostat at a time.</p>
         ) : choices.length === 0 ? (
           <p>Check the thermostat name, unit and available targets below.</p>
         ) : (

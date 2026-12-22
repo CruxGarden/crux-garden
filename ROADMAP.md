@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Individual lights.** [Ask Gyro](apps/home-desktop/README.md#smart-home) can review “Turn on the Study light” on Qt, web and paired phones. One named light, one action, then confirmation and a fresh reading. Files access grants no appliance control. Test microphone input and the actual switches on hardware before release.
+
 **December 22 · Ask Gyro on a paired phone.** In [Calendar](apps/home-desktop/README.md#gyro-timers-and-voice) ask for a one-hour timer. In [Smart Home](apps/home-desktop/README.md#smart-home) ask to set the temperature to 70 degrees. Review and confirm each request. On-device English speech is optional. Home checks the [separate permissions](docs/adr/0106-home-pairing.md#phone-requests-through-gyro) for each view. Validate on real phones, a physical thermostat and the TV remote before release.
 
 **December 22 · Shared timers and phone access.** [Timers](apps/home-desktop/README.md#gyro-timers-and-voice) can start from Gyro on Qt and web, or from the Calendar controls on a paired phone. The desktop, TV and browser can chime when Home confirms delivery. The browser requires an explicit sound choice. Phone alerts are visual within Calendar. [Paired checks](tools/parity/README.md#connected-native-checks) now cover stopping a one-hour timer, dismissing a short one, retrying only a failed lamp and losing appliance access while keeping Files. Background alarms and physical-device checks remain open.

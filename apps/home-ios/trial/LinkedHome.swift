@@ -814,7 +814,7 @@ struct LinkedHome: View {
               do { return try await link.call("/api/lights", body: packet) }
               catch LinkError.access { return nil }
             } review: { text, revision in
-              let packet = ["op": "reviewTemperature", "text": text, "revision": revision]
+              let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
               do { return try await link.call("/api/lights", body: packet) }
               catch LinkError.access { return nil }
             }

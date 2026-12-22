@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as C
+import "GyroRequests.js" as GyroRequests
 
 // Only the local Home owner resolves devices, schedules and permissions.
 // A Gyro command opens a review. Only the Set control can change a target.
@@ -20,6 +21,11 @@ C.Popup {
     property var devices: ({})
     property var selected: []
     property var proposal: null
+    property var lightReview: null
+    readonly property var reviewedLamp: lightReview && devices.connected ?
+        GyroRequests.resolveLight(lightReview,lamps) : null
+    readonly property bool linked:host.linked
+    onLinkedChanged:if (!linked && lightReview) close()
     property string notice: ""
     property string request: ""
     property string action: ""
@@ -84,13 +90,22 @@ C.Popup {
         if (busy || visible) return
         present("calendar",{op:"timer",seconds,nonce:Date.now()+"-"+(serial+1)})
     }
-    function present(role,initial) {
+    function present(role,initial,light) {
         if (visible) return
         calendar=role==="calendar"
         history=false; adding=false; proposal=null
+        lightReview=light || null
         selected=[]; notice=""; devices={}; agenda={}
         open()
         send(initial || {op:calendar?"list":"status"})
+    }
+    function reviewLight(request) {
+        if (!linked || busy || visible) return
+        present("smartHome",null,request)
+    }
+    function confirmLight() {
+        if (!opened || !linked || busy || !reviewedLamp) return
+        send({op:"setLight",id:reviewedLamp.id,on:lightReview.on})
     }
     function review(target,unit,name) {
         present("smartHome")
@@ -108,11 +123,14 @@ C.Popup {
     }
     function send(value) {
         if (busy) return
+        // A review belongs to one owner inventory. Discard it before a
+        // change or refresh, including a failed or interrupted operation.
+        if (value.op!=="status") lightReview=null
         pollId=""
         notice=""; action=value.op
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
-            request=""; notice="Reconnect to Home and try again."
+            request=""; lightReview=null; notice="Reconnect to Home and try again."
         } else deadline.restart()
     }
     function handle(item,op) {
@@ -187,7 +205,7 @@ C.Popup {
     Timer { interval:15000; repeat:true; triggeredOnStart:true; running:panel.host.linked; onTriggered:panel.refreshDue() }
     Timer {
         id:deadline; interval:22000
-        onTriggered:{ panel.request=""; panel.refreshBeforeRetry(); panel.notice="No reply. Refresh before trying again." }
+        onTriggered:{ panel.request=""; panel.lightReview=null; panel.refreshBeforeRetry(); panel.notice="No reply. Refresh before trying again." }
     }
     Connections {
         target:panel.session
@@ -205,6 +223,7 @@ C.Popup {
             const op=panel.action
             panel.request=""
             if (result.error || result.status==="error") {
+                panel.lightReview=null
                 panel.notice=result.error || "Unable to update. Refresh and try again."
                 if (op==="edit") panel.refreshBeforeRetry()
                 return
@@ -217,6 +236,10 @@ C.Popup {
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
             } else {
                 panel.devices=result
+                if (panel.lightReview && !result.connected) {
+                    panel.lightReview=null
+                    panel.notice="Connect Home Assistant, then ask Gyro again."
+                }
                 panel.selected=panel.selected.filter(id=>panel.lamps.some(l=>l.id===id))
                 if (op==="temperature" || op==="setLight") {
                     panel.notice=result.applied===1?"Change verified.":"Change not verified. Check the device."
@@ -233,6 +256,7 @@ C.Popup {
     padding:20*u
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
+    onAboutToHide:lightReview=null
     onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
@@ -291,7 +315,7 @@ C.Popup {
         Item {
             id:heading; width:parent.width; height:back.height
             Copy { text:panel.editing?"Edit "+panel.editing.kind:panel.calendar?"Calendar":"Smart Home"; font.pixelSize:panel.host.sky.topicTitle*panel.u; anchors.verticalCenter:parent.verticalCenter }
-            Action { id:back; objectName:"householdBack"; anchors.right:parent.right; text:panel.editing?(panel.needsRefresh?"Refresh":"Cancel edits"):"Back"; enabled:!panel.editing||!panel.busy; onClicked:panel.leave() }
+            Action { id:back; objectName:"householdBack"; anchors.right:parent.right; text:panel.lightReview?"Cancel":panel.editing?(panel.needsRefresh?"Refresh":"Cancel edits"):"Back"; enabled:!panel.editing||!panel.busy; onClicked:panel.leave() }
         }
         Hint { id:message; width:parent.width; visible:!!text; text:panel.busy && panel.action!=="list"?"Checking…":panel.notice }
         Flickable {
@@ -357,7 +381,7 @@ C.Popup {
                     }
                 }
                 Column {
-                    visible:!panel.calendar && !panel.devices.connected
+                    visible:!panel.calendar && !panel.devices.connected && !panel.busy
                     width:parent.width; spacing:10*panel.u
                     Copy { text:"Connect Home Assistant" }
                     Hint { width:parent.width; text:"Use a trusted local network. HTTP sends the token unencrypted. Home keeps it in memory until you disconnect or quit." }
@@ -369,19 +393,40 @@ C.Popup {
                         secret.clear()
                     } }
                 }
+                Column {
+                    width:parent.width; spacing:8*panel.u
+                    visible:!!panel.lightReview && !!panel.devices.connected
+                    Copy {
+                        width:parent.width
+                        text:panel.reviewedLamp ? "Gyro · "+panel.reviewedLamp.name :
+                            "I couldn’t identify one available light. Check the name in Smart Home."
+                    }
+                    Hint {
+                        width:parent.width; visible:!!panel.reviewedLamp
+                        text:panel.reviewedLamp ? panel.reviewedLamp.id+" · Last seen "+panel.reviewedLamp.state : ""
+                    }
+                    Action {
+                        objectName:"confirmLight"
+                        width:parent.width
+                        visible:!!panel.reviewedLamp
+                        enabled:visible && panel.opened && panel.linked && !panel.busy
+                        text:panel.reviewedLamp ? (panel.lightReview.on?"Turn on ":"Turn off ")+panel.reviewedLamp.name : ""
+                        onClicked:panel.confirmLight()
+                    }
+                }
                 Strip {
                     visible:!panel.calendar && !!panel.devices.connected; width:parent.width
-                    Action { text:"Refresh"; onClicked:panel.send({op:"refresh"}) }
-                    Action { text:"Disconnect"; onClicked:panel.send({op:"disconnect"}) }
+                    Action { text:"Refresh"; objectName:"refreshDevices"; onClicked:panel.send({op:"refresh"}) }
+                    Action { text:"Disconnect"; objectName:"disconnectDevices"; onClicked:panel.send({op:"disconnect"}) }
                 }
                 Hint {
                     width:parent.width; visible:!panel.calendar && !!panel.proposal
                     text:panel.proposal ? "Gyro · "+(panel.proposal.name||"Choose a thermostat")+" · "+panel.proposal.target+
                         (panel.proposal.unit||" degrees")+" requested. Check the target and unit before selecting Set." : ""
                 }
-                Hint { visible:!panel.calendar && !!panel.devices.connected && !panel.thermostats.length; text:"No thermostats found." }
+                Hint { visible:!panel.calendar && !panel.lightReview && !!panel.devices.connected && !panel.thermostats.length; text:"No thermostats found." }
                 Repeater {
-                    model:panel.thermostats
+                    model:panel.lightReview ? [] : panel.thermostats
                     delegate:Column {
                         id:zone
                         required property var modelData
@@ -413,7 +458,7 @@ C.Popup {
                     }
                 }
                 Column {
-                    visible:!panel.calendar && !!panel.devices.connected
+                    visible:!panel.calendar && !panel.lightReview && !!panel.devices.connected
                     width:parent.width; spacing:6*panel.u
                     Copy { text:"Lights" }
                     Hint { width:parent.width; text:panel.lamps.length?
@@ -426,7 +471,7 @@ C.Popup {
                     }
                 }
                 Repeater {
-                    model:panel.lamps
+                    model:panel.lightReview ? [] : panel.lamps
                     delegate:Column {
                         id:lamp
                         required property var modelData

@@ -14,7 +14,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         checks = [item for item in feature['criteria'] if item['level'] == 'pair']
         self.assertEqual({item['test'] for item in checks},
-                         {'grant', 'scene-retry', 'timer-review', 'gyro-review'})
+                         {'grant', 'scene-retry', 'timer-review', 'gyro-review', 'light-review'})
         for check in checks:
             self.assertEqual(set(check['require']), directions)
             self.assertIn('expected', check)

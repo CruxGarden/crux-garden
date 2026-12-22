@@ -45,6 +45,7 @@ function applianceGrants({ now = Date.now } = {}) {
       permits(packet) {
         if (!grant.allowed()) return false;
         switch (packet.op) {
+          case 'reviewAppliance':
           case 'reviewTemperature':
           case 'status':
           case 'refresh':

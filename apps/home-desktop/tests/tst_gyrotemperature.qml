@@ -22,15 +22,17 @@ Item {
     property color rule:quietInk
     property bool connected:true
     property var changes:[]
+    property var lights:[]
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
-        if (!["tick","status","list"].includes(data.op)) changes.push(data)
+        if (data.op==="disconnect") connected=false
+        if (!["tick","status","list","refresh","disconnect"].includes(data.op)) changes.push(data)
         if (data.op==="timer") {
             Qt.callLater(()=>householdReply(serial,{items:[{id:"single",kind:"reminder",title:"1-hour timer",timerSeconds:data.seconds,at:Date.now()+1000*data.seconds,repeat:"none"}],due:[],history:[]}))
             return true
         }
         Qt.callLater(()=>householdReply(serial,connected ? {
-            connected:true,applied:1,failedIds:[],lights:[],
+            connected:true,applied:1,failedIds:[],lights:root.lights,
             thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
                 target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
         }:{connected:false,lights:[],thermostats:[]}))
@@ -53,12 +55,17 @@ Item {
         id:chat
         host:root
         onRequestTimer:seconds=>panel.startTimer(seconds)
+        onRequestLight:request=>panel.reviewLight(request)
         onRequestTemperature:(target,unit,name)=>panel.review(target,unit,name)
     }
     TestCase {
         name:"GyroTemperature"; when:windowShown
         function ready(){tryCompare(panel,"opened",true);tryCompare(panel,"busy",false)}
-        function cleanup(){panel.close();tryCompare(panel,"visible",false);root.changes=[];root.connected=true}
+        function cleanup(){
+            panel.close()
+            tryCompare(panel,"visible",false)
+            root.changes=[];root.lights=[];root.connected=true;root.linked=true
+        }
         function startVoice(){
             const count=microphone.starts
             microphone.requested()
@@ -109,6 +116,89 @@ Item {
             findChild(panel.contentItem,"setTemperature_climate.Hall").click()
             compare(root.changes.length,1)
             compare(root.changes[0].target,70)
+        }
+        function test_typedLight(){
+            root.lights=[{id:"light.study",name:"Study",state:"off"},{id:"light.den",name:"Den",state:"on"}]
+            verify(chat.disabledByHost)
+            verify(chat.offerLight("Gyro, turn on the Study light"))
+            ready()
+            const button=findChild(panel.contentItem,"confirmLight")
+            compare(button.text,"Turn on Study")
+            verify(button.enabled && !button.activeFocus)
+            verify(!findChild(panel.contentItem,"switch_light.den"))
+            compare(root.changes,[])
+            button.click()
+            panel.confirmLight()
+            ready()
+            compare(root.changes,[{op:"setLight",id:"light.study",on:true}])
+            compare(panel.lightReview,null)
+            verify(!button.visible)
+            compare(panel.notice,"Change verified.")
+        }
+        function test_voiceLight(){
+            root.lights=[{id:"light.desk",name:"Study lamp",state:"on"}]
+            const dialog=startVoice()
+            microphone.deliver("Gyro, turn off the Study light.","")
+            const review=findChild(dialog.contentItem,"speechReview")
+            verify(review.visible && !review.activeFocus)
+            compare(review.text,"Review light")
+            verify(!panel.visible)
+            review.click()
+            ready()
+            compare(root.changes,[])
+            const button=findChild(panel.contentItem,"confirmLight")
+            compare(button.text,"Turn off Study lamp")
+            button.click()
+            ready()
+            compare(root.changes,[{op:"setLight",id:"light.desk",on:false}])
+        }
+        function test_lightNotUnique(){
+            const lamp={id:"light.study",name:"Study",state:"off"}
+            for (const lamps of [[],[{id:"light.study",name:"Study",state:"unavailable"}],
+                                  [lamp,{id:"light.desk",name:"Study Light",state:"on"}]]) {
+                root.lights=lamps
+                verify(chat.offerLight("Turn on the Study light"))
+                ready()
+                verify(!findChild(panel.contentItem,"confirmLight").visible)
+                panel.confirmLight()
+                compare(root.changes,[])
+                panel.close()
+                tryCompare(panel,"visible",false)
+            }
+        }
+        function test_lightCleared(){
+            root.lights=[{id:"light.study",name:"Study",state:"off"}]
+            for (const action of ["householdBack","refreshDevices","disconnectDevices","unlink"]) {
+                root.connected=true
+                verify(chat.offerLight("Turn on the Study light"))
+                ready()
+                verify(findChild(panel.contentItem,"confirmLight").enabled)
+                if (action==="unlink") root.linked=false
+                else findChild(panel.contentItem,action).click()
+                tryCompare(panel,"busy",false)
+                tryCompare(panel,"lightReview",null)
+                panel.confirmLight()
+                compare(root.changes,[])
+                panel.close()
+                tryCompare(panel,"visible",false)
+            }
+        }
+        function test_lightNoConnection(){
+            root.connected=false
+            verify(chat.offerLight("Turn on the Study light"))
+            ready()
+            compare(panel.lightReview,null)
+            verify(!findChild(panel.contentItem,"confirmLight").visible)
+            compare(root.changes,[])
+        }
+        function test_lightHelp(){
+            verify(!chat.offerLight("Open Files"))
+            verify(chat.offerLight("Turn on all the lights"))
+            tryCompare(chat,"choosing",true)
+            verify(!panel.visible)
+            compare(root.changes,[])
+            keyClick(Qt.Key_Escape)
+            tryCompare(chat,"choosing",false)
         }
         function test_voiceCancel(){
             const dialog=startVoice()

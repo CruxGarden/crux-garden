@@ -31,7 +31,7 @@ Item {
     property string idleNotice:""
     onInGyroChanged:if (!inGyro) {
         wiki.close()
-        temperatureHelp.close()
+        requestHelp.close()
         voice.close()
         saved.close()
         if (settingUpLocal) sheet.close()
@@ -66,7 +66,7 @@ Item {
     readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
-    readonly property bool choosing: voice.visible || temperatureHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
+    readonly property bool choosing: voice.visible || requestHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
     readonly property bool streaming: busy && operation==="send"
     readonly property bool disabledByHost: host.args.includes("--ai-off")
     property string question: ""
@@ -1096,6 +1096,7 @@ Item {
         property bool typed:false
         property string transcript:""
         readonly property var timer:GyroRequests.timerRequest(transcript)
+        readonly property var light:GyroRequests.lightRequest(transcript)
         property string problem:""
         readonly property bool listening:!!source && source.busy
         onOpened:(typed ? voiceBack : speak).forceActiveFocus(Qt.TabFocusReason)
@@ -1112,8 +1113,10 @@ Item {
             function onCompleted(text,error) {
                 if (!voice.visible || !voice.source) return
                 voice.transcript=text
-                const proposal=GyroRequests.timerRequest(text) || GyroRequests.temperature(text)
-                voice.problem=error || (!proposal || proposal.invalid ? "Try “Set a one-hour timer” or “Set the temperature to 70 degrees”." : "")
+                const proposal=voice.timer || voice.light || GyroRequests.temperature(text)
+                voice.problem=error || (!proposal || proposal.invalid ? voice.light ?
+                    "Name one light. Try “Turn on the Study light”." :
+                    "Try “Set a one-hour timer” or “Set the temperature to 70 degrees”." : "")
                 // Keep focus away from confirmation. A repeated remote key must never set a target.
                 voiceBack.forceActiveFocus(Qt.TabFocusReason)
             }
@@ -1124,7 +1127,9 @@ Item {
             Note {
                 text:voice.listening ? voice.source.status :
                     voice.transcript ? "“"+voice.transcript+"”" :
-                    "Ask for a timer or temperature in English. Speech stays on this device. Review the result before starting a timer or changing a thermostat."
+                    "Ask for a timer, a temperature or one light in English. Try “Turn on the Study light”. "+
+                    (Qt.platform.os==="linux" ? "Type unusual names. " : "")+
+                    "Speech stays on this device. Review before confirming."
                 maximumLineCount:5; elide:Text.ElideRight
             }
             Note { visible:!!voice.problem; text:voice.problem }
@@ -1146,14 +1151,14 @@ Item {
                 KeyNavigation.down:voiceBack
                 KeyNavigation.up:speak.visible ? speak : voiceBack
                 visible:!voice.listening && !!voice.transcript && !voice.problem
-                text:voice.timer && !voice.timer.invalid ? "Start timer · "+voice.timer.label : "Review temperature"
+                text:voice.timer && !voice.timer.invalid ? "Start timer · "+voice.timer.label : voice.light ? "Review light" : "Review temperature"
                 Keys.onBackPressed:voice.close()
                 onClicked:{
                     const text=voice.transcript
                     const timer=voice.timer
                     voice.close()
                     if (timer && !timer.invalid) chat.requestTimer(timer.seconds)
-                    else chat.offerTemperature(text)
+                    else if (!chat.offerLight(text)) chat.offerTemperature(text)
                 }
             }
             Choice {
@@ -1165,16 +1170,26 @@ Item {
             }
         }
     }
+    signal requestLight(var request)
+    function offerLight(line) {
+        const request=GyroRequests.lightRequest(line)
+        if (!request) return false
+        if (request.invalid) requestHelp.show("Name one light. Try “Turn on the Study light”. You’ll review the change first.")
+        else requestLight(request)
+        return true
+    }
     signal requestTemperature(real target, string unit, string name)
     function offerTemperature(line) {
         const request=GyroRequests.temperature(line)
         if (!request) return false
-        if (request.invalid) temperatureHelp.open()
+        if (request.invalid) requestHelp.show("Try “Set the temperature to 70 degrees” or “Set the bedroom thermostat to 21°C”. You’ll review the change first.")
         else requestTemperature(request.target,request.unit,request.name)
         return true
     }
     C.Popup {
-        id:temperatureHelp; objectName:"gyroTemperatureHelp"
+        id:requestHelp; objectName:"gyroTemperatureHelp"
+        property string message:""
+        function show(text) { message=text; open() }
         parent:chat.parent
         width:Math.min(parent.width-24,440)
         x:(parent.width-width)/2; y:(parent.height-height)/2
@@ -1182,15 +1197,15 @@ Item {
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
-        onOpened:temperatureBack.forceActiveFocus(Qt.TabFocusReason)
+        onOpened:requestBack.forceActiveFocus(Qt.TabFocusReason)
         contentItem:Column {
             spacing:16
-            Note { text:"Try “Set the temperature to 70 degrees” or “Set the bedroom thermostat to 21°C”. You’ll review the change first." }
+            Note { text:requestHelp.message }
             Choice {
-                id:temperatureBack
+                id:requestBack
                 width:parent.width; text:"Back to Gyro"
-                Keys.onBackPressed:temperatureHelp.close()
-                onClicked:temperatureHelp.close()
+                Keys.onBackPressed:requestHelp.close()
+                onClicked:requestHelp.close()
             }
         }
     }

@@ -236,7 +236,7 @@ if(APPLE)
     string(REPLACE "</dict>" "<key>NSMicrophoneUsageDescription</key>
     <string>Listen to a short request when you choose Speak in Gyro.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Recognize a timer or thermostat request on this Mac for your review.</string>
+    <string>Recognize a timer, light or thermostat request on this Mac for your review.</string>
     </dict>" homeInfo "${homeInfo}")
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/HomeInfo.plist.in" "${homeInfo}")
     set_property(TARGET crux-home PROPERTY MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/HomeInfo.plist.in")

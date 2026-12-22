@@ -1055,3 +1055,76 @@ test('nearby timers survive concurrent phone, browser and desktop checks and a r
   );
   assert.deepEqual(await native('agenda', list), after);
 });
+
+test('Gyro light reviews are scoped, revocable, read-only and tied to the named lamp', async (t) => {
+  const { rows, share, call, ok, second, writes } = await sharedHome(t);
+  const id = 'light.study';
+  const ask = (text, revision) => ({ op: 'reviewAppliance', text, revision });
+  const words = 'Gyro, turn on the Study light';
+  const denied = { status: 403, body: '' };
+  assert.deepEqual(await call(ask(words, 'unknown')), denied);
+  await share([id, 'climate.hall']);
+  const { revision } = await ok();
+  const review = ask(words, revision);
+  assert.deepEqual(await call(review, second), denied);
+  const hidden = await call(ask('Turn on the Nursery light', revision));
+  assert.equal(hidden.status, 400);
+  assert.deepEqual(
+    hidden,
+    await call(ask('Turn on the Garage light', revision)),
+  );
+  assert.doesNotMatch(hidden.body, /Nursery|private/);
+  for (const text of [
+    null,
+    'Open Files',
+    'Turn on all lights',
+    'Turn on Study light then turn off Table lamp',
+  ]) {
+    assert.equal((await call(ask(text, revision))).status, 400);
+  }
+  assert.deepEqual(
+    await ok(ask('Set the temperature to 70 degrees', revision)),
+    {
+      kind: 'temperature',
+      id: 'climate.hall',
+      unit: '°F',
+      target: 70,
+      revision,
+    },
+  );
+  const expected = { kind: 'light', id, on: true, revision };
+  assert.deepEqual(await ok(review), expected);
+  assert.deepEqual(writes, []);
+  const confirm = { op: 'setLight', id, on: true, revision };
+  await share([]);
+  assert.deepEqual(await call(review), denied);
+  assert.deepEqual(await call(confirm), denied);
+  await share([id]);
+  assert.equal((await call(review)).status, 400);
+  assert.equal((await call(confirm)).status, 400);
+  const fresh = (await ok()).revision;
+  assert.deepEqual(await ok(ask(words, fresh)), {
+    ...expected,
+    revision: fresh,
+  });
+  // External rename after review, before the service's fresh observation.
+  rows[0].attributes.friendly_name = 'Porch';
+  assert.equal((await call({ ...confirm, revision: fresh })).status, 400);
+  assert.deepEqual(writes, []);
+  const changed = (await ok({ op: 'refresh' })).revision;
+  assert.equal((await call(ask(words, changed))).status, 400);
+  const porch = await ok(ask('Turn on the Porch lamp', changed));
+  assert.equal(porch.id, id);
+  assert.equal((await ok({ ...confirm, revision: porch.revision })).applied, 1);
+  assert.deepEqual(writes, [{ entity_id: id }]);
+  const off = await ok(
+    ask('Switch the Porch light off', (await ok()).revision),
+  );
+  assert.equal(off.on, false);
+  assert.equal(
+    (await ok({ ...confirm, on: off.on, revision: off.revision })).lights[0]
+      .state,
+    'off',
+  );
+  assert.equal(writes.length, 2);
+});

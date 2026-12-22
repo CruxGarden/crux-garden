@@ -23,7 +23,7 @@ const QString unclear = QStringLiteral("I couldn’t hear a request. Try again o
 const QString unavailable = QStringLiteral("Local speech recognition is unavailable. Type your request instead.");
 
 // PocketSphinx's general language model easily confuses spoken numbers. Limit
-// this turn to the local temperature or timer review. Never interpolate user data into
+// this turn to a local timer, thermostat or single light review. Never interpolate user data into
 // the grammar, shell arguments or filesystem. Audio travels only over stdin.
 constexpr char grammar[] = R"(#JSGF V1.0;
 grammar home;
@@ -36,7 +36,9 @@ grammar home;
 <timer> = (set | start) [a] (<duration> timer | timer for <duration>);
 <heat> = (set | change | adjust) [the | my] [<room>]
                    (temperature | thermostat) to <target> [degree | degrees] [fahrenheit | celsius];
-public <request> = [gyro] [please] (<heat> | <timer>);
+<lamp> = [the] (<room> | study | desk | porch | den | bathroom | garage | dining room) (light | lamp);
+<switch> = (turn | switch) ((on | off) <lamp> | <lamp> (on | off));
+public <request> = [gyro] [please] (<heat> | <timer> | <switch>);
 )";
 
 constexpr int sampleRate = 16000;
@@ -98,7 +100,7 @@ QString transcript(const QByteArray &output) {
     const auto confidence = result.value("p").toDouble(-1);
     const auto duration = result.value("d").toDouble(-1);
     static const QRegularExpression command(QStringLiteral(
-        R"(\A(?:gyro )?(?:please )?(?:(?:set|start) (?:[a-z]+ ){0,5}(?:timer|seconds?|minutes?|hours?)|(?:set|change|adjust) (?:[a-z]+ ){0,3}(?:temperature|thermostat) to [a-z]+(?: [a-z]+){0,3})\z)"));
+        R"(\A(?:gyro )?(?:please )?(?:(?:turn|switch) (?:(?:on|off) (?:[a-z]+ ){1,3}(?:light|lamp)|(?:[a-z]+ ){1,3}(?:light|lamp) (?:on|off))|(?:set|start) (?:[a-z]+ ){0,5}(?:timer|seconds?|minutes?|hours?)|(?:set|change|adjust) (?:[a-z]+ ){0,3}(?:temperature|thermostat) to [a-z]+(?: [a-z]+){0,3})\z)"));
     if (confidence < 0 || confidence > 1 || duration < .3 || duration > maxSeconds + .1 ||
         text.size() > 240 || !command.match(text).hasMatch()) return {};
     return text;

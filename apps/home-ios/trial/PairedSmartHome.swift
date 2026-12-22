@@ -36,6 +36,21 @@ struct SharedDevices: Decodable {
   let failedIds: [String]
   let applied: Int
   var expiry: Date { Date(timeIntervalSince1970: Double(until) / 1000) }
+
+  var canAsk: Bool {
+    lights.contains(where: { $0.available }) || thermostats.contains(where: { $0.adjustable })
+  }
+
+  var example: String {
+    if let lamp = lights.first(where: { $0.available }) {
+      let name = lamp.name.trimmingCharacters(in: .whitespacesAndNewlines)
+      let suffix = name.lowercased().split(whereSeparator: { $0.isWhitespace }).last
+      let light = suffix == "light" || suffix == "lamp" ? name : name + " light"
+      return "Turn " + (lamp.state == "on" ? "off" : "on") + " the " + light + "."
+    }
+    let zone = thermostats.first(where: { $0.adjustable })
+    return "Set the temperature to " + (zone?.unit == "°C" ? "21" : "70") + " degrees."
+  }
 }
 
 // Only Home connects to Home Assistant. Every change carries the exact
@@ -74,27 +89,67 @@ private enum ApplianceChange {
   }
 }
 
-struct TemperatureReview: Decodable {
-  let id, unit, revision: String
-  let target: Double
+struct ApplianceReview: Decodable {
+  enum Kind: String, Decodable { case light, temperature }
+  let kind: Kind
+  let id, revision: String
+  let on: Bool?
+  let unit: String?
+  let target: Double?
 
-  func match(_ snapshot: SharedDevices) -> SharedDevices.Thermostat? {
-    guard snapshot.connected, snapshot.expiry > Date(), !revision.isEmpty,
-      snapshot.revision == revision,
-      let zone = snapshot.thermostats.first(where: { $0.id == id }),
-      zone.unit == unit, zone.permits(target), zone.target != nil
+  fileprivate struct Confirmation {
+    let question, current, label: String
+    let change: ApplianceChange
+  }
+
+  // Never trust a display name from a transcript or a response. A change
+  // must identify exactly one visible device with an unambiguous name.
+  private func unique<T: Identifiable>(_ rows: [T], name: KeyPath<T, String>) -> T?
+    where T.ID == String {
+    let matches = rows.filter { $0.id == id }
+    guard matches.count == 1, let row = matches.first else { return nil }
+    let normalized = { (item: T) in
+      item[keyPath: name].lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+    let label = normalized(row)
+    guard !label.isEmpty, !rows.contains(where: { $0.id != id && normalized($0) == label })
     else { return nil }
-    return zone
+    return row
+  }
+
+  fileprivate func match(_ snapshot: SharedDevices) -> Confirmation? {
+    guard snapshot.connected, snapshot.expiry > Date(), !revision.isEmpty,
+      snapshot.revision == revision, !id.isEmpty else { return nil }
+    switch kind {
+    case .light:
+      guard let on, target == nil, unit == nil,
+        let lamp = unique(snapshot.lights, name: \.name), lamp.available else { return nil }
+      let state = on ? "On" : "Off"
+      return Confirmation(
+        question: "Turn " + lamp.name + " " + state.lowercased() + "?",
+        current: "Currently " + lamp.state.capitalized,
+        label: "Confirm " + lamp.name + " " + state,
+        change: .light(lamp.id, on))
+    case .temperature:
+      guard on == nil, let target, let unit,
+        let zone = unique(snapshot.thermostats, name: \.name),
+        zone.unit == unit, zone.permits(target), zone.target != nil else { return nil }
+      return Confirmation(
+        question: "Set " + zone.name + " to " + zone.reading(target) + "?",
+        current: "Current target " + zone.reading(zone.target),
+        label: "Confirm " + zone.name + " " + zone.reading(target),
+        change: .temperature(zone.id, target, unit))
+    }
   }
 }
 
 struct PairedSmartHome: View {
   let style: LightingStyle
   let request: ([String: Any]) async throws -> SharedDevices?
-  let review: (String, String) async throws -> TemperatureReview?
+  let review: (String, String) async throws -> ApplianceReview?
   @StateObject private var speech = GyroSpeech()
   @State private var asking = false
-  @State private var proposal: TemperatureReview?
+  @State private var proposal: ApplianceReview?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var devices: SharedDevices?
@@ -195,7 +250,7 @@ struct PairedSmartHome: View {
       } catch {
         guard !Task.isCancelled else { return }
         if error is SmartHomeIssue {
-          notice = "Check the thermostat name and temperature, or refresh Smart Home."
+          notice = "Check the device name and request, or refresh Smart Home."
         } else { clear("Home is unavailable. Refresh to check your connection.") }
       }
     }
@@ -203,23 +258,24 @@ struct PairedSmartHome: View {
 
   private func gyro(_ snapshot: SharedDevices) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      if let proposal, let zone = proposal.match(snapshot) {
-        Text("Set " + zone.name + " to " + zone.reading(proposal.target) + "?").font(.headline)
-        Text("Current target " + zone.reading(zone.target))
+      if let proposal, let confirmation = proposal.match(snapshot) {
+        Text(confirmation.question).font(.headline)
+        Text(confirmation.current)
         HStack {
           Button("Confirm") {
-            guard let current = devices, proposal.match(current) != nil else {
+            guard let current = devices, let checked = proposal.match(current),
+              checked.label == confirmation.label else {
               clear("Refresh Smart Home to review the latest settings.")
               return
             }
-            send(.temperature(zone.id, proposal.target, zone.unit), revision: proposal.revision)
-          }.accessibilityLabel("Confirm " + zone.name + " " + zone.reading(proposal.target))
+            send(checked.change, revision: proposal.revision)
+          }.accessibilityLabel(confirmation.label)
           Button("Cancel") { closeRequest() }
         }
       } else {
         GyroRequestEditor(
-          style: style, speech: speech, prompt: "Temperature request",
-          example: "Set the temperature to 70 degrees.",
+          style: style, speech: speech, prompt: "Smart Home request",
+          example: snapshot.example,
           speak: {
             guard phase == .active, snapshot.expiry > Date(),
               devices?.revision == snapshot.revision else { return }
@@ -313,7 +369,7 @@ struct PairedSmartHome: View {
         Button("Done") { clear(); dismiss() }.frame(minHeight: 44)
         Spacer()
         if busy { ProgressView() }
-        if !asking, devices?.thermostats.contains(where: { $0.adjustable }) == true {
+        if !asking, devices?.canAsk == true {
           Button("Ask Gyro") { notice = ""; asking = true }
             .frame(minHeight: 44).disabled(busy)
         }

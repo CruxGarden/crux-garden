@@ -106,7 +106,7 @@ internal class SmartHomePanel(
                 refresh.isEnabled = true
                 result.onFailure {
                     if (proposal != null && (it as? HomeLink.Failure)?.status == 400) {
-                        notice.text = "No matching target. Check the name and unit, or change it manually."
+                        notice.text = "Name one shared device, or use its controls below."
                         post(poll)
                         return@runOnUiThread
                     }
@@ -147,30 +147,57 @@ internal class SmartHomePanel(
 
     private fun Double.display(): String = BigDecimal.valueOf(this).stripTrailingZeros().toPlainString()
 
-    private fun askGyro(shown: List<SharedThermostat>, reviewed: String) {
-        if (!active || busy || reviewed != revision) return
-        if (until <= System.currentTimeMillis()) return expired.run()
+    private fun askGyro(lights: List<SharedLight>, thermostats: List<SharedThermostat>, reviewed: String) {
         val allowed = {
             if (active && until <= System.currentTimeMillis()) expired.run()
             active && !busy && reviewed == revision
         }
-        gyro.show("Temperature request", "Set the temperature to 70 degrees.", allowed) { text ->
-            send(JSONObject().put("op", "reviewTemperature").put("text", text).put("revision", reviewed)) { reply ->
-                val value = (reply.opt("target") as? Number)?.toDouble() ?: Double.NaN
-                val device = reviewedThermostat(shown, reviewed, reply.opt("revision") as? String,
-                    reply.opt("id") as? String, reply.opt("unit") as? String, value)
-                if (device == null || revision != reviewed) {
+        val lamp = lights.firstOrNull { it.reviewable(lights) }
+        val thermostat = thermostats.firstOrNull { it.editable }
+        val prompt = when {
+            lamp != null && thermostat != null -> "Light or temperature request"
+            lamp != null -> "Light request"
+            else -> "Temperature request"
+        }
+        val example = if (lamp != null) {
+            val action = if (lamp.state == "on") "off" else "on"
+            val name = if (lamp.title.endsWith(" light", true) || lamp.title.endsWith(" lamp", true))
+                lamp.title else "${lamp.title} light"
+            "Turn $action the $name."
+        } else if (thermostat != null) {
+            val target = BigDecimal.valueOf(thermostat.target)
+            val step = BigDecimal.valueOf(thermostat.step)
+            val next = listOf(target + step, target - step).firstOrNull { thermostat.allows(it.toDouble()) } ?: target
+            "Set the temperature in ${thermostat.title} to ${next.toDouble().display()} degrees."
+        } else return
+        gyro.show(prompt, example, allowed) { text ->
+            send(JSONObject().put("op", "reviewAppliance").put("text", text).put("revision", reviewed)) { reply ->
+                val change = reviewedAppliance(lights, thermostats, reviewed, reply::opt)
+                if (change == null || revision != reviewed) {
                     erase("Devices changed. Refresh and review the settings again.")
                     return@send
                 }
                 notice.text = ""
-                val confirmation = AlertDialog.Builder(host).setTitle("Review temperature")
-                    .setMessage("Set ${device.title} to ${value.display()}${device.unit}?")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Set") { dialog, _ ->
-                        if (review === dialog) send(JSONObject().put("op", "temperature")
-                            .put("revision", reviewed).put("id", device.id).put("target", value))
-                    }.show()
+                val command = JSONObject().put("revision", reviewed)
+                val builder = AlertDialog.Builder(host).setNegativeButton("Cancel", null)
+                val confirm = when (change) {
+                    is ApplianceChange.Light -> {
+                        val action = if (change.on) "Turn on" else "Turn off"
+                        builder.setTitle("Review light").setMessage("$action ${change.device.title}?")
+                        command.put("op", "setLight").put("id", change.device.id).put("on", change.on)
+                        action
+                    }
+                    is ApplianceChange.Temperature -> {
+                        val device = change.device
+                        builder.setTitle("Review temperature")
+                            .setMessage("Set ${device.title} to ${change.target.display()}${device.unit}?")
+                        command.put("op", "temperature").put("id", device.id).put("target", change.target)
+                        "Set"
+                    }
+                }
+                val confirmation = builder.setPositiveButton(confirm) { dialog, _ ->
+                    if (review === dialog) send(command)
+                }.show()
                 review = confirmation
                 confirmation.setOnDismissListener { if (review === confirmation) review = null }
             }
@@ -183,10 +210,10 @@ internal class SmartHomePanel(
         val thermostats = data.devices("thermostats")
         val failed = data.getJSONArray("failedIds").length()
         val applied = data.optInt("applied")
-        val names = (lights + thermostats).groupingBy { it.optString("name") }.eachCount()
+        val names = (lights + thermostats).groupingBy { it.optString("name").trim().lowercase() }.eachCount()
         fun name(row: JSONObject): String {
-            val value = row.optString("name")
-            return if (value.isBlank() || names[value] != 1) row.optString("id") else value
+            val value = row.optString("name").trim()
+            return if (value.isBlank() || names[value.lowercase()] != 1) row.optString("id") else value
         }
         val id = input.optString("id")
         val op = input.getString("op")
@@ -225,8 +252,9 @@ internal class SmartHomePanel(
                 it.optDouble("min"), it.optDouble("max"), it.optDouble("step"), it.optDouble("target"),
                 it.optBoolean("adjustable"))
         }
-        if (shown.any { it.editable }) {
-            rows.addView(control("Ask Gyro") { askGyro(shown, reviewed) },
+        val lamps = lights.map { SharedLight(it.getString("id"), name(it), it.optString("state")) }
+        if (shown.any { it.editable } || lamps.any { it.reviewable(lamps) }) {
+            rows.addView(control("Ask Gyro") { askGyro(lamps, shown, reviewed) },
                 LayoutParams(full, wrap).apply { bottomMargin = dp(10) })
         }
         for ((index, device) in shown.withIndex()) {
@@ -274,24 +302,23 @@ internal class SmartHomePanel(
             if (selected.isNotEmpty()) send(command("evening").put("ids", JSONArray(selected)))
         }.apply { isEnabled = false }
         val choices = mutableListOf<CheckBox>()
-        for (light in lights) {
-            val title = name(light)
-            val state = light.optString("state")
-            val available = state == "on" || state == "off"
+        for ((index, lamp) in lamps.withIndex()) {
+            val light = lights[index]
+            val (lightId, title, state) = lamp
             val row = entry()
             row.addView(label(title, 20))
             row.addView(LinearLayout(host).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(label(state.replaceFirstChar { it.uppercase() }), weight())
-                if (available) {
+                if (lamp.available) {
                     val action = if (state == "on") "Turn off" else "Turn on"
                     addView(control(action) {
-                        send(command("setLight").put("id", light.getString("id")).put("on", state == "off"))
+                        send(command("setLight").put("id", lightId).put("on", state == "off"))
                     }.apply { contentDescription = "$action $title" })
                 }
             })
             if (light.optBoolean("failed")) row.addView(label("Unconfirmed. Refresh to check."))
-            if (available) row.addView(CheckBox(host).apply {
+            if (lamp.available) row.addView(CheckBox(host).apply {
                 text = "Include in Evening"
                 contentDescription = "Include $title in Evening"
                 minHeight = dp(48)
@@ -299,7 +326,7 @@ internal class SmartHomePanel(
                 buttonTintList = ColorStateList.valueOf(style.ink)
                 choices.add(this)
                 setOnCheckedChangeListener { _, checked ->
-                    if (checked) selected.add(light.getString("id")) else selected.remove(light.getString("id"))
+                    if (checked) selected.add(lightId) else selected.remove(lightId)
                     choices.forEach { it.isEnabled = it.isChecked || selected.size < 16 }
                     evening.visibility = if (selected.isEmpty()) GONE else VISIBLE
                     evening.isEnabled = selected.isNotEmpty()

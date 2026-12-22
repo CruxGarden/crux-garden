@@ -1287,6 +1287,12 @@ test('Gyro speech requires on-device recognition, a local review and a separate 
       supported_features: 1,
     },
   }));
+  const study = {
+    entity_id: 'light.study',
+    state: 'off',
+    attributes: { friendly_name: 'Study' },
+  };
+  rows.push(study);
   const writes = [];
   const server = require('node:http').createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer fixture-only')
@@ -1297,8 +1303,12 @@ test('Gyro speech requires on-device recognition, a local review and a separate 
       for await (const chunk of req) body += chunk;
       const data = JSON.parse(body);
       writes.push([req.url, data]);
-      rows.find((d) => d.entity_id === data.entity_id).attributes.temperature =
-        data.temperature;
+      if (data.entity_id === study.entity_id)
+        study.state = req.url.endsWith('turn_on') ? 'on' : 'off';
+      else
+        rows.find(
+          (d) => d.entity_id === data.entity_id,
+        ).attributes.temperature = data.temperature;
       return res.end('[]');
     }
     res.end(
@@ -1348,12 +1358,14 @@ test('Gyro speech requires on-device recognition, a local review and a separate 
         this.aborted = true;
       }
     };
-    window.hear = () =>
+    window.hear = (
+      transcript = 'Gyro, set the temperature to seventy degrees.',
+    ) =>
       window.recorder.onresult({
         results: [
           {
             isFinal: true,
-            0: { transcript: 'Gyro, set the temperature to seventy degrees.' },
+            0: { transcript },
           },
         ],
       });
@@ -1361,9 +1373,8 @@ test('Gyro speech requires on-device recognition, a local review and a separate 
   const dialog = page.getByRole('dialog');
   const click = (name) =>
     page.getByRole('button', { name, exact: true }).click();
-  const expand = () =>
-    dialog.getByText('Ask Gyro to set the temperature').click();
-  const field = dialog.getByLabel('Temperature request');
+  const expand = () => dialog.getByText('Ask Gyro about Smart Home').click();
+  const field = dialog.getByLabel('Smart Home request');
   await page.goto(home.url);
   await click('Smart Home');
   await dialog
@@ -1431,6 +1442,46 @@ test('Gyro speech requires on-device recognition, a local review and a separate 
           writes[0][1].entity_id,
           writes[0][1].temperature,
           writes.length,
+        ],
+      }),
+  );
+  // Exercise the same UI when Home has only lights. Cancel a transcript,
+  // then confirm a fresh one and check the actual fixture state.
+  rows.splice(0, 2);
+  await click('Refresh');
+  await dialog
+    .getByText('Thermostats', { exact: true })
+    .waitFor({ state: 'hidden' });
+  await expand();
+  await field.fill('Turn on all the lights');
+  await click('Review');
+  await dialog.getByText(/Name one available light/).waitFor();
+  const askStudy = async () => {
+    await click('Speak');
+    await page.evaluate(() => window.hear('Gyro, turn on the Study light.'));
+    await click('Review');
+    await dialog.getByRole('button', { name: 'Turn on Study' }).waitFor();
+  };
+  await askStudy();
+  await click('Cancel');
+  const beforeLight = study.state;
+  await askStudy();
+  assert.equal(writes.length, 1);
+  await click('Turn on Study');
+  await dialog.getByText('Light verified on.').waitFor();
+  const switchControl = dialog.getByRole('switch', { name: 'Study' });
+  assert.equal(await switchControl.getAttribute('aria-checked'), 'true');
+  assert.deepEqual(writes.slice(1), [
+    ['/api/services/light/turn_on', { entity_id: 'light.study' }],
+  ]);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        'light-request': [
+          beforeLight,
+          study.state,
+          writes.length - 1,
+          writes.at(-1)[1].entity_id,
         ],
       }),
   );

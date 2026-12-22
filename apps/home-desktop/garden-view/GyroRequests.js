@@ -71,6 +71,36 @@ function temperature(line) {
     return { target: Number(value[1]), unit, name }
 }
 
+// Only direct, single-device changes. Keep group, compound and timed
+// instructions out of the one-switch confirmation path.
+function lightRequest(line) {
+    const words = withoutPrefix(line.trim().replace(/\s+/g, " ")).replace(/[.?!]$/, "").replace(/,? please$/i, "")
+    if (!/^(turn|switch) /i.test(words) || !/\b(lights?|lamps?)\b/i.test(words)) return null
+    const invalid = { invalid:true }
+    if (line.length > 240 || /[\r\n]/.test(line)) return invalid
+    const first = /^(?:turn|switch) (on|off) (.+)$/i.exec(words)
+    const last = !first && /^(?:turn|switch) (.+) (on|off)$/i.exec(words)
+    if (!first && !last) return invalid
+    const device = (first ? first[2] : last[1]).replace(/^the /i, "")
+    const match = /^(?:(.+) (?:lamp|light)|(?:lamp|light) in (?:the )?(.+))$/i.exec(device)
+    if (!match) return invalid
+    const name = match[1] || match[2]
+    if (name.length > 96 || /[",;:?!“”<>&+|]/.test(name) ||
+        /\b(on|off|all|any|every|both|my|lights?|lamps?|and|or|if|when|then|after|before|at|until|for|tomorrow|tonight|please)\b/i.test(name))
+        return invalid
+    return { name, on:(first ? first[1] : last[2]).toLowerCase() === "on" }
+}
+
+function resolveLight(request, lights) {
+    if (!request || !request.name || typeof request.on !== "boolean") return null
+    const name = request.name.toLowerCase()
+    const matches = lights.filter(lamp => {
+        const label = lamp.name.toLowerCase()
+        return label === name || label === name + " light" || label === name + " lamp"
+    })
+    return matches.length === 1 && ["on","off"].includes(matches[0].state) ? matches[0] : null
+}
+
 function route(line, cloud) {
     const words = withoutPrefix(line.trim().replace(/\s+/g, " "))
     if (!cloud && asksAboutFiles(line)) return { kind: "chat" }
@@ -87,4 +117,4 @@ function route(line, cloud) {
     return { kind: "chat" }
 }
 
-if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature, timerRequest }
+if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature, timerRequest, lightRequest, resolveLight }

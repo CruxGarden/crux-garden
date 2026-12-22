@@ -3,7 +3,11 @@
 // token lives in this instance until disconnect, replacement or shutdown.
 const http = require('node:http');
 const https = require('node:https');
-const { temperature } = require('./GyroRequests.js');
+const {
+  lightRequest,
+  resolveLight,
+  temperature,
+} = require('./GyroRequests.js');
 const { isIP } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -346,9 +350,12 @@ async function controlLight(session, id, on, signal) {
   if (!light?.data || typeof on !== 'boolean')
     throw new Notice('Choose an available light and On or Off.', 'SELECTION');
   const before = await read(session.connection, id, signal);
-  if (!['on', 'off'].includes(before.state))
+  if (
+    !['on', 'off'].includes(before.state) ||
+    label(before, session.connection.token) !== light.name
+  )
     throw new Notice(
-      'Light unavailable. Refresh Home Assistant first.',
+      'Light changed or unavailable. Refresh Home Assistant first.',
       'SELECTION',
     );
   const next = {
@@ -408,6 +415,25 @@ function checkTarget(device, target) {
 
 // Resolve a single command against the phone's visible snapshot only. A
 // review performs no I/O and grants no authority to the later write.
+function reviewAppliance(text, snapshot) {
+  const request =
+    typeof text === 'string' && text.length <= 240 && lightRequest(text);
+  if (!request)
+    return { kind: 'temperature', ...reviewTemperature(text, snapshot) };
+  const lamp = resolveLight(request, snapshot.lights);
+  if (!lamp)
+    throw new Notice(
+      'Name one available shared light and choose on or off.',
+      'SELECTION',
+    );
+  return {
+    kind: 'light',
+    id: lamp.id,
+    on: request.on,
+    revision: snapshot.revision,
+  };
+}
+
 function reviewTemperature(text, snapshot) {
   const request =
     typeof text === 'string' && text.length <= 240 && temperature(text);
@@ -529,6 +555,7 @@ function createLights({ requireReview = false } = {}) {
         'setLight',
         'retry',
         'evening',
+        'reviewAppliance',
         'reviewTemperature',
       ].includes(op) &&
       packet.revision !== (scope ? scope.revision(revision) : revision)
@@ -546,6 +573,8 @@ function createLights({ requireReview = false } = {}) {
       return snapshot();
     }
     if (active) throw new Notice('Wait for the light check to finish.', 'BUSY');
+    if (scope && op === 'reviewAppliance')
+      return reviewAppliance(packet.text, snapshot(scope));
     if (scope && op === 'reviewTemperature')
       return reviewTemperature(packet.text, snapshot(scope));
     const job = new AbortController();

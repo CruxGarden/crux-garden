@@ -282,8 +282,17 @@ async function main() {
         },
       ],
       [
+        'light-preview',
+        async () => {
+          observed.beforeLight = [rows[0].state, writes.length];
+          assert.deepEqual(observed.beforeLight, ['off', 0]);
+        },
+      ],
+      [
         'preview',
         async () => {
+          observed.afterLight = [rows[0].state, writes.length];
+          assert.deepEqual(observed.afterLight, ['on', 1]);
           // Both clients pause on the Gyro proposal before pressing Set.
           observed.preview = [
             rows[1].attributes.temperature,
@@ -446,6 +455,7 @@ async function main() {
                 observed.history,
               ],
               'timer-review': [observed.beforeStart, observed.hours],
+              'light-review': [...observed.beforeLight, ...observed.afterLight],
               'gyro-review': [
                 ...observed.preview,
                 rows[1].attributes.temperature,

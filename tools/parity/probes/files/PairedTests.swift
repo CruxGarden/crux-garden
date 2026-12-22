@@ -163,13 +163,23 @@ final class NavigationTests: XCTestCase {
     app.activate()
     XCTAssertTrue(app.buttons["Set 68°F"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["Set 69°F"].exists)
-    try tap("Turn on Study")
+    XCTAssertTrue(app.buttons["Turn on Study"].isEnabled)
+    try tap("Ask Gyro")
+    let words = app.textFields["Smart Home request"]
+    XCTAssertTrue(words.waitForExistence(timeout: 8))
+    words.tap()
+    words.typeText("Gyro, turn on the Study light\n")
+    try tap("Review")
+    XCTAssertTrue(app.staticTexts["Turn Study on?"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Currently Off"].exists)
+    XCTAssertFalse(app.buttons["Turn off Study"].exists)
+    _ = try await step("light-preview")
+    try tap("Confirm Study On")
     XCTAssertTrue(app.buttons["Turn off Study"].waitForExistence(timeout: 10))
     XCTAssertEqual(app.staticTexts["applianceNotice"].label, "Light verified on.")
     // Typed review exercises the same grant-checked path as a transcript.
     // Never request microphone or speech permission in this test.
     try tap("Ask Gyro")
-    let words = app.textFields["Temperature request"]
     XCTAssertTrue(words.waitForExistence(timeout: 8))
     XCTAssertTrue(app.buttons["Speak"].exists)
     words.tap()
