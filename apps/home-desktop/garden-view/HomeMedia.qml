@@ -16,6 +16,25 @@ FocusScope {
     readonly property bool failed:photo ? still.status===Image.Error :
         player.error!==MediaPlayer.NoError || player.mediaStatus===MediaPlayer.InvalidMedia
     readonly property bool playing:player.playbackState===MediaPlayer.PlayingState
+    property var session:typeof fileSession!=="undefined" ? fileSession : null
+    property bool privateView:typeof gardenNav!=="undefined" && !!gardenNav?.privateAtlas
+    readonly property var bookmark:!privateView && !photo && media?.playback
+    property bool restored:false
+    readonly property bool ready:player.seekable && player.duration>0 &&
+        player.mediaStatus===MediaPlayer.LoadedMedia
+    function restorePosition() {
+        if (restored || !ready || failed || !bookmark) return
+        restored=true
+        // Seek once without playing. Stop, Replay and later status changes
+        // must not apply the original position a second time.
+        if (bookmark.ms>0 && bookmark.ms<player.duration && player.playbackState===MediaPlayer.StoppedState)
+            player.setPosition(bookmark.ms)
+    }
+    onReadyChanged:restorePosition()
+    function remember(ms,immediate=false) {
+        if (bookmark && session && !failed && player.seekable && player.duration>0)
+            session.rememberPlayback(bookmark.token,Math.round(ms),immediate)
+    }
     readonly property int pad:width<600 ? 14 : 24
     function time(ms) {
         const seconds=Math.floor(ms/1000)
@@ -24,14 +43,23 @@ FocusScope {
         return (hours ? hours+":"+(minutes<10?"0":"") : "")+minutes+":"+
             (seconds%60<10?"0":"")+seconds%60
     }
-    function seek(delta) {
-        if (position.enabled) player.setPosition(Math.max(0,Math.min(player.duration,player.position+delta)))
+    function seekTo(ms) {
+        if (!position.enabled) return
+        restored=true
+        const target=Math.max(0,Math.min(player.duration,ms))
+        player.setPosition(target)
+        remember(target===player.duration ? 0 : target)
     }
+    function seek(delta) { seekTo(player.position+delta) }
     function toggle() {
         if (playing) player.pause()
         else player.play()
     }
-    Component.onCompleted:(photo || failed ? back : play).forceActiveFocus(Qt.TabFocusReason)
+    Component.onCompleted:{
+        restorePosition()
+        const initial=photo || failed ? back : play
+        initial.forceActiveFocus(Qt.TabFocusReason)
+    }
     onFailedChanged:if (failed) back.forceActiveFocus(Qt.TabFocusReason)
     Keys.onPressed:event=>handlePlaybackKey(event)
     function handlePlaybackKey(event) {
@@ -52,7 +80,11 @@ FocusScope {
         } else if (event.key===Qt.Key_MediaPause) {
             if (!event.isAutoRepeat && playing) player.pause()
         } else if (event.key===Qt.Key_MediaStop) {
-            if (!event.isAutoRepeat) player.stop()
+            if (!event.isAutoRepeat) {
+                restored=true
+                player.stop()
+                remember(0,true)
+            }
         } else return
         event.accepted=true
     }
@@ -78,10 +110,24 @@ FocusScope {
         x:viewer.pad; y:viewer.pad
         onClicked:viewer.backRequested()
         KeyNavigation.down:play.visible ? play : null
+        KeyNavigation.right:restart.visible ? restart : null
+    }
+    Action {
+        id:restart; objectName:"mediaRestart"; text:"Start over"
+        x:viewer.width-viewer.pad-width; y:viewer.pad; width:120
+        visible:!!viewer.bookmark && controls.visible && position.enabled && !viewer.playing &&
+            player.position>0 && player.mediaStatus!==MediaPlayer.EndOfMedia
+        KeyNavigation.down:play
+        KeyNavigation.left:back
+        onClicked:{
+            play.forceActiveFocus(Qt.TabFocusReason)
+            viewer.seekTo(0)
+            viewer.remember(0,true)
+        }
     }
     Ink {
         x:back.x+back.width+16; y:back.y
-        height:back.height; width:parent.width-x-viewer.pad
+        height:back.height; width:Math.max(0,(restart.visible ? restart.x-12 : parent.width-viewer.pad)-x)
         text:viewer.media?.kind==="audio" && !viewer.failed ? "Audio" : viewer.title
         font.pixelSize:viewer.mood.type.topicTitle
     }
@@ -121,6 +167,11 @@ FocusScope {
         source:viewer.media && !viewer.photo ? viewer.media.source : ""
         videoOutput:video
         audioOutput:AudioOutput {}
+        onPositionChanged:if (playbackState===MediaPlayer.PlayingState && player.position>0 && player.position<duration)
+            viewer.remember(player.position)
+        onPlaybackStateChanged:if (playbackState===MediaPlayer.PausedState && player.position>0 && player.position<duration)
+            viewer.remember(player.position,true)
+        onMediaStatusChanged:if (mediaStatus===MediaPlayer.EndOfMedia) viewer.remember(0,true)
     }
     Item {
         id:controls
@@ -129,7 +180,8 @@ FocusScope {
         height:44; y:parent.height-height-viewer.pad
         Action {
             id:play; objectName:"mediaPlay"
-            text:viewer.playing ? "Pause" : player.mediaStatus===MediaPlayer.EndOfMedia ? "Replay" : "Play"
+            text:viewer.playing ? "Pause" : player.mediaStatus===MediaPlayer.EndOfMedia ? "Replay" :
+                player.position>0 ? "Resume" : "Play"
             onClicked:viewer.toggle()
             KeyNavigation.up:back
             KeyNavigation.down:position.enabled ? position : null
@@ -150,7 +202,7 @@ FocusScope {
             Keys.onSelectPressed:event=>{ if (!event.isAutoRepeat) viewer.toggle() }
             Keys.onReturnPressed:event=>{ if (!event.isAutoRepeat) viewer.toggle() }
             Keys.onEnterPressed:event=>{ if (!event.isAutoRepeat) viewer.toggle() }
-            onMoved:player.setPosition(value)
+            onMoved:viewer.seekTo(value)
             KeyNavigation.up:play
             background:Rectangle {
                 x:position.leftPadding; y:(position.height-height)/2

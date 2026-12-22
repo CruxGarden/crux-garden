@@ -1,0 +1,65 @@
+// Installed-scene check with the real private catalog and a disposable Home.
+// AppHandoff disables browser, network and game launches for this profile.
+const auto key=[&](int code) {
+    for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+        QKeyEvent event(type,code,Qt::NoModifier);
+        QCoreApplication::sendEvent(window,&event);
+    }
+};
+auto *panel=window->findChild<QObject *>("companionPanel");
+const auto opened=[&]{return panel && panel->property("opened").toBool();};
+const auto closed=[&]{return !view.property("inCompanions").toBool();};
+if (!panel) {qWarning()<<"Missing companion panel";return 70;}
+if (!call("showSection",{2}) || !settled(2) || !call("visitView",{"games"}) ||
+    !wait(opened) || panel->property("client").toString()!="gog") return 71;
+const auto games=view.property("appIndex").toInt();
+capture("Games.png");
+if (!wait([&]{return serviceReady("gog");})) return 81;
+key(Qt::Key_Down);
+if (panel->property("client").toString()!="gogLibrary") return 72;
+capture("GOG.png");
+#ifdef HOME_DEVICE
+auto *qr=window->findChild<QQuickItem *>("gogCode");
+if (!qr || !qr->isVisible() || qr->width()<100 ||
+    panel->property("choices").toList().size()!=2) return 73;
+#else
+auto *website=window->findChild<QQuickItem *>("companionWebsite");
+if (!website || website->isVisible()) return 83;
+for (const auto id:{"heroic","steam","retroarch"}) {
+    key(Qt::Key_Down);
+    if (panel->property("client").toString()!=id || !wait([&]{return serviceReady(id);}) ||
+        panel->property("status").toString()!="missing" || !website->isVisible()) return 74;
+    if (QString(id)=="heroic") {
+        capture("Heroic.png");
+        key(Qt::Key_Right);
+        key(Qt::Key_Down);
+        if (!website->hasActiveFocus()) return 84;
+        key(Qt::Key_Left);
+    }
+}
+#endif
+key(Qt::Key_Escape);
+if (!wait(closed) || view.property("appIndex").toInt()!=games || !settled(2)) return 75;
+#ifndef HOME_DEVICE
+for (const auto role:{"films","music","books"}) {
+    if (!call("visitView",{role})) return 76;
+    if (!wait([&]{return view.property("filesOpen").toBool();})) return 82;
+    capture(QString(role)+"-shelf.png");
+    auto *link=window->findChild<QQuickItem *>("collectionPlayer");
+    if (!wait([&]{
+        link=window->findChild<QQuickItem *>("collectionPlayer");
+        return link && link->isEnabled() && link->isVisible() && link->property("role").toString()==role;
+    })) return 77;
+    const auto client=QString(role)=="books" ? "kiwix" : "jellyfin";
+    if (!QMetaObject::invokeMethod(link,"click") || !wait(opened) ||
+        panel->property("client").toString()!=client || !wait([&]{return serviceReady(client);})) return 78;
+    capture(QString(role)+".png");
+    key(Qt::Key_Escape);
+    if (!wait(closed) || !view.property("filesOpen").toBool() ||
+        link->property("role").toString()!=role) return 79;
+    key(Qt::Key_Escape);
+    if (!wait([&]{return !view.property("filesOpen").toBool();})) return 80;
+}
+#endif
+qInfo()<<"Companion navigation, service marks and Back passed with AI off";
+return 0;

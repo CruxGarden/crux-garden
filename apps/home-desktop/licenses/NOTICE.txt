@@ -16,4 +16,5 @@ https://creativecommons.org/publicdomain/zero/1.0/
   microsoft-icon, microsoft-onedrive
 - Simple Icons via @iconify-json/simple-icons 1.2.107
   https://github.com/simple-icons/simple-icons
-  apple, dropbox, lmstudio, ollama
+  apple, dropbox, lmstudio, ollama, gogdotcom, heroicgameslauncher,
+  jellyfin, kiwix, retroarch, steam

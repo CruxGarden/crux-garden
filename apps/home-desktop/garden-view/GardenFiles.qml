@@ -24,7 +24,7 @@ Item {
     readonly property bool dialogReady: exportLocations.opened || (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: !!host.homeScene?.inCompanions || exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -747,6 +747,7 @@ Item {
     function restore() {
         if (fixedClock) return
         busy=true
+        command="read"
         if (!fileSession.start()) unavailable()
     }
     function unavailable() {
@@ -1874,30 +1875,11 @@ Item {
                 box.prompt ? "Can’t display this code. Cancel and connect again." :
                 "Waiting for Dropbox. Cancel to stop sign-in."
         }
-        Canvas {
-            id:qrImage
+        LocalCode {
             objectName:box.prefix+"Qr"
             visible:box.ready
-            readonly property var modules:box.ready ? box.grid : []
-            readonly property int side:modules.length+8
-            readonly property int scaleFactor:Math.max(1,Math.floor(Math.min(300,box.width)/side))
-            width:side*scaleFactor; height:width
-            anchors.horizontalCenter:parent.horizontalCenter
-            onModulesChanged:requestPaint()
-            onAvailableChanged:if (available) requestPaint()
-            onPaint:{
-                const ctx=getContext("2d")
-                ctx.clearRect(0,0,width,height)
-                if (!visible || !modules.length) return
-                // Preserve full scanner contrast and a four-module quiet zone.
-                ctx.fillStyle="white"
-                ctx.fillRect(0,0,width,height)
-                ctx.fillStyle="black"
-                const size=scaleFactor
-                for (let y=0;y<modules.length;y++)
-                    for (let x=0;x<modules.length;x++)
-                        if (modules[y][x]==="1") ctx.fillRect((x+4)*size,(y+4)*size,size,size)
-            }
+            modules:box.ready ? box.grid : []
+            maxSize:Math.min(300,box.width)
         }
         C.TextField {
             id:codeInput; objectName:box.prefix+"Code"
@@ -2219,10 +2201,24 @@ Item {
         }
         Ink {
             id:heading; x:pane.margin+4; y:bar.y+51
-            width:pane.width-x*2; height:54
+            width:pane.width-x*2-(playerLink.visible ? playerLink.width+8 : 0); height:54
             readonly property real titleExpansion: ui.small ? (pane.width<400?0:1) : host.paneWidth<400 ? pane.expansion : 1
             font.pixelSize:ui.theme.type.eventSize + (ui.theme.type.featureSize-ui.theme.type.eventSize)*titleExpansion
             text:ui.selecting?ui.selection.length+" selected":ui.trash?"Trash":ui.favorites?"Favorites":ui.collection?ui.collection.title:ui.searching?"Search":ui.rows[ui.folder].title
+        }
+        Btn {
+            id:playerLink; objectName:"collectionPlayer"
+            readonly property string role:ui.collection?.role || ""
+            readonly property string partner:host.embedded ? host.homeScene.gardenNavPartners?.[role]?.[0] || "" : ""
+            visible:!!partner && !ui.selecting && !ui.trash && !ui.favorites
+            enabled:!ui.offline && !ui.importing && !ui.busy && !host.homeScene?.inCompanions
+            anchors.right:parent.right; anchors.rightMargin:pane.margin
+            anchors.verticalCenter:heading.verticalCenter
+            service:partner
+            text:partner==="kiwix" ? "Kiwix" : "Jellyfin"
+            onClicked:host.homeScene.showCompanion(role,playerLink)
+            Keys.onBackPressed:event=>{ if (!event.isAutoRepeat) ui.back() }
+            Keys.onEscapePressed:event=>{ if (!event.isAutoRepeat) ui.back() }
         }
         Rectangle {
             id:searchBar; visible:!ui.selecting

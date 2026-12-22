@@ -226,6 +226,7 @@ async function startHome(
     changed = () => {},
     devicesChanged,
     demo = false,
+    device = false,
     expectedProfile,
     tvHome,
     loopbackPairing = false,
@@ -397,6 +398,7 @@ async function startHome(
         msg.op === 'watchAuto' &&
         msg.value?.enable === false) ||
       msg.op === 'edit' ||
+      msg.op === 'mediaProgress' ||
       (msg.op === 'preview' && msg.windowed && msg.contentOnly)
     )
       return betweenItems(task);
@@ -744,6 +746,25 @@ async function startHome(
     concurrent: true,
     openDuringBuild: owner.openDuringBuild,
     navigate: (packet) => {
+      // These are actions of existing installation-owned Cruxes. No file,
+      // web request or AI response can register an executable or URL.
+      if (packet.op === 'hello')
+        return betweenItems(async () => {
+          const reply = await owner.navigate(packet);
+          if (reply.event !== 'ready') return reply;
+          const games = ['gog', 'gogLibrary'];
+          if (device) {
+            const encode = require('../../../tools/home-runtime/signin-qr.cjs');
+            reply.gameCodes = {
+              gog: encode('https://www.gog.com/en/'),
+              gogLibrary: encode('https://www.gog.com/account'),
+            };
+          } else games.push('heroic', 'steam', 'retroarch');
+          reply.companions = device
+            ? { games }
+            : { games, films: ['jellyfin'], music: ['jellyfin'], books: ['kiwix'] };
+          return reply;
+        });
       if (packet.op === 'atlasDevices')
         return betweenItems(async () => {
           const reply = await owner.navigate(packet);
@@ -755,7 +776,7 @@ async function startHome(
       const early = owner.openDuringBuild(packet);
       if (early) return early;
       if (
-        ['hello', 'open', 'map', 'atlasPreview', 'endPrivateAtlas'].includes(
+        ['open', 'map', 'atlasPreview', 'endPrivateAtlas'].includes(
           packet.op,
         ) ||
         (packet.op === 'atlasSaved' &&
@@ -877,6 +898,7 @@ if (require.main === module) {
             open: (authorizeDropbox) => send({ authorizeDropbox }),
           }
       : undefined,
+    device,
     demo: process.argv[4] === 'check',
     tvHome: device && process.env.CRUX_OS_SESSION === '1'
       ? require('node:os').homedir()

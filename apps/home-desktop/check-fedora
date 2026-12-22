@@ -8,7 +8,7 @@ dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarati
 package() {
   cmake -S apps/home-desktop -B build -G Ninja -DKIT=/work/kit \
     -DHOME_BUILD="$1" -DCMAKE_BUILD_TYPE=Release
-  cmake --build build --target crux-home --parallel 3
+  cmake --build build --target crux-home check-companions --parallel 3
   (cd build && cpack -G RPM -B "$2")
   PYTHONPATH=apps/home-desktop python3 -B -c \
     'import home_update, sys; home_update.check_rpm(*sys.argv[1:])' "$2"/*.rpm "0.1.$1"
@@ -21,6 +21,7 @@ check() {
   crux-home --check-scene
   crux-home --check-home-service
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-demo
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-home-navigation --check-companions --ai-off --silent
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software crux-home --check-home-navigation --check-document-reader
   test -s /usr/lib/crux-home/licenses/LGPL-3.0.txt
   grep -qx retained "$HOME/.config/home-test/marker"

@@ -19,7 +19,11 @@ const {
   maxPreviewBytes,
 } = require('./atlas-image.cjs');
 const { officeKind } = require('./office-preview.cjs');
-const { mediaKind, stageOriginal } = require('./media-original.cjs');
+const {
+  mediaKind,
+  stageOriginal,
+  mediaResume,
+} = require('./media-original.cjs');
 const { atlasPages } = require('./atlas-pages.cjs');
 const { indexMap } = require('./map-window.cjs');
 const sample = require('./sample.json');
@@ -356,6 +360,7 @@ async function openFiles(
     const collections = atlasCollections(db, scope);
     const savedKey = `atlas:saved:${scope.homeId}:${scope.authorId}`;
     let savedIds;
+    const playback = profile && mediaResume(db, profile, settings);
 
     const undo = [],
       redo = [];
@@ -1292,6 +1297,10 @@ async function openFiles(
         : rights.canCreate;
     }
     async function request(msg, signal, rechecking) {
+      if (msg.op === 'mediaProgress') {
+        if (!msg.browser && playback) await playback.update(msg);
+        return {};
+      }
       // A native root refresh after sign-in can restore a staged review,
       // paused copy or oversized Drive export. Browser reads stay offline.
       const active = pending ?? staged;
@@ -1597,6 +1606,16 @@ async function openFiles(
               focus: msg.id,
               contentOnly: true,
               mediaKind: kind,
+              ...(playback &&
+              msg.resume === true &&
+              (kind === 'audio' || kind === 'video')
+                ? {
+                    playback: playback.open(msg.id, [
+                      expected.root,
+                      expected.revision,
+                    ]),
+                  }
+                : {}),
             };
           }
           if (
@@ -3275,6 +3294,13 @@ async function serve(owner) {
             .chat(msg.chat, emit)
             .then((result) => emit({ ...result, done: true }));
         }
+        continue;
+      }
+      // This best-effort update uses the owner's normal writer queue. It
+      // never consumes a Files reply or blocks transfer controls on import.
+      if (msg.op === 'mediaProgress') {
+        // Home drains the queue before closing the database.
+        void owner.request(msg).catch(() => {});
         continue;
       }
       if (msg.op === 'pause') {

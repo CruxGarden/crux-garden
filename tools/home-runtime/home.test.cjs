@@ -714,6 +714,30 @@ test('desktop navigation follows browser edits and shares the Files undo stack',
   assert.equal((await open({ gardenId })).status, 'ready');
 });
 
+test('Home offers public GOG codes on TV and local app choices on desktop', async (t) => {
+  const encode = require('./signin-qr.cjs');
+  for (const device of [false, true]) {
+    const { home } = await session(t, { device });
+    const catalog = await home.navigate({ v: 1, id: 1, op: 'hello' });
+    const games = ['gog', 'gogLibrary'];
+    if (device) {
+      assert.deepEqual(catalog.companions, { games });
+      assert.deepEqual(catalog.gameCodes, {
+        gog: encode('https://www.gog.com/en/'),
+        gogLibrary: encode('https://www.gog.com/account'),
+      });
+    } else {
+      assert.equal(catalog.gameCodes, undefined);
+      assert.deepEqual(catalog.companions, {
+        games: [...games, 'heroic', 'steam', 'retroarch'],
+        films: ['jellyfin'],
+        music: ['jellyfin'],
+        books: ['kiwix'],
+      });
+    }
+  }
+});
+
 test('Home is a Garden with durable destinations, Gates, Grafts and marked Growth', async (t) => {
   const { home, get, restart } = await session(t);
   let id = 0;

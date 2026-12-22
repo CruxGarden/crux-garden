@@ -89,7 +89,7 @@ Rectangle {
         calendar:"Browse calendar files from your Library.",
         settings:"Adjust lighting, weather, icons and the Home layout.",
         gyro:"Talk with Gyro or revisit a conversation.",
-        games:"This app is still in development.",
+        games:television ? "Browse GOG on your phone." : "Find games on GOG or open an installed launcher.",
         smartHome:"This app is still in development."
     })
     // A preview can outlive a page turn or be selected on the graph.

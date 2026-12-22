@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 21 · Games and media trial.** On `codex/home-library-integrations`, [Games](apps/home-desktop/README.md#games-and-local-libraries) offers GOG Store and My GOG games by browser on desktop and phone QR on TV. Desktop can hand off to Heroic, Steam, RetroArch, Jellyfin and Kiwix. [Home playback](apps/home-desktop/README.md#opening-media) remembers positions locally. The team downloads are unchanged.
+
 **December 21 · OS testing and local Gyro.** The [unsigned installers](README.md#unsigned-test-installers) use the [original OS payloads](https://github.com/CruxGarden/crux-garden/actions/runs/50904861794) with the [corrected home mount](https://github.com/CruxGarden/crux-garden/commit/3d7e52b19eb87b24ec592bd67a1b0b95f04c35d4) and refreshed media checksums. [x86-64 QEMU](https://github.com/CruxGarden/crux-garden/actions/runs/50920268855) and ARM64 Parallels both passed a 64 GiB standard partition install, two disk boots and F12. Both public ISO hashes match the tested images. Separate unsigned channel only. No hardware test or signed promotion.
 
 On ARM64, [Gyro setup](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device) downloaded both Qwen2.5 models. The 1.5B download needed a retry. With the adapter disconnected the 0.5B model named a flower and the 1.5B model recalled it from the saved conversation after restart. **Open issue**. On two restarts after model setup with the adapter disconnected, Home showed Garden disconnected. Retry alone failed, including after 90 seconds on the second boot. Reconnecting the adapter and choosing Retry recovered both times. Booting connected worked. Both models and history reopened offline after Home started. Reproduce the network change and inspect profile lock ownership and service startup before claiming reliable offline restarts. Preserve the existing library.
@@ -1146,6 +1148,8 @@ That calls for reusable components, typed state and collections, events, conditi
 
 ### GOG games in the Garden
 
+**December 21 trial.** [Games](apps/home-desktop/README.md#games-and-local-libraries) opens GOG in a browser or offers public phone links on TV. Desktop also offers Heroic. Next, let the owner select a complete offline installer set, review it and keep a verified copy in Files. Test restoration with a compatible title before offering an install action. Keep direct account import separate.
+
 **First candidate.** Browse a selection from [GOG](https://www.gog.com/en/games) and inspect a title such as [Stardew Valley](https://www.gog.com/en/game/stardew_valley). Verify a specific build on the target before recommending it. Offer two independent paths.
 
 - **Keep the installer.** Follow [GOG's offline download instructions](https://support.gog.com/hc/en-us/articles/213148105-How-do-I-download-my-purchased-items). Select the complete set, including companion files. Preserve names, version, language, platform, patches and DLC separately. Reject missing or conflicting parts. Importing never runs code. Confirm installation on a compatible device with a chosen destination, free-space check and the platform's normal trust prompts. Keep saves, installed files and the private backup independent. Uninstalling leaves saves and the backup intact by default.
@@ -1335,6 +1339,8 @@ For example, a household can tell Gyro “Group trip photos by place and year, t
 **Proposed December 19 for Crux Garden OS and standalone Home.** Start with two familiar apps. Open Jellyfin for a media center and Kiwix for offline reading. Let each app own its interface. Crux Garden owns discovery, the handoff and the way back. Keep first-party tools in Plasma. Follow the existing [delivery order](#useful-first-release).
 
 ### Opening Jellyfin and Kiwix from Home
+
+**December 21 trial.** The existing desktop collections offer [local server checks](apps/home-desktop/garden-view/LibraryServices.h) and an explicit browser handoff. Games has [fixed launcher choices](apps/home-desktop/garden-view/GameClients.h). Verify real launches, controller focus and return before enabling them on TV. Shared media, offline article search through Gyro, managed installations and crash recovery remain planned.
 
 1. **Register once.** Give each enabled app a stable, installation-owned Crux in the [Home catalog](apps/home-desktop/garden-view/home-graph.cjs). Its registration declares supported platforms, an approved client or service, readiness check, return method and supported actions. Resolve destinations on the target device. Separate the visible client from any background service.
 2. **Open by ID.** Apps, Atlas, search, saved references and eventually Gyro use the same local API action. Check current member, device, availability and launch permission on every request. Accept a registered ID and optional authorized item reference. Keep executable paths, arbitrary URLs, tokens and provider passwords out of requests. Offer Retry or owner setup when unavailable. Opening grants no file access, installs nothing and exposes no network ports.

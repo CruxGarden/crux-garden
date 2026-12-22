@@ -88,6 +88,22 @@ class FileSession final : public QObject {
         }
     };
     Reader filesReader,chatReader;
+    // Position changes stay in memory until pause, Back, or the next
+    // checkpoint. Closing an unplayed or failed load sends no position.
+    QString playbackToken;
+    int playbackMs=-1;
+    QTimer playbackTimer;
+    void flushPlayback(bool close=false) {
+        playbackTimer.stop();
+        if (playbackToken.isEmpty()) return;
+        if (child.state()==QProcess::Running) {
+            QJsonObject update{{"op","mediaProgress"},{"token",playbackToken},{"close",close}};
+            if (playbackMs>=0) update.insert("ms",playbackMs);
+            child.write(QJsonDocument(update).toJson(QJsonDocument::Compact)+'\n');
+        }
+        if (close) playbackToken.clear();
+        playbackMs=-1;
+    }
     QThreadPool pageWorkers;
     Reader *activeDocument(const QString &token) {
         if (!token.isEmpty()) {
@@ -166,6 +182,8 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+        playbackTimer.setSingleShot(true);
+        connect(&playbackTimer,&QTimer::timeout,this,[this]{ flushPlayback(); });
         pageWorkers.setMaxThreadCount(1);
         lock.setStaleLockTime(0);
         connect(&child,&QProcess::readyReadStandardOutput,this,[this]{
@@ -273,8 +291,16 @@ public:
                         emit revisionChanged();
                     }
                     auto response=reply.object().toVariantMap();
-                    if (response.value("contentOnly").toBool()) filesReader.receive(response);
-                    else response.remove("media");
+                    if (response.value("contentOnly").toBool()) {
+                        filesReader.receive(response);
+                        const auto playback=response.take("playback").toMap();
+                        auto media=response.value("media").toMap();
+                        if (!playback.isEmpty() && media.contains("source")) {
+                            playbackToken=playback.value("token").toString();
+                            media.insert("playback",playback);
+                            response.insert("media",media);
+                        }
+                    } else response.remove("media");
                     if (reviewing>=0 && !reply.object().contains("importResult")) {
                         if (reviewing<draftCount() && reply.object()["draftAllowed"].toBool()) {
                             const auto &draft=drafts.at(reviewing);
@@ -302,6 +328,7 @@ public:
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
     }
     ~FileSession() {
+        flushPlayback(true);
         child.disconnect(this);
         child.closeWriteChannel();
         if (child.state()!=QProcess::NotRunning && !child.waitForFinished(4000)) {
@@ -634,10 +661,20 @@ public:
         const auto bytes=QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n';
         return child.write(bytes)==bytes.size() ? shelfSerial : 0;
     }
-    Q_INVOKABLE void releaseMedia() { filesReader.clear(); }
+    Q_INVOKABLE void rememberPlayback(const QString &token,int ms,bool immediate) {
+        if (token.isEmpty() || token!=playbackToken || ms<0) return;
+        playbackMs=ms;
+        if (immediate) flushPlayback();
+        else if (!playbackTimer.isActive()) playbackTimer.start(15000);
+    }
+    Q_INVOKABLE void releaseMedia() {
+        flushPlayback(true);
+        filesReader.clear();
+    }
     Q_INVOKABLE bool send(QVariantMap request) {
         if (pending || child.state()==QProcess::NotRunning) return false;
         const auto op=request.value("op").toString();
+        if (op=="mediaProgress") return false; // one-way, only from flushPlayback()
         if (op=="submitDropbox") {
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(HOME_DROPBOX_APP_KEY)
             // Authorization codes travel only over the private Files pipe.
@@ -649,7 +686,9 @@ public:
         if (importing && op!="read" && op!="preview" && op!="edit") return false;
         request.remove("mediaSlot");
         if (op=="preview" && request.value("contentOnly").toBool()) {
+            releaseMedia();
             filesReader.prepare(request);
+            if (filesReader.slot) request.insert("resume",true);
         }
         if (request.contains("recoverySlot")) {
             bool valid=false;

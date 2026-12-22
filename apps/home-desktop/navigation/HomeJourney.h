@@ -81,6 +81,9 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         });
     };
     if (!settled(0)) return 51;
+    if (QCoreApplication::arguments().contains("--check-companions")) {
+#include "../tests/CompanionCheck.inc"
+    }
 #ifdef HOME_SETUP_CHECK
 #include "../tests/SetupRecoveryCheck.inc"
 #endif

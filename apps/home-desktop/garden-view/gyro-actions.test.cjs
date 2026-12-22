@@ -153,6 +153,7 @@ test('navigation requires a chosen model, stays local and cannot act on a genera
     'films',
     'books',
     'calendar',
+    'games',
   ]) {
     const result = await s.propose(
       target === 'home' ? 'Go home' : 'Open ' + target,
@@ -160,6 +161,7 @@ test('navigation requires a chosen model, stays local and cannot act on a genera
     assert.equal(result.destination, target);
     assert.equal(result.proposal, undefined);
   }
+  assert.equal((await s.propose('Open GOG')).destination, 'games');
   assert.equal(s.streamChat.mock.callCount(), 0);
   assert.deepEqual(await s.chat({ op: 'history' }), {
     topics: [],

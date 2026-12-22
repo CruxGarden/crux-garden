@@ -82,6 +82,8 @@ endforeach()
 option(HOME_GARDEN_VIEW "Build the standalone Garden View experiment" OFF)
 if(EXISTS "${KIT}/runtime/home.cjs")
   set(HOME_SERVICE ON)
+  target_sources(crux-home PRIVATE garden-view/AppHandoff.h)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/garden-view/CompanionPanel.qml" "${scene}/CompanionPanel.qml" COPYONLY)
   find_package(Qt6 REQUIRED COMPONENTS Network)
   target_link_libraries(crux-home PRIVATE Qt6::Network)
   set(HOME_GARDEN_VIEW ON)
@@ -145,7 +147,7 @@ if(HOME_GARDEN_VIEW)
       FILES_NODE="${FILES_NODE}" FILES_HOST="${view}/file-owner.cjs")
   endif()
   qt_add_resources(crux-home garden_view PREFIX "/" BASE "${view}"
-    FILES "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
+    FILES "${view}/LocalCode.qml" "${view}/ServiceLabel.qml" "${view}/ServiceMarks.js"
           "${view}/GyroChat.qml" "${view}/HomeText.qml" "${view}/HomeMedia.qml" "${view}/HomeDocument.qml" "${view}/LibraryFilters.qml" "${view}/GraphMode.qml" "${view}/GraphCamera.qml" "${view}/PanelScroll.qml" "${view}/AtlasWorkspace.qml" "${view}/HomeMap.qml" "${view}/AtlasPreview.qml" "${view}/AtlasSaved.qml" "${view}/GardenTrail.qml" "${view}/GardenWindow.qml" "${view}/GardenView.qml" "${view}/Library.js" "${view}/GardenFiles.qml" "${view}/Map.js" "${view}/sample.json")
   qt_add_shaders(crux-home garden_light PREFIX "/" BASE "${view}"
     FILES "${view}/bloom.frag" "${view}/thread.frag" "${view}/atmosphere.frag")
@@ -285,4 +287,16 @@ if(UNIX AND NOT APPLE AND NOT HOME_DEVICE)
   set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
   set(CPACK_RPM_PACKAGE_RELOCATABLE OFF)
   include(CPack)
+endif()
+
+# Isolated client discovery and loopback protocol tests. No real player launches.
+if(HOME_SERVICE AND NOT HOME_DEVICE)
+  add_executable(home-client-check EXCLUDE_FROM_ALL tests/GameClientsCheck.cpp)
+  target_link_libraries(home-client-check PRIVATE Qt6::Core)
+  add_executable(home-library-check EXCLUDE_FROM_ALL tests/LibraryServicesCheck.cpp)
+  target_link_libraries(home-library-check PRIVATE Qt6::Network)
+  add_custom_target(check-companions
+    COMMAND home-client-check
+    COMMAND home-library-check
+    DEPENDS home-client-check home-library-check)
 endif()

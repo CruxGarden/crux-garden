@@ -100,7 +100,7 @@ jobs:
       - name: Check shared controls, keyboard focus, PDF pages and Wi-Fi navigation
         if: runner.os == 'macOS'
         run: |
-          cmake --build build --target home-pdf-check
+          cmake --build build --target home-pdf-check check-companions
           QT_QPA_PLATFORM=offscreen build/home-pdf-check
           mkdir "$RUNNER_TEMP/frost-test"
           cp build/scene/{ControlFrost.qml,Palettes.js} apps/home-desktop/tests/tst_controlfrost.qml "$RUNNER_TEMP/frost-test/"
@@ -141,6 +141,7 @@ jobs:
             # for chat interactions as the navigation test below.
             QT_QUICK_BACKEND=software \
               python3 -B apps/home-desktop/tests/local-chat.py "$app/Contents/MacOS/Crux Garden Home" --lmstudio --review-pages
+            QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-companions --ai-off --silent
           fi
           QT_QUICK_BACKEND=software "$app/Contents/MacOS/Crux Garden Home" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
           test -f "$app/Contents/Resources/plasma/Crux/Plasma/libplasmanative.dylib"
@@ -173,6 +174,7 @@ jobs:
           cmake --install build --prefix baseline-app
           cmake -S apps/home-desktop -B build "-DHOME_BUILD=$env:GITHUB_RUN_NUMBER"
           cmake --build build --target crux-home --parallel 3
+          cmake --build build --target check-companions
           cmake --install build --prefix stage
           # Home selects OpenGL before loading QML. Exclude optional DirectX shader
           # compilers and Qt's debugger/profiler plugins from the end-user payload.

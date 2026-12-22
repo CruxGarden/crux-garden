@@ -1,6 +1,7 @@
 // Only the desktop owner can fill a private reader slot. Neither the record's
 // title nor a caller-supplied URL determines a path or becomes a player URL.
 const fs = require('node:fs');
+const { createHash, randomUUID } = require('node:crypto');
 const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { join, extname } = require('node:path');
@@ -252,4 +253,55 @@ async function stageOriginal(slot, title, entry, store, save) {
   return true;
 }
 
-module.exports = { mediaKind, stageOriginal };
+// One active Files reader per owner. The opaque token is never persisted.
+// A bookmark cannot open anything. Look it up only after verifying the bytes
+// and checking visibility, and never put it in a shelf or Atlas response.
+function mediaResume(db, profile, settings) {
+  const key = `files:playback:1:${profile}`;
+  const valid = (ms) => Number.isSafeInteger(ms) && ms > 0 && ms <= 2147483647;
+  let entries = new Map();
+  let active;
+  const saved = settings[key];
+  if (saved && saved.length <= 16384) {
+    try {
+      const records = JSON.parse(saved);
+      if (Array.isArray(records) && records.length <= 128) {
+        for (const row of records) {
+          if (
+            Array.isArray(row) &&
+            typeof row[0] === 'string' &&
+            /^[0-9a-f]{64}$/.test(row[0]) &&
+            valid(row[1])
+          )
+            entries.set(row[0], row[1]);
+        }
+      }
+    } catch {
+      // Damaged optional playback state must not prevent opening the library.
+    }
+  }
+  return {
+    open(id, version) {
+      const digest = createHash('sha256')
+        .update(JSON.stringify([profile, id, version]))
+        .digest('hex');
+      active = { token: randomUUID(), digest };
+      return { token: active.token, ms: entries.get(digest) ?? 0 };
+    },
+    async update({ token, ms, close }) {
+      if (!active || token !== active.token) return;
+      const { digest } = active;
+      if (close === true) active = undefined;
+      if (ms !== 0 && !valid(ms)) return;
+      if ((entries.get(digest) ?? 0) === ms) return;
+      const next = new Map(entries);
+      next.delete(digest);
+      if (ms) next.set(digest, ms);
+      if (next.size > 128) next.delete(next.keys().next().value);
+      await db.putSetting(key, JSON.stringify([...next]));
+      entries = next;
+    },
+  };
+}
+
+module.exports = { mediaKind, stageOriginal, mediaResume };

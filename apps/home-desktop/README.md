@@ -79,7 +79,7 @@ Try **Expand**, **Split**, **Map only** and **Swap sides** in Files. Switch dire
 - **Growth** shows marked versions of a personal note. To try it locally on desktop or Crux Garden OS, follow the steps below.
 - **Grafts** connect related Cruxes across branches. Files links to Library.
 
-Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films, Books and Calendar open Files collections filtered by filename extension, including .ics for Calendar. Use **Open** on a supported original for the [local reader](#opening-media). Games and Smart Home are placeholders. Gyro starts with examples until you [connect a local model](#local-gyro-chat). The browser currently receives only the personal Files projection.
+Home is the installation's root Garden. The API supplies identities for Library, Apps, Gyro, Settings and the app tiles. Built-ins are protected. Library accepts new work. A personal Crux named Files never acquires the built-in Files action. The map and Library follow the same placements as Files. Press **Cmd+F** or **Ctrl+F** on a shelf to find a destination by title. In Files the same shortcut searches visible titles and note text. Use **More actions → Show in Garden** to return to the selected Crux by ID. Photos, Music, Films, Books and Calendar open Files collections filtered by filename extension, including .ics for Calendar. Use **Open** on a supported original for the [local reader](#opening-media). Open [Games](#games-and-local-libraries) for GOG and installed launchers. Smart Home remains a placeholder. Gyro starts with examples until you [connect a local model](#local-gyro-chat). The browser currently receives only the personal Files projection.
 
 Try a note without an account or another device.
 
@@ -475,7 +475,20 @@ In Files, choose **Open** on an imported original. Use **Play**, pause or jump t
 
 These limits apply to preview. An imported video over 128 MiB can still be stored and exported. If the player finds sound without a picture, Home tells you that only audio is available. Use **Export copy** for an external player when the source is too large or unsupported.
 
-The Qt FFmpeg backend on Mac decoded both generated VP9 WebM and H.264 MP4 after source removal. The native Mac backend rejected the test MKV and WebM files. Check the actual device and codec separately. Large movie playback, subtitles and playback position across sessions remain open.
+The Qt FFmpeg backend on Mac decoded both generated VP9 WebM and H.264 MP4 after source removal. The native Mac backend rejected the test MKV and WebM files. Check the actual device and codec separately. Large movie playback and subtitles remain open.
+
+Reopening a seekable audio or video file restores the saved position and waits for **Resume**. **Start over**, Stop and reaching the end clear the position. Home keeps up to 128 positions locally per profile, keyed to the item and verified version. During playback it saves about every 15 seconds and flushes on pause or close. Private Atlas skips playback history.
+
+### Games and local libraries
+
+This is branch work. The current team downloads predate these controls.
+
+- Open **Apps → Games**. Choose **GOG Store** to browse or **My GOG games** for your purchases. On desktop select **Open in browser**. On TV scan the QR code with your phone. These are public web addresses. Sign in to GOG on your own device. To keep a game, [download the offline installer](https://support.gog.com/hc/en-us/articles/360003934757-How-to-download-the-backup-installers-or-bonus-content-for-my-GOG-games) on a compatible computer. Keep all its parts together.
+- On desktop, choose **Heroic** for GOG games, **Steam** for your Steam library or **RetroArch** for your own games and emulator cores. Home looks in standard installation locations. If missing, visit the launcher's website, then use **Try again** after installing. Custom locations, portable copies and per-user Flatpaks may go undetected. Sign-in, installation and compatibility belong to the launcher. Home does not run an imported installer.
+- On desktop, open **Films** or **Music** and choose **Jellyfin**, or **Books** and choose **Kiwix**. Start the matching server on this computer first. Home checks Jellyfin on port 8096 and Kiwix Serve on 8080 at the default paths. Choose **Open in browser** to use the server's own library. No Garden files are shared. Switch back to Home and press **Back** to return to the collection.
+- With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. The TV version offers the two GOG codes while external app switching and remote return are under development.
+
+For a local service build, run `cmake --build build --target check-companions` to exercise desktop discovery and local protocol fixtures. Run the Home executable with `--check-home-navigation --check-companions --ai-off --silent` to check the installed scene in a temporary profile. The check suppresses external launches and discovery. Add `--screenshots` to capture the current version in a scratch directory.
 
 ### Gyro in Files
 

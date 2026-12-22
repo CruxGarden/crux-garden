@@ -557,7 +557,7 @@ Item {
                 host.leave()
                 if (area==="atlas") host.openMap(false,packet.focusId || "",!!packet.focusId)
                 else if (tab>=0) host.showSection(tab)
-                else if (["settings","files","migrate","photos","music","films","books","calendar"].includes(area)) host.visitView(area)
+                else if (["settings","files","migrate","photos","music","films","books","calendar","games"].includes(area)) host.visitView(area)
                 return
             }
             proposal=packet.proposal || null
@@ -732,7 +732,7 @@ Item {
         // Only intercept the person's own input. A failed local command never
         // falls back to sending a private filename to the selected provider.
         const words=line.replace(/\s+/g," ").trim().replace(/^\s*(?:gyro,?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"")
-        if (/^(?:(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(?:atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar)|(?:go|take me) home)[.?!]?$/i.test(words) ||
+        if (/^(?:(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(?:atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar|games|gog)|(?:go|take me) home)[.?!]?$/i.test(words) ||
             /^(?:show(?: me)?|locate) .+ in atlas[.?!]?$/i.test(words) ||
             /^(?:undo|rename|move|trash|restore|tag|untag|delete|remove|erase|purge|duplicate|copy|edit|replace|star|unstar|(?:create|make|new) (?:a )?(?:new )?(?:note|folder))\b/i.test(words)) {
             if (!request({op:"proposeAction",text:line})) {

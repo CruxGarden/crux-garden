@@ -1,7 +1,7 @@
 // Only the composer's direct request belongs here. Parsing neither resolves
 // names nor grants access. The owner must review a proposal against live rows.
 const destination =
-  /^(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar)$/i;
+  /^(?:open|show(?: me)?|go to|take me to|switch to|navigate to) (?:my |the )?(atlas|files|home|apps|library|settings|migrate|photos|music|films|books|calendar|games|gog)$/i;
 // Unquoted titles must not contain clauses, implicit groups or second
 // actions. Quote a literal title containing these words.
 const clause =
@@ -102,7 +102,11 @@ function parseIntent(text) {
   if (/^(?:go|take me) home$/i.test(command))
     return { action: 'navigate', target: 'home' };
   const nav = destination.exec(command);
-  if (nav) return { action: 'navigate', target: nav[1].toLowerCase() };
+  if (nav) {
+    // Show choices in Home. Opening an external app always needs a separate click.
+    const area = nav[1].toLowerCase();
+    return { action: 'navigate', target: area === 'gog' ? 'games' : area };
+  }
 
   const focus = /^(?:show(?: me)?|locate) (.+) in atlas$/i.exec(command);
   if (focus) {

@@ -23,6 +23,7 @@
 #ifdef HOME_SERVICE
 #include <QShortcut>
 #include "garden-view/HomeCheck.h"
+#include "garden-view/AppHandoff.h"
 #include "navigation/HomeJourney.h"
 #ifdef HOME_DEVICE
 #include "tests/ColdChat.h"
@@ -229,6 +230,9 @@ int main(int argc, char **argv) {
     const auto args = app.arguments();
     // Setup probes must never fall through to a normal Home or an active
     // device session. Keep model downloads and cloud access out of the run.
+    if (args.contains("--check-companions") &&
+        (!args.contains("--check-home-navigation") || !args.contains("--ai-off") ||
+         qEnvironmentVariableIsSet("CRUX_OS_SESSION"))) return 48;
     const bool checkWifi=args.contains("--check-wifi");
     const bool checkSetup=args.contains("--check-local-setup");
     if (checkWifi || checkSetup) {
@@ -381,6 +385,8 @@ int main(int argc, char **argv) {
         navigation=std::make_unique<GardenNavigation>(session);
         context->setContextProperty("gardenNav",navigation.get());
     }
+    AppHandoff handoff(navigation.get(),checkingNavigation);
+    context->setContextProperty("appHandoff",&handoff);
     context->setContextProperty("fileSession",&session);
     context->setContextProperty("fileMode",true);
     context->setContextProperty("fixedClock",false);
