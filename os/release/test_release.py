@@ -16,6 +16,18 @@ import publish
 class ReleaseTests(unittest.TestCase):
     tag = "os-v0.1.0-alpha.1"
 
+    def test_wayland_sdk_includes_fedora_pkg_config_dependencies(self):
+        release = Path(__file__).resolve().parent
+        for script in (release.parent / "poc/build-arm", release / "build-guest",
+                       release / "check-fedora-home"):
+            with self.subTest(builder=script.name):
+                commands = script.read_text().replace("\\\n", " ").splitlines()
+                sdk, = (line.split() for line in commands if "wayland-devel" in line.split())
+                if script.name == "build-arm":
+                    self.assertIn('--installroot="$sdk"', sdk)
+                self.assertIn("pkgconf-pkg-config", sdk)
+                self.assertIn("rpm", sdk)
+
     def test_only_numbered_prereleases(self):
         for tag in ["v1", "os-v1.0.0", "os-v0.1.0-rc.0", "os-v1.0.1-rc.2/other", "../alpha"]:
             with self.assertRaises(ValueError):

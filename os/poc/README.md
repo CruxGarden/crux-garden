@@ -195,7 +195,7 @@ Transfer only `Home-sources.tar.gz` to the VM. Start a root Bash shell in its di
 set -euo pipefail
 dnf install -y podman skopeo lorax
 dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
-  wayland-devel pkgconf-pkg-config qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
+  wayland-devel pkgconf-pkg-config rpm qt6-qtwayland-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
   ffmpeg-free woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch
 w=$(mktemp -d /var/tmp/crux.XXXXXX)
 tar xzf Home-sources.tar.gz -C "$w"

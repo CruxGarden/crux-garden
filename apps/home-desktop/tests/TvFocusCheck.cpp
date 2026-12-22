@@ -2,14 +2,26 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QThread>
+#include <cstdio>
 #include <iostream>
 #include <string>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 static int helper(const QString &mode) {
+#ifdef Q_OS_WIN
+    // Match the Wayland helper's LF bytes even when the CRT redirects stdout.
+    if (_setmode(_fileno(stdout),_O_BINARY)==-1) {
+        std::perror("TV focus helper could not set binary stdout");
+        return 5;
+    }
+#endif
     if (mode=="early-exit") return 1;
     if (mode=="bad") { std::cout << "not-ready" << std::endl; return 2; }
     if (mode=="hang") { std::string line; std::getline(std::cin,line); return 0; }
-    std::cout << "ready\naway" << std::endl;
+    std::cout << (mode=="crlf" ? "ready\r\n" : "ready\n") << "away" << std::endl;
     std::string cmd;
     while (std::getline(std::cin,cmd)) {
         if (mode=="disconnect") return 3;
@@ -37,8 +49,18 @@ int main(int argc,char **argv) {
     if (argc==2) return helper(QString::fromUtf8(argv[1]));
     int launches=0,updates=0;
     TvFocus focus([&]{++updates;});
+    QString scenario;
+    const auto fail=[&](int code,const char *step) {
+        std::cerr << "TV focus check failed (" << scenario.toStdString() << ", " << step
+                  << ") launches=" << launches << " updates=" << updates
+                  << " available=" << focus.available() << " canResume=" << focus.canResume()
+                  << " notice=" << focus.notice().toStdString() << std::endl;
+        return code;
+    };
     const auto begin=[&](const QString &name) {
+        scenario=name;
         auto *child=new QProcess(&focus);
+        child->setProcessChannelMode(QProcess::ForwardedErrorChannel);
         child->setProgram(app.applicationFilePath()+(name=="absent" ? "/missing" : ""));
         child->setArguments({name});
         focus.observe(child,[&]{++launches;});
@@ -53,34 +75,36 @@ int main(int argc,char **argv) {
     };
     begin("hang");
     begin("ready");
-    if (!wait([&]{return launches==1 && updates==1 && focus.available();}) || focus.canResume()) return 1;
+    if (!wait([&]{return launches==1 && updates==1 && focus.available();}) || focus.canResume())
+        return fail(1,"ready and away");
     focus.home();
     focus.home();
-    if (!wait([&]{return focus.canResume();}) || updates!=2) return 2;
+    if (!wait([&]{return focus.canResume();}) || updates!=2) return fail(2,"home");
     focus.resume();
-    if (!wait([&]{return !focus.canResume();}) || updates!=3 || !focus.available()) return 3;
-    if (!stop() || launches!=1) return 4;
+    if (!wait([&]{return !focus.canResume();}) || updates!=3 || !focus.available()) return fail(3,"resume");
+    if (!stop() || launches!=1) return fail(4,"stop");
 
-    for (const auto mode:{"bad","early-exit","absent","hang"}) {
+    for (const auto mode:{"bad","crlf","early-exit","absent","hang"}) {
         const auto prior=launches;
         begin(mode);
         if (!wait([&]{return launches>prior;}) || focus.notice().isEmpty() ||
-            focus.available() || !stop() || launches!=prior+1) return 5;
+            focus.available() || !stop() || launches!=prior+1) return fail(5,"launch fallback");
     }
     for (const auto mode:{"disconnect","timeout","closed"}) {
         const auto prior=launches;
         const int before=updates;
         begin(mode);
-        if (!wait([&]{return launches>prior && updates>before;})) return 6;
+        if (!wait([&]{return launches>prior && updates>before;})) return fail(6,"observe");
         focus.home();
         if (QString(mode)=="closed") {
-            if (!wait([&]{return focus.canResume();})) return 7;
+            if (!wait([&]{return focus.canResume();})) return fail(7,"home before close");
             focus.resume();
-            if (!wait([&]{return !focus.canResume();}) || !focus.notice().isEmpty()) return 8;
-        } else if (!wait([&]{return !focus.notice().isEmpty();}) || focus.canResume()) return 9;
-        if (!stop() || launches!=prior+1) return 10;
+            if (!wait([&]{return !focus.canResume();}) || !focus.notice().isEmpty()) return fail(8,"window lost");
+        } else if (!wait([&]{return !focus.notice().isEmpty();}) || focus.canResume()) return fail(9,"switch failed");
+        if (!stop() || launches!=prior+1) return fail(10,"stop after switch");
     }
+    const int beforeCancel=launches;
     begin("ready");
-    if (!stop() || launches!=8) return 11;
+    if (!stop() || launches!=beforeCancel) return fail(11,"cancel before launch");
     std::cout << "TV focus observation, single launch, timeout, cancellation and window loss passed\n";
 }
