@@ -82,6 +82,7 @@ int main(int argc,char **argv) {
     reader.search("fox");
     if (!wait(reader) || !reader.results().isEmpty() || reader.notice().isEmpty()) return 5;
     results=matches;
+    reader.clear();
     directory.replace("_ftindex:yes","_ftindex:no");
     requests.clear();
     reader.search("fox");
@@ -107,6 +108,47 @@ int main(int argc,char **argv) {
         if (!wait(reader) || !reader.results().isEmpty() || !reader.notice().contains("changed")) return 9;
     }
     if (nav.opened.isValid()) return 20;
+    // A topic archive and a full-language edition can live side by side.
+    reader.clear();
+    QByteArray alternative=catalog.mid(catalog.indexOf("<entry>")).chopped(7);
+    alternative.replace("95abf1ce","95abf1cb").replace("offline","gaelic")
+               .replace(">eng<",">gla<").replace("Wikipedia test","Uicipeid");
+    directory=catalog;
+    // Ambiguous IDs and reader paths cannot identify a safe selection.
+    auto duplicate=alternative;
+    duplicate.replace("95abf1cb","95abf1ce");
+    if (!Wikipedia::editions(QByteArray(catalog).replace("</feed>",duplicate+"</feed>")).isEmpty()) return 28;
+    duplicate=alternative;
+    duplicate.replace("gaelic","offline");
+    if (!Wikipedia::editions(QByteArray(catalog).replace("</feed>",duplicate+"</feed>")).isEmpty()) return 29;
+    directory.replace("</feed>",alternative+"</feed>");
+    reader.search("fox");
+    if (!wait(reader) || reader.choices().size()!=2 || !reader.edition().contains("eng")) return 21;
+    reader.selectEdition(2,"ignored");
+    if (reader.busy() || reader.results().isEmpty()) return 22;
+    results=matches;
+    results.replace("/content/offline/","/content/gaelic/");
+    reader.selectEdition(1,"Alba");
+    if (!wait(reader) || !reader.edition().contains("gla") || reader.results().size()!=1 ||
+        !requests.last().contains("books.id=95abf1cb-") || !requests.last().endsWith("pattern=Alba")) return 23;
+    if (reader.canOpen()) {
+        reader.openArticle(0);
+        if (!wait(reader) || !nav.opened.path().startsWith("/content/gaelic/")) return 24;
+        nav.opened.clear();
+    }
+    // Editing drops results, retains the choice and does not send keystrokes.
+    requests.clear();
+    reader.edit();
+    if (!reader.results().isEmpty() || !reader.edition().contains("gla") || !requests.isEmpty()) return 25;
+    reader.search("Alba");
+    if (!wait(reader) || !requests.last().contains("books.id=95abf1cb-")) return 26;
+    // Never retry against an unrelated edition after removal.
+    directory=catalog;
+    requests.clear();
+    reader.search("Alba");
+    if (!wait(reader) || requests.size()!=1 || !reader.results().isEmpty() ||
+        !reader.choices().isEmpty() || !reader.notice().contains("changed")) return 27;
+    results=matches;
     QDesktopServices::unsetUrlHandler("http");
     reader.search("withdrawn");
     nav.access=false;

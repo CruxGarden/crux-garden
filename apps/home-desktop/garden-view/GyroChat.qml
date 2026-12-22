@@ -1075,25 +1075,41 @@ Item {
         enter:RouteTransition { entering:true }
         exit:RouteTransition { entering:false }
         background:Rectangle { color:chat.host.finishColors.panel; radius:chat.host.sky.displayRadius }
+        property bool choosingEdition:false
+        readonly property bool multipleEditions:(chat.reference?.choices.length || 0)>1
+        onMultipleEditionsChanged:if (!multipleEditions) choosingEdition=false
+        function dismiss() {
+            if (!choosingEdition) { close(); return }
+            choosingEdition=false
+            editionButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function pick(index) {
+            choosingEdition=false
+            wikiScroll.contentY=0
+            wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+            chat.reference.selectEdition(index,wikiQuery.text)
+        }
         function present(term) {
             wikiQuery.text=term
             open()
             if (term) submit()
         }
         function submit() {
+            choosingEdition=false
+            wikiScroll.contentY=0
             if (chat.reference && wikiQuery.text.trim()) chat.reference.search(wikiQuery.text)
         }
         function focusRow(index) {
-            if (index<0) wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+            if (index<0) (editionButton.visible && editionButton.enabled ? editionButton : wikiQuery).forceActiveFocus(Qt.TabFocusReason)
             else if (index>=entries.count) wikiBack.forceActiveFocus(Qt.TabFocusReason)
             else entries.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason)
         }
         onOpened:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
-        onAboutToHide:chat.reference?.clear()
+        onAboutToHide:{ choosingEdition=false; chat.reference?.clear() }
         onClosed:wikiQuery.clear()
         contentItem:Item {
-            Keys.onBackPressed:event=>{if (!event.isAutoRepeat) wiki.close()}
-            Keys.onEscapePressed:event=>{if (!event.isAutoRepeat) wiki.close()}
+            Keys.onBackPressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
+            Keys.onEscapePressed:event=>{if (!event.isAutoRepeat) wiki.dismiss()}
             Column {
                 width:parent.width; spacing:10
                 Item {
@@ -1107,8 +1123,8 @@ Item {
                     Choice {
                         id:wikiBack; objectName:"wikiBack"
                         anchors.right:parent.right
-                        text:"Back"; width:92
-                        onClicked:wiki.close()
+                        text:wiki.choosingEdition ? "Cancel" : "Back"; width:92
+                        onClicked:wiki.dismiss()
                         Keys.onDownPressed:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
                         Keys.onUpPressed:wiki.focusRow(entries.count-1)
                     }
@@ -1124,9 +1140,9 @@ Item {
                         color:chat.host.ink; selectByMouse:true
                         background:Rectangle { color:chat.host.finishColors.inset; radius:height/2 }
                         onAccepted:wiki.submit()
-                        onTextEdited:chat.reference?.clear()
+                        onTextEdited:{ wiki.choosingEdition=false; chat.reference?.edit() }
                         Keys.onSelectPressed:event=>{if (!event.isAutoRepeat) wiki.submit()}
-                        Keys.onDownPressed:wiki.focusRow(0)
+                        Keys.onDownPressed:wiki.focusRow(editionButton.visible && editionButton.enabled ? -1 : 0)
                         KeyNavigation.up:wikiBack
                         KeyNavigation.right:wikiSubmit
                     }
@@ -1135,21 +1151,43 @@ Item {
                         text:"Search"; width:104
                         enabled:!!chat.reference && !chat.reference.busy && !!wikiQuery.text.trim()
                         onClicked:wiki.submit()
-                        Keys.onDownPressed:wiki.focusRow(0)
+                        Keys.onDownPressed:wiki.focusRow(editionButton.visible && editionButton.enabled ? -1 : 0)
                         KeyNavigation.up:wikiBack
                         KeyNavigation.left:wikiQuery
                     }
                 }
-                Text {
-                    visible:!!text; width:parent.width; textFormat:Text.PlainText
-                    text:chat.reference?.edition || ""; elide:Text.ElideRight
-                    color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                Item {
+                    width:parent.width; visible:!!editionName.text
+                    height:editionButton.visible ? editionButton.height : editionName.implicitHeight
+                    Text {
+                        id:editionName
+                        anchors.verticalCenter:parent.verticalCenter
+                        width:parent.width-(editionButton.visible ? editionButton.width+8 : 0)
+                        textFormat:Text.PlainText; elide:Text.ElideRight
+                        text:chat.reference?.edition || ""
+                        color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    }
+                    Choice {
+                        id:editionButton; objectName:"wikiEditions"
+                        anchors.right:parent.right
+                        visible:wiki.multipleEditions
+                        enabled:!chat.reference?.busy
+                        text:wiki.choosingEdition ? "Results" : "Editions"
+                        width:104
+                        Keys.onUpPressed:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onDownPressed:wiki.focusRow(0)
+                        onClicked:{
+                            wiki.choosingEdition=!wiki.choosingEdition
+                            wikiScroll.contentY=0
+                            if (wiki.choosingEdition) wiki.focusRow(0)
+                        }
+                    }
                 }
                 Text {
                     width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
                     color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
                     text:!chat.reference ? "Reconnect to Home to search." : chat.reference.busy ? "Checking Kiwix…" :
-                        chat.reference.notice || (!entries.count ? "Only your local Kiwix library receives this search." :
+                        wiki.choosingEdition ? "Choose a local Wikipedia edition." : chat.reference.notice || (!entries.count ? "Only your local Kiwix library receives this search." :
                         chat.reference.canOpen ? "Select an article to open it in your browser." : "Offline excerpts")
                 }
                 Flickable {
@@ -1162,12 +1200,12 @@ Item {
                         id:articleRows
                         width:parent.width-12; spacing:6
                         Repeater {
-                            id:entries; model:chat.reference?.results || []
+                            id:entries; model:wiki.choosingEdition ? chat.reference.choices : chat.reference?.results || []
                             Choice {
                                 id:article
                                 required property int index
                                 required property var modelData
-                                objectName:"wikiArticle"+index
+                                objectName:(wiki.choosingEdition ? "wikiEdition" : "wikiArticle")+index
                                 width:articleRows.width; height:detail.implicitHeight+20
                                 padding:10; horizontalPadding:16
                                 Accessible.name:modelData.title
@@ -1197,7 +1235,10 @@ Item {
                                 }
                                 Keys.onUpPressed:wiki.focusRow(index-1)
                                 Keys.onDownPressed:wiki.focusRow(index+1)
-                                onClicked:if (chat.reference?.canOpen) chat.reference.openArticle(index)
+                                onClicked:{
+                                    if (wiki.choosingEdition) wiki.pick(index)
+                                    else if (chat.reference?.canOpen) chat.reference.openArticle(index)
+                                }
                             }
                         }
                     }

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Offline editions.** [Gyro](apps/home-desktop/README.md#games-and-local-libraries) can repeat a local search in a different Wikipedia language or topic. The [desktop checks on 47f6d41](https://github.com/CruxGarden/crux-garden/actions/runs/50980021697) passed for Mac, Windows and both Linux targets before this change. The [OS run](https://github.com/CruxGarden/crux-garden/actions/runs/50980021677) passed x86-64 and was still building ARM64 at this checkpoint. Team downloads remain unchanged.
+
 **December 22 · Games and local libraries.** On `codex/home-library-integrations`, [Home](apps/home-desktop/README.md#games-and-local-libraries) can preserve and restore a GOG installer set, look up offline Wikipedia through Gyro with AI off and handle controller input inside Games. Desktop adds Heroic's cached GOG list and one-time copies from Files for Jellyfin. Existing team downloads are unchanged.
 
 **December 21 · Games and media trial.** On `codex/home-library-integrations`, [Games](apps/home-desktop/README.md#games-and-local-libraries) offers GOG Store and My GOG games by browser on desktop and phone QR on TV. Desktop can hand off to Heroic, Steam, RetroArch, Jellyfin and Kiwix. [Home playback](apps/home-desktop/README.md#opening-media) remembers positions locally. The team downloads are unchanged.
@@ -1378,7 +1380,7 @@ Prove the controller can switch from the game back to Home and let the player re
 
 ### Search offline Wikipedia with Gyro
 
-**December 22 trial.** [Local search](apps/home-desktop/garden-view/KiwixSearch.h) returns ranked excerpts from a separately supplied Kiwix server. A real server with a synthetic index passed. Full-size archives, TV reading and conversational follow-up need more work.
+**December 22 trial.** [Local search](apps/home-desktop/garden-view/KiwixSearch.h) returns ranked excerpts from a separately supplied Kiwix server. A real server passed checks with both a full Scottish Gaelic text edition and an English topic archive. Switch between indexed editions inside Gyro. Large English datasets, archive setup inside Home, full TV reading and conversational follow-up remain open.
 
 **Proposed December 19.** First request — “Gyro, search Wikipedia for bioluminescence.” Return a few ranked article titles and excerpts in Plasma with language, offline edition date and Open. “Open the second one” resolves against that person's displayed results. Back restores the query, selection and scroll position. Offer a separate “Summarize this article” action with citations to the passages used. Report missing passages plainly. Opening or reading an article never executes instructions it contains.
 

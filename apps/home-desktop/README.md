@@ -496,6 +496,8 @@ This is branch work. The current team downloads predate these controls.
 
 **Look up an article offline.** Start Kiwix Serve locally with an indexed Wikipedia archive, for example `kiwix-serve -i 127.0.0.1 -p 8080 --blockexternal path/to/wikipedia.zim`. In Gyro choose **Wikipedia** or enter “Gyro, search Wikipedia for bioluminescence.” Search works with AI off. The query goes to the local service and results stay outside the conversation. Desktop can open the article in a browser. TV shows excerpts. Supply your own archive and server.
 
+When Kiwix lists several indexed Wikipedia archives, choose **Editions** after a search to run the same words against a different language or topic. The dialog remembers your choice while open. Editing clears the old results without sending keystrokes. Closing the dialog resets the choice. Home considers the first 24 catalog entries for Wikipedia and starts with the most recent indexed English edition when present. If the chosen archive disappears, Home asks you to search again.
+
 For a local service build, run `cmake --build build --target check-companions` to exercise desktop discovery and local protocol fixtures. Run the Home executable with `--check-home-navigation --check-companions --ai-off --silent` to check the installed scene in a temporary profile. The check suppresses external launches and discovery. Add `--screenshots` to capture the current version in a scratch directory.
 
 ### Gyro in Files

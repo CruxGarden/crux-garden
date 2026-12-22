@@ -10,6 +10,7 @@
 #include <QUuid>
 #include <QVariant>
 #include <QXmlStreamReader>
+#include <algorithm>
 #include <functional>
 
 // Kiwix Serve's public OPDS and XML search APIs. Never send a search until
@@ -17,7 +18,8 @@
 namespace Wikipedia {
 struct Edition {
     QString id, label, path, date;
-    bool indexed=false;
+    bool indexed=false, english=false;
+    bool same(const Edition &other) const { return id==other.id && path==other.path; }
 };
 
 inline bool begin(QXmlStreamReader &xml,QStringView name) {
@@ -48,11 +50,10 @@ inline bool safePath(const QString &path) {
 
 // Pick the newest indexed English edition, then the newest indexed alternative.
 // The catalog response supplies the edition UUID and its local reader path.
-inline Edition edition(const QByteArray &body) {
+inline QList<Edition> editions(const QByteArray &body) {
     QXmlStreamReader xml(body);
     if (!begin(xml,u"feed") || xml.namespaceUri()!=u"http://www.w3.org/2005/Atom") return {};
-    Edition best;
-    int rank=-1;
+    QList<Edition> books;
     while (xml.readNextStartElement()) {
         if (xml.name()!=u"entry") { xml.skipCurrentElement(); continue; }
         QString category,language,title;
@@ -80,16 +81,22 @@ inline Edition edition(const QByteArray &body) {
         if (category!="wikipedia" || QUuid(item.id).isNull() || title.isEmpty() ||
             !safePath(item.path) || item.path.count('/')!=2) continue;
         if (!QDate::fromString(item.date,Qt::ISODate).isValid()) item.date.clear();
-        const int priority=(item.indexed ? 2 : 0)+(language=="eng" ? 1 : 0);
-        if (priority>rank || (priority==rank && item.date>best.date)) {
-            item.label=title;
-            if (!language.isEmpty()) item.label+=" · "+language;
-            if (!item.date.isEmpty()) item.label+=" · "+item.date;
-            best=item;
-            rank=priority;
-        }
+        item.english=language=="eng";
+        item.label=title;
+        if (!language.isEmpty()) item.label+=" · "+language;
+        if (!item.date.isEmpty()) item.label+=" · "+item.date;
+        if (books.size()>=24) return {};
+        for (const auto &known:books)
+            if (known.id==item.id || known.path==item.path) return {};
+        books.append(item);
     }
-    return finished(xml) ? best : Edition{};
+    if (!finished(xml)) return {};
+    std::stable_sort(books.begin(),books.end(),[](const Edition &a,const Edition &b) {
+        if (a.indexed!=b.indexed) return a.indexed;
+        if (a.english!=b.english) return a.english;
+        return a.date>b.date;
+    });
+    return books;
 }
 
 // Strip inline search highlights as data. Avoid recursive traversal of
@@ -139,6 +146,7 @@ class KiwixSearch final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString notice READ notice NOTIFY changed)
     Q_PROPERTY(QString edition READ edition NOTIFY changed)
+    Q_PROPERTY(QVariantList choices READ choices NOTIFY choicesChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canOpen READ canOpen CONSTANT)
@@ -146,6 +154,31 @@ class KiwixSearch final : public QObject {
     QNetworkAccessManager network;
     QPointer<QNetworkReply> current;
     Wikipedia::Edition book;
+    QList<Wikipedia::Edition> available;
+    void updateCatalog(const QList<Wikipedia::Edition> &books) {
+        available.clear();
+        for (const auto &item:books) if (item.indexed) available.append(item);
+        emit choicesChanged();
+    }
+    bool refresh(const QByteArray &body) {
+        const auto books=Wikipedia::editions(body);
+        if (book.indexed) {
+            // A changed server must never retarget a typed query or a selected article.
+            for (const auto &item:books) if (item.indexed && item.same(book)) {
+                book=item;
+                updateCatalog(books);
+                return true;
+            }
+            clear();
+            finish("The local edition changed. Search again.");
+            return false;
+        }
+        book=books.value(0);
+        updateCatalog(books);
+        if (book.id.isEmpty()) { finish("No local Wikipedia edition found. Add a Wikipedia ZIM to Kiwix Serve."); return false; }
+        if (!book.indexed) { finish("This edition has no full-text index. Use an indexed edition."); return false; }
+        return true;
+    }
     QList<Wikipedia::Hit> hits;
     QString message;
     int port=8080;
@@ -206,7 +239,7 @@ public:
                    !catalog.value("ids").toMap().value("books").toString().isEmpty();
         };
         if (nav) connect(nav,&Navigation::changed,this,[this] {
-            if ((!hits.isEmpty() || current) && !allowed()) clear();
+            if ((!book.id.isEmpty() || current) && !allowed()) clear();
         });
     }
     ~KiwixSearch() override { if (current) current->disconnect(this); }
@@ -220,6 +253,12 @@ public:
         return true;
 #endif
     }
+    QVariantList choices() const {
+        QVariantList rows;
+        for (const auto &item:available)
+            rows.append(QVariantMap{{"title",item.label},{"excerpt",item.same(book) ? "Current edition" : ""}});
+        return rows;
+    }
     QVariantList results() const {
         QVariantList rows;
         for (const auto &hit:hits)
@@ -228,27 +267,37 @@ public:
     }
 
     Q_INVOKABLE void clear() {
+        book={};
+        updateCatalog({});
+        edit();
+    }
+    Q_INVOKABLE void edit() {
         ++generation;
         if (current) current->abort();
         current.clear();
-        book={};
         if (!hits.isEmpty()) {
             hits.clear();
             emit resultsChanged();
         }
         finish({});
     }
+    Q_INVOKABLE void selectEdition(int index,const QString &query) {
+        if (busy() || index<0 || index>=available.size()) return;
+        if (!allowed()) { clear(); return; }
+        book=available[index];
+        emit choicesChanged();
+        if (query.trimmed().isEmpty()) edit();
+        else search(query);
+    }
     Q_INVOKABLE void search(const QString &query) {
-        clear();
+        edit();
         const auto text=query.simplified();
         if (text.isEmpty() || text.size()>160) {
             finish("Enter up to 160 characters.");
             return;
         }
         get(catalog(),[this,text](const QByteArray &body) {
-            book=Wikipedia::edition(body);
-            if (book.id.isEmpty()) { finish("No local Wikipedia edition found. Add a Wikipedia ZIM to Kiwix Serve."); return; }
-            if (!book.indexed) { finish("This edition has no full-text index. Use an indexed edition."); return; }
+            if (!refresh(body)) return;
             auto url=local("/search");
             url.setQuery("format=xml&pageLength=5&books.id="+book.id+"&pattern="+QUrl::toPercentEncoding(text));
             get(url,[this](const QByteArray &xml) {
@@ -264,12 +313,7 @@ public:
 #ifndef HOME_DEVICE
         if (busy() || index<0 || index>=hits.size()) return;
         get(catalog(),[this,index](const QByteArray &body) {
-            const auto now=Wikipedia::edition(body);
-            if (now.id!=book.id || now.path!=book.path) {
-                clear();
-                finish("The local edition changed. Search again.");
-                return;
-            }
+            if (!refresh(body)) return;
             finish(QDesktopServices::openUrl(local(hits[index].path))
                 ? "Switch back to Home to return here." : "Couldn’t open the article in your browser.");
         });
@@ -279,5 +323,6 @@ public:
     }
 signals:
     void resultsChanged();
+    void choicesChanged();
     void changed();
 };
