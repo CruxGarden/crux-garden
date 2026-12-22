@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · TV controllers.** On `codex/home-library-integrations`, the [controller reader](apps/home-desktop/navigation/LinuxGamepad.h) handles a left stick as well as the D-pad. The OS build now checks Games, return to Home and a GOG backup with simulated input. The earlier edition picker commit 995e604 passed [all four desktop packaging targets](https://github.com/CruxGarden/crux-garden/actions/runs/50988029039) and [both OS installer builds and the ARM disk check](https://github.com/CruxGarden/crux-garden/actions/runs/50988029228). Team downloads remain unchanged.
+
 **December 22 · Offline editions.** [Gyro](apps/home-desktop/README.md#games-and-local-libraries) can repeat a local search in a different Wikipedia language or topic. The [desktop checks on 47f6d41](https://github.com/CruxGarden/crux-garden/actions/runs/50980021697) passed for Mac, Windows and both Linux targets before this change. The [OS run](https://github.com/CruxGarden/crux-garden/actions/runs/50980021677) passed x86-64 and was still building ARM64 at this checkpoint. Team downloads remain unchanged.
 
 **December 22 · Games and local libraries.** On `codex/home-library-integrations`, [Home](apps/home-desktop/README.md#games-and-local-libraries) can preserve and restore a GOG installer set, look up offline Wikipedia through Gyro with AI off and handle controller input inside Games. Desktop adds Heroic's cached GOG list and one-time copies from Files for Jellyfin. Existing team downloads are unchanged.
@@ -1344,7 +1346,7 @@ For example, a household can tell Gyro “Group trip photos by place and year, t
 
 ### Opening Jellyfin and Kiwix from Home
 
-**December 22 trial.** Desktop collections offer [server checks](apps/home-desktop/garden-view/LibraryServices.h) and browser handoff. Local Wikipedia search and explicit media copies are available on the branch. The [Linux gamepad reader](apps/home-desktop/navigation/LinuxGamepad.h) works inside active Home windows only. Test physical controllers, external focus and return before enabling external apps on TV. Managed installations and crash recovery remain planned.
+**December 22 trial.** Desktop collections offer [server checks](apps/home-desktop/garden-view/LibraryServices.h) and browser handoff. Local Wikipedia search and explicit media copies are available on the branch. The [Linux gamepad reader](apps/home-desktop/navigation/LinuxGamepad.h) handles the D-pad, left stick and return buttons inside active Home windows only. Test physical controllers, external focus and return before enabling external apps on TV. Managed installations and crash recovery remain planned.
 
 1. **Register once.** Give each enabled app a stable, installation-owned Crux in the [Home catalog](apps/home-desktop/garden-view/home-graph.cjs). Its registration declares supported platforms, an approved client or service, readiness check, return method and supported actions. Resolve destinations on the target device. Separate the visible client from any background service.
 2. **Open by ID.** Apps, Atlas, search, saved references and eventually Gyro use the same local API action. Check current member, device, availability and launch permission on every request. Accept a registered ID and optional authorized item reference. Keep executable paths, arbitrary URLs, tokens and provider passwords out of requests. Offer Retry or owner setup when unavailable. Opening grants no file access, installs nothing and exposes no network ports.

@@ -11,17 +11,56 @@
 #include <QTimer>
 #include <QWindow>
 #include <linux/input.h>
+#include <cmath>
 #include <fcntl.h>
 #include <unistd.h>
 
 namespace HomePad {
+// Use the ranges reported by this device, including unsigned HID axes.
+// Wait for a centered stick before accepting a new press. A diagonal issues
+// only its dominant direction, after both axes in a report have arrived.
+struct Stick {
+    struct Axis {
+        int minimum=0, maximum=0;
+        double position=0;
+        void update(int value) {
+            if (maximum>minimum)
+                position=2.0*(double(value)-minimum)/(double(maximum)-minimum)-1.0;
+        }
+        void configure(const input_absinfo &axis) {
+            minimum=axis.minimum;
+            maximum=axis.maximum;
+            update(axis.value);
+        }
+    } x,y;
+    bool armed=false;
+    bool centered() const { return std::abs(x.position)<0.30 && std::abs(y.position)<0.30; }
+    void configure(const input_absinfo &a,const input_absinfo &b) {
+        x.configure(a); y.configure(b);
+        armed=centered();
+    }
+    int report() {
+        if (centered()) { armed=true; return 0; }
+        if (!armed || (std::abs(x.position)<0.65 && std::abs(y.position)<0.65)) return 0;
+        armed=false;
+        if (std::abs(x.position)>std::abs(y.position))
+            return x.position<0 ? Qt::Key_Left : Qt::Key_Right;
+        return y.position<0 ? Qt::Key_Up : Qt::Key_Down;
+    }
+};
 struct Input {
+    Stick stick;
     int horizontal=0, vertical=0;
     bool dropped=false;
     int key(int type, int code, int value) {
         if (type==EV_SYN && code==SYN_DROPPED) { dropped=true; horizontal=vertical=0; }
-        if (type==EV_SYN && code==SYN_REPORT) dropped=false;
+        if (type==EV_SYN && code==SYN_REPORT) {
+            if (dropped) { dropped=false; stick.armed=false; return 0; }
+            return stick.report();
+        }
         if (dropped) return 0;
+        if (type==EV_ABS && code==ABS_X) stick.x.update(value);
+        if (type==EV_ABS && code==ABS_Y) stick.y.update(value);
         if (type==EV_ABS && (code==ABS_HAT0X || code==ABS_HAT0Y)) {
             int &axis=code==ABS_HAT0X ? horizontal : vertical;
             if (axis==value || value< -1 || value>1) return 0;
@@ -40,6 +79,14 @@ struct Input {
         case BTN_EAST: return Qt::Key_Escape;
         case BTN_MODE: case BTN_START: return Qt::Key_HomePage;
         default: return 0;
+        }
+    }
+    void dispatch(QWindow *window,const input_event &event) {
+        const int code=key(event.type,event.code,event.value);
+        if (!code || !window->isActive() || QGuiApplication::focusWindow()!=window) return;
+        for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+            QKeyEvent keyEvent(type,code,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&keyEvent);
         }
     }
 };
@@ -65,10 +112,15 @@ class Reader final : public QObject {
                 const int fd=::open(QFile::encodeName(path).constData(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
                 if (fd<0) continue;
                 if (!gamepad(fd)) { ::close(fd); continue; }
+                Input input;
+                input_absinfo x{},y{};
+                if (ioctl(fd,EVIOCGABS(ABS_X),&x)==0 && ioctl(fd,EVIOCGABS(ABS_Y),&y)==0 &&
+                    x.maximum>x.minimum && y.maximum>y.minimum)
+                    input.stick.configure(x,y);
                 paths.insert(path);
                 auto *watch=new QSocketNotifier(fd,QSocketNotifier::Read,this);
                 connect(watch,&QObject::destroyed,[fd]{::close(fd);});
-                connect(watch,&QSocketNotifier::activated,this,[this,fd,path,watch,state=Input{}]() mutable {
+                connect(watch,&QSocketNotifier::activated,this,[this,fd,path,watch,state=input]() mutable {
                     input_event events[32];
                     const auto count=::read(fd,events,sizeof(events));
                     if (count<0 && (errno==EAGAIN || errno==EINTR)) return;
@@ -78,15 +130,8 @@ class Reader final : public QObject {
                         watch->deleteLater();
                         return;
                     }
-                    for (size_t i=0;i<size_t(count)/sizeof(input_event);++i) {
-                        const auto &e=events[i];
-                        const int code=state.key(e.type,e.code,e.value);
-                        if (!code || !window->isActive() || QGuiApplication::focusWindow()!=window) continue;
-                        for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
-                            QKeyEvent key(type,code,Qt::NoModifier);
-                            QCoreApplication::sendEvent(window,&key);
-                        }
-                    }
+                    for (size_t i=0;i<size_t(count)/sizeof(input_event);++i)
+                        state.dispatch(window,events[i]);
                 });
             }
         }

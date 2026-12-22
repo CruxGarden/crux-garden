@@ -1,7 +1,9 @@
 #include <QtGlobal>
 #include "../navigation/LinuxGamepad.h"
-int main() {
+int main(int argc,char **argv) {
 #ifdef Q_OS_LINUX
+    qputenv("QT_QPA_PLATFORM","offscreen");
+    QGuiApplication app(argc,argv);
     HomePad::Input pad;
     if (pad.key(EV_KEY,BTN_SOUTH,1)!=Qt::Key_Return || pad.key(EV_KEY,BTN_EAST,1)!=Qt::Key_Escape ||
         pad.key(EV_KEY,BTN_MODE,1)!=Qt::Key_HomePage || pad.key(EV_KEY,BTN_START,1)!=Qt::Key_HomePage) return 1;
@@ -10,6 +12,45 @@ int main() {
         pad.key(EV_ABS,ABS_HAT0Y,0) || pad.key(EV_ABS,ABS_HAT0X,1)!=Qt::Key_Right) return 3;
     if (pad.key(EV_SYN,SYN_DROPPED,0) || pad.key(EV_KEY,BTN_EAST,1) ||
         pad.key(EV_SYN,SYN_REPORT,0) || pad.key(EV_KEY,BTN_DPAD_LEFT,1)!=Qt::Key_Left) return 4;
+    input_absinfo axis{};
+    axis.minimum=-32768; axis.maximum=32767;
+    pad.stick.configure(axis,axis);
+    const auto tilt=[&](int x,int y) {
+        pad.key(EV_ABS,ABS_X,x);
+        pad.key(EV_ABS,ABS_Y,y);
+        return pad.key(EV_SYN,SYN_REPORT,0);
+    };
+    if (tilt(400,2000) || tilt(14000,0) || tilt(23000,-30000)!=Qt::Key_Up ||
+        tilt(32000,0) || tilt(12000,0) || tilt(26000,0) || tilt(0,0) ||
+        tilt(-32000,0)!=Qt::Key_Left) return 5;
+    axis.minimum=0; axis.maximum=255; axis.value=255;
+    pad.stick.configure(axis,axis);
+    if (tilt(255,127) || tilt(127,127) || tilt(255,127)!=Qt::Key_Right ||
+        tilt(127,127) || tilt(127,255)!=Qt::Key_Down) return 6;
+    struct Window : QWindow {
+        QList<int> events;
+        void keyPressEvent(QKeyEvent *e) override { events.append(e->key()); }
+        void keyReleaseEvent(QKeyEvent *e) override { events.append(-e->key()); }
+    } home,other;
+    home.show();
+    other.show();
+    other.requestActivate();
+    QCoreApplication::processEvents();
+    input_event start{};
+    start.type=EV_KEY; start.code=BTN_START; start.value=1;
+    pad.dispatch(&home,start);
+    if (!home.events.isEmpty() || !other.events.isEmpty() || !other.isActive()) return 7;
+    home.requestActivate();
+    QCoreApplication::processEvents();
+    pad.dispatch(&home,start);
+    start.value=2;
+    pad.dispatch(&home,start);
+    start.value=0;
+    pad.dispatch(&home,start);
+    if (home.events!=QList<int>{Qt::Key_HomePage,-Qt::Key_HomePage}) return 8;
+#else
+    Q_UNUSED(argc)
+    Q_UNUSED(argv)
 #endif
     return 0;
 }

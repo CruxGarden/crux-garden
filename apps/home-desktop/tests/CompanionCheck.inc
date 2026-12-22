@@ -1,11 +1,47 @@
 // Installed-scene check with the real private catalog and a disposable Home.
 // AppHandoff disables browser, network and game launches for this profile.
+#if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+// Exercise the same gamepad-to-window path as the console. No hardware,
+// device scan or input permissions are needed in the installed scene test.
+HomePad::Input gamepad;
+input_absinfo range{};
+range.minimum=-32768; range.maximum=32767;
+gamepad.stick.configure(range,range);
+window->requestActivate();
+if (!wait([&]{return QGuiApplication::focusWindow()==window && window->isActive();})) return 97;
+const auto key=[&](int code) {
+    const auto send=[&](int type,int control,int value) {
+        input_event event{};
+        event.type=type; event.code=control; event.value=value;
+        gamepad.dispatch(window,event);
+    };
+    if (code==Qt::Key_Down) {
+        send(EV_ABS,ABS_Y,30000);
+        send(EV_SYN,SYN_REPORT,0);
+        send(EV_ABS,ABS_Y,0);
+    } else {
+        int button;
+        switch (code) {
+        case Qt::Key_Right: button=BTN_DPAD_RIGHT; break;
+        case Qt::Key_Left: button=BTN_DPAD_LEFT; break;
+        case Qt::Key_Return: button=BTN_SOUTH; break;
+        case Qt::Key_Escape: button=BTN_EAST; break;
+        case Qt::Key_HomePage: button=BTN_START; break;
+        default: qFatal("Unmapped controller action");
+        }
+        send(EV_KEY,button,1);
+        send(EV_KEY,button,0);
+    }
+    send(EV_SYN,SYN_REPORT,0);
+};
+#else
 const auto key=[&](int code) {
     for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
         QKeyEvent event(type,code,Qt::NoModifier);
         QCoreApplication::sendEvent(window,&event);
     }
 };
+#endif
 auto *panel=window->findChild<QObject *>("companionPanel");
 const auto opened=[&]{return panel && panel->property("opened").toBool();};
 const auto closed=[&]{return !view.property("inCompanions").toBool();};

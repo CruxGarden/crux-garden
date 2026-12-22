@@ -25,7 +25,14 @@
     if (job.property("gog").property("platform").toString()!="Windows" ||
         job.property("count").toInt()!=3 || !confirm || !confirm->isVisible() || !confirm->isEnabled()) return 88;
     capture("GOG-review.png");
-    if (!QMetaObject::invokeMethod(confirm,"click") || !wait([&] {
+#if defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+    confirm->forceActiveFocus(Qt::TabFocusReason);
+    if (!confirm->hasActiveFocus()) return 89;
+    key(Qt::Key_Return);
+#else
+    if (!QMetaObject::invokeMethod(confirm,"click")) return 89;
+#endif
+    if (!wait([&] {
         return idle() && ui.property("job").isNull() && !ui.property("dialogVisible").toBool();
     })) return 89;
     const auto rows=ui.property("rows");

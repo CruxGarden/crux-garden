@@ -255,7 +255,7 @@ printf 'silent-frames' > "${!#}"
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b'')
 
-    def test_device_import_failure_stops_packaging(self):
+    def fail_device_check(self, flag):
         # Exercise the shared ARM and x86 builder without creating an image.
         (self.kit / 'cmake').write_text('#!/bin/bash\nexit 0\n')
         (self.kit / 'out').mkdir()
@@ -265,12 +265,20 @@ printf 'silent-frames' > "${!#}"
         gyro.parent.mkdir(parents=True)
         gyro.write_text('''#!/bin/bash
 echo "$@" >> probes
-if [[ " $* " == *" --check-transfer-resume "* ]]; then exit 238; fi
+if [[ " $* " == *" $FAIL_DEVICE_CHECK "* ]]; then exit 238; fi
 ''')
         gyro.chmod(0o700)
-        result = self.configure()
+        result = self.configure(FAIL_DEVICE_CHECK=flag)
         self.assertEqual(result.returncode, 238, result.stderr)
-        probes = (self.kit / 'probes').read_text().splitlines()
+        return (self.kit / 'probes').read_text().splitlines()
+
+    def test_controller_check_failure_stops_packaging(self):
+        probes = self.fail_device_check('--check-companions')
+        self.assertEqual(probes[-1].split(), [
+            '--check-home-navigation', '--check-companions', '--ai-off', '--silent', '--reduce-motion'])
+
+    def test_device_import_failure_stops_packaging(self):
+        probes = self.fail_device_check('--check-transfer-resume')
         self.assertEqual(probes[0], '--check-home-service')
         self.assertEqual(set(probes[1].split()), {
             '--check-home-navigation', '--check-transfer-resume', '--check-document-reader',
