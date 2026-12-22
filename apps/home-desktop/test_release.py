@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from release import TARGETS, assemble, digest
+from release import TARGETS, assemble, digest, package_runners
 
 
 class ReleaseTest(unittest.TestCase):
@@ -58,6 +58,12 @@ class ReleaseTest(unittest.TestCase):
         for line in (self.out / "SHA256SUMS").read_text().splitlines():
             expected, name = line.split("  ")
             self.assertEqual(expected, digest(self.out / name))
+
+    def test_only_internal_builds_request_a_native_intel_runner(self):
+        self.assertEqual(package_runners("preview"), list(TARGETS))
+        self.assertNotIn("macos-15-intel", TARGETS)
+        self.assertEqual(package_runners("internal"), [*TARGETS, "macos-15-intel"])
+        self.assertRaises(ValueError, package_runners, "unknown")
 
     def test_separate_intel_test_cannot_enter_the_release(self):
         trial = self.root / "Home-test-macOS-x86_64"

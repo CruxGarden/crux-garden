@@ -177,7 +177,7 @@ On both Mac architectures the [mounted check](check-mac) starts the bundled API 
 | Actions artifact | Package and automated checks |
 | --- | --- |
 | Home-preview-macos-15 | Apple Silicon DMG. Mount read-only and verify the ad hoc signature, architecture, macOS 12 deployment target and Plasma plugin. |
-| Home-test-macOS-x86_64 | Intel Mac test DMG. Check the macOS 12 minimum across the bundle, then run the mounted app under Rosetta on Apple silicon. Excluded from release assembly and updates. |
+| Home-test-macOS-x86_64 | Intel Mac test DMG. Check the macOS 12 minimum across the bundle, then run the mounted app on a separate Intel Mac runner. Excluded from release assembly and updates. |
 | Home-preview-windows-2025 | Windows x64 setup. Build 0.1.0 and the candidate from the same revision with different executable versions. Install, upgrade, roll back and uninstall. Each install must match its setup version, registry entry and compiled executable hash, then pass the scene check. A separate job installs the candidate again and runs Home → Gyro → Home with [Mesa software OpenGL](check-graphics.ps1). The test driver stays on that runner. The app needs a working OpenGL 3.3 driver. The test samples the bright nucleus at both positions and checks the darker backdrop. Physical graphics drivers need separate testing. |
 | Home-preview-ubuntu-24.04 | Fedora 44 x86-64 RPM built inside a Fedora container. Check architecture, install version 0.1.0, upgrade, then downgrade. Exercise the installed application under Xvfb at each step. |
 | Home-preview-ubuntu-24.04-arm | The same installed test on native ARM64 for Fedora 44 aarch64. |

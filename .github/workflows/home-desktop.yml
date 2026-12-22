@@ -33,6 +33,8 @@ env:
 jobs:
   source:
     runs-on: ubuntu-24.04
+    outputs:
+      runners: ${{ steps.targets.outputs.runners }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,6 +51,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/synthesis"
           "$RUNNER_TEMP/synthesis/bin/pip" install numpy==2.2.6
           PATH="$RUNNER_TEMP/synthesis/bin:$PATH" apps/home-desktop/source-kit "$RUNNER_TEMP/kit" --home-service
+      - name: Select native build hosts
+        id: targets
+        working-directory: apps/home-desktop
+        run: |
+          python3 -B - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, os
+          from release import package_runners
+          print("runners=" + json.dumps(package_runners(os.environ["HOME_CHANNEL"])))
+          PYTHON
       - name: Check the bundled web client against Home
         run: |
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
@@ -60,11 +71,13 @@ jobs:
           retention-days: 7
   package:
     needs: source
+    outputs:
+      windows_ready: ${{ steps.windows_upload.outputs.ready }}
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HOME_RELEASE_ENABLED == 'true' && 'home-release' || 'home-testing' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.source.outputs.runners) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -85,6 +98,8 @@ jobs:
           node-version-file: .nvmrc
       - name: macOS disk image
         if: runner.os == 'macOS'
+        env:
+          MAC_HOST: ${{ matrix.os }}
         run: |
           # Exercise the real Darwin directory exchange, including process death.
           python3 -B -m unittest discover -s apps/home-desktop -p test_mac_recovery.py
@@ -94,10 +109,17 @@ jobs:
           sdk/bin/aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
-          test "$(node -p process.arch)" = arm64
+          case "$MAC_HOST" in
+            macos-15) arch=arm64; node_arch=arm64 ;;
+            macos-15-intel) test "$HOME_CHANNEL" = internal; arch=x86_64; node_arch=x64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$arch"
+          test "$(node -p process.arch)" = "$node_arch"
+          echo "MAC_ARCH=$arch" >> "$GITHUB_ENV"
           cmake -S apps/home-desktop -B build -G Ninja -DKIT="$PWD/kit" \
             -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
             -DHOME_NODE="$(command -v node)"
           cmake --build build --target crux-home --parallel 3
           if [[ "$HOME_CHANNEL" = internal ]]; then apps/home-desktop/package-mac build installer; fi
@@ -117,7 +139,7 @@ jobs:
           QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             "$RUNNER_TEMP/Qt/6.9.3/macos/bin/qmltestrunner" -input "$RUNNER_TEMP/frost-test"
       - name: Sign and notarize
-        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'preview'
+        if: matrix.os == 'macos-15' && env.HOME_CHANNEL == 'preview'
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -132,7 +154,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
-          apps/home-desktop/check-mac installer dist arm64
+          apps/home-desktop/check-mac installer dist "$MAC_ARCH"
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
       - name: Windows per-user installer
@@ -212,53 +234,23 @@ jobs:
           Path("SHA256SUMS").write_text(f"{digest.hexdigest()}  {package.name}\n")
           Path("SOURCE").write_text(os.environ["GITHUB_SHA"] + "\n")
           PYTHON
+          if [[ "$RUNNER_OS" == macOS ]]; then shasum -a 256 -c SHA256SUMS; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Home-preview-${{ matrix.os }}
+          name: ${{ matrix.os == 'macos-15-intel' && 'Home-test-macOS-x86_64' || format('Home-preview-{0}', matrix.os) }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7
-      # Intel is a separate test artifact. Do not sign, publish or add it
-      # to Home.json. Reuse the universal Qt SDK and checked source archives.
-      - name: Select Intel Node for the second test image
-        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'internal'
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .nvmrc
-          architecture: x64
-      - name: Exercise the Intel disk image under Rosetta
-        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'internal'
-        run: |
-          export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
-          export PATH="$CMAKE_PREFIX_PATH/bin:$PATH"
-          test "$(node -p process.arch)" = x64
-          cmake -S apps/home-desktop -B intel-build -G Ninja -DKIT="$PWD/kit" \
-            -DHOME_BUILD="$GITHUB_RUN_NUMBER" -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
-            -DHOME_NODE="$(command -v node)"
-          cmake --build intel-build --target crux-home --parallel 3
-          CRUX_QT_ARCHIVES="$PWD/installer/qt" apps/home-desktop/package-mac intel-build intel-installer
-          mkdir intel-dist
-          apps/home-desktop/check-mac intel-installer intel-dist x86_64
-          python3 experiments/home-audit/qt_inventory.py --report intel-dist/payload.txt "$CMAKE_PREFIX_PATH/sbom" > intel-dist/qt-inventory.csv
-          cp intel-build/VERSION intel-dist/
-          cd intel-dist
-          printf '%s\n' "$HOME_CHANNEL" > CHANNEL
-          printf '%s\n' "$GITHUB_SHA" > SOURCE
-          shasum -a 256 *.dmg > SHA256SUMS
-          shasum -a 256 -c SHA256SUMS
-      - name: Retain the Intel test separately
-        if: runner.os == 'macOS' && env.HOME_CHANNEL == 'internal'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: Home-test-macOS-x86_64
-          path: intel-dist/*
-          if-no-files-found: error
-          retention-days: 7
+      - id: windows_upload
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'ready=true' >> "$GITHUB_OUTPUT"
 
   windows-graphics:
-    # Keep the test-only driver off the packaging and signing runners.
+    # An unavailable Mac runner must not suppress checks on a successful
+    # Windows installer. Assembly still requires the entire package matrix.
     needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'success' || needs.package.outputs.windows_ready == 'true') }}
     runs-on: windows-2025
     timeout-minutes: 10
     steps:

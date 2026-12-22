@@ -14,6 +14,15 @@ TARGETS = {
 }
 
 
+def package_runners(channel):
+    # The Intel DMG gets its own runner, never an entry in the update manifest.
+    if channel == "internal":
+        return [*TARGETS, "macos-15-intel"]
+    if channel == "preview":
+        return list(TARGETS)
+    raise ValueError("Invalid channel")
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

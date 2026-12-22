@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · Independent Mac checks.** Windows setup and both Fedora packages passed on [e094b2d](https://github.com/CruxGarden/crux-garden/actions/runs/51067736740). GitHub again had no Apple silicon runner, so the Intel test never started. The [desktop workflow](.github/workflows/home-desktop.yml) now requests a separate native Intel runner for internal tests. Windows graphics can run after its installer uploads even if another platform fails. All required builds and graphics checks still gate assembly. The four release targets and team downloads are unchanged.
+
 **December 22 · Mac installer verification.** Fresh Apple silicon and Intel disk images passed the local [mounted tests](apps/home-desktop/check-mac), including a new check that the bundled API can write and reopen a note from a temporary profile. Intel ran under Rosetta. Both [OS builds and the ARM disk test](https://github.com/CruxGarden/crux-garden/actions/runs/51055817262) passed on 017c739. GitHub [could not allocate a Mac runner](https://github.com/CruxGarden/crux-garden/actions/runs/51055817305/job/157644389629). Both Linux packages passed. The [Windows installer test](https://github.com/CruxGarden/crux-garden/actions/runs/51055817305/job/157644389633) was still pending after 45 minutes, with no final result available. Team downloads are unchanged.
 
 **December 22 · Controller recovery.** [Device Home](apps/home-desktop/navigation/LinuxGamepad.h) rechecks the stick and D-pad after Linux drops input events. This fixes a missed release that could block the next move. Simulated controller checks passed on Fedora. Physical testing remains open.
